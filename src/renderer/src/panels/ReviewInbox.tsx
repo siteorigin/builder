@@ -446,6 +446,11 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
   // Only about the round shown, once it is read, in a project open for editing.
   const current = !!detail && sameRef(detail.ref, ref);
   const can = (a: OwnerAction) => current && !readOnly && !!detail?.actions.includes(a) && !busy && !loading;
+  const sent = (d: ReviewDetail): PlaceChoice[] => {
+    const out = new Map(Object.values(choices).map((c) => [c.place, c]));
+    for (const p of d.places) if (p.state === 'gone') out.set(p.place, { place: p.place, take: 'mine', current: p.current });
+    return [...out.values()];
+  };
 
   const decide = async (action: OwnerAction, again = false): Promise<void> => {
     if (!detail || !current) return;
@@ -467,15 +472,9 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
         ref: at,
         action,
         // What lands: each place both changed as the owner chose, and each the writer changed that is gone from the page
-        // kept as it is (the inbox said their change there is left out).
-        choices:
-          action === 'accept-draft' || action === 'approve'
-            ? detail.places.flatMap((p): PlaceChoice[] => {
-                if (p.state === 'gone') return [{ place: p.place, take: 'mine', current: p.current }];
-                const take = p.state === 'conflict' ? taken(p) : undefined;
-                return take ? [{ place: p.place, take, current: p.current }] : [];
-              })
-            : [],
+        // kept as it is (the inbox said their change there is left out). A choice made before its place changed again,
+        // even back to how the brief had it, goes as it was made, so the owner is asked again rather than it being dropped.
+        choices: action === 'accept-draft' || action === 'approve' ? sent(detail) : [],
         ...(feedback.trim() && (action === 'reject' || action === 'request-changes') ? { feedback: feedback.trim() } : {}),
         ...(action === 'approve' ? { publishes: detail.publishes } : {}),
         ...(again ? { again: true } : {})
@@ -484,6 +483,13 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     if (!shown.current) return;
     setBusy(false);
     if (!r) return;
+    // Asked again: a choice the round no longer asks for, made before its place changed, has had its say.
+    if (r.status === 'conflict')
+      setChoices((c) =>
+        Object.fromEntries(
+          Object.entries(c).filter(([place, x]) => detail.places.some((p) => p.place === place && p.current === x.current))
+        )
+      );
     if (r.status === 'interrupted') {
       const ok = await confirmDialog(
         action === 'reject' || action === 'request-changes'
@@ -599,7 +605,7 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
                   Try again
                 </button>
               </div>
-            ) : !detail || !thread ? (
+            ) : !detail || !thread || !current ? (
               <div className="review-loading">
                 <Spinner />
               </div>
@@ -739,7 +745,7 @@ function Detail({
       if (!place) return [r];
       // The place's rows once, where its first row was.
       if (s.rows.findIndex((x) => x.place === r.place) !== i) return [];
-      return place.yours.map((y) => ({ ...y, changed: false }));
+      return place.asIs.map((y) => ({ ...y, changed: false }));
     })
   }));
   const sections = resolved.map((s) => ({ ...s, rows: unchanged ? s.rows : s.rows.filter((r) => r.changed) })).filter((s) => s.rows.length);

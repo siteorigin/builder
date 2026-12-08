@@ -38,7 +38,7 @@ import {
 } from '@shared/editorial/management';
 import { RELAY_URL_ENV, type ResolvedRelayUrl } from '@shared/live/relay-url';
 import { applyPageProposal, type PageApplyHost } from '../editorial/apply-pages';
-import { decideEntryProposal, type DecisionSession } from '../editorial/entries';
+import { decideEntryProposal, SAVED_NOTHING, type DecisionSession } from '../editorial/entries';
 import { decideReview, finishReplies, reviewDetail, reviewInbox, reviewMedia, type ReviewSource } from '../editorial/review';
 import type {
   ReviewDecisionInput,
@@ -738,7 +738,13 @@ export class EditorialService {
               { operations: [{ type: 'page.update', pageId, draft: false } as EditOperation], expectedRevision: s.revision },
               { label: `Publish “${title.slice(0, 60)}”`, source: 'user', codeAllowed: false, stillWanted: open }
             );
-            return r.ok ? { ok: true } : { ok: false, reason: r.error?.message ?? 'The page could not be published.' };
+            if (r.ok) return { ok: true };
+            // A save refused before it wrote anything leaves nothing to look at again.
+            return {
+              ok: false,
+              reason: r.error?.message ?? 'The page could not be published.',
+              unsure: !SAVED_NOTHING.has(r.error?.code ?? '')
+            };
           },
           replied: () => running.sync.wake()
         },

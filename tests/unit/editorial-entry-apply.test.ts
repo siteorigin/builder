@@ -192,6 +192,17 @@ const records = (dir: string, kind: string) =>
   existsSync(join(dir, EDITORIAL_DIR, kind)) ? readdirSync(join(dir, EDITORIAL_DIR, kind)) : [];
 
 describe('deciding a new entry', () => {
+  it('makes nothing of a plain approval of a new entry, shown as public already, once the entry is gone (#4345)', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, null, (d) => {
+      d.title = 'Autumn fair';
+    });
+    // Approve, not Approve and publish: what the owner was shown was an entry on the website already.
+    expect(await decideEntryProposal(deps, ref, 'approve', { publish: false })).toMatchObject({ status: 'refused' });
+    expect(stories(s)[editorialEntryId(ref)]).toBeUndefined();
+    expect(records(dir, 'decisions')).toHaveLength(0);
+  });
+
   it('accepts it as a draft entry, promoting only the picture it places, and records the decision once', async () => {
     const { dir, s, staging, deps, imported } = await setup();
     const before = images(s.state).length;

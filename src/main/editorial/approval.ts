@@ -192,8 +192,9 @@ function notAccepted(r: EntryDecisionResult | PageApplyResult): string | null {
 }
 
 /**
- * Whether another round of the brief `delivery` answers (the same link, generation, assignment and base, as the Review
- * Inbox threads them) was accepted or approved: by the owner, as a draft or for good, or unattended.
+ * Whether another round of the assignment `delivery` answers, from any generation of the same link, was taken into the
+ * project or may have been: accepted or approved by the owner, as a draft or for good, or unattended, or begun by a
+ * try that may have saved before it was recorded.
  */
 async function anotherRoundTaken(staging: EditorialStaging, delivery: Delivery): Promise<boolean> {
   const c = delivery.envelope.context;
@@ -201,11 +202,14 @@ async function anotherRoundTaken(staging: EditorialStaging, delivery: Delivery):
   for (const d of await staging.deliveries().catch(() => [])) {
     const o = d.envelope.context;
     if (d.relay.kind !== 'submission' || o.kind !== 'submission' || d.mailboxId !== delivery.mailboxId) continue;
-    if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.generation !== c.generation) continue;
-    if (o.assignmentId !== c.assignmentId || o.baseDigest !== c.baseDigest) continue;
+    if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.assignmentId !== c.assignmentId) continue;
     const ref = { mailboxId: d.mailboxId, submissionId: d.submissionId };
     if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft'))) return true;
-    if ((await staging.outcome(ref))?.result === 'accepted') return true;
+    if ((await staging.intent(ref, 'approve')) || (await staging.intent(ref, 'accept-draft'))) return true;
+    const outcome = await staging.outcome(ref).catch(() => null);
+    // Begun unattended: landed, or may have, unless it was left to the owner before anything was saved.
+    if ((await staging.autoStart(ref).catch(() => null)) && outcome?.result !== 'review') return true;
+    if (outcome?.result === 'accepted') return true;
   }
   return false;
 }

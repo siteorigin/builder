@@ -46,7 +46,13 @@ const BRIDGE = `
   const PIXEL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
   const answers = {
     editorialReviewList: () => ({ ok: true, value: window.__inbox }),
-    editorialReviewDetail: (_, ref) => ({ ok: true, value: window.__details[ref.submissionId] }),
+    // A round the test holds back answers only once it is let go, as a slow read would.
+    editorialReviewDetail: (_, ref) =>
+      window.__held === ref.submissionId
+        ? new Promise((done) => {
+            window.__release = () => done({ ok: true, value: window.__details[ref.submissionId] });
+          })
+        : { ok: true, value: window.__details[ref.submissionId] },
     editorialReviewMedia: () => ({ ok: true, value: { mediaType: 'image/png', bytes: PIXEL } }),
     editorialReviewDecide: () => ({ ok: true, value: window.__decided ?? { status: 'done', message: 'Approved. The writer will be told.' } })
   };
@@ -174,9 +180,10 @@ const PAGE_DETAIL: ReviewDetail = {
       state: 'conflict',
       current: '6.abc123',
       yours: [{ label: 'Heading', changed: true, value: changed('We make bread', 'Bread!'), place: 'prop:n_hero:heading' }],
-      theirs: [{ label: 'Heading', changed: true, value: changed('We make bread', 'We bake bread'), place: 'prop:n_hero:heading' }]
+      theirs: [{ label: 'Heading', changed: true, value: changed('We make bread', 'We bake bread'), place: 'prop:n_hero:heading' }],
+      asIs: [{ label: 'Heading', changed: false, value: words('Bread!'), place: 'prop:n_hero:heading' }]
     },
-    { place: 'prop:n_hero:sub', label: 'Subheading', state: 'kept', current: '3.def', yours: [], theirs: [] },
+    { place: 'prop:n_hero:sub', label: 'Subheading', state: 'kept', current: '3.def', yours: [], theirs: [], asIs: [] },
     {
       place: 'prop:n_hero:tagline',
       label: 'Tagline',
@@ -184,6 +191,7 @@ const PAGE_DETAIL: ReviewDetail = {
       current: '9.gone',
       yours: [],
       theirs: [],
+      asIs: [],
       unavailable: 'It is no longer on the page as copy to change.'
     }
   ],
@@ -295,6 +303,9 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await dialog.getByText('Keep yours').click();
     expect(await dialog.getByRole('radio', { name: 'Keep yours' }).isChecked()).toBe(true);
     expect(await dialog.locator('.review-compare').innerText()).not.toContain('We bake bread');
+    // As it is, with nothing of the owner's own change marked as one.
+    expect(await dialog.locator('.review-compare').innerText()).toContain('Bread!');
+    expect(await dialog.locator('.review-compare').innerText()).not.toContain('We make bread');
     await dialog.getByText('Use the writer’s').click();
     expect(await dialog.locator('.review-compare').innerText()).toContain('We bake bread');
     expect(await approve.isDisabled()).toBe(false);
@@ -319,6 +330,68 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await expect
       .poll(() => calls(p, 'editorialReviewDecide'))
       .toEqual([{ args: ['w1', landing] }, { args: ['w1', { ...landing, again: true }] }]);
+  });
+
+  it('asks again about a place changed since the owner chose, rather than dropping the choice', async () => {
+    const p = await open();
+    await p.getByRole('button', { name: '1 to review' }).click();
+    const dialog = p.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Rewrite the About page' }).waitFor();
+    await dialog.getByText('Keep yours').click();
+    // The owner put the heading back as the brief had it: the round, looked at again, asks nothing there now.
+    await p.evaluate(`(() => {
+      const d = window.__details.su_about2;
+      window.__details.su_about2 = { ...d, places: d.places.filter((x) => x.place !== 'prop:n_hero:heading') };
+      const t = window.__inbox.threads[0];
+      const r = { ...t.rounds[0], recommendations: [...t.rounds[0].recommendations, { editor: 'Eve Editor', decision: 'accept', feedback: null, at: 1 }] };
+      window.__inbox = { ...window.__inbox, threads: [{ ...t, rounds: [r, t.rounds[1]] }, window.__inbox.threads[1]] };
+    })()`);
+    await p.evaluate(`window.__emit('editorial:review-changed')`);
+    await expect.poll(() => dialog.getByRole('radio', { name: 'Keep yours' }).count()).toBe(0);
+    const approve = dialog.getByRole('button', { name: 'Approve', exact: true });
+    await expect.poll(() => approve.isEnabled()).toBe(true);
+    await p.evaluate(`window.__decided = { status: 'conflict', message: 'Heading changed since you chose. Look at it again.' }`);
+    await approve.click();
+    const gone = { place: 'prop:n_hero:tagline', take: 'mine', current: '9.gone' };
+    // The choice goes as it was made, so the main process asks again.
+    await expect
+      .poll(() => calls(p, 'editorialReviewDecide'))
+      .toEqual([
+        {
+          args: [
+            'w1',
+            {
+              ref: ref('su_about2'),
+              action: 'approve',
+              choices: [{ place: 'prop:n_hero:heading', take: 'mine', current: '6.abc123' }, gone],
+              publishes: false
+            }
+          ]
+        }
+      ]);
+    // Asked again, and looked at: the owner's next approval is of the round as it is now.
+    await p.evaluate('window.__decided = undefined');
+    await expect.poll(() => approve.isEnabled()).toBe(true);
+    await approve.click();
+    await expect
+      .poll(async () => (await calls(p, 'editorialReviewDecide')).at(-1))
+      .toEqual({ args: ['w1', { ref: ref('su_about2'), action: 'approve', choices: [gone], publishes: false }] });
+  });
+
+  it('shows nothing of one round to decide while another is being read', async () => {
+    const p = await open();
+    await p.getByRole('button', { name: '1 to review' }).click();
+    const dialog = p.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Rewrite the About page' }).waitFor();
+    await dialog.getByLabel('Note to the writer').waitFor();
+    await p.evaluate(`window.__held = 'su_about1'`);
+    await dialog.getByRole('button', { name: 'Version 1' }).click();
+    // Neither its note nor its choices, nor its actions, while the round chosen is read.
+    await expect.poll(() => dialog.getByLabel('Note to the writer').count()).toBe(0);
+    expect(await dialog.getByRole('radio', { name: 'Keep yours' }).count()).toBe(0);
+    expect(await dialog.getByRole('button', { name: 'Reject' }).count()).toBe(0);
+    await p.evaluate('window.__release()');
+    await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Sent back for changes');
   });
 
   it('looks again when the main process says the inbox changed, and leaves decisions to a project open for editing', async () => {

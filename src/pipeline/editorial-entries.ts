@@ -978,6 +978,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     // Unattended, that is never proof enough of what this submission did: the owner looks.
     if (own(c.entries, input.newEntryId))
       return input.strict ? refused('An entry from this submission is in the project already.') : publishAsIs(input.newEntryId);
+    // A plain approval, of an entry the owner was shown is public already, never makes it again, public, once it is gone.
+    if (decision === 'approve' && input.publish === false) return refused('The entry is no longer in the project. Look at it again.');
     if (!draft.title.trim()) return refused('The submission has no title.');
     const drift = schemaDrift(paths.filter((p) => at(draft, p) !== undefined));
     if (drift) return refused(drift);

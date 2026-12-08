@@ -451,6 +451,26 @@ describe('an unattended approval', () => {
     expect(await staging.reply(ref)).toMatchObject({ decision: 'accept' });
   });
 
+  it('leaves a second version of a new post to the owner while Auto-accept’s try of an earlier one may have saved (#4345)', async () => {
+    const first = await received(TRUSTED);
+    // Begun unattended, and stopped before it was recorded: the first post may be in the project.
+    await staging.claimAutoStart({
+      ...first.ref,
+      payloadDigest: first.digest,
+      grantId: world.writer.scope.grantId,
+      generation: world.writer.scope.generation,
+      decisionId: null,
+      deploy: false,
+      at: Date.now()
+    });
+    const second = await submitted(2);
+    lastRef = second.ref;
+    const d = deps();
+    await considerUnattended(d, second.ref.mailboxId, second.ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.autoStart(second.ref)).toBeNull();
+  });
+
   it('leaves a second version of a new post to the owner once Auto-accept took an earlier one in (#4345)', async () => {
     const first = await received(TRUSTED);
     lastRef = first.ref;
@@ -530,6 +550,84 @@ describe('an unattended approval', () => {
       expect(await decideReview(src, { ref, action: 'reject', again: true })).toMatchObject({ status: 'done' });
       expect(await staging.reply(ref)).toMatchObject({ decision: 'reject' });
       expect(calls).toEqual(['replied']);
+    });
+
+    it('tells a writer nothing through a link issued again since, and asks no changes of it', async () => {
+      const { ref } = await received(NO_TRUST);
+      lastRef = ref;
+      // The link issued again: the generation that sent the work can no longer read a reply.
+      const invitation = {
+        ...world.writer.invitation,
+        grant: { ...world.writer.invitation.grant, scope: { ...world.writer.invitation.grant.scope, generation: 2 } }
+      };
+      await keys.putGrant(copy(), {
+        registration: (await createInvitation(invitation, world.owner.signing)).registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST
+      });
+      const calls: string[] = [];
+      const src = { ...(await source()), ...host(calls) };
+      const detail = await reviewDetail(src, ref);
+      expect(detail.tells).toBe(false);
+      expect(detail.actions).not.toContain('request-changes');
+      expect(await decideReview(src, { ref, action: 'request-changes', feedback: 'More, please.' })).toMatchObject({
+        status: 'refused'
+      });
+      expect(await decideReview(src, { ref, action: 'reject' })).toMatchObject({ status: 'done' });
+      expect(await staging.reply(ref)).toBeNull();
+      expect(await staging.dismissed(ref)).not.toBeNull();
+      expect(calls).toEqual([]);
+    });
+
+    it('leaves an unattended try that stopped part way for the owner to settle before answering it', async () => {
+      const { ref, digest } = await received(NO_TRUST);
+      lastRef = ref;
+      await staging.claimAutoStart({
+        ...ref,
+        payloadDigest: digest,
+        grantId: world.writer.scope.grantId,
+        generation: world.writer.scope.generation,
+        decisionId: null,
+        deploy: false,
+        at: Date.now()
+      });
+      const calls: string[] = [];
+      const src = { ...(await source()), ...host(calls) };
+      expect((await reviewDetail(src, ref)).interrupted).toBe(true);
+      expect(await decideReview(src, { ref, action: 'reject' })).toMatchObject({ status: 'interrupted' });
+      expect(await staging.reply(ref)).toBeNull();
+      // Left to the owner before it saved anything: theirs to answer.
+      await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'review', reasons: ['The entry changed.'], at: Date.now() });
+      expect((await reviewDetail(src, ref)).interrupted).toBe(false);
+      expect(await decideReview(src, { ref, action: 'reject' })).toMatchObject({ status: 'done' });
+      expect(calls).toEqual(['replied']);
+    });
+
+    it('keeps a version an earlier try may have landed open when a later one comes', async () => {
+      const first = await received(NO_TRUST);
+      await staging.putIntent({
+        ...first.ref,
+        payloadDigest: first.digest,
+        decision: 'accept-draft',
+        collectionId: 'posts',
+        entryId: 'e',
+        mode: 'create',
+        at: Date.now()
+      });
+      const second = await submitted(2);
+      lastRef = second.ref;
+      const src = { ...(await source()), ...host([]) };
+      const rounds = (await reviewInbox(src)).threads[0].rounds;
+      const stateOf = (ref: typeof first.ref) => rounds.find((r) => r.ref.submissionId === ref.submissionId)?.state;
+      expect(stateOf(first.ref)).toBe('waiting');
+      expect(stateOf(second.ref)).toBe('waiting');
+      // With nothing begun, the earlier one is passed over.
+      await staging.withdrawIntent((await staging.intent(first.ref, 'accept-draft'))!);
+      const after = (await reviewInbox(src)).threads[0].rounds;
+      expect(after.find((r) => r.ref.submissionId === first.ref.submissionId)?.state).toBe('superseded');
     });
 
     it('lands an approval only as it was shown: one that would publish is never taken for one that would not', async () => {

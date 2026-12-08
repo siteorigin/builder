@@ -154,6 +154,8 @@ export interface ReviewPlace {
   /** The owner's change since the brief, and the writer's: each compared with where both started. */
   yours: DiffRow[];
   theirs: DiffRow[];
+  /** The project's value here as it is, unchanged: how the place stays when the owner keeps their own. */
+  asIs: DiffRow[];
   /** Why the project's value here cannot be shown, when it cannot. */
   unavailable?: string;
 }

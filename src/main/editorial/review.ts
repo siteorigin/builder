@@ -84,7 +84,7 @@ export interface DecisionHost {
     opts: { choices: readonly PlaceChoice[]; publish: boolean; draftOnly: boolean }
   ): Promise<PageApplyResult>;
   /** Make the draft page `pageId` public as it stands, as one History step. */
-  publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -106,6 +106,8 @@ interface Kept {
   delivery: Delivery;
   proposal: StagedProposal;
   writer: StoredGrant | null;
+  /** The writer's link was issued again since: the generation that sent this can no longer read a reply. */
+  replaced: boolean;
   thread: string;
   state: RoundState;
   recommendations: ReviewRecommendation[];
@@ -117,15 +119,24 @@ async function decided(staging: EditorialStaging, k: Pick<Kept, 'ref' | 'deliver
   return r && r.payloadDigest === k.delivery.relay.digest ? r : null;
 }
 
-/** A try to land a decision about the round that may have saved, unrecorded: an intent with no decision of its kind. */
+/**
+ * A try to land the round that may have saved, unrecorded: an owner's (an intent with no decision of its kind), or an
+ * unattended one begun and never finished, or one that stopped part way, before the owner decided anything of it.
+ */
 async function interruptedTry(staging: EditorialStaging, ref: ReviewRef): Promise<boolean> {
   for (const kind of ENTRY_DECISIONS) if ((await staging.intent(ref, kind)) && !(await staging.decision(ref, kind))) return true;
-  return false;
+  if (!(await staging.autoStart(ref).catch(() => null))) return false;
+  const outcome = await staging.outcome(ref).catch(() => null);
+  if (outcome && outcome.result !== 'interrupted') return false;
+  return !(await staging.decision(ref, 'accept-draft')) && !(await staging.decision(ref, 'approve'));
 }
 
-/** Whether the writer's link can still be told of a decision: kept, not revoked, and not ended. */
-const tells = (writer: StoredGrant | null, now: number): writer is StoredGrant =>
-  !!writer && !writer.revoked && now < effectiveExpiry(writer);
+/**
+ * Whether the round's writer can still be told of a decision: their link kept, at the generation that sent it (one
+ * issued again since cannot read a reply), not revoked, and not ended.
+ */
+const tells = (k: Pick<Kept, 'writer' | 'replaced'>, now: number): boolean =>
+  !!k.writer && !k.replaced && !k.writer.revoked && now < effectiveExpiry(k.writer);
 
 /** Where a round stands by its own records, before its thread says whether a later one passed it over. */
 async function stateOf(staging: EditorialStaging, k: Pick<Kept, 'ref' | 'delivery'>): Promise<RoundState> {
@@ -156,6 +167,10 @@ async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
   const grantOf = (grantId: string, generation: number) => {
     const g = a.grants.find((x) => scopeOf(x).grantId === grantId);
     return g ? generationOf(g, generation) : null;
+  };
+  const replaced = (grantId: string, generation: number) => {
+    const g = a.grants.find((x) => scopeOf(x).grantId === grantId);
+    return !!g && scopeOf(g).generation !== generation;
   };
   const deliveries: Delivery[] = [];
   for (const d of await src.staging.deliveries().catch(() => []))
@@ -191,6 +206,7 @@ async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
       delivery: d,
       proposal,
       writer: grantOf(context.grantId, context.generation),
+      replaced: replaced(context.grantId, context.generation),
       thread,
       state: await stateOf(src.staging, { ref, delivery: d }),
       recommendations
@@ -199,10 +215,10 @@ async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
   }
   for (const rounds of threads.values()) {
     rounds.sort((x, y) => x.proposal.context.createdAt - y.proposal.context.createdAt || x.delivery.relay.seq - y.delivery.relay.seq);
-    // Passed over: a round still waiting once a later one came.
-    rounds.forEach((r, i) => {
-      if (r.state === 'waiting' && i < rounds.length - 1) r.state = 'superseded';
-    });
+    // Passed over: a round still waiting once a later one came, unless a try to land it may have saved, which stays
+    // the owner's to settle.
+    for (const [i, r] of rounds.entries())
+      if (r.state === 'waiting' && i < rounds.length - 1 && !(await interruptedTry(src.staging, r.ref))) r.state = 'superseded';
   }
   return threads;
 }
@@ -385,6 +401,7 @@ async function judgeEntry(state: ProjectState, k: Kept, accepted: boolean): Prom
   const sections = compareRevision(brief, current, asIs ? current : { ...revision, body: { ...body, draft: merged } });
   const yours = compareRevision(brief, null, current);
   const theirs = compareRevision(brief, null, revision);
+  const now = compareRevision(brief, current, current);
   const conflicts: EntryConflict[] = asIs ? [] : plan.status === 'conflict' ? plan.conflicts : plan.status === 'apply' ? plan.drift : [];
   const places = conflicts.map((c): ReviewPlace => ({
     place: c.path,
@@ -393,6 +410,7 @@ async function judgeEntry(state: ProjectState, k: Kept, accepted: boolean): Prom
     current: entryPlaceToken(side, c.path),
     yours: rowsAt(yours, c.path),
     theirs: rowsAt(theirs, c.path),
+    asIs: rowsAt(now, c.path),
     ...(c.unavailable ? { unavailable: c.unavailable } : {})
   }));
   let blocked = plan.status === 'refused' ? plan.reason : null;
@@ -496,6 +514,7 @@ async function judgePage(state: ProjectState, k: Kept, accepted: boolean): Promi
   const sections = compareRevision(brief, current, merged);
   const yours = compareRevision(brief, null, current);
   const theirs = compareRevision(brief, null, revision);
+  const now = compareRevision(brief, current, current);
   const listed = places
     .filter((p) => p.owner)
     .map((p): ReviewPlace => ({
@@ -505,6 +524,7 @@ async function judgePage(state: ProjectState, k: Kept, accepted: boolean): Promi
       current: p.token,
       yours: rowsAt(yours, p.place),
       theirs: rowsAt(theirs, p.place),
+      asIs: rowsAt(now, p.place),
       ...(p.gone ? { unavailable: `It is ${p.gone}.` } : {})
     }));
   // Settled the writer's way where both changed a place, and the owner's where the place is gone: anything else that
@@ -535,22 +555,25 @@ async function judgePage(state: ProjectState, k: Kept, accepted: boolean): Promi
 }
 
 /**
- * A round of a new entry or page another round of whose thread is in the project already (accepted as a draft, or
- * approved, by the owner or unattended): what stops it making a second.
+ * A round of a new entry or page another round of whose assignment is in the project already (accepted as a draft, or
+ * approved, by the owner or unattended, or put there by a try that stopped part way), whatever generation of the link
+ * sent it: what stops it making a second.
  */
-function madeBefore(state: ProjectState, rounds: readonly Kept[], k: Kept): string | null {
+function madeBefore(state: ProjectState, all: readonly Kept[], k: Kept): string | null {
   const brief = k.proposal.brief;
   if (brief.target === 'page-copy' || brief.mode !== 'create' || k.state === 'accepted-draft') return null;
-  for (const r of rounds) {
-    if (r === k) continue;
+  const of = (r: Kept) => r.proposal.context;
+  for (const r of all) {
+    if (r === k || r.ref.mailboxId !== k.ref.mailboxId) continue;
+    if (of(r).grantId !== of(k).grantId || of(r).assignmentId !== of(k).assignmentId) continue;
     const made =
       brief.target === 'entry'
         ? own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(r.ref))
         : own(state.pages, acceptedPageId(r.ref));
     if (!made) continue;
-    return r.state === 'accepted-draft'
-      ? `An earlier version of this is in the project already, as the draft “${made.title}”. Approve that version, or reject this one.`
-      : `An earlier version of this is in the project already, as “${made.title}”. Reject this one, or ask the writer for changes.`;
+    return r.state === 'approved'
+      ? `An earlier version of this is in the project already, as “${made.title}”. Reject this one, or ask the writer for changes.`
+      : `An earlier version of this is in the project already, as the draft “${made.title}”. Approve that version, or reject this one.`;
   }
   return null;
 }
@@ -565,10 +588,11 @@ function actionsOf(state: RoundState, blocked: string | null, told: boolean): Ow
 }
 
 /** The round `ref` and its thread, as the records vouch for them, or null. */
-async function find(src: ReviewSource, ref: ReviewRef): Promise<{ k: Kept; rounds: Kept[]; n: number } | null> {
-  for (const rounds of (await gather(src)).values()) {
+async function find(src: ReviewSource, ref: ReviewRef): Promise<{ k: Kept; rounds: Kept[]; all: Kept[]; n: number } | null> {
+  const threads = [...(await gather(src)).values()];
+  for (const rounds of threads) {
     const n = rounds.findIndex((r) => r.ref.mailboxId === ref.mailboxId && r.ref.submissionId === ref.submissionId);
-    if (n >= 0) return { k: rounds[n], rounds, n: n + 1 };
+    if (n >= 0) return { k: rounds[n], rounds, all: threads.flat(), n: n + 1 };
   }
   return null;
 }
@@ -580,7 +604,7 @@ const acceptedInto = async (staging: EditorialStaging, k: Kept): Promise<boolean
 export async function reviewDetail(src: ReviewSource & Pick<DecisionHost, 'now'>, ref: ReviewRef): Promise<ReviewDetail> {
   const found = await find(src, ref);
   if (!found) throw new Error('That submission is not in this project’s inbox.');
-  const { k, rounds, n } = found;
+  const { k, rounds, all, n } = found;
   // The proposal and every picture exactly as the owner's record of its delivery hashed them.
   const trusted = await src.staging.trustedProposal(ref, src.authority.owner.signing.publicKey);
   if (!trusted || trusted.proposal.payloadDigest !== k.delivery.relay.digest)
@@ -589,8 +613,8 @@ export async function reviewDetail(src: ReviewSource & Pick<DecisionHost, 'now'>
   const kept = { ...k, proposal: trusted.proposal };
   const accepted = await acceptedInto(src.staging, kept);
   const judged = kept.proposal.brief.target === 'entry' ? await judgeEntry(state, kept, accepted) : await judgePage(state, kept, accepted);
-  const blocked = judged.blocked ?? madeBefore(state, rounds, kept);
-  const told = tells(kept.writer, (src.now ?? Date.now)());
+  const blocked = judged.blocked ?? madeBefore(state, all, kept);
+  const told = tells(kept, (src.now ?? Date.now)());
   return {
     ref,
     thread: threadOf(state, rounds),
@@ -707,6 +731,16 @@ async function land(
     if (mine && !unsure) await staging.withdrawIntent(mine.intent);
     return r;
   };
+  /** Landed, as the owner said to after an earlier try stopped part way: that try's intent of the other kind is settled. */
+  const landed = async (outcome: 'created' | 'updated' | 'unchanged') => {
+    await record(outcome);
+    if (!opts.again) return;
+    for (const kind of ENTRY_DECISIONS) {
+      if (kind === action) continue;
+      const other = await staging.intent(k.ref, kind);
+      if (other && !(await staging.decision(k.ref, kind))) await staging.withdrawIntent(other);
+    }
+  };
 
   const state = src.state();
   // Accepted into the project as a draft before: approving publishes what is there now, with the owner's edits, and
@@ -720,25 +754,32 @@ async function land(
       const began = await begin();
       if (began) return began;
       const r = await src.publishPage(pageId, made.title);
-      if (!r.ok) return stop(refused(r.reason), true);
+      if (!r.ok) return stop(refused(r.reason), r.unsure === true);
     }
-    await record(publishing ? 'updated' : 'unchanged');
+    await landed(publishing ? 'updated' : 'unchanged');
     return { message: 'Approved.' };
   }
   if (create) {
+    // A plain approval, of a page the owner was shown is public already, never makes it again, public, once it is gone.
+    if (action === 'approve' && !opts.publish && !own(state.pages, pageId))
+      return { status: 'conflict', message: 'The page is no longer in the project. Look at it again.' };
     const began = await begin();
     if (began) return began;
-    const r = await src.landPage(k.ref, action === 'approve' ? { publish: true } : {}, { choices: [], publish: false, draftOnly: false });
+    const r = await src.landPage(k.ref, action === 'approve' && opts.publish ? { publish: true } : {}, {
+      choices: [],
+      publish: false,
+      draftOnly: false
+    });
     const stopped = pageAnswer(r);
     if (stopped || r.status !== 'applied')
       return stop(stopped ?? refused('It could not be accepted.'), r.status === 'refused' && !!r.unsure);
     // A page made already by an earlier try whose record was lost: approving it publishes it as it is.
     const page = own(src.state().pages, r.pageId);
-    if (action === 'approve' && r.already && page?.draft) {
+    if (action === 'approve' && r.already && page?.draft && opts.publish) {
       const published = await src.publishPage(r.pageId, page.title);
       if (!published.ok) return refused(published.reason);
     }
-    await record(r.already ? 'unchanged' : 'created');
+    await landed(r.already ? 'unchanged' : 'created');
     return { message: action === 'approve' ? 'Approved.' : 'Added as a draft page.' };
   }
   const page = own(state.pages, pageId);
@@ -761,7 +802,7 @@ async function land(
   );
   const stopped = pageAnswer(r);
   if (stopped || r.status !== 'applied') return stop(stopped ?? refused('It could not be accepted.'), r.status === 'refused' && !!r.unsure);
-  await record(r.unchanged ? 'unchanged' : 'updated');
+  await landed(r.unchanged ? 'unchanged' : 'updated');
   return { message: action === 'approve' ? 'Approved.' : 'The draft page has the changes.' };
 }
 
@@ -776,7 +817,7 @@ export async function finishReplies(src: ReviewSource & Pick<DecisionHost, 'now'
   let kept = false;
   for (const rounds of (await gather(src)).values())
     for (const k of rounds) {
-      if (!tells(k.writer, now()) || !(await decided(src.staging, k, 'approve')) || (await src.staging.reply(k.ref))) continue;
+      if (!k.writer || !tells(k, now()) || !(await decided(src.staging, k, 'approve')) || (await src.staging.reply(k.ref))) continue;
       if (await src.staging.autoStart(k.ref).catch(() => true)) {
         const outcome = await src.staging.outcome(k.ref).catch(() => null);
         if (!outcome || outcome.result === 'accepted') continue;
@@ -797,14 +838,14 @@ export async function decideReview(src: ReviewSource & DecisionHost, raw: Review
   const now = src.now ?? Date.now;
   const found = await find(src, input.ref);
   if (!found) return refused('That submission is not in this project’s inbox.');
-  const { k, rounds } = found;
+  const { k, all } = found;
   const trusted = await src.staging.trustedProposal(input.ref, src.authority.owner.signing.publicKey);
   if (!trusted || trusted.proposal.payloadDigest !== k.delivery.relay.digest)
     return refused('That submission is not kept whole in this project.');
   const kept = { ...k, proposal: trusted.proposal };
   const state = src.state();
-  const blocked = madeBefore(state, rounds, kept);
-  const writer = tells(kept.writer, now()) ? kept.writer : null;
+  const blocked = madeBefore(state, all, kept);
+  const writer = kept.writer && tells(kept, now()) ? kept.writer : null;
   const allowed = actionsOf(kept.state, blocked, !!writer);
   if (!allowed.includes(input.action)) {
     if (blocked && (input.action === 'approve' || input.action === 'accept-draft')) return refused(blocked);
