@@ -2975,6 +2975,20 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           }
           continue;
         }
+        // A clip shape is text in its own grammar, never a site style: a link or anything else writes nothing.
+        if (prop === 'clipPath' && !isStylePropRef(v)) {
+          const invalid = validateStyleValue(prop, v as StyleValue);
+          if (invalid)
+            out.push({
+              severity: 'error',
+              code: 'STYLE_VALUE_INVALID',
+              message: `${label}: ${invalid} Nothing is written for it until it is fixed.`,
+              owner,
+              nodeId,
+              site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+            });
+          continue;
+        }
         if (prop === 'filter' && !isStylePropRef(v)) {
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           const invalid = validateStyleValue(prop, v as StyleValue);

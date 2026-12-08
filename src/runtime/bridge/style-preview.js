@@ -64,7 +64,9 @@ const STYLE_PREVIEW_PROPS = new Set([
   'scale',
   'rotate',
   // A link's or button's colour, which it paints from (the generator's restingDecls).
-  '--so-btn-fg'
+  '--so-btn-fg',
+  // A clip shape dragged in the Inspector's shape editor.
+  'clip-path'
 ]);
 /** The starting values a shift's rule has beneath every rule (styleFallbackCss): both axes at zero. */
 const STYLE_BASE_PROPS = new Set(['--_so-translate-x', '--_so-translate-y']);
@@ -75,6 +77,8 @@ const STYLE_LONGHANDS = {
   'padding-inline': ['padding-inline-start', 'padding-inline-end'],
   'margin-inline': ['margin-inline-start', 'margin-inline-end']
 };
+/** The longest value a pick may show: a clip shape's polygon of 24 points, written out, runs past the usual 300. */
+const STYLE_VALUE_MAX = { 'clip-path': 400 };
 /** A value as the stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** OpenType features and variable axes (#4527), as shared/font-features writes them: quoted four-letter tags and numbers. */
@@ -102,7 +106,7 @@ function validStyleDecls(decls, props, max) {
   for (const d of decls) {
     if (!Array.isArray(d) || d.length !== 2) return null;
     const [prop, value] = d;
-    if (!props.has(prop) || typeof value !== 'string' || value.length > 300) return null;
+    if (!props.has(prop) || typeof value !== 'string' || value.length > (STYLE_VALUE_MAX[prop] ?? 300)) return null;
     if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.
     if (value.includes('/*') || value.includes('*/')) return null;

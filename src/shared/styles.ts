@@ -4,6 +4,7 @@ import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
+import { canonicalClipPath, clipPathError } from './clip-path';
 import { parseRatioPair } from './ratio';
 import type {
   ComponentDefinition,
@@ -48,7 +49,8 @@ export type StyleValueKind =
   | 'areas'
   | 'area'
   | 'fontFeatures'
-  | 'fontVariations';
+  | 'fontVariations'
+  | 'clipPath';
 
 export interface StylePropDef {
   id: string;
@@ -679,6 +681,16 @@ export const STYLE_PROPS: StylePropDef[] = [
       'Changes how it is drawn: blur, brightness, contrast, grayscale, saturation, sepia, hue rotation and drop shadows, applied in order. A state or a size with its own list replaces the whole list.'
   },
   {
+    id: 'clipPath',
+    label: 'Clip shape',
+    group: 'appearance',
+    kind: 'clipPath',
+    advanced: true,
+    placeholder: 'circle(50% at 50% 50%)',
+    description:
+      'Masks it to a shape, such as a circle, an ellipse, a rounded inset, an arch, a diagonal edge or a polygon of your own, cutting off whatever falls outside, its shadow and border included. Every size and position is a percentage of its own box, so the shape grows and shrinks with it. None turns off a shape set at another size.'
+  },
+  {
     id: 'mixBlendMode',
     label: 'Blend mode',
     group: 'appearance',
@@ -916,11 +928,18 @@ export const STYLE_PROPS: StylePropDef[] = [
 export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(STYLE_PROPS.map((p) => [p.id, p]));
 
 /**
+ * Appearance a state never changes: a clip shape changes where the element can be hovered or pressed, so a shape set on
+ * hover could take the pointer off it and flicker, and it can cut away a focus ring.
+ */
+const RESTING_ONLY_APPEARANCE = new Set(['clipPath']);
+/**
  * The style properties a rule for an interactive state (hover, focus, pressed, selected) may set: how the element looks (its
  * colors, background, borders, corners, shadow, opacity and backdrop blur), never its layout, size or visibility, which
  * would move what is around it, or the transition that animates the change (that belongs on its resting style).
  */
-export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter((p) => p.group === 'appearance').map((p) => p.id);
+export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter(
+  (p) => p.group === 'appearance' && !RESTING_ONLY_APPEARANCE.has(p.id)
+).map((p) => p.id);
 /**
  * What an element's own hover and keyboard focus may set besides: a shift or scale, which moves the element as drawn
  * and nothing around it (a card lifted on hover, a picture zoomed). A press keeps to how it looks.
@@ -1029,9 +1048,22 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   const borders = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
   const outline = ['outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
   const effects = ['filter', 'mixBlendMode', ...outline, 'cursor', 'pointerEvents'];
+  // A shape masks a picture or a box; text, links and icons have no box worth masking.
+  const clip = ['clipPath'];
   const appearance = ['color', 'background', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // A box that holds content can show a picture behind it.
-  const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
+  const boxAppearance = [
+    'color',
+    'background',
+    'backgroundImage',
+    ...borders,
+    ...RADII,
+    'shadow',
+    'opacity',
+    'backdropBlur',
+    ...effects,
+    ...clip
+  ];
   // How an item sits inside a grid or stack parent.
   const child = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', 'inset', 'zIndex'];
@@ -1076,6 +1108,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         ...margins,
         'opacity',
         ...effects,
+        ...clip,
         ...child,
         ...placed,
         ...drifting
@@ -2316,6 +2349,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   // A picture is named by its library asset, never by a token or an address.
   if (def.kind === 'media') return backgroundImageError(value, isScrim);
   if (def.kind === 'filter') return filterError(value, isStrictColor);
+  if (def.kind === 'clipPath') return clipPathError(value);
   if (typeof value === 'object' && value !== null) {
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
@@ -2511,6 +2545,11 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
 export function styleToCss(propId: string, raw: StyleValue): string[] {
   // A list, not a token link: read whole, so a hand-edited document with one bad layer writes nothing.
   if (propId === 'filter') return filterError(raw, isStrictColor) ? [] : [`filter: ${filterCss(raw as FilterValue)}`];
+  // A shape is written as it is stored, canonical; one a hand-edited document holds outside the grammar writes nothing.
+  if (propId === 'clipPath') {
+    const css = canonicalClipPath(raw);
+    return css === null ? [] : [`clip-path: ${css}`];
+  }
   if (typeof raw === 'object' && raw !== null && typeof raw.token !== 'string') return [];
   // A link holding more than its token (a strength) is read again: a hand-edited one on a property that cannot
   // take it, or with a strength out of range, writes nothing. Which token it names is not: a theme's may have any ID.

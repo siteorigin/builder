@@ -1,6 +1,7 @@
 import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
+import { describeClipPath } from '@shared/clip-path';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -70,6 +71,7 @@ import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
 import { DraftInput, Segmented, useMenu, type MenuItem } from '../components/ui';
 import { CursorPicker } from './CursorPicker';
+import { ClipPathControl } from './ClipPathControl';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
@@ -248,6 +250,7 @@ export function describeStyleValue(
   if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
   if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
+  if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
@@ -1201,6 +1204,18 @@ export function StyleControls({
               names={gridAreas ?? []}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'clipPath' ? (
+            // A shape has no interactive states, so it is shown on the canvas as it is dragged.
+            <ClipPathControl
+              key={scope}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+              onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
             />
           ) : p.kind === 'filter' ? (
             // Each size and state has its own fields, as the other layered editors do.
