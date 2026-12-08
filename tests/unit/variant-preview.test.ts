@@ -291,7 +291,8 @@ describe('an open list of options', () => {
       })
     ).toThrow('refused');
     for (let i = 0; i < 5; i++) await Promise.resolve();
-    expect(calls.at(-1)).toEqual(['clear', shows()[3][1], shows()[3][2]]);
+    expect(shows()).toHaveLength(1);
+    expect(calls.at(-1)).toEqual(['clear', shows()[0][1], shows()[0][2]]);
     p.close();
   });
 
