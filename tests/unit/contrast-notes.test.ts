@@ -153,7 +153,8 @@ describe('the Brand shortcut in Basics', () => {
 
 describe('the notes under a colour’s row', () => {
   it('flags the worst case in plain words and points a background’s row to the colour that has the fix', () => {
-    const m = model({ 'color.text': '#8d8d8d' });
+    // The secondary button's edge, a shade of the text until it has a colour of its own, given one: only the text fails.
+    const m = model({ 'color.text': '#8d8d8d', 'color.button-secondary-edge': '#000000' });
     // The page, cards and panels, alternate sections and callout boxes.
     // One summary line with the worst case, then the one fix, on the row of the colour it sets.
     expect(text(flags(m, 'color.text'))).toContain('Hard to read in 4 places. Worst: text on alternate sections, 2.89:1.');

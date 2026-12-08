@@ -98,6 +98,19 @@ describe('the dark palette made from the light one', () => {
     const made = deriveDarkPalette([...site, scrim], [...theme, scrim], pairs);
     expect(rgbToOklab(parseColor(String(made['color.paper']))!)[0]).toBeLessThan(0.3);
     expect(made).not.toHaveProperty('color.scrim');
+    // A colour the theme draws from the text around it (#4184) follows the text again in the dark when the site's own
+    // cannot be mirrored; one that can be is mirrored, and an untouched one is left to follow the text.
+    const label: TokenDef = { id: 'color.button-secondary', label: 'Secondary button', group: 'color', value: 'currentColor' };
+    const tinted = { ...label, value: 'rgb(20 40 60 / 0.6)' };
+    expect(deriveDarkPalette([...theme, tinted], [...theme, label], pairs)['color.button-secondary']).toBe('currentColor');
+    expect(
+      rgbToOklab(
+        parseColor(
+          String(deriveDarkPalette([...theme, { ...label, value: '#1f5a4c' }], [...theme, label], pairs)['color.button-secondary'])
+        )!
+      )[0]
+    ).toBeGreaterThan(0.6);
+    expect(deriveDarkPalette([...theme, label], [...theme, label], pairs)).not.toHaveProperty('color.button-secondary');
   });
 
   it('keeps a role that follows another following it, within the dark palette', () => {

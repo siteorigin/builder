@@ -95,6 +95,64 @@ export const isFailing = (r: PairResult): r is FailingPair => r.status === 'fail
 /** Where translucent colours land: the page background, itself painted over white. */
 const BACKDROP = 'color.background';
 
+/**
+ * What `currentColor` stands for in a theme's secondary button styles (shared/button-styles.ts, #4184), as its contrast
+ * pairs measure them on the theme's light grounds: the button's text is the text around it (Primary text there), and
+ * its edge a shade of the button's text. So an untouched edge is measured as it is drawn (an untouched label is the
+ * text, which its own pairs check), and keeps being measured once the site colours the button's text.
+ */
+const CURRENT_COLOR_INK: Record<string, string> = {
+  'color.button-secondary': 'color.text',
+  'color.button-secondary-edge': 'color.button-secondary'
+};
+
+/** The two colours of a `color-mix(in srgb, A [p%], B [q%])` and their shares; null for anything else. */
+function mixParts(css: string): { a: string; b: string; pa: number; pb: number } | null {
+  const m = /^color-mix\(\s*in\s+srgb\s*,([\s\S]*)\)$/i.exec(css.trim());
+  if (!m) return null;
+  // The comma between the two colours is the one outside any brackets.
+  let depth = 0;
+  let at = -1;
+  for (let i = 0; i < m[1].length; i++) {
+    const c = m[1][i];
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      if (at >= 0) return null;
+      at = i;
+    }
+  }
+  if (at < 0) return null;
+  const side = (t: string) => {
+    const p = /^([\s\S]*\S)\s+(\d*\.?\d+)%$/.exec(t.trim());
+    return p ? { color: p[1], p: parseFloat(p[2]) } : { color: t.trim(), p: null };
+  };
+  const [a, b] = [side(m[1].slice(0, at)), side(m[1].slice(at + 1))];
+  const pa = a.p ?? (b.p === null ? 50 : 100 - b.p);
+  const pb = b.p ?? 100 - pa;
+  return pa < 0 || pb < 0 || pa + pb <= 0 ? null : { a: a.color, b: b.color, pa, pb };
+}
+
+/**
+ * A colour as the browser makes it: what `read` makes of it, or a `color-mix()` in sRGB of colours it can read,
+ * premultiplied as the browser mixes, its alpha scaled down when the shares add up to less than 100%.
+ */
+function readColor(css: string, read: ColorReader, depth = 0): Rgba | null {
+  const direct = read(css);
+  if (direct || depth > 4) return direct;
+  const mix = mixParts(css);
+  if (!mix) return null;
+  const [a, b] = [readColor(mix.a, read, depth + 1), readColor(mix.b, read, depth + 1)];
+  if (!a || !b) return null;
+  const sum = mix.pa + mix.pb;
+  const [wa, wb] = [mix.pa / sum, mix.pb / sum];
+  const alpha = a.a * wa + b.a * wb;
+  const scale = Math.min(1, sum / 100);
+  if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+  const ch = (k: 'r' | 'g' | 'b') => (a[k] * a.a * wa + b[k] * b.a * wb) / alpha;
+  return { r: ch('r'), g: ch('g'), b: ch('b'), a: alpha * scale };
+}
+
 /** The token graph: ids to values, with `overrides` standing in for tokens being tried. */
 function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) {
   const byId = new Map<string, unknown>(tokens.map((t) => [t.id, t.value]));
@@ -112,19 +170,28 @@ function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) 
       else return typeof v === 'string' && v.trim() ? v.trim() : null;
     }
   };
-  return { css, has: (id: string) => byId.has(id) };
+  /** A colour token's CSS with `currentColor` filled in where a button style says what it stands for (CURRENT_COLOR_INK). */
+  const painted = (id: string, seen: Set<string> = new Set()): string | null => {
+    const v = css(id);
+    const ink = Object.hasOwn(CURRENT_COLOR_INK, id) ? CURRENT_COLOR_INK[id] : undefined;
+    if (!v || !ink || seen.has(id) || !/\bcurrentcolor\b/i.test(v)) return v;
+    const under = painted(ink, new Set(seen).add(id));
+    return under ? v.replace(/\bcurrentcolor\b/gi, under) : v;
+  };
+  return { css: painted, own: css, has: (id: string) => byId.has(id) };
 }
 
 /**
- * A colour that follows the text around it (`currentColor`, or a mix of it): it has no colour of its own to measure,
- * and the pairs of the text it follows already check that text. A theme's secondary button is drawn so until the site
- * gives it a colour.
+ * A colour that follows the text around it (`currentColor`, or a mix of it) where nothing says what that text is
+ * (CURRENT_COLOR_INK): it has no colour of its own to measure, and the pairs of the text it follows check that text.
  */
 const followsText = (css: string | null) => !!css && /\bcurrentcolor\b/i.test(css);
+/** Exactly the text around it: its pairs would only repeat that text's, so they are left out too. A shade of it is measured. */
+const isText = (css: string | null) => !!css && /^currentcolor$/i.test(css.trim());
 
 /**
  * The pairs' results for these tokens. `overrides` evaluates the pairs as if those tokens had those values. A pair whose
- * foreground follows the text around it is left out: there is nothing of its own to check.
+ * foreground follows the text around it, with nothing to say what that text is, or is that text exactly, is left out: there is nothing of its own to check.
  */
 export function evaluatePairs(
   tokens: TokenDef[],
@@ -135,18 +202,18 @@ export function evaluatePairs(
   const graph = tokenGraph(tokens, overrides);
   const white: Rgba = { r: 255, g: 255, b: 255, a: 1 };
   const pageCss = graph.css(BACKDROP);
-  const pageColor = pageCss ? read(pageCss) : null;
+  const pageColor = pageCss ? readColor(pageCss, read) : null;
   // A theme with no page colour paints on white; one whose page colour cannot be known leaves every translucent colour unknown.
   const page = pageColor ? compositeOver(pageColor, white) : graph.has(BACKDROP) ? null : white;
   /** A token's colour as the site shows it: opaque, a translucent one painted over `under`; null when that cannot be known. */
   const solid = (id: string, under: Rgba | null): Rgba | null => {
     if (id === BACKDROP) return page;
     const css = graph.css(id);
-    const c = css ? read(css) : null;
+    const c = css ? readColor(css, read) : null;
     return !c ? null : c.a >= 1 ? c : under ? compositeOver(c, under) : null;
   };
   return pairs
-    .filter((pair) => !followsText(graph.css(pair.fg)))
+    .filter((pair) => !isText(graph.own(pair.fg)) && !followsText(graph.css(pair.fg)))
     .map((pair): PairResult => {
       const under = pair.varyingGround ? null : page;
       const colorOf = (c: PairColor): Rgba | null => {
@@ -156,7 +223,7 @@ export function evaluatePairs(
         return a && b ? { r: a.r * pa + b.r * (1 - pa), g: a.g * pa + b.g * (1 - pa), b: a.b * pa + b.b * (1 - pa), a: 1 } : null;
       };
       const fg = graph.css(pair.fg);
-      const fgRead = fg ? read(fg) : null;
+      const fgRead = fg ? readColor(fg, read) : null;
       const bg = colorOf(pair.bg);
       if (!fgRead || !bg) return { status: 'unknown', pair };
       // Text with opacity, its colour's or its own, is seen as the colour it makes over its ground.

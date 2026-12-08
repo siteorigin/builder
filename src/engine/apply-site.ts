@@ -116,6 +116,10 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
     return {};
   }
   const v = op.value as Record<string, unknown>;
+  // The secondary button's edge width is a border width of its own: a spacing step it followed could become one no
+  // border takes (a percentage) or more than its padding can give way to.
+  if (tdef.id === BUTTON_SECONDARY_EDGE_WIDTH && v && typeof v === 'object')
+    fail(`${tdef.label} takes a width of its own, from 0px to 8px, not another style.`);
   if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v)
     state.tokens.overrides[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state), tdef, v) };
   else tokenSetLiteral(state, tdef, op.value, carried);
@@ -321,10 +325,11 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     // The secondary button's edge: a border width, which takes no percentage and nothing negative, and no more than a
     // button's padding can give way to.
     const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
-    const m = /^(\d*\.?\d+)(px|em|rem)$/.exec(s) ?? (s === '0' ? ['0', '0', 'px'] : null);
+    const m = /^(\d*\.?\d+)(px|em|rem)$/.exec(s) ?? (/^0*\.?0+$/.test(s) ? ['0', '0', 'px'] : null);
     if (!m || parseFloat(m[1]) * (m[2] === 'px' ? 1 : 16) > 8)
       fail(`"${(s || String(v)).slice(0, 60)}" is not an edge width for ${tdef.label}. Use a width from 0px to 8px, such as 1px or 2px.`);
-    state.tokens.overrides[id] = s;
+    // Written with its unit: the theme subtracts it from a length, where a bare 0 is not one.
+    state.tokens.overrides[id] = `${m[1]}${m[2]}`;
   } else if (tdef.group === 'space' || tdef.group === 'container' || tdef.group === 'radius') {
     const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     const negative = tdef.group === 'space';

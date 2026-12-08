@@ -435,10 +435,27 @@ describe('values that cannot be known', () => {
     expect(evaluatePairs(tokens, [pair], undefined, { 'color.fg': '#555555' })[0]).toMatchObject({ status: 'pass' });
   });
 
+  it('mixes colors in sRGB as the browser does, a share short of 100% leaving the rest see-through', () => {
+    const fg = (v: string) =>
+      evaluatePairs(
+        mini([
+          ['color.fg', v],
+          ['color.bg', '#ffffff']
+        ]),
+        [pair]
+      )[0];
+    // Half black over white is mid grey; the same as black half see-through.
+    expect(ratioOf(fg('color-mix(in srgb, #000000 50%, #ffffff)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.5)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, #000000 50%, transparent)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.5)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, #000000 25%, transparent 25%)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.25)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, color-mix(in srgb, #000 50%, #fff), #000 0%)'))).toBeCloseTo(ratioOf(fg('#808080')), 1);
+  });
+
   it('reads colors through the reader it is given, and keeps a bare keyword and padded values', () => {
     const tokens = mini([
-      ['color.fg', 'color-mix(in srgb, #000 100%, #000)'],
-      ['color.bg', 'color-mix(in srgb, #fff 100%, #fff)']
+      // Mixed in a space the default reader does not mix in (it mixes sRGB alone).
+      ['color.fg', 'color-mix(in oklch, #000 100%, #000)'],
+      ['color.bg', 'color-mix(in oklch, #fff 100%, #fff)']
     ]);
     expect(evaluatePairs(tokens, [pair])[0].status).toBe('unknown');
     const reader = (css: string) =>

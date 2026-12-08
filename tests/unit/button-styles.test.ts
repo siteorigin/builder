@@ -62,10 +62,27 @@ describe.each(THEMES)('the %s theme', (themeId) => {
   it('checks the secondary button’s own colours, once it has them, as it checks the primary button’s', () => {
     const pairs = theme.contrastPairs ?? [];
     const ids = (r: ReturnType<typeof evaluatePairs>) => r.map((x) => x.pair.id);
-    // Following the text, there is nothing of its own to measure: no pair can't be checked, and none fails.
+    // Its text is the text around it, which that text's own pairs check; its edge, a shade of it, is measured, and reads.
     const untouched = evaluatePairs(theme.tokens, pairs);
-    expect(ids(untouched).filter((id) => id.startsWith('secondary-button'))).toEqual([]);
+    expect(ids(untouched).filter((id) => id.startsWith('secondary-button'))).toEqual([
+      'secondary-button-edge-background',
+      'secondary-button-edge-surface',
+      'secondary-button-edge-surface-alt'
+    ]);
     expect(untouched.filter((r) => r.status !== 'pass')).toEqual([]);
+    const result = (r: ReturnType<typeof evaluatePairs>, id: string) => r.find((x) => x.pair.id === id);
+    // A paler Primary text, still readable on the page, leaves the edge (a shade of it) too faint.
+    const grey = evaluatePairs(theme.tokens, pairs, undefined, { 'color.text': '#5f5f5f' });
+    expect(result(grey, 'text-background')).toMatchObject({ status: 'pass' });
+    expect(result(grey, 'secondary-button-edge-background')).toMatchObject({ status: 'fail' });
+    // A text colour of its own takes the untouched edge with it.
+    const own = evaluatePairs(theme.tokens, pairs, undefined, { 'color.button-secondary': '#000000' });
+    expect(result(own, 'secondary-button-edge-background')).toMatchObject({ status: 'pass' });
+    expect(
+      result(evaluatePairs(theme.tokens, pairs, undefined, { 'color.button-secondary': '#888888' }), 'secondary-button-edge-background')
+    ).toMatchObject({
+      status: 'fail'
+    });
     // A pale text and edge fail on all three light grounds, at rest and on hover.
     const pale = evaluatePairs(theme.tokens, pairs, undefined, {
       'color.button-secondary': '#d8d8d8',
@@ -185,8 +202,12 @@ describe('the Buttons styles a theme declares', () => {
 
   it('take a secondary edge width only as a border width a button can give its padding to', () => {
     const at = (value: unknown) => applyOperations(starter(), [{ type: 'token.set', tokenId: 'space.button-secondary-edge', value }]);
-    for (const ok of ['2px', '0', '0.125rem', '8px']) expect(at(ok).state.tokens.overrides['space.button-secondary-edge']).toBe(ok);
-    for (const bad of ['-1px', '10%', '9px', 'clamp(1px, 1vw, 3px)', 'thick']) expect(() => at(bad), bad).toThrow(/edge width/);
+    for (const ok of ['2px', '0.125rem', '8px']) expect(at(ok).state.tokens.overrides['space.button-secondary-edge']).toBe(ok);
+    // With its unit, since the theme takes it from a length, where a bare 0 is not one.
+    expect(at('0').state.tokens.overrides['space.button-secondary-edge']).toBe('0px');
+    for (const bad of ['-1px', '10%', '9px', '0.75rem', 'clamp(1px, 1vw, 3px)', 'thick']) expect(() => at(bad), bad).toThrow(/edge width/);
+    // Never another style, whose value could become one no border takes.
+    expect(() => at({ token: 'space.2xs' })).toThrow(/width of its own/);
     // Any other spacing step still takes a percentage.
     expect(applyOperations(starter(), [{ type: 'token.set', tokenId: 'space.md', value: '10%' }]).state.tokens.overrides['space.md']).toBe(
       '10%'

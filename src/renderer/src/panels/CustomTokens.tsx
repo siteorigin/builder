@@ -309,10 +309,13 @@ function NewStyle({
 /** What a style's own value is called in its "Same as" menu. */
 const OWN: Partial<Record<TokenGroup, string>> = { color: 'Its own color', font: 'Its own font' };
 
+/** A colour that follows the text around it (`currentColor`, as a theme's secondary button has until it is coloured). */
+const followsText = (v: string) => /\bcurrentcolor\b/i.test(v);
+
 /** The site's colours, as a picker offers them to copy: their value now, leaving out `except`. */
 const sitePresets = (tokens: TokenDef[], except?: string): ColorPreset[] =>
   tokens
-    .filter((x) => x.group === 'color' && x.id !== except && followedText(tokens, x.id))
+    .filter((x) => x.group === 'color' && x.id !== except && followedText(tokens, x.id) && !followsText(followedText(tokens, x.id)))
     .map((x) => ({ id: x.id, label: x.label, value: followedText(tokens, x.id) }));
 
 /** A small sample of the style, the same size for every kind, so every row starts on one edge. */
@@ -401,7 +404,10 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
       if (ref && (ref === t.id || followers.has(ref)) && !followers.has(x.id)) (followers.add(x.id), (grew = true));
     }
   }
-  const others = tokens.filter((x) => x.group === t.group && x.id !== t.id && !followers.has(x.id));
+  // A colour that follows the text around it (a theme's secondary button) has no colour of its own to follow or take.
+  const others = tokens.filter(
+    (x) => x.group === t.group && x.id !== t.id && !followers.has(x.id) && !(x.group === 'color' && followsText(followedText(tokens, x.id)))
+  );
   // What the menu shows is what Remove sends: text styles cannot keep a plain value.
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.
   const keepable = t.group !== 'text' && !propUses && !(used && darkBlocksKeep(state, t));

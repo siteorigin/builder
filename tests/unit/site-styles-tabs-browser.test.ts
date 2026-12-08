@@ -206,11 +206,11 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     const group = pane.getByRole('group', { name: 'Secondary buttons' });
     await expect.poll(() => group.isVisible()).toBe(true);
     expect(await pane.locator('.ss-btn-note').textContent()).toMatch(
-      /Filled buttons take Brand, Brand \(strong\) and Text on brand color, in Colors\. Outlined ones take the colors below/
+      /Filled buttons take Brand, Brand \(strong\) and Text on brand color, in Colors\. Outlined ones take Secondary button and Secondary button edge, below, and the text around them on dark and brand sections/
     );
     expect(await group.locator('.ss-follows').allTextContents()).toEqual([
       expect.stringContaining('Same as the text around it'),
-      expect.stringContaining('Same as a shade of the text around it')
+      expect.stringContaining('Same as a shade of the button’s text')
     ]);
     expect(await group.getByRole('textbox', { name: /Secondary button edge width/ }).inputValue()).toBe('1');
     const plain = await sample();
@@ -226,14 +226,19 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     s.tokens.overrides = {
       ...s.tokens.overrides,
       'color.button-secondary': '#1f5a4c',
-      'color.button-secondary-edge': '#d98f48',
+      'color.button-secondary-edge': '#8a4b12',
       'space.button-secondary-edge': '3px'
     };
     await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
-    await expect.poll(sample).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(217, 143, 72)', width: '3px' });
-    expect(await group.locator('input.ss-hex').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual([
+    await expect.poll(sample).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(138, 75, 18)', width: '3px' });
+    expect(await group.locator('input.ss-hex').evaluateAll((els) => els.map((e) => (e as unknown as { value: string }).value))).toEqual([
       '#1f5a4c',
-      '#d98f48'
+      '#8a4b12'
     ]);
+    expect(await group.locator('.ss-contrast-flags').count()).toBe(0);
+    // Hard to read on the page: said where the colours are chosen, not only in Colors.
+    s.tokens.overrides = { ...s.tokens.overrides, 'color.button-secondary': '#d8d8d8' };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(() => group.locator('.ss-contrast-flags').count()).toBeGreaterThan(0);
   });
 });
