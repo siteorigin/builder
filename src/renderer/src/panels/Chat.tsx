@@ -534,23 +534,29 @@ export function Chat() {
   const cycles = useRef<Promise<void>>(Promise.resolve());
   // How many moves between conversations there had been once this shortcut's last move began.
   const ownMove = useRef(-1);
+  // Whether a message is on its way, as of the last render: a press waiting its turn reads it when that comes.
+  const sendingNow = useRef(sending);
+  sendingNow.current = sending;
   const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
   cycleKey.current = (e) => {
     if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
     const key = getState().snapshot?.workspaceKey;
-    if (clearingHistory || !conversation || !key) return;
+    // A message on its way to main goes to the conversation it was written in: no switch meanwhile.
+    if (clearingHistory || sending || !conversation || !key) return;
     const delta = e.shiftKey ? -1 : 1;
     const mark = navigationMark();
     cycles.current = cycles.current.then(async () => {
       const moved = () => navigationMark() !== mark && navigationMark() !== ownMove.current;
       if (moved()) return;
+      // After any pin, archive or move a closed manager is still saving: the order is the one it left.
+      await afterOrganizing();
       const listed = await api.ai.conversations().catch((err: Error) => {
         if (getState().snapshot?.workspaceKey === key) toast(err.message || 'Could not list the earlier conversations.', 'error');
         return null;
       });
-      if (!listed || moved() || getState().snapshot?.workspaceKey !== key) return;
+      if (!listed || moved() || sendingNow.current || getState().snapshot?.workspaceKey !== key) return;
       const order = arrange(listed.list, listed.organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
       // From the conversation main has open: a switch asked for before this press has opened there by the time the
       // list is read (both wait their turn in main), even while it is still being shown here.
