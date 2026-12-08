@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFil
 import { basename, join } from 'node:path';
 import sharp from 'sharp';
 import { createProject, eventually, launch, openInspector, scratch, step, withTimeout } from './harness.mjs';
-import { ascii, tiff } from '../unit/fixtures/photos.ts';
+import { short, tiff } from '../unit/fixtures/photos.ts';
 
 /** A record's copies in one format, as their widths. */
 const widthsIn = (record, ext) => (record.variants ?? []).filter((v) => v.file.endsWith(`.${ext}`)).map((v) => v.width);
@@ -309,7 +309,7 @@ await sharp({ create: { width: 900, height: 600, channels: 3, background: '#6080
   .tiff({ compression: 'lzw' })
   .toFile(sitePlan);
 const booklet = join(WORK, 'booklet.tiff');
-writeFileSync(booklet, tiff(true, { ifd0: [ascii(0x013b, 'one')], ifd1: [ascii(0x013b, 'two')] }));
+writeFileSync(booklet, tiff(true, { ifd0: [short(true, 0x0100, 8)], ifd1: [short(true, 0x0100, 8)] }));
 // The native chooser answers with the next batch, and records what it offered.
 await app.evaluate(({ dialog }) => {
   globalThis.chosen = [];
@@ -378,7 +378,6 @@ assert.match(
   /Can’t be added: it is not an image/,
   'the unsupported file is named as one that can’t be added'
 );
-if (process.env.SHOT) await win.screenshot({ path: process.env.SHOT });
 // Nothing is written while the author decides.
 assert.deepEqual(
   Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).sort(),

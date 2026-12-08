@@ -515,7 +515,11 @@ const TIFF_REASONS = {
   incomplete:
     'it is incomplete: the end of the picture is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy.',
   pages: 'it is a TIFF with more than one page. Export the page you want as an image of its own, then add that.',
-  float: 'it is a greyscale TIFF in floating point, which can’t be converted. Save it as 8-bit or 16-bit in an image editor, then add that.'
+  preview: 'its first image is only a small preview, as in a camera raw file. Export the full picture as JPEG or PNG, then add that.',
+  channels:
+    'it has extra channels beside its colors that can’t be converted. Flatten it in an image editor and save it as JPEG or PNG, then add that.',
+  samples:
+    'it stores its colors as 32-bit or floating-point numbers, which can’t be converted. Save it as 8-bit or 16-bit in an image editor, then add that.'
 };
 
 /** The end of "{file} was not imported because …" for a TIFF the decoder refused (an unusual compression, say). */

@@ -765,11 +765,12 @@ function filterPhotoshop(block: Buffer, found: PhotoMetadata): Buffer | null {
 
 /**
  * What a TIFF file's first directory says of it, or why it can't be converted: 'damaged' (its directories can't be
- * followed), 'incomplete' (cut short), 'pages' (it holds more than one), or 'float' (greyscale in floating point,
- * which the decoder turns black).
+ * followed), 'incomplete' (cut short), 'pages' (it holds more than one), 'preview' (its first image is a small stand-in
+ * for one kept elsewhere, as in camera raw files), 'channels' (it has channels the decoder would take for
+ * transparency), or 'samples' (colours in floating point, signed or over 16 bits, which come out black or white).
  */
 export type TiffFile =
-  | { problem: 'damaged' | 'incomplete' | 'pages' | 'float' }
+  | { problem: 'damaged' | 'incomplete' | 'pages' | 'preview' | 'channels' | 'samples' }
   | {
       /** The size it is shown at: turned as its orientation says. */
       width: number;
@@ -778,47 +779,50 @@ export type TiffFile =
       alpha: boolean;
     };
 
-/** A classic TIFF's structure, read without decoding; null when the bytes don't start as one (II*\0 or MM\0*). */
+/**
+ * A classic TIFF's structure, read without decoding; null when the bytes don't start as one (II*\0 or MM\0*). Only
+ * single values are read, never a table whose length the file chooses. Pixel data cut short is left for the decoder.
+ */
 export function tiffFile(buf: Buffer): TiffFile | null {
   if (sniffImageType(buf.subarray(0, 4)) !== 'image/tiff') return null;
   try {
     const t = new Tiff(buf);
     const first = t.u32(4);
     const fields = t.ifd(first);
-    const numbers = (tag: number): number[] => {
-      const f = fields.find((x) => x.tag === tag);
-      if (!f || (f.type !== 3 && f.type !== 4)) return [];
+    const field = (tag: number) => fields.find((f) => f.tag === tag);
+    /** The first value of a SHORT or LONG field. */
+    const value = (tag: number): number | undefined => {
+      const f = field(tag);
+      if (!f || (f.type !== 3 && f.type !== 4) || !f.count) return undefined;
       // A value that lies past the end of the file was not read.
-      if (f.value.length !== f.count * TYPE_SIZE[f.type]) throw new RangeError('cut short');
-      return Array.from({ length: f.count }, (_, k) =>
-        f.type === 3
-          ? t.le
-            ? f.value.readUInt16LE(k * 2)
-            : f.value.readUInt16BE(k * 2)
-          : t.le
-            ? f.value.readUInt32LE(k * 4)
-            : f.value.readUInt32BE(k * 4)
-      );
+      if (f.value.length < TYPE_SIZE[f.type]) throw new RangeError('cut short');
+      if (f.type === 3) return t.le ? f.value.readUInt16LE(0) : f.value.readUInt16BE(0);
+      return t.le ? f.value.readUInt32LE(0) : f.value.readUInt32BE(0);
     };
     // The next directory is the next page. Thumbnails kept inside a page's own directory are not pages.
     const next = t.u32(first + 2 + fields.length * 12);
     if (next) {
-      if (next === first) return { problem: 'damaged' };
-      t.ifd(next);
-      return { problem: 'pages' };
+      let page = false;
+      try {
+        page = next !== first && t.ifd(next).some((f) => f.tag === 0x0100);
+      } catch {
+        // A link that leads to no directory.
+      }
+      return { problem: page ? 'pages' : 'damaged' };
     }
-    const [width] = numbers(0x0100);
-    const [height] = numbers(0x0101);
-    // Strips or tiles: where the pixels are, and how long each run of them is.
-    const tiled = fields.some((f) => f.tag === 0x0144);
-    const at = numbers(tiled ? 0x0144 : 0x0111);
-    const lengths = numbers(tiled ? 0x0145 : 0x0117);
-    if (!width || !height || !at.length) return { problem: 'damaged' };
-    if (at.some((offset, k) => offset + (lengths[k] ?? 1) > buf.length)) return { problem: 'incomplete' };
-    const photometric = numbers(0x0106)[0];
-    if (numbers(0x0153)[0] === 3 && (photometric === 0 || photometric === 1)) return { problem: 'float' };
-    const alpha = numbers(0x0152).length > 0 || (photometric === 2 && (numbers(0x0115)[0] ?? 1) > 3);
-    const orientation = numbers(TAG.orientation)[0] ?? 1;
+    // NewSubfileType's first bit: a reduced-resolution copy of another image in the file.
+    if ((value(0x00fe) ?? 0) & 1) return { problem: 'preview' };
+    const width = value(0x0100);
+    const height = value(0x0101);
+    // Strips or tiles: where its pixels are.
+    if (!width || !height || !(field(0x0111) ?? field(0x0144))) return { problem: 'damaged' };
+    const format = value(0x0153) ?? 1;
+    if ((format !== 1 && format !== 4) || (value(0x0102) ?? 1) > 16) return { problem: 'samples' };
+    // ExtraSamples: one channel of transparency, premultiplied (1) or not (2), and nothing else.
+    const extra = field(0x0152);
+    if (extra && (extra.count !== 1 || (value(0x0152) !== 1 && value(0x0152) !== 2))) return { problem: 'channels' };
+    const alpha = !!extra || (value(0x0106) === 2 && (value(0x0115) ?? 1) > 3);
+    const orientation = value(TAG.orientation) ?? 1;
     const turned = orientation >= 5 && orientation <= 8;
     return { width: turned ? height : width, height: turned ? width : height, alpha };
   } catch {
@@ -826,6 +830,9 @@ export function tiffFile(buf: Buffer): TiffFile | null {
     return { problem: 'incomplete' };
   }
 }
+
+/** The largest XMP or IPTC field read for credits: far past any real one, and quick to filter. */
+const MAX_TIFF_METADATA = 4 * 1024 * 1024;
 
 /**
  * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
@@ -836,18 +843,21 @@ export function tiffCredits(buf: Buffer): PhotoCredits {
   try {
     const t = new Tiff(buf);
     const fields = t.ifd(t.u32(4));
-    const value = (tag: number) => fields.find((f) => f.tag === tag)?.value;
+    const field = (tag: number) => fields.find((f) => f.tag === tag && f.value.length && f.value.length <= MAX_TIFF_METADATA);
     const exif = filterExif(buf).credits;
     if (exif) credits.tiff = exif;
-    const xmp = value(0x02bc);
-    const filtered = xmp?.length ? filterXmp(xmp).credits : null;
+    const xmp = field(0x02bc);
+    const filtered = xmp ? filterXmp(xmp.value).credits : null;
     if (filtered) credits.xmp = filtered;
     // IPTC is a tag of its own (the bare datasets), or one resource of Photoshop's block.
-    const iptc = value(0x83bb);
-    const photoshop = value(0x8649);
+    const iptc = field(0x83bb);
+    const photoshop = field(0x8649);
     const found: PhotoMetadata = { location: false, device: false };
+    // Some writers store the datasets as 32-bit words, which a little-endian file holds back to front.
+    let datasets = iptc?.value;
+    if (datasets && iptc!.type === 4 && datasets[0] !== 0x1c && datasets[3] === 0x1c) datasets = Buffer.from(datasets).swap32();
     const block =
-      (iptc?.length ? filterPhotoshop(photoshopIptc(iptc), found) : null) ?? (photoshop?.length ? filterPhotoshop(photoshop, found) : null);
+      (datasets ? filterPhotoshop(photoshopIptc(datasets), found) : null) ?? (photoshop ? filterPhotoshop(photoshop.value, found) : null);
     if (block) credits.iptc = block;
   } catch {
     // Metadata that can't be followed gives no credits: the picture converts all the same.

@@ -27,7 +27,7 @@ import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
-import { ascii, be32, cameraExif, le32, short, tiff, undef, type Entry } from './fixtures/photos';
+import { ascii, be32, le32, short, tiff, undef, xmpPacket, type Entry } from './fixtures/photos';
 
 /**
  * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but a busy runner runs the suite with
@@ -120,7 +120,7 @@ const { downloadUrlImages } = await import('../../src/main/url-images');
 const { generateProject } = await import('../../src/generator/index');
 const { heicDecoder } = await import('../../src/main/project/photo-convert');
 const { WEB_EDGE: WORKER_WEB_EDGE } = await import('../../src/main/project/image-variants');
-const { cleanPhoto, photoMetadata } = await import('../../src/main/project/photo-metadata');
+const { cleanPhoto, copyColourProfile, photoMetadata } = await import('../../src/main/project/photo-metadata');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { assetUsages } = await import('@pipeline/apply');
@@ -1511,11 +1511,11 @@ async function importedBytes(project: string, path: string) {
 describe('importing a TIFF image (#4639)', () => {
   it('is offered by the chooser and reviewed as a conversion with its displayed size, in either byte order', async () => {
     expect(IMPORT_IMAGE_EXTENSIONS).toEqual(expect.arrayContaining(['tif', 'tiff']));
-    for (const [name, le] of [
-      ['scan.tif', true],
-      ['SCAN.TIFF', false]
+    for (const [name, le, orientation] of [
+      ['scan.tif', true, 6],
+      ['SCAN.TIFF', false, 5]
     ] as const) {
-      const bytes = tiffImage({ width: 3000, height: 200 }, [short(le, 0x0112, 6)], { le });
+      const bytes = tiffImage({ width: 3000, height: 200 }, [short(le, 0x0112, orientation)], { le });
       expect(bytes.toString('latin1', 0, 4)).toBe(le ? 'II*\0' : 'MM\0*');
       // No system decoder is needed, unlike a HEIC photo.
       expect(await reviewOf(sourceFile(name, bytes), false)).toEqual({
@@ -1527,7 +1527,7 @@ describe('importing a TIFF image (#4639)', () => {
         fingerprint: sha(bytes),
         width: 200,
         height: 3000,
-        copy: { format: 'JPEG', ...webCopySize(200, 3000) }
+        copy: { format: 'JPEG', width: 171, height: 2560 }
       });
     }
   });
@@ -1536,14 +1536,20 @@ describe('importing a TIFF image (#4639)', () => {
     'stores an upright JPEG with the author’s credits and nothing else the file said',
     async () => {
       const stored = await turnedPixels(300, 400);
-      const exif = cameraExif(true, 6);
-      expect(exif.includes('SERIAL-12345')).toBe(true);
+      const packed = (tag: number, value: string): Entry => undef(tag, Buffer.from(value, 'utf8'));
       const bytes = tiffImage({ width: 400, height: 300, data: stored }, [
         short(true, 0x0112, 6),
         ascii(0x010f, 'Acme'),
+        ascii(0x0110, 'Phone X'),
         ascii(0x013b, 'Jane Doe Photography'),
         ascii(0x8298, '(c) 2026 Jane Doe'),
-        iptcTag('Jane Doe', 'Cape Town', '(c) Jane')
+        packed(
+          0x02bc,
+          xmpPacket(
+            '<dc:creator><rdf:Seq><rdf:li>Jane from XMP</rdf:li></rdf:Seq></dc:creator><exif:GPSLatitude>51,30N</exif:GPSLatitude><aux:SerialNumber>SERIAL-12345</aux:SerialNumber>'
+          )
+        ),
+        iptcTag('Jane from IPTC', 'Cape Town', '(c) Jane')
       ]);
       const project = temp('project');
       const path = sourceFile('Studio scan.tiff', bytes);
@@ -1553,8 +1559,9 @@ describe('importing a TIFF image (#4639)', () => {
       await expectUpright(written, 300, 400);
       expect(written.includes('Jane Doe Photography')).toBe(true);
       expect(written.includes('(c) 2026 Jane Doe')).toBe(true);
-      expect(written.includes('Acme')).toBe(false);
-      expect(written.includes('Cape Town')).toBe(false);
+      expect(written.includes('Jane from XMP')).toBe(true);
+      expect(written.includes('Jane from IPTC')).toBe(true);
+      for (const secret of ['Acme', 'Phone X', 'Cape Town', '51,30N', 'SERIAL-12345']) expect(written.includes(secret), secret).toBe(false);
       expect(photoMetadata(written)).toEqual({ location: false, device: false });
       expect(readFileSync(path).equals(bytes)).toBe(true);
     },
@@ -1570,7 +1577,8 @@ describe('importing a TIFF image (#4639)', () => {
       expect(await reviewOf(sourceFile('cutout.tif', clear))).toMatchObject({ action: 'convert', copy: { format: 'JPEG or PNG' } });
       const png = await importedBytes(temp('project'), sourceFile('cutout.tif', clear));
       expect(png.record.mime).toBe('image/png');
-      expect((await sharp(png.bytes).stats()).isOpaque).toBe(false);
+      const { data } = await sharp(png.bytes).raw().toBuffer({ resolveWithObject: true });
+      expect([data[3], data[64 * 40 * 4 + 3]]).toEqual([0, 255]);
       expect(png.bytes.includes('Ana Field')).toBe(true);
       expect(png.bytes.includes('(c) Ana')).toBe(true);
       expect(png.bytes.includes('Cape Town')).toBe(false);
@@ -1589,27 +1597,32 @@ describe('importing a TIFF image (#4639)', () => {
         .toBuffer();
       const { record, bytes: written } = await importedBytes(temp('project'), sourceFile('wide.tif', bytes));
       expect(record).toMatchObject({ mime: 'image/jpeg', width: 120, height: 80 });
-      const profile = (await sharp(written).metadata()).icc;
-      expect(profile?.toString('latin1', 16, 20)).toBe('RGB ');
-      expect(profile!.length).toBeGreaterThan(0);
+      // The source's own profile as a copy carries one: its colours, with nothing about who or what made it.
+      expect((await sharp(written).metadata()).icc).toEqual(copyColourProfile((await sharp(bytes).metadata()).icc!));
+      const shown = await pixel(written, 60, 40);
+      expect(Math.abs(shown.r - 200) + Math.abs(shown.g - 50) + Math.abs(shown.b - 50)).toBeLessThan(15);
     },
     IMAGE_WORK_MS
   );
 
   it('refuses what it cannot convert in the review and the import alike, writing nothing', async () => {
     const one = tiffImage({ width: 8, height: 8 });
-    const pages = tiffImage({ width: 8, height: 8 }, [], { nextPage: [ascii(0x013b, 'page two')] });
+    const pages = tiffImage({ width: 8, height: 8 }, [], { nextPage: [short(true, 0x0100, 8), short(true, 0x0101, 8)] });
+    const dangling = tiffImage({ width: 8, height: 8 }, [], { nextPage: [] });
     const looped = Buffer.from(one);
     looped.writeUInt32LE(8, 10 + looped.readUInt16LE(8) * 12);
     const cases: Array<[string, Buffer, RegExp]> = [
       ['pages.tif', pages, /^it is a TIFF with more than one page\. Export the page you want/],
       ['loop.tif', looped, /^it is damaged/],
-      ['cut.tif', one.subarray(0, one.length - 10), /^it is incomplete/],
+      ['dangling.tif', dangling, /^it is damaged/],
       ['stub.tif', one.subarray(0, 20), /^it is incomplete/],
       ['renamed.tif', await noisy(20, 20, 'jpeg'), /^it is not a TIFF image/],
       ['empty.tif', Buffer.alloc(0), /^the file is empty/],
       ['poster.tif', tiffImage({ width: 20_000, height: 6_000, data: Buffer.alloc(4) }), /^it is over 100 megapixels/],
-      ['depth.tif', tiffImage({ width: 8, height: 8, channels: 1 }, [short(true, 0x0153, 3)]), /^it is a greyscale TIFF in floating point/]
+      ['raw.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x00fe, 1)]), /^its first image is only a small preview/],
+      ['spot.tif', tiffImage({ width: 8, height: 8, channels: 4 }, [short(true, 0x0152, 0)]), /^it has extra channels/],
+      ['float.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x0153, 3)]), /^it stores its colors as 32-bit/],
+      ['deep.tif', tiffImage({ width: 8, height: 8, channels: 1 }, [short(true, 0x0102, 32)]), /^it stores its colors as 32-bit/]
     ];
     later.requests = [];
     for (const [name, bytes, reason] of cases) {
@@ -1627,10 +1640,19 @@ describe('importing a TIFF image (#4639)', () => {
   });
 
   it('says how to recover when the decoder cannot read a TIFF its header allows', async () => {
-    const path = sourceFile('odd.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x0103, 34712)]));
-    expect(await reviewOf(path)).toMatchObject({ action: 'convert' });
-    const project = temp('project');
-    await expect(importAsset(project, path, [])).rejects.toThrow(/^odd\.tif was not imported because it could not be converted/);
-    expect(readdirSync(project)).toEqual([]);
+    const whole = tiffImage({ width: 8, height: 8 });
+    for (const [name, bytes] of [
+      ['odd.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x0103, 34712)])],
+      // Its directory is whole, but the end of its pixels is missing.
+      ['cut.tif', whole.subarray(0, whole.length - 10)]
+    ] as const) {
+      const path = sourceFile(name, bytes);
+      expect(await reviewOf(path)).toMatchObject({ action: 'convert' });
+      const project = temp('project');
+      await expect(importAsset(project, path, [])).rejects.toThrow(
+        `${name} was not imported because it could not be converted. Open it in an image editor and save it as JPEG or PNG`
+      );
+      expect(readdirSync(project)).toEqual([]);
+    }
   });
 });
