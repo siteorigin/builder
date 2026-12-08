@@ -176,7 +176,8 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     terms: wxrTerms(channel),
     authors: childElements(channel, 'wp:author').map((a) => {
       const login = childText(a, 'wp:author_login').trim();
-      return { login, name: childText(a, 'wp:author_display_name').trim(), slug: authorSlug(login) };
+      const id = childText(a, 'wp:author_id').trim();
+      return { login, ...(id ? { id } : {}), name: childText(a, 'wp:author_display_name').trim(), slug: authorSlug(login) };
     })
   };
   const { children } = channel;

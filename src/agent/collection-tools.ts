@@ -458,8 +458,8 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'entry':
       return anchor ? null : `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}`;
     case 'collection':
-      // A term's archive after it, so a value read and sent back keeps it (#3140).
-      return `${COLLECTION_LINK_PREFIX}${l.target}${l.term ? `/${l.term.taxonomy}/${l.term.id}` : ''}`;
+      // A term's archive after it, or an author's (#4339), so a value read and sent back keeps it (#3140).
+      return `${COLLECTION_LINK_PREFIX}${l.target}${l.term ? `/${l.term.taxonomy}/${l.term.id}` : l.authorId ? `/author/${l.authorId}` : ''}`;
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${l.target}`;
     case 'document':

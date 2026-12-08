@@ -317,6 +317,44 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
   };
 }
 
+/**
+ * Finds the author of the site's directory whose archive in a collection has its first page at an address (lowercase,
+ * without a query or section) while no published entry of the collection credits them, so the archive is not there
+ * yet: it will be once one does (#4339), as a term's is (termArchiveAwaiter). None when the collection, its author
+ * archives or the author is gone, when a published entry credits them, or for any other address.
+ */
+export function authorArchiveAwaiter(state: ProjectState): (collectionId: string, path: string) => string | undefined {
+  const authors = projectAuthors(state);
+  const published = new Map<string, Set<string>>();
+  const credited = (collection: Collection) => {
+    let ids = published.get(collection.settings.id);
+    if (ids) return ids;
+    ids = new Set<string>();
+    for (const e of Object.values(collection.entries))
+      if (e && typeof e === 'object' && !isDraftEntry(e)) for (const id of entryAuthorIds(e)) ids.add(id);
+    published.set(collection.settings.id, ids);
+    return ids;
+  };
+  return (collectionId, path) => {
+    const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+    const prefix: unknown = collection?.settings?.route;
+    if (
+      !collection?.entries ||
+      typeof collection.entries !== 'object' ||
+      collection.settings?.id !== collectionId ||
+      !hasAuthorArchives(collection.settings) ||
+      typeof prefix !== 'string' ||
+      prefix === '/' ||
+      validateRoute(prefix)
+    )
+      return undefined;
+    const at = authorArchiveTail(prefix, path);
+    if (!at || at.page !== 1) return undefined;
+    const author = Object.values(authors).find((a) => typeof a?.slug === 'string' && a.slug.toLowerCase() === at.slug);
+    return author && !credited(collection).has(author.id) ? author.id : undefined;
+  };
+}
+
 /** The key a term's archive is known by in termArchiveRoutes: its collection, grouping and ID. */
 export const termArchiveKey = (collectionId: string, term: ArchiveTerm): string => `${collectionId}\n${term.taxonomy}\n${term.id}`;
 
@@ -462,6 +500,9 @@ export function linkRoutes(state: ProjectState): RichRoutes {
   for (const p of archivePages(state)) {
     const at = p.route.toLowerCase();
     if (p.term && p.page === 1 && !Object.hasOwn(out, at)) out[at] = { type: 'collection', target: p.collectionId, term: { ...p.term } };
+    // An author's (#4339), read back the same way.
+    else if (p.authorId && p.page === 1 && !Object.hasOwn(out, at))
+      out[at] = { type: 'collection', target: p.collectionId, authorId: p.authorId };
   }
   if (isShopifyConnection(state.site.shopify)) out[STOREFRONT_LINK_PREFIX] = { type: 'storefront', target: 'shop' };
   return out;
@@ -474,7 +515,9 @@ export function linkRoutes(state: ProjectState): RichRoutes {
 export function linkShown(state: ProjectState, hasFeed: () => boolean = () => true): (link: LinkValue) => boolean {
   const routes = Object.values(linkRoutes(state));
   const entries = new Set(routes.flatMap((l) => (l.type === 'entry' ? [l.target] : [])));
-  const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
+  const terms = new Set(
+    routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : l.authorId ? [authorArchiveKey(l.target, l.authorId)] : []))
+  );
   // And a link to the site's feed while the site has none (#3139).
   let feed: boolean | undefined;
   return (l) =>
@@ -482,11 +525,13 @@ export function linkShown(state: ProjectState, hasFeed: () => boolean = () => tr
       ? entries.has(l.target)
       : l.type === 'collection' && l.term
         ? terms.has(termArchiveKey(l.target, l.term))
-        : l.type === 'feed'
-          ? (feed ??= hasFeed())
-          : l.type === 'storefront'
-            ? isShopifyConnection(state.site.shopify)
-            : true;
+        : l.type === 'collection' && l.authorId
+          ? terms.has(authorArchiveKey(l.target, l.authorId))
+          : l.type === 'feed'
+            ? (feed ??= hasFeed())
+            : l.type === 'storefront'
+              ? isShopifyConnection(state.site.shopify)
+              : true;
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

@@ -342,7 +342,7 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
               .join(' and ')}
             {l.to
               ? l.pending
-                ? `, and sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : 'filed under that category'}`} is published`
+                ? `, and sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : /\/author\/[^/]+\/$/.test(l.to) ? 'crediting that author' : 'filed under that category'}`} is published`
                 : `, kept working: it sends visitors to ${l.to}`
               : ''}
           </li>
@@ -1192,6 +1192,14 @@ export function PostImportReviewModal({
       : '',
     chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${someOf(chosen.newTerms.tags)}` : ''
   ].filter(Boolean);
+  // The site's author profiles the posts are credited to (#4339): those made, by name, and those found from an earlier import.
+  const authors = chosen.authors;
+  const authorsSaid = authors
+    ? [
+        authors.created.length ? `New: ${someOf(authors.created)}` : '',
+        authors.matched ? `${plural(authors.matched, 'profile', 'profiles')} already in the site’s directory, kept as they are` : ''
+      ].filter(Boolean)
+    : [];
   // Reasons naming many items keep the summary to their counts; every name is in the list under it.
   const skippedLong = preview.skipped.join(' ').length > 240;
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
@@ -1353,7 +1361,7 @@ export function PostImportReviewModal({
   );
   // What the old addresses come to: the posts' and pages' own and the posts' categories' and tags' archives, counted
   // together. Those kept for drafts start working once their posts or pages are published; those of a term no published
-  // post is filed under yet, once one is.
+  // post is filed under yet, or of an author no published post credits (#4339), once one is.
   const addressesLost = postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length;
   const addressesSaid = (() => {
     const pending = postAddresses.pending + preview.pageAddresses.pending;
@@ -1363,9 +1371,7 @@ export function PostImportReviewModal({
       pending
         ? `${pending.toLocaleString()} once ${pending === 1 ? `its ${postAddresses.pending ? 'post' : 'page'} is` : `their ${!preview.pageAddresses.pending ? 'posts are' : !postAddresses.pending ? 'pages are' : 'posts and pages are'}`} published`
         : '',
-      filing
-        ? `${filing.toLocaleString()} once a post filed under ${filing === 1 ? 'its category or tag' : 'their categories or tags'} is published`
-        : ''
+      filing ? `${filing.toLocaleString()} once a post in ${filing === 1 ? 'its archive' : 'their archives'} is published` : ''
     ]
       .filter(Boolean)
       .join(', ');
@@ -2229,6 +2235,18 @@ export function PostImportReviewModal({
               ) : (
                 <ul className="import-summary-list">
                   {newTerms.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              )
+            ],
+            authorsSaid.length > 0 && [
+              'Author profiles',
+              authorsSaid.length === 1 ? (
+                <span data-testid="post-import-authors">{authorsSaid[0]}</span>
+              ) : (
+                <ul className="import-summary-list" data-testid="post-import-authors">
+                  {authorsSaid.map((t) => (
                     <li key={t}>{t}</li>
                   ))}
                 </ul>

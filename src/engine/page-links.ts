@@ -62,6 +62,12 @@ export function settleTermLinks(state: ProjectState, collectionId: string, renam
   }
 }
 
+/** Links to the archive of author `authorId` in any collection (#4339), once the author is removed: each goes to its collection's index. */
+export function settleAuthorLinks(state: ProjectState, authorId: string): void {
+  for (const collectionId of Object.keys(state.collections ?? {}))
+    for (const { link } of collectionLinkUses(state, collectionId)) if (link.authorId === authorId) delete link.authorId;
+}
+
 function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', target: string | ReadonlySet<string>): PageLinkUse[] {
   const out: PageLinkUse[] = [];
   const seen = new Set<object>();

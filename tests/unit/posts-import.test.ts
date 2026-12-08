@@ -824,7 +824,16 @@ describe('planning an import', () => {
       tags: { label: 'Tags', terms: { bread: { label: 'Bread' } } }
     });
     const entries = Object.values(posts.entries);
-    const sam = [{ credit: 'Sam Baker' }];
+    // The posts' WordPress user is an author profile of the site's directory (#4339), known by the site and their ID.
+    const [samId] = Object.keys(after.authors!.authors);
+    expect(after.authors!.authors[samId]).toEqual({
+      id: samId,
+      name: 'Sam Baker',
+      slug: 'sam',
+      retired: false,
+      imported: { kind: 'wordpress', site: 'https://riverside.example', authorId: '1' }
+    });
+    const sam = [{ authorId: samId }];
     expect(entries.map((e) => [e.title, e.slug, e.publishedAt, e.draft, e.authors])).toEqual([
       ['Winter workshop & tasting', 'winter-workshop', '2019-03-01', false, sam],
       ['Spring menu', 'spring-menu', '2019-04-02', false, sam],
@@ -851,14 +860,14 @@ describe('planning an import', () => {
       { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
       { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
       { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
-      { from: '/author/sam/', custom: true, to: '/blog/', archiveOf: 'posts' },
+      { from: '/author/sam/', custom: true, to: '/blog/author/sam/', archiveOf: 'posts' },
       { from: '/feed/', custom: true, to: '/rss.xml' }
     ]);
     expect(resolveRedirects(after, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []))).toEqual([
       ['/category/news/', '/blog/category/news/'],
       ['/category/workshops/', '/blog/category/workshops/'],
       ['/tag/bread/', '/blog/tag/bread/'],
-      ['/author/sam/', '/blog/']
+      ['/author/sam/', '/blog/author/sam/']
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.

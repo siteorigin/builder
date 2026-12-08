@@ -63,7 +63,7 @@ export const AUTHOR_SAME_AS = z.array(AUTHOR_URL).max(MAX_AUTHOR_PROFILES, `An a
  * Whether `site` is a WordPress site's key as an import writes it (wordpressSiteKey): its http(s) origin and installation
  * path, nothing else. A user name or password, a query or a fragment never reaches the public directory.
  */
-function isWordpressSiteKey(site: string): boolean {
+export function isWordpressSiteKey(site: string): boolean {
   try {
     const url = new URL(site);
     return /^https?:$/.test(url.protocol) && !url.username && !url.password && `${url.origin}${url.pathname.replace(/\/+$/, '')}` === site;

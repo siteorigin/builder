@@ -416,6 +416,11 @@ export function linkFromTarget(
   if (t.startsWith(COLLECTION_LINK_PREFIX)) {
     // Or one of its terms' archive, written after it: `collection:posts/categories/soil`.
     const [id, taxonomy, term, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
+    // Or one of the site's authors' archive in it (#4339): `collection:posts/author/au_ana12345`.
+    if (taxonomy === AUTHOR_LINK_FOLDER)
+      return COLLECTION_ID_RE.test(id) && !more.length && /^au_[a-z0-9]{4,32}$/.test(term ?? '')
+        ? { type: 'collection', target: id, authorId: term, ...tab }
+        : null;
     if (
       !COLLECTION_ID_RE.test(id) ||
       more.length ||
@@ -499,7 +504,7 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
     case 'entry':
       return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
     case 'collection':
-      return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : ''}`;
+      return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : link.authorId ? `/${AUTHOR_LINK_FOLDER}/${link.authorId}` : ''}`;
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${link.target}`;
     case 'document':
@@ -533,6 +538,8 @@ export function entryTarget(text: string): { target: string; query?: string } {
 
 /** How a link to a collection's index is written as text: `collection:` and the collection's ID, which never changes. */
 export const COLLECTION_LINK_PREFIX = 'collection:';
+/** What names an author's archive after a collection's ID in a link's text form (`collection:posts/author/au_…`, #4339). */
+const AUTHOR_LINK_FOLDER = 'author';
 
 /** How a link to a page of the Shopify storefront is written as text: `storefront:shop`, `storefront:products/{handle}`. */
 export const STOREFRONT_LINK_PREFIX = 'storefront:';

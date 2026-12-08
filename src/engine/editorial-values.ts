@@ -20,6 +20,7 @@ export function toEditorialLink(link: LinkValue | undefined): EditorialLink | un
     ...(link.anchor ? { anchor: link.anchor } : {}),
     ...(link.query ? { query: link.query } : {}),
     ...(link.term ? { term: { taxonomy: link.term.taxonomy, id: link.term.id } } : {}),
+    ...(link.authorId ? { authorId: link.authorId } : {}),
     ...(link.newTab ? { newTab: true } : {}),
     ...(link.rel?.length ? { rel: [...link.rel] } : {}),
     ...(link.count ? { count: link.count.event !== undefined ? { event: link.count.event } : {} } : {})
@@ -34,6 +35,7 @@ export function fromEditorialLink(link: EditorialLink): LinkValue {
     ...(link.anchor ? { anchor: link.anchor } : {}),
     ...(link.query ? { query: link.query } : {}),
     ...(link.term ? { term: { taxonomy: link.term.taxonomy, id: link.term.id } } : {}),
+    ...(link.authorId ? { authorId: link.authorId } : {}),
     ...(link.newTab ? { newTab: true } : {}),
     ...(link.rel?.length ? { rel: [...link.rel] } : {}),
     ...(link.count ? { count: link.count.event !== undefined ? { event: link.count.event } : {} } : {})

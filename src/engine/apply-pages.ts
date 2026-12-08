@@ -272,12 +272,13 @@ export function relabelIndexLinks(state: ProjectState, collectionId: string, fro
     if (!Array.isArray(list) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) continue;
     let changed = false;
     const next = list.map((item: Record<string, unknown>) => {
-      const link = item?.link as { type?: unknown; target?: unknown; term?: unknown } | undefined;
-      // A link to one of its terms' archives reads as the term, not the collection (#3140).
+      const link = item?.link as { type?: unknown; target?: unknown; term?: unknown; authorId?: unknown } | undefined;
+      // A link to one of its terms' archives reads as the term, not the collection (#3140), and one to an author's as the author.
       if (
         link?.type !== 'collection' ||
         link.target !== collectionId ||
         link.term ||
+        link.authorId ||
         typeof item.label !== 'string' ||
         words(item.label) !== words(from)
       )

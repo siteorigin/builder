@@ -52,6 +52,7 @@ import {
   type RichRoutes
 } from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
+import { projectAuthors } from '@shared/authors';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
@@ -258,8 +259,10 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       // Or to one of its terms' archive instead, in text or a link field (#2278, #3140), which shows the term's words
       // alone while it has no published entry: the term must be one of the collection's.
       const term = collectionTerm(c!, l.term, label);
+      // Or to one of the site's authors' archive in it (#4339), while the author is in the directory: never both.
+      const authorId = !term && typeof l.authorId === 'string' && Object.hasOwn(projectAuthors(state), l.authorId) ? l.authorId : undefined;
       // An index is one list from its top: it has no sections to jump to, and opens a tab of its own when asked to.
-      return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
+      return { type, target, ...(term ? { term } : {}), ...(authorId ? { authorId } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
     case 'feed':
       // The site's RSS feed, which has one address: it goes there while the site has a feed, and shows its words alone

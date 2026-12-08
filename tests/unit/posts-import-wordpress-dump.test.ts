@@ -706,7 +706,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       ['/thema/events/', '/blog/category/events/'],
       ['/thema/news/', '/blog/category/news/'],
       ['/schlagwort/bread/', '/blog/tag/bread/'],
-      ['/author/sam/', '/blog/']
+      ['/author/sam/', '/blog/author/sam/']
     ]);
     expect(own.lost).toEqual([]);
     // No base of its own: WordPress's folders after the structure's front.
@@ -716,7 +716,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       ['/journal/category/events/', '/blog/category/events/'],
       ['/journal/category/news/', '/blog/category/news/'],
       ['/journal/tag/bread/', '/blog/tag/bread/'],
-      ['/journal/author/sam/', '/blog/']
+      ['/journal/author/sam/', '/blog/author/sam/']
     ]);
     // A base of its own leaves the front off, as WordPress does.
     expect((await redirectsOf('/journal/%postname%/', bases)).kept.map(([from]) => from)).toEqual([
@@ -783,7 +783,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     });
     expect(site.menus).toEqual([{ term: { id: '5', taxonomy: 'nav_menu', slug: 'main-menu', name: 'Main menu' }, locations: ['primary'] }]);
     // By user ID, with the slug of their public archive's address (its nicename): never their login.
-    expect(site.authors).toEqual([{ login: '1', name: 'Sam Baker', slug: 'sam' }]);
+    expect(site.authors).toEqual([{ login: '1', id: '1', name: 'Sam Baker', slug: 'sam' }]);
     // Each item's address as WordPress gives it, the attachment's and the menu item's too.
     expect(Object.fromEntries(site.items.map((i) => [i.id, i.link.slice(at.home.length)]))).toEqual(PATHS[at.structure]);
     const loaf = site.items.find((i) => i.id === '5')!;
