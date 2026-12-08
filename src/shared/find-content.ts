@@ -3,7 +3,7 @@
  * shared header and footer, each labelled by page, section and field. A replacement is one batch of ordinary edits,
  * reviewed against a dry run first, so it undoes in one step and shows every text and destination it changes.
  */
-import { entryByline, soleWrittenCredit, writtenCredits } from './authors';
+import { creditTextProblem, isProfileCredit, projectAuthors } from './authors';
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
@@ -87,7 +87,17 @@ export type ContentSetting =
   | { kind: 'site'; field: 'name' | 'description' }
   | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' }
   /** A detail of the site's publisher (Site details, Published by). */
-  | { kind: 'identity'; field: IdentityTextField };
+  | { kind: 'identity'; field: IdentityTextField }
+  /** A public detail of one of the site's authors (#4332): what every post crediting them shows. */
+  | { kind: 'author'; authorId: string; field: AuthorTextField };
+
+/** The details of an author of the site's directory Find reads: their name, role and bio. */
+export type AuthorTextField = 'name' | 'role' | 'bio';
+const AUTHOR_TEXT: Array<[AuthorTextField, string]> = [
+  ['name', 'Name'],
+  ['role', 'Role'],
+  ['bio', 'Bio']
+];
 
 /**
  * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
@@ -365,6 +375,8 @@ export function* contentFieldsInParts(
     for (const f of treeFields(state, t, true, alts)) out.push(f);
   }
   yield* entryFields(state, all, all && !wholeText, out);
+  // The site's author directory (#4332), after the entries that credit them.
+  for (const f of authorFields(state)) out.push(f);
   return out;
 }
 
@@ -473,6 +485,67 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
     out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
   return out;
 }
+
+/**
+ * The site's authors' public details (#4332), each read once from the directory, by name: the name every post crediting
+ * them shows, which a replacement renames (their address stays as it is), and their role and bio. Retired authors too,
+ * whose posts still show them.
+ */
+function authorFields(state: ProjectState): ContentField[] {
+  const owner: SiteOwner = { kind: 'site', id: 'site' };
+  const authors = Object.values(projectAuthors(state)).sort(
+    (a, b) => String(a.name).localeCompare(String(b.name)) || a.id.localeCompare(b.id)
+  );
+  const out: ContentField[] = [];
+  for (const a of authors) {
+    const where = (typeof a.name === 'string' && a.name.trim()) || 'Unnamed author';
+    for (const [field, label] of AUTHOR_TEXT) {
+      const value: unknown = a[field];
+      if (typeof value !== 'string' || !value.trim()) continue;
+      out.push(
+        settingField(
+          ['author', a.id, field],
+          owner,
+          'site',
+          value,
+          where,
+          'Authors',
+          label,
+          { kind: 'author', authorId: a.id, field },
+          { kind: 'author', authorId: a.id, field }
+        )
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * An entry's credits as Find reads them (#4332): each name written out, as written, and each author of the directory as
+ * `{ authorId, name }`, their name now, which Find reads in the directory instead (authorFields), never here. Null when it
+ * writes out no name, so there is nothing of its own to find.
+ */
+function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] | null {
+  if (!Array.isArray(e.authors)) return null;
+  const authors = projectAuthors(state);
+  const credits = (e.authors as unknown[]).map((c): unknown => {
+    if (isProfileCredit(c)) {
+      const name = Object.hasOwn(authors, c.authorId) ? authors[c.authorId].name : '';
+      return { authorId: c.authorId, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '' };
+    }
+    const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
+    return typeof credit === 'string' ? credit : c;
+  });
+  return credits.some((c) => typeof c === 'string' && c.trim()) ? credits : null;
+}
+
+/** An entry's credits as Find read them (entryCredits), as its byline reads: every name, in order. */
+const creditsShown = (credits: unknown[]): string =>
+  credits
+    .map((c) => (typeof c === 'string' ? c : c && typeof c === 'object' ? String((c as { name?: unknown }).name ?? '') : ''))
+    .map((t) => t.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(', ');
 
 /** A page's own search title and description, as written: one it leaves empty shows a default, found where that is kept. */
 function pageSeoFields(state: ProjectState, id: string): ContentField[] {
@@ -672,8 +745,8 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
         });
       const fields: Array<[EntryField, unknown]> = [
         ['title', e.title],
-        // Its byline as visitors read it (#4327); one name written out alone is words to replace like any other.
-        ['author', entryByline(state, e)],
+        // The names its byline writes out (#4327), each on its own; the directory's authors are found there (#4332).
+        ['author', entryCredits(state, e)],
         ['excerpt', e.excerpt],
         ...(bodied ? ([['body', e.body]] as Array<[EntryField, unknown]>) : []),
         ...(paged
@@ -689,14 +762,12 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
         if (
           rich
             ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
-            : typeof value !== 'string' || !value.trim()
+            : field === 'author'
+              ? !Array.isArray(value)
+              : typeof value !== 'string' || !value.trim()
         )
           continue;
-        const held = rich
-          ? textProblem(state, value)
-          : field === 'author' && soleWrittenCredit(e) === null
-            ? { problem: CREDITS_HELD, unreadable: false }
-            : null;
+        const held = rich ? textProblem(state, value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
@@ -1095,6 +1166,8 @@ export function literalResult(m: ContentMatch, chosen: ContentMatch[], replaceme
     return out;
   };
   if (m.field.rich) return undefined;
+  if (Array.isArray(v) && m.field.entry?.field === 'author')
+    return /^h\d+$/.test(m.part) ? creditsShown(v.map((c, i) => (typeof c === 'string' ? splice(c, `h${i}`) : c))) : undefined;
   if (Array.isArray(v))
     return /^h\d+$/.test(m.part)
       ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line])))
@@ -1686,6 +1759,20 @@ function replaceIn(
       ids: ms.map((m) => m.id)
     };
   }
+  // An entry's credits (#4332): each name written out changed on its own, in its place, as one name however it is replaced.
+  if (!f.rich && Array.isArray(f.value) && f.entry?.field === 'author') {
+    const credits = f.value;
+    const next = credits.map((c, i) => {
+      const ms = byPart.get(`h${i}`);
+      return ms && typeof c === 'string' ? spliceText(c, ms, replacement) : c;
+    });
+    if (JSON.stringify(next) === JSON.stringify(credits)) return null;
+    return {
+      value: next,
+      changes: [{ field: f, kind: 'text', before: creditsShown(credits), after: creditsShown(next) || 'No one' }],
+      ids: [...byPart.values()].flat().map((m) => m.id)
+    };
+  }
   if (!f.rich && Array.isArray(f.value)) {
     const lines = f.value;
     // A replacement on several lines makes as many lines (periods, areas), as Site details takes one to a line.
@@ -1788,10 +1875,13 @@ function shownBy(state: ProjectState, fields: ContentField[]): Map<string, { fie
         : parts.filter((p) => p.kind === 'link' && p.spans && p.span !== undefined).map((p) => describeLink(state, p.spans![p.span!].link));
     out.set(f.key, {
       field: f,
-      text: parts
-        .filter((p) => p.kind === 'text')
-        .map((p) => shownText(p.text))
-        .join(' / '),
+      text:
+        f.entry?.field === 'author' && Array.isArray(f.value)
+          ? creditsShown(f.value)
+          : parts
+              .filter((p) => p.kind === 'text')
+              .map((p) => shownText(p.text))
+              .join(' / '),
       links: links.sort()
     });
   }
@@ -1803,12 +1893,10 @@ const ENTRY_TITLE_MAX = 200;
 const ENTRY_EXCERPT_MAX = 320;
 const ENTRY_AUTHOR_MAX = TEXT_LIMITS.entryCredit;
 
-/** Why a byline that credits an author of the site's directory, or several names, is not replaced as words (#4327). */
 /** Why a gallery's photo (#4143) or a list row's picture is described where the entry shows the row, not from a list of every image. */
 const DAMAGED_TEXT = 'Part of this text is damaged. Change it in the writer.';
 const GALLERY_PHOTO_HELD = 'A gallery photo: change its alt text in the entry’s gallery.';
 const LIST_PICTURE_HELD = 'In a list row: change its alt text in the entry’s list.';
-const CREDITS_HELD = 'Its byline credits an author of the site’s directory or several names, so change it in the post’s details.';
 const clipped = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
 
 /** The error a dry run raised, without the batch position the project adds for its own logs. */
@@ -1843,7 +1931,9 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     {
       collectionId: string;
       entryId: string;
-      value: Partial<Record<Exclude<EntryField, 'body' | 'value' | 'pictureAlt'>, string>> & { body?: RichText };
+      value: Partial<Record<Exclude<EntryField, 'author' | 'body' | 'value' | 'pictureAlt'>, string>> & { body?: RichText };
+      /** Its credits as Find read them (entryCredits), with the names written out replaced. */
+      credits?: unknown[];
       values?: Record<string, unknown>;
       /** The alt text of pictures in its text, by their number there (from 1). */
       pictures?: Map<number, string>;
@@ -1853,6 +1943,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
     Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
+  /** The directory's authors whose name, role or bio a match changes (#4332), by ID. */
+  const authorEdits = new Map<string, Partial<Record<AuthorTextField, string>>>();
   const tooLong = (what: string, max: number) =>
     `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
   for (const ms of groups.values()) {
@@ -1889,6 +1981,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (f.setting) {
       const st = f.setting;
       if (st.kind === 'site') siteEdit[st.field] = next.value as string;
+      else if (st.kind === 'author') authorEdits.set(st.authorId, { ...authorEdits.get(st.authorId), [st.field]: next.value as string });
       else if (st.kind === 'identity') {
         if (isIdentityList(st.field)) identityEdit[st.field] = next.value as unknown[];
         else identityEdit[st.field] = next.value as string;
@@ -1900,6 +1993,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
       if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: value };
       else if (field === 'body') edit.value.body = next.value as RichText;
+      else if (field === 'author') edit.credits = next.value as unknown[];
       else if (field === 'pictureAlt') (edit.pictures ??= new Map()).set(f.alt!.picture!, next.value as string);
       else edit.value[field] = next.value as string;
       entryEdits.set(k, edit);
@@ -2057,6 +2151,38 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       ...(edit.description !== undefined ? { description: blank(edit.description) } : {})
     });
   }
+  // The directory's authors (#4332): a name, role or bio changed where the directory keeps it, so every post crediting
+  // them keeps the credit and shows the change. A rename keeps their address.
+  for (const [authorId, edit] of authorEdits) {
+    const was = own(projectAuthors(state), authorId);
+    if (!was) continue;
+    const who = `the author “${clipped(String(was.name ?? authorId))}”`;
+    const op: { type: 'author.update'; authorId: string } & Partial<Record<AuthorTextField, string>> = { type: 'author.update', authorId };
+    if (edit.name !== undefined) {
+      const name = edit.name.replace(/\s+/g, ' ').trim();
+      if (!name)
+        return { operations: [], changes: [], error: `Replacing would leave ${who} without a name. Use other words, or leave that match out.`, skipped };
+      if (name.length > TEXT_LIMITS.authorName)
+        return { operations: [], changes: [], error: tooLong(`the name of ${who}`, TEXT_LIMITS.authorName), skipped };
+      if (name !== was.name) op.name = name;
+      else unplanned(JSON.stringify(['author', authorId, 'name']));
+    }
+    if (edit.role !== undefined) {
+      const role = edit.role.replace(/\s+/g, ' ').trim();
+      if (role.length > TEXT_LIMITS.authorRole)
+        return { operations: [], changes: [], error: tooLong(`the role of ${who}`, TEXT_LIMITS.authorRole), skipped };
+      if (role !== (was.role ?? '')) op.role = role;
+      else unplanned(JSON.stringify(['author', authorId, 'role']));
+    }
+    if (edit.bio !== undefined) {
+      const bio = edit.bio.trim();
+      if (bio.length > TEXT_LIMITS.authorBio)
+        return { operations: [], changes: [], error: tooLong(`the bio of ${who}`, TEXT_LIMITS.authorBio), skipped };
+      if (bio !== (was.bio ?? '')) op.bio = bio;
+      else unplanned(JSON.stringify(['author', authorId, 'bio']));
+    }
+    if (Object.keys(op).length > 2) operations.push(op);
+  }
   for (const e of entryEdits.values()) {
     const entry = own(state.collections ?? {}, e.collectionId)?.entries[e.entryId];
     const name = `“${clipped(entry?.title ?? 'the entry')}”`;
@@ -2089,19 +2215,30 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
         };
       if (title !== entry?.title) edit.title = title;
     }
-    if (e.value.author !== undefined) {
-      const author = e.value.author.replace(/\s+/g, ' ').trim();
-      // Only a byline of one name written out is replaced as words (#4327): who else it credits is the post's to say.
-      const was = soleWrittenCredit(entry);
-      if (was === null) return { operations: [], changes: [], error: `${name}: ${CREDITS_HELD}`, skipped };
-      if (author.length > ENTRY_AUTHOR_MAX)
-        return {
-          operations: [],
-          changes: [],
-          error: `Replacing would make the author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`,
-          skipped
-        };
-      if (author !== was.trim()) edit.authors = writtenCredits(author);
+    // Its credits (#4332): each name written out replaced in its place, on one line; one left empty is no longer
+    // credited. The directory's authors it credits stay as they are, in their order: their names change in the directory.
+    if (e.credits !== undefined) {
+      const credits: EntryAuthorCredit[] = [];
+      for (const c of e.credits) {
+        if (typeof c !== 'string') {
+          if (isProfileCredit(c)) credits.push({ authorId: c.authorId });
+          else credits.push(c as EntryAuthorCredit);
+          continue;
+        }
+        const credit = c.replace(/\s+/g, ' ').trim();
+        if (!credit) continue;
+        if (credit.length > ENTRY_AUTHOR_MAX)
+          return {
+            operations: [],
+            changes: [],
+            error: `Replacing would make an author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`,
+            skipped
+          };
+        const problem = creditTextProblem(credit);
+        if (problem) return { operations: [], changes: [], error: `${name}: ${problem}`, skipped };
+        credits.push({ credit });
+      }
+      if (JSON.stringify(credits) !== JSON.stringify(entry?.authors ?? [])) edit.authors = credits.length ? credits : null;
     }
     if (e.value.excerpt !== undefined) {
       const excerpt = e.value.excerpt.trim();
@@ -2162,10 +2299,11 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       featuredImageAlt: 'featuredImageAlt',
       pictureAlt: 'body'
     };
-    for (const field of ['title', 'author', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
+    for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field]))
         unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
+    if (e.credits !== undefined && !Object.hasOwn(edit, 'authors')) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', 'author']));
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });
   }
   if (!operations.length) return { operations, changes, skipped, replaced: [] };

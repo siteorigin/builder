@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef } from '@shared/types';
+import { isAuthorOp } from '@shared/authors';
 import { findContent, planReplace, storedFieldValue, type ContentChange, type ContentField, type ContentMatch } from '@shared/find-content';
 import { applyFailure, toolError, type ToolOutcome } from './result';
 import type { ToolHost } from './tools';
@@ -52,11 +53,11 @@ export const REPLACE_TEXT_ARGS = z.object({
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
-  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), pages (sections, table cells, search settings), header, footer, collection layouts and entries, link destinations, and images’ alt text (altText). Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
+  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), its authors\' names, roles and bios (setting kind "author": a rename changes every post crediting them), pages (sections, table cells, search settings), header, footer, collection layouts and entries, link destinations, and images’ alt text (altText). Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
 export const SEARCH_CONTENT_BRIEF =
   'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
-  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, images’ alt text, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
+  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, images’ alt text, site and page settings, entries and their bylines, and the site\'s authors (renamed where the directory keeps them, so the posts crediting them keep the credit). Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
 export const REPLACE_TEXT_BRIEF =
   'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
 
@@ -152,6 +153,8 @@ export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host
  * change never keeps one it may from being replaced.
  */
 function reachProbe(f: ContentField): EditOperation | null {
+  if (f.setting?.kind === 'author')
+    return { type: 'author.update', authorId: f.setting.authorId, [f.setting.field]: f.value } as EditOperation;
   if (f.setting?.kind === 'identity') return { type: 'site.update', identity: { [f.setting.field]: f.value } } as EditOperation;
   if (f.setting)
     return f.setting.kind === 'site'
@@ -214,6 +217,8 @@ function opTarget(op: EditOperation): string {
       return 'site';
     case 'page.update':
       return `page:${op.pageId}`;
+    case 'author.update':
+      return `author:${op.authorId}`;
     case 'entry.update':
       return `entry:${op.collectionId}:${op.entryId}`;
     case 'node.setContent':
@@ -229,6 +234,7 @@ function opTarget(op: EditOperation): string {
 
 function matchTarget(m: ContentMatch): string {
   const f = m.field;
+  if (f.setting?.kind === 'author') return `author:${f.setting.authorId}`;
   if (f.setting) return f.setting.kind === 'page' ? `page:${f.setting.pageId}` : 'site';
   if (f.entry) return `entry:${f.entry.collectionId}:${f.entry.entryId}`;
   const s = f.source;
@@ -272,8 +278,11 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   const outside = (m: ContentMatch, why: string) => notReplaced.push({ m, reason: `Outside what this request may change: ${why}` });
   // Destinations change only when asked: replacing a name never moves where a link goes.
   let usable: ContentMatch[] = [];
+  // The site's authors are the host's (#4332): a live session guest's request never renames or rewrites one.
+  const guest = !!host.delegated?.();
   for (const m of chosen) {
-    if (m.kind === 'link' && !args.includeLinks)
+    if (guest && m.field.setting?.kind === 'author') notReplaced.push({ m, reason: 'Only the host can change the site’s authors.' });
+    else if (m.kind === 'link' && !args.includeLinks)
       notReplaced.push({ m, reason: 'A link destination: send includeLinks to change destinations too.' });
     else if (m.blocked) notReplaced.push({ m, reason: m.blocked });
     else usable.push(m);
@@ -347,13 +356,19 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   const reachesCollections = operations.some(
     (o) => o.type.startsWith('entry.') || ['template', 'archive'].includes((o as { owner?: { kind?: string } }).owner?.kind ?? '')
   );
+  // And an author's name, role or bio only through the grant for exactly the changes planned (#4332).
+  const authorOps = operations.filter(isAuthorOp);
   const label = `Replace “${clip(args.query.trim(), 40)}” with “${clip(args.replacement, 40)}”`;
+  const grants = {
+    ...(reachesCollections ? { collectionWrite: { kind: 'textReplace' as const, operations } } : {}),
+    ...(authorOps.length ? { authorWrite: { operations: authorOps } } : {})
+  };
   const res = await host.apply(
     operations,
     args.expectedRevision ?? revision,
     label,
     callId,
-    reachesCollections ? { collectionWrite: { kind: 'textReplace', operations } } : undefined
+    Object.keys(grants).length ? grants : undefined
   );
   if (!res.ok)
     return applyFailure(

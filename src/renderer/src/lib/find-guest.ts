@@ -17,6 +17,7 @@ import { storedFieldValue, type ContentField, type ContentMatch } from '@shared/
  */
 
 export const HOST_SITE_DETAILS = 'Only the host can change the site’s details.';
+export const HOST_AUTHORS = 'Only the host can change the site’s authors.';
 export const HOST_ENTRIES = 'Only the host can change a collection’s entries.';
 export const HOST_PAGE_SEARCH = 'Only the host can change a page’s search title and description.';
 export const HOST_DESIGN = 'Only the host can change a component’s design or a collection’s layout.';
@@ -36,6 +37,7 @@ function fieldOperation(f: ContentField): EditOperation | null {
     const st = f.setting;
     if (st.kind === 'page') return { type: 'page.update', pageId: st.pageId, [st.field]: f.value } as EditOperation;
     if (st.kind === 'site') return { type: 'site.update', [st.field]: f.value } as EditOperation;
+    if (st.kind === 'author') return { type: 'author.update', authorId: st.authorId, [st.field]: f.value } as EditOperation;
     return { type: 'site.update', identity: { [st.field]: f.value } } as EditOperation;
   }
   if (f.entry) {
@@ -44,6 +46,14 @@ function fieldOperation(f: ContentField): EditOperation | null {
     // A picture of the text listed with its block (#4143) is changed alone, as the alt text list sends it.
     if (field === 'pictureAlt' && f.alt?.block !== undefined)
       return { type: 'entry.update', collectionId, entryId, bodyPicture: { block: f.alt.block, alt: f.value } } as EditOperation;
+    // Its credits as planReplace sends them (#4332): the names written out, and the directory's authors as they are.
+    if (field === 'author')
+      return {
+        type: 'entry.update',
+        collectionId,
+        entryId,
+        authors: (Array.isArray(f.value) ? f.value : []).map((c) => (typeof c === 'string' ? { credit: c } : { authorId: c.authorId }))
+      } as EditOperation;
     const fields =
       field === 'value'
         ? { values: { [valueName ?? '']: value } }
@@ -118,6 +128,7 @@ export function guestHold(
   const checked = checkEditBatch(role, { operations: [op] });
   if (!checked.ok && checked.error.code === 'PERMISSION_DENIED') {
     if (op.type === 'site.update') return HOST_SITE_DETAILS;
+    if (op.type === 'author.update') return HOST_AUTHORS;
     if (op.type === 'entry.update') return HOST_ENTRIES;
     if (op.type === 'page.update') return HOST_PAGE_SEARCH;
     const owner = 'owner' in op ? op.owner.kind : '';

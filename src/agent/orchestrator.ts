@@ -3851,6 +3851,8 @@ export class Orchestrator extends ConversationStore {
                 ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}),
                 ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}),
                 ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}),
+                // Never a guest's: a collaborator's run changes no author profile (#4332), as checkEditBatch also says.
+                ...(grants?.authorWrite && !delegation ? { authorWrite: grants.authorWrite } : {}),
                 ...(formRouting ? { formRouting } : {}),
                 ...(guard ? { guard } : {}),
                 // A guest's run credits no author the guest did not name (#4327).

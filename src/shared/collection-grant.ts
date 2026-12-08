@@ -22,6 +22,7 @@
 import type { EditOperation } from './ops';
 import type { Collection } from './types';
 import { hasArchivePages, isSyncedCollection } from './collections';
+import { entryAuthorIds } from './authors';
 
 /** A collection's layout as an owner of nodes: its entry pages' layout (template) or its index layout (archive). */
 export interface LayoutOwner {
@@ -472,7 +473,7 @@ const REPLACED_ENTRY_KEYS = new Set([
   'collectionId',
   'entryId',
   'title',
-  // One name written out, replaced as words (find-content); never which authors of the directory it credits.
+  // The names written out, replaced as words (find-content); never which authors of the directory it credits.
   'authors',
   'excerpt',
   'body',
@@ -497,6 +498,9 @@ function textReplaceRefusal(
     const c = collectionIn(collections, op.collectionId);
     if (!c || !Object.hasOwn(c.entries, op.entryId)) return 'The replace tool changes only entries the project has.';
     if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+    // The directory's authors it credits stay as they were, in their order: their names change in the directory (#4332).
+    if (op.authors !== undefined && entryAuthorIds(op).join() !== entryAuthorIds(c.entries[op.entryId]).join())
+      return 'The replace tool changes only the names a byline writes out, never which of the site’s authors it credits.';
   }
   return null;
 }

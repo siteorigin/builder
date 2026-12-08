@@ -36,6 +36,7 @@ import type { RouteOptions } from './routing';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
+import type { AuthorWriteGrant } from '@shared/authors';
 import { type ReviewEditionManifest, type ReviewEditionResult, type ReviewWidth } from '@shared/review-edition';
 import { type RemoteImageRequest } from './tools';
 import { type WebPageHost } from './web-page-tool';
@@ -133,6 +134,7 @@ export const OVERLAPPING_TOOLS = new Set([
   'search_site_content',
   'list_collection_entries',
   'read_collection_entry',
+  'read_site_authors',
   'audit_seo',
   'audit_performance',
   'locate_field',
@@ -240,6 +242,7 @@ export interface RunSession {
       briefWrite?: BriefWriteGrant;
       taskWrite?: TaskWriteGrant;
       shopifyWrite?: ShopifyWriteGrant;
+      authorWrite?: AuthorWriteGrant;
       formRouting?: FormRoutingGrant;
       guard?: (next: ProjectState | null) => ToolError | null;
     }

@@ -333,6 +333,16 @@ import {
   type TaskWriteAllowance
 } from './task-tools';
 import {
+  READ_AUTHORS_ARGS,
+  READ_AUTHORS_BRIEF,
+  READ_AUTHORS_DESCRIPTION,
+  runReadAuthors,
+  runUpdateAuthors,
+  UPDATE_AUTHORS_ARGS,
+  UPDATE_AUTHORS_BRIEF,
+  UPDATE_AUTHORS_DESCRIPTION
+} from './author-tools';
+import {
   executeNoteTool,
   NOTE_TOOL_ARGS,
   NOTE_TOOL_BRIEFS,
@@ -799,6 +809,8 @@ export const TOOL_ARGS = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
   update_project_tasks: UPDATE_TASKS_ARGS,
+  read_site_authors: READ_AUTHORS_ARGS,
+  update_site_authors: UPDATE_AUTHORS_ARGS,
   read_layout: z.object({
     owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'),
     nodeId: z.string().optional().describe('Optional subtree to read.')
@@ -985,6 +997,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   update_project_tasks: UPDATE_TASKS_DESCRIPTION,
+  read_site_authors: READ_AUTHORS_DESCRIPTION,
+  update_site_authors: UPDATE_AUTHORS_DESCRIPTION,
   read_layout:
     "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
   edit_collection_layout:
@@ -1098,6 +1112,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
   update_project_tasks: UPDATE_TASKS_BRIEF,
+  read_site_authors: READ_AUTHORS_BRIEF,
+  update_site_authors: UPDATE_AUTHORS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
   edit_collection_layout:
     'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
@@ -1179,7 +1195,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'task.move',
   'task.remove',
   'task.clearCompleted',
-  // The site's author directory (#4325) is changed in the editor until the assistant has tools of its own for it.
+  // The site's author directory (#4325) is changed with update_site_authors, and renamed by replace_site_text (#4332).
   'author.create',
   'author.update',
   'author.remove',
@@ -1570,7 +1586,8 @@ const MACRO_TOOLS: ToolName[] = [
   'reorder_collection_entries',
   'update_collection_term',
   'define_collection',
-  'connect_collection_list'
+  'connect_collection_list',
+  'update_site_authors'
 ];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
@@ -1713,6 +1730,7 @@ export const MUTATING_TOOLS = new Set<ToolName>([
   'install_shopify_endpoints',
   'update_project_brief',
   'update_project_tasks',
+  'update_site_authors',
   'update_theme_component',
   'update_selected_props',
   'edit_selected_list',
@@ -1845,6 +1863,16 @@ function askTools(
 
 /** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
  *  define_collection, from its first step, naming any collection. */
+/**
+ * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already (or
+ * `open`, beside the tools that make a collection), and update_site_authors beside it for any run but a live session
+ * guest's, whose request never changes the directory.
+ */
+function authorTools(state: ProjectState, open: boolean, delegated: boolean): ToolDefinition[] {
+  if (!open && !hasCollections(state) && !Object.keys(state.authors?.authors ?? {}).length) return [];
+  return delegated ? [plainTool('read_site_authors')] : [plainTool('read_site_authors'), plainTool('update_site_authors')];
+}
+
 function entryReads(state: ProjectState, open = false): ToolDefinition[] {
   if (!open && !hasCollections(state)) return [];
   const schemas = collectionToolSchemas(state, undefined, open);
@@ -2568,6 +2596,8 @@ function runTools(opts: {
         },
         // The entry's pictures are library images, named by assetId (#1960).
         plainTool('search_assets'),
+        // The site's authors its byline may credit, by authorId (#4332).
+        plainTool('read_site_authors'),
         plainTool('request_clarification')
       ],
       mode: 'entry',
@@ -2780,6 +2810,8 @@ function runTools(opts: {
     ...(collections ? siteLayoutTools(state, focused, true) : []),
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
+    // The site's authors (#4332), whom posts credit: read beside the posts, and changed only by the host's own run.
+    ...authorTools(state, defines, !!opts.delegated),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
     ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
     // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks
@@ -5666,6 +5698,10 @@ async function runTool(
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_project_tasks':
       return runUpdateTasks(args as z.infer<typeof UPDATE_TASKS_ARGS>, host, callId);
+    case 'read_site_authors':
+      return runReadAuthors(args as z.infer<typeof READ_AUTHORS_ARGS>, host);
+    case 'update_site_authors':
+      return runUpdateAuthors(args as z.infer<typeof UPDATE_AUTHORS_ARGS>, host, callId);
     case 'update_theme_component':
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
     case 'update_selected_props':

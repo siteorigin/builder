@@ -79,7 +79,9 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
     'read_collection_entry',
     'upsert_collection_entry',
     'reorder_collection_entries',
-    'update_collection_term'
+    'update_collection_term',
+    'read_site_authors',
+    'update_site_authors'
   ],
   // A source's tools, and open_in_editor's source settings and import views.
   data_sources: ['inspect_source_sample', 'write_source_converter', 'connect_external_source', 'sync_external_source', 'open_in_editor'],

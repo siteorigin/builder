@@ -12,6 +12,7 @@ import { claimRefusals, commitOps, getState, inCheckedCommit, useStore } from '.
 import { usePanelHidden } from '../lib/hideable';
 import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
+import type { ShowAuthor } from '../lib/open-destination';
 
 /** Save `ops` as one change, and say why it was not saved, or null once it was. */
 async function save(ops: EditOperation[], label: string, revision?: number): Promise<string | null> {
@@ -40,10 +41,11 @@ type View = { kind: 'list' } | { kind: 'edit'; authorId: string | null } | { kin
  * for no new one) or removed, with every post crediting them credited to another author or their name written out in
  * the same change. Only the host has it: a live session's guests never change the directory.
  */
-export function AuthorsManager({ onClose }: { onClose: () => void }) {
+export function AuthorsManager({ start, onClose }: { start?: ShowAuthor; onClose: () => void }) {
   const snap = useStore((s) => s.snapshot);
   const opening = useRef(snap?.workspaceKey);
-  const [view, setView] = useState<View>({ kind: 'list' });
+  // Opened at an author (Find's match in their name, role or bio, #4332): their details, at that one.
+  const [view, setView] = useState<View>(start ? { kind: 'edit', authorId: start.authorId } : { kind: 'list' });
   // Content put away (another panel, Fix in Assets), whose view of the project then stands still, or another project
   // opened: the dialog goes with it rather than show a project that may have moved on.
   const hidden = usePanelHidden();
@@ -62,6 +64,7 @@ export function AuthorsManager({ onClose }: { onClose: () => void }) {
         state={state}
         revision={snap.revision}
         author={view.authorId ? authors[view.authorId] : null}
+        focus={start && view.authorId === start.authorId ? start.field : undefined}
         readOnly={readOnly}
         onBack={back}
         onClose={onClose}
@@ -214,12 +217,15 @@ function AuthorForm({
   state,
   revision,
   author,
+  focus,
   readOnly,
   onBack,
   onClose,
   onRemove
 }: {
   state: ProjectState;
+  /** The detail to focus as the form opens: the name, unless another is asked for. */
+  focus?: ShowAuthor['field'];
   /** The revision `state` is: the form's check against the author's details holds only for it. */
   revision: number;
   author: AuthorProfile | null;
@@ -325,7 +331,7 @@ function AuthorForm({
             <input
               className="input"
               value={draft.name}
-              autoFocus
+              autoFocus={!focus || focus === 'name'}
               maxLength={TEXT_LIMITS.authorName}
               onChange={(e) => set('name', e.target.value)}
             />
@@ -340,7 +346,13 @@ function AuthorForm({
             />
           </Field>
           <Field label="Role" hint="A short title, such as Editor or Staff photographer." error={errorFor('role')}>
-            <input className="input" value={draft.role} maxLength={TEXT_LIMITS.authorRole} onChange={(e) => set('role', e.target.value)} />
+            <input
+              className="input"
+              value={draft.role}
+              autoFocus={focus === 'role'}
+              maxLength={TEXT_LIMITS.authorRole}
+              onChange={(e) => set('role', e.target.value)}
+            />
           </Field>
           <div className="author-field-wide">
             <Field label="Bio" hint="A few words about them, as plain text." error={errorFor('bio')}>
@@ -348,6 +360,7 @@ function AuthorForm({
                 className="textarea"
                 rows={3}
                 value={draft.bio}
+                autoFocus={focus === 'bio'}
                 maxLength={TEXT_LIMITS.authorBio}
                 onChange={(e) => set('bio', e.target.value)}
               />
