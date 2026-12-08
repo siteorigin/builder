@@ -86,13 +86,17 @@ assert.match(siteCss(), /position: fixed;/);
 assert.match(siteCss(), /right: 10px;/);
 
 step('picking it again from Layers leaves the page where it is');
-const at = await paragraph.evaluate(() => scrollY);
 await layer(made.section).click();
+await win.waitForTimeout(1500);
+await paragraph.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
+await win.waitForTimeout(500);
 await layer(made.text).click();
 await win.waitForTimeout(1500);
-assert.equal(await paragraph.evaluate(() => scrollY), at);
+assert.equal(await paragraph.evaluate(() => scrollY), 300);
 
 step('Float wraps the text after it');
+await toggle.waitFor({ timeout: 15000 });
+if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 await position.getByRole('combobox', { name: 'Position', exact: true }).selectOption('static');
 await position.getByRole('combobox', { name: 'Float', exact: true }).selectOption('right');
 await position.getByRole('combobox', { name: 'Clear', exact: true }).selectOption('both');
