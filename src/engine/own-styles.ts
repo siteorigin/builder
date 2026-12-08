@@ -11,7 +11,7 @@ import { liveItemStyles, placementItems } from '@shared/item-styles';
 import { hasArchivePages } from '@shared/collections';
 import { tokenVar } from '@shared/styles';
 import { isFilterValue, filterColors } from '@shared/filters';
-import { isBackgroundImageValue } from '@shared/background-image';
+import { backgroundPaints, isBackgroundImageValue } from '@shared/background-image';
 import { variantOptions } from '@shared/variants';
 import type {
   ComponentDefinition,
@@ -67,10 +67,10 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 
 /**
  * The site styles a value reads by their variables (`var(--so-color-primary)`, or one of a text style's metrics,
- * `var(--so-text-h1-family)`), in a literal, a scrim or a drop shadow.
+ * `var(--so-text-h1-family)`), in a literal, a background layer's colour or gradient, or a drop shadow.
  */
 function varTokens(state: ProjectState, value: StyleValue): string[] {
-  const texts = isFilterValue(value) ? filterColors(value) : isBackgroundImageValue(value) ? [value.scrim] : [value];
+  const texts = isFilterValue(value) ? filterColors(value) : isBackgroundImageValue(value) ? backgroundPaints(value) : [value];
   const names = texts.flatMap((t) => (typeof t === 'string' ? [...t.matchAll(/var\(\s*(--so-[A-Za-z0-9-]+)/gi)].map((m) => m[1]) : []));
   if (!names.length) return [];
   const tokens = declaredTokens(state);

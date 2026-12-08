@@ -136,14 +136,19 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     ]);
   });
 
-  it('calls a value that reads a site style by its variable a site style, in a literal and a drop shadow', () => {
+  it('calls a value that reads a site style by its variable a site style, in a literal, a background layer and a drop shadow', () => {
     const { s, home } = project();
     s.pages[home.id].nodes.n_text.styles = {
       base: {
         borderColor: 'var(--so-color-brand)',
         filter: { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] },
         outlineColor: 'var(--so-header-offset)',
-        backgroundImage: { assetId: 'as_photo', scrim: 'VAR(--so-color-surface)' },
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: 'VAR(--so-color-surface)' },
+            { type: 'image', assetId: 'as_photo' }
+          ]
+        },
         fontFamily: 'var(--so-text-h1-family)'
       }
     } as never;
