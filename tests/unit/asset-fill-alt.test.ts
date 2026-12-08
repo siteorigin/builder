@@ -259,8 +259,11 @@ describe('alt text written automatically for a waiting picture (#4269)', () => {
     expect(r.results[0]).toEqual({ filled: 0 });
     expect(r.state.assets.assets.a_wheel.altPending).toBeUndefined();
     expect(r.state.assets.assets.a_wheel.altSuggestion).toBeUndefined();
+    expect(r.state.assets.assets.a_wheel.altSuggestionUnchecked).toBeUndefined();
     const nodes = r.state.pages[r.state.site.homePageId].nodes as Record<string, { image?: unknown }>;
     expect(nodes.n_blank.image).toEqual({ assetId: 'a_wheel', alt: '' });
+    // Its file replaced meanwhile, the verdict was of another picture: it keeps waiting.
+    expect(applyOperations(waiting(state), [{ ...AUTO, alt: '', hash: 'hash-other' }]).results[0]).toEqual({ skipped: 'changed' });
   });
 
   it('names the file it describes, and a bulk run’s accepted words end the wait too', () => {

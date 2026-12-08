@@ -62,12 +62,13 @@ export function describerPrivacy(c: DescriberChoice): string | null {
 /**
  * What the switch that writes alt text for new images automatically (#4269) says beside it: where small copies go, with
  * the model the Settings now describe with, or why nothing is written. `on` is the model it was turned on for: Settings
- * that would describe with another pause it until it is turned on for that one.
+ * that would describe with another pause it until it is turned on for that one. No answer yet (null): it is being asked.
  */
-export function autoAltNote(c: DescriberChoice, on: DescriberRoute | null): string {
+export function autoAltNote(c: DescriberChoice | null, on: DescriberRoute | null): string {
+  if (!c) return 'Checking which model would describe new images.';
   if (!c.ok) return on ? `Paused: ${c.message}` : c.message;
-  if (on && !choiceIsRoute(c, on))
-    return `Paused, because alt text is now written with ${c.label} at ${c.providerName}. Turn this off and on again to send new images there.`;
   const to = c.leaves ? `${c.label} at ${c.providerName}, which is not this computer` : `${c.label}, on this computer`;
+  if (on && !choiceIsRoute(c, on))
+    return `Paused, because new images would now go to ${to}. Turn this off and on again to send them there.`;
   return `Images you add, and pictures the assistant adds from the web, get suggested alt text marked for you to check. A small copy of each goes to ${to}.${c.leaves ? '' : ' Nothing leaves this computer.'}`;
 }

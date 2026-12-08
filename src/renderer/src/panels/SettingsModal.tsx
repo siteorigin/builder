@@ -2105,7 +2105,7 @@ export function SettingsModal() {
                           />
                         </div>
                       </div>
-                      {describer && (
+                      {(describer || settings.ai.autoAltText) && (
                         <>
                           <h3 className="settings-group-title" id="settings-alt-ai-title">
                             Alt text with AI
@@ -2116,17 +2116,20 @@ export function SettingsModal() {
                               <SwitchRow
                                 id={AUTO_ALT_SWITCH}
                                 checked={!!settings.ai.autoAltText}
-                                disabled={!settings.ai.autoAltText && !describer.ok}
-                                onChange={(v) => void update({ ai: { autoAltText: v && describer.ok ? routeOf(describer) : null } })}
+                                disabled={!settings.ai.autoAltText && !describer?.ok}
+                                onChange={(v) => void update({ ai: { autoAltText: v && describer?.ok ? routeOf(describer) : null } })}
                                 label="Write alt text for new images"
                                 hint={autoAltNote(describer, settings.ai.autoAltText ?? null)}
                               />
                             </div>
                           </div>
-                          <div className="settings-aside" data-testid="settings-describer-note">
-                            <Info aria-hidden="true" />
-                            <span>{describerPrivacy(describer) ?? (describer.ok ? '' : describer.message)}</span>
-                          </div>
+                          {/* Why no model can describe images is said once, beside the switch. */}
+                          {describer?.ok && (
+                            <div className="settings-aside" data-testid="settings-describer-note">
+                              <Info aria-hidden="true" />
+                              <span>{describerPrivacy(describer)}</span>
+                            </div>
+                          )}
                         </>
                       )}
                     </>

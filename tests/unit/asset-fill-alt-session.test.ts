@@ -61,9 +61,12 @@ describe('alt text written automatically (#4269)', () => {
   it('is the main process’s own: neither the editor nor an AI run can write it', async () => {
     const s = await make();
     const auto: EditOperation = { ...FILL, pending: true };
-    for (const source of ['user', 'ai'] as const) {
-      const r = await s.apply({ operations: [auto] }, { label: 'Describe', source });
-      expect(r).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    for (const source of ['user', 'ai', undefined] as const) {
+      const r = await s.apply({ operations: [auto] }, { label: 'Describe', ...(source ? { source } : {}) });
+      expect(r).toMatchObject({
+        ok: false,
+        error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.' }
+      });
     }
     expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();
   });

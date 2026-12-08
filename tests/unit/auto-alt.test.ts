@@ -75,9 +75,13 @@ function worker(deps: Partial<AutoAltDeps> & Pick<AutoAltDeps, 'describe'>) {
   return { w, route };
 }
 
-/** The import as the author makes it: one History step, the picture waiting for its words. */
-const importStep = (s: ProjectSession, asset: AssetRecord) =>
-  s.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image', source: 'user' });
+/** The import as the author makes it: one History step, the picture waiting for its words, admitted by the switch. */
+async function importStep(s: ProjectSession, asset: AssetRecord, w?: ReturnType<typeof createAutoAlt>) {
+  const r = await s.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image', source: 'user' });
+  expect(r.error).toBeUndefined();
+  w?.admit(s, () => true, [s.state.assets.assets[asset.id]]);
+  return r;
+}
 
 /** The picture placed on the home page with no words of its own, a step of its own. */
 async function place(s: ProjectSession, assetId: string) {
@@ -100,15 +104,14 @@ async function place(s: ProjectSession, assetId: string) {
 }
 
 describe('alt text written automatically for new images (#4269)', () => {
-  it('describes a waiting picture in the background, unchecked, filling a use placed before it arrived, and Undo takes it with the import', async () => {
+  it('describes an admitted picture in the background, unchecked, filling a use placed before it arrived, and Undo takes it with the import', async () => {
     const s = await project();
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
     expect(w.accepting()).toBe(true);
-    expect(await importStep(s, image('a_door', { altPending: true }))).toMatchObject({ ok: true });
+    await importStep(s, image('a_door', { altPending: true }), w);
     const steps = s.historyInfo().entries.length;
-    w.kick(s, () => true);
     await until(() => d.asked.length === 1);
     // Described with the model the switch is on for, in the site's language, and nothing else about a page.
     expect(d.asked[0].route).toEqual(ROUTE);
@@ -139,23 +142,28 @@ describe('alt text written automatically for new images (#4269)', () => {
   });
 
   it('leaves a suggestion written, changed or removed before the description arrives as it is', async () => {
-    const s = await project();
-    const d = describer();
-    const { w } = worker({ describe: d.describe });
-    await w.refresh();
-    await importStep(s, image('a_door', { altPending: true }));
-    w.kick(s, () => true);
-    await until(() => d.asked.length === 1);
-    // Written, then removed again: the author's blank is kept.
-    await s.apply({ operations: [{ type: 'asset.update', assetId: 'a_door', altSuggestion: 'Ours' }] }, { label: 'Edit', source: 'user' });
-    await s.apply({ operations: [{ type: 'asset.update', assetId: 'a_door', altSuggestion: '' }] }, { label: 'Edit', source: 'user' });
-    expect(s.state.assets.assets.a_door.altPending).toBeUndefined();
-    // The description in flight is told the picture no longer waits.
-    expect(d.asked[0].current()).toBe(false);
-    d.asked[0].answer(alt('A red front door'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(s.state.assets.assets.a_door.altSuggestion).toBe('');
-    expect(s.state.assets.assets.a_door.altSuggestionUnchecked).toBeUndefined();
+    for (const words of ['Ours', '']) {
+      const s = await project();
+      const d = describer();
+      const { w } = worker({ describe: d.describe });
+      await w.refresh();
+      await importStep(s, image('a_door', { altPending: true }), w);
+      await until(() => d.asked.length === 1);
+      // Written (and, the second time, removed again): the author's words, or blank, are kept.
+      await s.apply(
+        { operations: [{ type: 'asset.update', assetId: 'a_door', altSuggestion: 'Ours' }] },
+        { label: 'Edit', source: 'user' }
+      );
+      if (!words)
+        await s.apply({ operations: [{ type: 'asset.update', assetId: 'a_door', altSuggestion: '' }] }, { label: 'Edit', source: 'user' });
+      expect(s.state.assets.assets.a_door.altPending).toBeUndefined();
+      // The description in flight is told the picture no longer waits.
+      expect(d.asked[0].current()).toBe(false);
+      d.asked[0].answer(alt('A red front door'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(s.state.assets.assets.a_door.altSuggestion).toBe(words);
+      expect(s.state.assets.assets.a_door.altSuggestionUnchecked).toBeUndefined();
+    }
   });
 
   it('undone before its description arrives, the import leaves nothing behind', async () => {
@@ -163,63 +171,90 @@ describe('alt text written automatically for new images (#4269)', () => {
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
-    await importStep(s, image('a_door', { altPending: true }));
-    w.kick(s, () => true);
+    await importStep(s, image('a_door', { altPending: true }), w);
     await until(() => d.asked.length === 1);
     expect((await s.undo()).ok).toBe(true);
+    expect(d.asked[0].current()).toBe(false);
     d.asked[0].answer(alt('A red front door'));
     await new Promise((r) => setTimeout(r, 20));
     expect(s.state.assets.assets.a_door).toBeUndefined();
   });
 
-  it('never describes a picture the assistant already described: it only stops waiting', async () => {
+  it('never describes a picture the assistant already described, even with words held for it: it only stops waiting', async () => {
     const s = await project();
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
-    await importStep(s, image('a_door', { altPending: true }));
-    w.described(s, () => true, s.state.assets.assets.a_door);
-    w.kick(s, () => true);
+    w.described(s, () => true, image('a_door'));
+    await importStep(s, image('a_door', { altPending: true }), w);
     await until(() => s.state.assets.assets.a_door.altPending === undefined);
     expect(d.describe).not.toHaveBeenCalled();
     expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();
   });
 
-  it('takes no picture and sends nothing while the switch is off, the describer is unavailable, or Settings name another model', async () => {
+  it('sends a picture only when this opening admitted it: never one a project arrives with', async () => {
+    const s = await project();
+    const d = describer();
+    const { w } = worker({ describe: d.describe });
+    await w.refresh();
+    // Waiting in the project as it was opened (copied from elsewhere, or left by a quit): no admission here.
+    await importStep(s, image('a_door', { altPending: true }));
+    w.kick(s, () => true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.describe).not.toHaveBeenCalled();
+  });
+
+  it('admits nothing while the switch is off or the describer is unavailable, and never sends a picture to another model', async () => {
     const s = await project();
     const d = describer();
     const choice = { now: { ok: false, unavailable: 'no-key', message: 'Add an OpenAI API key.' } as DescriberChoice };
     const { w, route } = worker({ describe: d.describe, choose: async () => choice.now });
     await w.refresh();
     expect(w.accepting()).toBe(false);
-    await importStep(s, image('a_door', { altPending: true }));
-    w.kick(s, () => true);
-    // Another model than the one it was turned on for.
-    choice.now = { ...CHOICE, model: 'gpt-6-sol', label: 'GPT-6 Sol' };
-    await w.refresh();
-    expect(w.accepting()).toBe(false);
-    // Off.
+    // Unavailable: not admitted, so never described, even once the model is back.
+    await importStep(s, image('a_door', { altPending: true }), w);
     choice.now = CHOICE;
+    await w.refresh();
+    expect(w.accepting()).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.describe).not.toHaveBeenCalled();
+    // Off: not admitted.
     route.on = null;
     await w.refresh();
     expect(w.accepting()).toBe(false);
-    w.kick(s, () => true);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(d.describe).not.toHaveBeenCalled();
-    // On again for that model: the picture still waiting is described.
+    await importStep(s, image('a_wall', { altPending: true }), w);
+    // Admitted for this model, then the switch moved to another: nothing goes to that one.
     route.on = ROUTE;
     await w.refresh();
+    const other: DescriberRoute = { provider: 'openai', model: 'gpt-6-sol' };
+    await importStep(s, image('a_roof', { altPending: true }), w);
     await until(() => d.asked.length === 1);
+    expect(d.asked[0].target.asset.id).toBe('a_roof');
+    route.on = other;
+    expect(d.asked[0].current()).toBe(false);
+    d.asked[0].answer({ ok: false, reason: 'cancelled', message: 'Canceled' });
+    choice.now = { ...CHOICE, model: 'gpt-6-sol', label: 'GPT-6 Sol' };
+    await w.refresh();
+    expect(w.accepting()).toBe(true);
+    w.kick(s, () => true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.describe).toHaveBeenCalledTimes(1);
+    // Back on for the model it was admitted under: it is described.
+    route.on = ROUTE;
+    choice.now = CHOICE;
+    await w.refresh();
+    await until(() => d.asked.length === 2);
+    expect(d.asked[1].route).toEqual(ROUTE);
+    expect(d.asked[1].target.asset.id).toBe('a_roof');
   });
 
-  it('stops taking pictures when the describer says it is unavailable, and a decorative verdict only ends the wait', async () => {
+  it('drops a picture the describer turned out unable to describe, and a decorative verdict only ends the wait', async () => {
     const s = await project();
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
-    await importStep(s, image('a_door', { altPending: true }));
-    await importStep(s, image('a_wall', { altPending: true }));
-    w.kick(s, () => true);
+    await importStep(s, image('a_door', { altPending: true }), w);
+    await importStep(s, image('a_wall', { altPending: true }), w);
     await until(() => d.asked.length === 1);
     d.asked[0].answer({ ok: true, description: { kind: 'decorative' }, by: { provider: 'openai', model: 'gpt-6-luna' } });
     await until(() => d.asked.length === 2);
@@ -228,22 +263,33 @@ describe('alt text written automatically for new images (#4269)', () => {
     expect(s.state.assets.assets[first].altSuggestion).toBeUndefined();
     d.asked[1].answer({ ok: false, reason: 'unavailable', unavailable: 'no-key', message: 'Add an OpenAI API key.' });
     await until(() => !w.accepting());
-    expect(s.state.assets.assets[d.asked[1].target.asset.id].altPending).toBe(true);
-    // The model is back (the editor asked, and it answered): the picture still waiting is described.
-    w.heard(CHOICE);
+    // The model is back (the editor asked): the picture that met the outage is not queued, a new one is described.
+    expect(await w.ask()).toEqual(CHOICE);
     expect(w.accepting()).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.asked).toHaveLength(2);
+    await importStep(s, image('a_roof', { altPending: true }), w);
     await until(() => d.asked.length === 3);
-    expect(d.asked[2].target.asset.id).toBe(d.asked[1].target.asset.id);
+    expect(d.asked[2].target.asset.id).toBe('a_roof');
   });
 
-  it('holds words an AI request kept from being saved, and gives them once it ends without describing again', async () => {
-    const d = describer();
-    const { w } = worker({ describe: d.describe });
-    await w.refresh();
+  it('counts only the newest answer of the describer', async () => {
+    const answers: Array<(c: DescriberChoice) => void> = [];
+    const { w } = worker({ describe: describer().describe, choose: () => new Promise<DescriberChoice>((r) => answers.push(r)) });
+    const older = w.ask();
+    const newer = w.ask();
+    answers[1](CHOICE);
+    await newer;
+    answers[0]({ ok: false, unavailable: 'no-key', message: 'Add an OpenAI API key.' });
+    await older;
+    expect(w.accepting()).toBe(true);
+  });
+
+  /** A session whose saves answer as `answer` says, recording what they were asked to save. */
+  function fakeSession(answer: () => 'ok' | 'busy' | 'conflict' | 'throw') {
     const state = createStarterState('business', 'Studio', false);
     state.assets.assets.a_door = image('a_door', { altPending: true });
     const applied: EditOperation[][] = [];
-    const busy = { now: false };
     const fake = {
       dir: '/nowhere',
       get state() {
@@ -254,22 +300,54 @@ describe('alt text written automatically for new images (#4269)', () => {
       },
       readOnly: null,
       apply: async (batch: { operations: EditOperation[] }) => {
-        if (busy.now) return { ok: false, revision: 1, error: { code: 'BUSY', message: 'Busy', recoverable: true } };
+        const now = answer();
+        if (now === 'throw') throw new Error('The disk is full.');
+        if (now === 'busy') return { ok: false, revision: 1, error: { code: 'BUSY', message: 'Busy', recoverable: true } };
+        if (now === 'conflict')
+          return { ok: false, revision: 1, error: { code: 'CONFLICT', message: 'Changed on disk', recoverable: true } };
         applied.push(batch.operations);
         delete (state.assets.assets.a_door as { altPending?: true }).altPending;
         return { ok: true, revision: 2 };
       }
     } as unknown as AutoAltSession;
-    w.kick(fake, () => true);
+    return { fake, applied, state };
+  }
+
+  for (const why of ['busy', 'conflict', 'throw'] as const)
+    it(`holds words it could not save yet (${why}), and gives them later without describing again`, async () => {
+      const d = describer();
+      const { w } = worker({ describe: d.describe });
+      await w.refresh();
+      const mode = { now: why as 'ok' | typeof why };
+      const { fake, applied, state } = fakeSession(() => mode.now);
+      w.admit(fake, () => true, [state.assets.assets.a_door]);
+      await until(() => d.asked.length === 1);
+      d.asked[0].answer(alt('A red front door'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(applied).toEqual([]);
+      mode.now = 'ok';
+      w.kick(fake, () => true);
+      await until(() => applied.length === 1);
+      expect(applied[0]).toEqual([
+        { type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: 'A red front door', pending: true }
+      ]);
+      expect(d.describe).toHaveBeenCalledTimes(1);
+    });
+
+  it('gives a held picture no words once the assistant has described it meanwhile', async () => {
+    const d = describer();
+    const { w } = worker({ describe: d.describe });
+    await w.refresh();
+    const mode = { now: 'busy' as 'ok' | 'busy' };
+    const { fake, applied, state } = fakeSession(() => mode.now);
+    w.admit(fake, () => true, [state.assets.assets.a_door]);
     await until(() => d.asked.length === 1);
-    busy.now = true;
     d.asked[0].answer(alt('A red front door'));
     await new Promise((r) => setTimeout(r, 20));
-    expect(applied).toEqual([]);
-    busy.now = false;
+    w.described(fake, () => true, state.assets.assets.a_door);
+    mode.now = 'ok';
     w.kick(fake, () => true);
     await until(() => applied.length === 1);
-    expect(applied[0]).toEqual([{ type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: 'A red front door', pending: true }]);
-    expect(d.describe).toHaveBeenCalledTimes(1);
+    expect(applied[0]).toEqual([{ type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: '', pending: true }]);
   });
 });

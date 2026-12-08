@@ -4,6 +4,7 @@ import { promises as fs, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type {
   AppSettings,
+  DescriberRoute,
   KeyCheck,
   KeyProviderId,
   LocalCheck,
@@ -191,6 +192,9 @@ let languageChanges = 0;
 /** The auto-compact share (#4543) as the settings file last had it, and a count of changes to it, as for the language. */
 let savedAutoCompact: AutoCompactThreshold | null = null;
 let autoCompactChanges = 0;
+/** The opt-in to automatic alt text as on disk (#4269): one whose save failed never sends a picture anywhere. */
+let savedAutoAltText: DescriberRoute | null = null;
+let autoAltChanges = 0;
 
 /** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
 export const committedLanguage = (): EditorLanguage => savedLanguage;
@@ -269,6 +273,7 @@ export async function loadSettings(): Promise<SettingsFile> {
     if (!isEditorLanguage(cache.settings.language)) cache.settings.language = 'system';
     savedLanguage = cache.settings.language;
     savedAutoCompact = cache.settings.ai.autoCompact;
+    savedAutoAltText = cache.settings.ai.autoAltText ?? null;
   } catch (e) {
     unread = (e as NodeJS.ErrnoException).code !== 'ENOENT';
     // Kept in the main process's log (main-log.ts): settings that could not be read start from the defaults.
@@ -292,6 +297,7 @@ export function saveSettings(): Promise<void> {
     const shortcuts = cache.settings.shortcuts;
     const language = cache.settings.language;
     const autoCompact = cache.settings.ai.autoCompact;
+    const autoAltText = cache.settings.ai.autoAltText ?? null;
     try {
       await atomicWrite(file(), JSON.stringify(cache, null, 2));
     } finally {
@@ -302,6 +308,7 @@ export function saveSettings(): Promise<void> {
     savedShortcuts = shortcuts;
     savedLanguage = language;
     savedAutoCompact = autoCompact;
+    savedAutoAltText = autoAltText;
     renamesSaved = Math.max(renamesSaved, upTo);
   });
   writes = run.catch(() => undefined);
@@ -474,6 +481,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   if (developerModeLocked()) s.settings.developerMode = false;
   const languageChange = patch.language !== undefined ? ++languageChanges : null;
   const autoCompactChange = patch.ai?.autoCompact !== undefined ? ++autoCompactChanges : null;
+  const autoAltChange = patch.ai?.autoAltText !== undefined ? ++autoAltChanges : null;
   try {
     await saveSettings();
   } catch (e) {
@@ -484,6 +492,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
     // Nor is the auto-compact share: a request compacts at the one on disk, which Settings still shows.
     if (autoCompactChange !== null && autoCompactChange === autoCompactChanges) s.settings.ai.autoCompact = savedAutoCompact;
+    // Nor is the switch for automatic alt text (#4269): pictures go only where the switch on disk says.
+    if (autoAltChange !== null && autoAltChange === autoAltChanges) s.settings.ai.autoAltText = savedAutoAltText;
     throw e;
   }
   return replied(s.settings);

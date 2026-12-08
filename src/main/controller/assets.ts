@@ -223,9 +223,19 @@ export class AssetCoordinator {
   /** Writing alt text for new images automatically (#4269), when the app has it (index.ts): none in a test without it. */
   autoAlt: AutoAlt | null = null;
 
-  /** Have the pictures of `s` waiting for automatic alt text described (#4269), while it is the project open. */
+  /** Whether `s` is still the project open, and not closing: what automatic alt text asks before each step (#4269). */
+  private openNow(s: ProjectSession) {
+    return () => this.context.session === s && !this.peers.lifecycle.closing;
+  }
+
+  /** Have the pictures of `s` admitted for automatic alt text described (#4269), while it is the project open. */
   altPending(s: ProjectSession) {
-    if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, () => this.context.session === s && !this.peers.lifecycle.closing);
+    if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, this.openNow(s));
+  }
+
+  /** Pictures an import of `s` just added waiting for automatic alt text (#4269): admitted, and described after it. */
+  admitAlt(s: ProjectSession, assets: readonly AssetRecord[]) {
+    if (this.autoAlt && assets.some((a) => a.altPending)) this.autoAlt.admit(s, this.openNow(s), assets);
   }
 
   /** An image added now, waiting for automatic alt text (#4269) when the switch takes it: a picture with no words of its own. */
@@ -699,7 +709,10 @@ export class AssetCoordinator {
               ...(notes.length ? { note: notes.join(' ') } : {})
             };
             // Their alt text is written after, never in this import's turn (#4269).
-            if (ops.some((o) => o.asset.altPending)) this.altPending(s);
+            this.admitAlt(
+              s,
+              ops.map((o) => o.asset)
+            );
             // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
             return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };
           }

@@ -65,6 +65,8 @@ const wellFormed = (v: unknown): DescriberChoice | null => {
 export function useDescriberChoice(active: boolean): { choice: DescriberChoice | null; current: boolean } {
   const settings = useStore((s) => s.settings);
   const saving = useStore((s) => s.settingsSaving > 0);
+  // A key added or removed changes the model that would describe a picture too, though Settings themselves don't change.
+  const providers = useStore((s) => s.providers);
   const [got, setGot] = useState<{ for: unknown; value: DescriberChoice | null } | null>(null);
   useEffect(() => {
     if (!active || saving) return;
@@ -79,7 +81,7 @@ export function useDescriberChoice(active: boolean): { choice: DescriberChoice |
     return () => {
       live = false;
     };
-  }, [active, saving, settings]);
+  }, [active, saving, settings, providers]);
   // No answer (the lookup failed) leaves it not current: nothing is sent without the author having been told where.
   return { choice: got?.value ?? null, current: !saving && !!got?.value && got.for === settings };
 }

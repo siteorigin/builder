@@ -88,9 +88,15 @@ async function openProject() {
 
 /** A switch that takes new pictures while `on`, recording the projects it is asked to look at. */
 function stubSwitch(on: boolean) {
-  const kicks: unknown[] = [];
-  const auto = { accepting: () => on, kick: (s: unknown) => void kicks.push(s), refresh: async () => undefined } as unknown as AutoAlt;
-  return { auto, kicks };
+  const admitted: Array<{ s: unknown; ids: string[] }> = [];
+  const auto = {
+    accepting: () => on,
+    kick: () => undefined,
+    admit: (s: unknown, _current: unknown, assets: Array<{ id: string; altPending?: true }>) =>
+      void admitted.push({ s, ids: assets.filter((a) => a.altPending).map((a) => a.id) }),
+    refresh: async () => undefined
+  } as unknown as AutoAlt;
+  return { auto, admitted };
 }
 
 const newImages = (s: InstanceType<typeof ProjectSession>, before: Set<string>) =>
@@ -109,6 +115,7 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     let before = new Set(Object.keys(s.state.assets.assets));
     expect((await c.importAssets([one])).ok).toBe(true);
     expect(newImages(s, before).map((a) => a.altPending)).toEqual([undefined]);
+    expect(off.admitted).toEqual([]);
     const on = stubSwitch(true);
     c.autoAlt = on.auto;
     before = new Set(Object.keys(s.state.assets.assets));
@@ -117,12 +124,13 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     const added = newImages(s, before);
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ kind: 'image', altPending: true });
-    expect(on.kicks).toContain(s);
+    expect(on.admitted).toEqual([{ s, ids: [added[0].id] }]);
   });
 
   it('queues a picture the assistant imports from the web with no words, never one it gave words', async () => {
     const { c, s } = await openProject();
-    c.autoAlt = stubSwitch(true).auto;
+    const on = stubSwitch(true);
+    c.autoAlt = on.auto;
     const replies: Record<string, { bytes: Buffer; mime: string }> = {
       'https://kiln.example/oven.png': { bytes: await png(80, 60, 30), mime: 'image/png' },
       'https://kiln.example/shed.png': { bytes: await png(80, 60, 160), mime: 'image/png' }
@@ -139,6 +147,13 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     expect(bare.asset.altPending).toBe(true);
     expect(worded.asset.altPending).toBeUndefined();
     expect(s.state.assets.assets[bare.asset.id].altPending).toBe(true);
+    expect(on.admitted).toEqual([{ s, ids: [bare.asset.id] }]);
+    // With the switch off, a picture with no words lands as it is.
+    c.autoAlt = stubSwitch(false).auto;
+    replies['https://kiln.example/kiln.png'] = { bytes: await png(80, 60, 240), mime: 'image/png' };
+    const plain = await images.add('run_1', { url: 'https://kiln.example/kiln.png' }, signal);
+    if (!plain.ok) throw new Error('not imported');
+    expect(plain.asset.altPending).toBeUndefined();
   });
 
   it('describes an imported picture once it lands, in the background, and Undo of the import leaves nothing of it', async () => {

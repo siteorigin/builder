@@ -2352,6 +2352,13 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // Alt text written automatically (#4269) is the main process's own, for a picture still waiting for it.
+          if (opts.source !== 'system' && ops.some((o) => o.type === 'asset.fillAlt' && o.pending))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.', recoverable: true }
+            };
           // Alt text a bulk run wrote is the author's to accept, in its review (#4266).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.fillAlt'))
             return {
@@ -2363,13 +2370,6 @@ export class ProjectSession extends EventEmitter {
                   'Only the editor can apply alt text written in Assets. Give the image its suggested alt text with asset.update instead.',
                 recoverable: true
               }
-            };
-          // Alt text written automatically (#4269) is the main process's own, for a picture still waiting for it.
-          if (opts.source !== 'system' && ops.some((o) => o.type === 'asset.fillAlt' && o.pending))
-            return {
-              ok: false,
-              revision: this.revision,
-              error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.', recoverable: true }
             };
           // So is the picture a conversion makes (#4635).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.convert'))

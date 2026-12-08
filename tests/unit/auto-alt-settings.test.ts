@@ -58,6 +58,9 @@ describe('the switch that writes alt text for new images (#4269)', () => {
     expect(choiceIsRoute(LOCAL, routeOf(LOCAL))).toBe(true);
     expect(choiceIsRoute(LOCAL, { ...routeOf(LOCAL), server: '10.0.0.2:1234' })).toBe(false);
     expect(choiceIsRoute(HOSTED, routeOf(LOCAL))).toBe(false);
+    // The same model named at another provider is another destination.
+    expect(choiceIsRoute(HOSTED, { ...routeOf(HOSTED), provider: 'anthropic' })).toBe(false);
+    expect(choiceIsRoute(HOSTED, { ...routeOf(HOSTED), model: 'gpt-6-sol' })).toBe(false);
   });
 
   it('names the model and provider copies go to, says nothing leaves for a local model, and why it is off or paused', () => {
@@ -66,6 +69,9 @@ describe('the switch that writes alt text for new images (#4269)', () => {
     const none: DescriberChoice = { ok: false, unavailable: 'no-key', message: 'Add an OpenAI API key in Settings.' };
     expect(autoAltNote(none, null)).toBe('Add an OpenAI API key in Settings.');
     expect(autoAltNote(none, routeOf(HOSTED))).toBe('Paused: Add an OpenAI API key in Settings.');
-    expect(autoAltNote(HOSTED, routeOf(LOCAL))).toMatch(/^Paused, because alt text is now written with GPT-6 Luna at OpenAI\./);
+    expect(autoAltNote(HOSTED, routeOf(LOCAL))).toBe(
+      'Paused, because new images would now go to GPT-6 Luna at OpenAI, which is not this computer. Turn this off and on again to send them there.'
+    );
+    expect(autoAltNote(null, routeOf(LOCAL))).toBe('Checking which model would describe new images.');
   });
 });

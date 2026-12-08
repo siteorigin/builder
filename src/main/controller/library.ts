@@ -293,9 +293,10 @@ export class LibraryCoordinator {
                 guard: () => (held() ? { code: 'CANCELLED', message: 'Canceled', recoverable: false } : null)
               }
             );
-            return r.ok
-              ? { ok: true, asset, existing: false, ops }
-              : { ok: false, message: r.error?.message ?? 'the library could not be saved' };
+            if (!r.ok) return { ok: false, message: r.error?.message ?? 'the library could not be saved' };
+            // Its words are written once the request ends (#4269).
+            this.peers.assets.admitAlt(s, [asset]);
+            return { ok: true, asset, existing: false, ops };
           })
         );
       }
@@ -411,9 +412,10 @@ export class LibraryCoordinator {
         this.peers.assets.writeFence(s)
       );
       if (made.restored) await this.peers.external.checkAssetFiles(s);
-      // A theme's own words describe it: never AI's unchecked ones of a picture already in the library (#4263).
-      const { originalName: _o, altSuggestionUnchecked: _u, ...record } = made.record;
-      void [_o, _u];
+      // A theme's own words describe it: never AI's unchecked ones of a picture already in the library (#4263), nor a
+      // wait for words written automatically (#4269).
+      const { originalName: _o, altSuggestionUnchecked: _u, altPending: _p, ...record } = made.record;
+      void [_o, _u, _p];
       ops.push({
         type: 'asset.add',
         asset: {
