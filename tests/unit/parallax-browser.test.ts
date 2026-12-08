@@ -412,14 +412,25 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
 
       await mode('edit');
       await resting();
-      await mode('preview');
-      const { pic, band } = await readBoth(0.9);
-      expect(pic.drift).toBeCloseTo(0.8 * 0.06 * pic.frame.height, 0);
-      expect(band.drift).toBeCloseTo(0.8 * 0.03 * band.frame.height, 0);
-      expect(band.layerDisplay).toBe('block');
-      expect(band.hostImage).toBe('none');
-      // Back in Edit from partway through the drift: at rest, not held where Preview left it.
-      await mode('edit');
+      for (const [name, read, shift] of [
+        ['picture', READ_PIC, 0.06],
+        ['band', READ_BAND, 0.03]
+      ] as const) {
+        await mode('preview');
+        const moving = await at(frame, read, 0.9);
+        expect(moving.drift, name).toBeCloseTo(0.8 * shift * moving.frame.height, 0);
+        if (read === READ_BAND) {
+          expect(moving.layerDisplay).toBe('block');
+          expect(moving.hostImage).toBe('none');
+        }
+        // Back in Edit without scrolling, partway through the drift: at rest, not held where Preview left it.
+        await mode('edit');
+        const held = await frame.evaluate<Read>(read);
+        expect(held.scroll).toBe(moving.scroll);
+        expect(held.transform, name).toBe('none');
+        expect(held.frameDoc).toBeCloseTo(moving.frameDoc, 1);
+        expect(held.afterDoc).toBeCloseTo(moving.afterDoc, 1);
+      }
       await resting();
     } finally {
       await context.close();
