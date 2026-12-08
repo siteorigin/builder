@@ -10,6 +10,7 @@ import {
   constants as fsConstants,
   existsSync,
   fstatSync,
+  lstatSync,
   openSync,
   promises as fsp,
   readFileSync,
@@ -111,6 +112,16 @@ function isMissing(e: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
+/** Nothing at all at the path: not even a link to something missing, or anything that cannot be looked at. */
+function nothingAt(file: string): boolean {
+  try {
+    lstatSync(file);
+    return false;
+  } catch (e) {
+    return isMissing(e);
+  }
+}
+
 /**
  * Whether the project's generated files are still what the editor generated, as the hashes it writes next to the
  * variants (before the project files themselves) record them. Kept for one project, per plugin: those hashes as last
@@ -122,7 +133,13 @@ function isMissing(e: unknown): boolean {
 function cleanFiles(dir: string, count?: DevCount) {
   const cache = join(dir, '.siteorigin', 'cache', 'dev');
   const file = join(cache, '.clean-hashes.json');
-  let manifest: { stamp: string; trusted: boolean; files: Record<string, string> } | null = null;
+  let manifest: {
+    stamp: string;
+    trusted: boolean;
+    files: Record<string, string>;
+    /** The hashes by path ignoring case, made when first needed: null for a path two entries share. */
+    folded?: Map<string, string | null>;
+  } | null = null;
   /** Verified digests by project path, the least recently used first. */
   const digests = new Map<string, { stamp: string; hash: string }>();
   /** A project path as the digests are kept by: Windows names a file in any case. */
@@ -154,16 +171,34 @@ function cleanFiles(dir: string, count?: DevCount) {
     manifest = { stamp: stampOf(read.st), trusted: statTrusted(read.st, now, SETTLE_MS), files: next };
     return next;
   };
+  /**
+   * The hash the editor names for a project path: by the name it was written under, or (a disk that ignores case lets
+   * Vite name a file in another case, and finds its variant so too) by the one name that matches it ignoring case.
+   */
+  const hashFor = (files: Record<string, string>, rel: string): string | null => {
+    const named = files[rel];
+    if (typeof named === 'string' && named) return named;
+    if (!manifest || manifest.files !== files) return null;
+    if (!manifest.folded) {
+      const folded = new Map<string, string | null>();
+      for (const [path, hash] of Object.entries(files)) {
+        const key = path.toLowerCase();
+        folded.set(key, folded.has(key) || typeof hash !== 'string' || !hash ? null : hash);
+      }
+      manifest.folded = folded;
+    }
+    return manifest.folded.get(rel.toLowerCase()) ?? null;
+  };
   return {
     /**
      * Does the project file differ from what the editor generated for it? One that is gone, or unreadable, does. One
-     * the editor names no hash for (a page it is removing, the path spelled in another case) is never shadowed: its
-     * variant stands in only for a file not written yet (one a publication is adding, its variant landing first).
+     * the editor names no hash for (a page it is removing) is never shadowed: its variant stands in only where nothing
+     * is at the path yet (a file a publication is adding, its variant landing first).
      */
     editedOutside(rel: string): boolean {
-      const want = expected()[rel];
+      const want = hashFor(expected(), rel);
       const abs = join(dir, ...rel.split('/'));
-      if (typeof want !== 'string' || !want) return handleStat(abs) !== 'missing';
+      if (!want) return !nothingAt(abs);
       const key = keyOf(rel);
       const kept = digests.get(key);
       if (kept) {

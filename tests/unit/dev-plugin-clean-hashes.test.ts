@@ -87,7 +87,12 @@ function nextTick(dir: string) {
   const probe = join(dir, '.tick');
   writeFileSync(probe, '0');
   const first = statSync(probe, { bigint: true }).mtimeNs;
-  for (let i = 1; statSync(probe, { bigint: true }).mtimeNs === first; i++) writeFileSync(probe, String(i % 10));
+  // Timed by the performance clock: the tests move Date.
+  const until = performance.now() + 5000;
+  for (let i = 1; statSync(probe, { bigint: true }).mtimeNs === first; i++) {
+    if (performance.now() > until) throw new Error('The file system’s timestamps did not move on.');
+    writeFileSync(probe, String(i % 10));
+  }
 }
 
 /** A project with generated components and their variants, and a plugin counting what it hashes. */
@@ -143,6 +148,8 @@ describe('clean-file digests across preview module loads', () => {
     // The same number of bytes, so only the file's times tell the edit apart.
     nextTick(dir);
     writeFileSync(join(dir, REL), CLEAN.replace('Hero', 'Hera'));
+    expect(load()).toBeNull();
+    // The edited file's digest is kept too, and still says it is not the one generated.
     expect(load()).toBeNull();
     nextTick(dir);
     writeFileSync(join(dir, REL), CLEAN);
@@ -208,6 +215,8 @@ describe('clean-file digests across preview module loads', () => {
     expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
     // The one used least recently was let go of; the first, used since, is still kept.
     expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
+    expect(load('', others[1])).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
     expect(load('', others[0])).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 2);
@@ -304,9 +313,24 @@ describe('clean-file digests across preview module loads', () => {
     const rel = 'src/lib/siteorigin/generated/new-section.svelte';
     put(dir, `.siteorigin/cache/dev/${rel}`, VARIANT);
     expect(plugin.load(`${dir}/${rel}`)).toBe(VARIANT);
-    // A project file there with no hash named for it is its own.
+    // Anything there with no hash named for it is the project's own: a link to nothing, or a file.
+    symlinkSync(join(dir, 'nowhere.svelte'), join(dir, rel));
+    expect(plugin.load(`${dir}/${rel}`)).toBeNull();
+    rmSync(join(dir, rel));
     put(dir, rel, CLEAN);
     expect(plugin.load(`${dir}/${rel}`)).toBeNull();
+  });
+
+  it('checks a file named in another case against the hash the editor names for it', () => {
+    const { dir, load } = project();
+    settle();
+    // A disk that ignores case finds the file and its variant by either name (made here so on any disk).
+    const alias = REL.replace('hero.svelte', 'Hero.svelte');
+    put(dir, alias, CLEAN);
+    put(dir, `.siteorigin/cache/dev/${alias}`, VARIANT);
+    expect(load('', alias)).toBe(VARIANT);
+    replace(dir, alias, CLEAN.replace('Hero', 'Hera'));
+    expect(load('', alias)).toBeNull();
   });
 
   it('forgets a digest when the watcher reports its file changed or removed, and only that one', () => {
@@ -322,12 +346,15 @@ describe('clean-file digests across preview module loads', () => {
     watchChange(join(dir, REL), { event: 'delete' });
     expect(load()).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(4);
+    watchChange(join(dir, REL), { event: 'create' });
+    expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(5);
     // Anything else the watcher sees leaves the digests kept.
     watchChange(join(dir, 'src/lib/other.svelte'), { event: 'update' });
     watchChange(join(dir, '.siteorigin/cache/dev', REL), { event: 'update' });
     expect(load()).toBe(VARIANT);
     expect(load('', other)).toBe(VARIANT);
-    expect(counts.outsideHashes).toBe(4);
+    expect(counts.outsideHashes).toBe(5);
   });
 
   it('refuses a variant whose folder now leads out of the project, though its file is unchanged', () => {
