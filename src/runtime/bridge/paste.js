@@ -344,13 +344,18 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
 function withinNodes(root, max) {
   return max === Infinity || nodeCount(root, max + 1) <= max;
 }
-/** How many elements and pieces of text in the edited text a paste keeps: those the selection it replaces holds go. */
+/**
+ * How many elements and pieces of text in the edited text a paste keeps: only those the selection it replaces holds
+ * whole go (a word selected inside a piece of text leaves that piece).
+ */
 function keptNodes(root) {
   const sel = getSelection();
-  const replaced = sel && sel.rangeCount && !sel.isCollapsed ? sel : null;
+  const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+  const size = (n) => (n.nodeType === Node.TEXT_NODE ? n.length : n.childNodes.length);
+  const replaced = (n) => !!range && range.comparePoint(n, 0) === 0 && range.comparePoint(n, size(n)) === 0;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   let n = 0;
-  while (n < RICH_COPY_NODES && walker.nextNode()) if (!replaced || !replaced.containsNode(walker.currentNode, false)) n++;
+  while (n < RICH_COPY_NODES && walker.nextNode()) if (!replaced(walker.currentNode)) n++;
   return n;
 }
 /** How many elements and pieces of text are inside `root`, counted up to `cap`. */

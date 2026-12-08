@@ -467,8 +467,10 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       const quoted: string[] = [];
       // A line without its `>` goes on with the paragraph the quote ends with (none after a heading, a rule, a fence or
       // a blank line), unless it opens a block of its own: `> quote` then `- item` is a quote, then a list.
-      // Once the quote holds a list, an item after it is that list's, never the quote's words (`> 1. In` then `2. Out`).
+      // While the quote ends in a list, an item after it is that list's, never the quote's words (`> 1. In` then
+      // `2. Out`). A paragraph after a blank line, not indented under an item, ends the list.
       let listed = false;
+      let gap = false;
       const lazy = (l: string, last: string) =>
         !opensBlock(l) &&
         !(listed && listItem(l)?.[4].trim()) &&
@@ -481,8 +483,14 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
         lines[i].trim() &&
         (/^ {0,3}>/.test(lines[i]) || (quoted.length && lazy(lines[i], quoted[quoted.length - 1])))
       ) {
+        const marked = /^ {0,3}>/.test(lines[i]);
         const line = lines[i++].replace(/^ {0,3}> ?/, '');
-        if (listItem(line.trimStart())) listed = true;
+        if (!line.trim()) gap = true;
+        else if (marked) {
+          if (listItem(line.trimStart())) listed = true;
+          else if (gap && !/^[ \t]/.test(line)) listed = false;
+          gap = false;
+        }
         quoted.push(line);
       }
       out.push(
