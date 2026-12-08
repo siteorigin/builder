@@ -1,13 +1,14 @@
 import './FirstSteps.css';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { firstStepsDone, headingTarget, shownFirstSteps, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
+import { firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
+import { shownFirstSteps } from '../lib/first-steps-shown';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -148,7 +149,8 @@ export function GetStartedStatus() {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const content = useStore((s) => contentMode(s.snapshot));
   const done = record && !record.hidden && state ? firstStepsDone(state, record) : null;
-  const steps = done ? shownFirstSteps(state!, content) : [];
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
   const key = done ? steps.map((id) => `${id}:${done[id] ? 1 : 0}`).join() : '';
@@ -183,7 +185,8 @@ export function FirstSteps() {
   const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
   const done = record && state ? firstStepsDone(state, record) : null;
-  const steps = done ? shownFirstSteps(state!, content) : [];
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
   const closeRef = useRef<HTMLButtonElement>(null);
