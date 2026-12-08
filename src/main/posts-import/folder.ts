@@ -9,6 +9,7 @@
  * set to be published, after today arrives as a draft, as the generators leave such a post out of the site.
  */
 import { promises as fs } from 'node:fs';
+import { AUTHOR_PROFILES_KEY, creditKey, readAuthorProfileNote } from '@shared/authors';
 import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate, todayDate } from '@shared/dates';
@@ -33,6 +34,7 @@ import {
   type KnownPosts,
   type ParsedSource,
   type ReportProgress,
+  type SourceCredit,
   type SourcePost,
   type SourceTerm
 } from './source';
@@ -400,6 +402,36 @@ const text = (v: FrontValue | undefined): string | undefined => {
   return t ? t.slice(0, FIELD_CHARS) : undefined;
 };
 
+/**
+ * A post's byline (#4334): every name its `authors` gives (Hugo's, and a Markdown copy's of several), else its `author`
+ * (one name, or a list), in order; a YAML null is no one. A name is the site's author only where the file's
+ * `siteorigin_author_profiles` (a Markdown copy's, AUTHOR_PROFILES_KEY) names that author at its place in the byline,
+ * under the name it has there: a byline edited since, its names moved or changed, is credited by name, and said to be.
+ */
+function bylineOf(data: Record<string, FrontValue>, notes: string[]): SourceCredit[] {
+  const names = (v: FrontValue | undefined): string[] =>
+    (typeof v === 'string' ? [v] : Array.isArray(v) ? v : [])
+      .map((n) => n.trim().slice(0, FIELD_CHARS))
+      .filter((n) => n && !/^(?:null|~)$/i.test(n));
+  const listed = names(data.authors);
+  const credits: SourceCredit[] = (listed.length ? listed : names(data.author)).map((name) => ({ name }));
+  const profiles = data[AUTHOR_PROFILES_KEY];
+  let unmatched = 0;
+  for (const line of typeof profiles === 'string' ? [profiles] : Array.isArray(profiles) ? profiles : []) {
+    const said = readAuthorProfileNote(line);
+    const at = said ? credits[said.position - 1] : undefined;
+    if (said && at && !at.authorId && creditKey(at.name) === creditKey(said.name)) at.authorId = said.authorId;
+    else unmatched++;
+  }
+  if (unmatched)
+    notes.push(
+      unmatched === 1
+        ? `A line of its ${AUTHOR_PROFILES_KEY} setting no longer matches a name in its byline, and was left out: the name is credited as written.`
+        : `${unmatched} lines of its ${AUTHOR_PROFILES_KEY} setting no longer match names in its byline, and were left out: the names are credited as written.`
+    );
+  return credits;
+}
+
 const FULL_MONTHS = [
   'january',
   'february',
@@ -455,7 +487,7 @@ const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published'] as const;
 
 /** Every frontmatter setting a post is read from, under each name a generator gives it. Any other is left out, and said to be. */
 const READ_KEYS = new Set<string>([
-  ...['title', 'slug', 'draft', 'description', 'excerpt', 'summary', 'author', 'alt', 'noindex'],
+  ...['title', 'slug', 'draft', 'description', 'excerpt', 'summary', 'author', 'authors', AUTHOR_PROFILES_KEY, 'alt', 'noindex'],
   ...['canonical_url', 'canonicalurl', 'canonical', 'categories', 'category', 'tags', 'tag', 'keywords'],
   ...DATE_KEYS,
   ...UPDATED_KEYS,
@@ -795,7 +827,7 @@ export async function readMarkdownFolder(
     // (`image_alt` for a `cover`), or else a plain `alt`.
     const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !given(k)).map((k) => `${k}_alt`), 'alt'];
     const pictureAlt = picture ? altKeys.map(given).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
-    const author = text(fm.data.author);
+    const credits = bylineOf(fm.data, notes);
     const updatedAt = UPDATED_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null);
     const canonicalValue = fm.data.canonical_url ?? fm.data.canonicalurl ?? fm.data.canonical;
     const canonicalRaw = typeof canonicalValue === 'string' ? canonicalValue.trim() : undefined;
@@ -816,7 +848,7 @@ export async function readMarkdownFolder(
       date,
       draft: draft || !date,
       ...(reason ? { draftReason: reason } : !date && !draft ? { draftReason: badDate ?? 'it has no publication date' } : {}),
-      ...(author ? { author } : {}),
+      ...(credits.length ? { credits } : {}),
       ...(updatedAt ? { updatedAt } : {}),
       ...(Object.keys(seo).length ? { seo } : {}),
       ...(old.addresses.length ? { oldAddresses: old.addresses } : {}),

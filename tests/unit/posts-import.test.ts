@@ -32,6 +32,7 @@ import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
+import { entryMarkdown } from '@generator/entry-markdown';
 import { parseXml } from '../../src/main/posts-import/xml';
 import {
   checkPlan,
@@ -253,7 +254,7 @@ describe('reading a folder of Markdown posts', () => {
     const [open, bad, note, winter] = source.posts;
     expect(open.categories.map((t) => t.label)).toEqual(['Events', 'News']);
     expect(open.tags.map((t) => t.label)).toEqual(['community', 'bread']);
-    expect(open.author).toBe('Sam Baker');
+    expect(open.credits).toEqual([{ name: 'Sam Baker' }]);
     expect(open.excerpt).toBe('Come and see how we bake.');
     expect(text(open.body)).toEqual([
       'We open our doors on Saturday. This paragraph runs over two lines.',
@@ -2541,7 +2542,13 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(odd.posts.map((p) => p.authorSlug)).toEqual(['adastudio', undefined, undefined]);
     expect(planPostImport(s, odd, '2026-11-24').archiveRedirects.map((r) => r.from)).toEqual(['/author/adastudio/']);
     const plan = planPostImport(s, source, '2026-11-24');
-    expect(plan.posts.map((p) => p.author)).toEqual(['Jane Doe', 'jane.doe', 'Sam O’Neil', 'Lee Quinn', undefined]);
+    expect(plan.posts.map((p) => p.credits)).toEqual([
+      [{ credit: 'Jane Doe' }],
+      [{ credit: 'jane.doe' }],
+      [{ credit: 'Sam O’Neil' }],
+      [{ credit: 'Lee Quinn' }],
+      undefined
+    ]);
     // Each author's archive once, to the collection's index.
     expect(plan.archiveRedirects).toEqual([
       { from: '/author/jane-doe/', to: '/blog/' },
@@ -7408,5 +7415,114 @@ describe('how far a read has got (#3691)', () => {
     send({ phase: 'files', done: 2 });
     expect(byDefault.map((p) => p.done)).toEqual([0, 2]);
     expect(PROGRESS_EVERY_MS).toBe(250);
+  });
+});
+
+describe('a Markdown copy’s byline (#4334)', () => {
+  const A = 'au_ana12345';
+  const B = 'au_ben12345';
+  /** The bakery with two authors, Ben retired, and one post imported from a Markdown folder. */
+  async function bakery() {
+    const dir = mkdtempSync(join(scratch, 'byline-'));
+    writeFileSync(join(dir, 'byline.md'), '---\ntitle: "Byline"\ndate: 2024-03-01\nauthor: Sam\n---\n\nHello.\n');
+    const authors = applyOperations(site(), [
+      { type: 'author.create', authorId: A, name: 'Ana Ruiz' },
+      { type: 'author.create', authorId: B, name: 'Ben Ong' },
+      { type: 'author.update', authorId: B, retired: true }
+    ]).state;
+    const { after } = commit(authors, await readMarkdownFolder(dir, pages(authors)));
+    const id = Object.values(after.collections.posts.entries).find((e) => e.slug === 'byline')!.id;
+    return { dir, authors, after, id };
+  }
+  const MIXED = [{ authorId: B }, { credit: '@handle; "Co"' }, { authorId: A }, { credit: 'Ana  Ruiz' }];
+  /** The state with the post's byline `credits`, copied as Markdown over its file, and the folder read again. */
+  async function copied(s: ProjectState, id: string, dir: string, credits: unknown[] = MIXED, edit = (t: string) => t) {
+    const credited = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'posts', entryId: id, authors: credits }
+    ] as EditOperation[]).state;
+    writeFileSync(join(dir, 'byline.md'), edit(entryMarkdown(credited, 'posts', id)!.text));
+    return { credited, source: await readMarkdownFolder(dir, pages(credited)) };
+  }
+
+  it('reads every name in order, each the site’s author only where the file says so', async () => {
+    const { dir, after, id } = await bakery();
+    const { source } = await copied(after, id, dir);
+    expect(source.posts[0].credits).toEqual([
+      { name: 'Ben Ong', authorId: B },
+      { name: '@handle; "Co"' },
+      { name: 'Ana Ruiz', authorId: A },
+      { name: 'Ana  Ruiz' }
+    ]);
+    expect(source.posts[0].notes.join(' ')).not.toMatch(/frontmatter setting/);
+    // A plain list of names stays names, however like the site's authors they are.
+    writeFileSync(join(dir, 'byline.md'), '---\ntitle: "Byline"\nauthors: [Ana Ruiz, "Smith, Jane", null]\nauthor: Sam\n---\n');
+    expect((await readMarkdownFolder(dir, {})).posts[0].credits).toEqual([{ name: 'Ana Ruiz' }, { name: 'Smith, Jane' }]);
+  });
+
+  it('credits the same people in the same order, imported again or into a new site with the same authors', async () => {
+    const { dir, authors, after, id } = await bakery();
+    const { source } = await copied(after, id, dir);
+    // Updated in place: the copy's byline replaces the one there.
+    const { after: updated } = commit(structuredClone(after), source, 'update');
+    expect(updated.collections.posts.entries[id].authors).toEqual(MIXED);
+    // Into the site before the post was imported: a new post, credited alike, the directory untouched.
+    const { plan, after: fresh } = commit(authors, source);
+    expect(plan.posts[0].notes).toEqual([]);
+    expect(Object.values(fresh.collections.posts.entries).find((e) => e.slug === 'byline')!.authors).toEqual(MIXED);
+    expect(fresh.authors).toEqual(authors.authors);
+    // Renamed since the copy was made, the author is still the one credited.
+    const renamed = applyOperations(after, [{ type: 'author.update', authorId: A, name: 'Ana Ruiz-Bell' }]).state;
+    expect(commit(structuredClone(renamed), source, 'update').after.collections.posts.entries[id].authors).toEqual(MIXED);
+  });
+
+  it('credits by name an author the site lacks, or a byline edited since the copy, and says so', async () => {
+    const { dir, after, id } = await bakery();
+    const { source } = await copied(after, id, dir);
+    // A site without those authors: every name as written, none of them added to its directory.
+    const { plan, after: elsewhere } = commit(site(), source);
+    expect(Object.values(elsewhere.collections.posts.entries).find((e) => e.slug === 'byline')!.authors).toEqual([
+      { credit: 'Ben Ong' },
+      { credit: '@handle; "Co"' },
+      { credit: 'Ana Ruiz' }
+    ]);
+    expect(elsewhere.authors).toBeUndefined();
+    // Ana as written is the name written out after her, which a byline credits once.
+    expect(plan.posts[0].notes).toEqual([
+      '2 names are credited as written: this site has no author profiles the file names for them.',
+      'Its byline names someone twice: each is credited once.'
+    ]);
+    // Names moved after the copy was made: the places the file gave no longer hold them, so they are names.
+    const moved = await copied(after, id, dir, [{ authorId: A }, { credit: 'Cy' }], (t) =>
+      t.replace('  - "Ana Ruiz"\n  - "Cy"', '  - "Cy"\n  - "Ana Ruiz"')
+    );
+    expect(moved.source.posts[0].credits).toEqual([{ name: 'Cy' }, { name: 'Ana Ruiz' }]);
+    expect(moved.source.posts[0].notes).toContain(
+      'A line of its siteorigin_author_profiles setting no longer matches a name in its byline, and was left out: the name is credited as written.'
+    );
+  });
+
+  it('keeps a byline crediting the site’s authors when a source gives one name, and takes one the source gives in full', async () => {
+    const { dir, after, id } = await bakery();
+    const enriched = applyOperations(after, [
+      { type: 'entry.update', collectionId: 'posts', entryId: id, authors: [{ authorId: A }, { credit: 'Cy' }] }
+    ] as EditOperation[]).state;
+    // The folder's own file still says "author: Sam": one name never replaces what was credited here.
+    const plain = await readMarkdownFolder(dir, pages(enriched));
+    const kept = commit(structuredClone(enriched), plain, 'update');
+    expect(kept.plan.posts[0].existing?.keepCredits).toBe(true);
+    expect(kept.after.collections.posts.entries[id].authors).toEqual([{ authorId: A }, { credit: 'Cy' }]);
+    // A byline the file gives in full (several names) replaces it.
+    writeFileSync(join(dir, 'byline.md'), '---\ntitle: "Byline"\ndate: 2024-03-01\nauthors: [Sam, Lee]\n---\n\nHello.\n');
+    const full = commit(structuredClone(enriched), await readMarkdownFolder(dir, pages(enriched)), 'update');
+    expect(full.after.collections.posts.entries[id].authors).toEqual([{ credit: 'Sam' }, { credit: 'Lee' }]);
+    // A name twice, or more names than an entry credits: once each, and the first 16.
+    const names = Array.from({ length: 18 }, (_, i) => `Writer ${i}`);
+    writeFileSync(join(dir, 'byline.md'), `---\ntitle: "Byline"\nauthors: [Sam, sam, ${names.join(', ')}]\n---\n`);
+    const crowded = planPostImport(site(), await readMarkdownFolder(dir, {}), '2026-11-24').posts[0];
+    expect(crowded.credits).toEqual([{ credit: 'Sam' }, ...names.slice(0, 15).map((credit) => ({ credit }))]);
+    expect(crowded.notes).toEqual([
+      'Its byline names someone twice: each is credited once.',
+      'Its byline gives 19 names, more than a post credits: the first 16 are credited.'
+    ]);
   });
 });

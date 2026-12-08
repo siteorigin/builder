@@ -5,11 +5,12 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import { soleWrittenCredit, writtenCredits } from '@shared/authors';
+import { creditKey, isProfileCredit, MAX_ENTRY_AUTHORS, projectAuthors, soleWrittenCredit } from '@shared/authors';
 import type {
   AssetRecord,
   CollectionFieldSchema,
   CollectionTaxonomy,
+  EntryAuthorCredit,
   EntryDoc,
   EntryImport,
   LinkValue,
@@ -84,6 +85,7 @@ import {
   type ParsedSource,
   type SourceMedia,
   type SourcePage,
+  type SourceCredit,
   type SourcePost,
   type SourceSeo,
   type SourceSettings,
@@ -165,7 +167,8 @@ export interface PlannedPost {
   draftReason?: string;
   /** It was published on the old site (see SourcePost). */
   wasLive?: true;
-  author?: string;
+  /** Its byline (#4334), as its entry is credited: absent for no one. */
+  credits?: EntryAuthorCredit[];
   /** The day the source says it was last revised. */
   updatedAt?: string;
   excerpt?: string;
@@ -199,7 +202,7 @@ export interface PlannedPost {
    * (see selectPlan). `existing.draft` is the entry's own; `draft` is what updating leaves it: a WordPress post takes
    * its status at the source (#2276), a Markdown file's post stays a draft that is one. `unread`: its text could not
    * be read this time, so it is never put over the entry. `keepCredits`: its byline credits an author of the site's
-   * directory or several names (#4327), which the source's one name never replaces.
+   * directory or several names (#4327), which a source giving one name written out, or none, never replaces (#4334).
    */
   existing?: { draft: boolean; unread?: true; keepCredits?: true };
   /** Its featured picture was not found: an update leaves the entry's own as it is. */
@@ -516,6 +519,59 @@ function unfitAddress(at: string): string | null {
   // The website keeps its pictures and files there, under names not known until they are added.
   if (/^\/assets\//i.test(at) && isFileAddress(at)) return 'it is in the folder the website keeps its pictures and files in';
   return redirectSourceProblem(at);
+}
+
+/** Whether a byline says more than one name written out can: several credits, or an author of the site's directory. */
+const richCredits = (credits: readonly EntryAuthorCredit[]): boolean => credits.length > 1 || credits.some(isProfileCredit);
+
+/**
+ * A post's byline as its entry is credited (#4334): each name the source gives, in order (WordPress's one name read as
+ * one line), as written, its line breaks spaces and cut to the longest a credit may be; a name the source says is one
+ * of the site's authors credited as that author when this site has them, and as written when it does not. A name or an
+ * author given twice is credited once, and no more than an entry can credit are; each of those is said.
+ */
+function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): EntryAuthorCredit[] {
+  const authors = projectAuthors(state);
+  const given: SourceCredit[] = p.credits ?? (p.author ? [{ name: p.author.replace(/\s+/g, ' ') }] : []);
+  const out: EntryAuthorCredit[] = [];
+  const seen = new Set<string>();
+  const unknown: string[] = [];
+  let cut = false;
+  let twice = 0;
+  for (const c of given) {
+    const name = c.name.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+    if (c.authorId && Object.hasOwn(authors, c.authorId)) {
+      if (seen.has(c.authorId)) twice++;
+      else {
+        seen.add(c.authorId);
+        out.push({ authorId: c.authorId });
+      }
+      continue;
+    }
+    if (!name) continue;
+    if (c.authorId) unknown.push(name);
+    const clipped = clip(name, TEXT_LIMITS.entryCredit);
+    cut ||= clipped.cut;
+    const key = `credit:${creditKey(clipped.text)}`;
+    if (seen.has(key)) twice++;
+    else {
+      seen.add(key);
+      out.push({ credit: clipped.text });
+    }
+  }
+  if (cut) notes.push('Its author’s name was shortened to 80 characters.');
+  if (unknown.length)
+    notes.push(
+      unknown.length === 1
+        ? `“${clip(unknown[0], 80).text}” is credited as written: this site has no author profile the file names for them.`
+        : `${unknown.length} names are credited as written: this site has no author profiles the file names for them.`
+    );
+  if (twice) notes.push(`Its byline names ${twice === 1 ? 'someone' : `${twice} people`} twice: each is credited once.`);
+  if (out.length > MAX_ENTRY_AUTHORS) {
+    notes.push(`Its byline gives ${out.length} names, more than a post credits: the first ${MAX_ENTRY_AUTHORS} are credited.`);
+    out.length = MAX_ENTRY_AUTHORS;
+  }
+  return out;
 }
 
 /** Text cut to `max` characters at a word, ending in an ellipsis when it was cut. */
@@ -1528,9 +1584,7 @@ export function planPostImport(
     if (title.cut) notes.push('Its title was shortened to 200 characters.');
     const excerpt = p.excerpt ? clip(p.excerpt, 320) : undefined;
     if (excerpt?.cut) notes.push('Its excerpt was shortened to 320 characters.');
-    const authorClip = p.author ? clip(p.author, 80) : undefined;
-    if (authorClip?.cut) notes.push('Its author’s name was shortened to 80 characters.');
-    const author = authorClip?.text;
+    const credits = plannedCredits(state, p, notes);
     // A post already here takes those the source gives over its own when it is updated (#2276), and keeps the rest.
     const seo = p.seo && !(was && p.unread) ? plannedSeo(p.seo, notes) : undefined;
     const { blocks: body, cut } = texts[i];
@@ -1674,7 +1728,7 @@ export function planPostImport(
       draft,
       ...(draftReason ? { draftReason } : {}),
       ...(p.wasLive ? { wasLive: true as const } : {}),
-      ...(author ? { author } : {}),
+      ...(credits.length ? { credits } : {}),
       ...(p.updatedAt && isCalendarDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),
       terms,
@@ -1695,7 +1749,7 @@ export function planPostImport(
             existing: {
               draft: was.draft,
               ...(p.unread ? { unread: true as const } : {}),
-              ...(soleWrittenCredit(was) === null ? { keepCredits: true as const } : {})
+              ...(soleWrittenCredit(was) === null && !richCredits(credits) ? { keepCredits: true as const } : {})
             }
           }
         : {}),
@@ -4085,8 +4139,8 @@ export function planOperations(
       slug: p.slug,
       publishedAt: p.date,
       draft: p.draft,
-      // The source's author as one name written out (#4327); one without is credited to no one, never the collection's default.
-      authors: writtenCredits(p.author),
+      // The source's byline (#4334); a post without one is credited to no one, never the collection's default.
+      authors: p.credits ?? null,
       ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
@@ -4114,7 +4168,7 @@ export function planOperations(
         title: p.title,
         ...(p.dateAssigned ? {} : { publishedAt: p.date }),
         ...(p.draft !== p.existing.draft ? { draft: p.draft } : {}),
-        ...(p.existing.keepCredits ? {} : { authors: writtenCredits(p.author) }),
+        ...(p.existing.keepCredits ? {} : { authors: p.credits ?? null }),
         ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
         excerpt: p.excerpt ?? null,
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.

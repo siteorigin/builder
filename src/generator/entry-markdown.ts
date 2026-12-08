@@ -1,13 +1,14 @@
 /**
  * An article as a Markdown document of its own, for an author to take elsewhere (Content's Copy as Markdown): YAML
  * front matter with its title, address, dates, state, byline, excerpt and groupings, in the keys the Markdown folder
- * import reads (main/posts-import/folder.ts), then its text.
+ * import reads (main/posts-import/folder.ts), then its text. Importing the copy into the same site credits the same
+ * people, the site's authors among them, in the same order.
  *
  * It is text first. A link inside the site is written as the site's path ("/blog/hello/"), never as the Builder's own
  * target or the preview's address; a picture is written as its caption or description, since its file is not in the
  * copy, and `mediaOmitted` says so.
  */
-import { entryByline } from '@shared/authors';
+import { AUTHOR_PROFILES_KEY, authorProfileNote, entryCreditNames } from '@shared/authors';
 import type { ProjectState, RichText } from '@shared/types';
 import { entryRoute, isDraftEntry } from '@shared/collections';
 import { isCalendarDate } from '@shared/dates';
@@ -61,9 +62,13 @@ export function entryMarkdown(state: ProjectState, collectionId: string, entryId
   if (isCalendarDate(entry.publishedAt)) front.push(`date: ${yamlString(entry.publishedAt)}`);
   front.push(`draft: ${isDraftEntry(entry) ? 'true' : 'false'}`);
   if (isCalendarDate(entry.updatedAt)) front.push(`updated: ${yamlString(entry.updatedAt)}`);
-  // The byline as one line (#4327): a Markdown import reads it back as one name written out.
-  const byline = entryByline(state, entry);
-  if (byline) front.push(`author: ${yamlString(byline)}`);
+  // The byline (#4334): one name as `author`, several as `authors` in their order, each as the page names them, so any
+  // generator shows the names. Which of them are the site's authors is said apart, for this app's own import alone.
+  const credits = entryCreditNames(state, entry);
+  if (credits.length === 1) front.push(`author: ${yamlString(credits[0].name)}`);
+  else if (credits.length) front.push('authors:', ...credits.map((c) => `  - ${yamlString(c.name)}`));
+  const profiles = credits.flatMap((c, i) => (c.authorId ? [`  - ${yamlString(authorProfileNote(i + 1, c.authorId, c.name))}`] : []));
+  if (profiles.length) front.push(`${AUTHOR_PROFILES_KEY}:`, ...profiles);
   if (entry.excerpt?.trim()) front.push(`excerpt: ${yamlString(entry.excerpt.trim())}`);
   for (const key of ['categories', 'tags']) {
     const labels = entryTermLabels(collection, entry, key);

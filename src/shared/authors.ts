@@ -321,12 +321,54 @@ export function soleWrittenCredit(entry: Pick<EntryDoc, 'authors'> | undefined):
  * one. It is cut to the longest a credit may be, at a whole character.
  */
 export function writtenCredits(text: string | null | undefined): EntryAuthorCredit[] | null {
-  const t = (text ?? '').replace(/\s+/g, ' ').trim();
+  const written = writtenCredit((text ?? '').replace(/\s+/g, ' '));
+  return written ? [{ credit: written.credit }] : null;
+}
+
+/**
+ * One name an import writes out as a credit (#4334): trimmed, each line break a space, and cut to the longest a credit
+ * may be at a whole character (`cut` says so), its other spacing as written; null for a name with nothing in it.
+ */
+export function writtenCredit(name: string): { credit: string; cut: boolean } | null {
+  const t = name.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
   if (!t) return null;
   // Cut to the limit, which counts UTF-16 units as the field does, never through a character those units pair up for.
   let cut = t.slice(0, TEXT_LIMITS.entryCredit);
   if (cut.length < t.length && /[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
-  return [{ credit: cut.trim() }];
+  return { credit: cut.trim(), cut: cut.length < t.length };
+}
+
+/** How each of an entry's credits reads, in order, with the author's ID for one of the directory's: those that read as nothing left out. */
+export function entryCreditNames(
+  state: Pick<ProjectState, 'authors'>,
+  entry: Pick<EntryDoc, 'authors'> | undefined
+): Array<{ name: string; authorId?: string }> {
+  const credits = entry?.authors;
+  if (!Array.isArray(credits)) return [];
+  return (credits as unknown[]).flatMap((c) => {
+    // An author by the one line the byline gives them; a name written out exactly as written, spacing and all.
+    const name = isProfileCredit(c) ? creditName(state, c).replace(/\s+/g, ' ').trim() : creditName(state, c).trim();
+    return name ? [isProfileCredit(c) ? { name, authorId: c.authorId } : { name }] : [];
+  });
+}
+
+/**
+ * The front matter key a Markdown copy of an entry says which of its credits are the site's authors under (#4334). Its
+ * names stay plain in `author` or `authors`, as every generator reads them; this list is this app's own, and an import
+ * credits one of the directory's authors only when it names them here.
+ */
+export const AUTHOR_PROFILES_KEY = 'siteorigin_author_profiles';
+
+/**
+ * One line of AUTHOR_PROFILES_KEY: the credit's place in the byline (from 1), the author's ID, and the name the byline
+ * gave them then. "2 au_ana12345 Ana Ruiz".
+ */
+export const authorProfileNote = (position: number, authorId: string, name: string): string => `${position} ${authorId} ${name}`;
+
+/** A line of AUTHOR_PROFILES_KEY read back, or null for one that is not one. */
+export function readAuthorProfileNote(line: string): { position: number; authorId: string; name: string } | null {
+  const m = /^\s*(\d{1,3})\s+(au_[a-z0-9]{4,32})\s+(\S.*?)\s*$/.exec(line);
+  return m ? { position: Number(m[1]), authorId: m[2], name: m[3] } : null;
 }
 
 /** Where a project names an author of its directory: an entry's byline, or a collection's default for new entries. */
