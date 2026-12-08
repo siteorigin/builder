@@ -36,6 +36,16 @@ const FRAME = `<!doctype html><html style="scroll-padding-top: 60px"><head><styl
   const handlers = {};
   window.__hot = { on: (name, fn) => (handlers[name] = fn), send: () => undefined };
   window.applyRevision = (revision) => handlers['siteorigin:revision']({ revision, batch: 'b' + revision });
+  // The page's frames, held while the test changes something under a jump on its way, then let go.
+  const raf = window.requestAnimationFrame.bind(window);
+  let held = null;
+  window.requestAnimationFrame = (fn) => (held ? (held.push(fn), 0) : raf(fn));
+  window.holdFrames = () => (held = held || []);
+  window.releaseFrames = () => {
+    const fns = held || [];
+    held = null;
+    for (const fn of fns) raf(fn);
+  };
 </script>
 <main>
   ${box('top', 'height: 100px')}
@@ -186,46 +196,54 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
     expect(await scrollY()).toBe(0);
   });
 
+  /**
+   * Asks for a jump with the page's frames held, so it is still on its way while `meanwhile` changes something, then lets
+   * the frames go.
+   */
+  const underway = async (id: string, node: string, point: string, meanwhile: () => Promise<unknown>) => {
+    await frame.evaluate(`window.holdFrames()`);
+    try {
+      await together(ask(id, node, point));
+      // The ask has reached the page: it is waiting on a frame.
+      await sleep(50);
+      await meanwhile();
+    } finally {
+      await frame.evaluate(`window.releaseFrames()`);
+    }
+  };
+
   it('lets go of a jump on its way when another jump, selection, mode, revision or visitor’s jump comes first', async () => {
-    const cases: Array<[string, Array<[string, unknown]>, string?]> = [
-      ['selection', [['track', { selected: desc('tall') }]]],
-      ['mode', [['mode', { mode: 'edit' }]]],
-      ['revision', [['revision', { revision: 1 }]]]
+    const changes: Array<() => Promise<unknown>> = [
+      () => select('tall'),
+      () => post('mode', { mode: 'edit' }),
+      () => post('revision', { revision: 1 }),
+      // A revision the site's own update brings.
+      () => frame.evaluate(`window.applyRevision(2)`)
     ];
-    for (const [, after] of cases) {
+    for (const change of changes) {
       await post('mode', { mode: 'preview' });
       await select('mid');
       const id = nextId();
-      await together(ask(id, 'mid', 'end'), ...after);
+      await underway(id, 'mid', 'end', change);
       await sleep(300);
       expect((await answers()).filter((a) => a.id === id)).toEqual([]);
       expect(await scrollY()).toBe(0);
     }
 
-    // A revision the site's own update brings.
+    // The visitor following a link to a part of the page: where it took them stays.
     await post('mode', { mode: 'preview' });
     await select('mid');
-    const updated = nextId();
-    await together(ask(updated, 'mid', 'end'));
-    await frame.evaluate(`window.applyRevision(2)`);
-    await sleep(300);
-    expect((await answers()).filter((a) => a.id === updated)).toEqual([]);
-    expect(await scrollY()).toBe(0);
-
-    // The visitor following a link to a part of the page: where it took them stays.
     const visited = nextId();
-    await together(ask(visited, 'mid', 'end'));
-    await frame.evaluate(`location.hash = '#after'`);
+    await underway(visited, 'mid', 'end', () => frame.evaluate(`location.hash = '#after'`));
     await sleep(300);
     expect((await answers()).filter((a) => a.id === visited)).toEqual([]);
-    const anchored = await scrollY();
-    expect(Math.abs(anchored - 620)).toBeGreaterThan(1);
+    expect(Math.abs((await scrollY()) - 620)).toBeGreaterThan(1);
 
     // A newer jump: only it moves the page, and only it is answered.
     await frame.evaluate(`history.replaceState(null, '', '/frame'); window.scrollTo({ top: 0, behavior: 'instant' })`);
     const first = nextId();
     const second = nextId();
-    await together(ask(first, 'mid', 'end'), ask(second, 'mid', 'start'));
+    await underway(first, 'mid', 'end', () => together(ask(second, 'mid', 'start')));
     expect(await answerTo(second)).toMatchObject({ status: 'reached' });
     expect((await answers()).filter((a) => a.id === first)).toEqual([]);
     expect(Math.abs((await scrollY()) - 540)).toBeLessThanOrEqual(1);

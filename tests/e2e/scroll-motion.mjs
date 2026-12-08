@@ -154,7 +154,7 @@ await motion.waitFor();
 const jumpTo = (name) => inspector.getByRole('button', { name, exact: true });
 const jumpSaid = () =>
   inspector
-    .locator('.field', { has: inspector.getByRole('group', { name: 'Preview at', exact: true }) })
+    .locator('.field', { has: win.getByRole('group', { name: 'Preview at', exact: true }) })
     .last()
     .innerText();
 /** How far below its place the container sits in the page, in pixels. */

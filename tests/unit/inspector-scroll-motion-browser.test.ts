@@ -44,7 +44,7 @@ const ENTRY = [
   "window.jumps = []; window.addEventListener('canvas-scroll-motion-preview', (e) => window.jumps.push(e.detail));",
   'window.settle = settleScrollMotionJump;',
   'window.setMode = setMode;',
-  'window.editor = () => { const s = useStore.getState(); return { mode: s.mode, selection: s.selection && s.selection.nodeId }; };',
+  'window.editor = () => { const s = useStore.getState(); return { mode: s.mode, selection: s.selection && s.selection.nodeId, dockOpen: s.dockOpen }; };',
   'window.patch = (p) => flushSync(() => useStore.setState(p));'
 ].join('\n');
 
@@ -477,12 +477,13 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       .innerText();
 
   it('jumps to the rise’s start, midpoint and end in Preview, keeping the container selected and the button focused', async () => {
-    await show(tuned, box, at(tuned, 3));
+    // The editor's screen, with the Inspector open: Preview puts the right panel away (#4051) unless it is kept.
+    await show(tuned, box, { ...at(tuned, 3), screen: 'editor', dockOpen: true, rightTab: 'inspect' });
     await reset();
     await jumpButton('Start').focus();
     await page.keyboard.press('Enter');
-    // Preview, with the container still selected: the Inspector and the button pressed in it stay.
-    expect(await editor()).toEqual({ mode: 'preview', selection: box });
+    // Preview, with the container still selected and the Inspector beside it: the button pressed in it stays.
+    expect(await editor()).toEqual({ mode: 'preview', selection: box, dockOpen: true });
     expect(await focused()).toBe('Start');
     const [first] = await jumps();
     expect(first.point).toBe('start');
@@ -513,7 +514,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
 
     // Back in Edit, the container is still selected and what was said about Preview goes.
     await page.evaluate('window.setMode("edit")');
-    expect(await editor()).toEqual({ mode: 'edit', selection: box });
+    expect(await editor()).toEqual({ mode: 'edit', selection: box, dockOpen: true });
     await expect.poll(jumpNote).not.toContain('At its end');
     expect(await focused()).toBe('End');
   });
@@ -577,7 +578,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await jumpButton('Start').focus();
     await page.keyboard.press('Enter');
     expect(await jumps()).toEqual([]);
-    expect(await editor()).toEqual({ mode: 'edit', selection: box });
+    expect(await editor()).toMatchObject({ mode: 'edit', selection: box });
     expect(await focused()).toBe('Start');
 
     await page.evaluate('window.patch({ canvasReducedMotion: false })');

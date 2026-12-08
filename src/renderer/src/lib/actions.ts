@@ -2473,7 +2473,10 @@ const putBack = (setAside: Record<string, string>, left: string, restored: strin
  */
 export function setMode(
   mode: 'edit' | 'preview',
-  /** Preview with the selection kept: the Inspector's jump through a rise (#5056) stays with what it is about. */
+  /**
+   * Preview with the selection kept, and the Inspector beside the page rather than put away as Preview puts it
+   * (#4051): the Inspector's jump through a rise (#5056) stays with what it is about, and its button keeps the focus.
+   */
   opts?: { keepSelection?: boolean }
 ) {
   // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
@@ -2499,7 +2502,11 @@ export function setMode(
           ? s.previewReturn
           : null;
     endArrival();
-    setState({ mode, selection: opts?.keepSelection ? s.selection : null, previewReturn: back });
+    setState(
+      opts?.keepSelection
+        ? { mode, selection: s.selection, previewReturn: back, dockOpen: s.dockOpen }
+        : { mode, selection: null, previewReturn: back }
+    );
     return;
   }
   if (s.mode === 'edit') return;

@@ -2752,7 +2752,10 @@ export function Canvas() {
   }, []);
   useEffect(() => {
     if (!jumpAsked) return;
-    if (currentScrollMotionJump()?.id !== jumpAsked.id) return setJumpAsked(null);
+    if (currentScrollMotionJump()?.id !== jumpAsked.id) {
+      setJumpAsked(null);
+      return;
+    }
     if (!ready || mode !== 'preview' || studioPending.current) return;
     const desc = descFor(getState().selection);
     if (desc) post('scrollMotionPreview', { id: jumpAsked.id, point: jumpAsked.point, desc });
