@@ -68,4 +68,3 @@ describe('alt text written automatically (#4269)', () => {
     expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();
   });
 });
-

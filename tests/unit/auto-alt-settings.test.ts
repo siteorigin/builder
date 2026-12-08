@@ -17,7 +17,14 @@ afterAll(() => rmSync(env.userData, { recursive: true, force: true }));
 
 const { loadSettings, settingsPatch, updateSettings, savedAutoAlt } = await import('../../src/main/settings');
 
-const HOSTED: DescriberChoice = { ok: true, provider: 'openai', model: 'gpt-6-luna', label: 'GPT-6 Luna', providerName: 'OpenAI', leaves: true };
+const HOSTED: DescriberChoice = {
+  ok: true,
+  provider: 'openai',
+  model: 'gpt-6-luna',
+  label: 'GPT-6 Luna',
+  providerName: 'OpenAI',
+  leaves: true
+};
 const LOCAL: DescriberChoice = {
   ok: true,
   provider: 'local',
@@ -42,7 +49,10 @@ describe('the switch that writes alt text for new images (#4269)', () => {
   });
 
   it('reads a route only as one Builder knows, and matches a choice only on the same model and server', () => {
-    expect(autoAltRoute({ provider: 'anthropic', model: 'claude-haiku-5-5' })).toEqual({ provider: 'anthropic', model: 'claude-haiku-5-5' });
+    expect(autoAltRoute({ provider: 'anthropic', model: 'claude-haiku-5-5' })).toEqual({
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5'
+    });
     expect(autoAltRoute({ provider: 'openai', model: '' })).toBeNull();
     expect(autoAltRoute('openai')).toBeNull();
     expect(choiceIsRoute(LOCAL, routeOf(LOCAL))).toBe(true);

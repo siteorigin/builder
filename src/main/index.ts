@@ -1368,8 +1368,7 @@ const orchestrator = new Orchestrator({
     });
     // A picture the assistant has described is never described again automatically (#4269), even once its request is
     // undone or rolled back.
-    if (described.ok)
-      autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
+    if (described.ok) autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
     return described;
   },
   sources: (signal, runId) => controller.agentSources(signal, runId),

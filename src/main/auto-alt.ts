@@ -65,7 +65,8 @@ export function createAutoAlt(deps: AutoAltDeps) {
 
   const workOf = (s: AutoAltSession, current: () => boolean): Work => {
     let w = work.get(s);
-    if (!w) work.set(s, (w = { current, running: false, again: false, failed: new Set(), described: new Set(), held: new Map(), ctl: null }));
+    if (!w)
+      work.set(s, (w = { current, running: false, again: false, failed: new Set(), described: new Set(), held: new Map(), ctl: null }));
     else w.current = current;
     return w;
   };
@@ -156,7 +157,8 @@ export function createAutoAlt(deps: AutoAltDeps) {
             history: false,
             amendHistory: true,
             // The last moment the switch turned off or the project closing turns it away.
-            guard: () => (w.current() && sameRoute(deps.route(), route) ? null : { code: 'CANCELLED', message: 'Canceled', recoverable: false })
+            guard: () =>
+              w.current() && sameRoute(deps.route(), route) ? null : { code: 'CANCELLED', message: 'Canceled', recoverable: false }
           }
         );
         if (saved.ok) {
@@ -193,9 +195,11 @@ export function createAutoAlt(deps: AutoAltDeps) {
         choice = null;
         return;
       }
-      const answer = await deps.choose().catch(
-        (e: unknown): DescriberChoice => ({ ok: false, unavailable: 'no-vision-model', message: e instanceof Error ? e.message : String(e) })
-      );
+      const answer = await deps.choose().catch((e: unknown): DescriberChoice => ({
+        ok: false,
+        unavailable: 'no-vision-model',
+        message: e instanceof Error ? e.message : String(e)
+      }));
       if (n !== asked) return;
       heard(answer);
     },

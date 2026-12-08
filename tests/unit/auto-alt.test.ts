@@ -49,7 +49,11 @@ function describer() {
   return { asked, describe };
 }
 
-const alt = (text: string): DescribeImageResult => ({ ok: true, description: { kind: 'alt', text }, by: { provider: 'openai', model: 'gpt-6-luna' } });
+const alt = (text: string): DescribeImageResult => ({
+  ok: true,
+  description: { kind: 'alt', text },
+  by: { provider: 'openai', model: 'gpt-6-luna' }
+});
 
 /** Until `check` holds, a few turns of the event loop at a time. */
 async function until(check: () => boolean) {
@@ -265,9 +269,7 @@ describe('alt text written automatically for new images (#4269)', () => {
     busy.now = false;
     w.kick(fake, () => true);
     await until(() => applied.length === 1);
-    expect(applied[0]).toEqual([
-      { type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: 'A red front door', pending: true }
-    ]);
+    expect(applied[0]).toEqual([{ type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: 'A red front door', pending: true }]);
     expect(d.describe).toHaveBeenCalledTimes(1);
   });
 });

@@ -227,7 +227,10 @@ describe('alt text written automatically for a waiting picture (#4269)', () => {
     expect(nodes.n_kept.image).toEqual({ assetId: 'a_wheel', alt: '' });
     expect(r.state.collections.journal.entries.en_one.body[1]).toEqual({ type: 'image', assetId: 'a_wheel', alt: TEXT });
     // A component's starting picture is its design: left to the author.
-    expect((r.state.components['proj.card-a1b2c'].properties.photo as { default: unknown }).default).toEqual({ assetId: 'a_wheel', alt: '' });
+    expect((r.state.components['proj.card-a1b2c'].properties.photo as { default: unknown }).default).toEqual({
+      assetId: 'a_wheel',
+      alt: ''
+    });
     // So it is content in Content mode, whatever the picture is the start of.
     const content = (s: ProjectState) => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' as const } });
     expect(contentModeRefusal(content(waiting(state)), [AUTO])).toBeNull();
@@ -273,6 +276,8 @@ describe('alt text written automatically for a waiting picture (#4269)', () => {
     const add = (asset: AssetRecord) => () => applyOperations(state, [{ type: 'asset.add', asset }]);
     expect(add({ ...image('a_new'), altPending: true })).not.toThrow();
     expect(add({ ...image('a_new', 'Words'), altPending: true })).toThrow(/no alt text to wait for/);
-    expect(add({ ...image('a_doc'), kind: 'document', mime: 'application/pdf', file: 'static/assets/a-1a2b3c4d.pdf', altPending: true })).toThrow();
+    expect(
+      add({ ...image('a_doc'), kind: 'document', mime: 'application/pdf', file: 'static/assets/a-1a2b3c4d.pdf', altPending: true })
+    ).toThrow();
   });
 });

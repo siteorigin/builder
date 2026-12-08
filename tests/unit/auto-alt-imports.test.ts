@@ -144,7 +144,14 @@ describe('which imports queue alt text written automatically (#4269)', () => {
   it('describes an imported picture once it lands, in the background, and Undo of the import leaves nothing of it', async () => {
     const { c, s } = await openProject();
     let answer!: (r: DescribeImageResult) => void;
-    const choice: DescriberChoice = { ok: true, provider: 'openai', model: 'gpt-6-luna', label: 'GPT-6 Luna', providerName: 'OpenAI', leaves: true };
+    const choice: DescriberChoice = {
+      ok: true,
+      provider: 'openai',
+      model: 'gpt-6-luna',
+      label: 'GPT-6 Luna',
+      providerName: 'OpenAI',
+      leaves: true
+    };
     const auto = createAutoAlt({
       route: () => ({ provider: 'openai', model: 'gpt-6-luna' }),
       choose: async () => choice,
