@@ -105,14 +105,14 @@ export function withoutCards(state: ProjectState, pageId: string): ProjectState 
 
 /** The project with the cards for every one of `pageIds` out of their page lists, in one copy. */
 function withoutCardsOf(state: ProjectState, pageIds: readonly string[]): ProjectState {
-  if (!pageIds.length || !pageIds.some((id) => pageLinkUses(state, id).some((u) => u.card))) return state;
   const view = structuredClone(state);
+  let taken = false;
   for (const id of pageIds)
     for (const { card } of pageLinkUses(view, id)) {
       const at = card ? card.items.indexOf(card.item) : -1;
-      if (at >= 0) card!.items.splice(at, 1);
+      if (at >= 0) (card!.items.splice(at, 1), (taken = true));
     }
-  return view;
+  return taken ? view : state;
 }
 
 export interface PageRemovalPlan {
@@ -289,20 +289,15 @@ export function planBulkPageRemoval(
     const page = failed ? state.pages[targets[Number(failed[1]) - 1]] : undefined;
     return refuse(page ? `“${page.title}” can’t be deleted: ${why}` : why);
   }
-  // What each removal changes, as the batch reaches it: on what the removals before it left, with the cards for the
-  // pages still to go already out of their lists (a link inside one goes with it, and is not the rest of the site's).
-  let working = state;
-  // Only pages with cards need theirs taken out ahead: worked out once, so a large selection scans the site once a page.
-  const carded = targets.flatMap((id, at) => (pageLinkUses(state, id).some((u) => u.card) ? [{ id, at }] : []));
+  // What each removal changes, as the batch reaches it: on what the removals before it left, with every page list's
+  // cards for the pages going already out (a link inside a card goes with it, and is not the rest of the site's). The
+  // cards come out once, up front, so a large selection costs one copy and one scan a page.
+  let working = withoutCardsOf(state, targets);
   targets.forEach((pageId, i) => {
-    const view = withoutCardsOf(
-      working,
-      carded.filter((c) => c.at > i).map((c) => c.id)
-    );
-    const review = reviewPageRemoval(view, pageId, replacement);
+    plan.cards.push(...pageLinkUses(state, pageId).filter((u) => u.card && outside(u)));
+    const review = reviewPageRemoval(working, pageId, replacement);
     plan.uses.push(...review.uses.filter(outside));
     plan.menu.push(...review.menu, ...review.footer);
-    plan.cards.push(...pageLinkUses(working, pageId).filter((u) => u.card && outside(u)));
     // A step the batch only passes through (a language the next removal settles) can be refused on its own: the
     // rest is reviewed on the project as it stands.
     try {

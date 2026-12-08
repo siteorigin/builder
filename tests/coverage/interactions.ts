@@ -1254,6 +1254,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'opens Delete pages with the pages going, a capped list of the links they move, and sends one batch'
       },
+      {
+        test: 'tests/unit/pages-select-browser.test.ts',
+        kind: 'unit',
+        step: 'starts from Pages options, after the site’s own actions, and its Cancel ends it'
+      },
       { test: 'tests/unit/bulk-page-removal.test.ts', kind: 'unit', step: 'undoes every page and moved link in one step' }
     ],
     gaps: [{ missing: 'No e2e script picks pages in Select mode and deletes them in the built app', owner: 'pages' }]

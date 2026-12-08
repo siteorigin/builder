@@ -2950,6 +2950,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   const presentKey = present.join(' ');
   const plan = useMemo(() => planBulkPageRemoval(st, present, replacement), [st, presentKey, replacement]);
   const hold = useProjectBlock('delete these pages');
+  const guest = useStore(isRemoteShell);
   const count = plan.pageIds.length;
   // Every page deleted some other way (the assistant, an undo elsewhere), or another project opened: nothing is left
   // for this dialog to ask about.
@@ -3036,7 +3037,8 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
                 .concat(plan.kept.length > 2 ? [`${plan.kept.length - 2} more`] : [])
             )} stay on your site at their own addresses.`
     });
-  details.push({ kind: 'note', icon: <Undo2 />, text: 'You can undo this in one step.' });
+  // Undo is the host's in a live session: a collaborator's deletion is taken back there.
+  details.push({ kind: 'note', icon: <Undo2 />, text: guest ? 'The host can undo this in one step.' : 'You can undo this in one step.' });
   const asks = links.length > 0 || plan.redirects > 0;
   const titles = plan.pageIds.map((id) => st.pages[id]);
   const what = plural(count, 'page');
