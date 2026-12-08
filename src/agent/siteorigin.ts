@@ -6,7 +6,7 @@
  */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
 import { SITEORIGIN_AI_MODEL, type ServiceCheck, type ServiceCheckCause } from '@shared/siteorigin-ai';
-import { noVisionMessage, siteOriginCapabilities } from './models';
+import { modelProfile, noVisionMessage } from './models';
 import { safeJson, SseParser } from './sse';
 import {
   isAbort,
@@ -258,6 +258,24 @@ export class StrictToolCalls {
 /** One request's outcome before it is told to the caller. `retryable`: a 401 before anything streamed. */
 type Attempt =
   { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> } | { kind: 'failed'; failure: ServiceFailure; retryable?: boolean };
+
+/**
+ * What the tier's model can do, as its adapter reports it and as a teacher run on a frontier model is held to (#4919,
+ * teacher.ts): native tools, its window and output cap, no pictures, and its fine-tuned profile.
+ */
+export function siteOriginCapabilities(): ModelCapabilities {
+  return {
+    toolCalling: 'native',
+    streaming: true,
+    strictSchemas: false,
+    parallelToolCalls: true,
+    contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
+    maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
+    contextWindowKnown: true,
+    vision: false,
+    ...modelProfile('siteorigin')
+  };
+}
 
 export class SiteOriginAdapter implements AgentModelAdapter {
   private fetchImpl: typeof globalThis.fetch;

@@ -2,7 +2,7 @@ import type { ProviderId } from '@shared/api';
 import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import type { ModelCapabilities, ToolSelection } from './types';
+import type { ToolSelection } from './types';
 import type { PromptProfile } from '@shared/local-models';
 
 export {
@@ -110,22 +110,4 @@ export function noVisionMessage(provider: ProviderId, id: string): string {
  */
 export function modelProfile(provider: ProviderId): { prompt: PromptProfile; toolSelection: ToolSelection } {
   return provider === 'siteorigin' ? { prompt: 'minimal', toolSelection: 'intelligent' } : { prompt: 'full', toolSelection: 'all' };
-}
-
-/**
- * What the free SiteOrigin tier's model can do (#3865), as its adapter reports it and as a teacher run on a frontier
- * model is held to (#4919, teacher.ts): native tools, its window and output cap, no pictures, and its fine-tuned profile.
- */
-export function siteOriginCapabilities(): ModelCapabilities {
-  return {
-    toolCalling: 'native',
-    streaming: true,
-    strictSchemas: false,
-    parallelToolCalls: true,
-    contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
-    maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
-    contextWindowKnown: true,
-    vision: false,
-    ...modelProfile('siteorigin')
-  };
 }

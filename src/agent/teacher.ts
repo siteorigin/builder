@@ -10,10 +10,11 @@
  */
 import type { ProviderId } from '@shared/api';
 import { isFrontierProvider } from '@shared/ai-routing';
-import { canonicalJson } from '@shared/canonical-json';
+import { canonicalJson } from '@catalogue/starter-mark';
 import { sha256Hex } from '@shared/sha256';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import { noVisionMessage, siteOriginCapabilities } from './models';
+import { noVisionMessage } from './models';
+import { siteOriginCapabilities } from './siteorigin';
 import type { CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from './types';
 
 /** The models a teacher run can stand in for: the free SiteOrigin tier's. */

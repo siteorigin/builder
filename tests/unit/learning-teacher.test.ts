@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
-import { siteOriginCapabilities } from '@agent/models';
+import { siteOriginCapabilities } from '@agent/siteorigin';
 import { estimateRequestTokens } from '@agent/budget';
 import { teacherFor, teacherRefusal, toolsDigest, TEACHER_RECORD_VERSION } from '@agent/teacher';
 import type { ChatRecord, ChatRecorder } from '@agent/learning';
