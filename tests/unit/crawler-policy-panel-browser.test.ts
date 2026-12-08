@@ -204,7 +204,9 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.getByRole('button', { name: 'Remove /a/' }).click();
     // The second click comes while the first is on its way: it is not built on a list the first is replacing.
     expect(await page.getByRole('button', { name: 'Remove /b/' }).getAttribute('aria-disabled')).toBe('true');
-    await page.getByRole('button', { name: 'Remove /b/' }).click();
+    await page.getByRole('button', { name: 'Remove /b/' }).dispatchEvent('click');
+    await page.locator('#site-crawler-path-text').fill('/c/');
+    await page.locator('#site-crawler-path-add').dispatchEvent('click');
     expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }]);
     await page.evaluate('window.land()');
     await expect.poll(() => rows.count()).toBe(1);
@@ -218,10 +220,23 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.evaluate('window.refuse = true');
     await page.getByRole('button', { name: 'Remove /a/' }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Remove /b/' }).getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator('#site-crawler-path-add').getAttribute('aria-disabled')).toBeNull();
     await page.evaluate('window.refuse = false');
     await page.getByRole('button', { name: 'Remove /b/' }).click();
     expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }, { crawlerPolicy: { disallowPaths: ['/a/'] } }]);
     await expect.poll(() => page.locator('.crawler-path').count()).toBe(1);
+  });
+
+  it('lets a hand-edited list past the limit be cleared, where removing one would still be too many', async () => {
+    const state = customSite();
+    state.site.crawlerPolicy = { preset: 'custom', disallowPaths: Array.from({ length: 66 }, (_, i) => `/p${i}/`) };
+    await open(state);
+    await page.getByRole('button', { name: 'Remove /p0/' }).click();
+    expect(await page.getByRole('alert').textContent()).toMatch(/at most 64 paths/);
+    expect(await saves()).toEqual([]);
+    await page.getByRole('button', { name: 'Remove all' }).click();
+    expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: [] } }]);
+    await expect.poll(() => page.locator('.crawler-path').count()).toBe(0);
   });
 
   it('refuses a rule that would slip into the whole site, saving nothing', async () => {

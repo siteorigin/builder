@@ -4,6 +4,7 @@ import {
   checkCrawlerPathLines,
   checkCrawlerTokenLines,
   crawlerAction,
+  CRAWLER_LIMITS,
   crawlerRules,
   CRAWLER_KINDS,
   CRAWLER_PRESET_LABELS,
@@ -67,6 +68,9 @@ const isAction = (v: string): v is CrawlerAction => v === 'allow' || v === 'disa
 const isMode = (v: string): v is CrawlerPathMode => (CRAWLER_PATH_MODES as readonly string[]).includes(v);
 /** The most addresses a closed path's tooltip names before saying how many more it closes. */
 const LISTED_ROUTES = 12;
+/** The longest a closed path's save keeps Add and Remove waiting, unanswered; and once answered, for the list to show it. */
+const SAVE_WAIT_MS = 15_000;
+const SHOWN_WAIT_MS = 3_000;
 
 const isPreset = (v: string): v is CrawlerPreset => (CRAWLER_PRESETS as readonly string[]).includes(v);
 const isFixed = (v: string): v is FixedCrawlerPreset => (FIXED_CRAWLER_PRESETS as readonly string[]).includes(v);
@@ -181,9 +185,9 @@ function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesR
  * Custom's closed paths, one rule to a row: what it closes in words, its robots.txt pattern, and how many of the
  * website's pages it keeps crawlers off. A rule is added from a page or folder of the site, a piece of its addresses,
  * or robots.txt's own pattern, and shows what it would close before it is added. Each change saves the whole list
- * the panel shows, checked against the policy it would leave, and is guarded as a typed edit is (commitDraft): written
- * only while the list still holds what the panel showed, so one changed elsewhere meanwhile is held for the author to
- * look at rather than written over. One change at a time: Add and Remove wait while a save is on its way, until it is
+ * the panel shows, checked against the policy it would leave, and is written only while the list still holds what the
+ * panel showed (commitDraft, tentative: never held), so one changed elsewhere meanwhile is never written over, and the
+ * author is told nothing was saved. One change at a time: Add and Remove wait while a save is on its way, until it is
  * refused or the list shows it, so no change is ever built on a list another is replacing. While the AI works the
  * change is refused, as every other control of the section is.
  */
@@ -214,6 +218,10 @@ function ClosedPaths({
   const [saving, setSaving] = useState<{ from: string; answered: boolean; applied: boolean } | null>(null);
   const shownKey = paths.join('\n');
   const busy = !!saving && !(saving.answered && (!saving.applied || saving.from !== shownKey));
+  // A save done with is let go, so a list put back as it was (an Undo) never waits on it again.
+  useEffect(() => {
+    if (saving && !busy) setSaving(null);
+  }, [saving, busy]);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
   useEffect(() => {
     const was = adding.current;
@@ -239,15 +247,24 @@ function ClosedPaths({
       return false;
     }
     setProblem(null);
-    // While the AI works a gesture is refused with the reason; held instead, a second one would replace the first.
-    const sent = aiBusy ? onSave(patch.value) : commitDraft(shownSnapshot, () => onSave(patch.value));
-    const from = shownKey;
-    const mine = { from, answered: false, applied: false };
+    // While the AI works a gesture is refused with the reason. Otherwise it is written only cleanly: never held, where a
+    // second change would replace it, and the author hears when it was not saved.
+    const sent = aiBusy
+      ? onSave(patch.value)
+      : commitDraft(shownSnapshot, () => onSave(patch.value), null, {
+          tentative: true,
+          refused: () =>
+            setProblem('Not saved: the closed paths changed meanwhile, or the AI started working. Look again, then try once more.')
+        });
+    const mine = { from: shownKey, answered: false, applied: false };
+    const release = () => setSaving((now) => (now === mine ? null : now));
     setSaving(mine);
-    void Promise.resolve(sent).then(
-      (r) => setSaving((now) => (now === mine ? { ...mine, answered: true, applied: r !== null && r !== false } : now)),
-      () => setSaving((now) => (now === mine ? { ...mine, answered: true } : now))
-    );
+    // A save never answered, or answered without the list moving on, frees the list after a while all the same.
+    window.setTimeout(release, SAVE_WAIT_MS);
+    void Promise.resolve(sent).then((r) => {
+      setSaving((now) => (now === mine ? { ...mine, answered: true, applied: r !== null && r !== false } : now));
+      window.setTimeout(release, SHOWN_WAIT_MS);
+    }, release);
     return true;
   };
   const add = () => {
@@ -287,6 +304,16 @@ function ClosedPaths({
               </li>
             ))}
           </ul>
+        )}
+        {paths.length > CRAWLER_LIMITS.paths && (
+          <div className="crawler-path-over">
+            <span className="field-warning">
+              {paths.length} paths, more than the {CRAWLER_LIMITS.paths} a policy keeps: remove them all, then add back those you need
+            </span>
+            <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={() => send([])}>
+              Remove all
+            </button>
+          </div>
         )}
         <div className="crawler-path-add" role="group" aria-label="Add a closed path">
           <select
