@@ -3227,12 +3227,11 @@ export class ProjectLifecycle {
     if (!live()) return;
     // Clearing them is the open's to do, once the project is this app's to edit.
     if (await componentPreviewsLeft(dir)) return skip('component previews an earlier run left are there');
+    if (!live()) return;
     // What its format scan reads is kept for an open that takes it over (#4400), so that open need not read it again.
     const scan = new KeptScan();
     warm.scan = scan;
     const why = await ProjectSession.previewBeforeOpen(dir, scan);
-    // Ended while the scan ran: what it kept goes with it.
-    if (warm.ended) scan.drop();
     if (why) return skip(why);
     if (!live()) return;
     // Every one it replaced (however many) has exited, and any server stopped in this folder has, and let its lock go,

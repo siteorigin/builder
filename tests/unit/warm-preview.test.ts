@@ -363,10 +363,11 @@ describe('pointing at a recent project on Welcome', () => {
       const dir = await recentProject(c, 'scan-taken');
       await new Promise((r) => setTimeout(r, 20));
       const scans = keptScans();
-      const opened: Array<Map<string, unknown> | null | undefined> = [];
+      // What each open was handed, as it was handed (the open lets the texts go once its scan is done).
+      const opened: Array<string[] | null> = [];
       const open = ProjectSession.open.bind(ProjectSession);
       vi.spyOn(ProjectSession, 'open').mockImplementation((d, id, opts) => {
-        opened.push(opts?.scanned);
+        opened.push(opts?.scanned ? [...opts.scanned.keys()] : null);
         return open(d, id, opts);
       });
       c.warm(dir);
@@ -377,7 +378,7 @@ describe('pointing at a recent project on Welcome', () => {
       // The open had its scan's texts, every page among them.
       expect(opened).toHaveLength(1);
       const handed = opened[0]!;
-      expect([...handed.keys()].some((rel) => rel.startsWith('siteorigin/pages/'))).toBe(true);
+      expect(handed.some((rel) => rel.startsWith('siteorigin/pages/'))).toBe(true);
       expect(scans[0].size).toBe(0);
       expect(scans[0].take()).toBeNull();
     });
@@ -598,10 +599,10 @@ describe('what the warm start guards against', () => {
     const c = controller();
     const dir = await recentProject(c, 'edited');
     const real = ProjectSession.previewBeforeOpen.bind(ProjectSession);
-    vi.spyOn(ProjectSession, 'previewBeforeOpen').mockImplementation(async (d: string) => {
+    vi.spyOn(ProjectSession, 'previewBeforeOpen').mockImplementation(async (d: string, keep?: InstanceType<typeof KeptScan>) => {
       // An editor saves the configuration after it was found trusted.
       writeFileSync(join(d, 'vite.config.js'), 'export default { plugins: [] };');
-      return real(d);
+      return real(d, keep);
     });
     c.warm(dir);
     await until(() => !c.isWarm, 'the warm start to give up');

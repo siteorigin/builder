@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
+import { KeptScan } from '../../src/main/project/session-lock';
 import { isCanonicalPath } from '../../src/main/project/documents';
 
 const dirs: string[] = [];
@@ -123,6 +124,74 @@ describe('opening a project reads each document once (#959)', () => {
     expect(s.state.pages['p_added']?.title).toBe('Added');
     expect(s.state.pages[gone.id]).toBeUndefined();
     expect(s.state.site.pageOrder).toEqual(order);
+  });
+});
+
+describe('opening a project pointed at on Welcome, its format scanned then (#4400)', () => {
+  /** The warm start's scan of `dir`, then an open that takes its lease over with what the scan kept. */
+  async function openAfterWarmScan(dir: string, between: () => void = () => undefined, cap?: number) {
+    const keep = new KeptScan(cap);
+    expect(await ProjectSession.previewBeforeOpen(dir, keep)).toBeNull();
+    const kept = keep.size;
+    between();
+    let s!: ProjectSession;
+    const reads = await documentReads(dir, async () => {
+      const lease = await ProjectSession.lease(dir, 'me');
+      s = await ProjectSession.open(dir, 'me', { lease: lease!, scanned: keep.take() });
+      sessions.push(s);
+    });
+    return { s, reads, kept };
+  }
+
+  it('reads none of the documents the scan read while they are as they were', async () => {
+    const dir = await makeProject();
+    const { s, reads, kept } = await openAfterWarmScan(dir);
+    expect(kept).toBeGreaterThan(readdirSync(join(dir, 'siteorigin/pages')).length);
+    expect([...reads].filter(([, n]) => n > 0)).toEqual([]);
+    expect(Object.keys(s.state.pages).length).toBe(readdirSync(join(dir, 'siteorigin/pages')).length);
+  });
+
+  it('reads a document changed, added or removed between the scan and the open as it is now, and only those', async () => {
+    const dir = await makeProject();
+    const pageDir = join(dir, 'siteorigin/pages');
+    const siteFile = join(dir, 'siteorigin/site.json');
+    const site = JSON.parse(readFileSync(siteFile, 'utf8'));
+    const [first, second] = readdirSync(pageDir)
+      .sort()
+      .filter((f) => f !== `${site.homePageId}.json`);
+    const changed = join(pageDir, first);
+    const before = readFileSync(changed, 'utf8');
+    const page = JSON.parse(before);
+    // The same length, so only the file's stat tells that it changed.
+    const retitled = before.replace(
+      JSON.stringify(page.title),
+      JSON.stringify(page.title.slice(0, -1) + (page.title.endsWith('Z') ? 'Y' : 'Z'))
+    );
+    expect(retitled.length).toBe(before.length);
+    const gone = JSON.parse(readFileSync(join(pageDir, second), 'utf8'));
+    const added = { ...gone, id: 'p_added', title: 'Added' };
+    const order = (site.pageOrder as string[]).map((id) => (id === gone.id ? 'p_added' : id));
+    const { s, reads } = await openAfterWarmScan(dir, () => {
+      writeFileSync(changed, retitled);
+      writeFileSync(join(pageDir, 'p_added.json'), JSON.stringify(added, null, 2));
+      unlinkSync(join(pageDir, second));
+      writeFileSync(siteFile, JSON.stringify({ ...site, pageOrder: order }, null, 2));
+    });
+    expect(s.state.pages[page.id].title).toBe(JSON.parse(retitled).title);
+    expect(s.state.pages['p_added']?.title).toBe('Added');
+    expect(s.state.pages[gone.id]).toBeUndefined();
+    expect(s.state.site.pageOrder).toEqual(order);
+    // Read once each, by the open's own scan (written just now, none of them stands for its file after it).
+    const read = [...reads].filter(([, n]) => n > 0).map(([rel]) => rel);
+    expect(read.sort()).toEqual([`siteorigin/pages/${first}`, 'siteorigin/pages/p_added.json', 'siteorigin/site.json'].sort());
+  });
+
+  it('reads every document once when the scan kept nothing for passing its cap', async () => {
+    const dir = await makeProject();
+    const { reads, kept } = await openAfterWarmScan(dir, undefined, 1024);
+    expect(kept).toBe(0);
+    expect([...reads.values()].every((n) => n === 1)).toBe(true);
+    expect(reads.get('siteorigin/site.json')).toBe(1);
   });
 });
 

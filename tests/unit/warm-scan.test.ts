@@ -92,26 +92,6 @@ describe('the format scan a warm start made, given to the open that takes its le
     expect(titles(s)).not.toContain('From the scan');
   });
 
-  it('reads a document added since, and leaves out one removed since', async () => {
-    const dir = await project();
-    const keep = await warmScan(dir);
-    const page = pageFile(dir);
-    const text = readFileSync(join(dir, page), 'utf8');
-    const doc = JSON.parse(text) as { id: string; slug?: string; route?: string };
-    const added = { ...(JSON.parse(text) as object), id: 'added', title: 'Added since', slug: 'added', route: '/added' };
-    writeFileSync(join(dir, 'siteorigin/pages/added.json'), JSON.stringify(added, null, 2));
-    const s = await openAdopting(dir, keep.take());
-    expect(titles(s)).toContain('Added since');
-    await s.close();
-    sessions.splice(0);
-
-    const again = await warmScan(dir);
-    rmSync(join(dir, 'siteorigin/pages/added.json'));
-    const t = await openAdopting(dir, again.take());
-    expect(titles(t)).not.toContain('Added since');
-    expect(Object.keys(t.state.pages)).toContain(doc.id);
-  });
-
   it('keeps nothing once the texts pass their cap, and the open reads every document', async () => {
     const dir = await project();
     const keep = await warmScan(dir, 64);
@@ -124,7 +104,10 @@ describe('the format scan a warm start made, given to the open that takes its le
   it('keeps nothing from a scan that found the project of another format', async () => {
     const dir = await project();
     const page = pageFile(dir);
-    writeFileSync(join(dir, page), JSON.stringify({ ...(JSON.parse(readFileSync(join(dir, page), 'utf8')) as object), schemaVersion: 999 }));
+    writeFileSync(
+      join(dir, page),
+      JSON.stringify({ ...(JSON.parse(readFileSync(join(dir, page), 'utf8')) as object), schemaVersion: 999 })
+    );
     await new Promise((r) => setTimeout(r, 20));
     const keep = new KeptScan();
     keep.settleMs = 0;

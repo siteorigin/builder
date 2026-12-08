@@ -787,6 +787,7 @@ export class ProjectSession extends EventEmitter {
     // A project from a newer version is never written to, not even its local folders. The scan of a warm start whose
     // lease this is stands for the files it read that are unchanged since (#4400).
     await assertKnownFormat(dir, s.scanReader(lease ? opts.scanned : null)).catch(async (e: unknown) => {
+      opts.scanned?.clear();
       // One found newer since it was leased lets the lease go, once its preview has.
       if (lease) {
         await opts.preview?.stop(s).catch(() => undefined);
@@ -794,6 +795,8 @@ export class ProjectSession extends EventEmitter {
       }
       throw e;
     });
+    // What the scan did not take (a document removed since) is let go: the scan's own texts are the open's now.
+    opts.scanned?.clear();
     checking();
     const locking = perf.span('session.open.lock');
     // The lock comes first: recovery must never touch a project another window is editing, and a project
