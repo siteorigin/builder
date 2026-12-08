@@ -164,10 +164,22 @@ const widths = async () => {
   const [a, b] = [await box(column('primary').first()), await box(column('secondary').first())];
   return { a, b, ratio: a.width / b.width };
 };
-for (const [value, label, expected] of [
-  ['wide-left', 'First column wider (2:1)', 2],
-  ['wide-right', 'Second column wider (1:2)', 0.5],
-  ['equal', 'Equal (1:1)', 1]
+/**
+ * The two columns side by side on the site's 12-column grid (#4903): `first` (the one on the left) across `share` of
+ * its columns and the other across the rest, a gutter apart, so each width is whole columns and the gutters inside them.
+ */
+const onGrid = (first, second, share, what) => {
+  const gutter = second.x - (first.x + first.width);
+  const column = (first.width + gutter + second.width - 11 * gutter) / 12;
+  assert.ok(gutter > 0 && column > 0, `${what}: side by side, a gutter apart (${gutter})`);
+  const near = (a, b) => Math.abs(a - b) <= 1.5;
+  assert.ok(near(first.width, share * column + (share - 1) * gutter), `${what}: the first column is ${share} of 12 (${first.width})`);
+  assert.ok(near(second.width, (12 - share) * column + (11 - share) * gutter), `${what}: the second is ${12 - share} of 12 (${second.width})`);
+};
+for (const [value, label, share] of [
+  ['wide-left', 'First column wider (2:1)', 8],
+  ['wide-right', 'Second column wider (1:2)', 4],
+  ['equal', 'Equal (1:1)', 6]
 ]) {
   await proportions.selectOption({ label });
   await eventually(async () => assert.equal((await home()).nodes[split].variants?.ratio ?? 'equal', value));
@@ -175,14 +187,16 @@ for (const [value, label, expected] of [
     await viewport(size);
     await eventually(async () => {
       const w = await widths();
-      assert.ok(Math.abs(w.ratio - expected) < 0.08, `${label} on ${size}: ${w.a.width} to ${w.b.width}`);
-      assert.ok(w.b.x > w.a.x, 'side by side');
+      onGrid(w.a, w.b, share, `${label} on ${size}`);
     }, 20000);
   }
 }
 await viewport('Desktop');
 await proportions.selectOption({ label: 'First column wider (2:1)' });
-await eventually(async () => assert.ok(Math.abs((await widths()).ratio - 2) < 0.08));
+await eventually(async () => {
+  const w = await widths();
+  onGrid(w.a, w.b, 8, 'First column wider (2:1)');
+});
 await win.screenshot({ path: join(SHOTS, 'split-filled-desktop.png') });
 
 step('on a phone the columns stack, Primary first, each the full width');
@@ -204,7 +218,7 @@ for (const size of ['Desktop', 'Tablet']) {
     const w = await widths();
     assert.ok(w.a.x >= w.b.x + w.b.width - 1, `Primary after Secondary on ${size}: ${w.a.x}, ${w.b.x + w.b.width}`);
     // The first column stays the wide one, now holding Secondary.
-    assert.ok(Math.abs(w.b.width / w.a.width - 2) < 0.08, `the first column is wider on ${size}: ${w.b.width} to ${w.a.width}`);
+    onGrid(w.b, w.a, 8, `the first column on ${size}`);
   }, 20000);
 }
 await viewport('Phone');
@@ -287,7 +301,7 @@ assert.doesNotMatch(snippet('secondary'), /Entry 30\./);
 assert.match(route, /variant_ratio="wide-left"/);
 assert.match(route, /variant_sticky="pin-secondary"/);
 assert.match(route, /Entry 30\./);
-assert.match(component, /grid-template-columns: minmax\(0, 2fr\) minmax\(0, 1fr\)/, 'the code component exports its responsive columns');
+assert.match(component, /grid-template-columns: repeat\(var\(--split-columns\), minmax\(0, 1fr\)\)/, 'the code component exports its columns on the site’s grid');
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
