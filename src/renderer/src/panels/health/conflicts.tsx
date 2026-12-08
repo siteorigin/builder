@@ -493,6 +493,9 @@ const RUNNING: Record<ConflictChoice, string> = {
   merge: 'Using the merged version…'
 };
 
+/** No difference picked yet: each takes SiteOrigin Builder's lines. One list, so the merged file is made once for it. */
+const NO_PICKS: MergePick[] = [];
+
 /** What each pick of a merge's difference is called, in the order offered. */
 const MERGE_PICKS: Array<{ pick: MergePick; label: string }> = [
   { pick: 'builder', label: 'SiteOrigin Builder’s' },
@@ -531,6 +534,7 @@ function MergeEditor({
   onPick,
   merged,
   disk,
+  held,
   name
 }: {
   merge: MergeDiff;
@@ -538,6 +542,8 @@ function MergeEditor({
   onPick: (k: number, pick: MergePick) => void;
   merged: string;
   disk: FileContent | undefined;
+  /** A choice is being made: the picks are held until it is done. */
+  held: boolean;
   name: string;
 }) {
   const hunks = useMemo(() => mergeHunkLines(merge), [merge]);
@@ -563,6 +569,7 @@ function MergeEditor({
                       name={`${name}-${k}`}
                       value={pick}
                       checked={(picks[k] ?? 'builder') === pick}
+                      aria-disabled={held || undefined}
                       onChange={() => onPick(k, pick)}
                     />
                     {label}
@@ -665,6 +672,8 @@ export function ConflictRow({
     if (!versions) return void load();
     ++asked.current;
     setRecheck(false);
+    // A merge's refusal was of the versions hidden now: it goes with them.
+    setMergeRefused(null);
     setVersions(null);
   };
   // Choices wait for versions still loading. With the versions shown, a choice is made against them: they are read
@@ -685,8 +694,12 @@ export function ConflictRow({
         : choice === 'merge'
           ? (message: string, changed?: boolean) => {
               setMergeRefused(message);
-              // Saved again since it was compared: the versions are read again, to merge afresh.
-              if (changed) void load();
+              // Saved again since it was compared: the versions are read again, to merge afresh. The merge goes while
+              // they are read, so focus carries on from the row's Compare control.
+              if (changed) {
+                compareRef.current?.focus();
+                void load();
+              }
             }
           : undefined;
     if (!shown) return onResolve(choice, undefined, onRefused, diskDeleted);
@@ -718,8 +731,9 @@ export function ConflictRow({
   // The two versions merged difference by difference (#4624), when both are text that can be matched line by line;
   // anything else is settled whole. Each difference starts as SiteOrigin Builder's.
   const merge = useMemo(() => (shown && !c.deletedCode ? mergeDiff(kind, shown) : null), [shown, kind, c.deletedCode]);
-  const [picks, setPicks] = useState<MergePick[]>([]);
-  useEffect(() => setPicks([]), [merge]);
+  // The picks belong to the differences they were made for: versions read again start afresh, in the same render.
+  const [draft, setDraft] = useState<{ merge: MergeDiff | null; picks: MergePick[] }>({ merge: null, picks: [] });
+  const picks = draft.merge === merge ? draft.picks : NO_PICKS;
   const merged = useMemo(() => (merge ? mergedText(merge, picks) : null), [merge, picks]);
   // SiteOrigin Builder's version and the file on disk, compared once: both panes mark the same differences, and the
   // bar above them counts and steps through them for both.
@@ -965,14 +979,13 @@ export function ConflictRow({
                       onPick={(k, pick) => {
                         if (held) return;
                         setMergeRefused(null);
-                        setPicks((was) => {
-                          const next = [...was];
-                          next[k] = pick;
-                          return next;
-                        });
+                        const next = [...picks];
+                        next[k] = pick;
+                        setDraft({ merge, picks: next });
                       }}
                       merged={merged}
                       disk={shown?.disk}
+                      held={held}
                       name={`${ids}-merge`}
                     />
                     <div className="health-choice merge-choice">

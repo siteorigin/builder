@@ -3,13 +3,14 @@
  * only over the file on disk that was compared, only once the project is still valid with it, and both versions it
  * replaces are kept under Saved copies.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import { sha, toJson } from '../../src/main/project/fsutil';
+import { MERGE_LIMIT } from '../../src/main/project/session-conflicts';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
@@ -136,9 +137,52 @@ describe('merging a conflict difference by difference (#4624)', () => {
     const disk = bytes(dir, SITE);
     expect((await s.resolveConflict(SITE, 'merge', { content: mergedSite(s, 'Merged') })).ok).toBe(false);
     expect((await s.resolveConflict(SITE, 'merge', { expect: sha(disk) })).ok).toBe(false);
-    expect((await s.resolveConflict(SITE, 'merge', { expect: sha(disk), content: 'a\u0000b' })).ok).toBe(false);
+    expect(await s.resolveConflict(SITE, 'merge', { expect: sha(disk), content: '{}\u0000' })).toEqual({
+      ok: false,
+      message: 'Choose which version of each difference to keep.'
+    });
+    expect((await s.resolveConflict(SITE, 'merge', { expect: sha(disk), content: ' '.repeat(MERGE_LIMIT + 1) })).message).toBe(
+      'Choose which version of each difference to keep.'
+    );
     expect(bytes(dir, SITE).equals(disk)).toBe(true);
     expect(s.conflicts.map((c) => c.path)).toEqual([SITE]);
+  });
+
+  it('settles whole a file on disk that is not text, or a link, whatever was compared', async () => {
+    const { dir, s } = await heldSite();
+    const content = mergedSite(s, 'Merged');
+    const binary = Buffer.from([0x7b, 0x7d, 0x00, 0xff]);
+    writeFileSync(join(dir, SITE), binary);
+    expect(await s.resolveConflict(SITE, 'merge', { expect: sha(binary), content })).toEqual({
+      ok: false,
+      message: `${SITE} can’t be merged difference by difference. Use one version whole.`
+    });
+    expect(bytes(dir, SITE).equals(binary)).toBe(true);
+    // A link to another of the project's files would write that file, never checked as this one.
+    const other = 'siteorigin/tokens.json';
+    unlinkSync(join(dir, SITE));
+    symlinkSync(join(dir, other), join(dir, SITE));
+    const tokens = bytes(dir, other);
+    expect((await s.resolveConflict(SITE, 'merge', { expect: sha(tokens), content })).message).toBe(
+      `${SITE} is a link to another file, so it can’t be merged. Use one version whole.`
+    );
+    expect(bytes(dir, other).equals(tokens)).toBe(true);
+    expect(s.conflicts.map((c) => c.path)).toEqual([SITE]);
+  });
+
+  it('refuses to merge a generated file, which is only ever restored', async () => {
+    const { dir, s } = await make();
+    const rel = 'src/routes/+page.svelte';
+    const edited = `${text(dir, rel)}\n<!-- edited by hand -->\n`;
+    writeFileSync(join(dir, rel), edited);
+    await s.checkGeneratedFiles([rel]);
+    expect(s.conflicts).toContainEqual(expect.objectContaining({ path: rel, kind: 'generated' }));
+    const r = await s.resolveConflict(rel, 'merge', { expect: sha(Buffer.from(edited)), content: '<p>Merged</p>\n' });
+    expect(r).toEqual({
+      ok: false,
+      message: 'A generated file can’t be merged. Restore it, then make your edits in the page or a code component.'
+    });
+    expect(text(dir, rel)).toBe(edited);
   });
 
   it('merges a code component’s Svelte file only when the merged code passes its check', async () => {

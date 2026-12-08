@@ -112,8 +112,11 @@ export interface ConvertOptions {
   content?: string;
 }
 
-/** The most a merge's file may hold, in UTF-8 bytes: both versions it is made from whole, as compareConflict shows them. */
-export const MERGE_LIMIT = 2 * TEXT_LIMIT + 1;
+/**
+ * The most a merge's file may hold, in UTF-8 bytes: both versions it is made from whole, as compareConflict shows them,
+ * and the line ending put between Builder's last line and the disk's first when Both takes the two.
+ */
+export const MERGE_LIMIT = 2 * TEXT_LIMIT + 2;
 
 /** Said when the file in conflict is no longer the version the author compared and chose against. */
 const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions. Look again, then choose.';
@@ -512,20 +515,34 @@ export function resolveConflict(
           const content = opts.content;
           if (typeof content !== 'string' || Buffer.byteLength(content) > MERGE_LIMIT || content.includes('\0'))
             return { ok: false, message: 'Choose which version of each difference to keep.' };
-          const disk = await readFileAt(safeJoin(session.dir, path));
+          const abs = safeJoin(session.dir, path);
+          // A link would write the file it leads to, another of the project's perhaps, never checked as this one.
+          if (
+            await fs.lstat(abs).then(
+              (st) => st.isSymbolicLink(),
+              () => false
+            )
+          )
+            return { ok: false, message: `${path} is a link to another file, so it can’t be merged. Use one version whole.` };
+          const disk = await readFileAt(abs);
           if (disk === 'missing')
             return {
               ok: false,
               message: `${path} is no longer on disk, so there is nothing to merge with. Compare the versions again, then choose.`,
               changed: true
             };
-          if (disk === 'failed' || disk === 'changed')
+          // Saved while it was being read: it is no longer the file compared.
+          if (disk === 'changed') return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+          if (disk === 'failed')
             return {
               ok: false,
               message: `${path} could not be read, so it was not replaced. Check that it is a file you can open, then try again.`
             };
           if (opts.expect === undefined || sha(disk.bytes) !== opts.expect)
             return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+          // Only text is merged difference by difference, as Compare offers it: anything else is settled whole.
+          if (builder === null || textOf(builder).state !== 'text' || builder.includes('\0') || textOf(disk.bytes).state !== 'text')
+            return { ok: false, message: `${path} can’t be merged difference by difference. Use one version whole.` };
           compared = disk;
         }
         const which = merging ? 'merged version' : 'external version';
@@ -568,8 +585,9 @@ export function resolveConflict(
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
+        // A merge's own file is checked whatever it holds: the same code can have problems now (a package taken out).
         const edited = Object.values(next.components).filter(
-          (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
+          (def) => def.kind === 'code' && (def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path))
         );
         const checks = inOrder(edited, (def) => checkSvelteSource(def.source ?? '', { packages }));
         for (const [i, def] of edited.entries()) {

@@ -47,7 +47,12 @@ const BRIDGE = `
       key === 'compareConflict'
         ? async () => (window.__compares++, { ok: true, ...window.__versions })
         : key === 'resolveConflict'
-          ? async (...args) => (window.__resolved.push(args), window.__answer)
+          ? async (...args) => {
+              window.__resolved.push(args);
+              // Saved again meanwhile, when the test says so: Compare reads the newer file from now on.
+              if (window.__after) window.__versions = window.__after;
+              return window.__answer;
+            }
           : key === 'snapshot'
             ? async () => null
             : any('project.' + String(key))
@@ -131,7 +136,7 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     expect(errors).toEqual([]);
   });
 
-  const open = async (versions: object, answer: object = { ok: true, saved: ['external', 'builder'] }) => {
+  const open = async (versions: object, answer: object = { ok: true, saved: ['external', 'builder'] }, after?: object) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -141,7 +146,7 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__versions = ${json(versions)}; window.__answer = ${json(answer)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__versions = ${json(versions)}; window.__answer = ${json(answer)}; window.__after = ${json(after ?? null)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -190,22 +195,46 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
       'merge',
       { opening: 'w1', expect: createHash('sha256').update(DISK).digest('hex'), content: merged }
     ]);
-    await expect.poll(() => page.getByText('Site settings now uses the merged version.', { exact: false }).count()).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page
+          .getByText('Site settings now uses the merged version. The edited file and SiteOrigin Builder’s version are under Saved copies.')
+          .count()
+      )
+      .toBeGreaterThan(0);
   });
 
   it('says beside the merge why it was refused, and reads the versions again when the file changed', async () => {
+    const newer = DISK.replace('"b": 2', '"b": 20');
     const row = await open(
       { builder: text(BUILDER), disk: text(DISK) },
-      { ok: false, changed: true, message: 'The file changed since you compared the versions. Look again, then choose.' }
+      { ok: false, changed: true, message: 'The file changed since you compared the versions. Look again, then choose.' },
+      { builder: text(BUILDER), disk: text(newer) }
     );
     await row.getByText('Merge the two, difference by difference').click();
+    await row.getByRole('group', { name: 'Difference 2 of 2' }).getByRole('radio', { name: 'Both' }).check();
     await row.getByRole('button', { name: 'Use the merged version' }).click();
     await expect
       .poll(() => row.getByRole('alert').textContent())
       .toBe('The file changed since you compared the versions. Look again, then choose.');
     // Read on comparing, again just before the merge, and once more after it was refused for a changed file.
     await expect.poll(() => page.evaluate('window.__compares')).toBe(3);
-    await row.getByText('Merge the two, difference by difference').waitFor();
+    // Focus carries on from the row's Compare control, as the merge it was in goes while the versions are read.
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/versions/);
+    // The newer file's differences, each starting afresh as SiteOrigin Builder's: no pick made for the older one is kept.
+    await row.getByText('Merge the two, difference by difference').click();
+    const hunks = row.getByRole('group', { name: /Difference \d of 3/ });
+    await expect.poll(() => hunks.count()).toBe(3);
+    for (const k of [1, 2, 3])
+      expect(
+        await row
+          .getByRole('group', { name: `Difference ${k} of 3` })
+          .getByRole('radio', { name: 'SiteOrigin Builder’s' })
+          .isChecked()
+      ).toBe(true);
+    // Hidden, the versions take the refusal with them.
+    await row.getByRole('button', { name: 'Hide versions' }).click();
+    expect(await row.getByRole('alert').count()).toBe(0);
   });
 
   it('settles a file that is not text whole, with no merge offered', async () => {

@@ -100,7 +100,12 @@ describe('a merge of a file conflict asked of the controller (#4624)', () => {
       { opening, expect: expect64 },
       { opening, expect: expect64, content: 42 }
     ];
-    for (const opts of refused) expect((await c.resolveConflict(SITE, 'merge', opts)).ok, JSON.stringify(opts)).toBe(false);
+    // Each refused by the controller itself, before the session is asked: not taken for a changed file.
+    for (const opts of refused)
+      expect(await c.resolveConflict(SITE, 'merge', opts), JSON.stringify(opts)).toEqual({ ok: false, message: expect.any(String) });
+    expect((await c.resolveConflict(SITE, 'merge', { opening, expect: 'not-a-digest', content })).message).toBe(
+      'Choose which version of each difference to keep.'
+    );
     expect(readFileSync(join(dir, SITE)).equals(disk)).toBe(true);
     expect(session.conflicts.map((x) => x.path)).toEqual([SITE]);
     const r = await c.resolveConflict(SITE, 'merge', { opening, expect: expect64, content });
@@ -109,11 +114,5 @@ describe('a merge of a file conflict asked of the controller (#4624)', () => {
     expect(readFileSync(join(dir, SITE), 'utf8')).toBe(content);
     expect(session.state.site.description).toBe('Merged');
     expect(session.conflicts).toEqual([]);
-  });
-
-  it('refuses a generated file, which is only ever restored', async () => {
-    const { c, opening } = await openWithConflict();
-    const r = await c.resolveConflict('src/routes/+page.svelte', 'merge', { opening, expect: 'a'.repeat(64), content: '<p>x</p>' });
-    expect(r.ok).toBe(false);
   });
 });

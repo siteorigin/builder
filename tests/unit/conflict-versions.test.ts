@@ -221,11 +221,14 @@ describe('merging a conflict difference by difference (#4624)', () => {
   it('keeps a last line without a newline from running into the next', () => {
     expect(mergedText(merge('a\n', 'b'), ['both'])).toBe('a\nb');
     expect(mergedText(merge('b', 'a\n'), ['both'])).toBe('b\na\n');
-    // Whether the last line ends in a newline is a difference of its own, each side kept exactly.
-    const d = merge('x\ny\n', 'x\ny');
-    expect(d.hunks).toHaveLength(1);
+    // A line chosen brings its own ending, the last one too.
+    const d = merge('x\ny\n', 'x\nz');
+    expect(mergeHunkLines(d)).toEqual([{ builder: ['y'], disk: ['z'] }]);
     expect(mergedText(d, ['builder'])).toBe('x\ny\n');
-    expect(mergedText(d, ['disk'])).toBe('x\ny');
+    expect(mergedText(d, ['disk'])).toBe('x\nz');
+    expect(mergedText(d, ['both'])).toBe('x\ny\nz');
+    // Differing only in whether the last line ends in a newline: nothing to choose line by line, so it is settled whole.
+    expect(mergeDiff('canonical', { builder: text('x\ny\n'), disk: text('x\ny') })).toBeNull();
   });
 
   it('matches CRLF lines with LF lines by their text, keeping each line’s own ending', () => {
@@ -253,6 +256,7 @@ describe('merging a conflict difference by difference (#4624)', () => {
     expect(mergeDiff('canonical', { builder, disk: undefined })).toBeNull();
     // Text holding a NUL byte is not merged line by line.
     expect(mergeDiff('canonical', { builder: text('a\u0000\n'), disk: text('b\n') })).toBeNull();
+    expect(mergeDiff('canonical', { builder: text('a\n'), disk: text('b\u0000\n') })).toBeNull();
     // The same text, or the same lines with other endings: nothing to choose between line by line.
     expect(mergeDiff('canonical', { builder, disk: text(builderText) })).toBeNull();
     expect(mergeDiff('canonical', { builder, disk: text(builderText.replace(/\n/g, '\r\n')) })).toBeNull();

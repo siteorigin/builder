@@ -197,8 +197,8 @@ export interface MergeLine {
 /**
  * The differences between SiteOrigin Builder's version and the file on disk that a merge chooses between, one by one
  * (#4624): each version's lines, and the differences in order (`a`: Builder's lines, `b`: the disk's). Lines are matched
- * by their text, so a file whose lines end in CR and newline is merged line by line with one whose lines end in a
- * newline; whether the last line ends in one is a difference of its own.
+ * by their text alone, so a file whose lines end in CR and newline is merged line by line with one whose lines end in a
+ * newline, and each line chosen brings its own ending.
  */
 export interface MergeDiff {
   builder: MergeLine[];
@@ -226,15 +226,18 @@ function mergeLines(text: string): MergeLine[] {
 /**
  * The differences a merge of a conflict chooses between, or null when the conflict can only be settled whole: a
  * generated file, either version not text (a file deleted or not there, binary, holding NUL bytes, not UTF-8, too
- * large, unreadable), versions too long to match line by line, or versions whose lines all match.
+ * large, unreadable), versions too long to match line by line, or versions whose lines all match (differing only in
+ * how their lines end, or whether the last one does).
  */
 export function mergeDiff(kind: 'canonical' | 'generated', v: ConflictVersions): MergeDiff | null {
   if (kind !== 'canonical' || v.builder?.state !== 'text' || v.disk?.state !== 'text') return null;
   if (v.builder.text.includes('\0') || v.disk.text.includes('\0')) return null;
   const builder = mergeLines(v.builder.text);
   const disk = mergeLines(v.disk.text);
-  const key = (l: MergeLine) => (l.end ? `${l.text}\n` : l.text);
-  const { hunks, approximate } = matchLines(builder.map(key), disk.map(key));
+  const { hunks, approximate } = matchLines(
+    builder.map((l) => l.text),
+    disk.map((l) => l.text)
+  );
   return approximate || !hunks.length ? null : { builder, disk, hunks };
 }
 
