@@ -981,6 +981,46 @@ revision), `colourShown` and `textStyleShown` (the change to the first frame dra
 renders of the canvas (`canvas.renders`) and store selector runs; `project:changed` snapshots sent while typing; the
 longest main-process stall.
 
+**`styleLatency`** and **`insertLatency`** (after `open`): how soon the canvas shows an edit, apart from when the
+page shows it saved, for each kind of edit, 20 of each an iteration. Each edit is timed from its input event in the
+editor (`performance.timeOrigin + event.timeStamp`) to **`firstVisual`**, the end of the first preview frame that showed
+it (whatever drew it: a style or a site style shown before its save, a stand-in, a move's copy, an element taken off,
+or the page's own update), and to **`reconciledHmr`**, the later of the preview saying it shows the edit's revision
+(`canvas.revisionApplied`, after the input) and the first frame of the last run in which the page showed the saved
+result with nothing of the editor's laid over it (no `data-so-style-preview`, `data-so-sp`, `data-so-token-preview`,
+`data-so-stand-in`, `data-so-stand-in-bar`, `data-so-move-copy` or `data-so-move-hidden`, and no element parked behind a
+`so-deleted` comment). That run must then last 300 ms of frames; a step back starts it again. The preview frame reads
+what the edit changes in its animation callback, every frame (not only changes), and stamps each reading with the end of
+that frame's rendering (a message posted from the callback, or the next frame's start if that comes first): the state
+the page's document was rendered in, not the compositor's presentation of it. Before each edit the editor pings the
+frame 20 times through a `MessageChannel`, and the best ping's midpoint maps the frame's times onto the editor's clock,
+to within half its round trip plus 0.5 ms, which must be 3 ms or less; the clock and the frame watch must be on the same
+page. Every time a metric reads is on the editor's one monotonic clock. **`staleFrames`** counts the frames drawn from
+the editor's commit of the edit's revision (`renderer.commit`) on that did not show the saved result: the page behind
+the editor, or stepping back from it. Each kind reports `<scenario>.<kind>.firstVisual.p50` and `.p95`,
+`.reconciledHmr.p50` and `.p95` (nearest rank: the 10th and 19th of 20 within the iteration; the runner then takes their
+median across iterations), `.staleFrames` added up, and `.samples`; a kind without exactly one sample of each of the 20
+is missing. An edit the page has not shown saved within 15 s of its input, a page loaded again during an edit, or a
+clock known to worse than 3 ms fails the iteration, and the run exits 1.
+`styleLatency` first types over the home hero's Heading in the Inspector three times (text only) and looks at every
+stylesheet the preview serves of the site's styles (`.siteorigin/cache/dev/src/lib/siteorigin/styles/**/*.css`) before
+and after each, by device, inode, size and nanosecond change and modification times, so a file replaced even with the
+same bytes counts: `styleLatency.text.devStylesheetWrites` must be 0. Then, with the Heading part chosen in Style, its
+Color is set (untimed) to `color.brand`, then 20 times to `color.accent` and `color.brand` in turn (`style`, from the
+select's change; the colour each must show is read from the site colour's own variable on the page), then (untimed) left
+on `color.accent`. Then in Site styles the Brand color's picker is opened and its hue dragged in four steps across 15% of
+the slider, near one end and then back near the other, in turn (`token`, from the press; any colour of the scrub counts
+as its first change, and its earlier colours drawn after the final revision's commit as stale); the first scrub must
+rewrite a stylesheet (the probe's own check that it watches the files a site style is written to), and `tokens.json` on
+disk must end on the colour last saved.
+`insertLatency`, in each of 20 rounds, with the home hero selected in Layers, inserts a Paragraph from the command menu
+(`insert`, from the click on _Insert Paragraph Element_: a section of its own after the hero), duplicates that section
+with ⌘D (`duplicate`), drags the copy by its grip past the section after it on the canvas and lets it go once the drop
+label says it goes after that section (`reorder`, from the release), and deletes the copy from its row in Layers with
+Backspace (`delete`); then deletes the inserted section, untimed, waits for the page to show it, and checks the home
+page's sections are as they were. The frame reads the page's sections in the order it shows them; each edit is checked
+against the project's sections, one revision an edit.
+
 **`thumbs`** (after `open`; run it on `large` alone: `small` has no project components): the thumbnails of Your
 components in Insert, in four windows. Before them (untimed) the fixture's first card, in view in Insert, is painted on
 the brand colour, so the colour change must draw it again (drawn again, the fixture's other cards come out the same).
