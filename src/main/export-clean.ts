@@ -61,7 +61,7 @@ export const asBuffer = (view: Uint8Array): Buffer =>
 const own = (view: Uint8Array): Buffer => asBuffer(dedicatedBytes(view));
 
 /** `credits` with every block in a buffer of its own, as Buffers: cheap to send to a thread, whatever they came from. */
-export function ownCredits(credits: PhotoCredits): PhotoCredits {
+function ownCredits(credits: PhotoCredits): PhotoCredits {
   const out: PhotoCredits = {};
   if (credits.tiff) out.tiff = own(credits.tiff);
   if (credits.xmp) out.xmp = own(credits.xmp);
