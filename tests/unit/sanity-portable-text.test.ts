@@ -399,6 +399,51 @@ describe('writing an edited text back', () => {
     expect(() => writePortableText([], { runs: [draftTextOf('[x](https://%20)')], kept: [] })).toThrow(/would not read back/);
   });
 
+  it('writes beside a kept block whose inline object has fields of its own named as a span’s', () => {
+    const product = block('p', [span('p1', 'Buy '), { _type: 'product', _key: 'p2', marks: { rating: 3 } }]);
+    const out = roundTrip([para('a', 'Intro'), product], ([box, after]) => [`${box}, longer`, after])!;
+    expect(out[1]).toBe(product);
+    expect((out[0].children as Pt[]).map((c) => c.text).join('')).toBe('Intro, longer');
+  });
+
+  it('never splits a character written as two code units between spans', () => {
+    const orig = [block('a', [span('a1', '\u{10400}', ['u'])])];
+    const out = roundTrip(orig, () => ['\u{10401}'])!;
+    // No lone half of a pair: every high unit followed by a low one, every low one after a high one.
+    for (const c of out[0].children as Pt[])
+      expect(c.text as string).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect((out[0].children as Pt[]).map((c) => c.text).join('')).toBe('\u{10401}');
+  });
+
+  it('keeps each block its own key when blocks are put in at the start and taken out at the end of a long text', () => {
+    const orig = Array.from({ length: MAX_PT_BLOCKS }, (_, i) => para(`k${i}`, `${String(i).padStart(4, '0')} says words of its own.`));
+    const added = Array.from({ length: 17 }, (_, i) => `New ${i} comes first.`);
+    const kept = orig.slice(0, MAX_PT_BLOCKS - 17).map((b) => `${(b.children as Pt[])[0].text as string}!`);
+    const out = roundTrip(orig, () => [[...added, ...kept].join('\n\n')])!;
+    expect(out.slice(17).map((b) => b._key)).toEqual(orig.slice(0, MAX_PT_BLOCKS - 17).map((b) => b._key));
+  });
+
+  it('carries a mark on a whole word only to that word, not the start of a longer one', () => {
+    const orig = [block('a', [span('a1', 'cat', ['u']), span('a2', ' naps')])];
+    const out = roundTrip(orig, () => ['catalog naps'])!;
+    expect((out[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([['catalog naps', []]]);
+  });
+
+  it('keeps the link a span shows last when it holds one link twice', () => {
+    const orig = [
+      block('a', [span('a1', 'here', ['x', 'y', 'x'])], {
+        markDefs: [
+          { _type: 'link', _key: 'x', href: 'https://example.com/x' },
+          { _type: 'link', _key: 'y', href: 'https://example.com/y' }
+        ]
+      })
+    ];
+    const out = roundTrip(orig, ([box]) => [`${box}!`])!;
+    expect(readPortableText(out)?.runs[0]).toEqual([
+      { type: 'p', spans: [{ text: 'here', link: { type: 'url', target: 'https://example.com/x' } }, { text: '!' }] }
+    ]);
+  });
+
   it('keeps a paragraph moved to another place as it is', () => {
     const orig = [
       para('a', 'First'),
@@ -663,7 +708,18 @@ describe('checking an edited text', () => {
     expect(draftRichTextProblem({ runs: [[{ type: 'ul', items: [[{ text: 'x' }]], depth: 8 }]], kept: [] })).toMatch(/could not be read/);
     // An empty item would leave the items inside it a level up.
     expect(one('- \\|\n  - child')).toMatch(/list item has no words/);
-    // A link's address only: Portable Text's link holds no new tab.
+    // An item whose only word is a non-breaking space has words, as an entry's text keeps them.
+    expect(draftRichTextProblem({ runs: [[{ type: 'ul', items: [[{ text: '\u00a0', code: true }]] }]], kept: [] })).toBeNull();
+    // A link's address only, whatever else its title says: Portable Text's link holds no new tab, rel or count.
+    expect(draftTextOf('[Docs](https://example.com "count")')).toEqual([
+      { type: 'p', spans: [{ text: 'Docs', link: { type: 'url', target: 'https://example.com' } }] }
+    ]);
+    expect(
+      draftRichTextProblem({
+        runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'url', target: 'https://example.com', newTab: true } }] }]],
+        kept: []
+      })
+    ).toMatch(/web address/);
     expect(draftTextOf('[x](https://example.com "new tab")')).toEqual([
       { type: 'p', spans: [{ text: 'x', link: { type: 'url', target: 'https://example.com' } }] }
     ]);

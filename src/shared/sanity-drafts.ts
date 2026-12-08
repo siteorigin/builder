@@ -14,7 +14,7 @@
 import type { CollectionDoc, LinkValue, RichBlock, RichSpan, RichText, SourceDoc } from './types';
 import { effectiveMapping } from './sources';
 import { isCalendarDate } from './dates';
-import { isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
+import { cleanBlocks, cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
 
 // ---------------------------------------------------------------------------
 // Which of a document's paths the source's query reads as they are
@@ -486,9 +486,10 @@ const isTextLink = (l: LinkValue | null | undefined): l is LinkValue =>
   typeof l === 'object' &&
   (l.type === 'url' || l.type === 'email' || l.type === 'tel') &&
   typeof l.target === 'string' &&
-  Object.values(l).every((v) => typeof v === 'boolean' || (typeof v === 'string' && v.length <= MAX_LINK_TEXT));
+  l.target.length <= MAX_LINK_TEXT &&
+  Object.keys(l).every((k) => k === 'type' || k === 'target');
 
-/** The longest a link's address (or any other words of it) is, in a document's text. */
+/** The longest a link's address is, in a document's text. */
 const MAX_LINK_TEXT = 8192;
 /** What a span of an edited run holds: its words, bold, italic, code and its link, nothing else. */
 const SPAN_KEYS = new Set(['text', 'strong', 'em', 'code', 'link']);
@@ -559,9 +560,6 @@ export function draftRichTextProblem(value: unknown): string | null {
       }
       for (const spans of lines) {
         if (!Array.isArray(spans)) return damaged;
-        // One with no words is no block Portable Text holds, and the items inside it would move up a level.
-        if ((b.type === 'ul' || b.type === 'ol') && !(spans as RichSpan[]).some((s) => typeof s?.text === 'string' && s.text.trim()))
-          return 'A list item has no words: write some, or take it out.';
         nodes += 1 + spans.length;
         if (nodes > MAX_PT_NODES) return tooLong;
         for (const s of spans as RichSpan[]) {
@@ -572,6 +570,10 @@ export function draftRichTextProblem(value: unknown): string | null {
           if (s.link !== undefined && !isTextLink(s.link))
             return 'A link in Sanity’s text goes to a web address, an email address or a phone number.';
         }
+        // One with no words (as an entry's text keeps them) is no block Portable Text holds, and the items inside it
+        // would move up a level.
+        if ((b.type === 'ul' || b.type === 'ol') && !cleanSpans(spans as RichSpan[]).length)
+          return 'A list item has no words: write some, or take it out.';
       }
     }
   }
@@ -587,15 +589,26 @@ export const draftTextForm = (run: RichText): string => richTextToMarkdown(run, 
  * Text's words cannot hold (a table, a picture) is read too, for draftRichTextProblem to name.
  */
 export function draftTextOf(text: string): RichText {
-  return parseRichText(text, {
+  const rich = parseRichText(text, {
     markdown: true,
     articles: true,
-    // Where it goes only: Portable Text's link holds an address, so a new tab or a rel is not written, nor shown.
     link: (target) => {
       const l = linkFromTarget(target, {});
-      return isTextLink(l) ? { type: l.type, target: l.target } : null;
+      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel') ? { type: l.type, target: l.target } : null;
     }
   });
+  // Where a link goes only: Portable Text's link holds an address, so a new tab, a rel or a count is not written, nor
+  // kept here; words then linked alike are one span.
+  const bare = (spans: RichSpan[]) => spans.map((s) => (s.link ? { ...s, link: { type: s.link.type, target: s.link.target } } : s));
+  return cleanBlocks(
+    rich.map((b) =>
+      b.type === 'ul' || b.type === 'ol' || b.type === 'check'
+        ? { ...b, items: b.items.map(bare) }
+        : 'spans' in b && Array.isArray(b.spans)
+          ? { ...b, spans: bare(b.spans) }
+          : b
+    )
+  );
 }
 
 /** A Sanity revision ID, as Sanity writes one. */

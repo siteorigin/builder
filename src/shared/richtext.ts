@@ -326,6 +326,15 @@ function cleanTable(b: RichTableBlock): RichTableBlock | null {
 export function cleanBlocks(blocks: RichBlock[]): RichText {
   const out: RichText = [];
   const listDepth = (b: RichBlock | undefined) => (b && isListBlock(b) ? (b.depth ?? 0) : -1);
+  // For each block, the first after it that is not a list without words: found once, from the end, as a slice for each
+  // list would make a long text of lists quadratic.
+  const following: unknown[] = new Array(blocks.length);
+  let ahead: unknown;
+  for (let k = blocks.length - 1; k >= 0; k--) {
+    following[k] = ahead;
+    const n = blocks[k];
+    if (!!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))) ahead = n;
+  }
   for (let k = 0; k < blocks.length; k++) {
     const b = blocks[k];
     if (!b || typeof b !== 'object') continue;
@@ -350,11 +359,7 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       const depth = Math.min(Math.max(0, Math.floor(Number(b.depth) || 0)), listDepth(out[out.length - 1]) + 1, MAX_LIST_DEPTH);
       const cleaned = b.items.map((it) => (Array.isArray(it) ? cleanSpans(it) : []));
       // The last item holds the list that follows one level down, words or not.
-      const next = blocks
-        .slice(k + 1)
-        .find(
-          (n) => !!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))
-        );
+      const next = following[k] as RichBlock | undefined;
       const holds = !!next && isListBlock(next) && Math.floor(Number(next.depth) || 0) > depth;
       const items = cleaned.filter((it, i) => it.length || (holds && i === cleaned.length - 1));
       if (items.length) out.push({ type: b.type, items, ...(depth ? { depth } : {}) });

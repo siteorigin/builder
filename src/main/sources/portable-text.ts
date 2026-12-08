@@ -365,6 +365,8 @@ type Step = { kind: 'same' | 'pair'; o: number; e: number } | { kind: 'del'; o: 
  * through it, still pair each block with its own.
  */
 const MAX_PAIRINGS = 200_000;
+/** How many blocks taken out may start or end alike for pairUp to weigh each of them with one put in that does too. */
+const MAX_ALIKE = 8;
 
 /**
  * The blocks taken out of a stretch (`dels`) paired with those put in (`adds`), in order: each pair as alike as can be
@@ -372,16 +374,33 @@ const MAX_PAIRINGS = 200_000;
  * marks rather than handing them to the new one. Any two may pair (in a long stretch, any two near each other), so a
  * stretch keeps as many keys as it can.
  */
-function pairUp(dels: readonly number[], adds: readonly number[], likeness: (o: number, e: number) => number): Step[] {
+function pairUp(dels: readonly number[], adds: readonly number[], was: readonly string[], now: readonly string[]): Step[] {
   const n = dels.length;
   const m = adds.length;
-  const half = n * m <= MAX_PAIRINGS ? Infinity : Math.max(1, Math.floor(MAX_PAIRINGS / (6 * Math.max(n, m))));
-  const near = (i: number, j: number) => Math.abs(j - i) <= half || Math.abs(m - j - (n - i)) <= half || Math.abs(j - (i * m) / n) <= half;
+  const whole = n * m <= MAX_PAIRINGS;
+  const half = whole ? Infinity : Math.max(1, Math.floor(MAX_PAIRINGS / (6 * Math.max(n, m))));
+  // Past the bands too, a pair whose words start or end the same way as few others do: a block that kept its own words.
+  const also = new Set<number>();
+  if (!whole) {
+    const ends = new Map<string, number[]>();
+    const endsOf = (t: string) => (t.length < 8 ? [] : [`<${t.slice(0, 24)}`, `>${t.slice(-24)}`]);
+    dels.forEach((o, i) => {
+      for (const k of endsOf(was[o])) (ends.get(k) ?? ends.set(k, []).get(k)!).push(i);
+    });
+    adds.forEach((e, j) => {
+      for (const k of endsOf(now[e])) {
+        const same = ends.get(k);
+        if (same && same.length <= MAX_ALIKE) for (const i of same) also.add(i * m + j);
+      }
+    });
+  }
+  const near = (i: number, j: number) =>
+    Math.abs(j - i) <= half || Math.abs(m - j - (n - i)) <= half || Math.abs(j - (i * m) / n) <= half || also.has(i * m + j);
   // Best total from (i, j) on: a pair is worth its likeness twice over, plus one for the key it keeps. Both stretches are
   // at most MAX_PT_BLOCKS long, and every total fits: at most MAX_PT_BLOCKS pairs of at most 4,001 each.
   const w = m + 1;
   const best = new Int32Array((n + 1) * w);
-  const like = (i: number, j: number) => 2 * likeness(dels[i], adds[j]) + 1;
+  const like = (i: number, j: number) => 2 * likeness(was[dels[i]], now[adds[j]]) + 1;
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--) {
       const skip = Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
@@ -419,7 +438,7 @@ function likeness(x: string, y: string): number {
  * and others put in their place, each taken out is rewritten as the one put in most like it (pairUp), so it keeps its
  * key and its marks.
  */
-function align(a: readonly string[], b: readonly string[], likeness: (o: number, e: number) => number): Step[] {
+function align(a: readonly string[], b: readonly string[], was: readonly string[], now: readonly string[]): Step[] {
   let p = 0;
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
   let s = 0;
@@ -481,7 +500,7 @@ function align(a: readonly string[], b: readonly string[], likeness: (o: number,
         if (movedFrom.has(all[next])) paired.push({ kind: 'same', o: movedFrom.get(all[next])!, e: all[next] });
       if (e !== undefined) next++;
     };
-    for (const st of pairUp(dels, adds, likeness)) {
+    for (const st of pairUp(dels, adds, was, now)) {
       if (st.kind !== 'del') movedBefore(st.e);
       paired.push(st);
     }
@@ -511,7 +530,8 @@ class Keys {
       if (b._type !== 'block') continue;
       for (const x of [...((b.children as Pt[] | undefined) ?? []), ...((b.markDefs as Pt[] | undefined) ?? [])]) this.used.add(keyOf(x));
       // A decorator of the author's own is named as a definition's key is: a new definition never takes its name.
-      for (const c of (b.children as Pt[] | undefined) ?? []) for (const k of (c.marks as string[] | undefined) ?? []) this.used.add(k);
+      for (const c of (b.children as Pt[] | undefined) ?? [])
+        if (c._type === 'span' && Array.isArray(c.marks)) for (const k of c.marks) if (typeof k === 'string') this.used.add(k);
     }
   }
   next(): string {
@@ -588,6 +608,11 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
   let s = 0;
   while (s < n - p && s < m - p && a[n - 1 - s] === to[m - 1 - s]) s++;
   while (s > 0 && (inWord(a, n - s) || inWord(to, m - s))) s--;
+  // Never half of a character written as two code units: one changed shares its first unit with the one before it.
+  const high = (t: string, i: number) => i > 0 && i <= t.length && t.charCodeAt(i - 1) >= 0xd800 && t.charCodeAt(i - 1) <= 0xdbff;
+  const low = (t: string, i: number) => i >= 0 && i < t.length && t.charCodeAt(i) >= 0xdc00 && t.charCodeAt(i) <= 0xdfff;
+  if (p > 0 && high(a, p)) p--;
+  if (s > 0 && low(a, n - s)) s--;
   for (let i = 0; i < p; i++) map[i] = i;
   for (let i = n - s; i < n; i++) map[i] = i - n + m;
   const x = a.slice(p, n - s).match(TOKEN) ?? [];
@@ -638,7 +663,12 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
     const hi = next[j];
     if (words.trim() && hi - lo >= words.length && hi - lo <= keys.budget) {
       keys.budget -= hi - lo;
-      const q = to.slice(lo, hi).indexOf(words);
+      // Where the marked words were whole words (or ended one), they still are: `cat` is not the start of `catalog`.
+      const edge = (t: string, at: number) => at <= 0 || at >= t.length || !WORD.test(t[at - 1]) || !WORD.test(t[at]);
+      const whole = (q: number) => (!edge(a, i) || edge(to, lo + q)) && (!edge(a, j) || edge(to, lo + q + words.length));
+      const within = to.slice(lo, hi);
+      let q = within.indexOf(words);
+      while (q >= 0 && !whole(q)) q = within.indexOf(words, q + 1);
       if (q >= 0) {
         for (let k = i; k < j; k++) map[k] = lo + q + (k - i);
         lo += q + words.length;
@@ -728,10 +758,12 @@ function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
         if (keep && !marks.includes(k)) marks.push(k);
       }
       for (const d of ['strong', 'em', 'code'] as const) if (span[d] && !marks.includes(d)) marks.push(d);
-      if (linkMark && !sameLink(c)) {
-        const at = marks.indexOf(linkMark);
+      // The link shown goes last: an entry's text shows the last link a span has.
+      const last = sameLink(c) ? shown : linkMark;
+      if (last) {
+        const at = marks.indexOf(last);
         if (at >= 0) marks.splice(at, 1);
-        marks.push(linkMark);
+        marks.push(last);
       }
       return marks;
     };
@@ -801,7 +833,8 @@ function writeRun(run: readonly Entry[], edited: readonly Unit[], keys: Keys): P
   for (const step of align(
     visible.map((e) => signature(e.unit!)),
     edited.map(signature),
-    (o, e) => likeness(was[o], now[e])
+    was,
+    now
   )) {
     if (step.kind === 'del') continue;
     placed.push({ at: out.length, unit: edited[step.e] });
