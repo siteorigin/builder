@@ -261,8 +261,21 @@ describe('project feed', () => {
     const a = start();
     // As the session's producers hand them over: History, the versions and the workspace state frozen whole, and each
     // diagnostic frozen in a list made again for each snapshot.
-    const entry = (i: number) => ({ id: `h_${i}`, label: `Step ${i}`, source: 'user' as const, time: 't', revision: i, applied: true, runId: undefined });
-    const history = frozen({ canUndo: true, canRedo: false, undoLabel: 'Step 40', entries: Array.from({ length: 40 }, (_, i) => entry(i)) });
+    const entry = (i: number) => ({
+      id: `h_${i}`,
+      label: `Step ${i}`,
+      source: 'user' as const,
+      time: 't',
+      revision: i,
+      applied: true,
+      runId: undefined
+    });
+    const history = frozen({
+      canUndo: true,
+      canRedo: false,
+      undoLabel: 'Step 40',
+      entries: Array.from({ length: 40 }, (_, i) => entry(i))
+    });
     const versions = frozen({ list: [{ id: 'v_1', name: 'First', time: 't', auto: false, pages: 3, bytes: 10, missing: [] }], bytes: 10 });
     const localState = frozen({ chatDrafts: { c_1: 'A long draft '.repeat(100) }, openPageId: 'pg_home' });
     const found = Array.from({ length: 30 }, (_, i) =>
@@ -277,10 +290,20 @@ describe('project feed', () => {
       const busy = p.send(snap({ aiBusy: true, aiRunId: 'run_1' }));
       // None of what is frozen, nor anything in it, was turned into text again: only what the broadcast changed was.
       expect(stringify.mock.calls.filter(([v]) => unchanged.has(v))).toEqual([]);
-      expect(busy.change).toEqual({ seq: busy.change.seq, base: busy.change.base, revision: 1, fields: { aiBusy: true, aiRunId: 'run_1' } });
+      expect(busy.change).toEqual({
+        seq: busy.change.seq,
+        base: busy.change.base,
+        revision: 1,
+        fields: { aiBusy: true, aiRunId: 'run_1' }
+      });
       expectExactly(busy.got, snap({ aiBusy: true, aiRunId: 'run_1' }));
       // A diagnostic gone, and one new: only the new one is turned into text, and the list is sent by what changed.
-      const added = frozen({ severity: 'error' as const, code: 'NEW', message: 'New problem', owner: { kind: 'page' as const, id: 'pg_home' } });
+      const added = frozen({
+        severity: 'error' as const,
+        code: 'NEW',
+        message: 'New problem',
+        owner: { kind: 'page' as const, id: 'pg_home' }
+      });
       stringify.mockClear();
       const next = p.send(snap({ diagnostics: [...found.slice(1), added] }));
       expect(stringify.mock.calls.filter(([v]) => unchanged.has(v))).toEqual([]);

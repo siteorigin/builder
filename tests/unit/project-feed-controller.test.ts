@@ -220,7 +220,9 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
 
   it('turns none of History, the versions or Project health into text again when only the AI changed (#4291)', async () => {
     const { c, session, editor } = await openProject();
-    expect((await c.apply({ operations: [setText(session.state, 'A step in History')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(true);
+    expect((await c.apply({ operations: [setText(session.state, 'A step in History')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(
+      true
+    );
     await settled(c, editor.reader);
     const shown = c.snapshot()!;
     expect(shown.history.entries.length).toBeGreaterThan(0);
