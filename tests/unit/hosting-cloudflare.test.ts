@@ -1487,12 +1487,20 @@ describe('the keys worked out on the task threads (#4286)', () => {
     pool?.stop();
     pool = null;
   });
-  /** The app's task threads from source, with each task asked for, by name. */
-  function threads(): { run: ThreadPool['run']; asked: string[] } {
+  /** The app's task threads from source, with each task asked for, by name, and each the threads did not answer. */
+  function threads(): { run: ThreadPool['run']; asked: string[]; unanswered: string[] } {
     const asked: string[] = [];
+    const unanswered: string[] = [];
     const p = createThreadPool(() => spawnThread(FIXTURE, { execArgv: ['--import', 'tsx'] }), { size: 2 });
     pool = p;
-    return { run: (task, r) => (asked.push(task), p.run(task, r)), asked };
+    const run: ThreadPool['run'] = (task, r) => {
+      asked.push(task);
+      return p.run(task, r).catch((e: unknown) => {
+        unanswered.push(`${task}: ${e instanceof ThreadTaskError ? e.code : String(e)}`);
+        throw e;
+      });
+    };
+    return { run, asked, unanswered };
   }
 
   it('is wrangler’s key, hashed a piece at a time, whatever the file’s size', () => {
@@ -1507,7 +1515,7 @@ describe('the keys worked out on the task threads (#4286)', () => {
   it('publishes the same website under the same keys, each worked out on a thread, the files’ own bytes left as they are', async () => {
     const plain = setup();
     await deploy(plain.adapter, website()).run;
-    const { run, asked } = threads();
+    const { run, asked, unanswered } = threads();
     const { cf, adapter } = setup({ threads: run });
     // A file whose bytes span a buffer of their own, which a thread could take from it if it were moved there.
     const own = Buffer.from(new Uint8Array(2 * MB).fill(7).buffer);
@@ -1520,7 +1528,31 @@ describe('the keys worked out on the task threads (#4286)', () => {
     // Each asset's key as it is listed, and again for each one sent; none worked out here.
     const listed = website().length - 2 + 1;
     expect(asked.filter((t) => t === 'cloudflare-asset-key')).toHaveLength(listed + cf.assets.size);
+    expect(unanswered).toEqual([]);
     expect(asked.every((t) => t === 'cloudflare-asset-key')).toBe(true);
+  });
+
+  it('sends the bytes its key was worked out from, though the buffer read changes once they are handed to a thread', async () => {
+    const { run, unanswered } = threads();
+    const retained = Buffer.from('body{color:red}');
+    const css = file('style.css', retained, { read: async () => retained });
+    let cssReads = 0;
+    const { cf, adapter } = setup({
+      // The buffer read is overwritten just after its copy goes to the thread, on the upload's read (its second).
+      threads: (task, r) =>
+        run(task, {
+          ...r,
+          prepare: async (signal) => {
+            const input = await r.prepare(signal);
+            if ((input.value as { ext: string }).ext === 'css' && ++cssReads === 2) retained.fill(0x20);
+            return input;
+          }
+        })
+    });
+    await deploy(adapter, [file('index.html', 'x'), css]).run;
+    expect(cssReads).toBe(2);
+    expect(cf.assets.get(assetKey(Buffer.from('body{color:red}'), 'style.css'))?.bytes.toString()).toBe('body{color:red}');
+    expect(unanswered).toEqual([]);
   });
 
   it('works a key out here when the threads would not take it, and is cancelled while one is worked out', async () => {

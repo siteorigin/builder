@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS, type CloudflareOptions } from '../../src/main/hosting/cloudflare';
 import {
   assetsIgnore,
@@ -20,6 +20,7 @@ import {
   importGraph,
   ownImport,
   serverPartOf,
+  THREAD_MAP_MAX,
   unavailableModule,
   workerName
 } from '../../src/main/hosting/cloudflare-workers';
@@ -1632,17 +1633,28 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
     pool?.stop();
     pool = null;
   });
-  /** The app's task threads from source, with each task asked for, by name. */
-  function threads(): { run: ThreadPool['run']; asked: string[] } {
+  /** The app's task threads from source, with each task asked for, by name, and each the threads did not answer. */
+  function threads(): { run: ThreadPool['run']; asked: string[]; unanswered: string[] } {
     const asked: string[] = [];
+    const unanswered: string[] = [];
     const p = createThreadPool(() => spawnThread(FIXTURE, { execArgv: ['--import', 'tsx'] }), { size: 2 });
     pool = p;
-    return { run: (task, r) => (asked.push(task), p.run(task, r)), asked };
+    const run: ThreadPool['run'] = (task, r) => {
+      asked.push(task);
+      return p.run(task, r).catch((e: unknown) => {
+        unanswered.push(`${task}: ${e instanceof ThreadTaskError ? e.code : String(e)}`);
+        throw e;
+      });
+    };
+    return { run, asked, unanswered };
   }
   /** build(), its shared chunk importing node:child_process, with a source map naming `source` as all it was made from. */
-  const mapped = (source: string) => {
+  const mapped = (source: string, padding = 0) => {
     const artifact = build({ chunk: "import { spawn } from 'node:child_process';\nexport const run = () => spawn('ls');\n" });
-    artifact.server.files = [...artifact.server.files, file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: [source] }))];
+    artifact.server.files = [
+      ...artifact.server.files,
+      file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: [source], mappings: ';'.repeat(padding) }))
+    ];
     return artifact;
   };
   const OWN = 'The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process';
@@ -1650,7 +1662,7 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
   it('publishes the same Worker: its assets under the same keys, and its modules read for what they load on a thread', async () => {
     const plain = await withWorker();
     await deploy(plain.adapter).run;
-    const { run, asked } = threads();
+    const { run, asked, unanswered } = threads();
     const { cf, adapter } = await withWorker({ threads: run });
     await deploy(adapter).run;
     const version = (c: typeof cf) => c.workers.get(ACCOUNT)!.get('bookshop')!.versions[1];
@@ -1661,10 +1673,11 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
     expect(asked.filter((t) => t === 'cloudflare-asset-key').length).toBeGreaterThanOrEqual(2 * cf.workerAssets.size);
     // Nothing imports what Workers do not run, so no source map is read.
     expect(asked).not.toContain('worker-own-import');
+    expect(unanswered).toEqual([]);
   });
 
   it('tells the site’s own import of a module Workers do not run from a library’s by its source map, read on a thread', async () => {
-    const { run, asked } = threads();
+    const { run, asked, unanswered } = threads();
     const { cf, adapter } = await withWorker({ threads: run });
     await deploy(adapter, mapped('../../../../node_modules/nodemailer/lib/sendmail-transport/index.js')).run;
     expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.versions).toHaveLength(2);
@@ -1673,6 +1686,17 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
       message: expect.stringContaining(OWN)
     });
     expect(asked.filter((t) => t === 'worker-own-import')).toHaveLength(2);
+    expect(unanswered).toEqual([]);
+
+    // A map larger than a thread reads is read here, alike.
+    asked.splice(0);
+    await deploy(adapter, mapped('../../../../node_modules/nodemailer/lib/sendmail-transport/index.js', THREAD_MAP_MAX)).run;
+    expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.versions).toHaveLength(3);
+    expect(await failure(deploy(adapter, mapped('../../../../src/lib/server/run.ts', THREAD_MAP_MAX)).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining(OWN)
+    });
+    expect(asked).not.toContain('worker-own-import');
   });
 
   it('reads a map once for every module it is asked of, and names the first the site’s own code imports', () => {
@@ -1680,7 +1704,10 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
       sources: ['../../src/a.ts', '../../node_modules/x/index.js'],
       sourcesContent: ["import 'vm';", "import 'node:child_process';"]
     });
+    const parse = vi.spyOn(JSON, 'parse');
     expect(firstOwnImport(map, ['node:child_process', 'node:vm', 'vm'])).toBe('node:vm');
+    expect(parse).toHaveBeenCalledTimes(1);
+    parse.mockRestore();
     expect(firstOwnImport(map, ['node:child_process'])).toBeNull();
     expect(firstOwnImport(null, ['a', 'b'])).toBe('a');
     expect(firstOwnImport('{', ['a', 'b'])).toBe('a');

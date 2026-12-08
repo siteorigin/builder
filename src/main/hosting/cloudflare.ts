@@ -552,7 +552,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
             'failed',
             `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare Pages serves in one file. Make it smaller, then publish again.`
           );
-        const key = await keyOf(await bytesOf(file), file.path, signal);
+        const { key } = await keyOf(await bytesOf(file), file.path, signal);
         // Two different files can come to the same key (`abc` and an empty `x.YWJj`): Cloudflare would serve one for both.
         const ext = extensionOf(file.path);
         const was = owner.get(key);
@@ -663,10 +663,10 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         let size = 0;
         for (const { key, file } of b) {
           if (signal.aborted) throw new Stopped();
-          const data = await bytesOf(file);
-          if ((await keyOf(data, file.path, signal)) !== key)
-            throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
-          const value = data.toString('base64');
+          // Sent as hashed: the bytes the key was worked out from, not a buffer that may have changed since.
+          const checked = await keyOf(await bytesOf(file), file.path, signal);
+          if (checked.key !== key) throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
+          const value = checked.bytes.toString('base64');
           size += value.length;
           payload.push({ key, value, metadata: { contentType: contentTypeOf(file.path) }, base64: true });
         }

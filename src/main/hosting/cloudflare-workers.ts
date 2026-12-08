@@ -359,10 +359,11 @@ async function unavailableModuleOf(
     const map = maps.get(importer) ?? null;
     let own: string | null | undefined;
     // A module with no map is the site's, with nothing to read.
-    if (run && map?.length && map.length <= THREAD_MAP_MAX)
+    const named = specifiers.reduce((n, spec) => n + spec.length, 0);
+    if (run && map?.length && map.length <= THREAD_MAP_MAX && named <= THREAD_SPECIFIERS_MAX)
       try {
         own = await run<typeof import('../thread-tasks/worker-own-import').default>('worker-own-import', {
-          bytes: mapBytes(map.length),
+          bytes: mapBytes(map.length, named),
           signal,
           prepare: () => {
             // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
@@ -382,13 +383,20 @@ async function unavailableModuleOf(
 
 /**
  * The largest source map a task thread reads. Its heap is fixed (128 MB), and a map's JSON can hold millions of small
- * values, each taking tens of bytes once parsed: a map of up to 4 MB stays well within it whatever it holds; a larger
- * one is read here, as it always was, never by running a thread out of memory, which can take the whole app down.
+ * values, each taking tens of bytes once parsed: a map of 4 MB that is nothing but nested arrays takes some 120 MB of
+ * heap to parse, and can run a thread out of it, while one of 1 MB takes under 40 MB whatever it holds. A larger one is
+ * read here, as it always was, never by running a thread out of memory, which can take the whole app down.
  */
-export const THREAD_MAP_MAX = 4 * 1024 * 1024;
+export const THREAD_MAP_MAX = 1024 * 1024;
 
-/** The most memory reading one source map takes in a task thread: its copy, the copy decoded, and what parsing it holds. */
-export const mapBytes = (size: number): number => 48 * 1024 * 1024 + 16 * size;
+/** The most characters of specifiers a thread is asked about with a map: a module's own are far fewer; more, and it is read here. */
+export const THREAD_SPECIFIERS_MAX = 64 * 1024;
+
+/**
+ * The most memory reading one source map of `size` bytes about `named` characters of specifiers takes in a task thread:
+ * its copy, the copy decoded, what parsing it holds (up to some 40 times its bytes), and the specifiers' patterns.
+ */
+export const mapBytes = (size: number, named: number): number => 16 * 1024 * 1024 + 40 * size + 8 * named;
 
 /**
  * A Worker's modules read for what they load (ModuleScanner), on a task thread of `run`'s pool (netlify-build.ts
@@ -741,7 +749,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe, thre
             'failed',
             `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare serves in one file. Make it smaller, then publish again.`
           );
-        const key = await keyOf(await bytesOf(file), file.path, signal);
+        const { key } = await keyOf(await bytesOf(file), file.path, signal);
         // Two different files can come to the same key (`abc` and an empty `x.YWJj`): Cloudflare would serve one for both.
         const ext = extensionOf(file.path);
         const was = owner.get(key);
@@ -863,10 +871,10 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe, thre
         for (const key of keys) {
           if (signal.aborted) throw new Stopped();
           const file = known.get(key)!;
-          const data = await bytesOf(file);
-          if ((await keyOf(data, file.path, signal)) !== key)
-            throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
-          const value = data.toString('base64');
+          // Sent as hashed: the bytes the key was worked out from, not a buffer that may have changed since.
+          const checked = await keyOf(await bytesOf(file), file.path, signal);
+          if (checked.key !== key) throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
+          const value = checked.bytes.toString('base64');
           size += value.length;
           form.set(key, new Blob([value], { type: assetType(file.path) }), key);
         }

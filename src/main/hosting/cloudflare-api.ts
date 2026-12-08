@@ -96,8 +96,11 @@ export const contentTypeOf = (path: string): string => {
   return Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : 'application/octet-stream';
 };
 
-/** A file's key (assetKey), worked out once its bytes are read; rejects with Stopped once `signal` is aborted. */
-export type AssetKeyer = (bytes: Buffer, path: string, signal: AbortSignal) => Promise<string>;
+/**
+ * A file's key (assetKey), worked out once its bytes are read, and the bytes it names: a snapshot of `bytes` taken as
+ * they were hashed, so what is sent under the key is what was hashed. Rejects with Stopped once `signal` is aborted.
+ */
+export type AssetKeyer = (bytes: Buffer, path: string, signal: AbortSignal) => Promise<{ key: string; bytes: Buffer }>;
 
 /** What working out a key holds: the copy of the file's bytes the thread is given, the bytes it was copied from, and a piece in base64. */
 export const assetKeyBytes = (size: number): number => 2 * size + 1024 * 1024;
@@ -105,14 +108,15 @@ export const assetKeyBytes = (size: number): number => 2 * size + 1024 * 1024;
 /**
  * Each file's key worked out on a task thread of `run`'s pool (thread-client.ts), so a website's files, up to 25 MB
  * each, are never hashed on the main process's event loop (#4286); here when there is no pool (tests), or it would not
- * take the file or failed it. Only a copy of the bytes goes to the thread: the caller's stay its own, to send.
+ * take the file or failed it. Only a copy of the bytes goes to the thread, and comes back moved with the key: the
+ * caller's stay its own.
  */
 export function assetKeyer(run?: ThreadPool['run']): AssetKeyer {
   return async (bytes, path, signal) => {
     if (signal.aborted) throw new Stopped();
     if (run)
       try {
-        return await run<typeof import('../thread-tasks/cloudflare-asset-key').default>('cloudflare-asset-key', {
+        const out = await run<typeof import('../thread-tasks/cloudflare-asset-key').default>('cloudflare-asset-key', {
           bytes: assetKeyBytes(bytes.length),
           signal,
           prepare: () => {
@@ -121,12 +125,14 @@ export function assetKeyer(run?: ThreadPool['run']): AssetKeyer {
             return { value: { bytes: copy, ext: extensionOf(path) }, transfer: [copy] };
           }
         });
+        return { key: out.key, bytes: Buffer.from(out.bytes.buffer, out.bytes.byteOffset, out.bytes.byteLength) };
       } catch (e) {
         if (signal.aborted) throw new Stopped();
         // Only the threads' refusal or failure is worked around, the same work done here instead; never the app stopping them.
         if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
       }
-    return assetKey(bytes, path);
+    // Hashed and handed back at once, with nothing run between: the bytes are those hashed.
+    return { key: assetKey(bytes, path), bytes };
   };
 }
 
