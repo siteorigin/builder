@@ -6,12 +6,15 @@
  * - `src/shared/` imports only within `src/shared/` (and packages that are neither Node built-ins nor Electron): the
  *   editor, the main process and the generator all load it.
  * - `src/engine/` and `src/generator/` import no Electron and nothing from `src/main/`.
- * - `src/renderer/` imports nothing from `src/main/`, no Node built-ins and no Electron: it runs in the browser.
+ * - `src/renderer/` imports nothing from `src/main/`, no Node built-ins and no Electron: it runs in the browser. Nor
+ *   does any module it loads at run time, through whatever folder: an engine module the editor calls that took up
+ *   `node:fs` is reported with the chain of imports from the editor to it. Type-only imports and assets Vite loads as
+ *   text or an address (`?raw`, `?url`, `?inline`) load no code and are not followed.
  *
- * Every import, export, `require` and dynamic `import()` counts, type-only ones included, whether it is written
- * relative or through a path alias (tsconfig.base.json). Imports are read with TypeScript's parser, so an import
+ * Every import, export, `require`, dynamic `import()`, `import.meta.glob` match and worker URL counts, type-only ones
+ * included, whether it is written relative or through a path alias (tsconfig.base.json). Imports are read with TypeScript's parser, so an import
  * written inside a string, comment or regular expression (code the generator emits) is not one. A `.svelte` file is read by its script
- * blocks.
+ * blocks, found with Svelte's parser.
  *
  * `ALLOWED` lists the edges `src/shared/` had when the rule arrived: each is a module still to be moved to the layer it
  * leans on, or freed of it. The list only shrinks: an edge it names that no longer occurs is reported too, so it is
@@ -24,110 +27,150 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseSvelte } from 'svelte/compiler';
 import ts from 'typescript';
 import { listFiles, readAliases } from './check-policy.mjs';
 
 const CODE = /\.(?:[cm]?[jt]sx?|svelte)$/;
-const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+/** What a path may name when it leaves out its extension or names a folder. */
+const RESOLVE = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
+/** Imports Vite loads as text or an address rather than as code, so nothing they import runs. */
+const ASSET_QUERY = /[?&](?:raw|url|inline)(?:&|$)/;
 
 /**
  * The layers the rule covers, each with what it may not import. `only`: the one folder repository modules may come
  * from; `deny`: folders it may not import from; `node` and `electron`: whether Node built-ins and Electron are allowed.
+ * `reach`: the same holds for every module the layer's code loads at run time, through any folder.
  */
 export const LAYERS = [
   { layer: 'src/shared', only: 'src/shared', node: false, electron: false },
   { layer: 'src/engine', deny: ['src/main'], node: true, electron: false },
   { layer: 'src/generator', deny: ['src/main'], node: true, electron: false },
-  { layer: 'src/renderer', deny: ['src/main'], node: false, electron: false }
+  { layer: 'src/renderer', deny: ['src/main'], node: false, electron: false, reach: true }
 ];
 
 /**
- * Edges `src/shared/` already had when the rule arrived, as `importer -> target`: the target is the repository path
- * the import names (alias resolved, query dropped, no extension added). Remove an entry when its import goes.
+ * Edges `src/shared/` already had when the rule arrived, as `importer -> target`: the target is the file the import
+ * names (alias resolved, query dropped, extension found). Remove an entry when its import goes.
  */
 export const ALLOWED = [
-  'src/shared/api.ts -> src/catalogue/font-library',
-  'src/shared/api.ts -> src/catalogue/pack',
-  'src/shared/api.ts -> src/engine/theme-updates',
-  'src/shared/chatSuggestions.ts -> src/engine/shipped-copy',
-  'src/shared/chatSuggestions.ts -> src/engine/tree',
-  'src/shared/chatSuggestions.ts -> src/generator/checks',
-  'src/shared/content.ts -> src/engine/collections',
-  'src/shared/content.ts -> src/engine/schema',
-  'src/shared/export-summary.ts -> src/engine/storefront-templates',
-  'src/shared/export-summary.ts -> src/pipeline/sample-content',
-  'src/shared/export-summary.ts -> src/pipeline/validate',
-  'src/shared/find-content.ts -> src/engine/business-details',
-  'src/shared/find-content.ts -> src/engine/published-state',
-  'src/shared/find-content.ts -> src/engine/tree',
-  'src/shared/find-content.ts -> src/engine/values',
-  'src/shared/find-content.ts -> src/generator/checks',
-  'src/shared/find-content.ts -> src/pipeline/apply',
-  'src/shared/footer-columns.ts -> src/engine/shipped-copy',
-  'src/shared/header-logo.ts -> src/engine/shipped-copy',
-  'src/shared/header-logo.ts -> src/engine/tree',
-  'src/shared/held.ts -> src/catalogue/index',
-  'src/shared/held.ts -> src/engine/collection-sources',
-  'src/shared/held.ts -> src/engine/schema',
-  'src/shared/held.ts -> src/engine/table',
-  'src/shared/held.ts -> src/engine/tree',
-  'src/shared/held.ts -> src/engine/values',
-  'src/shared/i18n/catalogs/en/welcome.ts -> src/catalogue/content',
-  'src/shared/insert-at.ts -> src/engine/insert-role',
-  'src/shared/insert-at.ts -> src/engine/semantic-tags',
-  'src/shared/insert-at.ts -> src/engine/slots',
-  'src/shared/insert-at.ts -> src/engine/tree',
-  'src/shared/inspect-check.ts -> src/generator/entry-template',
-  'src/shared/layers.ts -> src/engine/tree',
-  'src/shared/model.ts -> src/engine/insert-role',
-  'src/shared/model.ts -> src/engine/published-state',
-  'src/shared/model.ts -> src/engine/tree',
-  'src/shared/model.ts -> src/generator/checks',
-  'src/shared/model.ts -> src/generator/collection-loops',
-  'src/shared/model.ts -> src/generator/entry-template',
-  'src/shared/outline.ts -> src/generator/checks',
-  'src/shared/outline.ts -> src/generator/shipped-outlines',
-  'src/shared/project-feed.ts -> src/engine/draft',
-  'src/shared/remote-snapshot.ts -> src/catalogue/index',
-  'src/shared/remote-snapshot.ts -> src/engine/shipped-copy',
-  'src/shared/section-heading.ts -> src/generator/checks',
-  'src/shared/seoHandoff.ts -> src/pipeline/sample-content',
-  'src/shared/seoHandoff.ts -> src/pipeline/seo-rules',
-  'src/shared/seoHandoff.ts -> src/pipeline/validate',
-  'src/shared/studio-samples.ts -> src/engine/table-fixtures',
-  'src/shared/studio-samples.ts -> src/engine/values',
-  'src/shared/studio.ts -> src/engine/schema',
-  'src/shared/studio.ts -> src/engine/tree',
-  'src/shared/studio.ts -> src/engine/values',
-  'src/shared/studio.ts -> src/generator/index',
-  'src/shared/table-editor.ts -> src/engine/table',
-  'src/shared/ui-state.ts -> src/engine/schema'
+  'src/shared/api.ts -> src/catalogue/font-library.ts',
+  'src/shared/api.ts -> src/catalogue/pack.ts',
+  'src/shared/api.ts -> src/engine/theme-updates.ts',
+  'src/shared/chatSuggestions.ts -> src/engine/shipped-copy.ts',
+  'src/shared/chatSuggestions.ts -> src/engine/tree.ts',
+  'src/shared/chatSuggestions.ts -> src/generator/checks.ts',
+  'src/shared/content.ts -> src/engine/collections.ts',
+  'src/shared/content.ts -> src/engine/schema.ts',
+  'src/shared/export-summary.ts -> src/engine/storefront-templates.ts',
+  'src/shared/export-summary.ts -> src/pipeline/sample-content.ts',
+  'src/shared/export-summary.ts -> src/pipeline/validate.ts',
+  'src/shared/find-content.ts -> src/engine/business-details.ts',
+  'src/shared/find-content.ts -> src/engine/published-state.ts',
+  'src/shared/find-content.ts -> src/engine/tree.ts',
+  'src/shared/find-content.ts -> src/engine/values.ts',
+  'src/shared/find-content.ts -> src/generator/checks.ts',
+  'src/shared/find-content.ts -> src/pipeline/apply.ts',
+  'src/shared/footer-columns.ts -> src/engine/shipped-copy.ts',
+  'src/shared/header-logo.ts -> src/engine/shipped-copy.ts',
+  'src/shared/header-logo.ts -> src/engine/tree.ts',
+  'src/shared/held.ts -> src/catalogue/index.ts',
+  'src/shared/held.ts -> src/engine/collection-sources.ts',
+  'src/shared/held.ts -> src/engine/schema.ts',
+  'src/shared/held.ts -> src/engine/table.ts',
+  'src/shared/held.ts -> src/engine/tree.ts',
+  'src/shared/held.ts -> src/engine/values.ts',
+  'src/shared/i18n/catalogs/en/welcome.ts -> src/catalogue/content.ts',
+  'src/shared/insert-at.ts -> src/engine/insert-role.ts',
+  'src/shared/insert-at.ts -> src/engine/semantic-tags.ts',
+  'src/shared/insert-at.ts -> src/engine/slots.ts',
+  'src/shared/insert-at.ts -> src/engine/tree.ts',
+  'src/shared/inspect-check.ts -> src/generator/entry-template.ts',
+  'src/shared/layers.ts -> src/engine/tree.ts',
+  'src/shared/model.ts -> src/engine/insert-role.ts',
+  'src/shared/model.ts -> src/engine/published-state.ts',
+  'src/shared/model.ts -> src/engine/tree.ts',
+  'src/shared/model.ts -> src/generator/checks.ts',
+  'src/shared/model.ts -> src/generator/collection-loops.ts',
+  'src/shared/model.ts -> src/generator/entry-template.ts',
+  'src/shared/outline.ts -> src/generator/checks.ts',
+  'src/shared/outline.ts -> src/generator/shipped-outlines.ts',
+  'src/shared/project-feed.ts -> src/engine/draft.ts',
+  'src/shared/remote-snapshot.ts -> src/catalogue/index.ts',
+  'src/shared/remote-snapshot.ts -> src/engine/shipped-copy.ts',
+  'src/shared/section-heading.ts -> src/generator/checks.ts',
+  'src/shared/seoHandoff.ts -> src/pipeline/sample-content.ts',
+  'src/shared/seoHandoff.ts -> src/pipeline/seo-rules.ts',
+  'src/shared/seoHandoff.ts -> src/pipeline/validate.ts',
+  'src/shared/studio-samples.ts -> src/engine/table-fixtures.ts',
+  'src/shared/studio-samples.ts -> src/engine/values.ts',
+  'src/shared/studio.ts -> src/engine/schema.ts',
+  'src/shared/studio.ts -> src/engine/tree.ts',
+  'src/shared/studio.ts -> src/engine/values.ts',
+  'src/shared/studio.ts -> src/generator/index.ts',
+  'src/shared/table-editor.ts -> src/engine/table.ts',
+  'src/shared/ui-state.ts -> src/engine/schema.ts'
 ];
 
 const within = (path, folder) => path === folder || path.startsWith(`${folder}/`);
 const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
+const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
-/** What a specifier names: `{ kind: 'path', path }` in the repository, `{ kind: 'node' }`, `{ kind: 'electron' }` or `{ kind: 'package' }`. */
-function classify(from, specifier, aliases) {
-  const bare = specifier.replace(/[?#].*$/, '');
-  if (bare.startsWith('.')) return { kind: 'path', path: posix.normalize(posix.join(posix.dirname(from), bare)) };
+/** An `import.meta.glob` pattern (already a repository path) as a test on repository paths. */
+const globMatch = (pattern) =>
+  new RegExp(
+    `^${pattern
+      .split(/(\*\*\/|\*)/)
+      .map((part) => (part === '**/' ? '(?:.*/)?' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+      .join('')}$`
+  );
+
+/** The repository path a specifier names, before its extension is found, or undefined when it names none. */
+function repositoryPath(from, bare, aliases) {
+  if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
   // Vite's root-relative form.
-  if (bare.startsWith('/src/')) return { kind: 'path', path: posix.normalize(bare.slice(1)) };
+  if (bare.startsWith('/src/')) return posix.normalize(bare.slice(1));
   const alias = Object.keys(aliases).find((a) => bare === a || bare.startsWith(`${a}/`));
-  if (alias) return { kind: 'path', path: posix.normalize(aliases[alias] + bare.slice(alias.length)) };
-  if (bare === 'electron' || bare.startsWith('electron/')) return { kind: 'electron' };
-  if (isBuiltin(bare)) return { kind: 'node' };
-  return { kind: 'package' };
+  return alias ? posix.normalize(aliases[alias] + bare.slice(alias.length)) : undefined;
 }
 
 /**
- * The specifiers a file imports, each with its line: `[{ specifier, line }]`. Imports and re-exports (types too),
- * `import x = require()`, `import()` as a call or in a type, `require()`, and `import.meta.glob` patterns.
+ * What an import names: `[{ kind: 'path', path }]` (one per file a glob matches), or `[{ kind: 'node' }]`,
+ * `[{ kind: 'electron' }]` or `[{ kind: 'package' }]`. A path is the file it resolves to when there is one.
+ */
+function classify(from, { specifier, glob }, aliases, files) {
+  const bare = specifier.replace(/[?#].*$/, '');
+  const path = repositoryPath(from, bare, aliases);
+  if (path !== undefined) {
+    if (glob) {
+      const test = globMatch(path);
+      return [...files].filter((f) => test.test(f)).map((f) => ({ kind: 'path', path: f }));
+    }
+    const stem = path.replace(/\.(?:[cm]?js|jsx)$/, '');
+    const file = RESOLVE.map((e) => path + e).find((f) => files.has(f)) ?? RESOLVE.map((e) => stem + e).find((f) => files.has(f));
+    return [{ kind: 'path', path: file ?? path }];
+  }
+  if (bare === 'electron' || bare.startsWith('electron/')) return [{ kind: 'electron' }];
+  if (isBuiltin(bare)) return [{ kind: 'node' }];
+  return [{ kind: 'package' }];
+}
+
+/** The script blocks of a Svelte component, as `{ code, offset }`, from Svelte's own parser. */
+function svelteScripts(path, text) {
+  const ast = parseSvelte(text, { filename: path, modern: true });
+  return [ast.module, ast.instance]
+    .filter(Boolean)
+    .map((script) => ({ code: text.slice(script.content.start, script.content.end), offset: script.content.start }));
+}
+
+/**
+ * The specifiers a file imports: `[{ specifier, line, typeOnly, glob }]`. Imports and re-exports (types too),
+ * `import x = require()`, `import()` as a call or in a type, `require()`, `import.meta.glob` patterns, and the
+ * `new URL('…', import.meta.url)` a worker is started from. `typeOnly` marks an import nothing of which is loaded at
+ * run time.
  */
 export function importsOf(path, text) {
-  const chunks = path.endsWith('.svelte')
-    ? [...text.matchAll(SCRIPT_BLOCK)].map((m) => ({ code: m[1], offset: m.index + m[0].indexOf(m[1]) }))
-    : [{ code: text, offset: 0 }];
+  const chunks = path.endsWith('.svelte') ? svelteScripts(path, text) : [{ code: text, offset: 0 }];
   const out = [];
   for (const { code, offset } of chunks) {
     const kind = /\.[cm]?jsx$/.test(path)
@@ -138,21 +181,39 @@ export function importsOf(path, text) {
           ? ts.ScriptKind.TSX
           : ts.ScriptKind.TS;
     const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
-    const name = (node) => {
+    const name = (node, typeOnly = false, glob = false) => {
       if (node && ts.isStringLiteralLike(node))
-        out.push({ specifier: node.text, line: text.slice(0, offset + node.getStart(source)).split('\n').length });
+        out.push({ specifier: node.text, line: lineAt(text, offset + node.getStart(source)), typeOnly, glob });
     };
     const visit = (node) => {
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) name(node.moduleSpecifier);
-      else if (ts.isExternalModuleReference(node)) name(node.expression);
-      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal);
+      if (ts.isImportDeclaration(node)) {
+        const clause = node.importClause;
+        const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : undefined;
+        const typeOnly = !!clause && (clause.isTypeOnly || (!clause.name && !!named?.length && named.every((e) => e.isTypeOnly)));
+        name(node.moduleSpecifier, typeOnly);
+      } else if (ts.isExportDeclaration(node)) {
+        const named = node.exportClause && ts.isNamedExports(node.exportClause) ? node.exportClause.elements : undefined;
+        name(node.moduleSpecifier, node.isTypeOnly || (!!named?.length && named.every((e) => e.isTypeOnly)));
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
+        name(node.moduleReference.expression, node.isTypeOnly);
+      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal, true);
       else if (
         ts.isCallExpression(node) &&
         (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
       )
         name(node.arguments[0]);
-      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob')
-        for (const arg of node.arguments) (ts.isArrayLiteralExpression(arg) ? arg.elements : [arg]).forEach(name);
+      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob') {
+        for (const arg of node.arguments.slice(0, 1))
+          for (const element of ts.isArrayLiteralExpression(arg) ? arg.elements : [arg])
+            if (ts.isStringLiteralLike(element) && !element.text.startsWith('!')) name(element, false, true);
+      } else if (
+        ts.isNewExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'URL' &&
+        node.arguments?.length === 2 &&
+        node.arguments[1].getText(source) === 'import.meta.url'
+      )
+        name(node.arguments[0]);
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -160,53 +221,104 @@ export function importsOf(path, text) {
   return out;
 }
 
-/** Why `from` may not import what `specifier` names, or undefined when it may. */
-function forbidden(rule, from, specifier, aliases) {
-  const target = classify(from, specifier, aliases);
-  if (target.kind === 'electron' && !rule.electron) return { edge: `${rule.layer} -> electron`, why: `'${specifier}' is Electron` };
-  if (target.kind === 'node' && !rule.node) return { edge: `${rule.layer} -> node`, why: `'${specifier}' is a Node built-in` };
+/** Why a module of `rule`'s layer may not import `target`, as `{ edge, what }`, or undefined when it may. */
+function forbidden(rule, target) {
+  if (target.kind === 'electron' && !rule.electron) return { edge: `${rule.layer} -> electron`, what: 'Electron' };
+  if (target.kind === 'node' && !rule.node) return { edge: `${rule.layer} -> node`, what: 'a Node built-in' };
   if (target.kind !== 'path') return undefined;
-  const blocked = rule.only ? !within(target.path, rule.only) : rule.deny.find((d) => within(target.path, d));
+  const blocked = rule.only ? !within(target.path, rule.only) : rule.deny.some((d) => within(target.path, d));
   if (!blocked) return undefined;
   const folder = /^src\/[^/]+/.exec(target.path)?.[0] ?? target.path;
-  return { edge: `${rule.layer} -> ${folder}`, why: `'${specifier}' resolves to ${target.path}`, target: target.path };
+  return { edge: `${rule.layer} -> ${folder}`, what: target.path };
 }
 
 /** Check a tree. `files` is the list of `{ path }` to check, read from `root`. Returns `[{ file, line, rule, message }]`. */
 export function checkBoundaries({ root, files = listFiles(root), aliases = readAliases(root), allowed = ALLOWED }) {
   const violations = [];
+  const add = (file, line, message) => violations.push({ file, line, rule: 'import-boundary', message });
+  const paths = new Set(files.map((f) => f.path));
   const allowance = new Set(allowed);
   const used = new Set();
-  for (const { path } of files) {
-    const rule = layerOf(path);
-    if (!rule || !CODE.test(path)) continue;
+
+  /** Every code file under src/, with what each of its imports names. */
+  const graph = new Map();
+  for (const path of paths) {
+    if (!path.startsWith('src/') || !CODE.test(path)) continue;
     let text;
     try {
       text = readFileSync(join(root, path), 'utf8');
-    } catch {
-      continue;
+    } catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      throw error;
     }
-    for (const { specifier, line } of importsOf(path, text)) {
-      const hit = forbidden(rule, path, specifier, aliases);
-      if (!hit) continue;
-      const key = `${path} -> ${hit.target}`;
-      if (hit.target && allowance.has(key)) {
-        used.add(key);
-        continue;
+    graph.set(
+      path,
+      importsOf(path, text).map((entry) => ({ ...entry, targets: classify(path, entry, aliases, paths) }))
+    );
+  }
+
+  // The layer's own imports.
+  for (const [path, imports] of graph) {
+    const rule = layerOf(path);
+    if (!rule) continue;
+    for (const { specifier, line, targets } of imports) {
+      for (const target of targets) {
+        const hit = forbidden(rule, target);
+        if (!hit) continue;
+        const key = `${path} -> ${target.path}`;
+        if (target.kind === 'path' && allowance.has(key)) {
+          used.add(key);
+          continue;
+        }
+        add(
+          path,
+          line,
+          `forbidden import edge ${hit.edge}: '${specifier}' ${target.kind === 'path' ? `resolves to ${hit.what}` : `is ${hit.what}`}`
+        );
       }
-      violations.push({ file: path, line, rule: 'import-boundary', message: `forbidden import edge ${hit.edge}: ${hit.why}` });
     }
   }
-  for (const key of allowance) {
-    const file = key.split(' -> ')[0];
-    if (!used.has(key)) {
-      violations.push({
-        file,
-        line: 1,
-        rule: 'import-boundary',
-        message: `\`${key}\` is listed in ALLOWED (scripts/check-boundaries.mjs) but that import no longer exists; remove it from the list`
-      });
+
+  // What a `reach` layer loads at run time, through any folder: only imports that load code are followed.
+  for (const rule of LAYERS.filter((l) => l.reach)) {
+    const from = new Map();
+    const queue = [...graph.keys()].filter((p) => within(p, rule.layer) && !p.endsWith('.d.ts'));
+    for (const p of queue) from.set(p, undefined);
+    const reported = new Set();
+    for (let i = 0; i < queue.length; i++) {
+      const path = queue[i];
+      for (const { specifier, line, typeOnly, targets } of graph.get(path) ?? []) {
+        if (typeOnly || ASSET_QUERY.test(specifier)) continue;
+        for (const target of targets) {
+          const hit = forbidden(rule, target);
+          if (hit) {
+            // The layer's own imports are reported above; a forbidden module is not walked into.
+            const key = `${path}:${line}:${specifier}`;
+            if (within(path, rule.layer) || reported.has(key)) continue;
+            reported.add(key);
+            const chain = [];
+            for (let p = path; p; p = from.get(p)) chain.unshift(p);
+            add(
+              path,
+              line,
+              `forbidden import edge ${hit.edge}, reached at run time through ${chain.join(' -> ')}: '${specifier}' ${target.kind === 'path' ? `resolves to ${hit.what}` : `is ${hit.what}`}`
+            );
+          } else if (target.kind === 'path' && graph.has(target.path) && !from.has(target.path)) {
+            from.set(target.path, path);
+            queue.push(target.path);
+          }
+        }
+      }
     }
+  }
+
+  for (const key of allowance) {
+    if (!used.has(key))
+      add(
+        key.split(' -> ')[0],
+        1,
+        `\`${key}\` is listed in ALLOWED (scripts/check-boundaries.mjs) but that import no longer exists; remove it from the list`
+      );
   }
   return violations;
 }

@@ -34,7 +34,7 @@ function check(files: File[], allowed: string[] = []): Violation[] {
   return checkBoundaries({ root, files: files.map((f) => ({ path: f.path })), aliases: ALIASES, allowed });
 }
 
-const edges = (violations: Violation[]) => violations.map((v) => [v.file, v.line, /edge (\S+ -> \S+):/.exec(v.message)?.[1]]);
+const edges = (violations: Violation[]) => violations.map((v) => [v.file, v.line, /edge (\S+ -> [^\s,:]+)/.exec(v.message)?.[1]]);
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -56,12 +56,13 @@ describe('import boundaries', () => {
       },
       {
         path: 'src/generator/x.ts',
-        content: "import { tree } from '@engine/tree';\nimport { p } from '@pipeline/apply';\nexport const x = 1;\n"
+        content:
+          "import { tree } from '@engine/tree';\nimport { p } from '@pipeline/apply';\nimport { readFile } from 'node:fs/promises';\nexport const x = 1;\n"
       },
       {
         path: 'src/renderer/src/App.tsx',
         content:
-          "import React from 'react';\nimport { a } from '@shared/a';\nimport { t } from '@engine/tree';\nimport './app.css?inline';\n"
+          "import React from 'react';\nimport { a } from '@shared/a';\nimport type { T } from '@engine/tree';\nimport './app.css?inline';\n"
       },
       // src/main is outside the rule: it may import anything.
       { path: 'src/main/index.ts', content: "import { app } from 'electron';\nimport fs from 'node:fs';\nimport '../renderer/src/App';\n" }
@@ -83,6 +84,7 @@ describe('import boundaries', () => {
           "import os = require('os');",
           "export * as http from '_http_agent';",
           "type Win = import('../main/window').Win;",
+          "const r = require('../main/r');",
           ''
         ].join('\n')
       }
@@ -96,7 +98,8 @@ describe('import boundaries', () => {
       ['src/shared/a.ts', 6, 'src/shared -> src/main'],
       ['src/shared/a.ts', 7, 'src/shared -> node'],
       ['src/shared/a.ts', 8, 'src/shared -> node'],
-      ['src/shared/a.ts', 9, 'src/shared -> src/main']
+      ['src/shared/a.ts', 9, 'src/shared -> src/main'],
+      ['src/shared/a.ts', 10, 'src/shared -> src/main']
     ]);
     expect(formatViolation(violations[0])).toBe(
       "src/shared/a.ts:1: [import-boundary] forbidden import edge src/shared -> src/engine: '@engine/tree' resolves to src/engine/tree"
@@ -146,15 +149,39 @@ describe('import boundaries', () => {
       },
       {
         path: 'src/generator/Card.svelte',
-        content: "<p>import x from 'electron'</p>\n<script>\n  import { x } from '../main/x';\n</script>\n"
+        content: [
+          '<script module>',
+          "  import { a } from '../main/a';",
+          '</script>',
+          "<!-- <script>import { b } from 'electron';</script> -->",
+          '<script lang="ts" data-label=">/*">',
+          "  import { c } from 'electron';",
+          '</script>',
+          "<p>import x from 'electron'</p>",
+          ''
+        ].join('\n')
       }
     ]);
-    expect(edges(violations)).toEqual([['src/generator/Card.svelte', 3, 'src/generator -> src/main']]);
+    expect(edges(violations)).toEqual([
+      ['src/generator/Card.svelte', 2, 'src/generator -> src/main'],
+      ['src/generator/Card.svelte', 6, 'src/generator -> electron']
+    ]);
   });
 
   it('lets an allowed src/shared edge through, but not a new one from the same file', () => {
     const files = [{ path: 'src/shared/a.ts', content: "import { tree } from '@engine/tree';\nimport { s } from '@engine/schema';\n" }];
     expect(edges(check(files, ['src/shared/a.ts -> src/engine/tree']))).toEqual([['src/shared/a.ts', 2, 'src/shared -> src/engine']]);
+  });
+
+  it('matches an allowed edge however the import spells the same file', () => {
+    const files = [
+      { path: 'src/engine/tree.ts', content: 'export const tree = 1;\n' },
+      {
+        path: 'src/shared/a.ts',
+        content: "import { tree } from '@engine/tree';\nimport { t } from '../engine/tree.js';\nimport '../engine/tree.ts?x';\n"
+      }
+    ];
+    expect(check(files, ['src/shared/a.ts -> src/engine/tree.ts'])).toEqual([]);
   });
 
   it('reports an allowed edge that no longer occurs, so the list only shrinks', () => {
@@ -166,6 +193,56 @@ describe('import boundaries', () => {
   it('reports an allowed edge whose importer is gone', () => {
     const violations = check([{ path: 'src/shared/b.ts', content: 'export const b = 1;\n' }], ['src/shared/renamed.ts -> src/engine/tree']);
     expect(violations.map((v) => v.file)).toEqual(['src/shared/renamed.ts']);
+  });
+
+  it('reports what src/renderer loads at run time through another folder, with the chain that reaches it', () => {
+    const violations = check([
+      {
+        path: 'src/renderer/src/App.tsx',
+        content: "import { tree } from '@engine/tree';\nimport type { Kit } from '../../agent/kit';\nimport sql from '@engine/sql?raw';\n"
+      },
+      { path: 'src/engine/tree.ts', content: "import { walk } from './walk';\nexport const tree = walk;\n" },
+      {
+        path: 'src/engine/walk.ts',
+        content: "import { readFileSync } from 'node:fs';\nimport { x } from '../pipeline/x';\nexport const walk = 1;\n"
+      },
+      { path: 'src/pipeline/x.ts', content: "import type { Win } from '../main/win';\nexport { y } from '../main/y';\n" },
+      // Loaded only as a type or as text: never run in the editor.
+      { path: 'src/agent/kit.ts', content: "import { app } from 'electron';\n" },
+      { path: 'src/engine/sql.ts', content: "import fs from 'node:fs';\n" },
+      // Not reached from the editor.
+      { path: 'src/engine/server.ts', content: "import fs from 'node:fs';\n" },
+      { path: 'src/main/y.ts', content: "import fs from 'node:fs';\nexport const y = 1;\n" }
+    ]);
+    expect(edges(violations)).toEqual([
+      ['src/engine/walk.ts', 1, 'src/renderer -> node'],
+      ['src/pipeline/x.ts', 2, 'src/renderer -> src/main']
+    ]);
+    expect(violations[0].message).toBe(
+      "forbidden import edge src/renderer -> node, reached at run time through src/renderer/src/App.tsx -> src/engine/tree.ts -> src/engine/walk.ts: 'node:fs' is a Node built-in"
+    );
+  });
+
+  it('reports the files an import.meta.glob matches and the module a worker URL names', () => {
+    const violations = check([
+      { path: 'src/main/index.ts', content: 'export {};\n' },
+      { path: 'src/renderer/src/index.ts', content: 'export {};\n' },
+      {
+        path: 'src/renderer/src/lib/load.ts',
+        content: [
+          "const all = import.meta.glob(['../../../*/index.ts', '!../../../main/*'], { eager: true });",
+          "const own = import.meta.glob('../*.ts');",
+          "const worker = new Worker(new URL('../../../main/job.ts', import.meta.url), { type: 'module' });",
+          "const page = new URL('../../../main/page.html', 'https://example.com/');",
+          ''
+        ].join('\n')
+      }
+    ]);
+    expect(edges(violations)).toEqual([
+      ['src/renderer/src/lib/load.ts', 1, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main']
+    ]);
+    expect(violations[0].message).toContain('resolves to src/main/index.ts');
   });
 
   it('exits non-zero, naming the forbidden edge, on a tree that breaks a boundary', () => {
@@ -180,8 +257,22 @@ describe('import boundaries', () => {
     const result = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
-      "src/renderer/src/App.ts:1: [import-boundary] forbidden import edge src/renderer -> src/main: '../../main/api' resolves to src/main/api"
+      "src/renderer/src/App.ts:1: [import-boundary] forbidden import edge src/renderer -> src/main: '../../main/api' resolves to src/main/api.ts"
     );
+    // The allowances name files this tree does not have, so each is reported for removal.
+    expect(result.stderr).toMatch(/is listed in ALLOWED .* no longer exists/);
+  });
+
+  it('exits non-zero when the only failure is an allowance that no longer applies', () => {
+    const root = mkdtempSync(join(tmpdir(), 'boundaries-cli-'));
+    roots.push(root);
+    spawnSync('git', ['init', '-q'], { cwd: root });
+    mkdirSync(join(root, 'src/shared'), { recursive: true });
+    writeFileSync(join(root, 'src/shared/api.ts'), 'export const api = 1;\n');
+    const result = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain('forbidden import edge');
+    expect(result.stderr).toContain('`src/shared/api.ts -> src/catalogue/font-library.ts` is listed in ALLOWED');
   });
 
   it('runs as part of npm run check:code', () => {
