@@ -80,8 +80,10 @@ describe.skipIf(!browserInstalled)('a background picture in modern formats, in a
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto(`${SITE}/`);
-    await page.waitForFunction(() => performance.getEntriesByType('resource').length > 0);
-    const painted = await page.evaluate((c) => getComputedStyle(document.querySelector(`.${c}`)!).backgroundImage, pageNodeClass('n_band'));
+    // goto() waits for the load event, which the stylesheet's first picture requests hold back.
+    const painted = (await page.evaluate(
+      `getComputedStyle(document.querySelector('.${pageNodeClass('n_band')}')).backgroundImage`
+    )) as string;
     await page.close();
     return { files, painted };
   }
@@ -98,6 +100,7 @@ describe.skipIf(!browserInstalled)('a background picture in modern formats, in a
     expect(css).not.toContain('@supports (background-image: image-set(');
     const wide = await fetched(css, 1280);
     expect(wide.files).toEqual(['/assets/kitchen.jpg']);
+    expect(wide.painted).toContain('/assets/kitchen.jpg');
     expect(wide.painted).not.toContain('avif');
     expect((await fetched(css, 400)).files).toEqual(['/assets/kitchen-960w.jpg']);
   });

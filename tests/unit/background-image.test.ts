@@ -31,6 +31,7 @@ import { generateComponentsCss, generateProject, generateSiteCss } from '@genera
 import { nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
 import { SCRIM_PROPERTY_CSS, fileVar, typesCss } from '@generator/background';
+import { pageNodesCss } from '@generator/style-rules';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { imageInfo } from '../../src/main/project/media';
@@ -1116,10 +1117,17 @@ describe('a background picture in modern formats (#4221)', () => {
   });
 
   it('offers only the formats every chosen width has, in the order a <picture> offers them', () => {
-    // No WebP at 1440: a phone is offered AVIF alone, so it picks the same width whatever it can show.
-    const gap = kitchen({ variants: KITCHEN.variants!.filter((v) => v.file !== 'static/assets/kitchen-f6676ed6-1440w.webp') });
+    // No WebP at 960: a phone, which takes that width, is offered AVIF alone, so it picks the same width whatever it
+    // can show; a tablet, which never takes it, is offered both.
+    const gap = kitchen({ variants: KITCHEN.variants!.filter((v) => v.file !== 'static/assets/kitchen-f6676ed6-960w.webp') });
     const css = generateSiteCss(setBg(gap, { assetId: 'a_kitchen' }));
     expect(css).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};`);
+    expect(css).toContain(
+      `${m(1024)}: var(--so-img-types) ${offer([
+        [1440, '1.406x'],
+        [null, '2.344x']
+      ])};`
+    );
     expect(css).toContain(
       `${m(768)}: var(--so-img-types) ${offer(
         [
@@ -1160,6 +1168,28 @@ describe('a background picture in modern formats (#4221)', () => {
     const plain = generateSiteCss(setBg(studio(), { assetId: 'a_hero' }));
     expect(plain).not.toContain('--so-img-types');
     expect(plain).toContain('--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");');
+  });
+
+  it('sets the switch with no scrim, and on the editor’s stand-ins, and offers a lone copy at its own size', () => {
+    let s = setBg(kitchen(), { assetId: 'a_kitchen' });
+    expect(generateSiteCss(s).startsWith(typesCss())).toBe(true);
+    const standIn = pageNodesCss(s, home(s), ['n_band']);
+    expect(standIn.startsWith(typesCss())).toBe(true);
+    expect(standIn).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};`);
+    // A 1000px picture with one narrower copy: a phone needs only the whole picture, offered at 1x as before it was bare.
+    s = setBg(
+      kitchen({
+        width: 1000,
+        variants: ['jpg', 'webp', 'avif'].flatMap((ext) => [
+          { width: 480, file: `static/assets/kitchen-f6676ed6-480w.${ext}` },
+          ...(ext === 'jpg' ? [] : [{ width: 1000, file: `static/assets/kitchen-f6676ed6.${ext}` }])
+        ])
+      }),
+      { assetId: 'a_kitchen' }
+    );
+    expect(generateSiteCss(s)).toContain(
+      `\t\t${m(768)}: var(--so-img-types) ${offer([[null, '1x']])};\n\t\t--so-bg-image: var(${m(768)}, ${at(null, 'jpg')});`
+    );
   });
 
   it('tiles the whole picture at its own size in every format, and moves a filling one in its parallax layer', () => {
@@ -1222,6 +1252,14 @@ describe('a background picture in modern formats (#4221)', () => {
     expect(own).toContain(typesCss(true).replace(/^/gm, '\t').replace(/\t$/, ''));
     expect(own).toContain(`\t\t${v}: var(${v}-m, ${at(null, 'jpg')});\n`);
     expect(own).toContain(`\t\t${v}-m: var(--so-img-types) ${offer([[null, '1x']])};\n`);
+    const phone = fileVar('a_kitchen', 768);
+    expect(own).toContain(
+      `\t\t${phone}-m: var(--so-img-types) ${offer([
+        [960, '1.25x'],
+        [1440, '1.875x'],
+        [null, '3.125x']
+      ])};\n`
+    );
     const compiled = compile(own, { filename: defFile(def), generate: 'client', runes: true, css: 'external' });
     expect(compiled.warnings).toEqual([]);
     expect(compiled.css?.code).toMatch(

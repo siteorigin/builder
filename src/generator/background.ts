@@ -166,7 +166,8 @@ function offer(own: string, used: Candidate[], density: (c: Candidate) => number
  */
 function imageFor(asset: AssetRecord, original: string, span?: number): Picture {
   const all = candidates(asset);
-  const whole = all.find((c) => c.url === original);
+  // The whole picture by its width: a damaged record could list its file again as a narrower copy.
+  const whole = all.find((c) => c.width === asset.width);
   const alone = (c: Candidate | undefined, url: string): Picture => ({
     plain: url,
     ...(c ? { typed: offer(asset.mime, [c], () => null) } : {})
