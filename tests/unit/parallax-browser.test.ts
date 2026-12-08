@@ -14,7 +14,7 @@ import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
-import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContextOptions, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, ElementNode, ImageNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -241,7 +241,7 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
   }
 
   /** Scrolls so the frame is `progress` of its way across the screen (0 just entering below, 1 just gone above), then reads it. */
-  async function at(page: Page, read: string, progress: number): Promise<Read> {
+  async function at(page: Page | Frame, read: string, progress: number): Promise<Read> {
     const first = await page.evaluate<Read>(read);
     const start = first.frameDoc - VIEW.height;
     const end = first.frameDoc + first.frame.height;
@@ -359,6 +359,93 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
     });
   }
 
+  it('holds the picture and the band at rest in Edit, drifts them in Preview and rests them again back in Edit', async () => {
+    const origin = 'http://parallax.test';
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><main id="main">${body}</main><script type="module" src="/bridge.js"></script></body></html>`;
+    const context = await browser.newContext({ viewport: VIEW });
+    const page = await context.newPage();
+    try {
+      await page.route(`${origin}/**`, (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: html });
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
+      });
+      await page.goto(`${origin}/`);
+      await page.evaluate(`new Promise((done, fail) => {
+        const frame = document.createElement('iframe');
+        frame.name = 'so-test';
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: '${VIEW.width}px', height: '${VIEW.height}px', border: '0' });
+        window.addEventListener('message', (e) => {
+          if (e.data?.sessionId === 'so-test' && e.data.type === 'ready') done();
+        });
+        setTimeout(() => fail(new Error('The bridge did not start.')), 15000);
+        frame.src = '/frame';
+        document.body.appendChild(frame);
+      })`);
+      const frame = page.frame({ name: 'so-test' })!;
+
+      /** Says the mode as the editor does, and waits for the page to take it. */
+      const mode = async (next: 'edit' | 'preview') => {
+        await page.evaluate(
+          `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'mode', payload: { mode: '${next}' } }, '*')`
+        );
+        await frame.waitForFunction(`document.documentElement.getAttribute('data-so-bridge') === '${next}'`);
+      };
+      /** Both pictures with their frames `progress` of the way across the screen. */
+      const readBoth = async (progress: number) => ({
+        pic: await at(frame, READ_PIC, progress),
+        band: await at(frame, READ_BAND, progress)
+      });
+      const resting = async () => {
+        for (const progress of [0.1, 0.9]) {
+          const { pic, band } = await readBoth(progress);
+          expect(pic.transform, `picture at ${progress}`).toBe('none');
+          expect(Math.abs(pic.drift)).toBeLessThan(0.5);
+          expect(pic.covers).toBe(true);
+          expect(band.layerDisplay, `band at ${progress}`).toBe('none');
+          expect(band.hostImage).toContain('harbour.jpg');
+          expect(band.hostImage).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\.7\)/);
+        }
+      };
+
+      await mode('edit');
+      await resting();
+      // An entrance the Inspector replays still plays on the held picture.
+      const replayed = await frame.evaluate<string>(`(() => {
+        const img = document.querySelector('.so-img-frame img');
+        img.setAttribute('data-so-replay', 'settle');
+        const name = getComputedStyle(img).animationName;
+        img.removeAttribute('data-so-replay');
+        return name;
+      })()`);
+      expect(replayed).toContain('so-replay-settle');
+      for (const [name, read, shift] of [
+        ['picture', READ_PIC, 0.06],
+        ['band', READ_BAND, 0.03]
+      ] as const) {
+        await mode('preview');
+        const moving = await at(frame, read, 0.9);
+        expect(moving.drift, name).toBeCloseTo(0.8 * shift * moving.frame.height, 0);
+        if (read === READ_BAND) {
+          expect(moving.layerDisplay).toBe('block');
+          expect(moving.hostImage).toBe('none');
+        }
+        // Back in Edit without scrolling, partway through the drift: at rest, not held where Preview left it.
+        await mode('edit');
+        const held = await frame.evaluate<Read>(read);
+        expect(held.scroll).toBe(moving.scroll);
+        expect(held.transform, name).toBe('none');
+        expect(held.frameDoc).toBeCloseTo(moving.frameDoc, 1);
+        expect(held.afterDoc).toBeCloseTo(moving.afterDoc, 1);
+      }
+      await resting();
+    } finally {
+      await context.close();
+    }
+  });
+
   it('has the preview’s contrast check read the moving band’s picture and scrim as the band’s own', async () => {
     const origin = 'http://parallax.test';
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><main id="main">${body}</main><script type="module" src="/bridge.js"></script></body></html>`;
@@ -385,7 +472,9 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
         window.addEventListener('message', (e) => {
           if (e.data?.sessionId !== 'so-test') return;
           if (e.data.type === 'ready') {
-            // The band on screen, so its layer stands in for its own picture.
+            // Previewed, where pictures move (Edit holds them still), with the band on screen, so its layer stands in
+            // for its own picture.
+            frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'mode', payload: { mode: 'preview' } }, '*');
             const band = frame.contentDocument.querySelector('.so-px');
             frame.contentWindow.scrollTo(0, band.getBoundingClientRect().top + frame.contentWindow.scrollY - 100);
             frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'inspect', payload: { requestId: 'r' } }, '*')));
