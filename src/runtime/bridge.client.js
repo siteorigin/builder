@@ -28,6 +28,7 @@ import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { endStandIns, settleStandIns, STAND_IN_BAR, STAND_IN_HIDDEN, STAND_IN_INTO } from './bridge/stand-ins.js';
 import { clearVariants, settleVariants } from './bridge/variant-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
+import { installFileDrag } from './bridge/file-drag.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { buildBroken, installViteOverlay, overlayAtReady, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
@@ -46,6 +47,7 @@ installForcedStates();
 installReplay();
 installCommands();
 installPageWatch();
+installFileDrag();
 installReporting();
 installViteOverlay();
 

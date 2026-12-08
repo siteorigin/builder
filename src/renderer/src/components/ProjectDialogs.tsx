@@ -19,6 +19,7 @@ import type {
   DuplicateProjectResult,
   ProgressEvent,
   ProjectTrustSummary,
+  SiteDiscovery,
   TrustRequest,
   Unpacking,
   WebsiteTools,
@@ -474,6 +475,104 @@ function TrustSummary({ summary }: { summary: ProjectTrustSummary }) {
       ))}
       {text.partial && <p className="trust-summary-partial">{text.partial}</p>}
     </section>
+  );
+}
+
+// ---------- Sites in a folder ----------
+
+/** Where a site found in a folder is, inside that folder ("clients/bakery"); its full path when it is not inside it. */
+export function siteWithin(folder: string, dir: string): string {
+  const sep = isWindowsPath(folder) ? '\\' : '/';
+  const base = folder.endsWith(sep) ? folder : folder + sep;
+  return dir.startsWith(base) && dir.length > base.length ? dir.slice(base.length) : dir;
+}
+
+/**
+ * The projects and plain websites found inside a folder that was dropped on the window, handed to the app or chosen
+ * with Open project… (#4563), to choose one from: a project opens as Open project… opens one, and a website starts a
+ * new project from it (#4562). When only part of the folder could be looked through, the list says so. `onChoose` is
+ * given the chosen site's folder, which is opened as a drop of that folder is; Cancel opens nothing.
+ */
+export function SitePickerModal({
+  sites,
+  onChoose,
+  onClose
+}: {
+  sites: SiteDiscovery;
+  onChoose: (dir: string) => void;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState(sites.found[0]?.dir ?? '');
+  const site = sites.found.find((s) => s.dir === chosen) ?? null;
+  const projects = sites.found.filter((s) => s.kind === 'project').length;
+  const websites = sites.found.length - projects;
+  const holds = [
+    projects ? `${projects} ${projects === 1 ? 'project' : 'projects'}` : '',
+    websites ? `${websites} ${websites === 1 ? 'website' : 'websites'}` : ''
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const choose = () => {
+    if (!site) return;
+    onClose();
+    onChoose(site.dir);
+  };
+  return (
+    <Modal
+      title="Choose a site to open"
+      describedBy="sites-intro"
+      icon={<FolderOpen />}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={!site} onClick={choose}>
+            {site?.kind === 'website' ? 'Start a project from it' : 'Open'}
+          </button>
+        </>
+      }
+    >
+      <div className="sites-body">
+        <p id="sites-intro">
+          {sites.partial ? `This folder holds at least ${holds}.` : `This folder holds ${holds}.`} A project opens as it is. A website
+          starts a new project with its pages imported, and its folder is left as it is.
+        </p>
+        <span className="sr-only">Folder:</span>
+        <PathReadout path={sites.folder} />
+        <fieldset className="sites-list-wrap">
+          <legend className="sr-only">Sites in this folder</legend>
+          <div className="sites-list">
+            {sites.found.map((s) => (
+              <label key={s.dir} className="sites-item" onDoubleClick={() => (setChosen(s.dir), onClose(), onChoose(s.dir))}>
+                <input
+                  type="radio"
+                  name="found-site"
+                  value={s.dir}
+                  checked={s.dir === chosen}
+                  data-autofocus={s.dir === chosen ? '' : undefined}
+                  onChange={() => setChosen(s.dir)}
+                />
+                <span className="sites-item-text">
+                  <span className="sites-item-name">{s.name}</span>
+                  <span className="sites-item-path" dir="ltr">
+                    {siteWithin(sites.folder, s.dir)}
+                  </span>
+                </span>
+                <span className="badge">{s.kind === 'project' ? 'Project' : 'Website'}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {sites.partial && (
+          <p className="sites-partial" role="note">
+            Only part of this folder was looked through: it holds too much to search whole. If the site you want isn’t listed, drop or
+            choose its own folder.
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
 

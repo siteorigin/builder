@@ -36,6 +36,13 @@ export type MenuCommand =
   | 'settings'
   | 'keyboard-shortcuts';
 
+/**
+ * What the router delivers: the menu's commands, and `open-path`, a folder or file the system handed to the app (#4563:
+ * dropped on its Dock icon, or named when it was started), opened by the screen on show as a drop on its window is.
+ * It is no menu item.
+ */
+export type RoutedCommand = MenuCommand | 'open-path';
+
 export interface MenuCommandOptions<W> {
   /** The editor window, or null when there is none. */
   window: () => W | null;
@@ -44,7 +51,7 @@ export interface MenuCommandOptions<W> {
   /** Names the current opening of the open project, or null while none is open or it is closing. */
   opening: () => string | null;
   /** Hand the command to the window's editor, which confirms it with `received(id)`. `dir`: Open Recent's project. */
-  send: (w: W, command: { cmd: MenuCommand; id: number; dir?: string }) => void;
+  send: (w: W, command: { cmd: RoutedCommand; id: number; dir?: string }) => void;
 }
 
 /** The commands that act on the open project rather than start or choose one. */
@@ -60,7 +67,7 @@ const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set([
 ]);
 
 export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
-  let pending: { cmd: MenuCommand; opening: string | null; id: number; dir?: string } | null = null;
+  let pending: { cmd: RoutedCommand; opening: string | null; id: number; dir?: string } | null = null;
   /** The window whose editor last said it is ready, until a new page replaces it, it crashes or it goes. */
   let ready: W | null = null;
   let ids = 0;
@@ -76,9 +83,9 @@ export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
   };
 
   return {
-    /** The author chose a File menu command; `dir` is the project Open Recent opens (#4146). */
-    run(cmd: MenuCommand, dir?: string) {
-      const project = PROJECT_COMMANDS.has(cmd);
+    /** The author chose a File menu command; `dir` is the project Open Recent opens (#4146), or the path `open-path` opens. */
+    run(cmd: RoutedCommand, dir?: string) {
+      const project = PROJECT_COMMANDS.has(cmd as MenuCommand);
       const opening = project ? opts.opening() : null;
       // No project to export or close (the menu offers neither then, but it may have just closed).
       if (project && opening === null) return;
@@ -109,7 +116,7 @@ export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
       if (!opts.window()) pending = null;
     },
     /** The command waiting for an editor to receive it, if any. */
-    get pending(): MenuCommand | null {
+    get pending(): RoutedCommand | null {
       return pending?.cmd ?? null;
     }
   };

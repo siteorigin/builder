@@ -1435,7 +1435,8 @@
     overflow-wrap: anywhere;
   }
   /* A project folder or ZIP file dragged over the window (#2406): the whole window takes the drop, the side rail too. */
-  .welcome-drop {
+  .welcome-drop,
+  .window-drop {
     position: fixed;
     inset: 0;
     z-index: 40;
@@ -1448,7 +1449,17 @@
     border-radius: 14px;
     -webkit-app-region: no-drag;
   }
-  .welcome-drop-card {
+  /* The editor's (#4563): the pointer goes through it, so a part of the editor under it can still take the drag. */
+  .window-drop {
+    z-index: 60;
+    pointer-events: none;
+  }
+  /* While a file is dragged over the editor, the page's frame lets the pointer through to the canvas behind it. */
+  .file-dragging iframe {
+    pointer-events: none;
+  }
+  .welcome-drop-card,
+  .window-drop-card {
     display: grid;
     justify-items: center;
     gap: 6px;
@@ -1460,10 +1471,15 @@
     text-align: center;
     pointer-events: none;
   }
-  .welcome-drop-card svg {
+  .window-drop-card {
+    max-width: 420px;
+  }
+  .welcome-drop-card svg,
+  .window-drop-card svg {
     color: var(--accent);
   }
-  .welcome-drop-card strong {
+  .welcome-drop-card strong,
+  .window-drop-card strong {
     font-size: 15px;
     color: var(--text);
   }

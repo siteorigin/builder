@@ -91,7 +91,8 @@ import { cloneDestination, cloneRepository, gitIsPatched, preTrustProblem } from
 import { CONFIG_FILES } from './controller/shared';
 import { MANIFEST_FILE } from './project/documents';
 import { validateRoute } from '@shared/routes';
-import { takeOverLinks } from './early-links';
+import { takeOverFiles, takeOverLinks } from './early-links';
+import { folderInArgs } from './folder-handoff';
 import { registerLinuxLinkHandler } from './linux-link-handler';
 import { detectSystemGit } from './git/system-git';
 import { DEEP_LINK_SCHEME, type DeepLinkAnswer, type DeepLinkOutcome } from '@shared/deep-link';
@@ -4501,7 +4502,10 @@ function openNotices() {
 
 // One app instance at a time: a second one would race this one's settings, recents and project locks.
 // Launching the app again focuses the existing window instead.
-const onlyInstance = app.requestSingleInstanceLock();
+// The folder this launch names (#4563) goes to the instance already running with it, as Chromium may change the
+// arguments on their way there.
+const launchFolder = folderInArgs({ argv: process.argv, defaultApp: process.defaultApp === true, cwd: process.cwd() });
+const onlyInstance = app.requestSingleInstanceLock(launchFolder ? { folder: launchFolder } : undefined);
 if (!onlyInstance) app.exit(0);
 // The errors and warnings the main process meets are kept in a log on this computer, for a person to attach to a
 // report (main-log.ts). An automated run logs only into the profile it was given, never a person's own.
@@ -4578,6 +4582,18 @@ function receiveLink(url: string) {
 // macOS's links, heard from the start of the launch (early-links.ts). A second instance has quit by now.
 if (onlyInstance) takeOverLinks(receiveLink);
 
+/**
+ * A folder (or file) the system handed to the app (#4563): dropped on its Dock icon, or named when it was started. Once
+ * startup is done it is opened by the screen on show as one dropped on its window is, bringing up a window if there is
+ * none, as a File menu command is.
+ */
+function receiveFolder(path: string) {
+  if (installingUpdate) return;
+  void started.then(() => chooseCommand('open-path', path));
+}
+// macOS's folders, dropped on the Dock icon or opened with the app, heard from the start of the launch too.
+if (onlyInstance) takeOverFiles(receiveFolder);
+
 // Another process of the app that ended (the GPU, a utility) is recorded, and the editor window left as it is.
 app.on('child-process-gone', (_e, d) => {
   const details = { type: d.type, reason: d.reason, exitCode: d.exitCode, name: d.name, serviceName: d.serviceName };
@@ -4586,12 +4602,18 @@ app.on('child-process-gone', (_e, d) => {
   else if (logging) crashLog.write('health', JSON.stringify({ event: 'child-gone', outcome: 'logged', ...details }));
 });
 
-app.on('second-instance', (_event, argv) => {
+app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
   // The installer has the app: it starts the new version itself.
   if (installingUpdate) return;
   // Started again for a link (Windows and Linux, #4578): it is asked about, and brings up a window if there is none.
   const link = linkInArgs(argv);
   if (link) return receiveLink(link);
+  // Started again naming a folder (#4563): it is opened as one dropped on the window is. The launch said which itself;
+  // its arguments, as they arrive here, are read only when it did not.
+  const handed = (additionalData as { folder?: unknown } | null)?.folder;
+  const folder =
+    typeof handed === 'string' ? handed : folderInArgs({ argv, defaultApp: process.defaultApp === true, cwd: workingDirectory });
+  if (folder) return receiveFolder(folder);
   // On macOS the app can be running with no window; launching it again opens one, once startup is done.
   if (!win) {
     void started.then(() => {
@@ -4692,6 +4714,8 @@ app.whenReady().then(async () => {
   registerLinkScheme();
   const coldLink = linkInArgs(process.argv);
   if (coldLink) receiveLink(coldLink);
+  // Started naming a folder (#4563): opened once the window's screen is ready, as one dropped on it is.
+  else if (launchFolder) receiveFolder(launchFolder);
   // Saved credentials a change of their encryption left plain when the app last stopped.
   resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>
     console.warn('Some saved credentials are still to be encrypted:', errorText(e))

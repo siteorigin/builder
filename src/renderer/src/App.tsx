@@ -356,9 +356,11 @@ export function App() {
         lastMenuCommand = id;
         // A dialog open over the screen takes no command (#4119): it is said, not dropped without a word.
         if (refusedUnderDialog()) return;
-        // Open Recent carries the project it opens (#4146); one with none has nothing to open.
-        if (cmd === 'open-recent' && typeof dir !== 'string') return;
-        window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd === 'open-recent' ? { cmd, dir } : cmd }));
+        // Open Recent carries the project it opens (#4146), and a path the system handed to the app the path (#4563);
+        // one with none has nothing to open.
+        const withDir = cmd === 'open-recent' || cmd === 'open-path';
+        if (withDir && typeof dir !== 'string') return;
+        window.dispatchEvent(new CustomEvent('builder-command', { detail: withDir ? { cmd, dir } : cmd }));
       }),
       // A siteorigin:// link to ask about (#4578), held as a menu command is while the screen on show is not yet the
       // store's or a recent project is opening: the main process offers it again once the screen says it is ready.

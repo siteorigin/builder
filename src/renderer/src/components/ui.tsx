@@ -4200,13 +4200,22 @@ export function afterOverlaysClose(fn: () => void) {
 }
 
 /** A File command for the screen shown (`builder-command`): its name, or Open Recent with the project it opens (#4146). */
-export type BuilderCommand = string | { cmd: 'open-recent'; dir: string };
+export type BuilderCommand = string | { cmd: 'open-recent' | 'open-path'; dir: string };
 
 /** The project an Open Recent command opens, or null for any other command. */
 export const openRecentDir = (detail: unknown): string | null =>
   !!detail &&
   typeof detail === 'object' &&
   (detail as { cmd?: unknown }).cmd === 'open-recent' &&
+  typeof (detail as { dir?: unknown }).dir === 'string'
+    ? (detail as { dir: string }).dir
+    : null;
+
+/** The folder or file the system handed to the app (#4563), when `detail` is that command: opened as a drop on the window is. */
+export const openPathDir = (detail: unknown): string | null =>
+  !!detail &&
+  typeof detail === 'object' &&
+  (detail as { cmd?: unknown }).cmd === 'open-path' &&
   typeof (detail as { dir?: unknown }).dir === 'string'
     ? (detail as { dir: string }).dir
     : null;

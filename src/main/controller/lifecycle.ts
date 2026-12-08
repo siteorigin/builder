@@ -671,16 +671,23 @@ const droppedWebsite = (path: string): Promise<WebsiteStart | null> => websiteSt
  * inside, or an exported website, as notAProject says; else the projects and websites it holds further down, to choose
  * from, however few; else why nothing could be opened, saying so when only part of it could be looked through.
  */
-async function chosenFolder(path: string, signal: AbortSignal): Promise<Pick<OpenResult, 'message' | 'nearby' | 'sites'>> {
+async function chosenFolder(
+  path: string,
+  signal: AbortSignal,
+  dropped: boolean
+): Promise<Pick<OpenResult, 'message' | 'nearby' | 'sites'>> {
   const { dir, said } = await aroundChosen(path);
   if (said) return said;
-  if (
-    !(await fs.stat(path).then(
-      (s) => s.isDirectory(),
-      () => false
-    ))
-  )
+  const folder = await fs.stat(path).then(
+    (s) => s.isDirectory(),
+    () => false
+  );
+  if (!folder) {
+    // A file dropped on the window (a picture, a PDF) is said to be what it looks like, with where it goes instead.
+    const kind = dropped ? await identifyImport(path).catch(() => null) : null;
+    if (kind?.kind === 'other') return { message: kind.instead ? `${kind.looks} ${kind.instead}` : kind.looks };
     return notAProject(path);
+  }
   let sites: SiteDiscovery;
   try {
     sites = await discoverSites(dir, { signal });
@@ -688,7 +695,8 @@ async function chosenFolder(path: string, signal: AbortSignal): Promise<Pick<Ope
     // It can't be looked into: notAProject says why, as it does for one chosen with Open project….
     return notAProject(path);
   }
-  if (sites.found.length) return { sites: { ...sites, folder: path } };
+  // Named by the folder's real path, which every site found is inside.
+  if (sites.found.length) return { sites };
   return { message: sites.partial ? NOTHING_FOUND_PARTIAL : NOT_A_PROJECT };
 }
 
@@ -1779,7 +1787,7 @@ export class ProjectLifecycle {
       // A folder dropped on the window or handed to the app (#4563), or chosen with Open project…, that holds projects
       // or websites further down offers them to choose from; one inside a project offers that project (#1433).
       if (dropped || (dirArg === undefined && replaces === undefined)) {
-        const chosen = await chosenFolder(dir, abort.signal);
+        const chosen = await chosenFolder(dir, abort.signal, dropped);
         return abort.signal.aborted ? { ok: false } : { ok: false, ...chosen };
       }
       // A folder or file chosen with Find folder… is most often beside the project: the project is named and offered.
