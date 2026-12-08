@@ -104,6 +104,7 @@ import {
 } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
+import { designLayerInfo } from './definition-parts';
 import { appearSummary, EntranceField } from '../EntranceControls';
 import { FormToolFields } from '../FormToolFields';
 import { webMcpOn, isWebMcpForm } from '@shared/webmcp';
@@ -460,6 +461,8 @@ export function InstanceInspector({
   // A component whose whole design is one image (made from a cropped page image) chooses its focus here.
   const rootNodeId = rootPart?.nodeId ?? def.tree?.rootIds[0];
   const rootNode = rootNodeId ? def.tree?.nodes[rootNodeId] : undefined;
+  // The design's rules on that node as stored, weakest first: what the Style section's provenance traces (#4605).
+  const rootLayers = rootNodeId && def.tree ? shownLayers(def, rootNodeId, designLayers(def, rootNodeId, node.variants)) : [];
   const rootImage =
     rootNode?.kind === 'image' && rootNodeId
       ? focusImage(
@@ -1315,11 +1318,8 @@ export function InstanceInspector({
               rootPart?.nodeId ?? def.tree!.rootIds[0],
               designStyles(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants)
             )}
-            layers={shownLayers(
-              def,
-              rootPart?.nodeId ?? def.tree!.rootIds[0],
-              designLayers(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants)
-            )}
+            layers={rootLayers}
+            layerInfo={designLayerInfo(def, rootPart?.nodeId ?? def.tree!.rootIds[0], rootLayers)}
             wideColumns
             allowed={placementStyleControls(def, 'root', codeStyled) ?? undefined}
             gridChild={isGridChild(state, selection, scope)}

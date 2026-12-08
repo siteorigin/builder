@@ -2112,6 +2112,20 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.style-provenance',
+    area: 'inspector',
+    intent: 'See every rule behind a Style property and go to the one that sets it',
+    start: 'A section selected, with a property set on one size or state',
+    routes: ['item:StyleProvenance:<data>'],
+    outcome:
+      'The popover lists each rule that sets the property, which one is in effect and what the others lose to; choosing a row opens its scope and state with the property focused',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/style-provenance-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/style-provenance.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.states',
     area: 'inspector',
     intent: 'Style how a card looks on hover and focus',

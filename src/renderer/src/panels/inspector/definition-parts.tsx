@@ -15,7 +15,10 @@ import { definitionView } from '@shared/model';
 import { type ContentField, reachText, defaultReach, propDefaultOp } from '../../lib/design-content';
 import { DefaultTableField } from '../DefaultTableField';
 import { styleVariant } from '../ContractControls';
-import type { StyleTarget } from '../../lib/component-contract';
+import type { StyleLayer } from '@shared/styles';
+import { openComponentStudio } from '../../lib/actions';
+import type { ProvenanceLayerInfo, ProvenanceTarget } from '../StyleProvenance';
+import { liveStyleTarget, type StyleTarget } from '../../lib/component-contract';
 import { LEVEL, Scope, Section } from './chrome';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
@@ -77,6 +80,45 @@ export function styleLook(def: ComponentDefinition, target: StyleTarget) {
   const chosen = getState().selection;
   setTimeout(() => {
     if (getState().selection === chosen) openSection('def-style', { scroll: true });
+  });
+}
+
+/**
+ * The provenance popover's names for the layers of a placement's design (#4605), weakest first as `designLayers` gives
+ * them, and for a project's own component, how to open each in Component Studio: on that node, in that look, at the
+ * size and state a row is for, with the property's control focused. A theme's design is read-only from here.
+ */
+export function designLayerInfo(def: ComponentDefinition, nodeId: string, layers: StyleLayer[]): ProvenanceLayerInfo[] {
+  const theme = def.owner !== 'project';
+  return layers.map((l) => {
+    const axis = l.look ? def.variantAxes?.[l.look.axis] : undefined;
+    const option = l.look ? (axis?.options[l.look.variant]?.label ?? l.look.variant) : undefined;
+    const name = option ? `${theme ? 'Theme look' : 'Look'}: ${option}` : theme ? 'Theme default' : 'Component design';
+    if (theme || def.kind !== 'managed') return { name };
+    const look: StyleTarget = l.look ? { axis: l.look.axis, variant: l.look.variant } : null;
+    return { name, open: (to: ProvenanceTarget) => styleDesignAt(def, nodeId, look, to) };
+  });
+}
+
+/** Open a project component's design in Component Studio on one node and look, at a size and state, focusing a property. */
+export function styleDesignAt(def: ComponentDefinition, nodeId: string, look: StyleTarget, to: ProvenanceTarget) {
+  // The design as it is now: a node or look removed since the popover opened (an Undo, the AI) is not gone to.
+  const now = getState().snapshot?.state.components;
+  const live = now && Object.hasOwn(now, def.id) ? now[def.id] : undefined;
+  if (!live?.tree?.nodes[nodeId] || (look && !liveStyleTarget(live, look))) return;
+  if (!openComponentStudio(def.id)) return;
+  styleVariant(live, look);
+  // The size, state and focus after the selection: choosing another element starts again at All sizes, at rest.
+  setState({ selection: { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId } });
+  setState({
+    styleScope: to.scope,
+    styleState: to.state ?? null,
+    styleStatePart: null,
+    styleFocus: { prop: to.prop, at: Date.now() }
+  });
+  const chosen = getState().selection;
+  setTimeout(() => {
+    if (getState().selection === chosen) openSection('def-style', { scroll: false });
   });
 }
 

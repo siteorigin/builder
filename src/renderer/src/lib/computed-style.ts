@@ -1,0 +1,28 @@
+/**
+ * What the browser computes for the selected element on the canvas, for the Style provenance popover (#4605). The
+ * canvas registers how it asks its page (`provideComputedStyle`); without a canvas, nothing is measured.
+ */
+export type ComputedStyleReader = (names: string[]) => Promise<Record<string, string> | null>;
+
+let reader: ComputedStyleReader | null = null;
+
+/** Make `read` how the selected element's computed style is asked; the function returned takes it away again. */
+export function provideComputedStyle(read: ComputedStyleReader): () => void {
+  reader = read;
+  return () => {
+    if (reader === read) reader = null;
+  };
+}
+
+/** The computed value of each CSS property named on the selected element, or null when it can't be measured. */
+export function readComputedStyle(names: string[]): Promise<Record<string, string> | null> {
+  return names.length && reader ? reader(names) : Promise.resolve(null);
+}
+
+/** An answer from the page as a map of property names to values, or null when it is not one. */
+export function computedValues(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') out[k] = v;
+  return out;
+}

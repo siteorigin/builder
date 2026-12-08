@@ -179,7 +179,13 @@ export function designLayers(
     // Showing the node again undoes a hide in its own styles or in any option of an earlier axis, as the stylesheet
     // writes it whichever of those options is chosen.
     const earlier = axes.slice(0, index).flatMap(([, x]) => Object.values(x.options).map((o) => o.styles?.[nodeId]));
-    layers.push({ styles, strength: 2, wideColumns: true, unhides: [own, ...earlier] });
+    layers.push({
+      styles,
+      strength: 2,
+      wideColumns: true,
+      unhides: [own, ...earlier],
+      look: { axis, variant: typeof v === 'string' ? v : a.default }
+    });
   });
   return layers;
 }

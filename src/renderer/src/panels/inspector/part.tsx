@@ -56,7 +56,7 @@ import {
   useDevUrl
 } from './styling';
 import { focusName, openList, revealContentField, selectAndFocus, useFieldRefusals } from './reveal';
-import { EverywhereScope, ForwardedDefault } from './definition-parts';
+import { designLayerInfo, EverywhereScope, ForwardedDefault } from './definition-parts';
 import { OwnerScope, PartsButton } from './scopes';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
@@ -287,6 +287,8 @@ export function PartInspector({
   );
   // The part's own states besides hover that can hold on it (#4047): a static heading's are never offered.
   const partOwnStates = ownStatesOf(node);
+  // The part's design rules as stored, weakest first: what its Style section's provenance traces (#4605).
+  const partLayers = part ? shownLayers(def, part.nodeId, designLayers(def, part.nodeId, inst.variants)) : [];
   // A cropped image part chooses its focal point on its own picture (the selected item's, for a repeated one),
   // over the rules the exported site puts under this placement's: the selected variants, then the design.
   const partImage =
@@ -718,6 +720,10 @@ export function PartInspector({
                 resetLabel="Reset to shared style"
                 target={thisItem}
                 layers={[...designLayers(def, part.nodeId, inst.variants), { styles: inst.overrides?.[partId!], strength: 3 }]}
+                layerInfo={[
+                  ...designLayerInfo(def, part.nodeId, designLayers(def, part.nodeId, inst.variants)),
+                  { name: 'Shared style for every item' }
+                ]}
                 hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId, thisItem)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
@@ -788,7 +794,8 @@ export function PartInspector({
                 measured
                 styles={inst.overrides?.[partId!]}
                 inherited={shownDesign(def, part.nodeId, designStyles(def, part.nodeId, inst.variants))}
-                layers={shownLayers(def, part.nodeId, designLayers(def, part.nodeId, inst.variants))}
+                layers={partLayers}
+                layerInfo={designLayerInfo(def, part.nodeId, partLayers)}
                 wideColumns
                 allowed={partStyleControls(def, partId!)}
                 // The style every item shares: no one item's own styles decide the box around it.

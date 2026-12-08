@@ -139,7 +139,8 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
   }, 60_000);
 
   beforeEach(async () => {
-    context = await browser.newContext({ viewport: { width: 420, height: 1600 } });
+    // Tall enough for the whole panel: without the app's stylesheets an open menu sits in the page's flow, after it.
+    context = await browser.newContext({ viewport: { width: 420, height: 2400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];

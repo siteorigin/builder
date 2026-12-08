@@ -2819,6 +2819,8 @@ export interface StyleLayer {
    * later block wins whatever the media or container query. Read where a container width is in play (styleWinnerInRange).
    */
   block?: number;
+  /** The look of a component's design this layer holds (see `designLayers`), when it is one: for naming it to authors. */
+  look?: { axis: string; variant: string };
 }
 
 const CASCADE_SIZES = ['phone', 'tablet', 'desktop'] as const;
@@ -3034,7 +3036,7 @@ const SHORTHANDS: Record<string, string[]> = {
 };
 
 /** The CSS properties one style property's declarations set (custom properties left out). */
-function cssNames(prop: string, value: StyleValue): string[] {
+export function cssNames(prop: string, value: StyleValue): string[] {
   // A background image paints through these, written by the generator alone.
   if (prop === 'backgroundImage')
     return isBackgroundImageValue(value) ? ['background-image', 'background-size', 'background-position', 'background-repeat'] : [];
@@ -3100,6 +3102,22 @@ function sameFamily(a: string, b: string): boolean {
 
 /** Whether two sets of CSS properties set any property in common. */
 const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => x === y || covers(x, y) || covers(y, x)));
+/** Whether two sets of CSS properties set any property in common, a shorthand and its longhands included. */
+export const cssNamesOverlap = overlap;
+/** Whether a CSS property sets all of another: the same property, or a shorthand of it. */
+export const cssCovers = (a: string, b: string) => a === b || covers(a, b);
+/** The longhands a CSS shorthand sets, where they are all it sets and each can be told apart (`gap`, `padding-block`). */
+export function cssParts(short: string): readonly string[] | null {
+  if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short];
+  // A border's image reset is left out: the Border control never sets one, so its sides are all it shows.
+  if (short === 'border') return ['border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end'];
+  if (/^border-(block|inline)-(start|end)$/.test(short) || short === 'outline')
+    return [`${short}-width`, `${short}-style`, `${short}-color`];
+  if (/^(padding|margin|inset|border)-(block|inline)$/.test(short)) return [`${short}-start`, `${short}-end`];
+  return null;
+}
+/** The style properties a composite one also sets (Gap its row and column gaps), so inside one rule each beats it. */
+export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
 
 export interface FlattenOptions {
   /** The single rule the result is written as: a placement's override (`true`) keeps multi-column values off phones. */

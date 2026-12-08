@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Ellipsis,
   EyeOff,
+  Layers,
   Monitor,
   Palette,
   RotateCcw,
@@ -33,6 +34,8 @@ import {
   CONTAINER_SCOPE_RANGE,
   STATE_WORDS,
   containerStyleError,
+  cssCovers,
+  cssNames,
   styleWinnerInRange,
   STYLE_GROUP_LABELS,
   STYLE_PROPS,
@@ -84,6 +87,9 @@ import {
   styleUnder
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
+import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
+import { styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
+import { readComputedStyle } from '../lib/computed-style';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
 import { styleRowGroups, withChildProps } from '../lib/grid-child';
@@ -521,6 +527,7 @@ export function StyleControls({
   gridAreas,
   orderedChild,
   layers,
+  layerInfo,
   stored,
   states = true,
   measured = false,
@@ -581,6 +588,11 @@ export function StyleControls({
    * pressed state shows through include the design's and the chosen look's own states.
    */
   layers?: StyleLayer[];
+  /**
+   * What the provenance popover (#4605) calls each of `layers`, and how to open it for editing, index for index. A layer
+   * without one is named by its strength and cannot be gone to from here.
+   */
+  layerInfo?: Array<ProvenanceLayerInfo | undefined>;
   /** With `designSizesWin`, when `styles` hold only a design's changes: its rules as stored, which the CSS is written from. */
   stored?: ResponsiveStyles;
   /** False where these styles are not the selected element's own (Column layout edits a part inside it): no states. */
@@ -753,6 +765,78 @@ export function StyleControls({
       list.map((l) => ({ ...l, styles: give(l.styles, designSizesWin ? inherited : undefined) }));
     return { styles: mine, inherited: theirs, layers: layers && layered(layers), cascadeLayers: layered(cascadeLayers) };
   };
+  // The layer these controls edit among cascadeLayers.
+  const ownLayer = ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1;
+  // The layers the provenance popover traces (#4605). A resolved design given without its layers repeats its value for
+  // all sizes at every size, so only what a size changes is kept as that size's rule.
+  const traced: StyleLayer[] = cascadeLayers.map((l, i) =>
+    i === ownLayer || layers || !l.styles
+      ? l
+      : {
+          ...l,
+          styles: Object.fromEntries(
+            Object.entries(l.styles).map(([k, v]) => {
+              const at = parseStyleScopeKey(k);
+              const all = at && at.scope !== 'base' ? l.styles?.[styleScopeKey('base', at.state)] : undefined;
+              return [
+                k,
+                all ? Object.fromEntries(Object.entries(v ?? {}).filter(([p, x]) => JSON.stringify(all[p]) !== JSON.stringify(x))) : v
+              ];
+            })
+          ) as ResponsiveStyles
+        }
+  );
+  const layerName = (i: number) =>
+    (layers ? layerInfo?.[i]?.name : undefined) ??
+    (i === ownLayer ? 'This element' : !layers ? 'The design' : traced[i].strength >= 2 ? 'The selected look' : 'Component design');
+  const traceInfo: ProvenanceLayerInfo[] = traced.map((_, i) => ({
+    name: layerName(i),
+    open: i === ownLayer || !layers ? undefined : layerInfo?.[i]?.open
+  }));
+  // The popover open, for which property, and what the browser computes for it once measured.
+  const provenance = useMenu();
+  const [computed, setComputed] = useState<{ prop: string; values: ComputedValues | null } | null>(null);
+  // Read by the open popover's rows, which are asked again on every render.
+  const computedRef = useRef(computed);
+  computedRef.current = computed;
+  const asked = useRef(0);
+  // Where a provenance row in this layer goes: its scope and state here, with its property's control focused.
+  const goTo = (e: ProvenanceEntry) => {
+    if (e.layer !== ownLayer) return traceInfo[e.layer]?.open?.({ scope: e.scope, ...(e.state ? { state: e.state } : {}), prop: e.prop });
+    setState({
+      styleScope: e.scope,
+      styleState: e.state ?? null,
+      styleStatePart: e.state ? (statePart ?? null) : null,
+      styleFocus: { prop: e.prop, at: Date.now(), owner: moreId }
+    });
+  };
+  // The width range of the query container around the selected element, as the canvas measures it: its container
+  // rules apply there too, so the trace reads them (when these are its own styles, and no range is being edited).
+  const traceSelection = useStore((s) => s.selection);
+  const traceQuery = useOverlay((o) => o.queryWidth);
+  const measuredRange =
+    measured && !range && traceSelection && traceQuery?.key === queryKey(traceSelection) && typeof traceQuery.width === 'number'
+      ? containerScopeAt(traceQuery.width)
+      : undefined;
+  // A property to focus, from a provenance row here or one that opened this layer: the Style section that offers it
+  // opens its group to show it, and focuses its control.
+  const styleFocus = useStore((s) => s.styleFocus);
+  useEffect(() => {
+    if (!styleFocus || !root.current) return;
+    if (Date.now() - styleFocus.at > 2000) return void setState({ styleFocus: null });
+    // A jump within one Style section is that section's alone; one that opened another layer goes to whichever shows it.
+    if (styleFocus.owner && styleFocus.owner !== moreId) return;
+    // Taken once the popover that asked has closed: focus moved while a menu is open goes back to the menu.
+    if (document.activeElement?.closest('[role="menu"]')) return;
+    const def = STYLE_PROP_MAP[styleFocus.prop];
+    const sel = `[data-prop="${CSS.escape(styleFocus.prop)}"] .style-control :is(select, input, textarea, button:not(:disabled))`;
+    const el = root.current.querySelector<HTMLElement>(sel);
+    if (el) {
+      setState({ styleFocus: null });
+      el.focus();
+      el.scrollIntoView?.({ block: 'nearest' });
+    } else if (def && props.some((x) => x.id === def.id) && !open.has(def.group)) setOpen((was) => new Set(was).add(def.group));
+  });
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
   // container width applies at every screen size too, so what the element shows there at each of them counts.
   const reached = (id: string): StyleValue[] => {
@@ -964,6 +1048,64 @@ export function StyleControls({
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
+    // Every rule that sets this property or competes with it, for the provenance popover (#4605): offered where the
+    // row says where its value comes from, or where more takes part than the value here and one design value under it
+    // at the same size and state (which the row's placeholder or reset already says).
+    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
+    const others = trace.filter((e) => !e.current);
+    // Plain: nothing else takes part, or one value of a layer that cannot be opened from here, under this one at the
+    // same size and state. A value that can be gone to always offers the way there.
+    const plain =
+      others.length === 0 ||
+      (others.length === 1 &&
+        others[0].layer !== ownLayer &&
+        !traceInfo[others[0].layer]?.open &&
+        others[0].prop === p.id &&
+        (others[0].scope === scope || others[0].scope === 'base') &&
+        (others[0].state ?? null) === state &&
+        !others[0].loss?.kind.match(/^(size|state|range|phones|unwritten)$/));
+    // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
+    const offersTrace = p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet));
+    const showProvenance = (trigger: HTMLElement) => {
+      const id = ++asked.current;
+      // The CSS this property writes, from the rule in effect: its own when it is this property's (Padding top read as
+      // padding-block-start even where Vertical padding supplies it), else the rival's or composite's that wins.
+      const shown = trace.find((e) => e.wins) ?? trace.find((e) => e.winsSide) ?? trace[0];
+      const mine =
+        (shown?.prop === p.id ? shown : undefined) ??
+        trace.find((e) => e.prop === p.id && (!e.loss || e.loss.kind === 'beaten')) ??
+        trace.find((e) => e.prop === p.id);
+      const own = mine ? cssNames(p.id, mine.value) : [];
+      // With no value of its own, the CSS property named after it where the winner writes it (Row gap read as row-gap
+      // where Gap supplies it), else whatever the winner writes.
+      const fromShown = shown ? cssNames(shown.prop, shown.value) : [];
+      const kebab = p.id.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      const names = (own.length ? own : fromShown.some((c) => cssCovers(c, kebab)) ? [kebab] : fromShown).slice(0, 8);
+      setComputed(measured && names.length ? null : { prop: p.id, values: null });
+      if (measured && names.length)
+        void readComputedStyle(names).then((got) => {
+          if (asked.current !== id) return;
+          setComputed({ prop: p.id, values: got ? names.map((name) => ({ name, value: got[name] ?? '' })) : null });
+        });
+      provenance.openAt(
+        trigger,
+        () =>
+          provenanceItems({
+            entries: trace,
+            words: {
+              prop: p.id,
+              propName: (id) => (STYLE_PROP_MAP[id] ? labelOf(STYLE_PROP_MAP[id]) : id),
+              value: (id, v) => (STYLE_PROP_MAP[id] ? describeStyleValue(STYLE_PROP_MAP[id], v, tokens, properties) : String(v)),
+              layerName
+            },
+            layers: traceInfo,
+            editable: (e) => e.layer === ownLayer || !!traceInfo[e.layer]?.open,
+            go: goTo,
+            computed: computedRef.current?.prop === p.id ? computedRef.current.values : undefined
+          }),
+        `Provenance of ${label}${inState}`
+      );
+    };
     // With starting styles, a rule is a change only where it differs from how the element started, and its reset brings
     // that starting value back (#4172).
     const startValue = start?.[at(scope)]?.[p.id];
@@ -1081,17 +1223,34 @@ export function StyleControls({
             />
           )}
         </HintedControl>
-        {lines.length > 0 && (
-          <div className={lines.every((l) => l.quiet) ? 'sr-only' : 'style-source'} id={sourceId}>
-            {lines.map((l) => (
-              // The design is the expected source of anything not changed here, so it is named for screen
-              // readers only; everything else is shown.
-              <span key={l.text} className={l.quiet ? 'sr-only' : l.previewed ? 'previewed' : undefined}>
-                {/* The same mark as the scope's warning: a change here does not show at the previewed size. */}
-                {l.previewed && <EyeOff aria-hidden="true" />}
-                {l.text}
+        {(lines.length > 0 || offersTrace) && (
+          <div className={lines.every((l) => l.quiet) && !offersTrace ? 'sr-only' : 'style-source'}>
+            {lines.length > 0 && (
+              <span className="style-source-lines" id={sourceId}>
+                {lines.map((l) => (
+                  // The design is the expected source of anything not changed here, so it is named for screen
+                  // readers only; everything else is shown.
+                  <span key={l.text} className={l.quiet ? 'sr-only' : l.previewed ? 'previewed' : undefined}>
+                    {/* The same mark as the scope's warning: a change here does not show at the previewed size. */}
+                    {l.previewed && <EyeOff aria-hidden="true" />}
+                    {l.text}
+                  </span>
+                ))}
               </span>
-            ))}
+            )}
+            {offersTrace && (
+              // The source indicator: every rule behind the value, in cascade order (#4605).
+              <button
+                type="button"
+                className="style-provenance"
+                {...provenance.triggerProps(p.id)}
+                aria-label={`Provenance of ${label}${inState}`}
+                onClick={(e) => showProvenance(e.currentTarget)}
+              >
+                <Layers aria-hidden="true" />
+                Where it comes from
+              </button>
+            )}
           </div>
         )}
         {p.kind === 'focus' && focusEditor(p, label, value, under)}
@@ -1300,6 +1459,7 @@ export function StyleControls({
       />
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
+      {provenance.node}
       {stateResets.length > 0 && (
         <div className="style-footer">
           {stateResets.map((r, i) => (
