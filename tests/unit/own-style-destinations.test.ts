@@ -102,7 +102,7 @@ describe('an element with its own styles, opened from Site styles', () => {
     expect(store.getState().selection).toEqual({ owner: home, instancePath: [], nodeId: 'n_cards' });
   });
 
-  it('lists a code placement in a design as a whole, its parts having no Style of their own there, and selects it', () => {
+  it('opens a code placement’s part in a design on the placement, which a design styles as a whole', () => {
     const { s } = project();
     const design: OwnerRef = { kind: 'component', id: DEF };
     const tree = s.components[DEF].tree!;
@@ -126,8 +126,8 @@ describe('an element with its own styles, opened from Site styles', () => {
       ownStyleChanges(s)
         .filter((e) => e.nodeId === 'n_inner')
         .map((e) => e.partId)
-    ).toEqual(['root']);
-    openOwnStyles(entry(s, (e) => e.nodeId === 'n_inner'));
+    ).toEqual(['root', 'heading']);
+    openOwnStyles(entry(s, (e) => e.nodeId === 'n_inner' && e.partId === 'heading'));
     expect(store.getState().selection).toEqual({ owner: design, instancePath: [], nodeId: 'n_inner' });
   });
 
