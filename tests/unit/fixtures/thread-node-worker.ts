@@ -1,6 +1,6 @@
 /**
  * A task thread run from source (tests/unit/thread-worker.test.ts, netlify-module-threads.test.ts): set up as
- * thread-worker.ts sets one up, with the app's own service, handshake, deploy-file and module-loads tasks, and tasks of
+ * thread-worker.ts sets one up, with the app's own service, handshake, deploy-file, publication-file and module-loads tasks, and tasks of
  * the tests' own in place of the built thread-tasks/ folder. With SITEORIGIN_TEST_LOUD in its environment its output is
  * left on, so a test can show the silencing is what stops it.
  */
@@ -8,6 +8,7 @@ import { parentPort } from 'node:worker_threads';
 import { serveTasks, silenceOutput } from '../../../src/main/thread-service';
 import handshake from '../../../src/main/thread-tasks/handshake';
 import deployFile from '../../../src/main/thread-tasks/deploy-file';
+import publicationFile from '../../../src/main/thread-tasks/publication-file';
 import moduleLoads from '../../../src/main/thread-tasks/module-loads';
 import { dedicatedBytes, type ThreadTask } from '../../../src/main/thread-protocol';
 
@@ -17,6 +18,7 @@ let kept: Uint8Array | null = null;
 const tasks: Record<string, ThreadTask<never, unknown>> = {
   handshake,
   'deploy-file': deployFile,
+  'publication-file': publicationFile,
   'module-loads': moduleLoads,
   keep: ({ bytes }: { bytes: Uint8Array }) => {
     kept = dedicatedBytes(bytes);

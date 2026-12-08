@@ -146,12 +146,22 @@ describe('the publication history', () => {
     expect(new TextDecoder().decode(await repo.readBlob(second.commit, 'index.html'))).toBe('two');
     // The website as it was when the branch was read, while another publication moved it since: not said to be the last.
     await expect(commitPublication(repo, [file('index.html', 'one')], last)).rejects.toMatchObject({ code: 'conflict' });
-    // A file changed between being listed and being written is not committed as either.
+    // A file changed between being searched and being written, to other bytes of the same length, is not committed as
+    // either: the repository refuses it before storing it (#4288), so the bytes no search saw are never kept.
     const drifted = { ...file('index.html', 'four'), read: async () => text('five') };
     await expect(commitPublication(repo, [drifted], { commit: second.commit, tree: second.tree })).rejects.toMatchObject({
-      code: 'changed'
+      code: 'changed',
+      message: 'index.html changed while the publication was being prepared.'
     });
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
+    await expect(repo.readBlob(blobOid(text('five')))).rejects.toMatchObject({ code: 'not-found' });
+    // Through the client, the name a blob is written under reaches the repository, which checks it before storing.
+    await expect(repo.writeBlob({ bytes: text('six'), oid: blobOid(text('seven')) })).rejects.toMatchObject({ code: 'changed' });
+    await expect(repo.readBlob(blobOid(text('six')))).rejects.toMatchObject({ code: 'not-found' });
+    await expect(repo.writeBlob({ bytes: text('six'), oid: 'not a name' })).rejects.toMatchObject({ code: 'invalid' });
+    expect(await repo.writeBlob({ bytes: text('six'), oid: blobOid(text('six')) })).toBe(blobOid(text('six')));
+    // Bytes whose blob is already there are refused all the same when named as another.
+    await expect(repo.writeBlob({ bytes: text('six'), oid: blobOid(text('two')) })).rejects.toMatchObject({ code: 'changed' });
   });
 
   it('names the person publishing as the author and keeps the app as the committer, and makes no commit for an author changed alone (#2662)', async () => {
@@ -268,14 +278,14 @@ describe('what keeps a credential out', () => {
         [KEY]
       )
     ).toMatch(/^static\/cut\.txt holds one of your secrets/);
-    // What is searched is what is committed: a file whose bytes are not the ones listed stops.
-    expect(await credentialProblem([{ path: 'a.txt', oid: blobOid(text('listed')), read: async () => text('other') }], [])).toBe(
-      'a.txt changed while the publication was being prepared. Prepare the publication again.'
-    );
     // A file named with a secret is not named.
     const named = await credentialProblem(at(`static/${encodeURIComponent(KEY)}.txt`, 'nothing'), [KEY]);
     expect(named).toMatch(/^A file of the website is named with one of your secrets\./);
     expect(named).not.toContain(encodeURIComponent(KEY));
+    // Every file is searched, not only the first.
+    expect(await credentialProblem([...at('README.md', 'clean'), ...at('src/a.js', `k = "${KEY}"`)], [KEY])).toMatch(
+      /^src\/a\.js holds one/
+    );
     // A secret too short to tell from ordinary text is not looked for; the site's own words are its own.
     expect(await credentialProblem(at('README.md', 'abc and more'), ['abc'])).toBeNull();
   });

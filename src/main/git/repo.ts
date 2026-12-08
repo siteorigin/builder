@@ -632,9 +632,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    * A blob of these bytes, staged unless it is there already. Hashed and compressed by Node's own SHA-1 and zlib, which
    * are several times quicker than the bundled Git's, and compressed as it is written, so it is never held twice over.
    */
-  const blob = async (bytes: Uint8Array): Promise<Oid> => {
+  const blob = async (bytes: Uint8Array, expected?: Oid): Promise<Oid> => {
     const header = Buffer.from(`blob ${bytes.byteLength}\0`);
     const oid = createHash('sha1').update(header).update(bytes).digest('hex');
+    // Bytes other than those the caller named are never stored, nor taken for a blob already there.
+    if (expected !== undefined && oid !== expected) throw new GitError('changed', 'The file changed after it was checked.');
     const path = objectPath(oid);
     if (gfs.staged(path)) return oid;
     const there = await looseExists(oid);
@@ -1066,7 +1068,9 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         if (input && 'bytes' in input) {
           if (!(input.bytes instanceof Uint8Array)) throw new GitError('invalid', 'A file in a version has no bytes.');
           if (input.bytes.byteLength > limits.maxBlobBytes) throw new GitError('too-large', 'The file is too large for a version.');
-          return blob(input.bytes);
+          if (input.oid !== undefined && (typeof input.oid !== 'string' || !OID_RE.test(input.oid)))
+            throw new GitError('invalid', 'A file in a version names no blob.');
+          return blob(input.bytes, input.oid);
         }
         return blob(await readSource(String(input?.source)));
       }),

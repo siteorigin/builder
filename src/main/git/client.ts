@@ -124,7 +124,8 @@ interface Job {
 const owned = (b: Uint8Array): Uint8Array =>
   b instanceof Uint8Array && b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : new Uint8Array(b);
 function ownBytes(op: GitOp): GitOp {
-  if (op.op === 'writeBlob' && 'bytes' in op.input) return { ...op, input: { bytes: owned(op.input.bytes) } };
+  if (op.op === 'writeBlob' && 'bytes' in op.input)
+    return { ...op, input: { bytes: owned(op.input.bytes), ...(op.input.oid !== undefined ? { oid: op.input.oid } : {}) } };
   if (op.op === 'writeFiles')
     return {
       ...op,
