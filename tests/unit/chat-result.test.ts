@@ -286,8 +286,6 @@ describe('AI result card', () => {
     });
     expect(changeText({ label: 'Added image to Home' })).toEqual({ label: 'Added image to Home', operations: [] });
   });
-    expect(changeText({ label: 'Added image to Home' })).toEqual({ label: 'Added image to Home', operations: [] });
-  });
 });
 
 describe('continuing an unfinished request (#88)', () => {
@@ -498,9 +496,9 @@ describe('trying a request again after the AI setup failed (#83)', () => {
     const home = state.site.homePageId;
     const ctx = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 390, mode: 'ask' as const };
     expect(continueContext(user('u', ctx), state, 'use Edit and try again')).toEqual({ ctx });
-    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone', pageTitle: 'Old page' }), state, 'use Edit and try again')).toEqual(
-      { error: 'Old page is no longer in the site. Choose what to change, then use Edit and try again.' }
-    );
+    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone', pageTitle: 'Old page' }), state, 'use Edit and try again')).toEqual({
+      error: 'Old page is no longer in the site. Choose what to change, then use Edit and try again.'
+    });
   });
 });
 

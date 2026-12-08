@@ -1388,6 +1388,19 @@ describe('gallery items that open a full image or a link (#75)', () => {
     ]);
   });
 
+  it('checks a hand-edited choice without its options, bound to plain text, without failing to load (#4312)', () => {
+    const s = fresh();
+    const def = addDef(s, {
+      componentId: 'test.optionless',
+      name: 'Optionless',
+      properties: { tone: P.choice('Tone', 'calm', [['calm', 'Calm']]) },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'p', prop('tone'))])
+    });
+    delete (s.components[def.id].properties.tone as { options?: unknown }).options;
+    expect(() => validateState(s)).not.toThrow();
+  });
+
   it('lets a component’s own design unbind, set and bind what a click does', () => {
     const base = fresh();
     const def = addDef(base, {

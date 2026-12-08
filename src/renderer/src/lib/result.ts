@@ -276,9 +276,7 @@ export function standingNote(
 export function undoableId(messages: ChatMessage[], history: (TurnHistory & { canUndo: boolean }) | null | undefined): string | undefined {
   if (!history?.canUndo) return undefined;
   const top = [...history.entries].reverse().find((e) => e.applied)?.runId;
-  return top
-    ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result?.canUndo)?.id
-    : undefined;
+  return top ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result?.canUndo)?.id : undefined;
 }
 
 /**
