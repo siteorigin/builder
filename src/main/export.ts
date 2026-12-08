@@ -1582,15 +1582,15 @@ const creditBytes = (credits: PhotoCredits | null): number =>
 
 /**
  * The most memory a file's cleaning holds on its thread (ThreadRun.bytes), by what it is: its bytes and their cleaned
- * copy, a picture's credits (sent with it, and added to another copy) and what it unpacks, a recording's rebuilt body
- * beside both (a WAV's), and for a file holding pictures inline, its text, the cleaned text, each payload decoded and
+ * copy, a picture's credits (sent with it, rebuilt, and added to another copy) and what it unpacks, a recording's
+ * rebuilt credits and body beside both (a WAV's), and for a file holding pictures inline, its text, the cleaned text, each payload decoded and
  * cleaned, and the bytes written back.
  */
 function cleanTaskBytes(input: ExportCleanInput): number {
   const n = input.bytes.byteLength;
-  if (input.kind === 'media') return 3 * n + CLEAN_OVERHEAD;
+  if (input.kind === 'media') return 4 * n + CLEAN_OVERHEAD;
   if (input.kind === 'built' && input.host) return 8 * n + UNPACK_ROOM + CLEAN_OVERHEAD;
-  const credits = input.kind === 'photo' ? 2 * creditBytes(input.credits) : 0;
+  const credits = input.kind === 'photo' ? 3 * creditBytes(input.credits) : 0;
   return 3 * n + credits + UNPACK_ROOM + CLEAN_OVERHEAD;
 }
 
@@ -1667,16 +1667,18 @@ async function cleanFile(input: ExportCleanInput, again: () => Promise<Buffer | 
 
 /**
  * `rels` in turns, as indexes into it: each `.br` or `.gz` copy of another of them after that one, at any depth (`a`,
- * then `a.br`, then `a.br.gz`), matched whatever their case, since a disk may ignore it. Cleaning a file makes its
- * precompressed copies again (rewriteBuilt), so a copy is only looked at, and written, once that file is done with: as
+ * then `a.br`, then `a.br.gz`), matched whatever their case and however their letters are composed, since a disk may
+ * ignore both. Cleaning a file makes its precompressed copies again (rewriteBuilt), so a copy is only looked at, and written, once that file is done with: as
  * it was when each file had its turn one at a time.
  */
 function siblingTurns(rels: readonly string[]): number[][] {
-  const listed = new Set(rels.map((r) => r.toLowerCase()));
+  // As a disk that ignores case, or how an accented letter is written, finds one.
+  const key = (rel: string) => rel.normalize('NFC').toLowerCase();
+  const listed = new Set(rels.map(key));
   const depth = (rel: string): number => {
     const ext = /\.(br|gz)$/i.exec(rel);
     const base = ext ? rel.slice(0, -ext[0].length) : null;
-    return base !== null && listed.has(base.toLowerCase()) ? depth(base) + 1 : 0;
+    return base !== null && listed.has(key(base)) ? depth(base) + 1 : 0;
   };
   const turns: number[][] = [];
   rels.forEach((rel, i) => (turns[depth(rel)] ??= []).push(i));
@@ -1782,11 +1784,12 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  const rels = (await mediaFiles(project, dirs)).map((f) => f.rel);
-  // A recording's precompressed copy that reads as a recording itself is cleaned once the recording has made it again.
+  const listed = await mediaFiles(project, dirs);
+  const rels = listed.map((f) => f.rel);
+  // A recording's precompressed copy that reads as a recording itself is looked at once the recording has made it again.
   for (const turn of siblingTurns(rels))
     await eachSettled(turn, CLEAN_WINDOW, async (i) => {
-      const rel = rels[i];
+      const { rel, named } = listed[i];
       const path = join(project, rel);
       const name = owners.get(rel)?.name ?? rel;
       // Its bytes, then the cleaned ones, then each precompressed copy read and unpacked beside them.
@@ -1796,6 +1799,9 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
         async (bytes, grant, size) => {
           // A picture under a video's name is the photo pass's.
           if (bytes && sniffImageType(bytes.subarray(0, 64))) return;
+          // Found by its first bytes, which no longer read as a recording's: a precompressed copy its recording has just
+          // made again, as the copy of the cleaned recording.
+          if (bytes && !named && !sniffMediaType(bytes.subarray(0, 64))) return;
           const r = bytes && (await cleanFile({ kind: 'media', bytes }, readAgain(path)));
           if (r?.kind !== 'media' || !r.ok) {
             failed.add(name);

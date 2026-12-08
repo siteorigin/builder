@@ -393,8 +393,8 @@ describe('a few files at once', () => {
   it('cleans a staged recording’s copy only once the recording has made it again', async () => {
     const state = createStarterState('blank', 'Test', false);
     const root = site({ 'static/media/clip.mp4': phoneClip().file, 'static/media/clip.mp4.gz': racingCopy() });
-    // The copy, made again as gzip, is no recording: as when one file was cleaned at a time, the recording first.
-    expect((await cleanWebsiteMedia(root, state)).failed).toEqual(['static/media/clip.mp4.gz']);
+    // The copy, made again as gzip of the cleaned recording, is no recording to clean any more.
+    expect((await cleanWebsiteMedia(root, state)).failed).toEqual([]);
     const files = filesIn(root);
     expect(gunzipSync(files['static/media/clip.mp4.gz']).equals(files['static/media/clip.mp4'])).toBe(true);
   });
@@ -469,14 +469,14 @@ describe('eachSettled', () => {
     const started: number[] = [];
     const run = eachSettled([0, 1, 2, 3, 4, 5], 3, async (n) => {
       started.push(n);
-      await tick(n === 0 ? 30 : 1);
+      await tick(n === 0 ? 20 : n === 2 ? 40 : 1);
       ended.push(n);
       if (n === 0 || n === 1) throw new Error(`failed ${n}`);
       return n;
     });
     await expect(run).rejects.toThrow('failed 0');
-    // 0 was still going when 1 failed: it ended before the whole did, and 4 and 5 never started.
-    expect(ended).toContain(0);
+    // 0 and 2 were still going when 1 failed: both ended before the whole did, 2 last, and nothing more started.
+    expect(ended).toEqual([1, 0, 2]);
     expect(started).toEqual([0, 1, 2]);
   });
 
@@ -525,6 +525,9 @@ describe('createAllowance', () => {
     await settle();
     expect(order).toEqual(['b', 'c']);
     gb.release();
+    await settle();
+    // Not while anything else is held.
+    expect(order).toEqual(['b', 'c']);
     gc.release();
     (await huge).release();
     expect(order).toEqual(['b', 'c', 'huge']);
@@ -534,7 +537,8 @@ describe('createAllowance', () => {
   it('charges what a piece outgrew at once, holding back the next until it is given back', async () => {
     const allowance = createAllowance(100);
     const a = (await allowance.take(30))!;
-    a.grow(90);
+    a.grow(40);
+    a.grow(50);
     expect(allowance.held()).toBe(120);
     let next = false;
     const b = allowance.take(10).then((g) => ((next = true), g!));
@@ -561,5 +565,12 @@ describe('createAllowance', () => {
     a.release();
     expect(allowance.held()).toBe(0);
     expect(await allowance.take(10, abort.signal)).toBeNull();
+    // Once given, a piece's bytes are its own until it gives them back, whatever its signal does after.
+    const later = new AbortController();
+    const given = (await allowance.take(10, later.signal))!;
+    later.abort();
+    expect(allowance.held()).toBe(10);
+    given.release();
+    expect(allowance.held()).toBe(0);
   });
 });

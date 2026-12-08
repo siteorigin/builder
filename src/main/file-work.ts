@@ -108,13 +108,16 @@ export async function eachSettled<T, R>(
   const out: Array<R | undefined> = Array.from({ length: items.length }, () => undefined);
   let next = 0;
   const failed: { first: { index: number; error: unknown } | null } = { first: null };
+  const fail = (index: number, error: unknown) => {
+    if (!failed.first || index < failed.first.index) failed.first = { index, error };
+  };
   const lane = async () => {
     while (next < items.length && !failed.first && !signal?.aborted) {
       const i = next++;
       try {
         out[i] = await work(items[i], i);
       } catch (error) {
-        if (!failed.first || i < failed.first.index) failed.first = { index: i, error };
+        fail(i, error);
       }
     }
   };
