@@ -230,15 +230,14 @@ export const UPSERT_ENTRY_ARGS = z
     authors: z
       .array(
         z.union([
-          z.object({ authorId: z.string().min(1).max(40).describe('An author of the site, from read_site_authors.') }).strict(),
-          z.object({ credit: z.string().min(1).max(TEXT_LIMITS.entryCredit).describe('A name written out, as it is shown.') }).strict()
+          z.object({ authorId: z.string().min(1).max(40) }).strict(),
+          z.object({ credit: z.string().min(1).max(TEXT_LIMITS.entryCredit) }).strict()
         ])
       )
       .max(MAX_ENTRY_AUTHORS)
-      .nullable()
       .optional()
       .describe(
-        'The byline, the whole list in its order: { "authorId" } credits an author of the site (read_site_authors), { "credit" } a name written out. [] or null credits no one; left out, it stays as it is (a new entry takes the collection\'s default author, if it has one).'
+        'The whole byline in order: { "authorId" } from read_site_authors, or { "credit" }, a name as shown. [] credits no one; left out of a new entry, it takes the collection\'s default author.'
       ),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
     seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
@@ -372,7 +371,7 @@ const BODY_FORMAT =
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and byline (authors: the site's authors by authorId, and names written out, in order) when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it. A list field shows its total rows and as many whole rows as fit, each { id, cells: [{ field, value }] }; read it with field, offset (and limit) until next is null before sending its rows, and send back every row you keep by its id.";
+  "Read one entry of a collection: its title, date, last-revised date and byline (authors, in order) when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it. A list field shows its total rows and as many whole rows as fit, each { id, cells: [{ field, value }] }; read it with field, offset (and limit) until next is null before sending its rows, and send back every row you keep by its id.";
 export const READ_ENTRY_BRIEF =
   "Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way (a list's rows too: offset=next, limit). editorOnly: leave it out.";
 export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
