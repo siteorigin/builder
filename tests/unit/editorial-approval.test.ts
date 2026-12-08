@@ -589,6 +589,7 @@ describe('an unattended approval', () => {
       }),
       landPage: vi.fn(async () => ({ status: 'refused' as const, reason: 'Not a page.' })),
       publishPage: vi.fn(async () => ({ ok: false as const, reason: 'Not a page.' })),
+      steady: async (fn) => ({ value: await fn() }),
       replied: () => calls.push('replied')
     });
     const source = async () => ({

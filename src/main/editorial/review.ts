@@ -85,6 +85,11 @@ export interface DecisionHost {
   ): Promise<PageApplyResult>;
   /** Make the draft page `pageId` public as it stands, as one History step. */
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
+  /**
+   * Run `fn` while no edit lands in the project and this app still holds it (ProjectSession.whileOwner), so what it reads
+   * stays true until it ends. `refused`, with `fn` never run, says why the project can't be changed here now.
+   */
+  steady<T>(fn: () => Promise<T>): Promise<{ value: Awaited<T> } | { refused: string }>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -750,6 +755,22 @@ async function land(
   };
 
   const state = src.state();
+  /**
+   * A plain approval that saves nothing: the page checked as the owner was shown it and the decision recorded while no
+   * edit lands, so a page deleted, or made a draft again, meanwhile is never reported approved.
+   */
+  const approveAsIs = async (): Promise<ReviewDecisionResult | { message: string }> => {
+    const held = await src.steady(async (): Promise<ReviewDecisionResult | { message: string }> => {
+      const page = own(src.state().pages, pageId);
+      if (!page) return refused('The page is no longer in the project.');
+      if (brief.target === 'document-page' && page.draft)
+        return { status: 'conflict', message: 'The page is a draft again, so approving it would publish it. Look at it again.' };
+      await landed('unchanged');
+      return { message: 'Approved.' };
+    });
+    return 'value' in held ? held.value : refused(held.refused);
+  };
+
   // Accepted into the project as a draft before: approving publishes what is there now, with the owner's edits, and
   // writes none of the proposal again. A new page whose draft was deleted since is made again.
   const accepted = await acceptedInto(staging, k);
@@ -763,10 +784,11 @@ async function land(
       const r = await src.publishPage(pageId, made.title);
       if (!r.ok) return stop(refused(r.reason), r.unsure === true);
     }
-    // Still there as it is recorded: one deleted while this landed is not reported approved.
-    if (!publishing && !own(src.state().pages, pageId)) return refused('The page it was accepted into is no longer in the project.');
-    await landed(publishing ? 'updated' : 'unchanged');
-    return { message: 'Approved.' };
+    if (publishing) {
+      await landed('updated');
+      return { message: 'Approved.' };
+    }
+    return approveAsIs();
   }
   if (create) {
     // A plain approval, of a page the owner was shown is public already, never makes it again, public, once it is gone.
@@ -784,7 +806,13 @@ async function land(
     const stopped = pageAnswer(r);
     if (stopped || r.status !== 'applied')
       return stop(stopped ?? refused('It could not be accepted.'), r.status === 'refused' && !!r.unsure);
-    // A page made already by an earlier try whose record was lost: approving it publishes it as it is.
+    // A page made already by an earlier try whose record was lost: approving it publishes it as it is, and a plain
+    // approval of it saves nothing, so it is checked and recorded as one of a page accepted before is. This try saved
+    // nothing, so its intent is taken back when that is refused.
+    if (action === 'approve' && r.already && !opts.publish) {
+      const out = await approveAsIs();
+      return 'status' in out ? stop(out) : out;
+    }
     const page = own(src.state().pages, r.pageId);
     if (action === 'approve' && r.already && page?.draft && opts.publish) {
       const published = await src.publishPage(r.pageId, page.title);
