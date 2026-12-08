@@ -70,6 +70,8 @@ export type InstallResult =
   | { ok: false; message: string; reason?: ThemeInstallFailure; canceled?: true };
 
 const refuse = (reason: ThemeInstallFailure, message: string) => ({ ok: false as const, reason, message });
+/** The most a `pack.sig` holds: a key ID and an Ed25519 signature, as JSON (the loader reads no more of it either). */
+const MAX_SIGNATURE_BYTES = 4096;
 const CANCELED = { ok: false as const, canceled: true as const, message: 'Canceled.' };
 
 /**
@@ -78,9 +80,14 @@ const CANCELED = { ok: false as const, canceled: true as const, message: 'Cancel
  * is both.
  */
 async function signedReleaseProblem(dir: string, digest?: string): Promise<{ reason: ThemeInstallFailure; message: string } | null> {
-  const manifest = await fs.readFile(join(dir, PACK_MANIFEST));
-  const sig = await fs.readFile(join(dir, PACK_SIGNATURE), 'utf8').catch(() => null);
-  if (sig === null) return { reason: 'unsigned', message: 'The theme was not installed: SiteOrigin did not sign it.' };
+  const st = await fs.lstat(join(dir, PACK_SIGNATURE)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
+  if (st === null) return { reason: 'unsigned', message: 'The theme was not installed: SiteOrigin did not sign it.' };
+  // Read only as far as a signature goes, as the loader reads it.
+  if (st instanceof Error || !st.isFile() || st.size > MAX_SIGNATURE_BYTES)
+    return { reason: 'signature', message: `The theme was not installed: its ${PACK_SIGNATURE} is not a signature.` };
+  const manifest = await fs.readFile(join(dir, PACK_MANIFEST)).catch(() => null);
+  if (!manifest) return { reason: 'refused', message: `The theme was not installed: its ${PACK_MANIFEST} could not be read.` };
+  const sig = await fs.readFile(join(dir, PACK_SIGNATURE), 'utf8');
   const checked = checkPackSignature(manifest, sig);
   if (!checked.ok) return { reason: 'signature', message: `The theme was not installed: ${checked.reason}` };
   if (digest !== undefined && createHash('sha256').update(manifest).digest('hex') !== digest)
@@ -133,11 +140,14 @@ export async function installPackFile(
   const staged = join(staging, top);
   /** Set once the release starts to go in place: from then on it finishes, or is put back, whatever the signal says. */
   let swapping = false;
+  /** The release, once it is in place: what a failure after that (registering the themes) says was installed. */
+  let landed: { name: string; version: string } | null = null;
   try {
     await fs.mkdir(staged, { recursive: true });
     await extractEntries(file, entries, `${top}/`, staged, signal);
     if (requireSigned) {
       const problem = await signedReleaseProblem(staged, expected?.digest);
+      if (signal?.aborted) return CANCELED;
       if (problem) return refuse(problem.reason, problem.message);
     }
     if (signal?.aborted) return CANCELED;
@@ -145,6 +155,7 @@ export async function installPackFile(
     try {
       loaded = await loadPackDir(staged, { dir: userDir, source: 'user' }, reviewed);
     } catch (e) {
+      if (signal?.aborted) return CANCELED;
       return refuse(
         'refused',
         e instanceof Refused ? `The theme was not installed: ${e.message}` : `The theme could not be read: ${(e as Error).message}`
@@ -169,6 +180,11 @@ export async function installPackFile(
     // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
     const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...loaded.files.keys()].map((f) => f.toLowerCase()));
     for (const rel of await filesUnder(staged)) if (!listed.has(rel.toLowerCase())) await fs.rm(join(staged, rel), { force: true });
+    // Read again as the loader will once it is in place: a manifest or signature found under another spelling is gone now.
+    if (requireSigned) {
+      const pruned = await signedReleaseProblem(staged, expected?.digest);
+      if (pruned) return refuse(pruned.reason, pruned.message);
+    }
     // What is reviewed once it is in place: the release it replaces no longer vouches for code, and a signed one does.
     const after = reviewedWithout && new Set([...reviewedWithout(pack.id), ...(pack.firstParty ? packCode(pack) : [])]);
     if (after && reusesBeyond(pack, after))
@@ -189,21 +205,25 @@ export async function installPackFile(
         .lstat(dest)
         .then(() => true)
         .catch(() => false);
-      // Asked after the last wait, with nothing awaited between them and the first rename: what the project and the
-      // catalogue hold now, not what they held when the release was checked.
-      const late = recheck?.(pack);
-      if (late) return refuse(late.reason, late.message);
-      const busy = inUse?.(pack.id, after);
-      if (busy) return refuse('in-use', busy);
-      if (signal?.aborted) return CANCELED;
-      swapping = true;
+      // The installed release is moved aside first, so nothing is awaited between the last checks and the rename that
+      // puts this one in place; refused there, it is put back.
       if (had) await fs.rename(dest, old);
+      // What the project, the catalogue and the caller hold now, not what they held when the release was checked.
+      const late = recheck?.(pack);
+      const busy = late ? null : inUse?.(pack.id, after);
+      const stop = signal?.aborted ? CANCELED : late ? refuse(late.reason, late.message) : busy ? refuse('in-use', busy) : null;
+      if (stop) {
+        if (had) await fs.rename(old, dest);
+        return stop;
+      }
+      swapping = true;
       try {
         await fs.rename(staged, dest);
       } catch (e) {
         if (had) await fs.rename(old, dest).catch(() => undefined);
         throw e;
       }
+      landed = { name: pack.name, version: pack.version };
       // In place now: a release moved aside that can't be deleted is cleared at the next load (recoverInstalls).
       if (had) await fs.rm(old, { recursive: true, force: true }).catch(() => undefined);
       return {
@@ -216,7 +236,14 @@ export async function installPackFile(
       };
     });
   } catch (e) {
+    // Set in the swap, which TypeScript can't see from here.
+    const placed = landed as { name: string; version: string } | null;
     if (signal?.aborted && !swapping) return CANCELED;
+    if (placed)
+      return refuse(
+        'failed',
+        `${placed.name} ${placed.version} was installed, but the themes could not be loaded again: ${(e as Error).message} Restart SiteOrigin Builder to use it.`
+      );
     return refuse('failed', `The theme could not be installed: ${(e as Error).message}`);
   } finally {
     await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);

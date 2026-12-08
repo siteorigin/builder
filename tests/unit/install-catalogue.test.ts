@@ -4,8 +4,8 @@
  * (safe-fetch-harness.ts). A good install, and every way one is refused before anything is replaced: an archive with
  * other bytes, more bytes or fewer than its record says, one SiteOrigin did not sign or signed with another key, a
  * withdrawn release (before the download, and by an index accepted while it ran), a release other than its record, a
- * newer release already installed, a theme in use, and a canceled download. Then the holds that keep project openings
- * and theme changes apart.
+ * newer release already installed, a theme in use, and a canceled download, each leaving an installed release as it
+ * was. Then the holds that keep project openings and theme changes apart.
  */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -234,6 +234,12 @@ describe('installing a release from the catalogue', () => {
     expect(big.result).toMatchObject({ ok: false, reason: 'too-large' });
     expect(big.progress.every((p) => p.received <= size)).toBe(true);
     expect(readdirSync(big.themes)).toEqual([]);
+    // Sent with a length longer than the record's: refused at its headers, before any of it is kept.
+    const declared = await archives({ '/studio/1.0.0.sopack': Buffer.concat([signed.bytes, Buffer.alloc(1)]) });
+    const long = await install(service, declared.net, want(signed));
+    expect(long.result).toMatchObject({ ok: false, reason: 'too-large' });
+    expect(long.progress.filter((p) => p.received > 0)).toEqual([]);
+    expect(readdirSync(long.themes)).toEqual([]);
     const short = await archives({ '/studio/1.0.0.sopack': signed.bytes.subarray(0, size - 100) });
     const cut = await install(service, short.net, want(signed));
     expect(cut.result).toMatchObject({ ok: false, reason: 'size' });
@@ -281,6 +287,23 @@ describe('installing a release from the catalogue', () => {
     expect(result).toMatchObject({ ok: false, reason: 'withdrawn' });
     expect(server.requests).toHaveLength(1);
     expect(readdirSync(themes)).toEqual(['keep.txt']);
+    // Over a release already installed: the one moved aside for it goes back, as it was.
+    const again = await catalogueOf(index([record(signed)]));
+    const installed = await install(again.service, net, want(signed));
+    expect(installed.result).toMatchObject({ ok: true });
+    const before = readFileSync(join(installed.themes, 'studio', 'pack.json'));
+    const over = await install(again.service, net, want(signed), {
+      userDir: installed.themes,
+      install: {
+        whileQuiet: async (swap) => {
+          await again.publish(index([record(signed)], { sequence: 6, revoked: [withdrawn] }));
+          return swap();
+        }
+      }
+    });
+    expect(over.result).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(readdirSync(installed.themes)).toEqual(['studio']);
+    expect(readFileSync(join(installed.themes, 'studio', 'pack.json'))).toEqual(before);
   });
 
   it('refuses a release that is not the one its record names: another theme, version or manifest', async () => {
@@ -298,10 +321,12 @@ describe('installing a release from the catalogue', () => {
     ];
     for (const c of cases) {
       const { service } = await catalogueOf(c.entry);
-      const { net } = await archives({ [c.path]: signed.bytes }, (req, res) =>
-        res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(signed.bytes)
-      );
+      const { net, server } = await archives({ [c.path]: signed.bytes });
       const { result, themes } = await install(service, net, c.want);
+      expect(
+        server.requests.map((r) => r.url),
+        c.label
+      ).toEqual([c.path]);
       expect(result, c.label).toMatchObject({ ok: false, reason: 'mismatch' });
       expect(readdirSync(themes), c.label).toEqual([]);
     }
@@ -366,6 +391,22 @@ describe('installing a release from the catalogue', () => {
     });
     expect(last.result).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
     expect(readdirSync(last.themes)).toEqual([]);
+    // And over a release already installed, which stays.
+    const installed = await install(service, whole.net, want(signed));
+    expect(installed.result).toMatchObject({ ok: true });
+    const later = new AbortController();
+    const over = await install(service, whole.net, want(signed), {
+      userDir: installed.themes,
+      signal: later.signal,
+      install: {
+        whileQuiet: (swap) => {
+          later.abort();
+          return swap();
+        }
+      }
+    });
+    expect(over.result).toEqual({ ok: false, canceled: true, message: 'Canceled.' });
+    expect(readdirSync(installed.themes)).toEqual(['studio']);
   });
 });
 
@@ -374,6 +415,7 @@ describe('keeping project openings and theme changes apart', () => {
     const holds = createThemeHolds();
     const order: string[] = [];
     const release = await holds.hold();
+    const other = await holds.hold();
     const changing = holds.change(async () => {
       order.push('change');
       await new Promise((r) => setTimeout(r, 20));
@@ -388,6 +430,11 @@ describe('keeping project openings and theme changes apart', () => {
     });
     release();
     release();
+    expect(holds.held).toBe(1);
+    await new Promise((r) => setTimeout(r, 10));
+    // One opening still holds them.
+    expect(order).toEqual([]);
+    other();
     expect(holds.held).toBe(0);
     await changing;
     (await opening)();
@@ -401,12 +448,36 @@ describe('keeping project openings and theme changes apart', () => {
     const first = holds.change(async () => {
       order.push('first');
       await new Promise((r) => setTimeout(r, 10));
+      order.push('first failed');
       throw new Error('The disk failed.');
     });
     const second = holds.change(async () => void order.push('second'));
     await expect(first).rejects.toThrow('The disk failed.');
     await second;
     (await holds.hold())();
-    expect(order).toEqual(['first', 'second']);
+    expect(order).toEqual(['first', 'first failed', 'second']);
+  });
+
+  it('lets a change canceled while it waits for an opening give up its turn, and the openings after it go on', async () => {
+    const holds = createThemeHolds();
+    const release = await holds.hold();
+    const abort = new AbortController();
+    let ran = false;
+    const changing = holds.change(async () => void (ran = true), abort.signal);
+    const waited = expect(changing).rejects.toMatchObject({ name: 'AbortError' });
+    // An opening behind it waits for it, until it is canceled.
+    let opened = false;
+    const opening = holds.hold().then((done) => ((opened = true), done));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(opened).toBe(false);
+    abort.abort();
+    await waited;
+    (await opening)();
+    expect(opened).toBe(true);
+    release();
+    expect(ran).toBe(false);
+    // Canceled before it began, it never waits at all.
+    await expect(holds.change(async () => 1, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(holds.held).toBe(0);
   });
 });

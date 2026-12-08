@@ -61,13 +61,13 @@ export async function installCatalogueRelease(
   const found = catalogue.release(want);
   if (!found.ok) return fail(found.code, found.reason);
   const { archive } = found.release;
-  await fs.mkdir(userDir, { recursive: true });
   // In the themes folder under a staging name, so a launch after the app stopped part way clears it (recoverInstalls).
   const file = join(userDir, `.staging-${randomBytes(6).toString('hex')}${PACK_FILE_EXTENSION}`);
   let handle: FileHandle | null = null;
   /** The write under way: a canceled fetch can end before its last piece has reached the disk. */
   let writing: Promise<void> = Promise.resolve();
   try {
+    await fs.mkdir(userDir, { recursive: true });
     handle = await fs.open(file, 'wx');
     const out = handle;
     const hash = createHash('sha256');

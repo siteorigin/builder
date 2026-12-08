@@ -10,10 +10,24 @@
 export interface ThemeHolds {
   /** Hold the registered themes as they are until the release returned is called (once: later calls do nothing). */
   hold(): Promise<() => void>;
-  /** Run `change` once no opening holds the themes, keeping new openings waiting until it has ended. */
-  change<T>(change: () => Promise<T>): Promise<T>;
+  /**
+   * Run `change` once no opening holds the themes, keeping new openings waiting until it has ended. Aborting `signal`
+   * while it waits rejects with the signal's reason, and lets the openings waiting behind it go on.
+   */
+  change<T>(change: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** How many openings hold the themes now. */
   readonly held: number;
+}
+
+/** `wait`, or the signal's reason once it is aborted, whichever comes first. */
+function untilAborted(wait: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return wait;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    void wait.then(() => (signal.removeEventListener('abort', stop), resolve()));
+  });
 }
 
 export function createThemeHolds(): ThemeHolds {
@@ -39,13 +53,14 @@ export function createThemeHolds(): ThemeHolds {
         }
       };
     },
-    async change(change) {
+    async change(change, signal) {
       // One change at a time, and none while another waits for openings to end.
-      while (changing) await changing;
+      while (changing) await untilAborted(changing, signal);
+      signal?.throwIfAborted();
       let done!: () => void;
       changing = new Promise<void>((resolve) => (done = resolve));
       try {
-        while (held > 0) await new Promise<void>((resolve) => drained.push(resolve));
+        while (held > 0) await untilAborted(new Promise<void>((resolve) => drained.push(resolve)), signal);
         return await change();
       } finally {
         changing = null;

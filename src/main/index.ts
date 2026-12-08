@@ -479,15 +479,19 @@ async function afterThemesRegistered(): Promise<void> {
  * generates from the themes between the change and their registration. The open project follows afterwards, since that
  * takes its own turn.
  */
-async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result: T) => boolean): Promise<T> {
-  const result = await themeHolds.change(() =>
-    controller.whileProjectQuiet(async () => {
-      const r = await change();
-      if (changed(r)) await registerThemes();
-      return r;
-    })
+async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result: T) => boolean, signal?: AbortSignal): Promise<T> {
+  const result = await themeHolds.change(
+    () =>
+      controller.whileProjectQuiet(async () => {
+        const r = await change();
+        if (changed(r)) await registerThemes();
+        return r;
+      }),
+    signal
   );
-  if (changed(result)) await afterThemesRegistered();
+  // The change has landed and is registered: the open project failing to follow it does not undo that.
+  if (changed(result))
+    await afterThemesRegistered().catch((e: unknown) => console.error('The open project could not follow the themes:', e));
   return result;
 }
 
@@ -496,7 +500,9 @@ async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result
  * the theme changes: the catalogue of themes is as the changes queued before it left it, and the project and its AI
  * run are asked at the moment the release would go in place.
  */
-function installGuards(): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>> {
+function installGuards(
+  signal?: AbortSignal
+): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>> {
   const cat = installedCatalogue();
   return {
     committed: committedPackIds(),
@@ -512,12 +518,16 @@ function installGuards(): Required<Pick<InstallOptions, 'committed' | 'reviewedW
         return 'The open project’s theme reuses code from this theme. Open another project first, then install it.';
       return null;
     },
-    whileQuiet: (swap) => changeThemesQuietly(swap, (done: InstallResult) => done.ok)
+    // Canceled while it waits for an opening to end, it gives up its turn (installPackFile reads that as canceled).
+    whileQuiet: (swap) => changeThemesQuietly(swap, (done: InstallResult) => done.ok, signal)
   };
 }
 
 /** Installs from the catalogue under way, by the editor's name for each: Cancel aborts its signal. */
-const catalogueInstalls = new Map<string, AbortController>();
+const catalogueInstalls = new Map<string, { abort: AbortController; settled: Promise<void> }>();
+/** Stop every install from the catalogue under way, and wait for each to remove what it downloaded. */
+const stopCatalogueInstalls = (): Promise<unknown> =>
+  Promise.all([...catalogueInstalls.values()].map((install) => (install.abort.abort(), install.settled)));
 
 /** An automated launch never touches the network (theme-catalogue-source.ts): it downloads no theme. */
 const offlineFetch: typeof safeFetch = async (url) => ({
@@ -542,16 +552,20 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
   const { requestId, theme, version } = request;
   if (catalogueInstalls.has(requestId)) return { ok: false, reason: 'busy', message: 'That install is already under way.' };
   const abort = new AbortController();
-  catalogueInstalls.set(requestId, abort);
+  let settle!: () => void;
+  catalogueInstalls.set(requestId, { abort, settled: new Promise<void>((resolve) => (settle = resolve)) });
+  const canceled: ThemeInstallResult = { ok: false, canceled: true, message: 'Canceled.' };
+  let started = false;
   const tell = (p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => {
     if (win && !win.isDestroyed())
       win.webContents.send('packs:installProgress', { requestId, theme, version, ...p } satisfies ThemeInstallProgress);
   };
   try {
     tell({ phase: 'queued', received: 0, total: 0 });
-    return await themeChanges(async (): Promise<ThemeInstallResult> => {
+    const turn = themeChanges(async (): Promise<ThemeInstallResult> => {
+      started = true;
       // Canceled while it waited for its turn.
-      if (abort.signal.aborted) return { ok: false, canceled: true, message: 'Canceled.' };
+      if (abort.signal.aborted) return canceled;
       const cat = installedCatalogue();
       return installCatalogueRelease(request, {
         catalogue: themeCatalogueService(),
@@ -559,13 +573,19 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
         userDir: cat.userDir || join(app.getPath('userData'), 'packs'),
         // The first-party releases' code, also while a development release stands in for its theme (#3781).
         reviewed: shippedPackCode(),
-        install: installGuards(),
+        install: installGuards(abort.signal),
         signal: abort.signal,
         onProgress: tell
       });
     });
+    // Canceled before its turn, it answers at once: the turn, when it comes, does nothing.
+    const canceledInQueue = new Promise<ThemeInstallResult>((resolve) =>
+      abort.signal.addEventListener('abort', () => !started && resolve(canceled), { once: true })
+    );
+    return await Promise.race([turn, canceledInQueue]);
   } finally {
     catalogueInstalls.delete(requestId);
+    settle();
   }
 }
 
@@ -1853,7 +1873,7 @@ function registerIpc() {
     return installFromCatalogue({ requestId, theme, version, digest });
   });
   handle('app:cancelCatalogueThemeInstall', (requestId: string) => {
-    catalogueInstalls.get(requestId)?.abort();
+    catalogueInstalls.get(requestId)?.abort.abort();
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
@@ -4864,9 +4884,10 @@ learning = openLearning({
  * Whether the app is still writing what it must not be cut off in: learning mode's last records, saved credentials, or
  * the theme catalogue it just accepted, whose history the next launch is held to (#4985).
  */
-const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy || !!themeCatalogue?.busy();
+const writesLeft = (): boolean =>
+  !!learning?.busy || credentialWritesBusy() || keptDrafts.busy || !!themeCatalogue?.busy() || catalogueInstalls.size > 0;
 /**
- * Those writes finished before the app quits: the records and the theme catalogue in two seconds at most, a credential
+ * Those writes finished before the app quits: the records, the theme catalogue and theme downloads in two seconds at most, a credential
  * save however long it takes.
  */
 const drainWrites = (): Promise<unknown> =>
@@ -4874,6 +4895,8 @@ const drainWrites = (): Promise<unknown> =>
     learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     // No check starts from here on, and one under way is waited for while it saves what it accepted.
     themeCatalogue && Promise.race([themeCatalogue.quiesce(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    // A theme download under way stops, and removes its file (one already going in place finishes).
+    catalogueInstalls.size > 0 && Promise.race([stopCatalogueInstalls(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
     keptDrafts.settled()
   ]);
@@ -5080,7 +5103,7 @@ app.on('will-quit', () => {
   themeCatalogue?.dispose();
   catalogueImages?.dispose();
   // A theme download under way stops, and leaves nothing behind (what a stop part way leaves, the next launch clears).
-  for (const install of catalogueInstalls.values()) install.abort();
+  for (const install of catalogueInstalls.values()) install.abort.abort();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();
