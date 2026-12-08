@@ -3292,6 +3292,7 @@ function registerIpc() {
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
     orchestrator.answer(runId, questionId, answer)
   );
+  handle('ai:steer', (runId: string, text: string) => orchestrator.steer(runId, text));
   handle('ai:undoTurn', (runId: string) => learnHistory('chat', () => orchestrator.undoTurn(runId)));
   handle('ai:fixCode', async (source: string, definitionId?: unknown) => {
     if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };

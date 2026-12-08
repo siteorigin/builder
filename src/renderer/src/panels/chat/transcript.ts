@@ -1,4 +1,4 @@
-import { turnQuestions, type ChatMessage, type Conversation } from '@shared/api';
+import { turnQuestions, turnSteers, type ChatMessage, type ChatSteer, type Conversation } from '@shared/api';
 import { plainMentions } from '@shared/chat-mentions';
 import { readTextFile } from '@shared/chat-text-files';
 import { contentSearch } from '@shared/find-content';
@@ -87,14 +87,22 @@ const quoted = (text: string) =>
 function replySection(m: ChatMessage, history: TurnHistory | null | undefined): string {
   const turn = m.result && typeof m.result.summary === 'string' ? turnState(m, history) : null;
   const words = (turn ? summaryOf({ ...turn.result, summary: summaryNow(turn) }) : typeof m.text === 'string' ? m.text : '').trim();
-  const asked = turnQuestions(m).flatMap((q) =>
-    typeof q?.text === 'string'
+  // What the author sent into it as it ran (#4540) sits where the model heard it, among the questions; one it never
+  // heard comes last, and says so.
+  const steers = turnSteers(m);
+  const added = (s: ChatSteer) => quoted(`**${s.heard ? 'You added' : 'You added, not picked up'}:** ${plainMentions(s.text).trim()}`);
+  const addedAt = (from: number, to = from) =>
+    steers.filter((s) => s.heard && (typeof s.asked === 'number' ? s.asked : 0) >= from && (s.asked ?? 0) <= to).map(added);
+  const questions = turnQuestions(m);
+  const asked = questions.flatMap((q, i) => [
+    ...addedAt(i),
+    ...(typeof q?.text === 'string'
       ? [
           `${quoted(`**Question:** ${q.text}`)}\n>\n${quoted(`**Answer:** ${typeof q.answered === 'string' ? q.answered : 'Not answered'}`)}`
         ]
-      : []
-  );
-  const parts = ['## Assistant', ...asked];
+      : [])
+  ]);
+  const parts = ['## Assistant', ...asked, ...addedAt(questions.length, Infinity), ...steers.filter((s) => !s.heard).map(added)];
   if (words) parts.push(closeFences(words));
   return parts.join('\n\n');
 }

@@ -1748,6 +1748,28 @@
     color: var(--text-3);
     font-style: italic;
   }
+  /* What the author sent into a running request (#4540): their own words, quoted where the model heard them. */
+  .steered {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-block: 1px;
+    padding-inline: 10px 0;
+    border-inline-start: 2px solid var(--accent);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .steered-head {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .steered.missed {
+    border-inline-start-color: var(--border-strong);
+    color: var(--text-2);
+  }
   /* The composer is one field: a raised box that says first what the message does and to what (Edit or Ask, then its
      reach), then the text, then what goes with it (its images and files), then one row of quiet controls with Send at
      the end. Anywhere in the box that is not a control

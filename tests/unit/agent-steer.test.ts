@@ -1,0 +1,258 @@
+/**
+ * Steering a running request (#4540): a message the author sends into it is heard at the model's next step, with the
+ * work already done kept, is never taken once the run has started to end, and is replayed in its place afterwards.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AiEvent, ChatContext, ChatMessage } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { Orchestrator } from '@agent/orchestrator';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { ProjectSession } from '../../src/main/project/session';
+import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
+
+type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
+
+class FakeAdapter implements AgentModelAdapter {
+  requests: CanonicalModelRequest[] = [];
+  constructor(private turns: Turn[]) {}
+  capabilities() {
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
+  }
+  async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+    this.requests.push(structuredClone(req));
+    const turn = this.turns.shift();
+    if (!turn) {
+      yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
+      return;
+    }
+    for (const ev of await turn(req)) {
+      if (signal.aborted) {
+        yield { type: 'error', code: 'cancelled', message: 'Canceled' };
+        return;
+      }
+      yield ev;
+    }
+  }
+}
+
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const hero = (s: ProjectState) => {
+  const home = s.pages[s.site.homePageId];
+  return Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
+};
+const heading = (s: ProjectState) => hero(s).props.heading;
+
+async function setup(turns: Turn[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'so-steer-'));
+  dirs.push(dir);
+  const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+  const adapter = new FakeAdapter(turns);
+  const events: AiEvent[] = [];
+  let busy = false;
+  const orch = new Orchestrator({
+    session: () => session,
+    adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+    emit: (e) => events.push(e),
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [] }),
+    onBusyChange: (b) => (busy = b)
+  });
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    scope: 'page'
+  };
+  const run = async (text: string, extra: Partial<ChatContext> = {}) => {
+    const r = await orch.send(text, { ...ctx, ...extra });
+    expect(r.ok).toBe(true);
+    while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
+    const turn = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message as ChatMessage;
+    return { runId: r.runId!, turn };
+  };
+  /** The heading edit the first step makes, against the project as it is then. */
+  const editHeading = (value: string) =>
+    call('c1', 'apply_operations', {
+      expectedRevision: session.revision,
+      scope: { kind: 'selection', targetIds: [hero(session.state).id] },
+      operations: [
+        { type: 'instance.setProp', owner: { kind: 'page', id: session.state.site.homePageId }, nodeId: hero(session.state).id, prop: 'heading', value }
+      ]
+    });
+  return { session, adapter, orch, run, events, editHeading };
+}
+
+/** The user items a request carries after its own request message. */
+const userTexts = (req: CanonicalModelRequest | undefined) =>
+  (req?.items ?? []).filter((i): i is Extract<typeof i, { kind: 'user' }> => i.kind === 'user').map((i) => i.text);
+
+describe('steering a running request (#4540)', () => {
+  it('hears a message sent while the final reply streams, keeping the work already done', async () => {
+    let orch: Orchestrator | null = null;
+    let first: ReturnType<Orchestrator['steer']> | null = null;
+    let second: ReturnType<Orchestrator['steer']> | null = null;
+    const env = await setup([
+      () => [env.editHeading('Fresh bread daily')],
+      () => {
+        // Two messages, sent while the model writes what would have been its last reply.
+        first = orch!.steer(orch!.runId!, 'Also mention the café');
+        second = orch!.steer(orch!.runId!, 'Keep it short');
+        return finish('Updated the heading.');
+      },
+      () => {
+        expect(heading(env.session.state)).toBe('Fresh bread daily');
+        return [env.editHeading(`${String(heading(env.session.state))} at the café`)];
+      },
+      () => finish('Added the café.')
+    ]);
+    orch = env.orch;
+    const { turn } = await env.run('Change the hero heading');
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: true });
+    // Both reached one further step, in order, after the reply that would have ended the run.
+    const heard = env.adapter.requests[2];
+    expect(heard.items.at(-3)).toMatchObject({ kind: 'assistant', text: 'Updated the heading.' });
+    const added = userTexts(heard).slice(-2);
+    expect(added[0]).toContain('The user added this while you worked on their request.');
+    expect(added[0]).toContain('Also mention the café');
+    expect(added[1]).toContain('Keep it short');
+    // One run, one undoable change, with both edits.
+    expect(turn.result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(heading(env.session.state)).toBe('Fresh bread daily at the café');
+    expect(turn.steers?.map((s) => [s.text, s.heard, s.asked])).toEqual([
+      ['Also mention the café', true, 0],
+      ['Keep it short', true, 0]
+    ]);
+    // Ended: nothing more is taken.
+    expect(env.orch.steer(turn.runId!, 'One more thing')).toEqual({ ok: false, message: expect.stringContaining('finishing') });
+  });
+
+  it('hears a message sent while a tool runs at the next step, and names the items it mentions', async () => {
+    let orch: Orchestrator | null = null;
+    const env = await setup([
+      () => {
+        const home = env.session.state.site.homePageId;
+        // Sent while the step's call is being carried out.
+        queueMicrotask(() => orch!.steer(orch!.runId!, `Look at @[Home](page:${home}) too`));
+        return [call('r1', 'read_page', { pageId: home })];
+      },
+      () => finish('Read it.')
+    ]);
+    orch = env.orch;
+    const { turn } = await env.run('What is on the home page?', { mode: 'ask', scope: undefined });
+    const said = userTexts(env.adapter.requests[1]).at(-1)!;
+    expect(said).toContain(`Look at @[Home](page:${env.session.state.site.homePageId}) too`);
+    expect(said).toMatch(/exact item, as the project has it now: \[\{"kind":"page"/);
+    expect(turn.result?.status).toBe('no-changes');
+  });
+
+  it('is refused while a question waits, and once the run is stopped, leaving a message never heard as it was', async () => {
+    let orch: Orchestrator | null = null;
+    let waiting: ReturnType<Orchestrator['steer']> | null = null;
+    let late: ReturnType<Orchestrator['steer']> | null = null;
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which heading?', choices: ['Hero', 'Footer'] })],
+      () =>
+        new Promise<ModelEvent[]>((resolve) => {
+          // Taken while the step runs, then the run is stopped before any step hears it.
+          expect(orch!.steer(orch!.runId!, 'Use title case')).toEqual({ ok: true });
+          orch!.stop();
+          late = orch!.steer(orch!.runId!, 'And bold it');
+          resolve(finish('Never seen.'));
+        })
+    ]);
+    orch = env.orch;
+    const sent = env.orch.send('Change a heading', {
+      pageId: env.session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      scope: 'page'
+    });
+    expect((await sent).ok).toBe(true);
+    // The question waits: the composer answers it, and nothing is steered in meanwhile.
+    while (!env.events.some((e) => e.kind === 'status' && e.status === 'awaiting-input')) await new Promise((r) => setTimeout(r, 5));
+    waiting = env.orch.steer(env.orch.runId!, 'Not that one');
+    const q = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)?.message?.questions?.[0];
+    expect(env.orch.answer(env.orch.runId!, q!.id!, 'Hero')).toBe(true);
+    while (env.orch.busy) await new Promise((r) => setTimeout(r, 10));
+    expect(waiting).toEqual({ ok: false, message: 'Answer the AI’s question first.' });
+    expect(late).toMatchObject({ ok: false });
+    const turn = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message as ChatMessage;
+    expect(turn.result?.status).toBe('cancelled');
+    expect(turn.steers?.map((s) => [s.text, s.heard ?? false])).toEqual([['Use title case', false]]);
+  });
+
+  it('replays what the author added in its place in the next request, and in the earlier conversation’s summary', async () => {
+    let orch: Orchestrator | null = null;
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which tone?', choices: ['Warm', 'Formal'] })],
+      () => {
+        orch!.steer(orch!.runId!, 'Make it about bread');
+        return finish('Done, warmly.');
+      },
+      () => finish('About bread, warmly.'),
+      // The next request.
+      () => finish('Sure.')
+    ]);
+    orch = env.orch;
+    const answering = setInterval(() => {
+      const q = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)?.message?.questions?.[0];
+      if (q && q.answered === undefined && env.orch.runId) env.orch.answer(env.orch.runId, q.id!, 'Warm');
+    }, 5);
+    const { turn } = await env.run('Write a tagline', { mode: 'ask', scope: undefined });
+    clearInterval(answering);
+    expect(turn.steers?.[0]).toMatchObject({ text: 'Make it about bread', heard: true, asked: 1 });
+    await env.run('Thanks', { mode: 'ask', scope: undefined });
+    const replayed = env.adapter.requests.at(-1)!.items.map((i) => `${i.kind}: ${'text' in i ? i.text : ''}`);
+    const at = (prefix: string) => replayed.findIndex((t) => t.startsWith(prefix));
+    // Asked, answered, then added, then the turn's reply, before the new request.
+    expect(at('assistant: Which tone?')).toBeGreaterThan(at('user: Write a tagline'));
+    expect(at('user: Warm')).toBe(at('assistant: Which tone?') + 1);
+    expect(at('user: While you worked on that request, I added: Make it about bread')).toBe(at('user: Warm') + 1);
+    expect(at('assistant: About bread, warmly.')).toBeGreaterThan(at('user: While you worked on that request, I added'));
+    // Summarised, it still says what was added.
+    const messages: ChatMessage[] = [
+      { id: 'u1', role: 'user', text: 'Write a tagline', time: '' },
+      turn,
+      { id: 'u2', role: 'user', text: 'Thanks', time: '' },
+      { id: 'a2', role: 'assistant', text: 'Sure.', time: '' }
+    ];
+    expect(summaryText(summarizeEarlier(messages, 2)!)).toContain('While it worked, the author added: "Make it about bread".');
+  });
+
+  it('refuses another run, a blank message, and a request that has already ended', async () => {
+    const env = await setup([() => finish('Hello.')]);
+    expect(env.orch.steer('run_none', 'Hi')).toMatchObject({ ok: false });
+    const { runId } = await env.run('Say hello', { mode: 'ask', scope: undefined });
+    expect(env.orch.steer(runId, 'Hi')).toMatchObject({ ok: false });
+    expect(env.orch.steer(runId, '   ')).toEqual({ ok: false, message: 'Write a message first.' });
+  });
+});

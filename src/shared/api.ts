@@ -2386,6 +2386,8 @@ export interface ChatMessage {
   questions?: ChatQuestion[];
   /** The only question of a turn stored before `questions` existed; read through `turnQuestions`. */
   question?: ChatQuestion;
+  /** What the author added to the request while it ran (#4540), in the order they sent it; read through `turnSteers`. */
+  steers?: ChatSteer[];
   /** A request's attached library images, as they were when it was sent (its context holds their IDs). */
   images?: ChatImageRef[];
   /**
@@ -2531,6 +2533,28 @@ export function turnQuestions(m: Pick<ChatMessage, 'questions' | 'question'>): C
   if (Array.isArray(m.questions)) return m.questions;
   return m.question ? [m.question] : [];
 }
+
+/**
+ * A message the author sent into a request while it ran (#4540): the model hears it at its next step, with the work
+ * already done kept.
+ */
+export interface ChatSteer {
+  id: string;
+  text: string;
+  time: string;
+  /** The model was sent it. A turn that ended first never acted on it. */
+  heard?: true;
+  /** How many questions the turn had asked when the model was sent it: it is replayed after those. */
+  asked?: number;
+}
+
+/** A turn's steering messages (#4540), in the order they were sent; a transcript read back from disk keeps only well-formed ones. */
+export function turnSteers(m: Pick<ChatMessage, 'steers'>): ChatSteer[] {
+  return Array.isArray(m.steers) ? m.steers.filter((s) => !!s && typeof s === 'object' && typeof s.text === 'string' && !!s.text.trim()) : [];
+}
+
+/** What `ai.steer` says (#4540): the message went into the running request, or why it could not. */
+export type SteerResult = { ok: true } | { ok: false; message: string };
 
 export interface Conversation {
   id: string;
@@ -5142,6 +5166,11 @@ export interface BuilderApi {
      * no longer waiting, the answer is blank, or the image was not offered or is no longer in the project.
      */
     answer(runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
+    /**
+     * Send `text` into the running request `runId` (#4540): the model hears it at its next step, and what the request has
+     * done so far stays. Refused once the request is ending, while it waits on a question, or for a collaborator's.
+     */
+    steer(runId: string, text: string): Promise<SteerResult>;
     undoTurn(runId: string): Promise<{ ok: boolean; message?: string }>;
     /** `definitionId`: the component being edited, whose code the repair replaces (absent for a new one). */
     fixCode(

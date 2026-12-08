@@ -5,7 +5,7 @@
  * messages always give the same summary: the main process stores and extends one with the conversation, and the
  * composer works out the same one from the messages it shows.
  */
-import { answeredImage, replayedChoices, turnQuestions, type ChatMessage } from './api';
+import { answeredImage, replayedChoices, turnQuestions, turnSteers, type ChatMessage } from './api';
 import { codeAsNames } from './chat-mentions';
 import { estimateTokens } from './tokens';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
@@ -19,6 +19,8 @@ export interface SummaryTurn {
   asked?: string;
   /** The questions the assistant asked during the turn, with the author's answer; none when it was never answered. */
   answers?: Array<{ q: string; a?: string }>;
+  /** What the author sent into the turn while it ran (#4540) and the model heard, shortened. */
+  added?: string[];
   /** What the turn said it did, shortened. */
   said?: string;
   /** The changes it listed. */
@@ -122,6 +124,11 @@ function takeReply(turn: SummaryTurn, m: ChatMessage) {
     answers.push({ q: brief(q.text, QUESTION_CHARS), ...(a !== undefined ? { a } : {}) });
   }
   if (answers.length) turn.answers = answers;
+  const added = turnSteers(m)
+    .filter((s) => s.heard)
+    .map((s) => brief(s.text, ANSWER_CHARS))
+    .filter(Boolean);
+  if (added.length) turn.added = added;
   const raw = m.result && typeof m.result === 'object' ? m.result : null;
   if (raw) {
     const { result, undoneOnce } = resultAsSaid(raw, typeof m.text === 'string' ? m.text : undefined);
@@ -158,6 +165,7 @@ function isTurn(t: unknown, covered: number): t is SummaryTurn {
     optional(x.runId, isText) &&
     optional(x.answers, (v) => Array.isArray(v) && v.every((a) => !!a && typeof a === 'object' && isText(a.q) && optional(a.a, isText))) &&
     optional(x.changes, (v) => Array.isArray(v) && v.every(isText)) &&
+    optional(x.added, (v) => Array.isArray(v) && v.every(isText)) &&
     optional(x.changed, (v) => v === true) &&
     optional(x.unfinished, (v) => v === true) &&
     optional(x.undoneOnce, (v) => v === true) &&
@@ -315,7 +323,9 @@ export function replayedWords(
             ? [q.text, ...replayedChoices(q), q.answered.slice(0, MAX_REPLAYED_ANSWER)]
             : [q.text]
       );
-      return [...asked, said];
+      // What the author sent into it while it ran (#4540), as the model heard it.
+      const added = turnSteers(m).flatMap((s) => (s.heard ? [s.text] : []));
+      return [...asked, ...added, said];
     })
   ];
 }
@@ -396,6 +406,7 @@ export function summaryText(summary: EarlierSummary, history?: TurnHistory | nul
     if (t.asked) parts.push(`The author asked: "${t.asked}"`);
     for (const a of t.answers ?? [])
       parts.push(a.a !== undefined ? `Asked "${a.q}"; the author answered "${a.a}".` : `Asked "${a.q}"; it was never answered.`);
+    for (const added of t.added ?? []) parts.push(`While it worked, the author added: "${added}".`);
     if (t.said) parts.push(`Reply: ${t.said}`);
     if (t.changes?.length) parts.push(`Changes: ${t.changes.join('; ')}.`);
     const standing = standingText(t, history);

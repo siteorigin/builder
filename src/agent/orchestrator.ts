@@ -8,6 +8,7 @@ import {
   codeModeOff,
   replayedChoices,
   turnQuestions,
+  turnSteers,
   TYPED_YES,
   type SavedInsertPlace,
   type SaveToLibraryResult,
@@ -19,10 +20,12 @@ import {
   type ChatImageRef,
   type ChatMessage,
   type ChatReviewEdition,
+  type ChatSteer,
   type EditorOpening,
   type FieldLocation,
   type FormRoutingPrompt,
   type RunStatus,
+  type SteerResult,
   type SourceDraft,
   type RestoreVersionResult,
   type VersionReview
@@ -198,7 +201,9 @@ import {
   maskCode,
   maskMentions,
   MAX_CODE_DRAFT_CHARS,
+  MAX_MENTIONS,
   mentionSpans,
+  messageMentions,
   plainMentions,
   readMentions,
   withoutCode
@@ -332,6 +337,7 @@ import {
   REPEATED_READ,
   RERUN_READS,
   REVIEW_YES,
+  STEERED_NUDGE,
   STOPPED_ANSWER,
   UNAPPLIED_EDIT,
   UNAPPLIED_EDIT_CHECK,
@@ -357,6 +363,8 @@ import {
   systemPrompt,
   systemSplit,
   tasksReadOutside,
+  steerReplay,
+  steerText,
   viewOutside,
   withAttachments
 } from './orchestrator-prompts';
@@ -971,6 +979,7 @@ export class Orchestrator extends ConversationStore {
       abort: new AbortController(),
       status: 'preparing',
       pendingQuestion: null,
+      steerable: true,
       authorEdits: [],
       message: assistant,
       conversationId: conv.id,
@@ -1021,6 +1030,7 @@ export class Orchestrator extends ConversationStore {
     if (!this.run) return;
     if (this.run.status !== 'stopping') this.run.learn?.({ type: 'stop' });
     this.setStatus('stopping');
+    this.run.steerable = false;
     this.run.abort.abort();
     const pending = this.run.pendingQuestion;
     this.run.pendingQuestion = null;
@@ -1097,6 +1107,29 @@ export class Orchestrator extends ConversationStore {
       );
     } else reply();
     return true;
+  }
+
+  /**
+   * Send the author's message into the running request `runId` (#4540): kept on its turn, and heard by the model at
+   * its next step, with what the request has done so far kept. Refused, with why, once the request has started to end
+   * (the editor then queues it to go after), while it waits on a question (the composer answers that), and for a
+   * collaborator's request, which only its collaborator directs.
+   */
+  steer(runId: string, text: string): SteerResult {
+    const run = this.run;
+    const said = typeof text === 'string' ? text.trim() : '';
+    if (!said) return { ok: false, message: 'Write a message first.' };
+    if (!run || run.id !== runId || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
+      return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
+    if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
+    if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
+    if (messageMentions(said).length > MAX_MENTIONS)
+      return { ok: false, message: `A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.` };
+    const steer: ChatSteer = { id: newId('steer'), text: said, time: new Date().toISOString() };
+    (run.message.steers ??= []).push(steer);
+    run.learn?.({ type: 'steer', steerId: steer.id, text: said });
+    this.emitMessage(run.message, runId);
+    return { ok: true };
   }
 
   /**
@@ -1395,6 +1428,8 @@ export class Orchestrator extends ConversationStore {
     let rebuild: RebuildBrief | null = null;
     let rebuildPin: { sourceId: string; made?: string } | null = null;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      // Nothing the author sends from here could be heard (#4540): the editor queues it to go after.
+      run.steerable = false;
       // A handed-off attempt that ends before counting its own use still reports what the earlier one used (#3866).
       if (!extra.usage && ctl.carried) extra = { ...extra, usage: ctl.carried.usage };
       // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
@@ -2345,9 +2380,19 @@ export class Orchestrator extends ConversationStore {
           ]);
           if (said) items.push({ kind: 'user', text: said });
         } else {
-          // Questions asked during an earlier request, and their answers, are replayed in the order they were said.
+          // Questions asked during an earlier request, and their answers, are replayed in the order they were said, with
+          // what the author sent into it as it ran (#4540) where the model heard it. One it never heard is not replayed.
           const unanswered: string[] = [];
-          for (const q of turnQuestions(h)) {
+          const steers = turnSteers(h).filter((s) => s.heard);
+          const questions = turnQuestions(h);
+          const steered = (from: number, to = from) => {
+            for (const s of steers) {
+              const at = typeof s.asked === 'number' ? s.asked : 0;
+              if (at >= from && at <= to) items.push({ kind: 'user', text: steerReplay(s.text) });
+            }
+          };
+          for (const [i, q] of questions.entries()) {
+            steered(i);
             // A transcript is read back from disk: anything malformed is left out rather than stopping the request.
             if (typeof q?.text !== 'string' || !q.text.trim()) continue;
             if (typeof q.answered !== 'string') {
@@ -2374,6 +2419,7 @@ export class Orchestrator extends ConversationStore {
                   : q.answered
             });
           }
+          steered(questions.length, Infinity);
           // The turn as it was said, with where its change stands now: History's to say, not the summary's.
           const turn = h.result ? turnState(h, steps) : null;
           const r = turn?.result;
@@ -2638,6 +2684,27 @@ export class Orchestrator extends ConversationStore {
     let contextGroups = 0;
     let groupsTurn = 0;
     items.push(requestItem);
+    /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
+    const steerItem = (s: ChatSteer): CanonicalItem => ({ kind: 'user', text: steerText(s.text, mentionedNow(readState(), messageMentions(s.text))) });
+    // What an earlier attempt was sent of them goes with the request again: its work went, but they stand (#3866).
+    for (const s of turnSteers(msg)) if (s.heard) items.push(steerItem(s));
+    /**
+     * Send the model what the author has sent into the run since its last step, in the order they sent it (#4540): true
+     * when there was any. Each is marked heard once it is in the request, with how many questions the turn had asked by
+     * then, so a later request replays it in its place.
+     */
+    const hearSteers = (): boolean => {
+      const waiting = turnSteers(msg).filter((s) => !s.heard);
+      if (!waiting.length) return false;
+      const asked = turnQuestions(msg).length;
+      for (const s of waiting) {
+        items.push(steerItem(s));
+        s.heard = true;
+        s.asked = asked;
+      }
+      this.emitMessage(msg, runId);
+      return true;
+    };
 
     let mutated = false;
     const executedOps: EditOperation[] = [];
@@ -4035,6 +4102,7 @@ export class Orchestrator extends ConversationStore {
       evidence: ChatCheck[] = [],
       escalate?: EscalationReason
     ) => {
+      run.steerable = false;
       const handOff = escalate && status === 'failed' && (await readyToHandOff()) ? escalate : null;
       // A question holds nothing and changed nothing, so it just ends.
       if (ask) {
@@ -4367,6 +4435,7 @@ export class Orchestrator extends ConversationStore {
      * or show cleanly in the preview is rolled back with no repair pass: the budget is spent.
      */
     const stopAtLimit = async (what: string, error: string) => {
+      run.steerable = false;
       if (ask) {
         await finish('failed', `Stopped after ${what} before answering.`, { error, usage });
         return;
@@ -4513,6 +4582,7 @@ export class Orchestrator extends ConversationStore {
      * with too small a context for any request needs setting up again, while a long conversation only needs a new one.
      */
     const failForContext = async (system: string, tools: ToolDefinition[], error: string, reported?: ContextOverflow) => {
+      run.steerable = false;
       // A local adapter has already taken in what the error reported, together with any size set in Settings. A
       // teacher's provider (#4919) refusing what it was sent speaks of its own window, not its target's.
       const caps = teacher && reported ? ad.adapter.capabilities() : adCaps();
@@ -4687,6 +4757,9 @@ export class Orchestrator extends ConversationStore {
           await stopAtLimit(timeLimit, 'time limit');
           return;
         }
+        // A step that goes ahead takes the author's messages again, after hearing those sent since the last (#4540).
+        run.steerable = true;
+        hearSteers();
         current = runTools();
         /**
          * The model opened tool groups on the step before (#3863): tools it never had come with this step, so its request
@@ -5123,6 +5196,10 @@ export class Orchestrator extends ConversationStore {
         }
 
         if (!done.toolCalls.length) {
+          // What the author sent while this reply was written is heard before the run may end (#4540); with nothing
+          // sent, the run takes no more from this tick on, so nothing is taken that no step would hear.
+          if (hearSteers()) continue outer;
+          run.steerable = false;
           finalText = done.text.trim();
           // A question is answered once the model says so: there is nothing to check, keep or undo.
           if (ask) {
@@ -5162,7 +5239,8 @@ export class Orchestrator extends ConversationStore {
             msg.text = '';
             this.setStatus('running');
             addActivity('Checking every requested page is finished', 'completeness').status = 'done';
-            items.push({ kind: 'user', text });
+            // The author may have dropped part of the request while it ran (#4540): that part is never brought back.
+            items.push({ kind: 'user', text: turnSteers(msg).some((s) => s.heard) ? text + STEERED_NUDGE : text });
           };
           // Links a "continue" brought back connect as soon as their page exists, even when nothing else changed.
           const carried = !session.runChanged() && macros.pendingLinks.length ? await connectLinks() : null;

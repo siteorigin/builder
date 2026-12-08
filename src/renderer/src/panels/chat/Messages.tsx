@@ -1,6 +1,6 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Cpu } from 'lucide-react';
-import { answeredImage, type ChatMessage } from '@shared/api';
+import { answeredImage, turnSteers, type ChatMessage, type ChatSteer } from '@shared/api';
 import { useStore } from '../../store';
 import { turnRecipient } from '../../lib/chatRecipient';
 import { fullModelId, turnModelText, turnTierText } from '@shared/turn-model';
@@ -100,12 +100,27 @@ export const AssistantMessage = memo(function AssistantMessage({
   const questions = shownQuestions(m, asking);
   // A live turn lists the steps already taken; the step under way is named once, in the run strip.
   const taken = live ? activities.filter((a) => a.status !== 'running') : activities;
-  const answers = questions.map((q) => {
+  // What the author sent into the run as it went (#4540) sits where the model heard it, among the questions; one not
+  // heard yet waits for the next step, and once the turn has ended without hearing it, says it was not picked up.
+  const steers = turnSteers(m);
+  const steered = (s: ChatSteer) => (
+    <div key={s.id} className={`steered${!s.heard && r ? ' missed' : ''}`}>
+      <span className="steered-head">{s.heard ? 'You added' : r ? 'Not picked up' : 'Added for its next step'}</span>
+      <MentionedText text={s.text} />
+    </div>
+  );
+  const heardAt = (from: number, to: number) =>
+    steers.filter((s) => s.heard && (typeof s.asked === 'number' ? s.asked : 0) >= from && (s.asked ?? 0) <= to).map(steered);
+  const answers: ReactNode[] = [];
+  let from = 0;
+  for (const q of questions) {
+    answers.push(...heardAt(from, q.index));
+    from = q.index + 1;
     // A picture chosen from the offer, or the author's own (#1968), is shown with its name, told apart from any other
     // offered with the same one.
     const offered = offeredImages(q);
     const picked = answeredImage(q, offered);
-    return (
+    answers.push(
       <div key={q.key} className={`answered${q.answered === undefined ? ' unanswered' : ''}`}>
         <span className="answered-q">{q.text}</span>
         {picked ? (
@@ -121,7 +136,8 @@ export const AssistantMessage = memo(function AssistantMessage({
         )}
       </div>
     );
-  });
+  }
+  answers.push(...heardAt(from, Infinity), ...steers.filter((s) => !s.heard).map(steered));
   // The model this turn went to, as fixed when it started; old transcripts and turns that never reached one show none.
   const recipient = turnRecipient(m);
   const reply = !!r && answerOnly(r, !!(onContinue || onRetry));
