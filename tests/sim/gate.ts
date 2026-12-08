@@ -26,12 +26,23 @@ export interface GateConfig {
 function whole(env: Record<string, string | undefined>, name: string, fallback: number, min: number): number {
   const raw = env[name]?.trim();
   if (!raw) return fallback;
-  const n = Number(raw);
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isSafeInteger(n) || n < min) throw new Error(`${name} must be a whole number of at least ${min}, not "${raw}".`);
   return n;
 }
 
+/** The largest seed the simulator's generator takes (tests/sim/random.ts: a 32-bit whole number). */
+const MAX_SEED = 0xffffffff;
+
 export function gateConfig(env: Record<string, string | undefined> = process.env): GateConfig {
+  const config = readConfig(env);
+  if (config.from + config.seeds - 1 > MAX_SEED) {
+    throw new Error(`The seeds ${config.from}..${config.from + config.seeds - 1} run past the largest seed, ${MAX_SEED}.`);
+  }
+  return config;
+}
+
+function readConfig(env: Record<string, string | undefined>): GateConfig {
   const steps = whole(env, 'SITEORIGIN_SIMULATOR_STEPS', GATE_STEPS, 1);
   const one = env.SITEORIGIN_SIMULATOR_SEED?.trim();
   if (one) return { from: whole(env, 'SITEORIGIN_SIMULATOR_SEED', 1, 0), seeds: 1, steps, only: true };
@@ -76,4 +87,9 @@ export async function runGate(config: GateConfig, run: typeof simulate = simulat
     for (const [outcome, n] of Object.entries(result.counts) as Array<[Outcome, number]>) totals[outcome] = (totals[outcome] ?? 0) + n;
   }
   return { runs: config.seeds, totals, missing: REQUIRED_OUTCOMES.filter((o) => !totals[o]) };
+}
+
+/** How long a batch may take: the gate's ten minutes, and a minute a seed beyond it, so an endurance run isn't cut off. */
+export function gateTimeout(config: GateConfig): number {
+  return Math.max(600_000, config.seeds * 60_000);
 }

@@ -6,7 +6,7 @@
  * a failure prints its seed and the command that replays it.
  */
 import { describe, expect, it } from 'vitest';
-import { GATE_SEEDS, GATE_STEPS, gateConfig, GATE_FILE, reproCommand, runGate } from '../sim/gate';
+import { GATE_SEEDS, GATE_STEPS, gateConfig, gateTimeout, GATE_FILE, reproCommand, runGate } from '../sim/gate';
 import { InvariantViolation, REQUIRED_OUTCOMES, type SimulationResult } from '../sim/run';
 
 const fake = (counts: SimulationResult['counts']): SimulationResult => ({ seed: 0, steps: 0, digest: '', trace: [], counts });
@@ -29,6 +29,11 @@ describe('the gate configuration', () => {
     });
     expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: 'many' })).toThrow(/SITEORIGIN_SIMULATOR_SEEDS must be a whole number/);
     expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '0' })).toThrow(/at least 1/);
+    expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '0.99999999999999999' })).toThrow(/whole number/);
+    expect(() => gateConfig({ SITEORIGIN_SIMULATOR_FROM: '4294967295', SITEORIGIN_SIMULATOR_SEEDS: '2' })).toThrow(/past the largest seed/);
+    expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEED: '4294967296' })).toThrow(/past the largest seed/);
+    expect(gateTimeout(gateConfig({}))).toBe(600_000);
+    expect(gateTimeout(gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '2000' }))).toBe(120_000_000);
   });
 });
 
@@ -58,8 +63,8 @@ describe('the gate runner', () => {
 });
 
 describe('the simulator gate', () => {
-  it('keeps every invariant over the gate seeds and reaches every required outcome class', { timeout: 600_000 }, async () => {
-    const config = gateConfig();
+  const config = gateConfig();
+  it('keeps every invariant over the gate seeds and reaches every required outcome class', { timeout: gateTimeout(config) }, async () => {
     const result = await runGate(config);
     if (!config.only) {
       const counts = REQUIRED_OUTCOMES.map((o) => `${o} ${result.totals[o] ?? 0}`).join(', ');
