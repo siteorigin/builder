@@ -77,6 +77,7 @@ import {
 } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
+import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
 import { offersAuthors } from '../lib/bylines';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
@@ -878,7 +879,15 @@ export function PostsPanel() {
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   const [addingCollection, setAddingCollection] = useState(false);
   /** The site's authors (#4331), open in their dialog. */
-  const [authorsOpen, setAuthorsOpen] = useState(false);
+  // The site's authors, open at one of them when Find (or another finding) asked for that author (#4332).
+  const [authorsOpen, setAuthorsOpen] = useState<boolean | ShowAuthor>(() => takeShownAuthor() ?? false);
+  useEffect(() => {
+    const show = (e: Event) => {
+      if (takeShownAuthor()) setAuthorsOpen((e as CustomEvent<ShowAuthor>).detail);
+    };
+    window.addEventListener(SHOW_AUTHOR_EVENT, show);
+    return () => window.removeEventListener(SHOW_AUTHOR_EVENT, show);
+  }, []);
   /** A Sanity source's drafts (#4651), or one document's when `documentId` is given. */
   const openDrafts = (collectionId: string, documentId?: string) => {
     const opening = getState().snapshot?.workspaceKey;
@@ -2237,9 +2246,17 @@ export function PostsPanel() {
   );
   const authorsDialog = authorsOpen && (
     <AuthorsManager
+      key={typeof authorsOpen === 'object' ? `${authorsOpen.authorId}:${authorsOpen.field ?? ''}` : 'list'}
+      start={typeof authorsOpen === 'object' ? authorsOpen : undefined}
       onClose={() => {
         setAuthorsOpen(false);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('.posts-panel [data-authors]')?.focus());
+        // Back to Authors in Content's list, or, over a collection's entries, to the panel's first control.
+        requestAnimationFrame(() =>
+          (
+            document.querySelector<HTMLElement>('.posts-panel [data-authors]') ??
+            document.querySelector<HTMLElement>('.posts-panel button:not([disabled])')
+          )?.focus()
+        );
       }}
     />
   );
@@ -2908,6 +2925,8 @@ export function PostsPanel() {
         </div>
       </div>
       {rowMenu.node}
+      {/* Authors opened from elsewhere (Find's Open) while a collection's entries show: its dialog, over them. */}
+      {authorsDialog}
     </div>
   );
 }

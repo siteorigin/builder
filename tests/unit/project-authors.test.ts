@@ -405,22 +405,40 @@ describe('the author directory in a project session', () => {
     await again.close();
   });
 
-  it('is changed by no AI run: the assistant has no author tools yet', async () => {
+  it('is changed by an AI run only as an author tool composed it (#4332), and never removed by one', async () => {
     const { dir, s } = await session();
     expect((await s.apply({ operations: [create(A, 'Ana Ruiz')] }, { label: 'Add author' })).ok).toBe(true);
-    for (const ops of [
-      [create(B, 'Written by a model')],
-      [update(A, { bio: 'Rewritten by a model' })],
-      [{ type: 'author.remove', authorId: A }],
-      [{ type: 'site.update', name: 'Elsewhere' }, update(A, { role: 'Slipped in' })]
-    ] as EditOperation[][]) {
-      const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai' });
+    const granted = update(A, { role: 'Editor' });
+    for (const [ops, authorWrite] of [
+      [[create(B, 'Written by a model')], undefined],
+      [[update(A, { bio: 'Rewritten by a model' })], undefined],
+      [[{ type: 'author.remove', authorId: A }], undefined],
+      [[{ type: 'site.update', name: 'Elsewhere' }, update(A, { role: 'Slipped in' })], undefined],
+      // A grant covers exactly what it names: not another change, not one more, and never a removal.
+      [[update(A, { role: 'Slipped in' })], { operations: [granted] }],
+      [[granted, update(A, { bio: 'And more' })], { operations: [granted] }],
+      [[{ type: 'author.remove', authorId: A }], { operations: [{ type: 'author.remove', authorId: A }] }],
+      // Nor does it change where an author was imported from.
+      [[update(A, { imported: null })], { operations: [update(A, { imported: null })] }]
+    ] as Array<[EditOperation[], { operations: EditOperation[] } | undefined]>) {
+      const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai', ...(authorWrite ? { authorWrite } : {}) });
       expect(r.ok).toBe(false);
       expect(r.error?.code).toBe('SCOPE_MISMATCH');
     }
     expect(s.state.authors?.authors[A]).toEqual({ id: A, name: 'Ana Ruiz', slug: 'ana-ruiz', retired: false });
     expect(s.state.site.name).toBe('Harbour Pottery');
     expect(Object.keys(onDisk(dir)!.authors)).toEqual([A]);
+    // The change the tool composed lands, its keys in any order.
+    const r = await s.apply(
+      { operations: [{ role: 'Editor', authorId: A, type: 'author.update' } as EditOperation] },
+      {
+        label: 'AI',
+        source: 'ai',
+        authorWrite: { operations: [granted] }
+      }
+    );
+    expect(r.ok).toBe(true);
+    expect(s.state.authors?.authors[A].role).toBe('Editor');
     await s.close();
   });
 });

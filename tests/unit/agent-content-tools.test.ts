@@ -80,7 +80,8 @@ function project(): { state: ProjectState; table: { nodeId: string; prop: string
 /** A tool host over a real project session, limited to `authority` as the orchestrator limits a run. */
 async function hostFor(
   state: ProjectState,
-  authority: Authority = { kind: 'site' }
+  authority: Authority = { kind: 'site' },
+  delegated = false
 ): Promise<{ session: ProjectSession; host: ToolHost; applied: EditOperation[][] }> {
   const dir = mkdtempSync(join(tmpdir(), 'so-content-tools-'));
   dirs.push(dir);
@@ -93,6 +94,7 @@ async function hostFor(
     compileAll: async () => [],
     inspectLayout: async () => ({}),
     ask: async () => 'Yes',
+    ...(delegated ? { delegated: () => true } : {}),
     outsideReach: (ops) => checkAuthority(session.state, ops, authority),
     apply: async (operations, expectedRevision, label, key, grants) => {
       applied.push(operations);
@@ -100,7 +102,13 @@ async function hostFor(
       if (refused) return { ok: false, revision: session.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       return session.apply(
         { operations, expectedRevision },
-        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}) }
+        {
+          label,
+          source: 'ai',
+          idempotencyKey: key,
+          ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}),
+          ...(grants?.authorWrite ? { authorWrite: grants.authorWrite } : {})
+        }
       );
     }
   };
@@ -527,5 +535,126 @@ describe('which runs are offered the tools', () => {
       'Move it where the image is'
     ])
       expect(asksToFindText(t), t).toBe(false);
+  });
+});
+
+describe('the site’s authors (#4332)', () => {
+  const ANA = 'au_ana1234';
+  let calls = 0;
+  /** A call with an ID of its own, as each of a model's calls has. */
+  const once = async (host: ToolHost, name: string, args: unknown) =>
+    (await executeTool(name, JSON.stringify(args), host, `call_${name}_${++calls}`)).content as Record<string, any>;
+  /** The project with Ana Ruiz of Test Studio in the directory, credited on the post beside its own staff credit. */
+  function withAuthor(): ProjectState {
+    return applyOperations(project().state, [
+      { type: 'author.create', authorId: ANA, name: 'Ana Ruiz', role: `${NAME} editor` },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_news', authors: [{ authorId: ANA }, { credit: `${NAME} staff` }] }
+    ] as EditOperation[]).state;
+  }
+
+  it('search_site_content finds an author’s role in the directory, and replace_site_text changes it there with the byline', async () => {
+    const state = withAuthor();
+    const { session, host, applied } = await hostFor(state);
+    const found = await call(host, 'search_site_content', { query: NAME, limit: 40 });
+    expect(found.hits.find((h: { setting?: { kind: string } }) => h.setting?.kind === 'author')).toMatchObject({
+      setting: { kind: 'author', authorId: ANA, field: 'role' },
+      where: 'Ana Ruiz',
+      section: 'Authors',
+      label: 'Role'
+    });
+    const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio' });
+    expect(out.ok, JSON.stringify(out).slice(0, 400)).toBe(true);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]).toContainEqual({ type: 'author.update', authorId: ANA, role: 'North Studio editor' });
+    expect(session.state.authors?.authors[ANA].role).toBe('North Studio editor');
+    // The post still credits Ana by ID, first, with its own credit changed in its place.
+    expect(session.state.collections.posts.entries.en_news.authors).toEqual([{ authorId: ANA }, { credit: 'North Studio staff' }]);
+  });
+
+  it('leaves an author alone for a run limited to a page, and for a live session guest’s request', async () => {
+    const state = withAuthor();
+    const page = await hostFor(state, { kind: 'page', pageId: state.site.homePageId, label: 'the Home page' });
+    const kept = await call(page.host, 'replace_site_text', { query: `${NAME} editor`, replacement: 'Editor' });
+    expect(kept.replaced).toBe(0);
+    expect(kept.notReplacedExamples[0]).toMatchObject({ setting: { kind: 'author', authorId: ANA, field: 'role' } });
+    expect(page.session.state.authors?.authors[ANA].role).toBe(`${NAME} editor`);
+    const guest = await hostFor(state, { kind: 'site' }, true);
+    const held = await call(guest.host, 'replace_site_text', { query: `${NAME} editor`, replacement: 'Editor' });
+    expect(held.replaced).toBe(0);
+    expect(held.notReplacedExamples[0].reason).toBe('Only the host can change the site’s authors.');
+    expect(guest.applied).toEqual([]);
+  });
+
+  it('read_site_authors lists the directory with how many posts credit each author, and update_site_authors adds and changes one', async () => {
+    const state = withAuthor();
+    const { session, host, applied } = await hostFor(state);
+    const listed = await call(host, 'read_site_authors', {});
+    expect(listed).toMatchObject({ total: 1, nextOffset: null });
+    expect(listed.authors).toEqual([{ authorId: ANA, name: 'Ana Ruiz', slug: 'ana-ruiz', role: `${NAME} editor`, credited: 1 }]);
+    const added = await once(host, 'update_site_authors', { name: 'Sam Lee', bio: 'Sam writes about kilns.' });
+    expect(added.created).toBe(true);
+    const sam = added.author.authorId as string;
+    expect(session.state.authors?.authors[sam]).toMatchObject({ name: 'Sam Lee', slug: 'sam-lee', bio: 'Sam writes about kilns.' });
+    const renamed = await once(host, 'update_site_authors', { authorId: ANA, name: 'Ana Ortiz', role: '' });
+    expect(renamed.updated).toBe(true);
+    expect(session.state.authors?.authors[ANA]).toEqual({ id: ANA, name: 'Ana Ortiz', slug: 'ana-ruiz', retired: false });
+    expect(applied).toHaveLength(2);
+    // A missing author, or a change with nothing in it, changes nothing.
+    expect((await once(host, 'update_site_authors', { authorId: 'au_nobody1', name: 'X' })).error.code).toBe('INVALID_ARGUMENT');
+    expect((await once(host, 'update_site_authors', { authorId: ANA })).error.code).toBe('INVALID_ARGUMENT');
+    expect(applied).toHaveLength(2);
+    // A change read from an older revision is refused by the project, not laid over the newer one.
+    const revision = session.revision;
+    const stale = await once(host, 'update_site_authors', { authorId: ANA, bio: 'Late', expectedRevision: revision - 1 });
+    expect(stale.error.code).toBe('STALE_REVISION');
+    expect(session.revision).toBe(revision);
+    expect(session.state.authors?.authors[ANA].bio).toBeUndefined();
+  });
+
+  it('update_site_authors answers the same call sent again with its first receipt, adding no one twice', async () => {
+    const { session, host } = await hostFor(withAuthor());
+    // Read at this revision: sent again once the project has moved on, the call still gets its receipt.
+    const args = JSON.stringify({ name: 'Sam Lee', role: 'Potter', expectedRevision: session.revision });
+    const first = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;
+    const revision = session.revision;
+    const again = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;
+    expect(first.created).toBe(true);
+    expect(again.error).toBeUndefined();
+    expect(again.author?.authorId ?? again.authorId).toBe(first.author.authorId);
+    expect(Object.values(session.state.authors!.authors).filter((a) => a.name === 'Sam Lee')).toHaveLength(1);
+    expect(session.state.authors!.authors[first.author.authorId].role).toBe('Potter');
+    expect(session.revision).toBe(revision);
+  });
+
+  it('update_site_authors changes nothing for a live session guest’s request', async () => {
+    const { session, host, applied } = await hostFor(withAuthor(), { kind: 'site' }, true);
+    const out = await once(host, 'update_site_authors', { authorId: ANA, name: 'Guest’s name' });
+    expect(out.error.code).toBe('SCOPE_MISMATCH');
+    expect((await once(host, 'update_site_authors', { name: 'Guest’s friend' })).error.code).toBe('SCOPE_MISMATCH');
+    expect(applied).toEqual([]);
+    expect(Object.keys(session.state.authors!.authors)).toEqual([ANA]);
+    expect(session.state.authors?.authors[ANA].name).toBe('Ana Ruiz');
+  });
+
+  it('offers the author tools once, beside the posts, a guest’s run only the read, and a site with neither none', () => {
+    const names = (state: ProjectState, delegated: boolean) =>
+      toolsForRun({
+        state,
+        selection: null,
+        capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
+        codeEnabled: false,
+        definitionOps: false,
+        ...(delegated ? { delegated: true } : {})
+      }).tools.map((t) => t.name);
+    const author = (n: string[]) => n.filter((t) => t === 'read_site_authors' || t === 'update_site_authors');
+    expect(author(names(withAuthor(), false))).toEqual(['read_site_authors', 'update_site_authors']);
+    expect(author(names(withAuthor(), true))).toEqual(['read_site_authors']);
+    // Posts and no authors yet: the run may add the first one.
+    const posts = applyOperations(project().state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_news', authors: null }
+    ] as EditOperation[]).state;
+    expect(author(names(posts, false))).toEqual(['read_site_authors', 'update_site_authors']);
+    // A brochure site, with no posts to credit and no authors, spends none of the model's window on them.
+    expect(author(names(createStarterState('business', 'Quill Harbour', false), false))).toEqual([]);
   });
 });

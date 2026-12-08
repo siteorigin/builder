@@ -292,6 +292,9 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
+  read_site_authors: () => 'Reading the site’s authors',
+  update_site_authors: (a) =>
+    text(a.name) ? `Updating the author ${text(a.name)}` : a.authorId ? 'Updating an author' : 'Adding an author',
   delete_page: (a, { state }) => `Deleting ${pageTitle(state, a.pageId) ?? 'a page'}`,
   manage_pages: (a, { state }) =>
     a.action === 'reorder'

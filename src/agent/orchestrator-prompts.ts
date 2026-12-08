@@ -240,6 +240,7 @@ const SNAPSHOT_READS = new Set([
   'search_site_content',
   'list_collection_entries',
   'read_collection_entry',
+  'read_site_authors',
   'read_attached_file',
   'audit_seo',
   'locate_field',

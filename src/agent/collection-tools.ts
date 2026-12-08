@@ -6,7 +6,7 @@
  * exactly that batch through (see shared/collection-grant), so it goes through the same scope check, validation and
  * undo group as any other edit. Every schema is closed and plain, so a grammar-constrained local model can call them.
  */
-import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
+import { entryByline, entryCreditsProblem, isProfileCredit, MAX_ENTRY_AUTHORS, projectAuthors, storedCredits } from '@shared/authors';
 import { z } from 'zod';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import type {
@@ -206,6 +206,15 @@ export const READ_ENTRY_ARGS = z
       .describe('field of a list or gallery only: at most this many rows or photos in this part (fewer when they are long).')
   })
   .strict();
+/** An entry's credits as the entry tools read them (#4332): as upsert_collection_entry takes them back, its byline naming them. */
+function creditsRead(credits: readonly unknown[]): Array<{ authorId: string } | { credit: string }> {
+  return credits.flatMap((c): Array<{ authorId: string } | { credit: string }> => {
+    if (isProfileCredit(c)) return [{ authorId: c.authorId }];
+    const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
+    return typeof credit === 'string' ? [{ credit }] : [];
+  });
+}
+
 export const UPSERT_ENTRY_ARGS = z
   .object({
     action: z
@@ -218,12 +227,17 @@ export const UPSERT_ENTRY_ARGS = z
     publishedAt: z.string().max(10).optional().describe('YYYY-MM-DD.'),
     updatedAt: z.string().max(10).optional().describe('When it was last revised, YYYY-MM-DD. "" removes it.'),
     draft: z.boolean().optional().describe('false publishes it.'),
-    author: z
-      .string()
-      .max(80)
+    authors: z
+      .array(
+        z.union([
+          z.object({ authorId: z.string().min(1).max(40) }).strict(),
+          z.object({ credit: z.string().min(1).max(TEXT_LIMITS.entryCredit) }).strict()
+        ])
+      )
+      .max(MAX_ENTRY_AUTHORS)
       .optional()
       .describe(
-        'The byline: one name, written as it is shown. "" credits no one; left out of a new entry, it is credited to the collection\'s default author, if it has one.'
+        'The whole byline in order: { "authorId" } from read_site_authors, or { "credit" }, a name as shown. [] credits no one; left out of a new entry, it takes the collection\'s default author.'
       ),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
     seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
@@ -357,7 +371,7 @@ const BODY_FORMAT =
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it. A list field shows its total rows and as many whole rows as fit, each { id, cells: [{ field, value }] }; read it with field, offset (and limit) until next is null before sending its rows, and send back every row you keep by its id.";
+  "Read one entry of a collection: its title, date, last-revised date and byline (authors, in order) when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit (or, for a picture, pictureEdit) can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it. A list field shows its total rows and as many whole rows as fit, each { id, cells: [{ field, value }] }; read it with field, offset (and limit) until next is null before sending its rows, and send back every row you keep by its id.";
 export const READ_ENTRY_BRIEF =
   "Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way (a list's rows too: offset=next, limit). editorOnly: leave it out.";
 export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
@@ -802,8 +816,10 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             title: entry.title,
             publishedAt: entry.publishedAt,
             ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
-            // Its byline as visitors read it (#4327): the names of the site's authors it credits, and any written out.
-            ...(entryByline(state, entry) ? { author: entryByline(state, entry) } : {}),
+            // Its byline as visitors read it (#4327), name by name in the order of its credits (#4332): the site's authors
+            // by ID and the names written out, as upsert_collection_entry takes them back.
+            ...(entryByline(state, entry) ? { byline: entryByline(state, entry) } : {}),
+            ...(Array.isArray(entry.authors) && entry.authors.length ? { authors: creditsRead(entry.authors) } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
             // Its own search settings, where it has them: without one, its title or excerpt is shown.
@@ -1507,21 +1523,36 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fields.updatedAt)))
       issues.push({ field: 'updatedAt', message: `"${String(fields.updatedAt)}" is not a date written YYYY-MM-DD` });
   }
-  // An emptied author or excerpt is the operation's null: the entry keeps none.
+  // An emptied excerpt is the operation's null: the entry keeps none.
   if (fields.excerpt !== undefined && !String(fields.excerpt).trim()) fields.excerpt = null;
-  // The byline is one name written out (#4327), "" for no one; left out of a new entry, it takes its collection's default
-  // author. One that credits an author of the site's directory or several names is the author's to change in the post's
-  // details: sent back as read, it changes nothing.
-  if (fields.author !== undefined) {
-    const author = String(fields.author).replace(/\s+/g, ' ').trim();
-    delete fields.author;
-    if (entry && soleWrittenCredit(entry) === null) {
-      if (author !== entryByline(state, entry))
+  // The byline (#4332): the whole list of credits in order, [] or null for no one; left out of a new entry, it takes its
+  // collection's default author. Each author of the site's directory by ID; a live session guest's request may write
+  // names out on a draft, never credit, drop or reorder the directory's authors (checked as the batch is saved).
+  if (fields.authors !== undefined) {
+    const sent = fields.authors as Array<{ authorId: string } | { credit: string }> | null;
+    if (!sent?.length) fields.authors = null;
+    else {
+      const problem = entryCreditsProblem(sent);
+      const directory = projectAuthors(state);
+      // Only a credit the entry doesn't have yet is checked against the directory: one it keeps stays as it is, as the
+      // byline picker keeps a retired author on the posts that already credit them.
+      const had = new Set((Array.isArray(entry?.authors) ? entry.authors : []).filter(isProfileCredit).map((c) => c.authorId));
+      const added = sent.filter(isProfileCredit).filter((c) => !had.has(c.authorId));
+      const missing = added.find((c) => !Object.hasOwn(directory, c.authorId));
+      const retired = added.find((c) => Object.hasOwn(directory, c.authorId) && directory[c.authorId].retired);
+      if (problem) issues.push({ field: 'authors', message: problem });
+      else if (missing)
+        issues.push({ field: 'authors', message: `the site has no author ${missing.authorId}: use an authorId read_site_authors lists` });
+      else if (retired)
         issues.push({
-          field: 'author',
-          message: `this entry's byline credits an author of the site's directory or several names ("${entryByline(state, entry)}"), which only the author changes, in the post's details: leave author out`
+          field: 'authors',
+          message: `${directory[retired.authorId].name} (${retired.authorId}) is retired: credit them only where they are credited already, or un-retire them with update_site_authors first`
         });
-    } else if (!entry || author !== entryByline(state, entry)) fields.authors = writtenCredits(author);
+      else fields.authors = storedCredits(sent);
+    }
+    // Sent back as it is, it changes nothing.
+    if (entry && JSON.stringify(fields.authors ?? null) === JSON.stringify(entry.authors?.length ? entry.authors : null))
+      delete fields.authors;
   }
   if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);

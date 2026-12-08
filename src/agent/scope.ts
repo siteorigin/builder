@@ -36,6 +36,7 @@ import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@s
 import type { BriefWriteGrant } from '@shared/brief';
 import { taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
+import type { AuthorWriteGrant } from '@shared/authors';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -878,6 +879,9 @@ export interface AuthorityGrants {
   taskWrite?: TaskWriteGrant;
   /** The one change a Shopify tool composed (#3222, agent/shopify-tools.ts), once the store was tested or read. */
   shopifyWrite?: ShopifyWriteGrant;
+  /** The changes to the site's author directory an author tool or replace_site_text composed (#4332): the project
+   *  refuses every other author change from a run (shared/authors authorWriteRefusal). */
+  authorWrite?: AuthorWriteGrant;
 }
 
 /**

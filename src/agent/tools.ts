@@ -333,6 +333,16 @@ import {
   type TaskWriteAllowance
 } from './task-tools';
 import {
+  READ_AUTHORS_ARGS,
+  READ_AUTHORS_BRIEF,
+  READ_AUTHORS_DESCRIPTION,
+  runReadAuthors,
+  runUpdateAuthors,
+  UPDATE_AUTHORS_ARGS,
+  UPDATE_AUTHORS_BRIEF,
+  UPDATE_AUTHORS_DESCRIPTION
+} from './author-tools';
+import {
   executeNoteTool,
   NOTE_TOOL_ARGS,
   NOTE_TOOL_BRIEFS,
@@ -799,6 +809,8 @@ export const TOOL_ARGS = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
   update_project_tasks: UPDATE_TASKS_ARGS,
+  read_site_authors: READ_AUTHORS_ARGS,
+  update_site_authors: UPDATE_AUTHORS_ARGS,
   read_layout: z.object({
     owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'),
     nodeId: z.string().optional().describe('Optional subtree to read.')
@@ -985,6 +997,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   update_project_tasks: UPDATE_TASKS_DESCRIPTION,
+  read_site_authors: READ_AUTHORS_DESCRIPTION,
+  update_site_authors: UPDATE_AUTHORS_DESCRIPTION,
   read_layout:
     "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
   edit_collection_layout:
@@ -1098,6 +1112,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
   update_project_tasks: UPDATE_TASKS_BRIEF,
+  read_site_authors: READ_AUTHORS_BRIEF,
+  update_site_authors: UPDATE_AUTHORS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
   edit_collection_layout:
     'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
@@ -1179,7 +1195,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'task.move',
   'task.remove',
   'task.clearCompleted',
-  // The site's author directory (#4325) is changed in the editor until the assistant has tools of its own for it.
+  // The site's author directory (#4325) is changed with update_site_authors, and renamed by replace_site_text (#4332).
   'author.create',
   'author.update',
   'author.remove',
@@ -1505,7 +1521,7 @@ export function toolDefinitions(
 /**
  * Tools made from the project as it is now that a step of the run can change, add or take away (#2072): the page tool
  * types each component and collection the site has, the brand tool its fonts; a collection's index and terms tools
- * come with the first collection, the source tools with a source, and the theme update tool while an update applies.
+ * and the site's author tools (#4332) come with the first collection, the source tools with a source, and the theme update tool while an update applies.
  * fetch_web_page, map_website and inspect_website come with the first address the author names, which can be an answer
  * part way through (#3270, #3282, #3273).
  * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
@@ -1521,6 +1537,8 @@ const LIVE_TOOLS = new Set<string>([
   'update_archive_seo',
   'reorder_collection_entries',
   'update_collection_term',
+  'read_site_authors',
+  'update_site_authors',
   'inspect_source_sample',
   'write_source_converter',
   'sync_external_source',
@@ -1570,10 +1588,13 @@ const MACRO_TOOLS: ToolName[] = [
   'reorder_collection_entries',
   'update_collection_term',
   'define_collection',
-  'connect_collection_list'
+  'connect_collection_list',
+  'update_site_authors'
 ];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
+/** The site's author directory read (#4332): offered by authorTools beside the posts, never as part of the general set. */
+const AUTHOR_READS: ToolName[] = ['read_site_authors'];
 const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
 const DEFINITION_TOOLS = Object.keys(DEFINITION_ARGS) as DefinitionToolName[];
 /** Reads and writes of the project's external sources (#680), offered while it has one and the run may change the site. */
@@ -1637,6 +1658,7 @@ const DESCRIBE_TOOLS: ToolName[] = ['describe_image'];
 const TASK_TOOLS = new Set<ToolName>([
   ...MACRO_TOOLS,
   ...ENTRY_READS,
+  ...AUTHOR_READS,
   ...CONTENT_TOOLS,
   ...SOURCE_TOOLS,
   ...SOURCE_CHANGE_TOOLS,
@@ -1713,6 +1735,7 @@ export const MUTATING_TOOLS = new Set<ToolName>([
   'install_shopify_endpoints',
   'update_project_brief',
   'update_project_tasks',
+  'update_site_authors',
   'update_theme_component',
   'update_selected_props',
   'edit_selected_list',
@@ -1834,13 +1857,25 @@ function askTools(
   // A question changes nothing, so it may list and read every post, the open one included (#2789).
   const posts = entryReads(state);
   // A question asked with a collection's layout open reads that layout as it is. One about the site may read what an
-  // external source the author connected has, and change nothing.
+  // external source the author connected has, and its authors (#4332), and change nothing.
   return [
     ...tools,
     ...posts,
+    ...authorTools(state, true),
     ...(layout ? [pinnedReadLayout()] : []),
     ...(sources && hasSources(state) ? [plainTool('inspect_source_sample')] : [])
   ];
+}
+
+/**
+ * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already, and
+ * update_site_authors beside it for any run but a live session guest's, whose request never changes the directory. A
+ * site with neither is offered neither until its first collection is made: they come with it at the run's next step
+ * (LIVE_TOOLS), as the collection's index tool does.
+ */
+function authorTools(state: ProjectState, delegated: boolean): ToolDefinition[] {
+  if (!hasCollections(state) && !Object.keys(state.authors?.authors ?? {}).length) return [];
+  return delegated ? [plainTool('read_site_authors')] : [plainTool('read_site_authors'), plainTool('update_site_authors')];
 }
 
 /** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
@@ -2568,6 +2603,8 @@ function runTools(opts: {
         },
         // The entry's pictures are library images, named by assetId (#1960).
         plainTool('search_assets'),
+        // The site's authors its byline may credit, by authorId (#4332).
+        plainTool('read_site_authors'),
         plainTool('request_clarification')
       ],
       mode: 'entry',
@@ -2780,6 +2817,8 @@ function runTools(opts: {
     ...(collections ? siteLayoutTools(state, focused, true) : []),
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
+    // The site's authors (#4332), whom posts credit: read beside the posts, and changed only by the host's own run.
+    ...authorTools(state, !!opts.delegated),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
     ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
     // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks
@@ -5666,6 +5705,10 @@ async function runTool(
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_project_tasks':
       return runUpdateTasks(args as z.infer<typeof UPDATE_TASKS_ARGS>, host, callId);
+    case 'read_site_authors':
+      return runReadAuthors(args as z.infer<typeof READ_AUTHORS_ARGS>, host);
+    case 'update_site_authors':
+      return runUpdateAuthors(args as z.infer<typeof UPDATE_AUTHORS_ARGS>, host, callId);
     case 'update_theme_component':
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
     case 'update_selected_props':

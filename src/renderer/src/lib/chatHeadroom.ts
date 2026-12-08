@@ -162,8 +162,8 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * measured) with the transition list in place of the preset words (#5022).
  */
 export const FULL_OVERHEAD_TOKENS = 35_520;
-/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531), and to 87_360 (87_336 measured) with text decoration, text shadow, wrapping and truncation (#4974), and to 87_488 (87_480 measured) with the footer's newsletter sign-up (#4131), and to 87_808 (87_755 measured) with the transition list in place of the preset words (#5022). */
-export const SITE_OVERHEAD_TOKENS = 87_808;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531), and to 87_360 (87_336 measured) with text decoration, text shadow, wrapping and truncation (#4974), and to 87_488 (87_480 measured) with the footer's newsletter sign-up (#4131), and to 87_808 (87_755 measured) with the transition list in place of the preset words (#5022), and to 87_872 (87_843 measured) with entries' ordered credits and the site's authors in the entry and text tools (#5034). */
+export const SITE_OVERHEAD_TOKENS = 87_872;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(

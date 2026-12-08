@@ -483,3 +483,37 @@ export function newAuthorReferencesProblem(
 
 /** Why a live session guest may not give an entry an author of the directory, take one away or reorder them (#4327). */
 export const HOST_AUTHOR_CREDITS = 'Only the host can credit an author of the site’s directory, take one away or change their order.';
+
+/**
+ * The changes to the directory an assistant's tool composed (#4332): update_site_authors's one author, or the renames
+ * and edits replace_site_text planned. Only the tool gives it, never the model, and the project takes a run's author
+ * operations only when they are exactly these (authorWriteRefusal). A live session guest's run is given none.
+ */
+export interface AuthorWriteGrant {
+  operations: ReadonlyArray<{ type: string }>;
+}
+
+/** Why a run's batch changes the directory other than as its grant says, or null when it does not change it or does just that. */
+export function authorWriteRefusal(ops: readonly { type: string }[], grant: AuthorWriteGrant | undefined): string | null {
+  const asked = ops.filter(isAuthorOp);
+  if (!asked.length) return null;
+  const refused = 'The site’s author profiles are changed only with update_site_authors, or by replace_site_text.';
+  if (!grant) return refused;
+  const granted = grant.operations.filter(isAuthorOp);
+  // Removing an author takes their credits from posts, which is the author's to decide in the editor.
+  if (asked.some((o) => o.type === 'author.remove' || (o as { imported?: unknown }).imported !== undefined)) return refused;
+  if (asked.length !== granted.length || asked.some((o, i) => canonical(o) !== canonical(granted[i]))) return refused;
+  return null;
+}
+
+/** An operation as JSON with its keys in one order, so a copy validation rebuilt reads the same as the one composed. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, (value as Record<string, unknown>)[k]])
+        )
+      : value
+  );

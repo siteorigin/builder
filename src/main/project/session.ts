@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, notesTickedOff, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
-import { isAuthorOp, isProfileCredit } from '@shared/authors';
+import { authorWriteRefusal, isAuthorOp, isProfileCredit, type AuthorWriteGrant } from '@shared/authors';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -1955,6 +1955,8 @@ export class ProjectSession extends EventEmitter {
       formRouting?: FormRoutingGrant;
       /** The one change an assistant's Shopify tool composed (#3222), once the store was tested or read. */
       shopifyWrite?: ShopifyWriteGrant;
+      /** The changes to the author directory an assistant's tool composed (#4332). */
+      authorWrite?: AuthorWriteGrant;
       /**
        * A contributor's proposal the host decided to land (#4336): only the main process's editorial service gives it,
        * and the batch writes the one entry it names and the pictures promoted for it (see editorialSyncRefusal).
@@ -2235,13 +2237,12 @@ export class ProjectSession extends EventEmitter {
             if (refused)
               return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
-          // The site's author directory (#4325) is changed in the editor alone until the assistant has tools of its own for it.
-          if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp))
-            return {
-              ok: false,
-              revision: this.revision,
-              error: { code: 'SCOPE_MISMATCH', message: 'The site’s author profiles can only be changed in the editor.', recoverable: true }
-            };
+          // The site's author directory (#4325): a run changes it only as its author tool or replace_site_text composed (#4332).
+          if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp)) {
+            const refused = authorWriteRefusal(ops, opts.authorWrite);
+            if (refused)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          }
           // Project health's rules (#4553) are the team's choice of what to be told about: changed in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'health.setRule'))
             return {

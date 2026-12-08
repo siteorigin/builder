@@ -1729,6 +1729,8 @@ export type EditorDestination =
    * reached by turning Developer mode on first when it is off (#2141). Or the Shopify store the site sells from (#4224).
    */
   | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' | 'site-shopify' }
+  /** An author of the site's directory (#4332), in Content's Authors, at their name, role or bio. */
+  | { kind: 'author'; authorId: string; field?: 'name' | 'role' | 'bio' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, Header & footer, or its Translation review. */
   | {
       kind: 'pageSeo';

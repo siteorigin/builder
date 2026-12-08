@@ -72,6 +72,22 @@ export const SHOW_OWN_STYLE_EVENT = 'inspector-show-own-style';
 /** The event asking Site styles to show Colors (see ShowColors). */
 export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
 
+/** What Content is asked to show by SHOW_AUTHOR_EVENT (#4332): an author of the directory, at one of their details. */
+export type ShowAuthor = { authorId: string; field?: 'name' | 'role' | 'bio' };
+
+/** The event asking Content to open its Authors at an author (see ShowAuthor). */
+export const SHOW_AUTHOR_EVENT = 'content-show-author';
+
+/** The author asked for while Content was not there to hear it: taken by Content as it opens (takeShownAuthor). */
+let pendingAuthor: ShowAuthor | null = null;
+
+/** The author Content was asked to show before it opened, once: null when none was. */
+export function takeShownAuthor(): ShowAuthor | null {
+  const shown = pendingAuthor;
+  pendingAuthor = null;
+  return shown;
+}
+
 /**
  * Take the author to where a Project health finding, an SEO finding or an export note is fixed, closing the dialog that named it.
  * A contact form is selected where it is (its page, a page showing the shared header or footer, its collection's
@@ -96,6 +112,20 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     return void openSiteSettings(null, { section, control: focus });
   }
   if (dest.kind === 'siteSection') return void openSiteSection(dest.section);
+  if (dest.kind === 'author') {
+    if (!Object.hasOwn(snap.state.authors?.authors ?? {}, dest.authorId))
+      return toast('That author is no longer in the site’s directory.', 'info');
+    const detail: ShowAuthor = { authorId: dest.authorId, ...(dest.field ? { field: dest.field } : {}) };
+    // Kept for Content to take as it opens, and said to it if it is open already.
+    pendingAuthor = detail;
+    // Content, as it was left: Authors opens over its collections or a collection's entries alike.
+    setState({ modal: null, leftTab: 'posts' });
+    requestAnimationFrame(() => {
+      if (pendingAuthor !== detail) return;
+      window.dispatchEvent(new CustomEvent(SHOW_AUTHOR_EVENT, { detail }));
+    });
+    return;
+  }
   if (dest.kind === 'colors') {
     setState({ modal: null });
     openSiteStyles();
