@@ -177,7 +177,9 @@ describe('restoring one item of a saved version (#4619)', () => {
       s,
       'Spanish',
       { type: 'page.create', pageId: 'pg_inicio', title: 'Inicio', route: '/inicio/', language: 'es' },
-      { type: 'page.update', pageId: 'pg_inicio', linkTranslationTo: home }
+      { type: 'page.update', pageId: 'pg_inicio', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_accueil', title: 'Accueil', route: '/accueil/', language: 'fr' },
+      { type: 'page.update', pageId: 'pg_accueil', linkTranslationTo: home }
     );
     const saved = await ok(s.saveVersion('V1'));
     await edit(s, 'Remove Spanish', { type: 'page.remove', pageId: 'pg_inicio' });
@@ -187,6 +189,8 @@ describe('restoring one item of a saved version (#4619)', () => {
       { type: 'page.create', pageId: 'pg_portada', title: 'Portada', route: '/portada/', language: 'es' },
       { type: 'page.update', pageId: 'pg_portada', linkTranslationTo: home }
     );
+    // The group outlives the removal, its French version still with its Home.
+    expect(s.state.pages.pg_portada.translationGroup).toBe(s.state.pages.pg_accueil.translationGroup);
     const { review } = await ok(s.reviewVersion(saved.id!));
     const r = await s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath('pg_inicio'))!);
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^“Inicio” can’t be restored on its own: /) });
