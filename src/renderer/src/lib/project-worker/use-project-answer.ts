@@ -68,8 +68,12 @@ export function useProjectAnswer<Output>(
   const sameOpening = !!h && !!live && h.opening === live.opening;
   if (state && !exact && !sameOpening) {
     if (key) h = null;
-    else ((h = held.current = work(state)), (exact = true));
+    else {
+      h = held.current = work(state);
+      exact = true;
+    }
   }
+
 
   useEffect(() => {
     if (!key) return;
