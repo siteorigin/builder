@@ -35,7 +35,7 @@ import {
   eachAtMost,
   ensureDir,
   ensureParents,
-  fileThere,
+  pathExists,
   FolderPass,
   inBatches,
   landingDir,
@@ -333,7 +333,7 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
 async function unstoredBlobs(session: WritesHost, named: Map<string, string>): Promise<Map<string, string>> {
   const versions = [...named];
   perf.count('files.stats', versions.length);
-  const stored = await inBatches(versions, ([h]) => fileThere(session.local('history', 'blobs', `${h}.json`)));
+  const stored = await inBatches(versions, ([h]) => pathExists(session.local('history', 'blobs', `${h}.json`)));
   return new Map(versions.filter((_, i) => !stored[i]));
 }
 
@@ -1243,14 +1243,7 @@ export async function publishGeneratedNow(
       const dropped = await fs.rm(variant).then(
         () => true,
         async (e: unknown) => {
-          if (
-            isMissing(e) ||
-            !(await fs.stat(variant).then(
-              () => true,
-              () => false
-            ))
-          )
-            return false;
+          if (isMissing(e) || !(await pathExists(variant))) return false;
           throw e;
         }
       );

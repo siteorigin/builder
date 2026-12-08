@@ -12,12 +12,12 @@ export const sha = (data: string | Buffer) => createHash('sha256').update(data).
  * to open (and an unreadable file would look like a missing one).
  */
 /**
- * Whether a file is at `p`, a link followed to what it leads to as `existsSync` does, asked without blocking the main
+ * Whether something is at `p`, a link followed to what it leads to: `existsSync`, asked without blocking the main
  * thread. Anything that cannot be looked at counts as not there.
  */
-export function fileThere(p: string): Promise<boolean> {
+export function pathExists(p: string): Promise<boolean> {
   return fs.stat(p).then(
-    (st) => st.isFile(),
+    () => true,
     () => false
   );
 }
