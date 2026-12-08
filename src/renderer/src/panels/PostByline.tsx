@@ -19,6 +19,7 @@ import {
 } from '../lib/bylines';
 import { getState, shownAt } from '../store';
 import { Field, SwitchRow } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 
 /** What the combobox offers for what is typed: an author of the directory, a name for this post alone, or a new author. */
 type BylineOption =
@@ -440,52 +441,56 @@ export function PostByline({
                     )}
                     <span className="byline-actions">
                       {!profile && renaming?.from !== c.credit && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Rename ${name}`}
-                          title="Rename"
-                          data-rename={creditKey(c.credit)}
-                          disabled={disabled}
-                          onClick={() => setRenaming({ from: c.credit, text: c.credit })}
-                        >
-                          <Pencil aria-hidden="true" />
-                        </button>
+                        <Tooltip label="Rename">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`Rename ${name}`}
+                            data-rename={creditKey(c.credit)}
+                            disabled={disabled}
+                            onClick={() => setRenaming({ from: c.credit, text: c.credit })}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       )}
                       {credits.length > 1 && (
                         <>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            aria-label={`Move ${name} earlier`}
-                            title="Move earlier"
-                            disabled={disabled || !earlier || !may(earlier)}
-                            onClick={() => void move(c, -1)}
-                          >
-                            <ArrowUp aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            aria-label={`Move ${name} later`}
-                            title="Move later"
-                            disabled={disabled || !later || !may(later)}
-                            onClick={() => void move(c, 1)}
-                          >
-                            <ArrowDown aria-hidden="true" />
-                          </button>
+                          <Tooltip label="Move earlier">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              aria-label={`Move ${name} earlier`}
+                              disabled={disabled || !earlier || !may(earlier)}
+                              onClick={() => void move(c, -1)}
+                            >
+                              <ArrowUp aria-hidden="true" />
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Move later">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              aria-label={`Move ${name} later`}
+                              disabled={disabled || !later || !may(later)}
+                              onClick={() => void move(c, 1)}
+                            >
+                              <ArrowDown aria-hidden="true" />
+                            </button>
+                          </Tooltip>
                         </>
                       )}
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Remove ${name} from the byline`}
-                        title="Remove"
-                        disabled={disabled || !may(without)}
-                        onClick={() => void remove(c)}
-                      >
-                        <X aria-hidden="true" />
-                      </button>
+                      <Tooltip label="Remove">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Remove ${name} from the byline`}
+                          disabled={disabled || !may(without)}
+                          onClick={() => void remove(c)}
+                        >
+                          <X aria-hidden="true" />
+                        </button>
+                      </Tooltip>
                     </span>
                   </li>
                 );
