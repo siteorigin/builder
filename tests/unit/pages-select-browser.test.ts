@@ -40,8 +40,9 @@ const ENTRY = [
 const BRIDGE = `
   window.applied = [];
   const any = (path) => new Proxy(function () {}, {
-    // A platform of its own, so Control is the panel's modifier whatever machine runs the test.
-    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : !path && key === 'platform' ? 'linux' : any(path ? path + '.' + key : key)),
+    // The machine's own platform: Chromium on a Mac turns Control+click into a context menu, so there the panel's
+    // modifier (and the test's) is Command.
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : !path && key === 'platform' ? window.__platform : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.apply') return (window.applied.push(args[0]), new Promise(() => {}));
       return any('');
@@ -138,7 +139,7 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${packs}; window.__dir = '/sites/one';</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${packs}; window.__dir = '/sites/one'; window.__platform = ${JSON.stringify(process.platform)};</script><script src="/app.js"></script>`
       });
     });
     try {
@@ -151,8 +152,8 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
     }
   }
 
-  /** Ctrl+click, the panel's modifier off a Mac (the bridge says the platform is Linux). */
-  const modClick = (page: Page, id: string) => row(page, id).click({ modifiers: ['Control'] });
+  /** Cmd+click on a Mac, Ctrl+click elsewhere, as the panel reads it on the platform the bridge reports. */
+  const modClick = (page: Page, id: string) => row(page, id).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
 
   it('starts with Cmd/Ctrl+click, picks by click and Shift+click range, never Home, and ends with Escape', () =>
     withPanel(async (page) => {

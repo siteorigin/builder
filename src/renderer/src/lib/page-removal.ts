@@ -2,6 +2,7 @@ import type { ProjectState } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
+import { introducedProblems } from '@pipeline/validate';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { dropHeaderLinks, dropOwnMenuLinks, followsPageOrder, menuItems } from '@engine/header-order';
 import { elementIds, pageIds, planSectionPick } from '@generator/checks';
@@ -100,6 +101,18 @@ export function withoutCards(state: ProjectState, pageId: string): ProjectState 
     const at = card ? card.items.indexOf(card.item) : -1;
     if (at >= 0) card!.items.splice(at, 1);
   }
+  return view;
+}
+
+/** The project with the cards for every one of `pageIds` out of their page lists, in one copy. */
+function withoutCardsOf(state: ProjectState, pageIds: readonly string[]): ProjectState {
+  if (!pageIds.some((id) => pageLinkUses(state, id).some((u) => u.card))) return state;
+  const view = structuredClone(state);
+  for (const id of pageIds)
+    for (const { card } of pageLinkUses(view, id)) {
+      const at = card ? card.items.indexOf(card.item) : -1;
+      if (at >= 0) card!.items.splice(at, 1);
+    }
   return view;
 }
 
@@ -262,23 +275,43 @@ export function planBulkPageRemoval(
     return refuse('Choose a published page for their links to open.');
   // Links held on a page that goes too go with it: they are not the rest of the site's.
   const outside = (u: PageLinkUse) => !(u.owner.kind === 'page' && going.has(u.owner.id));
-  const operations: EditOperation[] = [];
-  let working = state;
-  for (const pageId of targets) {
-    const review = reviewPageRemoval(working, pageId, replacement);
-    plan.uses.push(...review.uses.filter(outside));
-    plan.cards.push(...review.cards.filter(outside));
-    plan.menu.push(...review.menu, ...review.footer);
-    const op: EditOperation = { type: 'page.remove', pageId, replacementPageId: replacement, sectionsToTop: true };
-    // The dry run, one removal at a time, each on what the ones before it left.
-    try {
-      working = applyOperations(working, [op]).state;
-    } catch (e) {
-      const why = (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([^)]*\):\s*/, '');
-      return refuse(`“${state.pages[pageId].title}” can’t be deleted: ${why}`);
-    }
-    operations.push(op);
+  const operations: EditOperation[] = targets.map((pageId) => ({
+    type: 'page.remove',
+    pageId,
+    replacementPageId: replacement,
+    sectionsToTop: true
+  }));
+  // The dry run: the whole batch on a copy, as the engine will apply it.
+  let after: ProjectState;
+  try {
+    after = applyOperations(state, operations).state;
+  } catch (e) {
+    const failed = e instanceof Error ? /^Operation (\d+) /.exec(e.message) : null;
+    const why = (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([^)]*\):\s*/, '');
+    const page = failed ? state.pages[targets[Number(failed[1]) - 1]] : undefined;
+    return refuse(page ? `“${page.title}” can’t be deleted: ${why}` : why);
   }
+  // A section the rest of the site links to that only a removed card showed is gone: the link would open nowhere in
+  // particular, and the site could not be exported.
+  const stranded = introducedProblems(state, after).find((d) => d.code === 'LINK_SECTION_MISSING');
+  if (stranded) return refuse(`Deleting these pages leaves a link going to a section that is no longer there. ${stranded.message}`);
+  // What each removal changes, as the batch reaches it: on what the removals before it left, with the cards for the
+  // pages still to go already out of their lists (a link inside one goes with it, and is not the rest of the site's).
+  let working = state;
+  targets.forEach((pageId, i) => {
+    const view = withoutCardsOf(working, targets.slice(i + 1));
+    const review = reviewPageRemoval(view, pageId, replacement);
+    plan.uses.push(...review.uses.filter(outside));
+    plan.menu.push(...review.menu, ...review.footer);
+    plan.cards.push(...pageLinkUses(working, pageId).filter((u) => u.card && outside(u)));
+    // A step the batch only passes through (a language the next removal settles) can be refused on its own: the
+    // rest is reviewed on the project as it stands.
+    try {
+      working = applyOperations(working, [operations[i]]).state;
+    } catch {
+      /* keep reviewing against the last state that applied */
+    }
+  });
   return { ...plan, blocked: null, operations };
 }
 
