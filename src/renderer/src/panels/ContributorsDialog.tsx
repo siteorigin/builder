@@ -577,6 +577,8 @@ function NewLinkForm({
   const [days, setDays] = useState<InviteWindow>(DEFAULT_INVITE_WINDOW);
   const [photos, setPhotos] = useState(false);
   const [instructions, setInstructions] = useState('');
+  /** An Editor who reviews the writer's work first (#4345): a second link, made with this one. */
+  const [reviewer, setReviewer] = useState('');
   const [autoAccept, setAutoAccept] = useState(false);
   /** The host Auto-deploy was turned on for: on only while it is the host the project publishes to now. */
   const [deployTo, setDeployTo] = useState<string | null>(null);
@@ -635,7 +637,9 @@ function NewLinkForm({
 
   const trusted = role !== 'contributor';
   const asked = withPage(chosen);
-  const ready = !!name.trim() && asked.length > 0 && room > 0 && !busy;
+  const pairing = role !== 'editor' && !!reviewer.trim();
+  // A writer with an Editor takes two links' room.
+  const ready = !!name.trim() && asked.length > 0 && room >= (pairing ? 2 : 1) && !busy;
   const create = async () => {
     if (!ready) return;
     setBusy(true);
@@ -649,7 +653,8 @@ function NewLinkForm({
         // A page title typed and not yet added is one of them: it is never lost.
         targets: asked,
         instructions,
-        trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null }
+        trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null },
+        reviewer: pairing ? { name: reviewer.trim() } : null
       })
     );
     setBusy(false);
@@ -720,6 +725,26 @@ function NewLinkForm({
               }}
             />
           </Field>
+          {role !== 'editor' && (
+            <Field
+              label="Ask an Editor to review"
+              controlId={`${uid}-reviewer`}
+              hint={
+                pairing && room < 2
+                  ? 'The Editor’s link takes a second link’s room, and this project has room for one more. Revoke a link to make room.'
+                  : 'Optional. Builder makes a second link for them: they read what this writer sends and recommend what to do. You decide, and Auto-accept can still accept the writer’s work before they read it.'
+              }
+            >
+              <input
+                id={`${uid}-reviewer`}
+                className="input"
+                value={reviewer}
+                maxLength={200}
+                placeholder="The Editor’s name"
+                onChange={(e) => setReviewer(e.target.value)}
+              />
+            </Field>
+          )}
           <Field label="What they can write" controlId={`${uid}-add`}>
             {chosen.length > 0 && (
               <ul className="contributors-chosen">

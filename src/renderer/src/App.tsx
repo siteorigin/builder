@@ -695,8 +695,9 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'delete-pages' ||
     // Write missing alt text, whose run is one opening's and ends with it (#4266).
     kind === 'alt-run' ||
-    // Contributor links, whose links and requests are one opening's (#4344).
-    kind === 'contributors'
+    // Contributor links, whose links and requests are one opening's (#4344), and the Review Inbox (#4345).
+    kind === 'contributors' ||
+    kind === 'review'
     ? { modal: null }
     : {};
 }

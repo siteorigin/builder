@@ -7,6 +7,9 @@
  * The owner's word on a grant (issuing it, revoking it, or the trust in it) is taken here: in this process at once
  * (TrustFence), so an unattended save already under way is stopped by it, then in the key store, then at the relay
  * (where what could not be said yet is said again by the sync until it is).
+ *
+ * So is the owner's word on what the sync kept (#4345, editorial/review.ts): the Review Inbox reads it, and a decision
+ * lands in turn with the unattended approvals, never beside one.
  */
 import { join } from 'node:path';
 import type { EditOperation, ApplyResult } from '@shared/ops';
@@ -16,7 +19,7 @@ import { websitePrint } from '../later-edits';
 import type { ProjectSession } from '../project/session';
 import { sanitizeContributorPictureInWorker } from '../project/assets';
 import { considerUnattended, TrustFence, type ApprovalDeps, type DeployResult } from '../editorial/approval';
-import { createInvitation } from '@shared/editorial/bootstrap';
+import { createInvitation, grantPublicKey } from '@shared/editorial/bootstrap';
 import type { InvitationPayload } from '@shared/editorial/briefs';
 import { newId } from '@shared/editorial/bytes';
 import { MAX_GRANTS } from '@shared/editorial/limits';
@@ -34,8 +37,17 @@ import {
   type TrustInput
 } from '@shared/editorial/management';
 import { RELAY_URL_ENV, type ResolvedRelayUrl } from '@shared/live/relay-url';
-import { applyPageProposal } from '../editorial/apply-pages';
-import { decideEntryProposal } from '../editorial/entries';
+import { applyPageProposal, type PageApplyHost } from '../editorial/apply-pages';
+import { decideEntryProposal, SAVED_NOTHING, type DecisionSession } from '../editorial/entries';
+import { decideReview, finishReplies, reviewDetail, reviewInbox, reviewMedia, type ReviewSource } from '../editorial/review';
+import type {
+  ReviewDecisionInput,
+  ReviewDecisionResult,
+  ReviewDetail,
+  ReviewInbox,
+  ReviewMedia,
+  ReviewRef
+} from '@shared/editorial/review';
 import { EDITORIAL_SPOOL, stageSubmission } from '../editorial/intake';
 import { contributorTargets, draftAssignments, inviteFor, reissueAssignments } from '../editorial/invite';
 import {
@@ -87,8 +99,13 @@ export interface EditorialHost {
   publishTarget(s: ProjectSession): Promise<ContributorHost | null>;
   /** How requests reach the relay: the platform's own when absent (a test passes its simulator's). */
   transport?: MailboxTransport;
+  /** What the Review Inbox lists may have changed (#4345): something was kept, decided or approved unattended. */
+  reviewChanged?(): void;
   log(message: string): void;
 }
+
+/** The inbox of a project with no contributions. */
+const EMPTY_INBOX: ReviewInbox = { waiting: { all: 0, entries: 0, pages: 0, byCollection: {} }, threads: [] };
 
 /** How long issuing or revoking a link waits for the sync to tell the relay, so the dialog can say it has. */
 const SETTLE_WAIT_MS = 5_000;
@@ -148,6 +165,8 @@ export class EditorialService {
           createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: this.host.transport }),
         event: (e) => {
           if (e.kind === 'refused') return;
+          // A reply reached the relay: the inbox stops saying it is waiting to.
+          if (e.kind === 'sent') return this.reviewChanged(running);
           // Holding the lease (again): what was kept before and never finished is looked at once more.
           if (e.kind === 'holding') return this.recover(running, staging, binding.mailboxId);
           // One at a time, after what came before: an Editor's acceptance is looked at once its submission was.
@@ -155,7 +174,8 @@ export class EditorialService {
             .then(() =>
               this.running === running ? considerUnattended(this.approvalDeps(running), binding.mailboxId, e.submissionId) : undefined
             )
-            .catch((err: unknown) => this.host.log(`editorial approval: ${(err as Error).message}`));
+            .catch((err: unknown) => this.host.log(`editorial approval: ${(err as Error).message}`))
+            .then(() => this.reviewChanged(running));
         },
         log: (m) => this.host.log(m)
       })
@@ -173,7 +193,17 @@ export class EditorialService {
             this.host.log(`editorial approval: ${(err as Error).message}`)
           );
       }
+      // The owner's approvals whose answer a stop kept from being sealed: sealed now, and sent.
+      const src = this.running === running ? await this.reviewSource(running.session).catch(() => null) : null;
+      if (src && (await finishReplies(src).catch((err: unknown) => (this.host.log(`editorial review: ${(err as Error).message}`), false))))
+        running.sync.wake();
+      this.reviewChanged(running);
     });
+  }
+
+  /** Tell the editor its Review Inbox may have changed, while `running` is still the project's. */
+  private reviewChanged(running: Running): void {
+    if (this.running === running) this.host.reviewChanged?.();
   }
 
   /** The project is closing: its sync stops and lets the lease go; nothing more is approved in it. */
@@ -341,15 +371,30 @@ export class EditorialService {
     return { autoAccept: true, autoDeploy: { bindingId: target.bindingId } };
   }
 
-  /** A new link, from what the owner chose (InviteDraft): the grant it is issued under. */
-  async issue(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
+  /** The links being made, one at a time. */
+  private issuing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * A new link, from what the owner chose (InviteDraft): the grant it is issued under. One at a time, so the room a
+   * writer and the Editor who reviews their work need is counted, and both kept, before another link takes any of it.
+   */
+  issue(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
+    const made = this.issuing.then(() => this.issueNow(s, draft));
+    this.issuing = made.catch(() => undefined);
+    return made;
+  }
+
+  private async issueNow(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
     const running = this.runningFor(s);
     const a = await this.keys.authority(running.copy);
     if (!a) throw new EditorialKeyError('This folder does not receive the project’s contributions.');
     // Said before anything is made; the key store makes the room itself, as it keeps the new link (issueGrant).
     const now = Date.now();
-    if (a.grants.filter((g) => !EditorialService.spent(g, now)).length >= MAX_GRANTS)
-      throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
+    const reviewer = draft.role === 'editor' ? null : (draft.reviewer ?? null);
+    if (a.grants.filter((g) => !EditorialService.spent(g, now)).length > MAX_GRANTS - (reviewer ? 2 : 1))
+      throw new EditorialKeyError(
+        `This project has as many working links as it can keep (${MAX_GRANTS})${reviewer ? ' for a writer and an Editor' : ''}. Revoke one to make room.`
+      );
     const policy = await this.policyFor(s, draft.role, draft.trust);
     const ref = { grantId: newId(), generation: 1 };
     const payload = await inviteFor(
@@ -366,6 +411,24 @@ export class EditorialService {
       },
       Date.now()
     );
+    if (reviewer) {
+      // The Editor's link first, reviewing exactly the writer's briefs, so the relay knows the reviewer the writer's
+      // grant names by the time it is registered; the writer's submissions are then sealed to it as well.
+      const editorRef = { grantId: newId(), generation: 1 };
+      const editor = await inviteFor(
+        s.state,
+        a,
+        { ...editorRef, role: 'editor', name: reviewer.name, authorId: null, days: draft.days, allowAttachments: false, assignments: [] },
+        Date.now()
+      );
+      editor.reviewing = payload.assignments.map((x) => x.brief);
+      editor.writers = [{ ...ref, name: draft.name.trim().slice(0, 200) }];
+      const named = { ...editorRef, keyId: editor.grant.scope.keyId };
+      const encryptionKey = await grantPublicKey(editor.grantKey);
+      payload.grant.scope.assignments = payload.grant.scope.assignments.map((x) => ({ ...x, reviewers: [{ kind: 'grant', ...named }] }));
+      payload.assignments = payload.assignments.map((x) => ({ ...x, reviewers: [{ ...editorRef, encryptionKey }] }));
+      await this.issueGrant(running, editor, { name: reviewer.name.trim(), policy: NO_TRUST, authorId: null, days: draft.days });
+    }
     await this.issueGrant(running, payload, { name: draft.name.trim(), policy, authorId: draft.authorId, days: draft.days });
     await this.settled(running, ref, (g) => !g.unregistered);
     return ref;
@@ -574,6 +637,133 @@ export class EditorialService {
     };
   }
 
+  /** The project open in `s` as a decision about an entry lands in it, saved only while `still()`. */
+  private decisionSession(s: ProjectSession, still: () => boolean): DecisionSession {
+    return {
+      get state() {
+        return s.state;
+      },
+      get revision() {
+        return s.revision;
+      },
+      apply: (
+        batch: { operations: EditOperation[]; expectedRevision?: number },
+        opts: { label: string; source: 'user'; editorialSync: EditorialSyncGrant; stillWanted: () => boolean }
+      ): Promise<ApplyResult> => s.apply(batch, { ...opts, stillWanted: () => opts.stillWanted() && still(), codeAllowed: false }),
+      withImport: (fn) => s.withImport(fn)
+    };
+  }
+
+  /** The project open in `s` as a page proposal lands in it, while `open()`. */
+  private pageHost(s: ProjectSession, open: () => boolean): PageApplyHost {
+    return {
+      dir: s.dir,
+      state: (): ProjectState => s.state,
+      revision: () => s.revision,
+      open,
+      importPicture: (image, known) => this.host.importPicture(s, image, known),
+      apply: (batch, opts) => s.apply(batch, { ...opts, source: 'user', codeAllowed: false })
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // The Review Inbox (#4345, editorial/review.ts)
+  // -------------------------------------------------------------------------
+
+  /** What the inbox reads of the project open in `s`, or null when it takes no contributions. */
+  private async reviewSource(s: ProjectSession): Promise<ReviewSource | null> {
+    const a = await this.keys.authority(copyOf(s));
+    return a ? { staging: createEditorialStaging(s.dir), authority: a, state: () => s.state } : null;
+  }
+
+  /** Every thread of contributors' work the project kept, and how many wait for the owner. */
+  async reviewList(s: ProjectSession): Promise<ReviewInbox> {
+    const src = await this.reviewSource(s);
+    return src ? reviewInbox(src) : EMPTY_INBOX;
+  }
+
+  /** One round of a thread compared with the project, with what the owner may decide of it. */
+  async reviewDetail(s: ProjectSession, ref: ReviewRef): Promise<ReviewDetail> {
+    const src = await this.reviewSource(s);
+    if (!src) throw new Error('That submission is not in this project’s inbox.');
+    return reviewDetail(src, ref);
+  }
+
+  /** An attached photo of a round, as it was sanitized and kept. */
+  async reviewMedia(s: ProjectSession, ref: ReviewRef, attachmentId: string): Promise<ReviewMedia> {
+    const src = await this.reviewSource(s);
+    if (!src) throw new Error('That photo is not kept in this project.');
+    return reviewMedia(src, ref, attachmentId);
+  }
+
+  /**
+   * The owner's decision about a round, landed in turn with the unattended approvals and every other decision, and
+   * sealed to its writer when it is the last word. Only in the folder that receives the project's contributions.
+   */
+  reviewDecide(s: ProjectSession, input: ReviewDecisionInput): Promise<ReviewDecisionResult> {
+    const running = this.runningFor(s);
+    const host = this.host;
+    const open = () => this.running === running && host.stillOpen(s) && !host.aiBusy();
+    const run = async (): Promise<ReviewDecisionResult> => {
+      if (!open())
+        return {
+          status: 'refused',
+          message: host.aiBusy() ? 'The AI is making changes. Try again once it has finished.' : 'The project is no longer open.'
+        };
+      const src = await this.reviewSource(s);
+      if (!src) return { status: 'refused', message: 'This project no longer takes contributions.' };
+      const staging = src.staging;
+      return decideReview(
+        {
+          ...src,
+          landEntry: (ref, decision, opts) =>
+            host.serialImport(() =>
+              decideEntryProposal(
+                {
+                  session: this.decisionSession(s, open),
+                  staging,
+                  importImage: (name, bytes, known) => host.importImage(s, name, bytes, known),
+                  current: open
+                },
+                ref,
+                decision,
+                opts
+              )
+            ),
+          landPage: (ref, overrides, opts) =>
+            host.serialImport(() => s.withImport(() => applyPageProposal(this.pageHost(s, open), ref, overrides, opts))),
+          publishPage: async (pageId, title) => {
+            if (!open()) return { ok: false, reason: 'The project is no longer open.' };
+            const r = await s.apply(
+              { operations: [{ type: 'page.update', pageId, draft: false } as EditOperation], expectedRevision: s.revision },
+              { label: `Publish “${title.slice(0, 60)}”`, source: 'user', codeAllowed: false, stillWanted: open }
+            );
+            if (r.ok) return { ok: true };
+            // A save refused before it wrote anything leaves nothing to look at again.
+            return {
+              ok: false,
+              reason: r.error?.message ?? 'The page could not be published.',
+              unsure: !SAVED_NOTHING.has(r.error?.code ?? '')
+            };
+          },
+          replied: () => running.sync.wake()
+        },
+        input
+      );
+    };
+    const decided = running.queue.then(run);
+    running.queue = decided.then(
+      (r) => {
+        this.reviewChanged(running);
+        // An earlier version the owner answered may have held a later one back from Auto-accept: looked at again.
+        if (r.status === 'done' && (input.action === 'reject' || input.action === 'request-changes') && this.running === running)
+          this.recover(running, createEditorialStaging(s.dir), input.ref.mailboxId);
+      },
+      (err: unknown) => this.host.log(`editorial review: ${(err as Error).message}`)
+    );
+    return decided;
+  }
+
   private approvalDeps(running: Running): ApprovalDeps {
     const s = running.session;
     const host = this.host;
@@ -584,24 +774,12 @@ export class EditorialService {
       staging: createEditorialStaging(s.dir),
       fence: this.fence,
       holding: () => running.sync.period,
+      state: () => s.state,
       approveEntry: (ref, proposal, still) =>
         host.serialImport(() =>
           decideEntryProposal(
             {
-              session: {
-                get state() {
-                  return s.state;
-                },
-                get revision() {
-                  return s.revision;
-                },
-                apply: (
-                  batch: { operations: EditOperation[]; expectedRevision?: number },
-                  opts: { label: string; source: 'user'; editorialSync: EditorialSyncGrant; stillWanted: () => boolean }
-                ): Promise<ApplyResult> =>
-                  s.apply(batch, { ...opts, stillWanted: () => opts.stillWanted() && still(), codeAllowed: false }),
-                withImport: (fn) => s.withImport(fn)
-              },
+              session: this.decisionSession(s, still),
               staging: createEditorialStaging(s.dir),
               importImage: (name, bytes, known) => host.importImage(s, name, bytes, known),
               current: () => open() && still()
@@ -615,14 +793,7 @@ export class EditorialService {
         host.serialImport(() =>
           s.withImport(() =>
             applyPageProposal(
-              {
-                dir: s.dir,
-                state: (): ProjectState => s.state,
-                revision: () => s.revision,
-                open: () => open() && still(),
-                importPicture: (image, known) => host.importPicture(s, image, known),
-                apply: (batch, opts) => s.apply(batch, { ...opts, source: 'user', codeAllowed: false })
-              },
+              this.pageHost(s, () => open() && still()),
               ref,
               {},
               { unattended: proposal }

@@ -42,6 +42,7 @@ const { publishedState } = await import('@engine/published-state');
 const { issueEntryBrief } = await import('@pipeline/editorial-entries');
 const { createEditorialStaging, EDITORIAL_DIR } = await import('../../src/main/editorial/staging');
 const { decideEntryProposal, editorialEntryId } = await import('../../src/main/editorial/entries');
+const { placeToken } = await import('@shared/editorial/review');
 type Session = InstanceType<typeof ProjectSession>;
 type Staging = ReturnType<typeof createEditorialStaging>;
 
@@ -191,6 +192,20 @@ const records = (dir: string, kind: string) =>
   existsSync(join(dir, EDITORIAL_DIR, kind)) ? readdirSync(join(dir, EDITORIAL_DIR, kind)) : [];
 
 describe('deciding a new entry', () => {
+  it('makes nothing of a plain approval of a new entry, shown as public already, once the entry is gone (#4345)', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, null, (d) => {
+      d.title = 'Autumn fair';
+    });
+    // Approve, not Approve and publish: what the owner was shown was an entry on the website already.
+    expect(await decideEntryProposal(deps, ref, 'approve', { publish: false })).toMatchObject({ status: 'refused' });
+    expect(stories(s)[editorialEntryId(ref)]).toBeUndefined();
+    expect(records(dir, 'decisions')).toHaveLength(0);
+    // Accepting it as a draft makes it all the same: a draft is never public.
+    expect(await decideEntryProposal(deps, ref, 'accept-draft', { publish: false })).toMatchObject({ status: 'created' });
+    expect(stories(s)[editorialEntryId(ref)]).toMatchObject({ draft: true });
+  });
+
   it('accepts it as a draft entry, promoting only the picture it places, and records the decision once', async () => {
     const { dir, s, staging, deps, imported } = await setup();
     const before = images(s.state).length;
@@ -356,6 +371,67 @@ describe('deciding a revision', () => {
     });
     expect(s.revision).toBe(revision);
     expect(records(dir, 'intents')).toEqual([]);
+  });
+
+  it('lands the owner’s choice at each place both changed, only while the place holds what the choice saw (#4345)', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => {
+      d.title = 'Writer’s title';
+      d.excerpt = 'Writer’s summary.';
+      d.seo.title = 'Writer’s search title';
+    });
+    await s.apply(
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Host’s title', excerpt: 'Host’s summary.' }
+        ]
+      },
+      { label: 'Retitle' }
+    );
+    // A choice made against what the entry held before the host's change is no choice about it now.
+    const stale = await decideEntryProposal(deps, ref, 'approve', {
+      choices: [
+        { place: 'title', take: 'writer', current: placeToken('Spring open day') },
+        { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+      ]
+    });
+    // The title's choice saw another value, so it is asked again; the summary's holds, and is no conflict.
+    expect(stale.status).toBe('conflict');
+    expect((stale as { conflicts: { path: string; conflict: boolean }[] }).conflicts.map((c) => [c.path, c.conflict])).toEqual([
+      ['title', true],
+      ['excerpt', false]
+    ]);
+    expect(stories(s).en_live1.title).toBe('Host’s title');
+
+    // Keeping their own title, then putting it back as the brief had it: asked again, never taken for the writer's.
+    const retitle = (title: string) =>
+      s.apply({ operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title }] }, { label: 'Retitle' });
+    await retitle('Spring open day');
+    const restored = await decideEntryProposal(deps, ref, 'approve', {
+      choices: [
+        { place: 'title', take: 'mine', current: placeToken('Host’s title') },
+        { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+      ]
+    });
+    expect(restored.status).toBe('conflict');
+    expect(stories(s).en_live1.title).toBe('Spring open day');
+    await retitle('Host’s title');
+
+    expect(
+      await decideEntryProposal(deps, ref, 'approve', {
+        choices: [
+          { place: 'title', take: 'writer', current: placeToken('Host’s title') },
+          { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+        ]
+      })
+    ).toMatchObject({ status: 'updated' });
+    // The writer's title over the host's, the host's summary kept, and the place only the writer changed landed.
+    expect(stories(s).en_live1).toMatchObject({
+      title: 'Writer’s title',
+      excerpt: 'Host’s summary.',
+      seo: { title: 'Writer’s search title' },
+      draft: false
+    });
   });
 });
 

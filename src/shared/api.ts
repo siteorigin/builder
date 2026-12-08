@@ -147,6 +147,7 @@ import type { LockChanged, LockCommand, LockView } from './live/element-locks';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
 import type { ContributorsResult, ContributorsView, ContributorTargets, GrantRef, InviteDraft, TrustInput } from './editorial/management';
+import type { ReviewDecisionInput, ReviewDecisionResult, ReviewDetail, ReviewInbox, ReviewMedia, ReviewRef } from './editorial/review';
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 import type { SourceTable } from './csv-source';
 
@@ -4370,6 +4371,14 @@ export interface BuilderApi {
     editorialRevoke(opening: string, ref: GrantRef): Promise<ContributorsResult<null>>;
     /** Put a link on the clipboard, while it can still be claimed. The editor never sees it. */
     editorialCopyLink(opening: string, ref: GrantRef): Promise<ContributorsResult<null>>;
+    /** The Review Inbox (#4345): every thread of contributors' work the project kept, and how many wait for the owner. */
+    editorialReviewList(opening: string): Promise<ContributorsResult<ReviewInbox>>;
+    /** One round of a thread compared with the project, with what the owner may decide of it. */
+    editorialReviewDetail(opening: string, ref: ReviewRef): Promise<ContributorsResult<ReviewDetail>>;
+    /** An attached photo of a round, as it was sanitized and kept. */
+    editorialReviewMedia(opening: string, ref: ReviewRef, attachmentId: string): Promise<ContributorsResult<ReviewMedia>>;
+    /** Accept as a draft, approve, reject or ask for changes: landed in the project, and told to the writer. */
+    editorialReviewDecide(opening: string, input: ReviewDecisionInput): Promise<ContributorsResult<ReviewDecisionResult>>;
     /** Connect the site to the store `draft` names once a test of it passes; another store gets a new connection ID. */
     shopifySave(request: { draft: ShopifyDraft }, opening: string): Promise<ShopifySaved>;
     /** Disconnect the site from its store, with the endpoints installed for it while they are unchanged. */
@@ -5101,6 +5110,8 @@ export interface BuilderApi {
    */
   on(channel: 'project:changed', cb: (snap: ProjectSnapshot) => void): () => void;
   on(channel: 'project:closed', cb: () => void): () => void;
+  /** What the Review Inbox lists may have changed (#4345): contributors' work came in, or was decided. */
+  on(channel: 'editorial:review-changed', cb: () => void): () => void;
   /** A theme was installed or removed (Settings → Themes): the catalogue as it is now. */
   on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;

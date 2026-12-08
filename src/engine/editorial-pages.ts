@@ -7,8 +7,10 @@
  * text. A page-copy worksheet (`page-copy`) is every piece of copy a Copy Editor may change on one designed page, in the
  * order the page shows it, each named by where it lives so the owner's Builder puts a change back where it came from.
  *
- * Both are checked against the page as it is when the answer is applied: a prose page's parts whole (its base digest),
- * a worksheet's field by field, so an owner's edit elsewhere on the page never stands in the way. A worksheet's edits
+ * Both are checked against the page as it is when the answer is applied, place by place (#4345): a revised prose page's
+ * title, search text and each part, a worksheet's each field. The writer's change lands where the page is still as the
+ * brief showed it, an owner's edit elsewhere on the page never stands in the way, and where both changed a place the
+ * owner chooses which to keep (PlaceChoice). A worksheet's edits
  * are a Copy Editor's (shared/live/copy-editor.ts), and whoever saves them holds the project they leave to
  * copyEditorBatchProblem, so no layout, style, link or form destination can change through one.
  */
@@ -44,6 +46,7 @@ import {
   type ImageSource
 } from '@shared/editorial/content';
 import { EDITORIAL_VERSION } from '@shared/editorial/limits';
+import { placeToken, type PlaceChoice } from '@shared/editorial/review';
 import type { EditOperation } from '@shared/ops';
 import { articleOnly, spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
@@ -627,14 +630,139 @@ export interface PageConflict {
  * moved on since the brief; `problem` when the proposal cannot be applied as it is.
  */
 export type PageProposalResult =
-  | { ok: true; pageId: string; trusted: EditOperation[]; copy: EditOperation[] | null; operations: EditOperation[] }
+  | {
+      ok: true;
+      pageId: string;
+      trusted: EditOperation[];
+      copy: EditOperation[] | null;
+      operations: EditOperation[];
+      /** The attachments the operations place, by ID: the only ones to promote into the library. */
+      attachments: string[];
+    }
   | { ok: false; problem: string; conflicts?: PageConflict[] };
+
+/**
+ * One place of a page proposal beside the page as it is now (#4345): a prose page's title, address, search title or
+ * description, or one of its parts (`region:<id>`), or one field of a worksheet (its field ID). Values are as a brief
+ * carries them.
+ */
+export interface PagePlace {
+  place: string;
+  label: string;
+  /** As the brief showed it. */
+  base: unknown;
+  /** As the page holds it now; undefined when it is gone. */
+  current: unknown;
+  /** As the writer proposes it: the brief's value where the writer left it. */
+  proposed: unknown;
+  /** placeToken of what the page holds there now: what an owner's choice there is bound to. */
+  token: string;
+  /** Whether the writer changed it. */
+  writer: boolean;
+  /** Whether the owner changed it since the brief (a place gone counts). */
+  owner: boolean;
+  /** Why it is no longer on the page as the brief had it. */
+  gone?: string;
+}
+
+function pagePlace(place: string, label: string, base: unknown, current: unknown, proposed: unknown, gone?: string): PagePlace {
+  return {
+    place,
+    label,
+    base,
+    current,
+    proposed,
+    token: placeToken(gone ? { gone } : current),
+    writer: !same(proposed, base),
+    owner: !!gone || !same(current, base),
+    ...(gone ? { gone } : {})
+  };
+}
+
+/**
+ * How a place lands: `write` the writer's value, `skip` it (the writer left it, the page holds it already, or the owner
+ * chose to keep their own), or `conflict`: both changed it, or it is gone, and the owner has not chosen. A choice made
+ * against another value than the page holds now is asked again, even where the page is back as the brief showed it:
+ * keeping their own value must never turn into taking the writer's.
+ */
+function settle(p: PagePlace, chosen: ReadonlyMap<string, PlaceChoice>): 'write' | 'skip' | 'conflict' {
+  if (!p.writer) return 'skip';
+  const c = chosen.get(p.place);
+  const stale = !!c && c.current !== p.token;
+  if (p.gone) return c && !stale && c.take === 'mine' ? 'skip' : 'conflict';
+  if (same(p.current, p.proposed)) return 'skip';
+  if (stale) return 'conflict';
+  if (!p.owner) return 'write';
+  return c?.take === 'mine' ? 'skip' : c?.take === 'writer' ? 'write' : 'conflict';
+}
+
+/** The attachments among pictures, each once. */
+const attachmentsOf = (sources: readonly ImageSource[]): string[] => [
+  ...new Set(sources.flatMap((s) => ('attachmentId' in s ? [s.attachmentId] : [])))
+];
+
+/** Each place of a prose page revision beside the page now; null when the page is gone. */
+function documentPagePlaces(state: ProjectState, brief: DocumentPageBrief, draft: DocumentPageDraft): PagePlace[] | null {
+  const page = brief.pageId ? own(state.pages, brief.pageId) : undefined;
+  if (!page) return null;
+  const snap = brief.snapshot;
+  const here = new Map(documentPageRegions(state, page.id).map((r) => [r.regionId, r]));
+  const written = new Map(draft.regions.map((r) => [r.regionId, r.blocks]));
+  const seo = { title: page.seo?.title ?? '', description: page.seo?.description ?? '' };
+  return [
+    // A title left empty keeps the page's.
+    pagePlace('title', 'Title', snap.title, page.title, draft.title.trim() || snap.title),
+    // The writer only suggests an address for a new page: an assigned page's stays its own.
+    pagePlace('route', 'Address', snap.routeHint, routeHintOf(page), snap.routeHint),
+    pagePlace('seo.title', 'Search title', snap.seo.title, seo.title, draft.seo.title),
+    pagePlace('seo.description', 'Search description', snap.seo.description, seo.description, draft.seo.description),
+    ...snap.regions.map((r) => {
+      const now = here.get(r.regionId);
+      return pagePlace(
+        `region:${r.regionId}`,
+        r.label,
+        r.blocks,
+        now ? toEditorialRichText(now.blocks) : undefined,
+        written.get(r.regionId) ?? r.blocks,
+        now ? undefined : 'no longer on the page'
+      );
+    })
+  ];
+}
+
+/** Each field of a worksheet beside the page now, in the brief's order; null when the page is gone. */
+function pageCopyPlaces(state: ProjectState, brief: PageCopyBrief, draft: PageCopyDraft): PagePlace[] | null {
+  if (!own(state.pages, brief.pageId)) return null;
+  const owner: OwnerRef = { kind: 'page', id: brief.pageId };
+  const slots = new Map(pageCopySlots(state, brief.pageId).map((s) => [locatorKey(s.locator), s]));
+  const changes = new Map(draft.changes.map((c) => [c.fieldId, c.value]));
+  return brief.sections.flatMap((s) =>
+    s.fields.map((field) => {
+      const slot = slots.get(locatorKey(placedLocator(state, owner, field.locator)));
+      const gone = !slot || slot.kind !== field.kind ? 'no longer on the page as copy to change' : undefined;
+      const proposed = changes.has(field.fieldId) ? changes.get(field.fieldId) : field.value;
+      return pagePlace(field.fieldId, field.label, field.value, gone ? undefined : slot!.value, proposed, gone);
+    })
+  );
+}
+
+/**
+ * Each place of a page proposal beside the page as it is now (#4345), in the brief's order: what the Review Inbox
+ * compares, and what an owner's choice (PlaceChoice) is bound to. Empty for a new page, which has none; null when the
+ * page it revises is gone.
+ */
+export function pageProposalPlaces(state: ProjectState, proposal: PageProposal): PagePlace[] | null {
+  if (proposal.brief.target === 'page-copy') return pageCopyPlaces(state, proposal.brief, proposal.draft as PageCopyDraft);
+  return proposal.brief.mode === 'create' ? [] : documentPagePlaces(state, proposal.brief, proposal.draft as DocumentPageDraft);
+}
 
 /** What the owner decides when it accepts a new page: the page's ID, and perhaps its title and address. */
 export interface NewPageChoice {
   pageId: string;
   title?: string;
   route?: string;
+  /** Make it public at once (an owner's Approve & publish, #4345), rather than as a draft. */
+  publish?: boolean;
 }
 
 /**
@@ -647,7 +775,8 @@ export async function compilePageProposal(
   state: ProjectState,
   proposal: PageProposal,
   promoted: ReadonlyMap<string, string>,
-  create?: NewPageChoice
+  create?: NewPageChoice,
+  choices?: readonly PlaceChoice[]
 ): Promise<PageProposalResult> {
   const resolve: ResolveImage = (source) => {
     if ('attachmentId' in source) return promoted.get(source.attachmentId) ?? null;
@@ -657,8 +786,8 @@ export async function compilePageProposal(
     if (!(await checkBriefDigest(proposal.brief)))
       return { ok: false, problem: 'The brief the proposal answers is not one this project issued as it is.' };
     if (proposal.brief.target === 'document-page')
-      return await compileDocumentPage(state, proposal.brief, proposal.draft as DocumentPageDraft, resolve, create);
-    return compilePageCopy(state, proposal.brief, proposal.draft as PageCopyDraft, resolve);
+      return await compileDocumentPage(state, proposal.brief, proposal.draft as DocumentPageDraft, resolve, create, choices);
+    return compilePageCopy(state, proposal.brief, proposal.draft as PageCopyDraft, resolve, choices);
   } catch (e) {
     if (e instanceof EditorialImageError) return { ok: false, problem: e.message };
     throw e;
@@ -728,7 +857,8 @@ async function compileDocumentPage(
   brief: DocumentPageBrief,
   draft: DocumentPageDraft,
   resolve: ResolveImage,
-  create?: NewPageChoice
+  create?: NewPageChoice,
+  choices?: readonly PlaceChoice[]
 ): Promise<PageProposalResult> {
   const offered = new Map(brief.snapshot.regions.map((r) => [r.regionId, r]));
   const written = new Map(draft.regions.map((r) => [r.regionId, r.blocks]));
@@ -745,7 +875,9 @@ async function compileDocumentPage(
     const route = create.route ?? (draft.routeHint !== '/' ? draft.routeHint : undefined);
     const owner: OwnerRef = { kind: 'page', id: create.pageId };
     const sections: EditOperation[] = [];
+    const placed: ImageSource[] = [];
     for (const region of brief.snapshot.regions) {
+      placed.push(...richTextImages(written.get(region.regionId) ?? region.blocks));
       const blocks = fromEditorialRichText(written.get(region.regionId) ?? region.blocks, resolve);
       const problem = proseProblem(blocks, region.label, true);
       if (problem) return { ok: false, problem };
@@ -758,48 +890,58 @@ async function compileDocumentPage(
         } as EditOperation);
     }
     const trusted: EditOperation[] = [
-      { type: 'page.create', pageId: create.pageId, title, ...(route ? { route } : {}), layoutId: 'intro', draft: true } as EditOperation
+      {
+        type: 'page.create',
+        pageId: create.pageId,
+        title,
+        ...(route ? { route } : {}),
+        layoutId: 'intro',
+        draft: !create.publish
+      } as EditOperation
     ];
     const search = { ...seo('seoTitle', draft.seo.title, ''), ...seo('description', draft.seo.description, '') };
     if (Object.keys(search).length) trusted.push({ type: 'page.update', pageId: create.pageId, ...search } as EditOperation);
     trusted.push(...sections);
-    return { ok: true, pageId: create.pageId, trusted, copy: null, operations: trusted };
+    return { ok: true, pageId: create.pageId, trusted, copy: null, operations: trusted, attachments: attachmentsOf(placed) };
   }
 
-  // A revision: only while every part the brief gave the writer, its title and its search text are as they were then.
+  // A revision, place by place (#4345): the writer's change lands where the owner left the page as the brief showed it,
+  // the owner's own change stands where the writer left a place alone, and where both changed it the owner chooses.
   const pageId = brief.pageId!;
   const page = own(state.pages, pageId);
-  if (!page) return { ok: false, problem: 'The page is no longer in the project.', conflicts: [{ id: pageId, reason: 'deleted' }] };
-  const here = new Map(documentPageRegions(state, pageId).map((r) => [r.regionId, r]));
-  const regions = brief.snapshot.regions.map((r) => here.get(r.regionId));
-  const gone = brief.snapshot.regions.filter((_, i) => !regions[i]).map((r) => ({ id: r.regionId, reason: 'no longer on the page' }));
-  if (gone.length) return { ok: false, problem: 'Part of the page the brief gave the writer is no longer there.', conflicts: gone };
-  const now = assignedSnapshot(
-    page,
-    (regions as ProseRegion[]).map((r, i) => ({ ...r, label: brief.snapshot.regions[i].label }))
-  );
-  const digest = await computeBaseDigest(brief.baseSalt, 'document-page', briefProjection({ ...brief, snapshot: now }));
-  if (digest !== brief.baseDigest) {
-    const changed: PageConflict[] = [];
-    if (now.title !== brief.snapshot.title) changed.push({ id: 'title', reason: 'changed since the brief' });
-    if (!same(now.seo, brief.snapshot.seo)) changed.push({ id: 'seo', reason: 'changed since the brief' });
-    if (now.routeHint !== brief.snapshot.routeHint) changed.push({ id: 'route', reason: 'changed since the brief' });
-    now.regions.forEach((r, i) => {
-      if (!same(r.blocks, brief.snapshot.regions[i].blocks)) changed.push({ id: r.regionId, reason: 'changed since the brief' });
-    });
-    return { ok: false, problem: 'The page changed since the brief was issued.', conflicts: changed };
-  }
+  const places = documentPagePlaces(state, brief, draft);
+  if (!page || !places)
+    return { ok: false, problem: 'The page is no longer in the project.', conflicts: [{ id: pageId, reason: 'deleted' }] };
+  const chosen = new Map((choices ?? []).map((c) => [c.place, c]));
+  const settled = new Map(places.map((p) => [p.place, settle(p, chosen)]));
+  const conflicts = places
+    .filter((p) => settled.get(p.place) === 'conflict')
+    .map((p): PageConflict => ({ id: p.place, reason: p.gone ?? 'changed since the brief' }));
+  if (conflicts.length)
+    return {
+      ok: false,
+      problem: places.some((p) => p.gone && settled.get(p.place) === 'conflict')
+        ? 'Part of the page the brief gave the writer is no longer there.'
+        : 'The page changed since the brief was issued.',
+      conflicts
+    };
+  const writes = (place: string) => settled.get(place) === 'write';
   const owner: OwnerRef = { kind: 'page', id: pageId };
   const trusted: EditOperation[] = [];
   const title = draft.title.trim();
-  const titled = title && title !== page.title;
-  const search = { ...seo('seoTitle', draft.seo.title, now.seo.title), ...seo('description', draft.seo.description, now.seo.description) };
+  const titled = writes('title') && title !== page.title;
+  const search = {
+    ...(writes('seo.title') ? { seoTitle: draft.seo.title } : {}),
+    ...(writes('seo.description') ? { description: draft.seo.description } : {})
+  };
   if (titled || Object.keys(search).length)
     trusted.push({ type: 'page.update', pageId, ...(titled ? { title } : {}), ...search } as EditOperation);
   // The page's introduction shows its title: it follows the title while it still says what the title said.
   const intro = titled ? introHeading(state, page) : null;
   if (intro) trusted.push({ type: 'instance.setProp', owner, nodeId: intro, prop: 'heading', value: title } as EditOperation);
-  for (const r of draft.regions) {
+  const here = new Map(documentPageRegions(state, pageId).map((r) => [r.regionId, r]));
+  const rewritten = draft.regions.filter((r) => writes(`region:${r.regionId}`));
+  for (const r of rewritten) {
     const region = here.get(r.regionId)!;
     const blocks = fromEditorialRichText(r.blocks, resolve);
     const problem = proseProblem(blocks, brief.snapshot.regions.find((x) => x.regionId === r.regionId)!.label, false);
@@ -811,7 +953,14 @@ async function compileDocumentPage(
         : ({ type: 'instance.setProp', owner, nodeId: region.locator.nodeId, prop: region.locator.prop, value: blocks } as EditOperation)
     );
   }
-  return { ok: true, pageId, trusted, copy: null, operations: trusted };
+  return {
+    ok: true,
+    pageId,
+    trusted,
+    copy: null,
+    operations: trusted,
+    attachments: attachmentsOf(rewritten.flatMap((r) => richTextImages(r.blocks)))
+  };
 }
 
 /** The page's own introduction, when its heading still says the page's title: the one place a page shows its title. */
@@ -825,41 +974,49 @@ function introHeading(state: ProjectState, page: PageDoc): string | null {
   return null;
 }
 
-function compilePageCopy(state: ProjectState, brief: PageCopyBrief, draft: PageCopyDraft, resolve: ResolveImage): PageProposalResult {
+function compilePageCopy(
+  state: ProjectState,
+  brief: PageCopyBrief,
+  draft: PageCopyDraft,
+  resolve: ResolveImage,
+  choices?: readonly PlaceChoice[]
+): PageProposalResult {
   const pageId = brief.pageId;
-  if (!own(state.pages, pageId))
-    return { ok: false, problem: 'The page is no longer in the project.', conflicts: [{ id: pageId, reason: 'deleted' }] };
+  const places = pageCopyPlaces(state, brief, draft);
+  if (!places) return { ok: false, problem: 'The page is no longer in the project.', conflicts: [{ id: pageId, reason: 'deleted' }] };
   const fields = new Map(brief.sections.flatMap((s) => s.fields.map((f) => [f.fieldId, f] as const)));
-  const slots = new Map(pageCopySlots(state, pageId).map((s) => [locatorKey(s.locator), s]));
+  const byField = new Map(places.map((p) => [p.place, p]));
+  const chosen = new Map((choices ?? []).map((c) => [c.place, c]));
   const owner: OwnerRef = { kind: 'page', id: pageId };
   const conflicts: PageConflict[] = [];
   const copy: EditOperation[] = [];
   const search: Record<string, string> = {};
+  const placed: ImageSource[] = [];
   for (const change of draft.changes) {
     const field = fields.get(change.fieldId);
     if (!field) return { ok: false, problem: 'A change is to a field the brief does not offer.' };
     if (!copyValueSchema(field).safeParse(change.value).success)
       return { ok: false, problem: `“${field.label}” holds a value of another kind.` };
-    // A value handed back as it was given is no change, whatever the page holds there now.
-    if (same(change.value, field.value)) continue;
-    const slot = slots.get(locatorKey(placedLocator(state, owner, field.locator)));
-    if (!slot || slot.kind !== field.kind) {
-      conflicts.push({ id: field.fieldId, reason: 'no longer on the page as copy to change' });
+    // A value handed back as it was given is no change, whatever the page holds there now; one the page holds already
+    // is landed; where the owner changed the field too, the owner chooses.
+    const place = byField.get(field.fieldId)!;
+    const how = settle(place, chosen);
+    if (how === 'conflict') {
+      conflicts.push({ id: field.fieldId, reason: place.gone ?? 'changed since the brief' });
       continue;
     }
-    if (!same(slot.value, field.value)) {
-      conflicts.push({ id: field.fieldId, reason: 'changed since the brief' });
-      continue;
-    }
+    if (how === 'skip') continue;
     if (mustShow(field.locator) && !shows(field.kind, change.value, state))
       return { ok: false, problem: `“${field.label}” is left empty: a copy editor rewords and replaces, but does not clear.` };
     const op = copyOperation(state, owner, field, change.value, resolve);
     if (op === 'search') search[(field.locator as Extract<CopyLocator, { at: 'page' }>).field] = change.value as string;
     else copy.push(op);
+    if (field.kind === 'image') placed.push(...imageRefSources(change.value));
+    if (field.kind === 'richtext') placed.push(...richTextImages(change.value));
   }
   if (conflicts.length) return { ok: false, problem: 'Parts of the page changed since the brief was issued.', conflicts };
   if (Object.keys(search).length) copy.push({ type: 'page.update', pageId, ...search } as EditOperation);
-  return { ok: true, pageId, trusted: [], copy, operations: copy };
+  return { ok: true, pageId, trusted: [], copy, operations: copy, attachments: attachmentsOf(placed) };
 }
 
 /** A list item's place as the placement holds the item now: by its own ID, or the default item's it was copied from. */

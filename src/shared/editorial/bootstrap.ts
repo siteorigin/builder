@@ -101,7 +101,7 @@ export function inviteDigest(sealed: SealedInvite): Promise<string> {
 }
 
 /** A grant key's raw X25519 public key, base64url, from its private scalar. */
-async function grantPublicKey(grantKey: string): Promise<string> {
+export async function grantPublicKey(grantKey: string): Promise<string> {
   const pair = await importHpkePrivateKey(fromBase64Url(grantKey)!);
   return toBase64Url(pair.publicKey);
 }

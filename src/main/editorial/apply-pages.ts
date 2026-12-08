@@ -27,6 +27,8 @@ import {
 } from '@engine/editorial-pages';
 import { applyOperations } from '@pipeline/apply';
 import { introducedProblems } from '@pipeline/validate';
+import type { PlaceChoice } from '@shared/editorial/review';
+import { SAVED_NOTHING } from './entries';
 import { createEditorialStaging, type StagedProposal, type SubmissionRef } from './staging';
 
 /** What accepting a proposal needs of the open project. */
@@ -53,14 +55,17 @@ export type NewPageOverrides = Omit<NewPageChoice, 'pageId'>;
 /**
  * What came of it. `applied`: saved, at `revision` (`already` when an earlier acceptance made the page). `conflict`:
  * the page moved on since the brief, at each of `conflicts`, and nothing was written. `refused`: the proposal cannot be
- * applied as it is, as `reason` says, and nothing changed.
+ * applied as it is, as `reason` says, and nothing changed (unless `unsure`: the save itself failed, and may have been
+ * written all the same).
  */
 export type PageApplyResult =
-  | { status: 'applied'; pageId: string; revision: number; already?: true }
+  /** `unchanged`: the page held every change already, so nothing was saved. */
+  | { status: 'applied'; pageId: string; revision: number; already?: true; unchanged?: true }
   | { status: 'conflict'; reason: string; conflicts: PageConflict[] }
-  | { status: 'refused'; reason: string };
+  | { status: 'refused'; reason: string; unsure?: true };
 
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+const own = <T>(record: Record<string, T>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 
 /** The ID a new page accepted from a submission gets: the same however often it is accepted, so a retry finds it. */
 export function acceptedPageId(ref: SubmissionRef): string {
@@ -89,10 +94,22 @@ export async function applyPageProposal(
      * whatever, is never taken for this proposal's.
      */
     unattended?: StagedProposal;
+    /** The owner's choices at places both changed since the brief (#4345, compilePageProposal). */
+    choices?: readonly PlaceChoice[];
+    /** Make a revised prose page that is a draft public with it, in the same History step (an owner's Approve & publish). */
+    publish?: boolean;
+    /**
+     * Only into a page that is a draft when it is saved (an owner's Accept as draft): one published meanwhile is left as
+     * it is, its revision for the owner to look at again.
+     */
+    draftOnly?: boolean;
+    /** Only a new page made already (an owner's plain approval of one shown as public): one gone is not made again. */
+    made?: boolean;
   } = {}
 ): Promise<PageApplyResult> {
   const staging = createEditorialStaging(host.dir);
   const unattended = opts.unattended ?? null;
+  const choices = unattended ? [] : (opts.choices ?? []);
   const staged = unattended ?? (await staging.proposal(ref));
   if (!staged) return { status: 'refused', reason: 'That submission is not staged in this project.' };
   const receipt = { ...ref, payloadDigest: staged.payloadDigest };
@@ -104,6 +121,8 @@ export async function applyPageProposal(
   const pageId = brief.target === 'document-page' ? (brief.pageId ?? acceptedPageId(ref)) : brief.pageId;
   const create = brief.target === 'document-page' && brief.mode === 'create' ? { ...overrides, pageId } : undefined;
   if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
+  const gone: PageApplyResult = { status: 'refused', reason: 'The page is no longer in the project. Look at it again.' };
+  if (create && opts.made && !Object.hasOwn(host.state().pages, pageId)) return gone;
   if (create && Object.hasOwn(host.state().pages, pageId))
     return unattended
       ? { status: 'refused', reason: 'A page from this submission is in the project already.' }
@@ -122,7 +141,7 @@ export async function applyPageProposal(
     hash: id
   }));
   const first = host.state();
-  const tried = await compilePageProposal(first, proposal, new Map(attachments.map((id, i) => [id, stand[i].id])), create);
+  const tried = await compilePageProposal(first, proposal, new Map(attachments.map((id, i) => [id, stand[i].id])), create, choices);
   if (!tried.ok) return answer(tried);
   const standOps = stand.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
   let dry: string | null;
@@ -133,12 +152,13 @@ export async function applyPageProposal(
   }
   if (dry) return { status: 'refused', reason: dry };
 
-  // The pictures the proposal places, from the staged copies, each into the library's files.
+  // The pictures the proposal places, from the staged copies, each into the library's files: only those of the places
+  // that land, never one of a place the owner kept as theirs.
   const known = Object.values(host.state().assets.assets);
   const promoted = new Map<string, string>();
   const added: AssetRecord[] = [];
   const reused = new Map<string, string>();
-  for (const attachmentId of attachments) {
+  for (const attachmentId of tried.attachments) {
     if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
     const media = await staging.media(receipt, attachmentId);
     if (unattended && media.hash !== unattended.attachments.find((a) => a.attachmentId === attachmentId)?.hash)
@@ -170,18 +190,35 @@ export async function applyPageProposal(
       return { status: 'refused', reason: 'A picture the proposal places changed in the library while it was being accepted.' };
     if (unattended && !(await pageBriefHolds(before, proposal.brief)))
       return { status: 'refused', reason: 'The page changed since the brief was issued.' };
-    const compiled = await compilePageProposal(before, proposal, promoted, create);
+    const compiled = await compilePageProposal(before, proposal, promoted, create, choices);
     if (!compiled.ok) return answer(compiled);
-    const operations = [...assetOps, ...compiled.operations];
+    if (create && opts.made && !own(before.pages, pageId)) return gone;
+    if (opts.draftOnly && !create && !own(before.pages, compiled.pageId)?.draft)
+      return {
+        status: 'refused',
+        reason: 'The page was published while it was being accepted, so it was left as it is. Look at it again.'
+      };
+    // A draft prose page the owner approves goes public with the writer's words: a page's status is the owner's to
+    // set, so it is a trusted edit, never a Copy Editor's.
+    const publishing = !!opts.publish && !create && brief.target === 'document-page' && !!own(before.pages, compiled.pageId)?.draft;
+    const trusted = publishing
+      ? [...compiled.trusted, { type: 'page.update', pageId: compiled.pageId, draft: false } as EditOperation]
+      : compiled.trusted;
+    const landing = { ...compiled, trusted, operations: [...trusted, ...(compiled.copy ?? [])] };
+    // The page holds every change already (an earlier save of it whose record was lost): nothing to save.
+    if (!landing.operations.length && !assetOps.length) return { status: 'applied', pageId: landing.pageId, revision, unchanged: true };
+    const operations = [...assetOps, ...landing.operations];
     if (unattended) {
       const brought = introducedProblems(before, applyOperations(before, operations).state)[0];
       if (brought) return { status: 'refused', reason: `Accepting it would bring in a problem: ${brought.message}` };
     }
-    const guard = commitGuard(host, before, assetOps, compiled, !!create);
+    const guard = commitGuard(host, before, assetOps, landing, !!create);
     const r = await host.apply({ operations, expectedRevision: revision }, { label: `Accept “${brief.title.slice(0, 60)}”`, guard });
     if (r.ok) return { status: 'applied', pageId: compiled.pageId, revision: r.revision };
     if (r.error?.code === 'STALE_REVISION' && attempt < STALE_RETRIES) continue;
-    return { status: 'refused', reason: r.error?.message ?? 'The proposal could not be saved.' };
+    // A save that failed may have been written all the same (the project's journal may yet finish it).
+    const reason = r.error?.message ?? 'The proposal could not be saved.';
+    return SAVED_NOTHING.has(r.error?.code ?? '') ? { status: 'refused', reason } : { status: 'refused', reason, unsure: true };
   }
 }
 

@@ -36,6 +36,7 @@ ipcRenderer.on('project:closed', () => releaseGate.closed());
 const ALLOWED_EVENTS = new Set([
   'project:changed',
   'project:closed',
+  'editorial:review-changed',
   'create:progress',
   'review:progress',
   'export:progress',

@@ -23,8 +23,9 @@ import { toBase64Url } from '@shared/editorial/bytes';
 import { sealDecision } from '@shared/editorial/envelope';
 import type { DecisionBody } from '@shared/editorial/briefs';
 import type { DeployBaseline } from './deploy';
-import type { EntryDecisionResult } from './entries';
-import type { PageApplyResult } from './apply-pages';
+import type { ProjectState } from '@shared/types';
+import { editorialEntryId, type EntryDecisionResult } from './entries';
+import { acceptedPageId, type PageApplyResult } from './apply-pages';
 import { effectiveExpiry, type EditorialAuthority, type EditorialKeyStore, type StoredGrant, type WorkingCopy } from './keys';
 import {
   verifyDelivery,
@@ -125,6 +126,8 @@ export interface ApprovalDeps {
   ): Promise<EntryDecisionResult>;
   /** Accept a page proposal unattended (applyPageProposal with `unattended`), saved only while `still()`. */
   approvePage(ref: SubmissionRef, proposal: StagedProposal, still: () => boolean): Promise<PageApplyResult>;
+  /** The project as it is: what a new entry or page another round made is looked for in. */
+  state(): ProjectState;
   /**
    * Before the approval: whether the site at `bindingId` is exactly the project now (deployBaseline), with the revision
    * that was judged at.
@@ -161,6 +164,7 @@ export async function keepReply(
   return staging.putReply({
     mailboxId: a.mailboxId,
     submissionId: subject.submissionId,
+    decision: body.decision,
     envelope: sealed.envelope,
     body: sealed.body.map((f) => toBase64Url(f)),
     at: now
@@ -188,6 +192,58 @@ function notAccepted(r: EntryDecisionResult | PageApplyResult): string | null {
     case 'decided':
       return 'The submission was decided already.';
   }
+}
+
+/** The other rounds of the assignment `delivery` answers, from any generation of the same link. */
+async function otherRounds(staging: EditorialStaging, delivery: Delivery): Promise<SubmissionRef[]> {
+  const c = delivery.envelope.context;
+  if (c.kind !== 'submission') return [];
+  const refs: SubmissionRef[] = [];
+  for (const d of await staging.deliveries().catch(() => [])) {
+    const o = d.envelope.context;
+    if (d.relay.kind !== 'submission' || o.kind !== 'submission' || d.mailboxId !== delivery.mailboxId) continue;
+    if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.assignmentId !== c.assignmentId) continue;
+    refs.push({ mailboxId: d.mailboxId, submissionId: d.submissionId });
+  }
+  return refs;
+}
+
+/**
+ * Whether one of `others` was taken into the project or may have been, whatever is in the project now: it was accepted
+ * or approved (by the owner, as a draft or for good, or unattended), or a try to land it began and never finished,
+ * while the owner has not answered it.
+ */
+async function anotherRoundTaken(staging: EditorialStaging, others: readonly SubmissionRef[]): Promise<boolean> {
+  for (const ref of others) {
+    if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft'))) return true;
+    const outcome = await staging.outcome(ref).catch(() => null);
+    if (outcome?.result === 'accepted') return true;
+    // Begun and never finished (by the owner, or unattended and not left to the owner before it saved): it may have
+    // landed, until the owner answers it, its entry or page not in the project.
+    const begun =
+      !!(await staging.intent(ref, 'approve')) ||
+      !!(await staging.intent(ref, 'accept-draft')) ||
+      (!!(await staging.autoStart(ref).catch(() => null)) && outcome?.result !== 'review');
+    if (begun && !(await staging.reply(ref)) && !(await staging.dismissed(ref))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a later version of the brief `delivery` answers came (from the same link, generation, assignment and base,
+ * as the Review Inbox threads them): the Inbox passes this one over, so nothing approves it unattended.
+ */
+async function laterRound(staging: EditorialStaging, delivery: Delivery): Promise<boolean> {
+  const c = delivery.envelope.context;
+  if (c.kind !== 'submission') return false;
+  for (const d of await staging.deliveries().catch(() => [])) {
+    const o = d.envelope.context;
+    if (d.relay.kind !== 'submission' || o.kind !== 'submission' || d.mailboxId !== delivery.mailboxId) continue;
+    if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.generation !== c.generation) continue;
+    if (o.assignmentId !== c.assignmentId || o.baseDigest !== c.baseDigest) continue;
+    if (o.createdAt > c.createdAt || (o.createdAt === c.createdAt && d.relay.seq > delivery.relay.seq)) return true;
+  }
+  return false;
 }
 
 /**
@@ -253,9 +309,37 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       )
     );
   }
-  // Decided by the owner already: nothing for this to do.
-  if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft')) || (await staging.reply(ref))) return;
+  // Decided by the owner already (a revision accepted and kept for approval among them), or begun by the owner and
+  // never finished, which is theirs to settle: nothing for this to do.
+  if (
+    (await staging.decision(ref, 'approve')) ||
+    (await staging.decision(ref, 'accept-draft')) ||
+    (await staging.intent(ref, 'approve')) ||
+    (await staging.intent(ref, 'accept-draft')) ||
+    (await staging.accepted(ref)) ||
+    (await staging.reply(ref)) ||
+    (await staging.dismissed(ref))
+  )
+    return;
   if (!writer) return;
+  // Passed over for a later version: an Editor's acceptance that came after it never lands the earlier one.
+  if (await laterRound(staging, delivery)) return;
+  // A new entry or page another round of the same assignment was taken into the project as already: a second would be
+  // made beside it, so the owner decides.
+  const brief = proposal.brief;
+  const creates = brief.target !== 'page-copy' && brief.mode === 'create';
+  const others = creates ? await otherRounds(staging, delivery) : [];
+  /** Whether another round's new entry or page is in the project as it is now. */
+  const otherMade = () => {
+    const state = deps.state();
+    return others.some((r) =>
+      brief.target === 'entry'
+        ? Object.hasOwn(state.collections, brief.collection.id) &&
+          Object.hasOwn(state.collections[brief.collection.id].entries, editorialEntryId(r))
+        : Object.hasOwn(state.pages, acceptedPageId(r))
+    );
+  };
+  if (creates && (otherMade() || (await anotherRoundTaken(staging, others)))) return;
   const reviews: Array<{ editor: StoredGrant; decisionId: string; body: DecisionBody }> = [];
   for (const d of await staging.deliveries()) {
     if (d.mailboxId !== mailboxId || d.relay.kind !== 'decision' || d.submissionId !== submissionId || !d.review) continue;
@@ -274,7 +358,8 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   // By the monotonic clock: the earlier of the two grants' ends, less the margin.
   const ends = Math.min(effectiveExpiry(writer), effectiveExpiry(trust.grant)) - EXPIRY_MARGIN_MS;
   const deadline = performance.now() + (ends - at);
-  const still = () => deps.holding() === period && deps.fence.holds(resting, epoch, deadline);
+  // Saved only while no other round's entry or page came back meanwhile (an undo restoring one deleted).
+  const still = () => deps.holding() === period && deps.fence.holds(resting, epoch, deadline) && !otherMade();
   if (!still()) return;
   // Where it may be deployed, judged on the project before it changes.
   const bindingId = trust.grant.policy.autoDeploy?.bindingId ?? null;
@@ -302,6 +387,11 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   }
   // Another try marked it first: that one decides.
   if (!claimed) return;
+  // A later version taken in while this one was being started: left to the owner, nothing of it saved.
+  if (await laterRound(staging, delivery)) {
+    await outcome('review', ['A later version came while it was being accepted.']);
+    return;
+  }
   const receipt = { ...ref, payloadDigest: delivery.relay.digest };
   let landed: EntryDecisionResult | PageApplyResult;
   try {
@@ -325,7 +415,12 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   }
   const problem = notAccepted(landed);
   if (problem) {
-    await outcome('review', [problem]);
+    // A page save that may have written before it stopped is never taken for one that saved nothing.
+    const unsure = landed.status === 'refused' && 'unsure' in landed && landed.unsure === true;
+    await outcome(
+      unsure ? 'interrupted' : 'review',
+      unsure ? [`${problem} It may have been saved in part. Check it before deciding.`] : [problem]
+    );
     return;
   }
   await outcome('accepted', []);

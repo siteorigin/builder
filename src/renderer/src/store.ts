@@ -221,6 +221,11 @@ export type Modal =
   | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus }
   /** Contributor links (#4344), of the project open as `opening`; from Content, with a collection's new entries chosen. */
   | { kind: 'contributors'; opening: string; collectionId?: string }
+  /**
+   * The Review Inbox (#4345) of the project open as `opening`: contributors' work to decide, opened at the first that
+   * waits among the pages' (`pages`) or a collection's entries (`collectionId`).
+   */
+  | { kind: 'review'; opening: string; pages?: true; collectionId?: string }
   | { kind: 'source'; definitionId: string }
   /**
    * The code workspace, opened at one of the project's own files (`file`) or a code component (`component`, its

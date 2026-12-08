@@ -67,6 +67,8 @@ export type SyncEvent =
   | { kind: 'holding' }
   | { kind: 'submission'; submissionId: string }
   | { kind: 'review'; submissionId: string; decisionId: string }
+  /** The owner's reply reached the relay (#4345): the Review Inbox says so. */
+  | { kind: 'sent'; decisionId: string }
   | { kind: 'refused'; seq: number; reason: string };
 
 export interface MailboxSyncDeps {
@@ -486,8 +488,13 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       if (!(await verifyDecisionEnvelope(envelope, a.owner.signing.publicKey))) throw new Refused('The owner’s decision does not verify.');
       const reply = await deps.staging.reply({ mailboxId: a.mailboxId, submissionId });
       live();
-      if (reply?.envelope.context.decisionId === context.decisionId)
+      if (
+        reply?.envelope.context.decisionId === context.decisionId &&
+        !(await deps.staging.sent({ mailboxId: a.mailboxId, decisionId: context.decisionId }))
+      ) {
         await deps.staging.putSent({ mailboxId: a.mailboxId, decisionId: context.decisionId, seq: r.seq, digest: r.digest, at: now() });
+        deps.event?.({ kind: 'sent', decisionId: context.decisionId });
+      }
       await acknowledge(c, r);
       return;
     }
@@ -608,6 +615,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
           throw new MailboxRequestError('protocol', 200, 'The relay’s receipt is for another decision.');
         live();
         await deps.staging.putSent({ mailboxId, decisionId, seq: receipt.seq, digest: receipt.digest, at: now() });
+        deps.event?.({ kind: 'sent', decisionId });
       } catch (e) {
         if (e instanceof Stopped) return;
         log(`editorial sync: a reply was not sent: ${(e as Error).message}`);

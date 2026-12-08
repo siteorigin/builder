@@ -509,6 +509,11 @@ export const IPC = {
   'project:editorialSetTrust': ch('project.editorialSetTrust', str, obj, obj),
   'project:editorialRevoke': ch('project.editorialRevoke', str, obj),
   'project:editorialCopyLink': ch('project.editorialCopyLink', str, obj),
+  // The Review Inbox (#4345): the controller checks every object in full (shared/editorial/review.ts).
+  'project:editorialReviewList': ch('project.editorialReviewList', str),
+  'project:editorialReviewDetail': ch('project.editorialReviewDetail', str, obj),
+  'project:editorialReviewMedia': ch('project.editorialReviewMedia', str, obj, str),
+  'project:editorialReviewDecide': ch('project.editorialReviewDecide', str, obj),
   'project:setPackageRegistryConsent': ch('project.setPackageRegistryConsent', str, bool),
   'project:searchPackages': ch('project.searchPackages', str, str),
   'project:packageDetails': ch('project.packageDetails', str, str, opt(str)),

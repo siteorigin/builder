@@ -1,4 +1,4 @@
-import { TEXT_MAX, type EditorialLink, type EditorialRichText, type EditorialRun } from '../../src/shared/editorial/content';
+import { TEXT_MAX, type EditorialLink, type EditorialRichText, type EditorialRun } from './content';
 
 /**
  * Runs of text as the protocol holds them (content.ts, RUN_SCHEMA): spans one after another, each with its own marks
