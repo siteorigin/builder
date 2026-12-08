@@ -3,6 +3,7 @@
  * their keys, the View menu, the Command menu and the toolbar's Zoom menu alike.
  */
 import type { CanvasCommand } from '@shared/shortcuts';
+import { boardZoom } from './board-zoom';
 import { getState, setState, setZoom } from '../store';
 import { setMode } from './actions';
 import { focusedSurface } from './history';
@@ -21,14 +22,18 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
   switch (command) {
     case 'zoom-in':
     case 'zoom-out': {
+      // Component Studio's board, open over the canvas, zooms its own frames.
+      if (boardZoom(command)) return true;
       const next = steppedZoom(s.zoom, s.fitScale, command === 'zoom-in' ? 1 : -1);
       if (next !== null) setZoom(next);
       return true;
     }
     case 'zoom-fit':
+      if (boardZoom(command)) return true;
       if (s.zoom !== 'fit') setZoom('fit');
       return true;
     case 'zoom-100':
+      if (boardZoom(command)) return true;
       if (s.zoom !== 1) setZoom(1);
       return true;
     case 'switch-mode':

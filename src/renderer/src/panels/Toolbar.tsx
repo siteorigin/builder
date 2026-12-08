@@ -86,6 +86,7 @@ import {
   TOOLBAR_PUBLISH_STATE_ROOM,
   TOOLBAR_SHARE_LABEL_ROOM
 } from '../lib/layout';
+import { componentPreviewShown } from '../lib/component-open';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -156,6 +157,8 @@ export function Toolbar() {
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
+  // Component Studio's board on screen (a theme component shown over it unmounts it): it zooms its own frames.
+  const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
   // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
   const fitScale = useStore((s) => s.fitScale);
   const previewScheme = useStore((s) => s.previewScheme);
@@ -698,12 +701,14 @@ export function Toolbar() {
   // A step in or out goes to the next level past the scale the canvas draws at; past the last one there is none.
   const zoomInTo = steppedZoom(zoom, fitScale, 1);
   const zoomOutTo = steppedZoom(zoom, fitScale, -1);
+  // With Component Studio's board open over the canvas, its frames have a zoom bar of their own (#4534), which the zoom
+  // keys reach too: the menu's levels, the hidden canvas's, wait until the board closes.
   const zoomItems: MenuItem[] = [
     {
       id: 'zoom-in',
       label: 'Zoom in',
       shortcut: canvasKeys('zoom-in'),
-      disabled: zoomInTo === null,
+      disabled: zoomInTo === null || boardOpen,
       onSelect: () => {
         if (zoomInTo !== null) setZoom(zoomInTo);
       }
@@ -712,7 +717,7 @@ export function Toolbar() {
       id: 'zoom-out',
       label: 'Zoom out',
       shortcut: canvasKeys('zoom-out'),
-      disabled: zoomOutTo === null,
+      disabled: zoomOutTo === null || boardOpen,
       onSelect: () => {
         if (zoomOutTo !== null) setZoom(zoomOutTo);
       }
@@ -724,12 +729,14 @@ export function Toolbar() {
       checked: zoom === 'fit',
       hint: fitScale !== null ? `${fitScale}%` : undefined,
       shortcut: canvasKeys('zoom-fit'),
+      disabled: boardOpen,
       onSelect: () => setZoom('fit')
     },
     ...ZOOM_LEVELS.map((z) => ({
       label: `${Math.round(z * 100)}%`,
       checked: zoom === z,
       ...(z === 1 && { shortcut: canvasKeys('zoom-100') }),
+      disabled: boardOpen,
       onSelect: () => setZoom(z)
     })),
     // The canvas as a visitor who asks for reduced motion sees it (#3491): the author's view only, never saved.

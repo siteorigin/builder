@@ -1121,9 +1121,11 @@ export function Editor() {
           (e.target instanceof HTMLSelectElement || !!getState().definitionMode?.studio?.board)
         );
       // On Component Studio's board, the selection under it is out of sight: nothing but Escape, Undo and Redo and the
-      // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers).
+      // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers). Nor from nowhere while it
+      // is open (focus on a frame or control of the board's that went), which would otherwise reach the page under it.
       if (
-        (e.target as Element | null)?.closest?.('[data-testid="studio-board"]') &&
+        ((e.target as Element | null)?.closest?.('[data-testid="studio-board"]') ||
+          ((e.target === document.body || e.target === document.documentElement) && !!getState().definitionMode?.studio?.board)) &&
         e.key !== 'Escape' &&
         !history &&
         !askAi &&

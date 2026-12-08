@@ -145,7 +145,6 @@ import {
   NEW_STUDIO,
   StudioLoads,
   capturingSurround,
-  studioBoard,
   studioSpec,
   surroundAnswer,
   swapHold,
@@ -154,6 +153,7 @@ import {
 } from '@shared/studio';
 import { useCanvasScheme } from '../lib/appearance';
 import { StudioBoard } from './StudioBoard';
+import { axesOf } from '@shared/variants';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
 import { pageInSight } from '../lib/history-notice';
@@ -814,7 +814,8 @@ export function Canvas() {
   // canvas in view. The canvas's own frame stays loaded under it, out of reach.
   const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
   const boardAxis = studioView?.studio?.board;
-  const boardGone = !!boardAxis && !!studioDef && !studioBoard(studioDef, studioView!.studio!);
+  // Only whether its axis is still there: the frames themselves (a grid's pairs) are the board's to work out.
+  const boardGone = !!boardAxis && !!studioDef && !axesOf(studioDef).some(([axis]) => axis === boardAxis);
   // An axis removed since (an edit, an Undo) closes its board, so a later Redo does not open it again unasked.
   useEffect(() => {
     if (boardGone) setStudioView({ board: undefined });

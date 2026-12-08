@@ -16,6 +16,7 @@ let canvasKeyFree: (e: { target: unknown; defaultPrevented: boolean; isComposing
 let shortcutReference: (platform: string, askAi: string) => Group[];
 let controlShortcut: (id: string, platform: string, askAi: string) => { keys: string[]; aria?: string } | undefined;
 let getState: () => Record<string, any>;
+let holdBoardZoom: (h: (command: string) => void) => () => void;
 let setState: (patch: Record<string, unknown>) => void;
 const saveLocalState = vi.fn(async () => undefined);
 
@@ -30,6 +31,7 @@ beforeAll(async () => {
   ({ runCanvasCommand, canvasKeyFree } = await load('../../src/renderer/src/lib/canvas-commands'));
   ({ shortcutReference, controlShortcut } = await load('../../src/renderer/src/lib/shortcut-reference'));
   ({ getState, setState } = await load('../../src/renderer/src/store'));
+  ({ holdBoardZoom } = await load('../../src/renderer/src/lib/board-zoom'));
 });
 
 const chord = (over: Partial<ShortcutChord> = {}): ShortcutChord => ({
@@ -150,6 +152,21 @@ describe('a canvas command', () => {
     // At 125% a step in does nothing; out comes back to 100%.
     expect(zooms).toEqual([0.75, 1, 1.25, 1.25, 1]);
     expect(saveLocalState.mock.calls.map((c) => (c as unknown[])[0])).toEqual([{ zoom: 0.75 }, { zoom: 1 }, { zoom: 1.25 }, { zoom: 1 }]);
+  });
+
+  it('zooms Component Studio’s board, not the canvas under it, while the board holds the zoom keys (#4534)', () => {
+    const board: string[] = [];
+    const release = holdBoardZoom((command) => board.push(command));
+    for (const c of ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const) expect(runCanvasCommand(c)).toBe(true);
+    expect(board).toEqual(['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100']);
+    expect(getState().zoom).toBe('fit');
+    expect(saveLocalState).not.toHaveBeenCalled();
+    // Closed, the keys are the canvas's again; a board let go of since never takes them back.
+    release();
+    release();
+    expect(runCanvasCommand('zoom-100')).toBe(true);
+    expect(getState().zoom).toBe(1);
+    expect(board).toHaveLength(4);
   });
 
   it('fits the canvas to the window and shows it at 100%', () => {

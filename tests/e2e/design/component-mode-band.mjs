@@ -397,15 +397,15 @@ await board.locator('[data-studio-board-option] button').first().focus();
 await win.keyboard.press('Tab');
 await pause(300);
 await shot('studio-board-hover-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
-// The small print: the board's zoom at 100%, every frame drawn at it, the frames scrolling as one, panned sideways
+// The small print: the board's own zoom bar back to 100% (#4534), every frame drawn at it, the frames scrolling as one, panned sideways
 // with each option's name kept in view.
-await board.getByRole('radio', { name: '100%' }).click();
+await board.locator('[data-studio-board-zoom-level]').click();
 await boardReady();
 await board.locator('.studio-board-row').evaluate((el) => (el.scrollLeft = 360));
 await pause(600);
 await rest();
 await shot('studio-board-zoom-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
-await board.getByRole('radio', { name: 'Fit' }).click();
+await board.getByRole('button', { name: 'Fit all' }).click();
 await pause(600);
 await win.setViewportSize(WIDE);
 await pause(800);
