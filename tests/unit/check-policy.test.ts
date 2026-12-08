@@ -209,7 +209,7 @@ describe('repository policy check', () => {
   });
 
   it('finds directives on CRLF lines, and a stylesheet import with a comment against @import', () => {
-    const lint = check([{ path: 'src/a.ts', content: '// eslint-disable-next-line\r\nexport {};\r\n/* oxlint-disable */\r\n' }]);
+    const lint = check([{ path: 'src/a.ts', content: `// ${'eslint'}-disable-next-line\r\nexport {};\r\n/* ${'oxlint'}-disable */\r\n` }]);
     expect(lint.map((v) => [v.line, v.rule])).toEqual([
       [1, 'blanket-disable'],
       [3, 'blanket-disable']
