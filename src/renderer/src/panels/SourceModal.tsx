@@ -996,7 +996,13 @@ export function ComponentSourceEditor({
               panel: () =>
                 src?.editable ? (
                   <div className="code-props" onKeyDown={keepDialogOnFieldEscape}>
-                    <PropSchemaEditor rows={rows} onChange={changeRows} readOnly={saving} onTyping={setTyping} />
+                    <PropSchemaEditor
+                      rows={rows}
+                      onChange={changeRows}
+                      readOnly={saving}
+                      onTyping={setTyping}
+                      variantAxes={def.variantAxes}
+                    />
                   </div>
                 ) : (
                   <pre className="code-view" tabIndex={0}>

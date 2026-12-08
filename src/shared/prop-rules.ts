@@ -227,6 +227,60 @@ export function placementRuleFields(
   };
 }
 
+/** One thing a condition can test, as the condition builder offers it: a variant axis, or a choice or yes/no property. */
+export interface RuleSource {
+  /** `axis:{id}` or `prop:{name}`. */
+  key: string;
+  label: string;
+  kind: 'axis' | 'prop';
+  name: string;
+  /** The values it can be tested for, each with its label. */
+  values: Array<{ value: string | boolean; label: string }>;
+}
+
+/** The key of what a condition tests, as RuleSource.key. */
+export const conditionKey = (c: PropCondition): string => ('axis' in c ? `axis:${c.axis}` : `prop:${c.prop}`);
+
+/** A condition on a source, testing for `value`. */
+export const sourceCondition = (src: RuleSource, value: string | boolean): PropCondition =>
+  src.kind === 'axis' ? { axis: src.name, equals: String(value) } : { prop: src.name, equals: value };
+
+/**
+ * What the rules and conditional defaults of property `self` can test: each variant axis, then each other choice or
+ * yes/no property, in the definition's order.
+ */
+export function ruleSources(def: Def, self: string): RuleSource[] {
+  const out: RuleSource[] = [];
+  for (const [axis, a] of Object.entries(def.variantAxes ?? {})) {
+    if (!isRecord(a) || !isRecord(a.options)) continue;
+    const values = Object.entries(a.options).map(([id, o]) => ({ value: id, label: String((isRecord(o) && o.label) || id) }));
+    if (values.length) out.push({ key: `axis:${axis}`, label: String(a.label || axis), kind: 'axis', name: axis, values });
+  }
+  for (const [name, s] of Object.entries(def.properties ?? {})) {
+    if (name === self || !isRecord(s)) continue;
+    if (s.type === 'boolean')
+      out.push({
+        key: `prop:${name}`,
+        label: String(s.label || name),
+        kind: 'prop',
+        name,
+        values: [
+          { value: true, label: 'On' },
+          { value: false, label: 'Off' }
+        ]
+      });
+    else if (s.type === 'enum' && Array.isArray(s.options) && s.options.length)
+      out.push({
+        key: `prop:${name}`,
+        label: String(s.label || name),
+        kind: 'prop',
+        name,
+        values: s.options.filter(isRecord).map((o) => ({ value: String(o.value), label: String(o.label || o.value) }))
+      });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Words
 // ---------------------------------------------------------------------------

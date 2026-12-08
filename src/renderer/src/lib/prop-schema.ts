@@ -1,6 +1,7 @@
 import type { ComponentDefinition, ProjectState, PropSchema, TokenGroup } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
+import { propRuleProblems, renameRuleRefs } from '@shared/prop-rules';
 import { checkPropName } from '@engine/schema';
 import { DEFAULT_TEXT_MAX, normalizeProp } from '@engine/values';
 
@@ -769,4 +770,25 @@ export function starterUntouched(row: SchemaRow): boolean {
     Object.hasOwn(CODE_STARTER_PROPERTIES, name) &&
     JSON.stringify(schemaOf(row)) === JSON.stringify(CODE_STARTER_PROPERTIES[name as keyof typeof CODE_STARTER_PROPERTIES])
   );
+}
+
+/** Each property's rule problems (#4531), by property name, for the condition builder under it. */
+export function groupedRuleProblems(def: Pick<ComponentDefinition, 'properties' | 'variantAxes'>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of propRuleProblems(def)) out.set(p.prop, [...(out.get(p.prop) ?? []), p.message]);
+  return out;
+}
+
+/**
+ * Rows with every rule and conditional default that tested the property named `from` testing it under its new name
+ * `to` (#4531), so a rename keeps the rules that read it. Left as they are while another row still has the old name.
+ */
+export function withRuleRefsRenamed(rows: SchemaRow[], from: string, to: string): SchemaRow[] {
+  const was = from.trim();
+  const now = to.trim();
+  if (!was || !now || was === now || rows.some((r) => r.name.trim() === was)) return rows;
+  return rows.map((r) => {
+    const moved = renameRuleRefs({ [r.key]: r.schema }, [{ from: was, to: now }])[r.key] as Record<string, unknown>;
+    return moved === r.schema ? r : { ...r, schema: moved };
+  });
 }

@@ -1,0 +1,51 @@
+@layer components {
+  /* ---------- A property's rules and conditional defaults (PropRulesEditor.tsx, #4531) ----------
+     One line per rule: what it does, what it tests and the value, then Remove. The line wraps at narrow widths, its
+     selects keeping their own width, so a long property name never pushes the row out of its panel. */
+  .prop-rules {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .prop-rule-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .prop-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+  }
+  .prop-rule > .select {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .prop-rule-number {
+    width: 72px;
+  }
+  .prop-rule-word {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .prop-rule-remove {
+    margin-inline-start: auto;
+  }
+  .prop-rule-add {
+    align-self: flex-start;
+  }
+  .prop-rules-none {
+    margin: 0;
+  }
+  .prop-rule-problems {
+    margin: 0;
+    padding-inline-start: 16px;
+  }
+}

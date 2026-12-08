@@ -33,7 +33,7 @@ import {
 import { checkPropName } from '@engine/schema';
 import { declaredTokens } from '@engine/tokens';
 import { tokenVar } from '@shared/styles';
-import type { TokenDef } from '@shared/types';
+import type { ComponentDefinition, PropSchema, TokenDef } from '@shared/types';
 import { useStore } from '../store';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { CutTip } from '../components/CutTip';
@@ -43,17 +43,20 @@ import { tableSnippet } from '../lib/default-table';
 import { useListDrag } from '../lib/list-drag';
 import { movedList } from '../lib/reorder';
 import './PropSchemaEditor.css';
+import { PropRulesEditor } from './PropRulesEditor';
 import {
   MAX_ITEM_FIELDS,
   OPTION_LIMITS,
   RANGE_PROBLEM,
   addItemField,
+  groupedRuleProblems,
   itemFieldNote,
   newOption,
   optionProblem,
   optionRows,
   optionText,
   optionValueFrom,
+  propertiesFromRows,
   removeItemField,
   renameNote,
   retype,
@@ -65,6 +68,7 @@ import {
   typeChoice,
   typeOptions,
   withOptions,
+  withRuleRefsRenamed,
   type OptionRow,
   type PropType,
   type TypeChoice,
@@ -105,6 +109,14 @@ interface RowsApi {
   moved: (title: string, to: number, count: number) => void;
 }
 const RowsContext = createContext<RowsApi | null>(null);
+/**
+ * The component as its rules read it while it is edited (#4531): the properties as the rows hold them now, its variant
+ * axes, and what is wrong with each property's rules, by property name.
+ */
+const RulesContext = createContext<{
+  def: Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
+  problems: Map<string, string[]>;
+} | null>(null);
 /** Each type's glyph, from the icons Layers already uses for the same kinds of content where there is one. */
 const TYPE_ICONS: Record<string, ReactNode> = {
   string: <Type />,
@@ -424,6 +436,7 @@ function RowEditor({
   const uid = useId();
   const typing = useContext(TypingContext);
   const rows = useContext(RowsContext);
+  const ruled = useContext(RulesContext);
   const state = useStore((x) => x.snapshot?.state);
   const tokens = state ? declaredTokens(state) : NO_TOKENS;
   const groupTokens = type === 'token' ? tokens.filter((t) => t.group === s.tokenGroup) : NO_TOKENS;
@@ -928,6 +941,25 @@ function RowEditor({
           </div>
         </fieldset>
         {type === 'list' && <ItemFields row={row} onChange={onChange} readOnly={readOnly} />}
+        {!list && ruled && (
+          <div className="schema-rules">
+            <PropRulesEditor
+              def={ruled.def}
+              prop={row.name.trim()}
+              schema={s as unknown as PropSchema}
+              readOnly={readOnly}
+              problems={ruled.problems.get(row.name.trim())}
+              onChange={(patch) =>
+                set(
+                  Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Array.isArray(v) && v.length ? v : undefined])) as Record<
+                    string,
+                    unknown
+                  >
+                )
+              }
+            />
+          </div>
+        )}
         <div className="schema-row-foot">
           <span className="field-hint grow">{placementNote}</span>
           {!readOnly && (
@@ -1392,12 +1424,15 @@ export function PropSchemaEditor({
   rows,
   onChange,
   readOnly,
-  onTyping
+  onTyping,
+  variantAxes
 }: {
   rows: SchemaRow[];
   onChange: (rows: SchemaRow[]) => void;
   readOnly?: boolean;
   onTyping?: (typing: boolean) => void;
+  /** The component's variant axes, which its properties' rules can test (#4531). */
+  variantAxes?: ComponentDefinition['variantAxes'];
 }) {
   const typing = onTyping ?? ignore;
   // Leaving the tab or closing the editor ends any typing it reported.
@@ -1466,6 +1501,9 @@ export function PropSchemaEditor({
     if (el instanceof HTMLInputElement) el.select();
   }, [rows, open]);
   const problems = nameProblems(rows, lastNamed.current);
+  // What the properties' rules can test, and what is wrong with them, as the rows stand (#4531).
+  const ruleDef = { properties: propertiesFromRows(rows) as Record<string, PropSchema>, variantAxes };
+  const rulesOf = { def: ruleDef, problems: groupedRuleProblems(ruleDef) };
   // Counted exactly as saving checks them: a name three rows share is two problems, the names to change.
   const problemCount = schemaProblems(rows).length;
   /**
@@ -1582,108 +1620,118 @@ export function PropSchemaEditor({
   return (
     <TypingContext.Provider value={typing}>
       <RowsContext.Provider value={rowsApi}>
-        {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
-        <div
-          className={`schema-editor${readOnly ? '' : ' reorderable'}`}
-          ref={root}
-          onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
-          onBlur={() => typing(false)}
-        >
-          <div className="schema-head">
-            {rows.length > 0 && (
-              <div className="schema-bar">
-                <p className="schema-intro">The inspector lists them in this order.</p>
-                {/* The two buttons stay together at the end, whatever the intro takes. */}
-                <span className="schema-bar-actions">
-                  {problemCount > 0 && (
-                    <Tooltip label="See where they are" state="Saving waits until these are fixed">
-                      <button
-                        type="button"
-                        className="btn btn-sm schema-problems"
-                        {...problemsMenu.triggerProps('problems')}
-                        onClick={(e) => showProblems(e.currentTarget)}
-                      >
-                        <CircleAlert aria-hidden="true" /> {plural(problemCount, 'problem')} to fix
-                        <ChevronDown className="schema-problems-more" aria-hidden="true" />
-                      </button>
-                    </Tooltip>
-                  )}
-                  {addButton}
-                </span>
-              </div>
-            )}
-            {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
-            <span className="sr-only" role="status">
-              {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
-            </span>
-            <span className="sr-only" role="status">
-              {said}
-            </span>
-            {/* What was undone is said aloud on its own; the bar shows it beside its button, which names it too. */}
-            <span className="sr-only" role="status">
-              {undoable?.message ?? ''}
-            </span>
-            {undoable && (
-              <div className="schema-undo">
-                <span className="grow" aria-hidden="true">
-                  {undoable.message}
-                </span>
-                <button type="button" className="btn btn-sm" onClick={restore} aria-label={`Undo: ${undoable.message}`}>
-                  <Undo2 aria-hidden="true" /> Undo
-                </button>
-              </div>
-            )}
-            {rows.length > 0 && (
-              // One head over the rows' columns, as a collection's fields have, instead of the same words on every row.
-              <div className="schema-cols" aria-hidden="true">
-                <span />
-                <span>Label</span>
-                <span>Type</span>
-                <span>Code name</span>
-              </div>
-            )}
-            {/* Drawn only while the head is stuck over scrolled rows. */}
-            <span className="schema-head-rule" aria-hidden="true" />
-          </div>
-          {rows.length > 0 && (
-            <div className="schema-rows" {...drag.list}>
-              {rows.map((r, i) => (
-                <RowEditor
-                  key={r.key}
-                  row={r}
-                  open={open.has(r.key)}
-                  problem={problems.get(r.key)}
-                  siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
-                  readOnly={readOnly}
-                  index={i}
-                  count={rows.length}
-                  onMove={(step) => move(i, i + step, moveFocus(r.key, i + step, rows.length, step))}
-                  onGripMove={(step) => move(i, i + step, `[data-grip="${r.key}"]`)}
-                  drag={drag}
-                  onDiscard={(next, message) => discard(i, next, message)}
-                  onToggle={() => toggle(r.key)}
-                  onChange={(next) => onChange(rows.map((x, j) => (j === i ? next : x)))}
-                  onRetype={(next, lost) => retyped(i, next, lost)}
-                  onRemove={(byKeyboard) => remove(i, byKeyboard)}
-                />
-              ))}
-            </div>
-          )}
-          {!rows.length && (
-            <div className="schema-empty">
-              <span className="schema-empty-icon" aria-hidden="true">
-                <SlidersHorizontal />
+        <RulesContext.Provider value={rulesOf}>
+          {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
+          <div
+            className={`schema-editor${readOnly ? '' : ' reorderable'}`}
+            ref={root}
+            onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
+            onBlur={() => typing(false)}
+          >
+            <div className="schema-head">
+              {rows.length > 0 && (
+                <div className="schema-bar">
+                  <p className="schema-intro">The inspector lists them in this order.</p>
+                  {/* The two buttons stay together at the end, whatever the intro takes. */}
+                  <span className="schema-bar-actions">
+                    {problemCount > 0 && (
+                      <Tooltip label="See where they are" state="Saving waits until these are fixed">
+                        <button
+                          type="button"
+                          className="btn btn-sm schema-problems"
+                          {...problemsMenu.triggerProps('problems')}
+                          onClick={(e) => showProblems(e.currentTarget)}
+                        >
+                          <CircleAlert aria-hidden="true" /> {plural(problemCount, 'problem')} to fix
+                          <ChevronDown className="schema-problems-more" aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    )}
+                    {addButton}
+                  </span>
+                </div>
+              )}
+              {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
+              <span className="sr-only" role="status">
+                {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
               </span>
-              <p className="schema-empty-title">No properties yet</p>
-              <p className="schema-empty-text">
-                Each property gives this component a control in the inspector, such as a heading to type or an image to choose. Your code
-                reads it by its code name: <code className="schema-code">{'let { name } = $props()'}</code>
-              </p>
-              {addButton}
+              <span className="sr-only" role="status">
+                {said}
+              </span>
+              {/* What was undone is said aloud on its own; the bar shows it beside its button, which names it too. */}
+              <span className="sr-only" role="status">
+                {undoable?.message ?? ''}
+              </span>
+              {undoable && (
+                <div className="schema-undo">
+                  <span className="grow" aria-hidden="true">
+                    {undoable.message}
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={restore} aria-label={`Undo: ${undoable.message}`}>
+                    <Undo2 aria-hidden="true" /> Undo
+                  </button>
+                </div>
+              )}
+              {rows.length > 0 && (
+                // One head over the rows' columns, as a collection's fields have, instead of the same words on every row.
+                <div className="schema-cols" aria-hidden="true">
+                  <span />
+                  <span>Label</span>
+                  <span>Type</span>
+                  <span>Code name</span>
+                </div>
+              )}
+              {/* Drawn only while the head is stuck over scrolled rows. */}
+              <span className="schema-head-rule" aria-hidden="true" />
             </div>
-          )}
-        </div>
-        {problemsMenu.node}
+            {rows.length > 0 && (
+              <div className="schema-rows" {...drag.list}>
+                {rows.map((r, i) => (
+                  <RowEditor
+                    key={r.key}
+                    row={r}
+                    open={open.has(r.key)}
+                    problem={problems.get(r.key)}
+                    siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
+                    readOnly={readOnly}
+                    index={i}
+                    count={rows.length}
+                    onMove={(step) => move(i, i + step, moveFocus(r.key, i + step, rows.length, step))}
+                    onGripMove={(step) => move(i, i + step, `[data-grip="${r.key}"]`)}
+                    drag={drag}
+                    onDiscard={(next, message) => discard(i, next, message)}
+                    onToggle={() => toggle(r.key)}
+                    onChange={(next) =>
+                      onChange(
+                        withRuleRefsRenamed(
+                          rows.map((x, j) => (j === i ? next : x)),
+                          r.name,
+                          next.name
+                        )
+                      )
+                    }
+                    onRetype={(next, lost) => retyped(i, next, lost)}
+                    onRemove={(byKeyboard) => remove(i, byKeyboard)}
+                  />
+                ))}
+              </div>
+            )}
+            {!rows.length && (
+              <div className="schema-empty">
+                <span className="schema-empty-icon" aria-hidden="true">
+                  <SlidersHorizontal />
+                </span>
+                <p className="schema-empty-title">No properties yet</p>
+                <p className="schema-empty-text">
+                  Each property gives this component a control in the inspector, such as a heading to type or an image to choose. Your code
+                  reads it by its code name: <code className="schema-code">{'let { name } = $props()'}</code>
+                </p>
+                {addButton}
+              </div>
+            )}
+          </div>
+          {problemsMenu.node}
+        </RulesContext.Provider>
       </RowsContext.Provider>
     </TypingContext.Provider>
   );
