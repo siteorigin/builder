@@ -30,7 +30,7 @@ import { isSampleFinding } from '@pipeline/sample-content';
 import { generateComponentsCss, generateProject, generateSiteCss } from '@generator/index';
 import { nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
-import { SCRIM_PROPERTY_CSS, fileVar } from '@generator/background';
+import { SCRIM_PROPERTY_CSS, fileVar, typesCss } from '@generator/background';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { imageInfo } from '../../src/main/project/media';
@@ -1056,5 +1056,135 @@ describe('a design with a background image', () => {
     // Into a project that has the colour, the picture goes with it.
     const here = planStylePaste(s, copy, { owner: owner(s), instancePath: [], nodeId: 'n_box' }, 'every');
     expect(here.operations.map((o) => (o as { property: string }).property).sort()).toEqual(['backgroundImage', 'paddingBlock']);
+  });
+});
+
+describe('a background picture in modern formats (#4221)', () => {
+  /** A photo the library holds in AVIF and WebP too, at its own width and each copy's. */
+  const KITCHEN: AssetRecord = {
+    ...HERO,
+    id: 'a_kitchen',
+    name: 'Kitchen',
+    file: 'static/assets/kitchen-f6676ed6.jpg',
+    hash: 'h-kitchen',
+    variants: [960, 1440, 2400].flatMap((w) =>
+      ['jpg', 'webp', 'avif']
+        .filter((ext) => !(w === 2400 && ext === 'jpg'))
+        .map((ext) => ({ width: w, file: `static/assets/kitchen-f6676ed6${w === 2400 ? '' : `-${w}w`}.${ext}` }))
+    )
+  };
+  const kitchen = (patch: Partial<AssetRecord> = {}) => {
+    const s = studio();
+    s.assets.assets.a_kitchen = { ...structuredClone(KITCHEN), ...patch };
+    return s;
+  };
+  const band = `.${pageNodeClass('n_band')}`;
+  const at = (w: number | null, ext: string) => `url("/assets/kitchen-f6676ed6${w ? `-${w}w` : ''}.${ext}")`;
+  /** Each width's AVIF, then WebP, each tagged, then its own JPEG, at its density. */
+  const offer = (entries: [number | null, string][], formats = ['avif', 'webp']) =>
+    `image-set(${entries
+      .flatMap(([w, d]) => [...formats.map((f) => `${at(w, f)} type("image/${f}") ${d}`), `${at(w, 'jpg')} ${d}`])
+      .join(', ')})`;
+
+  it('offers AVIF, then WebP, then the original format at every size, at the widths it picked before', () => {
+    const css = generateSiteCss(setBg(kitchen(), { assetId: 'a_kitchen', scrim: '#0008' }));
+    // The switch goes ahead of the rules, set only where a browser reads type().
+    expect(css.startsWith(`${SCRIM_PROPERTY_CSS}${typesCss()}`)).toBe(true);
+    expect(typesCss()).toBe(
+      '@supports (background-image: image-set(url("x.avif") type("image/avif") 1x)) {\n\t:root {\n\t\t--so-img-types: ;\n\t}\n}\n'
+    );
+    // A wide screen takes the whole picture, in the best format the browser shows, at its own size.
+    expect(css).toContain(
+      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, ${at(null, 'jpg')});`
+    );
+    // Phones and tablets: the same copies and densities as the original format's list, each in every format.
+    expect(css).toContain(
+      `@media (max-width: 767.98px) {\n\t${band} {\n\t\t--so-bg-modern: var(--so-img-types) ${offer([
+        [960, '1.25x'],
+        [1440, '1.875x'],
+        [null, '3.125x']
+      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, image-set(${at(960, 'jpg')} 1.25x, ${at(1440, 'jpg')} 1.875x, ${at(null, 'jpg')} 3.125x));`
+    );
+    expect(css).toContain(
+      `\t\t--so-bg-modern: var(--so-img-types) ${offer([
+        [1440, '1.406x'],
+        [null, '2.344x']
+      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, image-set(${at(1440, 'jpg')} 1.406x, ${at(null, 'jpg')} 2.344x));`
+    );
+  });
+
+  it('offers only the formats every chosen width has, and only those better than the original’s', () => {
+    // No WebP at 1440: a phone is offered AVIF alone, so it picks the same width whatever it can show.
+    const gap = kitchen({ variants: KITCHEN.variants!.filter((v) => v.file !== 'static/assets/kitchen-f6676ed6-1440w.webp') });
+    const css = generateSiteCss(setBg(gap, { assetId: 'a_kitchen' }));
+    expect(css).toContain(`--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};`);
+    expect(css).toContain(
+      `--so-bg-modern: var(--so-img-types) ${offer(
+        [
+          [960, '1.25x'],
+          [1440, '1.875x'],
+          [null, '3.125x']
+        ],
+        ['avif']
+      )};`
+    );
+    // A WebP original is offered as AVIF first; an AVIF one has nothing better, and is written as before.
+    const webp = generateSiteCss(
+      setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.webp', mime: 'image/webp' }), { assetId: 'a_kitchen' })
+    );
+    expect(webp).toContain(
+      `--so-bg-modern: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} 1x);`
+    );
+    expect(webp).not.toContain('type("image/webp")');
+    const avif = generateSiteCss(
+      setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.avif', mime: 'image/avif' }), { assetId: 'a_kitchen' })
+    );
+    expect(avif).not.toContain('--so-bg-modern');
+    expect(avif).not.toContain('--so-img-types');
+    expect(avif).toContain(`--so-bg-image: ${at(null, 'avif')};`);
+    // A picture with copies in its own format alone is written as it always was, with no switch.
+    const plain = generateSiteCss(setBg(studio(), { assetId: 'a_hero' }));
+    expect(plain).not.toContain('--so-img-types');
+    expect(plain).toContain('--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");');
+  });
+
+  it('tiles the whole picture at its own size in every format, and moves a filling one in its parallax layer', () => {
+    const tiled = generateSiteCss(setBg(kitchen(), { assetId: 'a_kitchen', size: 'tile' }));
+    expect(tiled).not.toContain('-960w');
+    expect(tiled).not.toContain('1.25x');
+    expect(tiled).toContain(
+      `--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-modern, ${at(null, 'jpg')});`
+    );
+    let s = setBg(kitchen(), { assetId: 'a_kitchen', scrim: '#0008' });
+    s = apply(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'parallax', value: 'subtle' }
+    ]).state;
+    const moving = generateSiteCss(s);
+    // The box and its moving layer read the same offer, made once in the rule.
+    expect(moving).toContain(
+      `\t--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), var(--so-bg-modern, ${at(null, 'jpg')}));\n\t--so-px-image: var(--so-bg-modern, ${at(null, 'jpg')});`
+    );
+  });
+
+  it('offers a design’s picture in its own file, with the switch beside it, which Svelte keeps as written', () => {
+    const s = kitchen();
+    const def = toned(s);
+    def.variantAxes!.tone.options.dark.styles = { root: { base: { backgroundImage: { assetId: 'a_kitchen' } } } };
+    const s2 = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, definitionId: def.id }]).state;
+    const shared = generateComponentsCss(s2);
+    // The design's rules name the variable alone, as before.
+    expect(shared).toContain(`--so-bg-image: var(${fileVar('a_kitchen')});`);
+    expect(shared).not.toContain('type(');
+    const own = generateProject(s2).get(defFile(def))!;
+    const v = fileVar('a_kitchen');
+    expect(own).toContain(typesCss(true).replace(/^/gm, '\t').replace(/\t$/, ''));
+    expect(own).toContain(`\t\t${v}: var(${v}-m, ${at(null, 'jpg')});\n`);
+    expect(own).toContain(`\t\t${v}-m: var(--so-img-types) ${offer([[null, '1x']])};\n`);
+    const compiled = compile(own, { filename: defFile(def), generate: 'client', runes: true, css: 'external' });
+    expect(compiled.warnings).toEqual([]);
+    expect(compiled.css?.code).toMatch(
+      /@supports \(background-image: image-set\(url\("x\.avif"\) type\("image\/avif"\) 1x\)\) \{\s*:root \{\s*--so-img-types: ;/
+    );
+    expect(compiled.css?.code).toContain(`${v}-m: var(--so-img-types) ${offer([[null, '1x']])};`);
   });
 });
