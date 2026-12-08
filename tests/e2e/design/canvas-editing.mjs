@@ -117,9 +117,9 @@ await shot('rest', '.frame-box iframe', { area: 'all' });
 const overHero = async () => {
   const b = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(b.x + b.width * 0.35, b.y + 150, { steps: 6 });
-  await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label'), null, { timeout: 8000 });
+  await win.waitForFunction(() => !!document.querySelector('.ov-hover-name .ov-label'), null, { timeout: 8000 });
 };
-await shot('hover-section', '.ov-hover .ov-label', { pointer: overHero });
+await shot('hover-section', '.ov-hover-name .ov-label', { pointer: overHero });
 
 // 3. A section selected, then the pointer over the next one.
 await selectHeading();
@@ -312,7 +312,7 @@ const overHeader = async () => {
   await win.mouse.move(b.x + b.width * 0.5, b.y + 6, { steps: 6 });
   await win.waitForFunction(() => !!document.querySelector('.ov-hover'), null, { timeout: 8000 });
 };
-await shot('hover-short', '.ov-hover .ov-label.outside', { themes: LIGHT, pointer: overHeader });
+await shot('hover-short', '.ov-hover-name .ov-label.outside', { themes: LIGHT, pointer: overHeader });
 // The name stays while the pointer rests on it (WCAG 1.4.13: hoverable).
 await overHeader();
 const tag = await win.locator('.ov-label.outside').boundingBox();

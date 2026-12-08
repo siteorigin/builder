@@ -111,6 +111,10 @@ import {
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 import { replayHolds, variantReply } from '../../lib/variant-preview';
 import { PAGE_FILE_DRAG } from '../../lib/window-drop';
+
+/** No text or pictures reported around the hovered element. */
+const NO_NEARBY: ReturnType<typeof rectList> = [];
+
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
   a === b ||
@@ -839,6 +843,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             hovered: kept ? was.hovered : sameRects(hovered, was.hovered),
             revealed: sameRects(rectList(p.revealed), was.revealed),
             headers: sameRects(rectList(p.headers), was.headers),
+            // Kept with the hover it was measured around.
+            nearby: kept ? was.nearby : sameRects(rectList(p.nearby), was.nearby ?? NO_NEARBY),
             front: p.front === true
           };
           const remeasured =
@@ -853,6 +859,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             next.hovered !== was.hovered ||
             next.revealed !== was.revealed ||
             next.headers !== was.headers ||
+            (next.nearby ?? NO_NEARBY) !== (was.nearby ?? NO_NEARBY) ||
             next.front !== !!was.front
           )
             measured.rects = next;

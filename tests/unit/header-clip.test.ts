@@ -1,6 +1,6 @@
 /** Keeping the canvas's outlines and the hovered element's name off the site's header (#1315). */
 import { describe, expect, it } from 'vitest';
-import { headerArea, headerClip, inHeader, shownTop, tagPlace } from '../../src/renderer/src/lib/header-clip';
+import { headerArea, headerClip, inHeader, shownTop, tagBeside, tagPlace } from '../../src/renderer/src/lib/header-clip';
 
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
 /** A sticky header across a 1000px page, 80px tall, at the window's top. */
@@ -100,5 +100,45 @@ describe('where the hovered element’s name goes', () => {
     // Anchored right, the name runs left from the element's right edge, away from a header past it.
     expect(tagPlace(box(860, 100, 40, 30), false, [box(0, 0, 800, 90)], true)).toEqual({ at: 'below' });
     expect(tagPlace(box(860, 100, 40, 30), false, [box(0, 0, 660, 90)], true)).toEqual({ at: 'above' });
+  });
+});
+
+describe('a name outside its element keeps off what is around it (#4940)', () => {
+  const FRAME = { width: 1000, height: 700 };
+  /** A wide heading with a short line of text right above it, from its left edge. */
+  const heading = box(40, 200, 300, 90);
+  const eyebrow = box(46, 188, 100, 10);
+  const above = { at: 'above', right: false } as const;
+
+  it('stays where it was with nothing under it, or only touching it', () => {
+    expect(tagBeside(heading, 80, above, FRAME, [], [])).toEqual(above);
+    // Ends where the name starts, 18px above the heading.
+    expect(tagBeside(heading, 80, above, FRAME, [], [box(46, 172, 100, 10)])).toEqual(above);
+  });
+
+  it('moves to the other end of the edge, then to the other side', () => {
+    expect(tagBeside(heading, 80, above, FRAME, [], [eyebrow])).toEqual({ at: 'above', right: true });
+    const across = box(40, 188, 300, 10);
+    expect(tagBeside(heading, 80, above, FRAME, [], [across])).toEqual({ at: 'below', right: false });
+    expect(tagBeside(heading, 80, above, FRAME, [], [across, box(46, 292, 100, 10)])).toEqual({ at: 'below', right: true });
+    // And back above, from a name that had to stand below.
+    expect(tagBeside(heading, 80, { at: 'below', right: false }, FRAME, [], [box(40, 292, 300, 10)])).toEqual(above);
+  });
+
+  it('stays where it was when every side covers something', () => {
+    expect(tagBeside(heading, 80, above, FRAME, [], [box(40, 188, 300, 10), box(40, 292, 300, 10)])).toEqual(above);
+  });
+
+  it('never moves onto a header, off the page, or above an element at the page’s top', () => {
+    // A header across the heading's right end above it, and across its foot.
+    expect(tagBeside(heading, 80, above, FRAME, [box(250, 100, 200, 100)], [eyebrow])).toEqual({ at: 'below', right: false });
+    // No room below in a page that ends at the heading's foot.
+    const short = { width: 1000, height: 292 };
+    expect(tagBeside(heading, 80, above, short, [], [box(40, 188, 300, 10)])).toEqual(above);
+    // A narrow element at the page's left: anchored to its right, the name would run off the page.
+    expect(tagBeside(box(4, 200, 30, 20), 80, above, FRAME, [], [box(40, 188, 60, 10)])).toEqual({ at: 'below', right: false });
+    // At the page's top there is no above.
+    const top = box(40, 10, 300, 40);
+    expect(tagBeside(top, 80, { at: 'below', right: false }, FRAME, [], [box(40, 52, 300, 10)])).toEqual({ at: 'below', right: false });
   });
 });

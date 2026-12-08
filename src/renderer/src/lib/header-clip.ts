@@ -103,3 +103,46 @@ export function tagPlace(b: AddBox, tall: boolean, headers: AddBox[], right = fa
   if (!crosses(left, w, bottom - 1, bottom + 19, headers)) return { at: 'below' };
   return inside();
 }
+
+/** A side of an element its name can stand outside on: `right`, anchored to the element's right edge. */
+export type TagSide = { at: 'above' | 'below'; right: boolean };
+
+/**
+ * Where a name that stands outside its element goes when `placed` would cover some of what is around it (`nearby`, the
+ * page's text and pictures, #4940): the other end of the same edge, then either end of the other edge, whichever first
+ * covers nothing, keeps on the page and keeps off the headers. With none clear it stays where it was. `width`: the
+ * name's own width; `frame`: the page's view.
+ */
+export function tagBeside(
+  b: AddBox,
+  width: number,
+  placed: TagSide,
+  frame: { width: number; height: number },
+  headers: AddBox[],
+  nearby: AddBox[]
+): TagSide {
+  /** The name's box on that side, as the canvas draws it: 1px in from the element's edge, 2px over its outline. */
+  const at = ({ at, right }: TagSide): AddBox => ({
+    left: right ? Math.min(b.left + b.width, frame.width) - 1 - width : Math.max(b.left, 0) + 1,
+    top: at === 'above' ? b.top + 2 - TAG_H : b.top + b.height - 2,
+    width,
+    height: TAG_H
+  });
+  // More than a pixel into it: boxes that only touch cover nothing.
+  const covers = (t: AddBox) => nearby.some((r) => crosses(t.left + 1, t.width - 2, t.top + 1, t.top + t.height - 1, [r]));
+  if (!covers(at(placed))) return placed;
+  const other = placed.at === 'above' ? 'below' : 'above';
+  const found = (
+    [
+      { at: placed.at, right: !placed.right },
+      { at: other, right: placed.right },
+      { at: other, right: !placed.right }
+    ] satisfies TagSide[]
+  ).find((side) => {
+    const t = at(side);
+    if (side.at === 'above' && b.top < 24) return false;
+    if (t.left < 0 || t.left + t.width > frame.width || t.top < 0 || t.top + t.height > frame.height) return false;
+    return !crosses(t.left, t.width, t.top, t.top + t.height, headers) && !covers(t);
+  });
+  return found ?? placed;
+}

@@ -212,11 +212,11 @@ await clearSelection();
 const overHero = async () => {
   const b = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(b.x + b.width * 0.35, b.y + 150, { steps: 6 });
-  await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label'), null, { timeout: 8000 });
+  await win.waitForFunction(() => !!document.querySelector('.ov-hover-name .ov-label'), null, { timeout: 8000 });
 };
-await shot('hover-inside', '.ov-hover .ov-label', {
+await shot('hover-inside', '.ov-hover-name .ov-label', {
   pointer: overHero,
-  crop: '.ov-hover .ov-label',
+  crop: '.ov-hover-name .ov-label',
   pad: { left: 40, right: 260, up: 30, down: 90 }
 });
 // The hover beside a selection: the tag next to the chip.
@@ -224,9 +224,9 @@ await selectHeading();
 const overNext = async () => {
   const b = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(b.x + b.width * 0.35, b.y + Math.min(b.height - 40, 640), { steps: 6 });
-  await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label'), null, { timeout: 8000 });
+  await win.waitForFunction(() => !!document.querySelector('.ov-hover-name .ov-label'), null, { timeout: 8000 });
 };
-await shot('hover-beside-selection', '.ov-hover .ov-label', { themes: LIGHT, pointer: overNext, crop: 'canvas' });
+await shot('hover-beside-selection', '.ov-hover-name .ov-label', { themes: LIGHT, pointer: overNext, crop: 'canvas' });
 await clearSelection();
 await win.locator('[aria-label="Preview width in pixels"]').fill('1920');
 await win.keyboard.press('Enter');
@@ -234,11 +234,11 @@ await pause(900);
 const overHeader = async () => {
   const b = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(b.x + b.width * 0.5, b.y + 6, { steps: 6 });
-  await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label.outside'), null, { timeout: 8000 });
+  await win.waitForFunction(() => !!document.querySelector('.ov-hover-name .ov-label.outside'), null, { timeout: 8000 });
 };
-await shot('hover-outside', '.ov-hover .ov-label.outside', {
+await shot('hover-outside', '.ov-hover-name .ov-label.outside', {
   pointer: overHeader,
-  crop: '.ov-hover .ov-label',
+  crop: '.ov-hover-name .ov-label',
   pad: { left: 40, right: 260, up: 30, down: 60 }
 });
 await setWidth('Desktop');
@@ -297,10 +297,10 @@ if (await editEverywhere.isVisible().catch(() => false)) {
   await win.locator('.ov-chip').waitFor({ timeout: 8000 });
   await shot('defining-part', '.editor.defining .ov-chip');
   await clearSelection();
-  await shot('defining-hover', '.editor.defining .ov-hover .ov-label', {
+  await shot('defining-hover', '.editor.defining .ov-hover-name .ov-label', {
     themes: LIGHT,
     pointer: overHero,
-    crop: '.ov-hover .ov-label',
+    crop: '.ov-hover-name .ov-label',
     pad: { left: 40, right: 260, up: 30, down: 60 }
   });
 } else console.log('skipped defining-part and defining-hover: the section has no Edit everywhere');

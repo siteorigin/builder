@@ -258,6 +258,16 @@ const IMAGE_TAGS = new Set(['img', 'picture', 'svg', 'video']);
 export const TAG_MAX_W = 220;
 export const TAG_TALL = 80;
 
+let measure: CanvasRenderingContext2D | null = null;
+/** How wide the hover label draws for a name: its text as the editor's font sets it, with the glyph, gap, padding and
+ *  border round it (Canvas.css), up to the longest it grows. */
+export function tagWidth(name: string): number {
+  measure ??= document.createElement('canvas').getContext('2d');
+  if (!measure) return TAG_MAX_W;
+  measure.font = `600 12px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.min(TAG_MAX_W, Math.ceil(measure.measureText(name).width) + 29);
+}
+
 /** The same glyphs Layers uses for each kind of part. `tag`: the element's tag as the page reports it, which tells a
  *  code component's part (that has no node of its own) by its kind. */
 export function kindIcon(state: ProjectState, ref: ElementRef, tag?: string) {
