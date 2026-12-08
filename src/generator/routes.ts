@@ -16,6 +16,7 @@ import { sitePageTransition } from '@shared/motion';
 import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE, STATIC_PAGE_TRANSITION_CSS } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
 import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
+import { EDIT_HOLD_JS, siteRises } from './scroll-motion';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
 import { directionIn, languageKey, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
@@ -780,7 +781,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // It also tells the editor of Vite's error overlay before the bridge runs, or when it never does (#4509,
   // VITE_OVERLAY_WATCH_JS): as markup, since its braces would be read as Svelte's.
   const scriptsMark = opts.instrument
-    ? `\n\t${marker}\n\t<script>${HIDE_FRAME_SCROLLBAR_JS}</script>\n\t{@html ${js(`<script>${VITE_OVERLAY_WATCH_JS}</script>`)}}`
+    ? `\n\t${marker}\n\t<script>${HIDE_FRAME_SCROLLBAR_JS}</script>${siteRises(state).length ? `\n\t<script>${EDIT_HOLD_JS}</script>` : ''}\n\t{@html ${js(`<script>${VITE_OVERLAY_WATCH_JS}</script>`)}}`
     : `\n\t{#if !page.data?.${STATIC_HTML_DATA}}${marker}{/if}`;
   // A page served as plain HTML that shows the theme's header closes its phone menu as the header's own script would
   // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the

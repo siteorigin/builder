@@ -91,6 +91,7 @@ import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
 import { SHOPIFY_MARKET_CSS } from './shopify-market';
 import { siteAppearCss, usesAppear } from './appear';
 import { PARALLAX_CSS, setsParallax, whereMoving } from './parallax';
+import { scrollMotionCss, siteRises } from './scroll-motion';
 import { motionHelpers, siteMotionCss } from './motion';
 import { THEME_TOGGLE_CSS, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS } from './language-selector';
@@ -1767,6 +1768,9 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
+  // The scroll motion rules, while some page's container rises with the scroll.
+  const rises = siteRises(state);
+  const scroll = rises.length ? `\n${scrollMotionCss(rises, instrument)}` : '';
   // The cross-fade between pages, while the site's motion style asks for it (inert in the editor's preview, which
   // never starts one).
   const pageFade = sitePageTransition(state.tokens) === 'cross-fade' ? `\n${PAGE_TRANSITION_CSS}` : '';
@@ -1780,7 +1784,7 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
   return withScrimProperty(
-    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
+    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
   );
 }
 

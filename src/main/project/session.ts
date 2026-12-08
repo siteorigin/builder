@@ -2221,6 +2221,13 @@ export class ProjectSession extends EventEmitter {
               revision: this.revision,
               error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true }
             };
+          // Scroll motion is the author's for now (#5051): an AI run never sets or clears it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setScrollMotion'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Only the author can set scroll motion, outside the assistant.', recoverable: true }
+            };
           // A lock is the author's (#2404): only the editor locks or unlocks a section, never an AI run.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setLocked'))
             return {

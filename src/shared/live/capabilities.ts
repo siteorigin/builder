@@ -64,6 +64,7 @@ export const COLLABORATOR_OPERATIONS = [
   'node.setStyle',
   'node.resetStyles',
   'node.setHoverPreset',
+  'node.setScrollMotion',
   'node.setContent',
   'node.setBinding',
   'node.setStateAction',

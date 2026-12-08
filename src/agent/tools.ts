@@ -1176,6 +1176,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.setLocked',
   // The site's motion style is set with the rest of the site's styles, through update_site_brand (#3499).
   'token.setMotion',
+  // Scroll motion is set by the author for now (#5051): the assistant neither offers nor sends it.
+  'node.setScrollMotion',
   // How a font loads for visitors is the author's to choose in Site styles (#4528).
   'token.setFontDisplay',
   'collection.create',
@@ -4862,6 +4864,9 @@ async function runTool(
         const r = contentModeBatchRefusal(state, ops, locked.message);
         return toolError('SCOPE_MISMATCH', r.message, { recoverable: r.recoverable, details: CONTENT_MODE_DETAILS });
       }
+      // Scroll motion is the author's for now (#5051): refused, after Content mode's own refusal, before anything of the batch (a font it names) is fetched.
+      if (ops.some((o) => o.type === 'node.setScrollMotion'))
+        return toolError('SCOPE_MISMATCH', 'Scroll motion is set by the author, outside the assistant.', { recoverable: true });
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');

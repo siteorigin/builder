@@ -53,6 +53,7 @@ import {
   type FilterValue
 } from '@shared/types';
 import type { Op } from '@shared/ops';
+import { activeScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
 import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
@@ -1681,6 +1682,35 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
   return {};
 }
 
+/**
+ * Scroll motion on or off for one of a page's containers (#5051, shared/scroll-motion.ts). Only an ordinary container
+ * of a page takes it, and never one with an entrance of its own: the two would both move it. Clearing always works, so
+ * a project edited by hand into a state the editor never makes can be put right.
+ */
+export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollMotion'>): OpResult {
+  if (op.owner.kind !== 'page') fail('Only containers on a page move with its scroll.');
+  const tree = editableTree(state, op.owner);
+  const node = getNode(tree, op.nodeId);
+  if (op.motion === null) {
+    if ('scrollMotion' in node) delete (node as ElementNode).scrollMotion;
+    return {};
+  }
+  const problem = scrollMotionProblem(op.motion);
+  if (problem) fail(problem);
+  if (node.kind !== 'element') fail('Only containers move with the page’s scroll.');
+  if (!pageContainerReached(tree, node.id))
+    fail(
+      'Only a container reached from the page’s top level through other containers can move with the scroll: not one inside a list, a slot or a section’s content.'
+    );
+  if (isAppearPreset(node.appear))
+    fail(
+      'This container already has an entrance. Clear its entrance (appear) first: a container rises with the scroll or enters once, not both.'
+    );
+  const { preset, distance, start, end } = op.motion;
+  node.scrollMotion = { preset, distance, start, end };
+  return {};
+}
+
 /** The styles a hover preset's rules are stored in: one item's own, a placement part's, or the element's. */
 function presetStylesOf(state: ProjectState, op: Op<'node.setHoverPreset'>, node: GraphNode): ResponsiveStyles | undefined {
   if (op.itemId !== undefined) {
@@ -2033,6 +2063,10 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
           'Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.'
         );
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
+      if (isAppearPreset(a) && activeScrollMotion(op.owner.kind, tree, node, false))
+        fail(
+          'This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.'
+        );
       // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
       if (a === null) delete node.appear;
