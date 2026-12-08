@@ -14,6 +14,9 @@ import { closeLinkEditor, openLinkEditor } from './link-editor.js';
 import { closeToolbar, focusToolbar, openToolbar, rememberRange, updateToolbar } from './toolbar.js';
 import { authoredRels, LINK_EVENT_ATTR, matchStyleKey, onEditDrop, onEditPaste } from './paste.js';
 
+/** The outline of marked text edited inside the selection: the editor's selection blue. */
+const EDITED_OUTLINE = '#1766c0';
+
 /**
  * The text under a point: the text node, the caret position nearest the point, and the character the pointer is on
  * (the caret can fall on either side of it). Null off text.
@@ -117,13 +120,22 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
-  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
-  // the selection it was begun from (`within`), where the editor found it (#2263).
+  // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
+  // before an eyebrow above it (#4948), while it still is that text inside the selection; else the first copy that
+  // shows, not one hidden at this width, and inside the selection it was begun from (`within`), where the editor found
+  // it (#2263).
   const all = clicked ? [] : findAll(desc);
   const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
   const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
   const ok = desc && desc.bind ? typeableText : shownText;
-  const el = clicked || inScope.find(ok) || all.find(ok) || all[0];
+  const offered =
+    desc && desc.bind && typeof wantRich === 'boolean' && bridge.offeredTexts ? bridge.offeredTexts.get(`${desc.bind} ${wantRich}`) : null;
+  const el =
+    clicked ||
+    (offered && inScope.includes(offered) && ok(offered) && offered.classList.contains('so-rich') === wantRich ? offered : null) ||
+    inScope.find(ok) ||
+    all.find(ok) ||
+    all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
@@ -170,7 +182,14 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
-  el.style.outline = 'none';
+  // Marked text is edited inside the selection the editor outlines (a section, say): its own outline shows which of the
+  // selection's texts takes the typing (#4948). Text that is the selection itself has the selection's outline.
+  // The element's own outline comes back when the edit ends.
+  const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
+  bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+  // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
+  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');
+  el.style.setProperty('outline-offset', inside ? '2px' : '', inside ? 'important' : '');
   el.style.cursor = 'text';
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
@@ -497,7 +516,9 @@ function endEdit() {
   checkpointTimer = 0;
   el.removeAttribute('contenteditable');
   el.removeAttribute('spellcheck');
-  el.style.outline = '';
+  for (const [p, value, priority] of bridge.editing.outline || [])
+    if (value) el.style.setProperty(p, value, priority);
+    else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
   getSelection()?.removeAllRanges();
