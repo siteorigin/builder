@@ -381,11 +381,14 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     expect(existsSync(join(dir, 'src/routes/launch/+page.svelte'))).toBe(true);
   });
 
-  it('#3803: carries the sample pictures’ notice while the website shows a bundled theme’s sample picture, and only then', async () => {
+  it('#3803: carries the sample pictures’ notice while the website shows a first-party theme’s sample picture, and only then', async () => {
     const hero = sampleAssetId('foundation', 'hero');
     const dir = await project(
       (s) => {
-        s.assets.assets[hero] = image(hero, 'Hero interior', 'static/assets/hero-44444444.svg', PUBLIC_SVG);
+        s.assets.assets[hero] = {
+          ...image(hero, 'Hero interior', 'static/assets/hero-44444444.svg', PUBLIC_SVG),
+          sampleLicense: 'CC0-1.0'
+        };
         return applyOperations(s, [{ type: 'page.update', pageId: s.site.homePageId, socialImage: hero }]).state;
       },
       (d) => writeFileSync(join(d, 'static/assets/hero-44444444.svg'), PUBLIC_SVG)
