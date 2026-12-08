@@ -2412,7 +2412,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (read.kind === 'urls') {
         job.batch = newId('download');
         const got = await api.project.downloadImages(job.batch, read.urls).catch((err: Error) => {
-          if (here()) toast(`The images couldn’t be downloaded: ${err.message}`, 'error');
+          // Without Electron's wrapping of a failed call, which says nothing to the author.
+          const why = err.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
+          if (here()) toast(`The images couldn’t be downloaded: ${why}`, 'error');
           return undefined;
         });
         if (got === undefined || !here()) return;

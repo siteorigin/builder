@@ -329,7 +329,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await page.waitForFunction('(window.calls["project.releasePastedImages"] ?? []).length === 1');
       const staged = await calls<Array<[Array<{ type: string }>, string]>>('project.stagePastedImages');
       expect(staged.map((c) => [c[0].map((f) => f.type), c[1]])).toEqual([[['image/png', 'image/png'], 'assets']]);
-      expect(await calls('project.importAssets')).toMatchObject([[['/tmp/p/Pasted image 1.png', '/tmp/p/Pasted image 2.png'], 'image']]);
+      const imported = async () => (await calls<unknown[][]>('project.importAssets')).map((c) => c.slice(0, 2));
+      expect(await imported()).toEqual([[['/tmp/p/Pasted image 1.png', '/tmp/p/Pasted image 2.png'], 'image']]);
       expect(await calls('project.releasePastedImages')).toEqual([['b1']]);
       expect(await calls('project.downloadImages')).toEqual([]);
       // Addresses pasted on the head: the ones that arrived are imported, and the one that was a page is said.
@@ -337,7 +338,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await page.waitForFunction('window.calls["project.releasePastedImages"].length === 2');
       const downloads = await calls<Array<[string, string[]]>>('project.downloadImages');
       expect(downloads.map((c) => c[1])).toEqual([['https://example.com/a.png', 'https://example.com/page']]);
-      expect((await calls<Array<[string[]]>>('project.importAssets'))[1]).toMatchObject([['/tmp/d/a.png'], 'image']);
+      expect((await imported())[1]).toEqual([['/tmp/d/a.png'], 'image']);
       expect((await calls<Array<[string]>>('project.releasePastedImages'))[1]).toEqual([downloads[0][0]]);
       expect(await toasts()).toContainEqual(['error', 'Not imported: example.com/page (This address is a web page, not an image).']);
       // Text that is no address, or a file that is no picture, is said, and nothing is imported or written.
