@@ -30,6 +30,7 @@ import { clearVariants, settleVariants } from './bridge/variant-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
+import { installViteOverlay, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
 installNavigation();
@@ -46,6 +47,7 @@ installReplay();
 installCommands();
 installPageWatch();
 installReporting();
+installViteOverlay();
 
 // In the editor's own frames and windows the page's scrollbar takes no room from it, as a phone's overlay scrollbar
 // takes none (#4138): the page is laid out, measured and pictured at the frame's whole width, and still scrolls. The
@@ -98,7 +100,11 @@ if (import.meta.hot) {
     endStandIns();
     clearVariants();
     reportError(err?.message || 'Build error', err?.stack, err?.loc?.file || err?.id, true);
+    // Vite draws its overlay for this error next (bridge/vite-overlay.js): it is not reported twice.
+    viteErrorReported();
   });
+  // An update applied with Vite's overlay gone from the page: the error it showed is mended (#4509).
+  import.meta.hot.on('vite:afterUpdate', updateApplied);
 }
 
 const style = document.createElement('style');
