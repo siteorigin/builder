@@ -857,12 +857,12 @@ const agenticDiscovery: SeoAuditRule = {
 
 /**
  * Whether robots.txt keeps a crawler out of the whole site when its preset would let it in: Custom keeps it out by
- * name, or closes every path ("/") to every crawler it lets in. A crawler the preset itself keeps out (Traditional
+ * name or with its whole group, or closes every path ("/") to every crawler it lets in. A crawler the preset itself keeps out (Traditional
  * search engines only keeps out AI search) is the author's choice, and is never reported.
  */
-function unexpectedlyBlocked(rules: CrawlerRules, token: string): 'named' | 'path' | null {
-  const { action } = crawlerAction(rules, token);
-  if (action === 'disallow') return presetAction(rules.base, token) === 'allow' ? 'named' : null;
+function unexpectedlyBlocked(rules: CrawlerRules, token: string): 'named' | 'group' | 'path' | null {
+  const { action, from } = crawlerAction(rules, token);
+  if (action === 'disallow') return presetAction(rules.base, token) === 'allow' ? (from === 'group' ? 'group' : 'named') : null;
   return rules.paths.some(isWholeSitePattern) ? 'path' : null;
 }
 
@@ -881,7 +881,11 @@ const crawlerPolicy: SeoAuditRule = {
         .map((c) => ({ token: c.token, why: unexpectedlyBlocked(rules, c.token) }))
         .filter((c) => c.why);
       if (!blocked.length) return;
-      const why = blocked.some((c) => c.why === 'path') ? 'a path closes every page to all crawlers' : 'Custom keeps them out by name';
+      const why = blocked.some((c) => c.why === 'path')
+        ? 'a path closes every page to all crawlers'
+        : blocked.some((c) => c.why === 'named')
+          ? 'Custom keeps them out by name'
+          : 'Custom keeps their whole group out';
       found.push(
         finding(pillar, {
           severity: 'warning',

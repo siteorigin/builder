@@ -735,6 +735,21 @@ describe('the audit', () => {
     expect(destinationLabel(f.destination!)).toBe('Go to Crawlers');
   });
 
+  it('warns when Custom keeps the whole group of search engines out, saying so (#4552)', () => {
+    const [f, ...rest] = blocked(policy(seoSite().state, { preset: 'custom', groups: { search: 'disallow' } }));
+    expect(rest).toEqual([]);
+    expect(f.message).toBe(
+      'robots.txt keeps search engines out of the whole website (Googlebot, Bingbot, DuckDuckBot, Applebot): Custom keeps their whole group out.'
+    );
+    // A search engine let back in by name is no longer reported, and nor is a group kept out where the base keeps it out.
+    expect(
+      blocked(policy(seoSite().state, { preset: 'custom', groups: { search: 'disallow' }, overrides: { Googlebot: 'allow' } }))[0].message
+    ).not.toContain('Googlebot');
+    expect(
+      blocked(policy(seoSite().state, { preset: 'custom', base: 'block-ai-training', groups: { 'ai-training': 'disallow' } }))
+    ).toEqual([]);
+  });
+
   it('warns when Custom keeps an AI search engine out by name, but not an assistant’s fetcher', () => {
     const [f, ...rest] = blocked(
       policy(seoSite().state, { preset: 'custom', overrides: { PerplexityBot: 'disallow', 'ChatGPT-User': 'disallow' } })
