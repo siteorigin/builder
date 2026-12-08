@@ -273,10 +273,13 @@ describe('import boundaries', () => {
           "const all = import.meta.glob(['../../../*/index.ts', '!../../../main/*'], { eager: true });",
           "const deep = import.meta.glob('../../../**/index.ts');",
           "const pages = import.meta.glob('../../../ma?n/*.{tsx,ts}');",
-          "const worker = new Worker(new URL('../../../main/job.ts', import.meta.url), { type: 'module' });",
+          "const worker = new Worker((new URL('../../../main/job.ts', import.meta.url)), { type: 'module' });",
           "const file = new URL('../../../main/page.ts', import.meta.url);",
           // A brace with one alternative is literal text, so this excludes nothing.
           "const one = import.meta.glob(['../../../main/index.ts', '!../../../main/index.{ts}']);",
+          // Matched with case, as Vite matches it on every system.
+          "const cased = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts']);",
+          "const nested = import.meta.glob('../../../{ren*,ma?n/{ind*,x}}.ts');",
           ''
         ].join('\n')
       }
@@ -285,7 +288,9 @@ describe('import boundaries', () => {
       ['src/renderer/src/lib/load.ts', 2, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 6, 'src/renderer -> src/main']
+      ['src/renderer/src/lib/load.ts', 6, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 7, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 8, 'src/renderer -> src/main']
     ]);
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
     expect(violations[1].message).toContain('resolves to src/main/index.ts');

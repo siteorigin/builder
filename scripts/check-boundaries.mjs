@@ -122,6 +122,48 @@ const within = (path, folder) => path === folder || path.startsWith(`${folder}/`
 const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
 const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
+/**
+ * An `import.meta.glob` pattern as regular-expression source, matched with case as Vite matches it (Node's own
+ * `matchesGlob` ignores case on macOS): `**\/`, `*`, `?`, and `{a,b}` alternatives, which may hold wildcards; a brace
+ * with one alternative is literal text.
+ */
+function globSource(pattern) {
+  let out = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (pattern.startsWith('**/', i)) {
+      out += '(?:.*/)?';
+      i += 2;
+    } else if (pattern.startsWith('**', i)) {
+      out += '.*';
+      i++;
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else if (c === '{') {
+      const parts = [];
+      let depth = 0;
+      let start = i + 1;
+      let end = -1;
+      for (let j = i + 1; j < pattern.length && end < 0; j++) {
+        if (pattern[j] === '{') depth++;
+        else if (pattern[j] === '}' && depth) depth--;
+        else if (pattern[j] === '}') end = j;
+        else if (pattern[j] === ',' && !depth) {
+          parts.push(pattern.slice(start, j));
+          start = j + 1;
+        }
+      }
+      if (end < 0 || !parts.length) out += '\\{';
+      else {
+        parts.push(pattern.slice(start, end));
+        out += `(?:${parts.map(globSource).join('|')})`;
+        i = end;
+      }
+    } else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return out;
+}
+
 /** The repository path a specifier names, before its extension is found, or undefined when it names none. */
 function repositoryPath(from, bare, aliases) {
   if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
@@ -141,7 +183,7 @@ function classify(from, { specifier, glob }, aliases, files) {
     const tests = (patterns) =>
       patterns.flatMap((p) => {
         const path = repositoryPath(from, p, aliases);
-        return path === undefined ? [] : [{ test: (file) => posix.matchesGlob(file, path) }];
+        return path === undefined ? [] : [new RegExp(`^${globSource(path)}$`)];
       });
     const include = tests(glob.include);
     const exclude = tests(glob.exclude);
