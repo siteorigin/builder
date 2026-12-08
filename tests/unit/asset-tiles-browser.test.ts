@@ -219,6 +219,20 @@ describe.skipIf(!browserInstalled)(
       expect(before).toContain(stop);
     });
 
+    it('leaves the Tab stop where the grid was when its image moved away during the search (#4638)', async () => {
+      await page.getByLabel('Sort', { exact: true }).selectOption('name');
+      await settle();
+      const [first] = await inView();
+      await search().fill('picture');
+      state.assets.assets[first] = { ...state.assets.assets[first], name: 'Zzz picture' };
+      await receive(state);
+      await search().fill('');
+      await settle();
+      const stop = await page.locator('[data-asset][tabindex="0"]').getAttribute('data-asset');
+      expect(stop).not.toBe(first);
+      expect(await inView()).toContain(stop);
+    });
+
     it('keeps the rows measured without a search apart from a search’s (#4638)', async () => {
       // Long names make some rows taller than the first, which the rows not yet measured are taken to be like.
       for (const [i, id] of order().entries())

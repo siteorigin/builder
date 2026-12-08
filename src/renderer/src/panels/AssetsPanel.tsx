@@ -379,10 +379,10 @@ const FILE_WORDS = {
   }
 } as const;
 
-/** A place in the image grid: how far down it is scrolled, and the image its Tab stop is. */
-interface Place {
+/** A spot in the image grid: how far down it is scrolled, and which of its tiles is the first in view there. */
+interface GridSpot {
   top: number;
-  tile: string | null;
+  first: number;
 }
 
 /**
@@ -1094,11 +1094,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [fileViews, setFileViews] = useState<Partial<Record<Section, FileView>>>({});
   const viewOf = (s: Section) => fileViews[s] ?? FILE_VIEW;
   const setView = (s: Section) => (view: FileView) => setFileViews((all) => ({ ...all, [s]: view }));
-  // Where the grid was when a search began (and the first image in view there, its Tab stop on return), to go back to
+  // Where the grid was when a search began (the first tile in view there is its Tab stop on return), to go back to
   // once it is cleared, while the grid would otherwise be the same (`key`); and the place the clearing now being drawn
   // goes back to.
-  const beforeSearch = useRef<Partial<Record<'browse' | 'pick', Place & { key: string }>>>({});
-  const resumeAt = useRef<Place | null>(null);
+  const beforeSearch = useRef<Partial<Record<'browse' | 'pick', GridSpot & { key: string }>>>({});
+  const resumeAt = useRef<GridSpot | null>(null);
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
@@ -1211,7 +1211,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   useEffect(() => {
     const at = resumeAt.current;
     resumeAt.current = null;
-    setActiveTile(at?.tile ?? null);
+    // The image in that place now: one renamed during the search may have moved away, and Tab must not follow it.
+    setActiveTile((at && shownNow.current[at.first]?.id) || null);
     const body = bodyRef.current;
     if (!body) return;
     const top = at?.top ?? 0;
@@ -1497,7 +1498,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const body = bodyRef.current;
       const edge = body?.getBoundingClientRect().top ?? 0;
       const first = [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().top >= edge);
-      beforeSearch.current[view] = { key, top: body?.scrollTop ?? 0, tile: first?.dataset.asset ?? null };
+      const index = shownNow.current.findIndex((a) => a.id === first?.dataset.asset);
+      beforeSearch.current[view] = { key, top: body?.scrollTop ?? 0, first: Math.max(0, index) };
     } else if (needle && !searching) {
       const kept = beforeSearch.current[view];
       resumeAt.current = kept?.key === key ? kept : null;
