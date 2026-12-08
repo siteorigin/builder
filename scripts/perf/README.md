@@ -1271,41 +1271,47 @@ constrained JSON `responseFormatBytes`, the grammar the server enforces and the 
 (`src/runtime/bridge.client.js` and `src/runtime/bridge/`) does inside the page each time something sets it off, on
 generated pages of 500 and 2,000 placements. It needs no build, no Electron, no Vite and no network: the bridge is
 bundled with esbuild as the preview server serves it, and loaded into headless Playwright Chromium (`npx playwright
-install chromium` once) behind routed origins that answer nothing else. It takes under 15 seconds.
+install chromium` once) behind routed origins that answer nothing else. The default run takes about 10 seconds on a
+current laptop.
 
 The page is `--nodes` elements the editor marks (`data-so-node`), sections of up to ten placements, each card holding a
-heading and text the editor does not mark. A probe the page runs before the bridge loads wraps
-`querySelectorAll`, `querySelector`, `getComputedStyle` and `requestAnimationFrame`, and the host page around the frame
-counts the messages the bridge posts to the editor. The editor's side is played as the editor plays it: the canvas put
-in Edit with `mode`, and each command the editor sends (`track`, `stylePreview`) dispatched to the bridge's listener
-with the editor's envelope.
+heading and text the editor does not mark, above unmarked room to scroll into. A probe the page runs before the bridge
+loads wraps `querySelectorAll`, `querySelector`, `getComputedStyle` and `requestAnimationFrame`. The host page around the
+frame plays the editor: it puts the canvas in Edit with `mode`, posts each `track` to the frame as the editor does,
+answers each `hover` the bridge reports with the `track` for it, hands the bridge a `stylePort`, and counts every
+message the bridge posts.
 
-| Scenario                    | Trigger                                                                                     | Checked                                  |
-| --------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| pointer hover               | the pointer moves onto another placement, and the editor answers with `track` for the hover | a `hover` naming it and an outline of it |
-| selection rect refresh      | the editor selects another placement with `track`                                           | its outline and spacing reported         |
-| scroll tick                 | the page scrolls by one step with a placement selected                                      | an outline at the new scroll             |
-| unmarked attribute mutation | an attribute nothing watches changes on an unmarked element, with a placement selected      | the attribute changed                    |
-| style-preview update        | a style picked in the Inspector replaces the one shown, on the selected placement           | the element shows the new value          |
+| Scenario (`--scenario`)                 | Trigger                                                                                            | Checked                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `hover`: pointer hover                  | the pointer moves onto another placement, and the editor answers the bridge's `hover` with `track` | a `hover` naming it, and an outline of it |
+| `select`: selection rect refresh        | the editor selects another placement with `track`                                                  | its outline and spacing reported          |
+| `scroll`: scroll tick                   | the page scrolls by one step with a placement selected                                             | the selection's outline at the new scroll |
+| `mutation`: unmarked attribute mutation | an attribute nothing watches changes on an unmarked element, with a placement selected             | the attribute changed                     |
+| `style`: style-preview update           | a style picked in the Inspector replaces the one shown, sent over the style port                   | the element shows the new value           |
 
-Each sample is the trigger and the two animation frames after it; the work the page's own timers leave later (the
-forms report a new stylesheet sets off, 100 ms on) is let finish outside the sample. Each row is the median of
-`--iterations` samples (default 5) after `--warmup` (default 1):
+Each sample is the trigger and the two animation frames after the events it sets off, closed after a task so every
+callback of the second frame has run. A frame callback counts for the sample it was asked for in, so one asked for
+before the sample is not the trigger's. Work the page's own timers do later (the forms report a new stylesheet sets
+off, 100 ms on) is let finish between samples, and is not counted. Each row is the median of `--iterations` samples
+(default 5) after `--warmup` (default 1):
 
-- **sync ms**: time in the trigger's event listeners, from a listener added before the bridge's to one added after them;
-  for the mutation, from the change through its microtask checkpoint, where an observer that saw it would run. The page
-  is cross-origin isolated, so its clock reads to a few microseconds.
+- **sync ms**: time in the trigger's handlers: an event's, from a listener added before the bridge's to one added after
+  them, and the style port's message handler; for the mutation, from the change through its microtask checkpoint,
+  where an observer that saw it would run. The page is cross-origin isolated, so its clock reads to a few microseconds.
 - **frame ms** and **frames**: the bridge's animation-frame callbacks in the sample, and their time.
 - **qSA** and **qS**: `querySelectorAll` and `querySelector` calls, on any element.
 - **marked walks**: those lookups made from the document, its root or its body for a selector naming a `data-so-*`
-  attribute: each walks the whole page, whether or not it finds anything.
-- **gCS**: `getComputedStyle` calls, each a likely style flush (geometry reads can flush layout too, uncounted).
-- **messages** and **bytes**: what the bridge posted to the editor, and its size as JSON.
+  attribute, a measure of whole-page traversals: such a lookup walks the page, whether or not it finds anything.
+- **gCS**: `getComputedStyle` calls, a measure of style-flush pressure (a call can reuse styles already worked out, and
+  geometry reads can flush layout too, uncounted).
+- **messages** and **bytes**: what the bridge posted to the editor, and its size as UTF-8 JSON.
 
-A sample whose check fails, or whose trigger never reached the listeners, fails the run (exit 1) rather than reporting
-less work. `--json` prints the whole run, every sample and the message types, in place of the table; `--scenario`
-picks scenarios (comma-separated), and `--nodes` the page sizes. `tests/unit/perf-bridge.test.ts` runs every scenario
-once on a small page, so a change that leaves the benchmark measuring nothing fails there.
+A sample whose check fails, whose trigger never reached its handlers, that ran no frame where the bridge measures in one,
+or in which the page threw fails the run (exit 1) rather than reporting less work; a run that cannot start or go on
+exits 2. `--json` prints the whole run, every sample and the message types, in place of the table: run it as
+`npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
+page sizes, each a comma-separated list. `tests/unit/perf-bridge.test.ts` runs every scenario on a small page, so a
+change that leaves the benchmark measuring nothing fails there.
 
 ## The trace format
 

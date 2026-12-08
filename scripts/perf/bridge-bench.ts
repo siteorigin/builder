@@ -119,10 +119,13 @@ body { margin: 0; font: 16px/1.4 system-ui, sans-serif; }
 .card { padding: 16px; border: 1px solid #ccc; border-radius: 6px; height: 120px; box-sizing: border-box; overflow: hidden; }
 .card h3 { margin: 0 0 8px; font-size: 18px; }
 .card p { margin: 0; }
+/* Unmarked room below the placements, so every page size scrolls as far as the scroll scenario does. */
+.spacer { height: 1200px; }
 </style>
 <script>${PROBE}</script>
 </head><body>
 ${out.join('\n')}
+<div class="spacer"></div>
 <script type="module" src="${bridgeSrc}"></script>
 </body></html>`;
 }
@@ -153,7 +156,7 @@ interface ProbeSample {
   result: Record<string, unknown>;
   ok: boolean;
   unclosed: number;
-  expect: { hover?: string; rectsHovered?: string; rectsSelected?: string; rectsScrollY?: number; attribute?: boolean };
+  expect: { hover?: string; rectsHovered?: string; rectsSelected?: string; rectsScrollY?: number };
 }
 
 /** Why a sample shows the bridge did not do its job, or null when it did. */
@@ -162,24 +165,25 @@ export function sampleProblem(scenario: Scenario, sample: ProbeSample, messages:
   if (sample.unclosed) return `${sample.unclosed} event(s) never left the page's listeners`;
   if (sample.counts.handlers < HANDLERS[scenario])
     return `the trigger reached the listeners ${sample.counts.handlers} time(s), not ${HANDLERS[scenario]}`;
+  // Every scenario but the mutation has the bridge measure again in a frame.
+  if (scenario !== 'mutation' && !sample.counts.frames) return 'the bridge ran nothing in the frames after the trigger';
   const rects = messages.filter((m) => m.type === 'rects').map((m) => m.payload ?? {});
   const node = (d: unknown) => (d && typeof d === 'object' ? (d as { node?: unknown }).node : undefined);
+  const boxes = (v: unknown) => Array.isArray(v) && v.length > 0;
   const e = sample.expect;
   if (e.hover !== undefined) {
     const hover = messages.find((m) => m.type === 'hover');
     const chain = hover?.payload?.chain as unknown[] | undefined;
     if (!chain?.length || node(chain[0]) !== e.hover) return `no hover reported for ${e.hover}`;
   }
-  if (e.rectsHovered !== undefined && !rects.some((r) => node(r.hoveredDesc) === e.rectsHovered && (r.hovered as unknown[])?.length))
+  if (e.rectsHovered !== undefined && !rects.some((r) => node(r.hoveredDesc) === e.rectsHovered && boxes(r.hovered)))
     return `no outline reported for the hover on ${e.rectsHovered}`;
-  if (
-    e.rectsSelected !== undefined &&
-    !rects.some((r) => node(r.selectedDesc) === e.rectsSelected && (r.selected as unknown[])?.length && r.spacing)
-  )
+  const selected = (r: Record<string, unknown>) => node(r.selectedDesc) === e.rectsSelected && boxes(r.selected) && !!r.spacing;
+  if (e.rectsScrollY !== undefined) {
+    if (!rects.some((r) => (r.viewport as { scrollY?: number } | undefined)?.scrollY === e.rectsScrollY && selected(r)))
+      return `no outline of ${e.rectsSelected} reported at scroll ${e.rectsScrollY}`;
+  } else if (e.rectsSelected !== undefined && !rects.some(selected))
     return `no outline and spacing reported for the selection of ${e.rectsSelected}`;
-  if (e.rectsScrollY !== undefined && !rects.some((r) => (r.viewport as { scrollY?: number })?.scrollY === e.rectsScrollY))
-    return `no outline reported at scroll ${e.rectsScrollY}`;
-  if (e.attribute === false) return 'the attribute did not change';
   return null;
 }
 
@@ -195,11 +199,39 @@ export interface BridgeBenchOptions {
   progress?: (c: BridgeCase) => void;
 }
 
+/** A scenario that ran and found the bridge did not do its job: the run's result, not a failure to run. */
+export class BridgeScenarioError extends Error {}
+
+/** Whether the Chromium the benchmark launches is installed. */
 export function chromiumInstalled(): boolean {
   return existsSync(chromium.executablePath());
 }
 
-async function openPage(browser: Browser, bridge: string, nodes: number): Promise<{ page: Page; frame: Frame }> {
+/** What a page's own scripts see, for the callbacks Playwright runs there (the scripts' types have no DOM). */
+type InPage = {
+  seen: SeenMessage[];
+  crossOriginIsolated: boolean;
+  __perfBridge: Record<string, (...a: unknown[]) => Promise<unknown>> & { arm(): void };
+  document: { documentElement: { getAttribute(name: string): string | null } };
+};
+
+/** The page's errors so far, as a failure, or nothing. */
+function failOnErrors(errors: string[], when: string) {
+  if (errors.length) throw new BridgeScenarioError(`The page threw ${when}: ${errors.join('; ')}`);
+}
+
+/** Fails `work` after `ms`, so a page that stops drawing frames cannot hold the run. */
+function deadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<never>((_, fail) => {
+      timer = setTimeout(() => fail(new BridgeScenarioError(`${what} took over ${ms / 1000} s`)), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function openPage(browser: Browser, bridge: string, nodes: number): Promise<{ page: Page; frame: Frame; errors: string[] }> {
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -218,50 +250,60 @@ async function openPage(browser: Browser, bridge: string, nodes: number): Promis
     // Offline: nothing else is fetched.
     return route.abort();
   });
-  // The editor's side: every message from the frame, with its size, in the order it came.
+  // The editor's side: every message from the frame, with its size as UTF-8 JSON, in the order it came. It posts the
+  // commands the probe asks for, hands the bridge the port for style picks, and answers a hover with what it means,
+  // each with the editor's envelope and the navigation the bridge last named.
   await page.addInitScript(`if (location.origin === '${HOST}') {
     window.seen = [];
+    let navigationId = '';
+    const toFrame = (type, payload, nav, ports = []) =>
+      window.frames[0].postMessage({ protocolVersion: 1, sessionId: '${SESSION}', navigationId: nav, revision: 0, type, payload }, '*', ports);
     window.addEventListener('message', (e) => {
       const d = e.data;
       if (!d || e.origin !== '${SITE}') return;
+      if (d.perfBridge === 'command') return toFrame(d.type, d.payload, navigationId);
+      if (d.perfBridge === 'stylePort') return toFrame('stylePort', {}, '', [e.ports[0]]);
       if (d.perfBridge) return window.seen.push({ perfBridge: d.perfBridge, id: d.id });
       if (d.sessionId !== '${SESSION}' || d.protocolVersion !== 1) return;
-      window.seen.push({ type: d.type, payload: d.payload, bytes: JSON.stringify(d).length });
+      navigationId = d.navigationId || navigationId;
+      window.seen.push({ type: d.type, payload: d.payload, bytes: new TextEncoder().encode(JSON.stringify(d)).length });
+      const at = d.type === 'hover' && d.payload && d.payload.chain && d.payload.chain[0];
+      if (at) toFrame('track', { selected: null, hovered: { ctx: at.ctx, node: at.node, items: at.items || '' }, slots: [], marks: [], cursor: false, comment: false }, navigationId);
     });
   }`);
   await page.goto(`${HOST}/`);
-  await page.waitForFunction(() => (window as unknown as { seen: SeenMessage[] }).seen.some((m) => m.type === 'ready'), null, {
-    timeout: 10000
-  });
+  await page.waitForFunction(() => (globalThis as unknown as InPage).seen.some((m) => m.type === 'ready'), null, { timeout: 10000 });
   const frame = page.frames().find((f) => f.name() === SESSION);
   if (!frame) throw new Error('The page frame never loaded.');
   // The editor puts the canvas in Edit, as it does every page that reports ready.
-  const navigationId = await frame.evaluate(() => document.documentElement.getAttribute('data-so-navigation') || '');
+  const navigationId = await frame.evaluate(
+    () => (globalThis as unknown as InPage).document.documentElement.getAttribute('data-so-navigation') || ''
+  );
   await page.evaluate(
     ([session, nav]) =>
-      window.frames[0].postMessage(
+      (globalThis as unknown as { frames: { postMessage(m: unknown, o: string): void }[] }).frames[0].postMessage(
         { protocolVersion: 1, sessionId: session, navigationId: nav, revision: 0, type: 'mode', payload: { mode: 'edit', canvas: true } },
         '*'
       ),
     [SESSION, navigationId] as const
   );
   await frame.waitForSelector('html[data-so-bridge="edit"]', { state: 'attached', timeout: 5000 });
-  if (!(await frame.evaluate(() => crossOriginIsolated)))
+  if (!(await frame.evaluate(() => (globalThis as unknown as InPage).crossOriginIsolated)))
     throw new Error('The page is not cross-origin isolated: its clock would read to 100 µs.');
-  await frame.evaluate(() => (window as unknown as { __perfBridge: { arm(): void } }).__perfBridge.arm());
-  if (errors.length) throw new Error(`The page failed as it loaded: ${errors.join('; ')}`);
-  return { page, frame };
+  await frame.evaluate(() => (globalThis as unknown as InPage).__perfBridge.arm());
+  // What the page set off as it loaded (the forms report, 100 ms on; the first size observed) ends before any sample.
+  await page.waitForTimeout(300);
+  failOnErrors(errors, 'as it loaded');
+  return { page, frame, errors };
 }
 
 /** The messages the frame posted between a sample's two marks. */
 async function sampleMessages(page: Page, id: number): Promise<SeenMessage[]> {
-  await page.waitForFunction(
-    (n) => (window as unknown as { seen: SeenMessage[] }).seen.some((m) => m.perfBridge === 'end' && m.id === n),
-    id,
-    { timeout: 5000 }
-  );
+  await page.waitForFunction((n) => (globalThis as unknown as InPage).seen.some((m) => m.perfBridge === 'end' && m.id === n), id, {
+    timeout: 5000
+  });
   return page.evaluate((n) => {
-    const seen = (window as unknown as { seen: SeenMessage[] }).seen;
+    const seen = (globalThis as unknown as InPage).seen;
     const start = seen.findIndex((m) => m.perfBridge === 'start' && m.id === n);
     const end = seen.findIndex((m) => m.perfBridge === 'end' && m.id === n);
     return seen.slice(start + 1, end);
@@ -273,26 +315,33 @@ export async function runBridgeBench(options: BridgeBenchOptions): Promise<Bridg
   const started = performance.now();
   const warmup = options.warmup ?? 1;
   const scenarios = options.scenarios ?? SCENARIOS;
-  const browser = await chromium.launch({ headless: true });
+  // The Chromium chromiumInstalled checks, not the headless shell Playwright would pick on its own.
+  const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   const cases: BridgeCase[] = [];
   try {
     for (const nodes of options.sizes) {
-      const { page, frame } = await openPage(browser, options.bridge, nodes);
-      type Probe = { __perfBridge: Record<string, (...a: unknown[]) => Promise<unknown>> };
+      const { page, frame, errors } = await openPage(browser, options.bridge, nodes);
       const call = <T>(fn: string, ...args: unknown[]) =>
-        frame.evaluate(([f, a]) => (window as unknown as Probe).__perfBridge[f as string](...(a as unknown[])), [
-          fn,
-          args
-        ] as const) as Promise<T>;
+        deadline(
+          frame.evaluate(([f, a]) => (globalThis as unknown as InPage).__perfBridge[f as string](...(a as unknown[])), [
+            fn,
+            args
+          ] as const) as Promise<T>,
+          15000,
+          `${fn} on ${nodes} placements`
+        );
       for (const scenario of scenarios) {
+        const where = `${SCENARIO_LABELS[scenario]} on ${nodes} placements`;
         await call('setup', scenario);
+        failOnErrors(errors, `setting up ${where}`);
         const samples: BridgeCounts[] = [];
         const messageTypes: Record<string, number> = {};
         for (let i = 0; i < warmup + options.iterations; i++) {
           const sample = await call<ProbeSample>('sample', scenario, i);
           const messages = await sampleMessages(page, sample.id);
+          failOnErrors(errors, `in ${where}, sample ${i + 1}`);
           const problem = sampleProblem(scenario, sample, messages);
-          if (problem) throw new Error(`${SCENARIO_LABELS[scenario]} on ${nodes} placements, sample ${i + 1}: ${problem}.`);
+          if (problem) throw new BridgeScenarioError(`${where}, sample ${i + 1}: ${problem}.`);
           if (i < warmup) continue;
           for (const m of messages) messageTypes[m.type ?? '?'] = (messageTypes[m.type ?? '?'] ?? 0) + 1;
           const { syncMs, frameMs, frames, querySelectorAll, querySelector, markedWalks, getComputedStyle } = sample.counts;
@@ -309,6 +358,7 @@ export async function runBridgeBench(options: BridgeBenchOptions): Promise<Bridg
           });
         }
         await call('teardown', scenario);
+        failOnErrors(errors, `ending ${where}`);
         const c: BridgeCase = { nodes, scenario, samples, median: medianCounts(samples), messageTypes };
         cases.push(c);
         options.progress?.(c);
