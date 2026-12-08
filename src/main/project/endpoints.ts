@@ -191,11 +191,18 @@ export function packageImport(imports: Record<string, unknown>, spec: string): s
     const [base, trailer] = [key.slice(0, star), key.slice(star + 1)];
     if (!spec.startsWith(base) || spec === base || spec.length < key.length || !spec.endsWith(trailer)) continue;
     const match = spec.slice(base.length, spec.length - trailer.length);
-    for (const t of targets(imports[key]))
-      for (const f of t.includes('*') ? plain(t.replaceAll('*', match)) : [...plain(t), ...plain(t + match)]) out.add(f);
+    for (const t of targets(imports[key])) {
+      // A path past the longest a file system takes is no file: never built, however many `*` the target repeats.
+      const stars = t.split('*').length - 1;
+      if (t.length + Math.max(stars, 1) * match.length > MAX_PATH) continue;
+      for (const f of stars ? plain(t.replaceAll('*', match)) : [...plain(t), ...plain(t + match)]) out.add(f);
+    }
   }
   return [...out];
 }
+
+/** The longest path a target may expand to and still name a file (Linux's PATH_MAX; macOS and Windows take less). */
+const MAX_PATH = 4096;
 
 /** `text` before `at`, or all of it when `at` is -1. */
 const upTo = (text: string, at: number): string => (at < 0 ? text : text.slice(0, at));

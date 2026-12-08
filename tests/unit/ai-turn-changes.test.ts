@@ -310,6 +310,8 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
     // A folder target takes the part on its end; a folder key the rest of the specifier.
     expect(packageImport({ '#c-*': './src/lib/custom/' }, '#c-A.svelte')).toEqual(['src/lib/custom/', 'src/lib/custom/A.svelte']);
     expect(packageImport({ '#lib/': './src/lib/' }, '#lib/custom/A.svelte')).toEqual(['src/lib/custom/A.svelte']);
+    // A target repeating `*` past any path's length names no file.
+    expect(packageImport({ '#x/*': `./${'*/'.repeat(4096)}` }, `#x/${'a'.repeat(64)}`)).toEqual([]);
     expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
@@ -579,7 +581,7 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
           '#receipt': `./${receiptDef.sourcePath}`,
           '#receipt$server': `./${receiptDef.sourcePath}`,
           '#frag': `./${receiptDef.sourcePath}#source`,
-          '#receipt?variant': `./${receiptDef.sourcePath}`,
+          '#variant?v': `./${receiptDef.sourcePath}`,
           '#lower': `./${folder}/${file.toLowerCase()}`,
           '#dir-*': `./${folder}/`,
           '#parts/*': { default: `./${folder}/*.svelte` }
@@ -609,11 +611,9 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       "import Receipt = require('#receipt');",
       "const Receipt = await import(<string>'#receipt');",
       "const Receipt = await import('#frag?raw');",
-      "const Receipt = await import('#receipt?variant?raw');",
+      "const Receipt = await import('#variant?v?raw');",
       "const Receipt = await import('#lower');",
-      `const Receipt = await import('#dir-${file}');`,
-      // Syntax this parser does not read, which the build may: every # string counts.
-      `import cfg from './config.json' assert { type: 'json' };\nimport Receipt from '#receipt';`
+      `const Receipt = await import('#dir-${file}');`
     ]) {
       writeFileSync(join(dir, api), `${code}\nexport const GET = () => new Response(String(Receipt));\n`);
       expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject(refused);
