@@ -24,7 +24,7 @@ export interface BundledModelStatus {
 /** The fields of the lead section a draft writes, in the order the card and the prompt name them. */
 export const PERSONALIZE_FIELDS = ['eyebrow', 'heading', 'lead', 'primaryLabel'] as const;
 export type PersonalizeField = (typeof PERSONALIZE_FIELDS)[number];
-/** The fields every lead section a draft is offered for has: the eyebrow is written only where the section shows one. */
+/** The fields every draft writes. The eyebrow is optional: asked for only where the section shows one (see fields). */
 const REQUIRED: readonly PersonalizeField[] = ['heading', 'lead', 'primaryLabel'];
 
 /** How long each field a draft writes may be, in characters. */
@@ -40,6 +40,12 @@ export interface PersonalizeTarget {
   current: Partial<Record<PersonalizeField, string>>;
   /** Where its main button leads, in words, so its label never promises something else. */
   leadsTo: string;
+  /**
+   * The fields a draft writes: the headline, supporting text and main button always; the eyebrow too only while the
+   * site is still exactly as its starter made it (the starter's own, such as "Interior design studio", would contradict
+   * the new words), so a label the author wrote is never replaced. A reply may leave the eyebrow out: it stays as it is.
+   */
+  fields: PersonalizeField[];
 }
 
 export type PersonalizeDraft = Partial<Record<PersonalizeField, string>>;
@@ -73,6 +79,8 @@ export interface PersonalizeRecord {
   /** The answers written so far, kept for a retry. */
   doing?: string;
   next?: string;
+  /** A draft was written with them: the card isn't offered again on reopening, though the answers stay for its Undo. */
+  drafted?: boolean;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -83,6 +91,7 @@ export function readPersonalizeRecord(v: unknown): PersonalizeRecord | null {
   const r = v as Record<string, unknown>;
   const out: PersonalizeRecord = {};
   if (r.closed === true) out.closed = true;
+  if (r.drafted === true) out.drafted = true;
   if (typeof r.doing === 'string') out.doing = r.doing.slice(0, PERSONALIZE_ANSWER_MAX);
   if (typeof r.next === 'string') out.next = r.next.slice(0, PERSONALIZE_ANSWER_MAX);
   return out;
@@ -132,9 +141,10 @@ function linkWords(state: ProjectState, link: LinkValue): string {
 /**
  * The home page's lead section, when a draft can be offered for it: the first section on the page, with a heading, a
  * line of supporting text and a main button that leads somewhere, each a plain text property. Undefined otherwise (a
- * blank site, a home page that opens with something else).
+ * blank site, a home page that opens with something else). With `eyebrow`, the draft rewrites the section's eyebrow
+ * too, where it shows one.
  */
-export function personalizeTarget(state: ProjectState): PersonalizeTarget | undefined {
+export function personalizeTarget(state: ProjectState, opts: { eyebrow?: boolean } = {}): PersonalizeTarget | undefined {
   const pageId = state.site.homePageId;
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   const id = page?.rootIds[0];
@@ -149,7 +159,8 @@ export function personalizeTarget(state: ProjectState): PersonalizeTarget | unde
   if (REQUIRED.some((f) => !current[f]?.trim())) return undefined;
   const link = shownLink(state, node, 'primaryLink');
   if (!link || link.type === 'none' || !link.target) return undefined;
-  return { pageId, nodeId: id, current, leadsTo: linkWords(state, link) };
+  const fields = PERSONALIZE_FIELDS.filter((f) => current[f] !== undefined && (f !== 'eyebrow' || !!opts.eyebrow));
+  return { pageId, nodeId: id, current, leadsTo: linkWords(state, link), fields };
 }
 
 /** The language the home page is written in, as a code. */
@@ -167,26 +178,32 @@ function cleanField(v: unknown): string {
     .trim();
 }
 
+const THINK_END = '</think>';
+
 /**
- * The draft in a model's reply, checked: a JSON object with every field the target has, each one line of text within
- * its limit. A string says why the reply can't be used.
+ * The draft in a model's reply, checked: after any finished thinking, the reply is one JSON object (in a code fence or
+ * not) with every field the target writes, each one line of text within its limit; the eyebrow may be left out. A
+ * string says why the reply can't be used.
  */
 export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): PersonalizeDraft | string {
-  const text = reply.replace(/^\s*(?:<think>)?[\s\S]*?<\/think>\s*/, '');
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return 'The reply had no draft in it.';
+  const thought = reply.indexOf(THINK_END);
+  let text = (thought < 0 ? reply : reply.slice(thought + THINK_END.length)).trim();
+  // Thinking that never finished: whatever it drafted along the way is not the answer.
+  if (text.includes('<think>')) return 'The reply ended before its answer.';
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
+  if (fenced) text = fenced[1];
+  if (!text.startsWith('{') || !text.endsWith('}')) return 'The reply wasn’t only the draft, as one JSON object.';
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text.slice(start, end + 1));
+    parsed = JSON.parse(text);
   } catch {
     return 'The reply’s draft could not be read.';
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'The reply’s draft could not be read.';
   const draft: PersonalizeDraft = {};
-  for (const f of PERSONALIZE_FIELDS) {
-    if (target.current[f] === undefined) continue;
+  for (const f of target.fields) {
     const v = cleanField((parsed as Record<string, unknown>)[f]);
+    if (!v && f === 'eyebrow') continue;
     if (!v) return `The draft left out the ${f}.`;
     if (v.length > PERSONALIZE_LIMITS[f]) return `The draft’s ${f} is too long.`;
     draft[f] = v;
@@ -196,16 +213,18 @@ export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): 
 
 /** The edit that writes a draft into the lead section: one batch, one Undo. */
 export function personalizeOps(target: PersonalizeTarget, draft: PersonalizeDraft): EditOperation[] {
-  return PERSONALIZE_FIELDS.filter((f) => target.current[f] !== undefined && draft[f] !== undefined).map((f) => ({
-    type: 'instance.setProp' as const,
-    owner: { kind: 'page' as const, id: target.pageId },
-    nodeId: target.nodeId,
-    prop: f,
-    value: draft[f]
-  }));
+  return target.fields
+    .filter((f) => draft[f] !== undefined)
+    .map((f) => ({
+      type: 'instance.setProp' as const,
+      owner: { kind: 'page' as const, id: target.pageId },
+      nodeId: target.nodeId,
+      prop: f,
+      value: draft[f]
+    }));
 }
 
-/** Whether the lead section still says what it said when the draft was asked for. */
+/** Whether the lead section still says what it said when the draft was asked for (whichever fields a draft writes). */
 export function sameTarget(a: PersonalizeTarget, b: PersonalizeTarget | undefined): boolean {
   if (!b || a.pageId !== b.pageId || a.nodeId !== b.nodeId) return false;
   return PERSONALIZE_FIELDS.every((f) => a.current[f] === b.current[f]);

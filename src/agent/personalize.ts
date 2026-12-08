@@ -1,5 +1,4 @@
 import {
-  PERSONALIZE_FIELDS,
   PERSONALIZE_LIMITS,
   readPersonalizeDraft,
   type PersonalizeBrief,
@@ -47,7 +46,7 @@ export type PersonalizeDraftResult =
 /** The request's one message: the business, the brief, what the section says now and the fields to write. */
 export function personalizePrompt(input: PersonalizeInput): string {
   const { name, language, brief, target } = input;
-  const fields = PERSONALIZE_FIELDS.filter((f) => target.current[f] !== undefined);
+  const { fields } = target;
   const now = fields.map((f) => `- ${f}: ${JSON.stringify(target.current[f])}`).join('\n');
   const want = fields.map((f) => `- "${f}": ${NAMES[f]}, at most ${PERSONALIZE_LIMITS[f]} characters`).join('\n');
   return [
@@ -65,19 +64,23 @@ export function personalizePrompt(input: PersonalizeInput): string {
   ].join('\n');
 }
 
-/** Ask the model for a draft, checked against `input.target`. */
+/**
+ * Ask the model for a draft, checked against `input.target`. `current` false (the project closed meanwhile) asks
+ * nothing more.
+ */
 export async function draftPersonalization(
   adapter: AgentModelAdapter,
   model: string,
   input: PersonalizeInput,
-  signal: AbortSignal
+  signal: AbortSignal,
+  current: () => boolean = () => true
 ): Promise<PersonalizeDraftResult> {
   const cancelled = { ok: false, reason: 'cancelled', message: 'Canceled' } as const;
   const items: CanonicalItem[] = [{ kind: 'user', text: personalizePrompt(input) }];
   const maxOutputTokens = Math.min(adapter.capabilities().maxOutputTokens, MAX_OUTPUT_TOKENS);
   let problem = '';
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    if (signal.aborted) return cancelled;
+    if (signal.aborted || !current()) return cancelled;
     let text = '';
     let failed: string | null = null;
     for await (const ev of adapter.streamTurn({ model, system: SYSTEM, tools: [], maxOutputTokens, items, once: true }, signal)) {

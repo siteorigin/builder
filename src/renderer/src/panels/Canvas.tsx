@@ -5895,7 +5895,8 @@ export function Canvas() {
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}
       <div ref={footRef} className="canvas-foot" dir={editorDir}>
         <CommentPinBar />
-        <PersonalizeCard />
+        {/* Its brief and request belong to the opening it was shown in. */}
+        <PersonalizeCard key={workspaceKey} />
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
             <Tooltip

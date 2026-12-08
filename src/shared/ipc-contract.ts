@@ -231,6 +231,8 @@ const altReview = either(
   ),
   shape({ collectionId: str, entryId: str, path: valuePath, ...altReviewReason })
 );
+/** An answer to Personalize with AI's brief (#4996), as long as the card lets it be (PERSONALIZE_ANSWER_MAX). */
+const briefAnswer = arg('an answer of at most 400 characters', (v): v is string => typeof v === 'string' && v.length <= 400);
 /** Get started's record of a project (FirstStepsRecord): main reads its `hidden`; the editor reads it all back. */
 const firstStepsRecord = shape({
   start: shape({
@@ -271,7 +273,7 @@ const localWorkspaceState = shape({
   sampleFixtures: opt(strings),
   pagePlaces: opt(recordOf(elementRef)),
   firstSteps: opt(firstStepsRecord),
-  personalize: opt(shape({ closed: opt(bool), doing: opt(str), next: opt(str) })),
+  personalize: opt(shape({ closed: opt(bool), drafted: opt(bool), doing: opt(briefAnswer), next: opt(briefAnswer) })),
   altReviews: opt(arrayOf(shape({ entryId: str, assetId: str, withId: str, review: arrayOf(altReview), picture: opt(str) })))
 });
 /** What the author asked the assistant about, and where (ChatContext). */

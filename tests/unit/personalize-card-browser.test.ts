@@ -42,7 +42,9 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(PersonalizeCard)));",
   '};',
   // The project moving on, as main's next snapshot would say.
-  'window.moveOn = () => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision: s.revision + 1 } }); };'
+  'window.moveOn = () => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision: s.revision + 1 } }); };',
+  // Main's snapshot after an apply or undo: its revision and History's entries.
+  'window.publish = (revision, entries) => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision, history: { ...s.history, entries } } }); };'
 ].join('\n');
 
 /** The app's bridge: the bundled model's status and drafts answered from the test, edits and the workspace recorded. */
@@ -51,16 +53,22 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => Promise.resolve(undefined)
   });
-  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [] };
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, landApply: null, undoAnswer: { ok: true, revision: 3 } };
+  // A cancel is only recorded: a reply that comes after it anyway is the test's to send.
   const ai = new Proxy({
     bundledModel: () => Promise.resolve(window.t.status),
     personalize: (request) => new Promise((resolve) => { window.t.requests.push(request); window.t.answer = resolve; }),
-    cancelPersonalize: (id) => { window.t.cancels.push(id); window.t.answer?.({ ok: false, reason: 'cancelled', message: 'Canceled' }); return Promise.resolve(true); }
+    cancelPersonalize: (id) => { window.t.cancels.push(id); return Promise.resolve(true); }
   }, { get: (o, key) => (key in o ? o[key] : any('ai.' + String(key))) });
   const project = new Proxy({
-    apply: (batch, opts) => { window.t.applied.push({ batch, opts }); return Promise.resolve({ ok: true, revision: 2, entryId: 'e1', results: [] }); },
+    apply: (batch, opts) => {
+      window.t.applied.push({ batch, opts });
+      const result = { ok: true, revision: 2, entryId: 'e1', results: [] };
+      if (!window.t.applyLater) return Promise.resolve(result);
+      return new Promise((resolve) => { window.t.landApply = () => resolve(result); });
+    },
     saveLocalState: (state, key) => { window.t.saved.push({ state, key }); return Promise.resolve(); },
-    undoEntry: (id, key) => { window.t.undone.push({ id, key }); return Promise.resolve({ ok: true, revision: 3 }); }
+    undoEntry: (id, key) => { window.t.undone.push({ id, key }); return Promise.resolve(window.t.undoAnswer); }
   }, { get: (o, key) => (key in o ? o[key] : any('project.' + String(key))) });
   const on = (channel, cb) => { (window.t.listeners[channel] ??= []).push(cb); return () => {}; };
   window.emit = (channel, payload) => { for (const cb of window.t.listeners[channel] ?? []) cb(payload); };
@@ -159,7 +167,17 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await page.getByRole('textbox', { name: 'What should visitors do next?' }).fill('Order a bag of beans');
   };
   const draftButton = () => page.getByRole('button', { name: 'Draft my home page' });
-  const ok = (): PersonalizeResult => ({ ok: true, draft: DRAFT, target: personalizeTarget(state)!, revision: 1 });
+  const ok = (): PersonalizeResult => ({ ok: true, draft: DRAFT, target: personalizeTarget(state, { eyebrow: true })!, revision: 1 });
+  const publish = (revision: number, entries: Array<{ id: string; applied: boolean }>) =>
+    page.evaluate(([r, e]) => (globalThis as unknown as { publish(r: number, e: unknown): void }).publish(r, e), [
+      revision,
+      entries
+    ] as const);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState(p), patch);
+  /** The card's own line of status (the live region says the same to a screen reader). */
+  const line = (text: string | RegExp) => page.locator('.personalize-problem').filter({ hasText: text }).count();
+  const drafted = () => page.locator('.personalize-done strong').filter({ hasText: 'Drafted on this computer' }).count();
 
   it('is offered once the bundled model is ready, and writes the draft as one edit against the revision it was asked for', async () => {
     await show();
@@ -183,7 +201,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       doing: 'We roast coffee for cafés and home brewers',
       next: 'Order a bag of beans'
     });
-    expect(await page.getByText('Drafting on this computer…').count()).toBe(1);
+    expect(await line('Drafting on this computer…')).toBe(1);
     // The answers are kept for a retry, in this project's workspace.
     expect((await t()).saved.at(-1)).toEqual({
       state: { personalize: { doing: 'We roast coffee for cafés and home brewers', next: 'Order a bag of beans' } },
@@ -200,13 +218,57 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       ['instance.setProp', 'lead', DRAFT.lead],
       ['instance.setProp', 'primaryLabel', DRAFT.primaryLabel]
     ]);
-    await expect.poll(() => page.getByText('Drafted on this computer').count()).toBe(1);
+    await expect.poll(drafted).toBe(1);
+    // Drafted: not offered again on reopening, while the answers stay for Undo's brief.
+    expect((await t()).saved.at(-1)?.state.personalize).toEqual({
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans',
+      drafted: true
+    });
+    await publish(2, [{ id: 'e1', applied: true }]);
     expect(await page.getByRole('button', { name: 'Preview your site' }).count()).toBe(1);
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(async () => (await t()).undone).toEqual([{ id: 'e1', key: 'w' }]);
-    // Undone: the brief is back with its answers, to try again.
+    // Asked, not yet undone: the card waits for History to say so.
+    expect(await brief().count()).toBe(0);
+    await publish(3, [{ id: 'e1', applied: false }]);
+    // Undone: the brief is back with its answers, to try again, its first question focused.
     await expect.poll(() => brief().count()).toBe(1);
     expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order a bag of beans');
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.closest('label')?.textContent ?? ''))
+      .toContain('What do you do, and for whom?');
+    expect((await t()).saved.at(-1)?.state.personalize).toEqual({
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans'
+    });
+  });
+
+  it('keeps its Undo when History refuses it, and offers Preview your site', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await page.evaluate(() => {
+      (globalThis as unknown as { t: { undoAnswer: unknown } }).t.undoAnswer = {
+        ok: false,
+        error: { code: 'CONFLICT', message: 'A later edit is in the way.' }
+      };
+    });
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await t()).undone.length).toBe(1);
+    await expect.poll(() => page.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).toBe(null);
+    expect(await drafted()).toBe(1);
+    await page.getByRole('button', { name: 'Preview your site' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { useStore: { getState(): { mode: string } } }).useStore.getState().mode))
+      .toBe('preview');
+    expect((await t()).saved.at(-1)?.state).toEqual({ personalize: { closed: true } });
   });
 
   it('keeps the answers when the model isn’t ready or the draft fails, and writes nothing over a project that moved on', async () => {
@@ -217,7 +279,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     expect(await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).inputValue()).toBe('We roast coffee');
     // The model warms up again: the brief stays, says so, and sends nothing.
     await model({ state: 'warming' });
-    await expect.poll(() => page.getByText(/getting ready/).count()).toBe(1);
+    await expect.poll(() => line(/getting ready/)).toBe(1);
     expect(await draftButton().getAttribute('aria-disabled')).toBe('true');
     // aria-disabled keeps it in the tab order, so a press still reaches it: it sends nothing.
     await draftButton().click({ force: true });
@@ -225,19 +287,25 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await model({ state: 'ready' });
     await draftButton().click();
     await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await model({ state: 'warming' });
     await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer stopped before it finished.' });
-    await expect.poll(() => page.getByText(/stopped before it finished/).count()).toBe(1);
+    await expect.poll(() => line(/stopped before it finished/)).toBe(1);
     expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order beans');
+    // Ready again: a wait that was only for the model is no longer said.
+    await draftButton().click({ force: true });
+    await expect.poll(() => line(/getting ready/)).toBe(1);
+    await model({ state: 'ready' });
+    await expect.poll(() => line(/getting ready/)).toBe(0);
     // A draft that comes back after the project moved on is not written.
     await draftButton().click();
     await expect.poll(async () => (await t()).requests.length).toBe(2);
     await page.evaluate('window.moveOn()');
     await answer(ok());
-    await expect.poll(() => page.getByText(/home page changed while the draft was written/).count()).toBe(1);
+    await expect.poll(() => line(/home page changed while the draft was written/)).toBe(1);
     expect((await t()).applied).toHaveLength(0);
   });
 
-  it('cancels a draft under way, and closes for good', async () => {
+  it('cancels a draft under way, whose reply then writes nothing, and closes for good', async () => {
     await show();
     await model({ state: 'ready' });
     await page.getByRole('button', { name: 'Start' }).click();
@@ -247,29 +315,67 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await page.getByRole('button', { name: 'Cancel' }).click();
     const id = (await t()).requests[0].requestId;
     await expect.poll(async () => (await t()).cancels).toEqual([id]);
+    // The reply comes anyway: it is dropped.
+    await answer(ok());
+    await page.waitForTimeout(100);
     expect((await t()).applied).toHaveLength(0);
+    expect(await brief().count()).toBe(1);
+    // Closed while a second draft is under way: that one is stopped too, and its reply writes nothing.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    const second = (await t()).requests[1].requestId;
     await page.getByRole('button', { name: 'Close Personalize with AI' }).click();
     await expect.poll(() => brief().count()).toBe(0);
+    await expect.poll(async () => (await t()).cancels).toEqual([id, second]);
+    await answer(ok());
+    await page.waitForTimeout(100);
+    expect((await t()).applied).toHaveLength(0);
     expect((await t()).saved.at(-1)?.state).toEqual({ personalize: { closed: true } });
   });
 
-  it('is not offered once closed, on a site already changed, or away from the home page', async () => {
+  it('can’t be cancelled once the draft is on its way to the project', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await page.evaluate(() => {
+      (globalThis as unknown as { t: { applyLater: boolean } }).t.applyLater = true;
+    });
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(async () => (await t()).applied.length).toBe(1);
+    expect(await line('Writing the draft into your home page…')).toBe(1);
+    expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+    await page.evaluate(() => (globalThis as unknown as { t: { landApply(): void } }).t.landApply());
+    await expect.poll(drafted).toBe(1);
+  });
+
+  it('offers answers kept from an earlier opening again, though the site has changed, unless they were drafted with', async () => {
+    const edited = structuredClone(state);
+    edited.site.name = 'Renamed';
+    await show({ doing: 'We roast coffee', next: 'Order beans' }, edited);
+    await model({ state: 'ready' });
+    await expect.poll(() => offer().count()).toBe(1);
+    await set({ personalize: { doing: 'We roast coffee', next: 'Order beans', drafted: true } });
+    await expect.poll(() => offer().count()).toBe(0);
+  });
+
+  it('is not offered once closed, on a site whose hero was changed, or away from the home page', async () => {
     await show({ closed: true });
     await model({ state: 'ready' });
     await page.waitForTimeout(100);
     expect(await offer().count()).toBe(0);
-    await page.evaluate(() =>
-      (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ personalize: null })
-    );
+    await set({ personalize: null });
     await expect.poll(() => offer().count()).toBe(1);
-    // Another page shown: the card waits for the home page.
-    await page.evaluate(() =>
-      (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ pageId: 'other' })
-    );
+    // Another of the starter's pages shown: the card waits for the home page.
+    const other = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
+    await set({ pageId: other });
     await expect.poll(() => offer().count()).toBe(0);
-    // A site the author has already changed is not offered it.
+    // A site whose hero the author has already changed is not offered it.
     const edited = structuredClone(state);
-    edited.site.name = 'Renamed';
+    const home = edited.pages[edited.site.homePageId];
+    (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.lead = 'Our own words.';
     await page.evaluate(
       (s) =>
         (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore.setState({

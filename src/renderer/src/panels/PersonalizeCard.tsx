@@ -1,5 +1,5 @@
 import './PersonalizeCard.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Sparkles, X } from 'lucide-react';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import { newId } from '@shared/ids';
@@ -11,7 +11,7 @@ import {
   type BundledModelStatus,
   type PersonalizeRecord
 } from '@shared/personalize';
-import { api, commitOps, getState, saveLocal, setState, undoAction, undoAvailable, useStore, type UndoTarget } from '../store';
+import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, undoAvailable, useStore, type UndoTarget } from '../store';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -28,6 +28,8 @@ import { Spinner } from '../components/ui';
 
 const LABEL = 'Personalize with AI';
 const NOT_READY = 'The AI model on this computer is getting ready. Your answers are kept, and you can keep editing meanwhile.';
+const CHANGED = 'The home page changed while the draft was written, so nothing was changed.';
+const SAME = 'The draft says what the home page already says, so nothing was changed.';
 
 /** The bundled model's status, followed for as long as the editor shows this computer's own project. */
 function useBundledModel(local: boolean): BundledModelStatus {
@@ -65,7 +67,32 @@ function keep(next: PersonalizeRecord) {
 const closeForGood = () => keep({ closed: true });
 
 type Phase =
-  { kind: 'offer' } | { kind: 'brief'; problem?: string } | { kind: 'drafting'; requestId: string } | { kind: 'done'; undo: UndoTarget };
+  | { kind: 'offer' }
+  /** `waiting`: the model wasn't ready when a draft was asked for, which is said only while it still isn't. */
+  | { kind: 'brief'; problem?: string; waiting?: boolean }
+  | { kind: 'drafting'; requestId: string }
+  /** The draft is on its way to the project: nothing can stop it now, and its outcome is waited for. */
+  | { kind: 'saving' }
+  | { kind: 'done'; undo: UndoTarget; undoing?: boolean };
+
+/** What the open brief says under its questions: why nothing was written, else that the model isn't ready yet. */
+function briefProblem(phase: Extract<Phase, { kind: 'brief' }>, ready: boolean): string | undefined {
+  return (phase.waiting ? undefined : phase.problem) ?? (ready ? undefined : NOT_READY);
+}
+
+/** What the card says to a screen reader as its phase changes, from one live region that stays put. */
+function phaseSaid(phase: Phase, ready: boolean): string {
+  switch (phase.kind) {
+    case 'drafting':
+      return 'Drafting on this computer…';
+    case 'done':
+      return 'Drafted on this computer. Nothing was sent online.';
+    case 'brief':
+      return briefProblem(phase, ready) ?? '';
+    default:
+      return '';
+  }
+}
 
 export function PersonalizeCard() {
   const local = useStore((s) => !isRemoteShell(s));
@@ -93,24 +120,31 @@ export function PersonalizeCard() {
   const [seen, setSeen] = useState(false);
   /** The request the card waits on: an answer to any other is dropped. */
   const asked = useRef<string | null>(null);
-  const firstRef = useRef<HTMLTextAreaElement>(null);
+  /** The card is still the one shown: an outcome that arrives after it has gone changes nothing. */
+  const mounted = useRef(true);
+  /** The author asked for the brief (Start, or the card's own Undo): its first question takes focus. */
+  const focusBrief = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
   // A request still under way when the card goes (the project closes, or another opens) is stopped.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       const was = asked.current;
       asked.current = null;
       if (was) void api.ai.cancelPersonalize(was).catch(() => undefined);
-    },
-    []
-  );
+    };
+  }, []);
 
   const target = state ? personalizeTarget(state) : undefined;
   const fresh = !!state && !!state.manifest.starterKit && isUntouchedStarterSite(state);
+  // Answers kept from an earlier opening, never drafted with: the brief is offered again, to finish.
+  const resumable = !!record && !record.drafted && !!(record.doing?.trim() || record.next?.trim());
   // Offered on a new starter's home page while the model is ready; once taken up, it stays until it is done with.
   const engaged = phase.kind !== 'offer';
-  const eligible = offered && !record?.closed && !!target && (engaged || (fresh && (ready || seen)));
+  const eligible = offered && !record?.closed && !!target && (engaged || ((fresh || resumable) && (ready || seen)));
   const shown = eligible && onHome;
   useEffect(() => {
     if (shown && !seen) setSeen(true);
@@ -118,10 +152,18 @@ export function PersonalizeCard() {
   // Undone from History or anywhere else: the draft is gone, and the brief is offered again with its answers.
   const undoGone = phase.kind === 'done' && !undoAvailable(phase.undo, snapshot ?? null);
   useEffect(() => {
-    if (undoGone) setPhase({ kind: 'brief' });
+    if (!undoGone) return;
+    setPhase({ kind: 'brief' });
+    if (!getState().personalize?.closed) keep({ doing, next });
   }, [undoGone]);
-  useEffect(() => {
-    if (phase.kind === 'brief') firstRef.current?.focus({ preventScroll: true });
+  // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in:
+  // never away from what they are editing elsewhere.
+  const focusWasHere = !!cardRef.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    const explicit = focusBrief.current && phase.kind === 'brief';
+    focusBrief.current = false;
+    if (!explicit && !(focusWasHere && document.activeElement === document.body)) return;
+    cardRef.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
   }, [phase.kind]);
 
   if (!shown || !state || !opening || !target) return null;
@@ -137,7 +179,7 @@ export function PersonalizeCard() {
     const snap = getState().snapshot;
     if (!snap || snap.workspaceKey !== opening || !doing.trim() || !next.trim()) return;
     keep({ doing, next });
-    if (!ready) return setPhase({ kind: 'brief', problem: NOT_READY });
+    if (!ready) return setPhase({ kind: 'brief', waiting: true });
     const before = personalizeTarget(snap.state);
     if (!before) return;
     const requestId = newId('personalize');
@@ -146,7 +188,7 @@ export function PersonalizeCard() {
     const r = await api.ai
       .personalize({ requestId, opening, revision: snap.revision, doing, next })
       .catch((e: unknown) => ({ ok: false as const, reason: 'failed' as const, message: e instanceof Error ? e.message : String(e) }));
-    if (asked.current !== requestId) return;
+    if (asked.current !== requestId || !mounted.current) return;
     asked.current = null;
     if (!r.ok) {
       setPhase({ kind: 'brief', problem: r.reason === 'cancelled' ? undefined : r.message });
@@ -155,7 +197,6 @@ export function PersonalizeCard() {
     // Written only into the project as the draft found it: the same opening and revision, the opening section saying
     // what it said, and no edit of the author's still on its way.
     const now = getState();
-    const changed = 'The home page changed while the draft was written, so nothing was changed. Try again.';
     if (
       now.snapshot?.workspaceKey !== opening ||
       now.snapshot.revision !== r.revision ||
@@ -163,29 +204,66 @@ export function PersonalizeCard() {
       !sameTarget(r.target, personalizeTarget(now.snapshot.state)) ||
       !sameTarget(before, r.target)
     )
-      return setPhase({ kind: 'brief', problem: changed });
-    const ops = personalizeOps(r.target, r.draft);
-    const done = await commitOps(ops, LABEL, undefined, r.revision, { replanStale: true });
-    if (!done) return setPhase({ kind: 'brief', problem: 'The draft could not be written. Try again.' });
-    if (!done.ok || !done.entryId) return setPhase({ kind: 'brief', problem: done.ok ? undefined : changed });
+      return setPhase({ kind: 'brief', problem: CHANGED });
+    setPhase({ kind: 'saving' });
+    const done = await commitOps(personalizeOps(r.target, r.draft), LABEL, undefined, r.revision, { replanStale: true });
+    if (!mounted.current || getState().snapshot?.workspaceKey !== opening) return;
+    // Refused: the store has said why (the AI at work on the project, a save that failed).
+    if (!done) return setPhase({ kind: 'brief', problem: 'The draft could not be written.' });
+    if (!done.ok) return setPhase({ kind: 'brief', problem: CHANGED });
+    if (!done.entryId) return setPhase({ kind: 'brief', problem: SAME });
+    // Drafted: not offered again on reopening, while the answers stay for the brief its Undo brings back.
+    if (!getState().personalize?.closed) keep({ doing, next, drafted: true });
     setPhase({ kind: 'done', undo: { entryId: done.entryId, workspaceKey: done.workspaceKey, revision: done.revision } });
   };
 
+  // The card's own Undo: the brief comes back once History has undone the draft (undoGone), and stays away if it
+  // refuses (a later edit in its way, the AI at work), which it says.
   const undo = () => {
-    if (phase.kind !== 'done') return;
-    undoAction(phase.undo)?.run();
-    setPhase({ kind: 'brief' });
+    if (phase.kind !== 'done' || phase.undoing) return;
+    const { entryId, workspaceKey } = phase.undo;
+    setPhase({ ...phase, undoing: true });
+    focusBrief.current = true;
+    const settle = () => {
+      if (!mounted.current) return;
+      focusBrief.current = false;
+      setPhase((p) => (p.kind === 'done' && p.undo.entryId === entryId ? { ...p, undoing: false } : p));
+    };
+    void trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).then(
+      (res) => {
+        if (res?.ok) return;
+        toast(res?.error?.message ?? 'The draft could not be undone. Undo it from History.', 'error');
+        settle();
+      },
+      () => {
+        toast('The draft could not be undone. Undo it from History.', 'error');
+        settle();
+      }
+    );
   };
 
   const titleId = `${id}-title`;
   const closeButton = (
-    <button type="button" className="icon-btn sm" aria-label={phase.kind === 'done' ? 'Close' : `Close ${LABEL}`} onClick={close}>
+    <button type="button" className="icon-btn sm" aria-label={`Close ${LABEL}`} onClick={close}>
       <X aria-hidden="true" />
     </button>
   );
+  const said = (
+    <span className="sr-only" role="status" aria-atomic="true">
+      {phaseSaid(phase, ready)}
+    </span>
+  );
+
+  // One element stays for every phase (laid out as its contents), so its live region is there before what it says.
+  const wrap = (card: ReactNode) => (
+    <div ref={cardRef} className="personalize">
+      {said}
+      {card}
+    </div>
+  );
 
   if (phase.kind === 'offer')
-    return (
+    return wrap(
       <div className="canvas-notice personalize-offer" role="group" aria-labelledby={titleId}>
         <span className="canvas-notice-icon">
           <Sparkles aria-hidden="true" />
@@ -195,7 +273,15 @@ export function PersonalizeCard() {
           <span className="canvas-notice-more">Write your home page’s opening for {state.site.name}.</span>
         </span>
         <span className="canvas-notice-actions">
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setPhase({ kind: 'brief' })}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            data-first
+            onClick={() => {
+              focusBrief.current = true;
+              setPhase({ kind: 'brief' });
+            }}
+          >
             Start
           </button>
           {closeButton}
@@ -204,21 +290,22 @@ export function PersonalizeCard() {
     );
 
   if (phase.kind === 'done')
-    return (
+    return wrap(
       <div className="canvas-notice personalize-done" role="group" aria-labelledby={titleId}>
         <span className="canvas-notice-icon">
           <Check aria-hidden="true" />
         </span>
-        <span className="canvas-notice-text" role="status">
+        <span className="canvas-notice-text">
           <strong id={titleId}>Drafted on this computer</strong> <span className="canvas-notice-more">Nothing was sent online.</span>
         </span>
         <span className="canvas-notice-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={undo}>
+          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={phase.undoing || undefined} onClick={undo}>
             Undo
           </button>
           <button
             type="button"
             className="btn btn-sm btn-primary"
+            data-first
             onClick={() => {
               closeForGood();
               setMode('preview');
@@ -232,15 +319,15 @@ export function PersonalizeCard() {
     );
 
   const drafting = phase.kind === 'drafting';
-  const problem = phase.kind === 'brief' ? (phase.problem ?? (ready ? undefined : NOT_READY)) : undefined;
-  return (
+  const busy = drafting || phase.kind === 'saving';
+  const problem = phase.kind === 'brief' ? briefProblem(phase, ready) : undefined;
+  return wrap(
     <form
       className="personalize-card"
       aria-labelledby={titleId}
-      aria-busy={drafting || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void draft();
+        if (!busy) void draft();
       }}
     >
       <div className="personalize-head">
@@ -248,38 +335,40 @@ export function PersonalizeCard() {
         <h2 id={titleId}>{LABEL}</h2>
         {closeButton}
       </div>
-      <p className="personalize-lead">
-        Two questions about {state.site.name}, and the AI model on this computer writes your home page’s opening. Nothing is sent online.
-      </p>
-      <label className="personalize-question">
-        <span>What do you do, and for whom?</span>
-        <textarea
-          ref={firstRef}
-          className="textarea"
-          rows={2}
-          maxLength={PERSONALIZE_ANSWER_MAX}
-          readOnly={drafting}
-          value={doing}
-          onChange={(e) => setDoing(e.target.value)}
-          onBlur={() => keep({ doing, next })}
-        />
-      </label>
-      <label className="personalize-question">
-        <span>What should visitors do next?</span>
-        <textarea
-          className="textarea"
-          rows={2}
-          maxLength={PERSONALIZE_ANSWER_MAX}
-          readOnly={drafting}
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-          onBlur={() => keep({ doing, next })}
-        />
-      </label>
-      <p className="personalize-problem" role="status">
-        {drafting ? (
+      <div className="personalize-body">
+        <p className="personalize-lead">
+          Two questions about {state.site.name}, and the AI model on this computer writes your home page’s opening. Nothing is sent online.
+        </p>
+        <label className="personalize-question">
+          <span>What do you do, and for whom?</span>
+          <textarea
+            className="textarea"
+            data-first
+            rows={2}
+            maxLength={PERSONALIZE_ANSWER_MAX}
+            readOnly={busy}
+            value={doing}
+            onChange={(e) => setDoing(e.target.value)}
+            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+          />
+        </label>
+        <label className="personalize-question">
+          <span>What should visitors do next?</span>
+          <textarea
+            className="textarea"
+            rows={2}
+            maxLength={PERSONALIZE_ANSWER_MAX}
+            readOnly={busy}
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+          />
+        </label>
+      </div>
+      <p className="personalize-problem">
+        {busy ? (
           <>
-            <Spinner decorative /> Drafting on this computer…
+            <Spinner decorative /> {drafting ? 'Drafting on this computer…' : 'Writing the draft into your home page…'}
           </>
         ) : (
           (problem ?? '')
@@ -287,7 +376,9 @@ export function PersonalizeCard() {
       </p>
       <div className="personalize-actions">
         {drafting ? (
+          // Keyed apart, so the click that cancels is never taken by the submit button drawn in its place.
           <button
+            key="cancel"
             type="button"
             className="btn btn-sm"
             onClick={() => {
@@ -300,7 +391,12 @@ export function PersonalizeCard() {
             Cancel
           </button>
         ) : (
-          <button type="submit" className="btn btn-sm btn-primary" aria-disabled={!ready || !doing.trim() || !next.trim() || undefined}>
+          <button
+            key="draft"
+            type="submit"
+            className="btn btn-sm btn-primary"
+            aria-disabled={busy || !ready || !doing.trim() || !next.trim() || undefined}
+          >
             Draft my home page
           </button>
         )}

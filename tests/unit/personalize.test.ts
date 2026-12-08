@@ -74,31 +74,49 @@ function fakeRuntime(adapter: AgentModelAdapter, state: BundledModelState = 'rea
 }
 
 const business = () => createStarterState('business', NAME, false);
-const targetOf = (kit: string) => personalizeTarget(createStarterState(kit as 'business', NAME, false));
+const targetOf = (kit: string, eyebrow = true) => personalizeTarget(createStarterState(kit as 'business', NAME, false), { eyebrow });
 
 describe('the lead section a draft is offered for', () => {
   it('is the hero that opens each site kit’s home page, with its button’s destination in words', () => {
     for (const kit of ['business', 'studio', 'journal']) {
-      const t = targetOf(kit)!;
-      expect(t, kit).toBeDefined();
+      const s = createStarterState(kit as 'business', NAME, false);
+      const home = s.pages[s.site.homePageId];
+      const t = personalizeTarget(s, { eyebrow: true })!;
+      expect(t.pageId, kit).toBe(home.id);
+      expect(t.nodeId, kit).toBe(home.rootIds[0]);
       expect(t.current.heading, kit).toBeTruthy();
       expect(t.current.lead, kit).toBeTruthy();
       expect(t.current.primaryLabel, kit).toBeTruthy();
       expect(t.current.eyebrow, kit).toBeTruthy();
+      expect(t.fields, kit).toEqual(['eyebrow', 'heading', 'lead', 'primaryLabel']);
+      const link = (home.nodes[home.rootIds[0]] as InstanceNode).props.primaryLink as { type: string; target: string };
+      if (link.type === 'page') expect(t.leadsTo, kit).toBe(`the site's “${s.pages[link.target].title}” page`);
+      else expect(t.leadsTo, kit).toBe(`the site's list of ${s.collections[link.target].settings.name}`);
     }
     expect(targetOf('business')!.current.heading).toBe('Calm, considered spaces for everyday life');
-    expect(targetOf('business')!.leadsTo).toMatch(/^the site's “.+” page$/);
     expect(targetOf('journal')!.leadsTo).toMatch(/^the site's list of /);
+  });
+
+  it('rewrites the eyebrow only when asked to: a label the author wrote is never replaced', () => {
+    const t = targetOf('business', false)!;
+    expect(t.current.eyebrow).toBe('Interior design studio');
+    expect(t.fields).toEqual(['heading', 'lead', 'primaryLabel']);
+    expect(personalizeOps(t, DRAFT).map((op) => (op as { prop: string }).prop)).toEqual(['heading', 'lead', 'primaryLabel']);
   });
 
   it('is none for a blank site, or a hero whose main button leads nowhere', () => {
     expect(targetOf('blank')).toBeUndefined();
     // The showcase's hero has no button.
     expect(targetOf('showcase')).toBeUndefined();
-    const s = business();
-    const home = s.pages[s.site.homePageId];
-    (home.nodes[home.rootIds[0]] as InstanceNode).props.primaryLink = { type: 'none', target: '' };
-    expect(personalizeTarget(s)).toBeUndefined();
+    const nowhere = (link: { type: string; target: string }) => {
+      const s = business();
+      const home = s.pages[s.site.homePageId];
+      (home.nodes[home.rootIds[0]] as InstanceNode).props.primaryLink = link;
+      return personalizeTarget(s);
+    };
+    expect(nowhere({ type: 'none', target: 'pg_x' })).toBeUndefined();
+    expect(nowhere({ type: 'page', target: '' })).toBeUndefined();
+    expect(nowhere({ type: 'url', target: 'https://example.com' })).toBeDefined();
   });
 
   it('notices any change to what the section says', () => {
@@ -106,7 +124,10 @@ describe('the lead section a draft is offered for', () => {
     const a = personalizeTarget(s)!;
     expect(sameTarget(a, personalizeTarget(structuredClone(s)))).toBe(true);
     expect(sameTarget(a, targetOf('business'))).toBe(false);
-    expect(sameTarget(a, { ...a, current: { ...a.current, lead: 'Something else' } })).toBe(false);
+    for (const f of ['eyebrow', 'heading', 'lead', 'primaryLabel'] as const)
+      expect(sameTarget(a, { ...a, current: { ...a.current, [f]: 'Something else' } }), f).toBe(false);
+    expect(sameTarget(a, { ...a, nodeId: 'other' })).toBe(false);
+    expect(sameTarget(a, { ...a, pageId: 'other' })).toBe(false);
     expect(sameTarget(a, undefined)).toBe(false);
   });
 });
@@ -114,24 +135,39 @@ describe('the lead section a draft is offered for', () => {
 describe('a reply', () => {
   const target = targetOf('business')!;
 
-  it('is read as a JSON object, after any thinking or fence, each field one line without wrapping quotes', () => {
-    const reply = `<think>Let me think.</think>\n\`\`\`json\n${JSON.stringify({ ...DRAFT, heading: '  “Fresh coffee,\n roasted weekly”  ' })}\n\`\`\``;
-    expect(readPersonalizeDraft(reply, target)).toEqual({ ...DRAFT, heading: 'Fresh coffee, roasted weekly' });
+  it('is read as one JSON object, after finished thinking, fenced or not, each field one line without wrapping quotes', () => {
+    const object = JSON.stringify({ ...DRAFT, heading: '  “Fresh coffee,\n roasted weekly”  ' });
+    const want = { ...DRAFT, heading: 'Fresh coffee, roasted weekly' };
+    // A draft the model tried while thinking is not its answer.
+    const decoy = `<think>Maybe ${JSON.stringify({ ...DRAFT, heading: 'Decoy' })}?</think>\n`;
+    expect(readPersonalizeDraft(`${decoy}\`\`\`json\n${object}\n\`\`\``, target)).toEqual(want);
+    expect(readPersonalizeDraft(`${decoy}${object}`, target)).toEqual(want);
+    // Thinking whose opening tag was in the prompt.
+    expect(readPersonalizeDraft(`Hmm.</think>${object}`, target)).toEqual(want);
   });
 
-  it('is refused with a field missing, empty or too long, or no object at all', () => {
-    expect(readPersonalizeDraft('Sure! Here you go.', target)).toMatch(/no draft/);
+  it('is refused unfinished, wrapped in prose or a list, with a field missing, empty, not text or too long', () => {
+    expect(readPersonalizeDraft(`<think>Possible draft: ${JSON.stringify(DRAFT)}`, target)).toMatch(/ended before/);
+    expect(readPersonalizeDraft(`Sure! Here you go: ${JSON.stringify(DRAFT)}`, target)).toMatch(/only the draft/);
+    expect(readPersonalizeDraft(`[${JSON.stringify(DRAFT)}]`, target)).toMatch(/only the draft/);
     expect(readPersonalizeDraft('{ not json }', target)).toMatch(/could not be read/);
-    expect(readPersonalizeDraft(JSON.stringify({ ...DRAFT, lead: ' ' }), target)).toMatch(/lead/);
+    const { lead: _, ...noLead } = DRAFT;
+    expect(readPersonalizeDraft(JSON.stringify(noLead), target)).toMatch(/left out the lead/);
+    expect(readPersonalizeDraft(JSON.stringify({ ...DRAFT, lead: ' ' }), target)).toMatch(/left out the lead/);
+    expect(readPersonalizeDraft(JSON.stringify({ ...DRAFT, heading: 42 }), target)).toMatch(/left out the heading/);
+    expect(readPersonalizeDraft(JSON.stringify({ ...DRAFT, primaryLabel: 'x'.repeat(32) }), target)).toEqual({
+      ...DRAFT,
+      primaryLabel: 'x'.repeat(32)
+    });
     expect(readPersonalizeDraft(JSON.stringify({ ...DRAFT, primaryLabel: 'x'.repeat(33) }), target)).toMatch(/too long/);
   });
 
-  it('writes no eyebrow for a section without one', () => {
-    const plain: PersonalizeTarget = { ...target, current: { ...target.current } };
-    delete plain.current.eyebrow;
+  it('may leave the eyebrow out, which then stays as it is, and never writes one it wasn’t asked for', () => {
     const { eyebrow: _, ...rest } = DRAFT;
-    expect(readPersonalizeDraft(JSON.stringify(rest), plain)).toEqual(rest);
-    expect(personalizeOps(plain, DRAFT).map((op) => (op as { prop: string }).prop)).toEqual(['heading', 'lead', 'primaryLabel']);
+    expect(readPersonalizeDraft(JSON.stringify(rest), target)).toEqual(rest);
+    expect(personalizeOps(target, rest).map((op) => (op as { prop: string }).prop)).toEqual(['heading', 'lead', 'primaryLabel']);
+    const without = targetOf('business', false)!;
+    expect(readPersonalizeDraft(JSON.stringify(DRAFT), without)).toEqual(rest);
   });
 });
 
@@ -147,12 +183,14 @@ describe('the edit', () => {
     const session = await ProjectSession.create(dir, business());
     try {
       expect(isUntouchedStarterSite(session.state)).toBe(true);
-      const target = personalizeTarget(session.state)!;
+      const target = personalizeTarget(session.state, { eyebrow: true })!;
+      const entries = session.historyInfo().entries.length;
       const r = await session.apply(
         { operations: personalizeOps(target, DRAFT), expectedRevision: session.revision },
         { label: 'Personalize with AI', source: 'user' }
       );
       expect(r.ok).toBe(true);
+      expect(session.historyInfo().entries.length).toBe(entries + 1);
       expect(personalizeTarget(session.state)!.current).toEqual(DRAFT);
       expect(isUntouchedStarterSite(session.state)).toBe(false);
       const undone = await session.undoEntry(r.entryId!);
@@ -221,13 +259,31 @@ describe('the request to the model', () => {
   it('asks once more, saying why, after a reply it can’t use, and gives up after that', async () => {
     const adapter = new FakeAdapter([said('Here is a draft!'), said(JSON.stringify(DRAFT))]);
     expect(await draftPersonalization(adapter, 'm', input, new AbortController().signal)).toEqual({ ok: true, draft: DRAFT });
-    expect((adapter.requests[1].items.at(-1) as { text: string }).text).toMatch(/no draft/);
-    const stubborn = new FakeAdapter([said('no'), said('still no')]);
+    expect(adapter.requests).toHaveLength(2);
+    expect((adapter.requests[1].items.at(-1) as { text: string }).text).toMatch(/only the draft/);
+    const stubborn = new FakeAdapter([said('no'), said('still no'), said(JSON.stringify(DRAFT))]);
     expect(await draftPersonalization(stubborn, 'm', input, new AbortController().signal)).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(stubborn.requests).toHaveLength(2);
+  });
+
+  it('asks nothing more once the project has closed', async () => {
+    let open = true;
+    const adapter = new FakeAdapter([
+      async () => {
+        open = false;
+        return said('not a draft');
+      },
+      said(JSON.stringify(DRAFT))
+    ]);
+    expect(await draftPersonalization(adapter, 'm', input, new AbortController().signal, () => open)).toMatchObject({
+      ok: false,
+      reason: 'cancelled'
+    });
+    expect(adapter.requests).toHaveLength(1);
   });
 
   it('treats a reply cut short as a failure', async () => {
-    const adapter = new FakeAdapter([[{ type: 'done', stopReason: 'max_tokens', text: '{"heading": "Fresh', toolCalls: [] }]]);
+    const adapter = new FakeAdapter([[{ type: 'done', stopReason: 'max_tokens', text: JSON.stringify(DRAFT), toolCalls: [] }]]);
     expect(await draftPersonalization(adapter, 'm', input, new AbortController().signal)).toMatchObject({ ok: false, reason: 'failed' });
   });
 });
@@ -260,8 +316,65 @@ describe('main’s request', () => {
     expect(heard).toEqual(['warming', 'ready']);
     const s = session();
     const r = await p.draft(s, request, () => true);
-    expect(r).toEqual({ ok: true, draft: DRAFT, target: personalizeTarget(s.state), revision: 3 });
+    // The site is as its starter made it: the starter's eyebrow is asked for too.
+    expect(r).toEqual({ ok: true, draft: DRAFT, target: personalizeTarget(s.state, { eyebrow: true }), revision: 3 });
     expect(adapter.requests).toHaveLength(1);
+  });
+
+  it('leaves an eyebrow alone once the site has been changed', async () => {
+    const adapter = new FakeAdapter([said(JSON.stringify(DRAFT))]);
+    const model = createBundledModel();
+    model.attach(fakeRuntime(adapter));
+    const s = session();
+    s.state.site.name = 'Kestrel Coffee';
+    const r = await createPersonalizer({ model, aiOn: () => true }).draft(s, request, () => true);
+    expect(r.ok && r.target.fields).toEqual(['heading', 'lead', 'primaryLabel']);
+    expect(r.ok && r.draft.eyebrow).toBeUndefined();
+    expect((adapter.requests[0].items[0] as { text: string }).text).not.toContain('"eyebrow"');
+  });
+
+  it('opens the model that is ready once admitted, though it changed meanwhile', async () => {
+    const adapter = new FakeAdapter([said(JSON.stringify(DRAFT))]);
+    const runtime = fakeRuntime(adapter);
+    const model = createBundledModel();
+    model.attach(runtime);
+    let admit!: (on: boolean) => void;
+    const p = createPersonalizer({ model, aiOn: () => new Promise<boolean>((r) => (admit = r)) });
+    const asked = p.draft(session(), request, () => true);
+    runtime.set('warming');
+    runtime.set('ready');
+    admit(true);
+    expect(await asked).toMatchObject({ ok: true });
+  });
+
+  it('never returns a draft stopped after its last word, and says a model that threw', async () => {
+    const model = createBundledModel();
+    let p!: ReturnType<typeof createPersonalizer>;
+    const adapter = new FakeAdapter([
+      async () => {
+        // Cancelled after the reply's last word, before main reads it.
+        queueMicrotask(() => p.cancel('r1'));
+        return said(JSON.stringify(DRAFT));
+      }
+    ]);
+    model.attach(fakeRuntime(adapter));
+    p = createPersonalizer({ model, aiOn: () => true });
+    expect(await p.draft(session(), request, () => true)).toMatchObject({ ok: false, reason: 'cancelled' });
+
+    const throwing: AgentModelAdapter = {
+      capabilities: () => adapter.capabilities(),
+      // eslint-disable-next-line require-yield
+      async *streamTurn() {
+        throw new Error('The server went away.');
+      }
+    };
+    const model2 = createBundledModel();
+    model2.attach(fakeRuntime(throwing));
+    expect(await createPersonalizer({ model: model2, aiOn: () => true }).draft(session(), request, () => true)).toEqual({
+      ok: false,
+      reason: 'failed',
+      message: 'The server went away.'
+    });
   });
 
   it('sends nothing with AI features off, for a revision the editor didn’t see, or with a blank answer', async () => {
@@ -275,6 +388,8 @@ describe('main’s request', () => {
     const p = createPersonalizer({ model, aiOn: () => true });
     expect(await p.draft(session(), { ...request, revision: 2 }, () => true)).toMatchObject({ ok: false, reason: 'changed' });
     expect(await p.draft(session(), { ...request, next: '  ' }, () => true)).toMatchObject({ ok: false, reason: 'failed' });
+    expect(await p.draft(session(), { ...request, doing: '' }, () => true)).toMatchObject({ ok: false, reason: 'failed' });
+    expect(await p.draft(session(), { ...request, requestId: '' }, () => true)).toMatchObject({ ok: false, reason: 'failed' });
     expect(adapter.requests).toHaveLength(0);
   });
 
@@ -344,7 +459,13 @@ describe('main’s request', () => {
 describe('the record a project keeps', () => {
   it('keeps only its own fields', () => {
     expect(readPersonalizeRecord(null)).toBeNull();
-    expect(readPersonalizeRecord({ closed: true, doing: 'a', next: 'b', other: 1 })).toEqual({ closed: true, doing: 'a', next: 'b' });
+    expect(readPersonalizeRecord({ closed: true, drafted: true, doing: 'a', next: 'b', other: 1 })).toEqual({
+      closed: true,
+      drafted: true,
+      doing: 'a',
+      next: 'b'
+    });
+    expect(readPersonalizeRecord({ doing: 'x'.repeat(500) })?.doing).toHaveLength(400);
     expect(readPersonalizeRecord({ closed: 'yes', doing: 3 })).toEqual({});
   });
 });
