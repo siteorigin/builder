@@ -59,7 +59,7 @@ describe('the bridge benchmark’s checks and table', () => {
     expect: wanted,
     ...over
   });
-  const rects = (payload: object) => ({ type: 'rects', payload });
+  const rects = (payload: Record<string, unknown>) => ({ type: 'rects', payload });
   const selectedA = { selectedDesc: { node: 'perf-a' }, selected: [{}], spacing: {} };
 
   it('takes the middle value of each count', () => {
