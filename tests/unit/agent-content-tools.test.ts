@@ -636,9 +636,8 @@ describe('the site’s authors (#4332)', () => {
     expect(session.state.authors?.authors[ANA].name).toBe('Ana Ruiz');
   });
 
-  it('offers the author tools beside the posts, and a guest’s run only the read', () => {
-    const state = withAuthor();
-    const names = (delegated: boolean) =>
+  it('offers the author tools once, beside the posts, a guest’s run only the read, and a site with neither none', () => {
+    const names = (state: ProjectState, delegated: boolean) =>
       toolsForRun({
         state,
         selection: null,
@@ -647,8 +646,15 @@ describe('the site’s authors (#4332)', () => {
         definitionOps: false,
         ...(delegated ? { delegated: true } : {})
       }).tools.map((t) => t.name);
-    expect(names(false)).toEqual(expect.arrayContaining(['read_site_authors', 'update_site_authors']));
-    expect(names(true)).toContain('read_site_authors');
-    expect(names(true)).not.toContain('update_site_authors');
+    const author = (n: string[]) => n.filter((t) => t === 'read_site_authors' || t === 'update_site_authors');
+    expect(author(names(withAuthor(), false))).toEqual(['read_site_authors', 'update_site_authors']);
+    expect(author(names(withAuthor(), true))).toEqual(['read_site_authors']);
+    // Posts and no authors yet: the run may add the first one.
+    const posts = applyOperations(project().state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_news', authors: null }
+    ] as EditOperation[]).state;
+    expect(author(names(posts, false))).toEqual(['read_site_authors', 'update_site_authors']);
+    // A brochure site, with no posts to credit and no authors, spends none of the model's window on them.
+    expect(author(names(createStarterState('business', 'Quill Harbour', false), false))).toEqual([]);
   });
 });

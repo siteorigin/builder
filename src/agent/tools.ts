@@ -1591,6 +1591,8 @@ const MACRO_TOOLS: ToolName[] = [
 ];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
+/** The site's author directory read (#4332): offered by authorTools beside the posts, never as part of the general set. */
+const AUTHOR_READS: ToolName[] = ['read_site_authors'];
 const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
 const DEFINITION_TOOLS = Object.keys(DEFINITION_ARGS) as DefinitionToolName[];
 /** Reads and writes of the project's external sources (#680), offered while it has one and the run may change the site. */
@@ -1654,6 +1656,7 @@ const DESCRIBE_TOOLS: ToolName[] = ['describe_image'];
 const TASK_TOOLS = new Set<ToolName>([
   ...MACRO_TOOLS,
   ...ENTRY_READS,
+  ...AUTHOR_READS,
   ...CONTENT_TOOLS,
   ...SOURCE_TOOLS,
   ...SOURCE_CHANGE_TOOLS,
@@ -1856,19 +1859,19 @@ function askTools(
   return [
     ...tools,
     ...posts,
-    ...authorTools(state, false, true),
+    ...authorTools(state, true),
     ...(layout ? [pinnedReadLayout()] : []),
     ...(sources && hasSources(state) ? [plainTool('inspect_source_sample')] : [])
   ];
 }
 
 /**
- * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already (or
- * `open`, beside the tools that make a collection), and update_site_authors beside it for any run but a live session
- * guest's, whose request never changes the directory.
+ * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already, and
+ * update_site_authors beside it for any run but a live session guest's, whose request never changes the directory. A
+ * site with neither is offered neither: a first collection's posts credit names written out until the next request.
  */
-function authorTools(state: ProjectState, open: boolean, delegated: boolean): ToolDefinition[] {
-  if (!open && !hasCollections(state) && !Object.keys(state.authors?.authors ?? {}).length) return [];
+function authorTools(state: ProjectState, delegated: boolean): ToolDefinition[] {
+  if (!hasCollections(state) && !Object.keys(state.authors?.authors ?? {}).length) return [];
   return delegated ? [plainTool('read_site_authors')] : [plainTool('read_site_authors'), plainTool('update_site_authors')];
 }
 
@@ -2812,7 +2815,7 @@ function runTools(opts: {
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
     // The site's authors (#4332), whom posts credit: read beside the posts, and changed only by the host's own run.
-    ...authorTools(state, defines, !!opts.delegated),
+    ...authorTools(state, !!opts.delegated),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
     ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
     // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks

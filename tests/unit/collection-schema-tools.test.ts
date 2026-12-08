@@ -942,7 +942,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
     });
   });
 
-  it('reads and writes the author and the revision date, setting or clearing each while the draft state and text stay', async () => {
+  it('reads and writes the byline and the revision date, setting or clearing each while the draft state and text stay', async () => {
     const { h, now } = host(team());
     const before = now().collections.team.entries.en_ana;
     expect(
@@ -950,7 +950,7 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
         await tool(h, 'upsert_collection_entry', {
           collectionId: 'team',
           entryId: 'en_ana',
-          author: ' Ana Reyes ',
+          authors: [{ credit: ' Ana Reyes ' }],
           updatedAt: '2026-03-04'
         })
       ).ok
@@ -963,10 +963,11 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
       title: before.title
     });
     expect((await tool(h, 'read_collection_entry', { collectionId: 'team', entryId: 'en_ana' })).content).toMatchObject({
-      author: 'Ana Reyes',
+      byline: 'Ana Reyes',
+      authors: [{ credit: 'Ana Reyes' }],
       updatedAt: '2026-03-04'
     });
-    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_ana', author: '', updatedAt: '' })).ok).toBe(
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_ana', authors: [], updatedAt: '' })).ok).toBe(
       true
     );
     const cleared = now().collections.team.entries.en_ana;
@@ -974,7 +975,8 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
     expect(cleared).not.toHaveProperty('updatedAt');
     expect(cleared).toMatchObject({ draft: before.draft, body: before.body });
     const read = (await tool(h, 'read_collection_entry', { collectionId: 'team', entryId: 'en_ana' })).content as Record<string, unknown>;
-    expect(read).not.toHaveProperty('author');
+    expect(read).not.toHaveProperty('byline');
+    expect(read).not.toHaveProperty('authors');
     expect(read).not.toHaveProperty('updatedAt');
     const bad = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_ana', updatedAt: 'yesterday' });
     expect(bad.content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/YYYY-MM-DD/) } });
