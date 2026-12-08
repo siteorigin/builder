@@ -150,6 +150,8 @@ async function openHeld(): Promise<void> {
               on: {
                 click: () => {
                   const at = navigation;
+                  // The page this removal answers for: this one, then the one its re-read of what is left begins.
+                  let view = at;
                   void (async () => {
                     const confirmed = await confirmDialog(
                       several ? `Remove these ${stalled.length} links from this browser?` : 'Remove this link from this browser?',
@@ -166,7 +168,12 @@ async function openHeld(): Promise<void> {
                     // already hold what was written there, which only its own removal says it deletes.
                     const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
                     if (!current(at)) return;
-                    if (!opened) return openHeld();
+                    if (!opened) {
+                      const reading = openHeld();
+                      // openHeld() began its own page as it was called, before it read anything.
+                      view = navigation;
+                      return reading;
+                    }
                     show(
                       card(
                         'The link opened in another tab',
@@ -175,14 +182,15 @@ async function openHeld(): Promise<void> {
                       )
                     );
                   })().catch((error: unknown) => {
-                    // This browser's storage refused part way: some links may be gone already, so the card that lists
-                    // them all is not shown again. Reloading reads what is left, as the page does when it opens.
+                    // This browser's storage refused part way, while removing or reading back: some links may be gone
+                    // already, so the card that lists them all is not shown again. Reloading reads what is left, as the
+                    // page does when it opens.
                     console.error(error);
-                    if (!current(at)) return;
+                    if (!current(view)) return;
                     show(
                       card(
-                        several ? 'The links could not all be removed' : 'The link could not be removed',
-                        'This browser could not change what it keeps for this site. Reload the page to see what is left, and try again.',
+                        several ? 'The links may not all have been removed' : 'The link may not have been removed',
+                        'This browser could not read or change what it keeps for this site. Reload the page to see what is left.',
                         h(
                           'button',
                           { type: 'button', class: 'button primary', on: { click: () => location.reload() } },
