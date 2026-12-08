@@ -79,7 +79,6 @@ describe('opening a project (#959)', () => {
     expect(advised).toHaveLength(0);
   });
 
-
   it('checks its documents once for the open and the first snapshot', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-open-checks-')));
     dirs.push(dir);
