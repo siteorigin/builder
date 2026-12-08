@@ -283,6 +283,46 @@ describe('WordPress authors as profiles (#4339)', () => {
     expect(sentTo(after)['/blog/author/jane/']).toBeUndefined();
   });
 
+  it('leaves an old author address the archive of an author the import makes has', async () => {
+    const s = applyOperations(site(), [
+      { type: 'author.create', authorId: 'au_local1', name: 'Ann Local', slug: 'ann' } as EditOperation
+    ]).state;
+    const at = 'https://old.example/blog';
+    // Ann's slug here is the directory's Ann's, so she is made as Bea: the slug Bea Xu had on the old site.
+    const file = exportOf(
+      at,
+      [author('1', 'ann', 'Bea'), author('2', 'bea', 'Bea Xu')],
+      [post(1, 'First', 'ann', { home: at }), post(2, 'Second', 'bea', { home: at })]
+    );
+    const plan = planPostImport(s, await read(s, file), '2026-12-08');
+    expect(plan.authors?.map((a) => [a.name, a.slug])).toEqual([
+      ['Bea', 'bea'],
+      ['Bea Xu', 'bea-xu']
+    ]);
+    expect(plan.archiveRedirects.filter((r) => r.from.includes('/author/'))).toEqual([]);
+    expect(plan.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual([
+      ['/blog/author/ann/', 'it is the address of Ann Local’s archive'],
+      ['/blog/author/bea/', 'it is the address of Bea’s archive']
+    ]);
+  });
+
+  it('keeps no old address for an author no post updated still credits', async () => {
+    const s = site();
+    const file = exportOf('https://old.example', AUTHORS.slice(0, 1), POSTS.slice(0, 1));
+    const { after: first } = commit(s, planPostImport(s, await read(s, file), '2026-12-08'));
+    // The owner credits the post to someone else, and the old address goes.
+    const [entry] = entries(first);
+    const credited = applyOperations(first, [
+      { type: 'author.create', authorId: 'au_sam1', name: 'Sam', slug: 'sam' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: entry.id, authors: [{ authorId: 'au_sam1' }] } as EditOperation,
+      { type: 'redirect.remove', from: '/author/jane/' } as EditOperation
+    ]).state;
+    const plan = selectPlan(planPostImport(credited, await read(credited, file), '2026-12-08'), 'update');
+    expect(entries(commit(credited, plan).after)[0].authors).toEqual([{ authorId: 'au_sam1' }]);
+    // Jane's archive would wait for a post that never comes: her old address is not kept for it.
+    expect(plan.archiveRedirects.filter((r) => r.from === '/author/jane/')).toEqual([]);
+  });
+
   it('keeps an author’s old address updating a post that already credits their profile', async () => {
     const s = site();
     const file = exportOf('https://old.example', AUTHORS.slice(0, 1), POSTS.slice(0, 1));

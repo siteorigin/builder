@@ -2278,11 +2278,20 @@ export function planPostImport(
       posts.some((p) => (!p.existing || !p.existing.unread) && !p.draft && creditedTo(p).includes(id)) ||
       filed.some((e) => !updated.has(e.id) && entryAuthorIds(e).includes(id));
     const profileSlug = new Map((plannedAuthors ?? []).map((a) => [a.authorId, a.slug]));
-    // Every author whose archive the collection may make once the import is in: the directory's, and those it adds.
+    // Every author whose archive the collection may make once the import is in: the directory's, and those it adds
+    // whichever way the posts already here go (a new post credits them).
+    const surelyMade = new Set(posts.filter((p) => !p.existing).flatMap(creditedTo));
     const slugHolders = [
       ...Object.values(projectAuthors(state)).map((a) => ({ id: a.id, name: a.name, slug: a.slug })),
-      ...(plannedAuthors ?? []).filter((a) => a.create).map((a) => ({ id: a.authorId, name: a.name, slug: a.slug }))
+      ...(plannedAuthors ?? [])
+        .filter((a) => a.create && surelyMade.has(a.authorId))
+        .map((a) => ({ id: a.authorId, name: a.name, slug: a.slug }))
     ];
+    // An author's old address is brought by the posts that credit their profile once imported (#4339): one whose post
+    // already here keeps another byline brings none.
+    const plannedByKey = new Map(posts.map((p) => [p.key, p]));
+    const crediting = (keys: string[], authorId: string) =>
+      keys.filter((key) => plannedByKey.has(key) && creditedTo(plannedByKey.get(key)!).includes(authorId));
     // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them and the
     // profile they are credited to (#4339), whose archive their old address goes to.
     const byAuthor = new Map<string, { id: string; keys: string[]; authorId?: string }>();
@@ -2389,7 +2398,7 @@ export function planPostImport(
         ...(tax ? waits(liveSkipping(tax, term.id)) : author ? waits(authorLiveSkipping(author)) : {})
       });
       archiveSources[k] = {
-        keys: term.keys,
+        keys: author ? crediting(term.keys, author) : term.keys,
         ...((tax ? !liveUpdating(tax, term.id) : author ? !authorLiveUpdating(author) : false) ? { updatePending: true as const } : {}),
         ...(author ? { authorId: author } : {})
       };

@@ -748,6 +748,13 @@ describe("an author's archive's old addresses", () => {
     expect(() =>
       run(open, { type: 'redirect.update', from: '/blog/author/noor/', to: '/blog/author/dee/' } as EditOperation)
     ).not.toThrow();
+    // Two old addresses written alike by hand, both leading out, are no loop.
+    const twice = blog();
+    twice.site.redirects = [
+      { from: '/blog/author/sam/', to: '/blog/', archiveOf: 'posts', custom: true },
+      { from: '/blog/author/sam/', to: '/blog/', archiveOf: 'posts', custom: true }
+    ] as typeof twice.site.redirects;
+    expect(() => run(twice, alias('/blog/author/ana/', '/blog/author/sam/'))).not.toThrow();
     // Changed later, one leads to an author's archive as one added does, and to no other page of theirs.
     const moved = run(s, { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation);
     expect(sent(moved)).toMatchObject({ '/blog/author/jane/': '/blog/author/sam/' });

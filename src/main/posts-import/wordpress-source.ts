@@ -335,7 +335,8 @@ export async function wordpressSource(
     listedSlugs,
     date: wordpressDay(item.date, item.dateGmt, item.feedDate ?? ''),
     modified: wordpressDay(item.modified, item.modifiedGmt),
-    author: byline(item.author).author ?? '',
+    // Only an author the export names: a login it says nothing more of is no name the plugin would have shown.
+    author: authors.has(item.author) ? (byline(item.author).author ?? '') : '',
     language
   });
   /** Each attachment the site lists, by its ID, and the IDs attached to each post, in WordPress's gallery order. */

@@ -165,8 +165,11 @@ function refuseRedirectLoop(state: ProjectState, from: string) {
 function authorAliasLoop(state: ProjectState, from: string): boolean {
   if (!mayLoop(state, from)) return false;
   const list: unknown[] = Array.isArray(state.site.redirects) ? state.site.redirects : [];
+  // Only a chain that comes back to an address it has been through, past such an old address.
   const seen = new Set<string>();
-  for (let key = from.toLowerCase(); !seen.has(key);) {
+  let alias = false;
+  for (let key = from.toLowerCase(); ;) {
+    if (seen.has(key)) return alias;
     seen.add(key);
     const i = redirectIndex(state, key);
     const r = i >= 0 ? redirectRecord(list[i]) : undefined;
@@ -174,10 +177,9 @@ function authorAliasLoop(state: ProjectState, from: string): boolean {
     const c = r.archiveOf !== undefined ? own(state.collections, r.archiveOf) : undefined;
     const prefix: unknown = c?.settings.route;
     if (typeof prefix === 'string' && authorArchiveTail(prefix, r.from) && authorArchiveTail(prefix, splitRedirectTarget(r.to).path))
-      return true;
+      alias = true;
     key = redirectTargetKey(r.to);
   }
-  return false;
 }
 
 /** Refuses a redirect that would come back round through an author's old address once the author pages are off. */
