@@ -113,6 +113,7 @@ export function PublishDestinations({
       // What the change wrote is the list as it is now: any read still under way was started before it.
       asked.current++;
       setList(r.destinations);
+      setProblem(null);
       return true;
     } catch {
       setProblem('The destinations couldn’t be changed.');

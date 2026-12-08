@@ -7623,7 +7623,7 @@ describe('named destinations (#4559)', () => {
   });
 
   it('publishes to a site of its own, and sends nothing while that site still serves what it was last sent', async () => {
-    const { c, host, binding } = await bound();
+    const { c, host, binding, dir } = await bound();
     const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-review');
     if (!other.ok) throw new Error(other.message);
     const added = await c.hostingChangeDestination({
@@ -7649,6 +7649,15 @@ describe('named destinations (#4559)', () => {
     const deploys = host.deploys.length;
     expect(await toDestination(c, id, 'd2')).toMatchObject({ ok: true, upToDate: true });
     expect(host.deploys).toHaveLength(deploys);
+    // A publish since that was never heard to finish may still go live there: the website is sent again, not skipped.
+    const history = join(dir, '.siteorigin', 'publish-history.json');
+    const records = JSON.parse(readFileSync(history, 'utf8'));
+    records.destinations[id].unconfirmed = true;
+    writeFileSync(history, JSON.stringify(records));
+    const resent = await toDestination(c, id, 'd3');
+    expect(resent).toMatchObject({ ok: true });
+    expect(resent).not.toHaveProperty('upToDate');
+    expect(host.deploys).toHaveLength(deploys + 1);
   });
 
   it('refuses a destination where Production publishes, or where another destination does, and names, beyond ten', async () => {

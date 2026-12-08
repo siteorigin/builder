@@ -1456,26 +1456,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
             functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config]))
           }
         : {};
-      // A destination's alias (#4559) never meets a branch the site deploys from Git: its production branch, or another
-      // it makes branch deploys of, which Netlify serves at the same address as an alias of that name.
-      // A destination's site of its own is never one that deploys its live site from the project's own Git branch.
-      // Asked before anything at the site is changed (its form detection, below).
-      if (request.alias || request.destinationCheck) {
-        const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
-        const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
-        const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
-        const listed =
-          settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
-        const facts = {
-          productionBranch: linked && typeof settings!.repo_branch === 'string' ? settings!.repo_branch : null,
-          repoUrl: linked ? (settings!.repo_url as string) : null,
-          branches: linked ? (listed as string[]) : [],
-          // Linked with no branches listed, Netlify deploys every branch: any alias may meet one.
-          allBranches: linked && listed.length === 0
-        };
-        const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
-        if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
-      }
+      // A named destination's Git check (#4559), before anything at the site is changed (its form detection, below).
+      await destinationClash(token, request, base);
       // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
       // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
       // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
@@ -1541,6 +1523,30 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * Netlify is known to have it on now. Throws only a Stopped; anything else Netlify answers, or no answer, leaves it
    * unconfirmed (false) for the author to turn on.
    */
+  /**
+   * A named destination's check (#4559) against the site's Git settings as Netlify gives them now: an alias never meets
+   * a branch the site deploys from Git (its production branch, or another it makes branch deploys of, which Netlify
+   * serves at the same address as an alias of that name); a site of its own never deploys its live site from the
+   * project's own Git branch. Throws a conflict when it does; nothing for any other publish.
+   */
+  async function destinationClash(token: string, request: DeployRequest, base: Run): Promise<void> {
+    if (!request.alias && !request.destinationCheck) return;
+    const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
+    const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
+    const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
+    const listed =
+      settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
+    const facts = {
+      productionBranch: linked && typeof settings!.repo_branch === 'string' ? settings!.repo_branch : null,
+      repoUrl: linked ? (settings!.repo_url as string) : null,
+      branches: linked ? (listed as string[]) : [],
+      // Linked with no branches listed, Netlify deploys every branch: any alias may meet one.
+      allBranches: linked && listed.length === 0
+    };
+    const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
+    if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
+  }
+
   async function formDetection(token: string, siteId: string, base: Run): Promise<boolean> {
     const settings = (site: unknown): Record<string, unknown> | null =>
       isRecord(site) ? (isRecord(site.processing_settings) ? site.processing_settings : {}) : null;
@@ -1643,7 +1649,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       let failed: unknown = null;
       let next = 0;
       /** Held back until the site is looked at again: the upload that completes the deployment. */
-      const last = request.beforeLive ? (queue.pop() ?? null) : null;
+      const last = request.beforeLive || request.alias || request.destinationCheck ? (queue.pop() ?? null) : null;
       const worker = async () => {
         while (failed === null && !base.signal.aborted && next < queue.length) {
           const item = queue[next++]!;
@@ -1699,12 +1705,15 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       // The last upload Netlify needs puts the deployment live: the site is still what it was before it is sent (#2656).
       if (last) {
         try {
+          // Asked again with the site as it is now: a Git link made while the files were uploaded is seen (#4559).
+          await destinationClash(token, request, base);
           await request.beforeLive?.();
         } catch (e) {
           // Never sent: the deployment cannot go live, and is called off at Netlify.
           await settle(token, siteId, deployId, e, true, null).catch(() => undefined);
+          // A named destination's refusal (#4559) says what it is: a conflict, or Password protected turned on.
           throw new Final(
-            e instanceof HostingError && e.code === 'cancelled' ? 'cancelled' : 'failed',
+            e instanceof HostingError && ['cancelled', 'conflict', 'unsupported-target'].includes(e.code) ? e.code : 'failed',
             e instanceof Error ? e.message : 'The site changed at Netlify, so nothing was published.'
           );
         }

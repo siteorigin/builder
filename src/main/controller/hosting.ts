@@ -3550,7 +3550,12 @@ export class HostingPublishing {
                   last: async () => {
                     const now = await this.destinationAt(s, owner, id);
                     const receipt = 'ok' in now ? null : now.destination.receipt;
-                    return receipt ? { digest: receipt.digest, deployId: receipt.deployId } : null;
+                    if (!receipt) return null;
+                    // A publish since that was never heard to finish may still go live in its place: the website is sent.
+                    await this.exports.publishingWrites;
+                    const kept = (await readPublishRecords(s.local(PUBLISH_HISTORY_FILE)).catch(() => null))?.records;
+                    if (!kept || kept.destinations?.[id]?.unconfirmed) return null;
+                    return { digest: receipt.digest, deployId: receipt.deployId };
                   }
                 }
               }
@@ -3590,6 +3595,7 @@ export class HostingPublishing {
             if (changed) throw new HostingError('failed', changed);
             // The project's Git publishing read once more, against what the host said last.
             gitRemote = await readGit();
+            if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
             const clash = hostSaid ? gitClash(hostSaid, t.via === 'alias' ? aliasMeets : ownMeets) : null;
             if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
             if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);

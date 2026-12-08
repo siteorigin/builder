@@ -1847,9 +1847,9 @@ export function PublishPanel({
                     type="button"
                     className="btn btn-primary"
                     aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')}
-                    aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined}
+                    aria-disabled={locked || destinationBusy || unavailable || !hosting.publishable || unconfirmed || undefined}
                     onClick={() =>
-                      !(locked || unavailable || !hosting.publishable || unconfirmed) &&
+                      !(locked || destinationBusy || unavailable || !hosting.publishable || unconfirmed) &&
                       onPublish({ replaceLive: outcome.live.deployId, ...(outcome.intent ? { intent: outcome.intent } : {}) })
                     }
                   >

@@ -2782,8 +2782,9 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     const create = net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys');
     expect(create[1]!.json).toMatchObject({ draft: true, branch: 'staging' });
     expect(net.deploys.get('dpl_2')!.published_at).toBeNull();
-    // A site that deploys from no repository has no branch to meet.
-    expect(alias.seen).toEqual([{ productionBranch: null, repoUrl: null, branches: [], allBranches: false }]);
+    // A site that deploys from no repository has no branch to meet: asked before the deployment and its last upload.
+    const unlinked = { productionBranch: null, repoUrl: null, branches: [], allBranches: false };
+    expect(alias.seen).toEqual([unlinked, unlinked]);
     expect(await a.liveDeployment(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toMatchObject({ deployId: 'dpl_1' });
   });
 
@@ -2837,9 +2838,8 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     });
     const alias = aliasOf('staging');
     await adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { preview: true, alias }));
-    expect(alias.seen).toEqual([
-      { productionBranch: 'main', repoUrl: 'https://github.com/example/bookshop', branches: [], allBranches: true }
-    ]);
+    const every = { productionBranch: 'main', repoUrl: 'https://github.com/example/bookshop', branches: [], allBranches: true };
+    expect(alias.seen).toEqual([every, every]);
   });
 
   it('asks a destination’s site of its own what it deploys from, and sends nothing when that is refused', async () => {
@@ -2860,5 +2860,29 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     expect(net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys')).toEqual([]);
     // Refused before anything at the site was changed: its form detection is as it was.
     expect(net.requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('asks again before the upload that completes a destination’s deployment, and calls it off when the site was linked to Git meanwhile', async () => {
+    const net = fakeNetlify();
+    const { files } = filesOf(website);
+    const seen: unknown[] = [];
+    // Linked to the project's repository once the deployment was asked for, while its files were uploaded.
+    net.intercept = (r) => {
+      if (r.method === 'PUT')
+        Object.assign(net.sites[0]!, { build_settings: { repo_url: 'https://github.com/example/bookshop', repo_branch: 'live' } });
+      return undefined;
+    };
+    const e = await failing(
+      adapter(net).a.deployFiles(
+        TOKEN,
+        request(files, { destinationCheck: (f) => (seen.push(f), f.repoUrl ? 'It deploys from Git.' : null) })
+      )
+    );
+    expect(e).toMatchObject({ code: 'conflict', message: 'It deploys from Git. Nothing was published.' });
+    expect(seen).toHaveLength(2);
+    const needed = new Set(Object.values(website).map((c) => sha1(c))).size;
+    expect(net.uploads).toHaveLength(needed - 1);
+    expect(net.requests.some((r) => r.method === 'POST' && r.path.endsWith('/cancel'))).toBe(true);
+    expect([...net.deploys.values()].every((d) => !d.published_at)).toBe(true);
   });
 });
