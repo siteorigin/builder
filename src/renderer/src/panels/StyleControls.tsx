@@ -1243,6 +1243,7 @@ export function StyleControls({
               underText={underText}
               under={under}
               underFrom={underFrom}
+              clears={scope === 'base' && !state && under === undefined}
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
               size={edited ?? preview}
