@@ -1447,7 +1447,8 @@ export function PagesPanel() {
           }
         ]
       : [];
-  const siteItems = [...selectItems, ...headerMenuItems, ...importItems];
+  // Last: the site's own actions (the header menu, Import) come first, as they always have.
+  const siteItems = [...headerMenuItems, ...importItems, ...selectItems];
   const pageOptions: MenuItem[] = [...folding, ...(folding.length && siteItems.length ? [{ separator: true }] : []), ...siteItems];
   // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
   optionsShown.current = pageOptions;

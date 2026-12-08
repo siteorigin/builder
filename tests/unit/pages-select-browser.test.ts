@@ -185,6 +185,25 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       expect(await checked(page)).toEqual([]);
     }));
 
+  it('starts from Pages options, after the site’s own actions, and its Cancel ends it', () =>
+    withPanel(async (page) => {
+      await page.getByRole('button', { name: 'Pages options' }).click();
+      const items = await page.getByRole('menuitem').allTextContents();
+      expect(items[items.length - 1]).toMatch(/^Select pages…/);
+      await page.getByRole('menuitem', { name: /^Select pages…/ }).click();
+      expect(await bar(page).textContent()).toContain('Select pages to delete');
+      expect(
+        await bar(page)
+          .getByRole('button', { name: /Delete/ })
+          .isDisabled()
+      ).toBe(true);
+      await row(page, PONDS).click();
+      expect(await checked(page)).toEqual([PONDS]);
+      await bar(page).getByRole('button', { name: 'Cancel' }).click();
+      expect(await bar(page).count()).toBe(0);
+      expect(await page.evaluate('window.store.getState().pageId')).toBe(HOME);
+    }));
+
   it('opens Delete pages with the pages going, a capped list of the links they move, and sends one batch', () =>
     withPanel(async (page) => {
       await modClick(page, ABOUT);
