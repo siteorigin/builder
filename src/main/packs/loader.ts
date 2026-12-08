@@ -25,7 +25,7 @@ import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
-import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
+import { hasStylePropRef, styleBindingProblem, tokenVar } from '@shared/styles';
 import { designHasMedia } from '@engine/design-styles';
 import { slotIdent } from '@shared/component-names';
 import {
@@ -47,6 +47,12 @@ import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
 import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
+
+/** Whether a component property's declaration, its default or a field's at any depth, names the site's column count. */
+const namesCount = (v: unknown): boolean =>
+  Array.isArray(v)
+    ? v.some(namesCount)
+    : !!v && typeof v === 'object' && ((v as { token?: unknown }).token === GRID_COLUMNS || Object.values(v).some(namesCount));
 
 /**
  * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
@@ -361,8 +367,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (prop.type === 'object' && (!isRecord(prop.fields) || !Object.keys(prop.fields as object).length || !isRecord(prop.default)))
         refuse(`${where}: the object property "${name}" has no fields or no default.`);
       if (prop.type === 'token' && !tokenOk(prop)) refuse(`${where}: the token property "${name}" has no token group or no default token.`);
-      if (prop.type === 'token' && (prop.default as { token?: unknown }).token === GRID_COLUMNS)
-        refuse(`${where}: the token property "${name}" starts on the site's column count, which is no size a property can take.`);
+      // Nor does any take the site's column count, at whatever depth of a list or object (#4899).
+      if (namesCount(prop))
+        refuse(`${where}: the property "${name}" starts on the site's column count, which is no size a property can take.`);
       // A Shopify property says what it takes, and starts with nothing: a pack knows no project's store.
       const shopifyOk = (t: { bindingKind?: unknown; default?: unknown }) =>
         (t.bindingKind === 'product' || t.bindingKind === 'collection') && t.default === null;
@@ -514,6 +521,14 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
     'site styles',
     m.tokens.map((t) => t.id)
   );
+  // Nor two that write the same custom property, the later overwriting the earlier on the page.
+  const varOf = new Map<string, string>();
+  for (const t of m.tokens) {
+    const name = tokenVar(t.id);
+    const other = varOf.get(name);
+    if (other !== undefined && other !== t.id) refuse(`The site styles "${other}" and "${t.id}" both write ${name}.`);
+    varOf.set(name, t.id);
+  }
   const tokenIds = new Set(m.tokens.map((t) => t.id));
   // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it, written as
   // the editor writes it; no other style follows it, as no size is a count. A theme that leaves it out is drawn on the

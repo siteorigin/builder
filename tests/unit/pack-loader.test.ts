@@ -363,6 +363,36 @@ describe('loading a theme pack release', () => {
       /Style variation Odd has "container\.content" follow the site's column count/
     ],
     [
+      'a style variation whose site grid count is spelt other than the editor writes it',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [{ id: 'odd', name: 'Odd', description: 'Eight columns.', tokens: { 'grid.columns': '008' } }];
+        }),
+      /"008" is a column count for style variation Odd written another way: write it as 8/
+    ],
+    [
+      'two site styles that write the same custom property',
+      (d) => edit(d, (m) => m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.columns')!, id: 'grid-columns', value: '30' })),
+      /"grid\.columns" and "grid-columns" both write --so-grid-columns/
+    ],
+    [
+      'a width property inside an object that starts on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = {
+            ...hero.properties,
+            frame: {
+              type: 'object',
+              label: 'Frame',
+              fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'grid.columns' } } },
+              default: { width: { token: 'grid.columns' } }
+            }
+          } as typeof hero.properties;
+        }),
+      /the property "frame" starts on the site's column count/
+    ],
+    [
       'a site grid count that follows another style',
       (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),
       /Grid columns needs a column count/

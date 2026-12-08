@@ -370,12 +370,15 @@ function ColumnCountControl({
   onLive: (v: string | null) => void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const errorId = useId();
   return (
     <div className="ss-size">
       <span className="ss-num">
         <DraftInput
           className="input sm"
           value={value}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? errorId : undefined}
           ariaLabel={`${name}, a whole number from ${GRID_COLUMNS_RANGE.min} to ${GRID_COLUMNS_RANGE.max}`}
           check={(s) => {
             const error = gridColumnsError(s, name);
@@ -394,7 +397,7 @@ function ColumnCountControl({
       </span>
       {problem && (
         <div className="ss-size-note">
-          <span className="ss-size-error" role="alert">
+          <span className="ss-size-error" role="alert" id={errorId}>
             {problem}
           </span>
         </div>

@@ -198,7 +198,7 @@ import {
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
-import { GRID_COLUMNS } from '@shared/site-grid';
+import { GRID_COLUMNS, gridColumnsError } from '@shared/site-grid';
 export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
@@ -3591,6 +3591,11 @@ function slotDeclarationDiagnostics(state: ProjectState): Diagnostic[] {
 /** What is wrong with the site styles (their links, the dark palette, cycles), then the first definition that places itself. */
 function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleContext): Diagnostic[] {
   const out: Diagnostic[] = [];
+  // The site's column count, as tokens.json has it: a whole number in range, following nothing (#4899).
+  if (Object.hasOwn(state.tokens.overrides, GRID_COLUMNS)) {
+    const problem = gridColumnsError(state.tokens.overrides[GRID_COLUMNS], 'Grid columns');
+    if (problem) out.push({ severity: 'error', code: 'TOKEN_GROUP', message: `${problem} Set it in Site styles, Layout, Grid.` });
+  }
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((t) => [t.id, t.value] as const)]) {
     // Editing refuses these; one written by hand or by an older version still exports, metric by metric.
     if (groupOf.get(id) === 'text' && v && typeof v === 'object' && 'token' in v)

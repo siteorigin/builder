@@ -365,14 +365,14 @@ export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefi
 /**
  * Whether a drag that lands on `landed` (at `px`) saves nothing: it is what is stored, or, for a side left at its
  * default (nothing stored), it is the size the box already showed when the drag began (`start`, in frame pixels;
- * null when the edit sets sides that showed other sizes, so only the stored value counts). A side that follows a site
- * style and snaps back to another at the size it showed keeps the one it follows: the scale leaves some out (the grid
- * gutter, #4899), and a drag let go where it began changes nothing.
+ * null when the edit sets sides that showed other sizes, so only the stored value counts). A side that follows the grid
+ * gutter (#4899), which the scale leaves out, keeps following it when let go at the size it began at.
  */
 export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean => {
-  const isLink = (v: StyleValue | undefined) => typeof v === 'object' && v !== null && typeof v.token === 'string';
-  if (stored === undefined && start !== null) return Math.abs(px - start) < 0.05;
-  return sameStyleValue(stored, landed) || (isLink(stored) && isLink(landed) && start !== null && Math.abs(px - start) < 0.05);
+  const near = start !== null && Math.abs(px - start) < 0.05;
+  if (stored === undefined && start !== null) return near;
+  const gutter = typeof stored === 'object' && stored !== null && stored.token === GRID_GUTTER;
+  return sameStyleValue(stored, landed) || (gutter && typeof landed === 'object' && landed !== null && near);
 };
 
 /** The site styles a spacing hint names a side by: the scales' steps, and the grid gutter, which a gap can follow. */

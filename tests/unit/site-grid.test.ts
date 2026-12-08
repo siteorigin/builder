@@ -125,6 +125,19 @@ describe('a size that follows the count', () => {
     );
   });
 
+  it('is reported when tokens.json gives the count no whole number of columns', () => {
+    for (const bad of ['30', '12px', { token: 'container.content' }]) {
+      const s = site();
+      s.tokens.overrides[GRID_COLUMNS] = bad;
+      expect(validateState(s).find((d) => d.code === 'TOKEN_GROUP')?.message, JSON.stringify(bad)).toMatch(
+        /column count.*Set it in Site styles, Layout, Grid\./
+      );
+    }
+    const s = site();
+    s.tokens.overrides[GRID_COLUMNS] = '8';
+    expect(validateState(s).filter((d) => d.code === 'TOKEN_GROUP')).toEqual([]);
+  });
+
   it('is never a component property’s width, even one kept from before', () => {
     const s = site();
     expect(() => normalizeTokenRef('container', { token: GRID_COLUMNS }, s, 'Width', { token: GRID_COLUMNS })).toThrow(
@@ -171,6 +184,8 @@ describe('where sizes are chosen', () => {
     expect(spacingUnchanged({ token: GRID_GUTTER }, { token: 'space.lg' }, 24, 24)).toBe(true);
     expect(spacingUnchanged({ token: GRID_GUTTER }, { token: 'space.xl' }, 32, 24)).toBe(false);
     expect(spacingUnchanged({ token: GRID_GUTTER }, '24px', 24, 24)).toBe(false);
+    // Any other style a drag moves off, even to one the same size here, is saved: they can differ at other widths.
+    expect(spacingUnchanged({ token: 'space.md' }, { token: 'space.lg' }, 24, 24)).toBe(false);
     expect(hintNames(site()).find((n) => n.token === GRID_GUTTER)?.label).toBe('Grid gutter');
     expect(hintNames(site()).some((n) => n.token === GRID_COLUMNS)).toBe(false);
     expect(groupTokens(site(), 'space').map((t) => t.token)).not.toContain(GRID_GUTTER);
