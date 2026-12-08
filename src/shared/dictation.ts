@@ -226,8 +226,11 @@ export function saidForm(text: string): string {
   return text.normalize('NFC').slice(words[0]!.index!, last.index! + last[0].length);
 }
 
-/** How many words dictation finds in `text`: the most a run said as it must have. */
-export const saidWordCount = (text: string): number => wordsIn(text).length;
+/**
+ * The most words dictation may hear `text` in: its words as written, or as said one by one ("Next.js" can be heard as
+ * "next js", and "c-sharp" as "C sharp").
+ */
+export const saidWordCount = (text: string): number => Math.max(wordsIn(text).length, spokenKey(text).split(' ').length);
 
 /** Quotes, brackets and a pause's punctuation: what may be written around words dictation finds, and is not part of them. */
 const AROUND = /^[\s"'“”‘’«»()[\]{}.,!?;:…。！？]*$/u;
@@ -252,8 +255,9 @@ export function saidTogether(text: string): boolean {
  * mishearing of it, and "c++" as "C++" too).
  */
 export function foundAsWord(heard: string, word: string): boolean {
-  const [h, w] = [saidForm(heard), saidForm(word)];
-  if (!DICTATION_PLAIN.test(h) || !DICTATION_PLAIN.test(w) || dictationWordKey(h) !== dictationWordKey(w)) return false;
+  // The word as written whole, as dictation keeps it to find ("Yahoo!" and "Dunkin'" are found only by mishearings).
+  const h = saidForm(heard);
+  if (!DICTATION_PLAIN.test(h) || !DICTATION_PLAIN.test(word) || dictationWordKey(h) !== dictationWordKey(word)) return false;
   const said = spokenKey(h).split(' ');
   return said.length === 1 || said.every((x) => x.length > 1);
 }

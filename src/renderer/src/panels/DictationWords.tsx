@@ -92,7 +92,7 @@ const save = (change: Parameters<typeof changeDictationWords>[0]) =>
 /** Where the entry first shown as `was` is in `list` now, by its key: -1 once it has gone. */
 const placeOf = <T,>(list: readonly T[], key: (e: T) => string, was: T | null) => (was ? list.findIndex((e) => key(e) === key(was)) : -1);
 const termKey = (t: DictationTerm) => dictationWordKey(t.word);
-const snippetKey = (s: DictationSnippet) => spokenKey(s.trigger);
+const snippetKey = (s: DictationSnippet) => heardKey(s.trigger);
 
 /**
  * A word's mishearings as the form saves them: the form's, and any added to the word since the form opened (a correction

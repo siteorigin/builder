@@ -111,6 +111,9 @@ describe('dictation’s vocabulary, at its edges', () => {
     expect(apply('Visit stripe.es.', [{ word: 'Stripe', heardAs: [] }])).toBe('Visit stripe.es.');
     // "A I" is found as "A.I." only by being one of its mishearings, which is kept.
     expect(apply('A I will help.', dictationTerms([{ word: 'A.I.', heardAs: ['A I'] }])!)).toBe('A.I. will help.');
+    // A dotted or hyphenated entry is found said as separate words, alone among its kind.
+    expect(apply('Write it in C sharp.', [{ word: 'C#', heardAs: ['c-sharp'] }])).toBe('Write it in C#.');
+    expect(apply('Paste next js', [], [{ trigger: 'Next.js', text: 'NEXT' }])).toBe('NEXT');
     // A mishearing with symbols is found in as many words as dictation splits it into.
     expect(apply('Use cpp#-lang now', [{ word: 'CppLang', heardAs: ['cpp#-lang'] }])).toBe('Use CppLang now');
     // A mishearing written with punctuation around it is found as said.
@@ -197,12 +200,17 @@ describe('the vocabulary and snippets as kept', () => {
     expect(
       dictationTerms([
         { word: 'A.I.', heardAs: ['A I', 'ai'] },
-        { word: 'C++', heardAs: ['c++'] }
+        { word: 'C++', heardAs: ['c++'] },
+        { word: 'Yahoo!', heardAs: ['Yahoo'] },
+        { word: 'VitaminD', heardAs: ['vitamin d'] }
       ])
     ).toEqual([
       { word: 'A.I.', heardAs: ['A I'] },
-      { word: 'C++', heardAs: ['c++'] }
+      { word: 'C++', heardAs: ['c++'] },
+      { word: 'Yahoo!', heardAs: ['Yahoo'] },
+      { word: 'VitaminD', heardAs: ['vitamin d'] }
     ]);
+    expect(apply('Open Yahoo settings', dictationTerms([{ word: 'Yahoo!', heardAs: ['Yahoo'] }])!)).toBe('Open Yahoo! settings');
     // Triggers are one as dictation finds them, and one it could never find is not kept.
     expect(
       dictationSnippets([
