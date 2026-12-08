@@ -5376,6 +5376,51 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script answers the Text files… chooser or drops a text file on the composer', owner: 'assistant' }]
   },
   {
+    id: 'assistant.code-selection',
+    area: 'assistant',
+    intent: 'Ask the assistant about the lines of code I have selected, with their file and line numbers',
+    start: 'A component’s source, a site code file or an endpoint open in the code editor, with lines selected',
+    routes: [
+      'status:Code editor › Add to chat',
+      'item:CodeEditor:Add to chat',
+      'item:CodeEditor:Cut',
+      'item:CodeEditor:Copy',
+      'item:CodeEditor:Paste',
+      'item:CodeEditor:Select all'
+    ],
+    outcome:
+      'A file chip and a code chip go into the unsent message at its caret, everything already written kept and nothing sent, and the message box takes focus (once the code editor’s dialog has closed, asking about unsaved changes first); nothing selected, or more code than a chip or a message carries, is refused whole with a toast; the chips preview the path, lines and code in the composer and in the sent message; the model is told the file, the lines and the exact code',
+    scenario: 'Business starter · fake preload bridge and fake model adapter',
+    proof: [
+      {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'adds the selected lines from the strip at the message’s caret, keeping what is written, and focuses the message'
+      },
+      {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'adds from the editor’s context menu and from Cmd+J, and one Undo in the message takes the chips out'
+      },
+      {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'refuses nothing selected, and code past what a message carries, with a toast and the message as it was'
+      },
+      {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'shows a sent message’s code chip by its file and lines, and previews the code it sent'
+      },
+      {
+        test: 'tests/unit/chat-mentions-agent.test.ts',
+        kind: 'unit',
+        step: 'gives the model the file, the lines and their exact code, and how to read them'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script adds code from the code workspace dialog to the chat', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.conversations',
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',

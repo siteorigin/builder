@@ -212,7 +212,8 @@ import { MAX_MENTIONS, messageMentions, plainMentions } from '@shared/chat-menti
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
 import { DisclosureMark, openDialogs, Spinner, useMenu, type MenuItem } from '../components/ui';
-import { CODE_DRAFT_TOO_LONG, CODE_FOCUS_WAIT_MS, codeDraftTooLong, codeInsertSpacing } from '../lib/chatCodeHandoff';
+import { CODE_DRAFT_TOO_LONG, codeDraftTooLong, codeInsertSpacing } from '../lib/chatCode';
+import { CODE_FOCUS_WAIT_MS } from '../lib/chatCodeHandoff';
 import { Tooltip } from '../components/Tooltip';
 import {
   AttachCopyOffer,

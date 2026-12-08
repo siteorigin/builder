@@ -16,8 +16,9 @@ import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
-import { mentionToken } from '@shared/chat-mentions';
-import { MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
+import { codeMention, fileMention, MAX_CODE_CHARS, MAX_CODE_DRAFT_CHARS, mentionToken, messageMentions } from '@shared/chat-mentions';
+import { CODE_MENTION_GUIDANCE, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
+import { singlePageChoice } from '@agent/scope';
 import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
@@ -295,5 +296,62 @@ describe('a design token named with @ (#4544)', () => {
     // One the site leaves to its light value.
     expect(mentionedNow(s, [{ kind: 'token', tokenId: 'color.text', label: 'Primary text' }])[0]).toMatchObject({ darkOverridden: false });
     expect(mentionedNow(s, [{ kind: 'token', tokenId: 'space.md', label: 'Medium' }])[0]).not.toHaveProperty('darkValue');
+  });
+});
+
+describe('a message with code from the code editor (#4545)', () => {
+  const PATH = 'src/lib/components/Hero.svelte';
+  const CODE = '<script>\n  let { heading } = $props();\n</script>\n<a href="/about">About</a>';
+
+  it('gives the model the file, the lines and their exact code, and how to read them', async () => {
+    const env = await setup();
+    const words = `${mentionToken(fileMention(PATH))} ${mentionToken(codeMention(PATH, 2, 4, CODE))}`;
+    const text = `Why does ${words} warn?`;
+    const mentions = messageMentions(text);
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const req = env.adapter.requests[0];
+    expect(editorContext(req).mentioned).toEqual([
+      { kind: 'file', path: PATH, name: 'Hero.svelte' },
+      { kind: 'code', path: PATH, startLine: 2, endLine: 4, name: 'Hero.svelte:2–4' }
+    ]);
+    // The exact code is in the message's words, as one JSON string straight after its chip.
+    const said = (req.items.at(-1) as { text: string }).text;
+    expect(said).toContain(text);
+    expect(said).toContain(JSON.stringify(CODE));
+    expect(req.system).toContain(CODE_MENTION_GUIDANCE.trim());
+    // Kept with the request by its file and lines; the conversation's title reads the chips by name.
+    const user = env.orch.conversation!.messages.find((m) => m.role === 'user')!;
+    expect(user.context?.mentions).toEqual(mentions);
+    expect(env.orch.conversation!.title).toMatch(/@Hero\.svelte:2–4/);
+    expect(env.orch.conversation!.title).not.toContain('<script>');
+  });
+
+  it('tells a run of other items nothing about code', async () => {
+    const env = await setup();
+    const mentions: ChatMention[] = [{ kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' }];
+    expect(await env.send(`Tidy ${mentionToken(mentions[0])}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    expect(env.adapter.requests[0].system).not.toContain(CODE_MENTION_GUIDANCE.trim());
+  });
+
+  it('never reads an address in the code as a page the request names', () => {
+    const s = project();
+    const other = Object.values(s.pages).find((p) => p.id !== s.site.homePageId && p.route !== '/')!;
+    const code = mentionToken(codeMention(PATH, 1, 1, `<a href="${other.route}">x</a>`));
+    const authority = { kind: 'page' as const, pageId: s.site.homePageId, label: 'Home' };
+    expect(singlePageChoice(s, authority, `Fix ${code}`, [])).toBeNull();
+    // The same address in the author's own words still names it.
+    expect(singlePageChoice(s, authority, `Fix the link to ${other.route}`, [])).toMatchObject({ pageId: other.id });
+  });
+
+  it('refuses a message whose code takes it past what such a message holds, before it joins the conversation', async () => {
+    const env = await setup();
+    const code = mentionToken(codeMention(PATH, 1, 1, 'x'.repeat(MAX_CODE_CHARS)));
+    const text = `${code} ${'y'.repeat(MAX_CODE_DRAFT_CHARS)}`;
+    const r = await env.send(text, { ...env.base, mentions: messageMentions(text) });
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('code from the code editor') });
+    expect(env.adapter.requests).toEqual([]);
+    expect(env.orch.conversation?.messages ?? []).toEqual([]);
+    // As long a message with no code in it goes as it always has.
+    expect(await env.send('y'.repeat(MAX_CODE_DRAFT_CHARS + 10), env.base)).toMatchObject({ ok: true });
   });
 });
