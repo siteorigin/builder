@@ -180,10 +180,11 @@ export function PublishLinks({
   useEffect(() => {
     if (!opening || bound || connectionsKey === null) return;
     let here = true;
-    void api.project
-      .hostingDetectLinks(mode)
+    // A bridge that can't answer is no link found: Publish works as it did.
+    void Promise.resolve()
+      .then(() => api.project.hostingDetectLinks(mode))
       .then((r) => {
-        if (here) setFound({ key, links: r.ok ? r.links : [] });
+        if (here) setFound({ key, links: r?.ok === true && Array.isArray(r.links) ? r.links : [] });
       })
       .catch(() => {
         if (here) setFound({ key, links: [] });

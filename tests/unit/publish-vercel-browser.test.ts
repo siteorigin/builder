@@ -79,6 +79,8 @@ const BRIDGE = `
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
     hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
+    // The link files in the project (#4561): none unless a test puts them in window.__links.
+    hostingDetectLinks: (...a) => answer('detect', a, () => window.__links ?? { ok: true, links: [] }),
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
@@ -246,6 +248,79 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       expect([box.width, box.height]).toEqual([16, 16]);
     }
     expect(colours[0]).not.toBe(colours[1]);
+  });
+
+  describe('a Vercel link already in the project (#4561)', () => {
+    const target = (siteId: string, siteName: string, accountId: string, accountName: string) => ({
+      provider: 'vercel',
+      accountId,
+      accountName,
+      kind: 'site',
+      siteId,
+      siteName,
+      mode: 'static',
+      connectionId: 'hc_0e0123456789abcdef012345'
+    });
+    const HARBOUR = target('prj_harbour', 'harbour-lane', 'team_harbour', 'Harbour Team');
+    const links = (state: string, targets: unknown[], hint: Record<string, unknown> = { projectName: 'harbour-lane' }) =>
+      `window.__links = ${JSON.stringify({
+        ok: true,
+        links: [
+          {
+            hint: {
+              provider: 'vercel',
+              file: '.vercel/project.json',
+              kind: 'site',
+              siteId: 'prj_harbour',
+              siteName: hint.projectName,
+              ...hint
+            },
+            state,
+            targets
+          }
+        ]
+      })};`;
+    const offer = () => page.getByTestId('publish-link');
+
+    it('offers the project it names with one click, choosing it as a listed project is, and none once there is a target', async () => {
+      await open(`${CONNECTED}${links('ready', [HARBOUR])}`, false);
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain(
+        '.vercel/project.json links this project to the Vercel project harbour-lane, in Harbour Team.'
+      );
+      expect(await calls('detect')).toEqual([['static']]);
+      // Offered, never chosen on its own.
+      expect(await calls('bind')).toEqual([]);
+      await offer().getByRole('button', { name: 'Publish to this site', exact: true }).click();
+      await expect.poll(() => calls('bind')).toEqual([[HARBOUR, { onlyUnbound: true }]]);
+      // Chosen: the saved target comes first, and the offer goes.
+      await page.getByTestId('publish-links').waitFor({ state: 'detached' });
+    });
+
+    it('asks which project when more than one account has it, and confirms one the file names no team for', async () => {
+      const other = target('prj_harbour', 'harbour-lane', 'user-1', 'ada');
+      await open(`${CONNECTED}${links('confirm', [HARBOUR, other])}`, false);
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain('which more than one connected account can publish to. Choose which one to use.');
+      const choose = offer().getByRole('button', { name: 'Publish to this site', exact: true });
+      // Nothing is chosen until the author says which.
+      expect(await choose.isDisabled()).toBe(true);
+      await offer().getByRole('radio', { name: 'harbour-lane in ada' }).check();
+      await choose.click();
+      await expect.poll(() => calls('bind')).toEqual([[other, { onlyUnbound: true }]]);
+    });
+
+    it('says to connect Vercel when no account is connected, and shows its controls', async () => {
+      await open(links('not-connected', [], { projectName: undefined }));
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain(
+        '.vercel/project.json links this project to the Vercel project prj_harbour. Connect Vercel below to publish there.'
+      );
+      expect(await offer().getByRole('button', { name: 'Publish to this site' }).count()).toBe(0);
+      await offer().getByRole('button', { name: 'Show Vercel', exact: true }).click();
+      await card().waitFor();
+      expect(await calls('bind')).toEqual([]);
+    });
   });
 
   it('connects a token with Enter, links to Vercel’s token settings, and says who is connected', async () => {
