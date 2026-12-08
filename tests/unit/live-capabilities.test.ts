@@ -533,6 +533,9 @@ describe('checking a batch', () => {
         operations: [{ type: 'page.duplicate', pageId: 'pg_about', translation: { language: 'es', route: '/es/about/' } }]
       })
     ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') } });
+    expect(
+      checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about', translation: { language: 'es' } }] })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
   });
 
   it('lets a collaborator add a page, but not make it a draft', () => {

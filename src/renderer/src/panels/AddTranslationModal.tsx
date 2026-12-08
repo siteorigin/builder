@@ -3,18 +3,18 @@ import { Languages } from 'lucide-react';
 import { pageLanguage } from '@shared/languages';
 import {
   languageName,
-  newPageAddressProblem,
   setLanguageKeys,
   translationAddress,
+  translationCopyProblem,
   translationLanguageProblem
 } from '@shared/translation-copy';
 import { normalizeRoute } from '@shared/routes';
 import { isDraftPage } from '@engine/published-state';
-import { applyOps, setState, toast, useStore } from '../store';
+import { applyOps, getState, setState, toast, useStore } from '../store';
 import { Field, Modal } from '../components/ui';
 import { BlockedNote, BlockedStatus } from '../components/BlockedNote';
 import { projectBlock } from '../lib/blocked';
-import { selectPage } from '../lib/actions';
+import { selectPage, setMode } from '../lib/actions';
 import { isImeComposing } from '../lib/ime';
 import { languageCodeFor } from './site-details';
 import { LanguageSuggestions } from './LanguageSuggestions';
@@ -34,7 +34,10 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
   const st = snap?.state;
   const page = st && Object.hasOwn(st.pages, pageId) ? st.pages[pageId] : undefined;
   const [language, setLanguage] = useState('');
-  const [title, setTitle] = useState(page?.title ?? '');
+  // The title is the page's own until the author types another, so a rename meanwhile is followed.
+  const [typedTitle, setTitle] = useState<string | null>(null);
+  // A language half typed ("Span") isn't wrong yet: its problem shows once the author leaves the field or tries to add.
+  const [leftLanguage, setLeftLanguage] = useState(false);
   // The address follows the language chosen until the author types one of their own.
   const [route, setRoute] = useState<string | null>(null);
   const [draft, setDraft] = useState(true);
@@ -46,14 +49,14 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     if (st && !page) setState({ modal: null });
   }, [st, page]);
   if (!snap || !st || !page) return null;
+  const title = typedTitle ?? page.title;
   const code = codeOf(language);
   const languageProblem = translationLanguageProblem(st, page, code);
   const suggested = languageProblem ? '' : translationAddress(st, page, code);
   const address = route ?? suggested;
-  const routeProblem = languageProblem ? null : newPageAddressProblem(st, address);
+  const routeProblem = languageProblem ? null : (translationCopyProblem(st, page, code, address)?.message ?? null);
   const titleProblem = title.trim() ? null : 'A page needs a title.';
-  // A language half typed isn't wrong yet: its problem shows once the author moves on or tries to add the page.
-  const shownLanguageProblem = language.trim() || tried ? languageProblem : null;
+  const shownLanguageProblem = (leftLanguage && language.trim()) || tried ? languageProblem : null;
   const hold = projectBlock(snap, 'add a translation', runStatus);
   // The languages the page and its versions have already aren't suggested: each would be refused.
   const have = setLanguageKeys(st, page);
@@ -86,6 +89,8 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     if (!id) return;
     close();
     selectPage(id);
+    // Ready to translate: the page opens for editing, and its row shows in Pages (pageReveal clears a find that hides it).
+    if (getState().mode !== 'edit') setMode('edit');
     toast(
       draft
         ? `Added the ${name} version of ${page.title} as a draft. Translate it, then publish it.`
@@ -135,7 +140,8 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
             list="add-translation-languages"
             value={language}
             placeholder="e.g. Spanish or es"
-            onChange={(e) => setLanguage(e.target.value)}
+            onChange={(e) => (setLanguage(e.target.value), setLeftLanguage(false))}
+            onBlur={() => setLeftLanguage(true)}
             onKeyDown={onEnter}
           />
         </Field>

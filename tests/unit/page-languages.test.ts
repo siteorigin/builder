@@ -479,6 +479,8 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     // The title stays the original's until it is translated; the address is the language's own.
     expect(es.page.title).toBe('About');
     expect(es.page.route).toBe('/es/about/');
+    // Published like the original unless asked to wait as a draft.
+    expect(es.page.draft).toBeUndefined();
     expect(peerIds(es.s, about.id)).toEqual([es.id]);
     expect(peerIds(es.s, es.id)).toEqual([about.id]);
     // The content is copied, under nodes of its own; the original stays where it was.
@@ -508,6 +510,25 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     expect(translationAddress(esAbout.s, esAbout.page, 'de')).toBe('/de/about/');
     expect(translationAddress(esAbout.s, esAbout.s.pages[moved.id], 'de')).toBe('/de/');
     expect(translationAddress(esAbout.s, esAbout.s.pages[moved.id], 'en')).toBe('/');
+    // Its pages go under it: an address outside is refused.
+    expect(() => translate(moved.s, about, { language: 'es', route: '/sobre/' })).toThrow(/go under “Home” at \/espanol\//);
+    expect(translate(moved.s, about, { language: 'es', route: '/espanol/sobre/' }).page.route).toBe('/espanol/sobre/');
+    // Of two versions of Home a page is under, the deeper one is its language's part.
+    const nested = translate(moved.s, home, { language: 'ca', route: '/espanol/ca/' });
+    const caPage = create(nested.s, 'Qui som');
+    const ca = apply(caPage.s, { type: 'page.update', pageId: caPage.id, route: '/espanol/ca/qui-som/', language: 'ca' });
+    expect(translationAddress(ca, ca.pages[caPage.id], 'de')).toBe('/de/qui-som/');
+  });
+
+  it('puts a page inside another inside that page’s version in the language', () => {
+    const s = fresh();
+    const services = create(s, 'Services');
+    const design = applyOperations(services.s, [{ type: 'page.create', title: 'Design', route: '/services/design/' }]);
+    const designId = (design.results[0] as { pageId: string }).pageId;
+    // No Spanish Services yet: the page keeps its place.
+    expect(translationAddress(design.state, design.state.pages[designId], 'es')).toBe('/es/services/design/');
+    const servicios = translate(design.state, services.id, { language: 'es', route: '/es/servicios/' }, { title: 'Servicios' });
+    expect(translate(servicios.s, designId, { language: 'es' }).page.route).toBe('/es/servicios/design/');
   });
 
   it('keeps a page’s place inside its language’s folder, and joins the set it is in', () => {
@@ -516,8 +537,10 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     const es = translate(s, fr, { language: 'es' });
     expect(es.page.route).toBe('/es/a-propos/');
     expect(peerIds(es.s, en).sort()).toEqual([fr, es.id].sort());
-    // A copy that joins a set starts with nothing to review.
-    expect(es.page.translationReview).toBeUndefined();
+    // A copy that joins a set starts with nothing to review, whatever the original was behind.
+    const behind = structuredClone(s);
+    behind.pages[fr].translationReview = { [en]: 'pending' } as never;
+    expect(translate(behind, fr, { language: 'es' }).page.translationReview).toBeUndefined();
   });
 
   it('refuses a language the page or its versions already have, before anything is made', () => {
@@ -529,6 +552,7 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     expect(() => translate(s, fr, { language: 'en' })).toThrow(/“About” is already the English version/);
     // A deprecated code is the language that replaced it; a regional variant is a language of its own.
     const he = translate(s, en, { language: 'iw' });
+    expect(he.page.route).toBe('/he/about/');
     expect(() => translate(he.s, en, { language: 'he' })).toThrow(/already the Hebrew version/);
     expect(translate(s, en, { language: 'fr-CA' }).page.language).toBe('fr-CA');
     expect(() => translate(s, en, { language: 'Spanish!' })).toThrow(/Type a language/);
@@ -546,6 +570,12 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     // The suggested address taken by another page is refused too, so the author gives one of their own.
     const es = translate(s, about, { language: 'es' });
     expect(() => translate(es.s, byTitle(s, 'Contact').id, { language: 'es', route: '/es/about/' })).toThrow(/already uses \/es\/about\//);
+    const taken = apply(s, { type: 'page.create', title: 'Sobre', route: '/es/about/' });
+    expect(() => translate(taken, about, { language: 'es' })).toThrow(/already uses \/es\/about\//);
+    // An old address kept working is not taken over unasked.
+    const kept = apply(s, { type: 'redirect.add', from: '/es/about/', pageId: byTitle(s, 'Contact').id } as never);
+    expect(newPageAddressProblem(kept, '/ES/about')).toMatch(/old address kept working/);
+    expect(() => translate(kept, about, { language: 'es' })).toThrow(/old address kept working/);
     // A collection's address is never a page's.
     const blog = apply(s, { type: 'collection.create', collectionId: 'posts' });
     expect(newPageAddressProblem(blog, '/blog/')).toMatch(/is the address of/);
@@ -556,7 +586,7 @@ describe('a page’s version in another language, in one step (#4164)', () => {
   it('is the editor’s alone: the assistant is never offered it, and is refused it', async () => {
     const tool = toolDefinitions().find((t) => t.name === 'apply_operations');
     expect(JSON.stringify(tool)).toContain('page.duplicate');
-    expect(JSON.stringify(tool)).not.toContain('translationAddress');
+    expect(JSON.stringify(tool)).not.toContain('"translation":');
     const state = fresh();
     const applied = { yes: false };
     const host = {

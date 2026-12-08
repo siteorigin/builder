@@ -6,7 +6,8 @@
 import type { PageDoc, ProjectState } from './types';
 import { isLanguageCode, languageKey, pageLanguage, translationGroup, translationMembers, translationPeers } from './languages';
 import { normalizeRoute, validateRoute } from './routes';
-import { routeWithin } from './page-tree';
+import { routeFolder, routeWithin } from './page-tree';
+import { redirectRecords } from './redirects';
 import { collectionRouteOwner } from './collections';
 
 /** The longest language code a page can be given, as its Page language field takes it. */
@@ -18,10 +19,13 @@ interface TranslationCopyProblem {
   message: string;
 }
 
-/** A language code by its English name ("es" is "Spanish"), or the code itself when the system doesn't know it. */
+/**
+ * A language code by its English name ("es" is "Spanish", "fr-CA" is "French (Canada)", the name the language fields
+ * take back), or the code itself when the system doesn't know it.
+ */
 export function languageName(code: string): string {
   try {
-    const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+    const name = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }).of(code);
     return name && name !== code ? name : code;
   } catch {
     return code;
@@ -44,18 +48,34 @@ function homeVersions(state: ProjectState): PageDoc[] {
   return group ? translationMembers(state, group) : [home];
 }
 
+/** The version of Home in `key` (a languageKey), if Home has one. */
+const homeIn = (state: ProjectState, key: string) => homeVersions(state).find((p) => languageKey(pageLanguage(state.site, p)) === key);
+
+/** The version of `page` in `key` (a languageKey), if it has one, the page itself aside. */
+const versionIn = (state: ProjectState, page: PageDoc, key: string) =>
+  translationPeers(state, page).find((p) => languageKey(pageLanguage(state.site, p)) === key);
+
 /**
  * The address suggested for `page`'s version in `language`: in that language's part of the site, which starts at the
  * version of Home in that language when there is one, at "/" in Home's own language, and else at a folder named by the
- * language's code ("/es/"). The page keeps its place inside its own language's part: "/about/" and the French
- * "/fr/about/" are "/es/about/" in Spanish. A version of Home is the part's own start.
+ * language's code ("/es/"). A page inside another goes inside that page's version in the language, when it has one
+ * ("/services/design/" is "/es/servicios/design/" once Services is "/es/servicios/"). Otherwise the page keeps its place
+ * inside its own language's part: "/about/" and the French "/fr/about/" are "/es/about/" in Spanish. A version of Home
+ * is the part's own start.
  */
 export function translationAddress(state: ProjectState, page: PageDoc, language: string): string {
   const key = languageKey(language.trim());
   const homes = homeVersions(state);
-  const inLanguage = homes.find((p) => languageKey(pageLanguage(state.site, p)) === key);
+  const inLanguage = homeIn(state, key);
   const base = inLanguage ? inLanguage.route : `/${key}/`;
   if (homes.some((p) => p.id === page.id)) return base;
+  const byRoute = new Map(Object.values(state.pages).map((p) => [p.route.toLowerCase(), p]));
+  for (let folder = routeFolder(page.route); folder; folder = routeFolder(folder)) {
+    const parent = byRoute.get(folder.toLowerCase());
+    // A version of Home is no page to go inside: its language's part is worked out below.
+    const twin = parent && !homes.some((h) => h.id === parent.id) ? versionIn(state, parent, key) : undefined;
+    if (twin) return `${twin.route}${page.route.slice(folder.length)}`;
+  }
   // Where the page sits inside its own language's part: under the deepest version of Home its address is in, else
   // under a folder named by its language's code, else from the top.
   const section = homes.filter((p) => routeWithin(page.route, p.route)).sort((a, b) => b.route.length - a.route.length)[0];
@@ -89,10 +109,14 @@ export function newPageAddressProblem(state: ProjectState, route: string): strin
   if (r === '/') return 'Only the Home page can be at "/".';
   const invalid = validateRoute(r);
   if (invalid) return invalid;
-  const owner = Object.values(state.pages).find((p) => p && p.route.toLowerCase() === r.toLowerCase());
+  const key = r.toLowerCase();
+  const owner = Object.values(state.pages).find((p) => p && p.route.toLowerCase() === key);
   if (owner) return `“${owner.title}” already uses ${r}. Choose another address.`;
   const held = collectionRouteOwner(state, r);
   if (held) return `${r} is the address of ${held.label}. Choose another address.`;
+  // An old address kept working sends links and bookmarks on: a new page there would take them over unasked.
+  if (redirectRecords(state).some((k) => k.from.toLowerCase() === key))
+    return `${r} is an old address kept working for links and bookmarks. Choose another address.`;
   return null;
 }
 
@@ -101,5 +125,14 @@ export function translationCopyProblem(state: ProjectState, page: PageDoc, langu
   const lang = translationLanguageProblem(state, page, language);
   if (lang) return { field: 'language', message: lang };
   const addr = newPageAddressProblem(state, route);
-  return addr ? { field: 'route', message: addr } : null;
+  if (addr) return { field: 'route', message: addr };
+  // The language's part of the site starts at its version of Home: its pages go under it.
+  const home = homeIn(state, languageKey(language.trim()));
+  const r = normalizeRoute(route);
+  if (home && home.route !== '/' && !routeWithin(r, home.route))
+    return {
+      field: 'route',
+      message: `Pages in ${languageName(language.trim())} go under “${home.title}” at ${home.route}. Choose an address that starts with ${home.route}.`
+    };
+  return null;
 }
