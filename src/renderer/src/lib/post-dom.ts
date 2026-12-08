@@ -43,9 +43,10 @@ import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { entryRoute } from '@shared/collections';
-import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
+import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
-import { articleLinks, KEPT_LINK } from './article-links';
+import { articleLinks, KEPT_LINK, withScheme } from './article-links';
+import { CODE_CHAR, inlineMarkdown } from './inline-markdown';
 import { wordCount } from '@shared/entry-fields';
 import { assetUrl } from '@shared/model';
 
@@ -1316,7 +1317,13 @@ function uprightQuotes<T>(root: HTMLElement, run: () => T): T {
  * italics, plain words are made italic rather than drawn upright with a style the post does not keep.
  */
 export function toggleItalic(root: HTMLElement): boolean {
+  if (togglePendingMark(root, 'EM')) return true;
   return uprightQuotes(root, () => root.ownerDocument.execCommand('italic'));
+}
+
+/** The browser's Bold on the selection (see toggleItalic). */
+export function toggleBold(root: HTMLElement): boolean {
+  return togglePendingMark(root, 'STRONG') || root.ownerDocument.execCommand('bold');
 }
 
 /**
@@ -1327,6 +1334,8 @@ export function toggleItalic(root: HTMLElement): boolean {
  */
 export function marksAtCaret(root: HTMLElement): { bold: boolean; italic: boolean } {
   const doc = root.ownerDocument;
+  const left = livePending(root);
+  if (left && leftMark(left)) return { bold: left.also === 'STRONG', italic: left.also === 'EM' };
   const sel = doc.getSelection();
   const tag = blockAtCaret(root)?.tagName ?? '';
   const at = sel?.anchorNode ?? null;
@@ -1924,6 +1933,9 @@ const inlineHolder = (n: Node) => (n instanceof Element ? n : n.parentElement)?.
  * Code started or left at a collapsed caret, waiting for the words typed there: nothing is written until they are, so
  * code with no words in it is never left behind. `code` is the code being left (null when code is being started),
  * `before` whether the words go before it. It holds while the caret stays where it was.
+ *
+ * What typed Markdown made is left the same way where the browser would not leave it cleanly (see inlineShortcut): `code`
+ * is then its element, and `also` another mark asked for since, which the words typed next take.
  */
 interface PendingCode {
   root: HTMLElement;
@@ -1931,6 +1943,7 @@ interface PendingCode {
   offset: number;
   code: HTMLElement | null;
   before: boolean;
+  also?: 'STRONG' | 'EM';
 }
 /** One at a time: only the text with the caret has any. */
 let pendingCode: PendingCode | null = null;
@@ -1959,6 +1972,22 @@ function livePending(root: HTMLElement): PendingCode | null {
 function setPending(root: HTMLElement, code: HTMLElement | null, before: boolean): void {
   const sel = root.ownerDocument.getSelection();
   if (sel?.anchorNode) pendingCode = { root, node: sel.anchorNode, offset: sel.anchorOffset, code, before };
+}
+
+/** Whether what is being left is a result of typed Markdown (bold, italic or a link) rather than code. */
+const leftMark = (p: PendingCode) => !!p.code && p.code.tagName !== 'CODE';
+
+/**
+ * Bold or Italic pressed just after typed Markdown's result was left at the caret: the result's own mark goes on in it,
+ * and any other is taken by the words typed next (or no longer, pressed again). Where it ends in code, which they must
+ * not go on in, its own mark is taken by them too. False when nothing like that is being left.
+ */
+function togglePendingMark(root: HTMLElement, tag: 'STRONG' | 'EM'): boolean {
+  const p = livePending(root);
+  if (!p || !leftMark(p)) return false;
+  if (p.code!.tagName === tag && !codeOf(root, p.node)) pendingCode = null;
+  else p.also = p.also === tag ? undefined : tag;
+  return true;
 }
 
 /** Whether the caret is in code within a line, or code was just started at it (and not left). */
@@ -2036,8 +2065,14 @@ export function toggleCode(root: HTMLElement): boolean {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
   if (!sel?.rangeCount) return false;
-  // Pressed again before anything is typed: nothing was written, and nothing is.
-  if (livePending(root)) {
+  const pending = livePending(root);
+  if (pending && leftMark(pending)) {
+    // Code started after bold or italic is outside it.
+    const mark = pending.code!;
+    sel.collapse(mark.parentNode, [...mark.parentNode!.childNodes].indexOf(mark) + 1);
+    pendingCode = null;
+  } else if (pending) {
+    // Pressed again before anything is typed: nothing was written, and nothing is.
     pendingCode = null;
     return true;
   }
@@ -2095,7 +2130,7 @@ function typePending(root: HTMLElement, p: PendingCode, data: string): void {
       next.remove();
     return caretAfter(text);
   }
-  const side = p.before ? p.code.previousSibling : p.code.nextSibling;
+  const side = p.also ? null : p.before ? p.code.previousSibling : p.code.nextSibling;
   if (side?.nodeType === Node.TEXT_NODE) {
     const t = side as Text;
     if (p.before) t.appendData(words);
@@ -2103,8 +2138,13 @@ function typePending(root: HTMLElement, p: PendingCode, data: string): void {
     return void doc.getSelection()?.collapse(t, p.before ? t.length : words.length);
   }
   const text = doc.createTextNode(words);
-  if (p.before) p.code.before(text);
-  else p.code.after(text);
+  let typed: Node = text;
+  if (p.also) {
+    typed = doc.createElement(p.also);
+    typed.appendChild(text);
+  }
+  if (p.before) p.code.before(typed);
+  else p.code.after(typed);
   caretAfter(text);
 }
 
@@ -2155,9 +2195,175 @@ export function codeTyping(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 
 }
 
 /**
+ * A composition (IME) starting where code or typed Markdown's result was left at the caret: the browser composes inside
+ * it, undisturbed. The function it returns, called with the words once the composition has ended, puts them after it as
+ * typed words are, and says whether it moved them. Null when nothing is being left.
+ */
+export function composingAfter(root: HTMLElement): ((data: string) => boolean) | null {
+  const p = livePending(root);
+  if (!p?.code) return null;
+  return (data) => {
+    const text = p.node as Text;
+    if (!data || text.nodeType !== Node.TEXT_NODE || !root.contains(text) || !p.code!.contains(text)) return false;
+    if (text.data.slice(p.offset, p.offset + data.length) !== data) return false;
+    text.deleteData(p.offset, data.length);
+    typePending(root, p, data);
+    return true;
+  };
+}
+
+/**
  * A closing backtick typed after words that an opening one starts (see backtickCode), as a function that makes them
  * code; null for any other input. The writer cancels the event and runs it as a formatting command.
  */
 export function backtickShortcut(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'data' | 'isComposing'>): (() => boolean) | null {
   return e.inputType === 'insertText' && e.data === '`' && !e.isComposing ? backtickCode(root) : null;
+}
+
+/** The words of the line up to the caret in `holder`, code masked, and where in the text each of them is. */
+function lineToCaret(
+  root: HTMLElement,
+  holder: Element,
+  caret: Text,
+  offset: number
+): { line: string; at: (i: number) => { node: Text; offset: number } } {
+  let line = '';
+  // Each text node's words by where they start in the line, rather than a record for every character of a long one.
+  let runs: Array<{ node: Text; start: number }> = [];
+  const walker = root.ownerDocument.createTreeWalker(holder, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    // A line break, or a list inside the item, starts the words afresh.
+    if (n.nodeName === 'BR' || n.nodeName === 'UL' || n.nodeName === 'OL') {
+      line = '';
+      runs = [];
+    }
+    if (n.nodeType !== Node.TEXT_NODE) continue;
+    const node = n as Text;
+    const length = node === caret ? offset : node.length;
+    runs.push({ node, start: line.length });
+    line += codeOf(root, node) ? CODE_CHAR.repeat(length) : node.data.slice(0, length);
+    if (node === caret) break;
+  }
+  const at = (i: number) => {
+    const run = runs.findLast((r) => r.start <= i)!;
+    return { node: run.node, offset: i - run.start };
+  };
+  return { line, at };
+}
+
+/**
+ * Where a link typed as Markdown goes, read as a pasted one is; null when it goes nowhere: never the writer's own record
+ * of a link, nor a web address with no site named, nor anywhere the project would refuse to save (a storefront with no
+ * store, a collection with no index).
+ */
+function typedLink(address: string, state: ProjectState): LinkValue | null {
+  const href = withScheme(address);
+  if (href.startsWith(KEPT_LINK)) return null;
+  if (/^https?:/i.test(href) && !URL.canParse(href)) return null;
+  const link = pastedLinks(state).link(href, false, []);
+  if (!link) return null;
+  try {
+    normalizeLink(link, state, 'The link');
+  } catch {
+    return null;
+  }
+  return link;
+}
+
+/** The mark's Markdown element, the elements that already carry it, the browser's command, and the blocks that draw it. */
+const TYPED_MARKS = {
+  strong: { same: 'strong, b', command: 'bold', drawn: 'h2, h3, h4, th' },
+  em: { same: 'em, i', command: 'italic', drawn: 'blockquote' }
+} as const;
+
+/**
+ * Markdown within a line just completed by the character typed (an `input` event, so that character is in the text and
+ * an Undo of the change brings back all of what was typed): `**words**` bold, `*words*` or `_words_` italic, and
+ * `[text](address)` a link, read as a pasted link is. The function takes the markers away, leaving the caret after the
+ * result; null when the text stays as typed: see inlineMarkdown, and anything in code, a link inside a link, markers in
+ * different formatting, or an address that is none.
+ */
+export function inlineShortcut(
+  root: HTMLElement,
+  e: Pick<InputEvent, 'inputType' | 'data' | 'isComposing'>,
+  state: ProjectState
+): (() => boolean) | null {
+  if (e.inputType !== 'insertText' || e.isComposing || (e.data !== '*' && e.data !== '_' && e.data !== ')')) return null;
+  const doc = root.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel?.rangeCount || !sel.isCollapsed) return null;
+  const node = sel.anchorNode;
+  const end = sel.anchorOffset;
+  if (!node || node.nodeType !== Node.TEXT_NODE || (node as Text).data[end - 1] !== e.data) return null;
+  if (caretPre(root) || codeOf(root, node)) return null;
+  const holder = inlineHolder(node);
+  if (!holder || !root.contains(holder)) return null;
+  const text = node as Text;
+  const { line, at } = lineToCaret(root, holder, text, end);
+  const next = text.data[end] ?? (text.nextSibling?.nodeName === 'BR' ? '' : (text.nextSibling?.textContent?.[0] ?? ''));
+  const m = inlineMarkdown(line, next);
+  if (!m) return null;
+  // The markers are words of the same element: formatting wholly between them goes with the words, never half of it.
+  if ([m.start, m.from - 1, m.to, line.length - 1].some((i) => at(i).node.parentNode !== text.parentNode)) return null;
+  const range = (from: number, to: number) => {
+    const r = doc.createRange();
+    const last = at(to - 1);
+    r.setStart(at(from).node, at(from).offset);
+    r.setEnd(last.node, last.offset + 1);
+    return r;
+  };
+  // From the end of the opening marker to the start of the closing one: an element at either edge goes in whole.
+  const words = doc.createRange();
+  const opened = at(m.from - 1);
+  words.setStart(opened.node, opened.offset + 1);
+  words.setEnd(at(m.to).node, at(m.to).offset);
+  let link: LinkValue | null = null;
+  if (m.mark === 'link') {
+    const held = text.parentElement?.closest('a');
+    if ((held && root.contains(held)) || words.cloneContents().querySelector('a')) return null;
+    link = typedLink(m.address, state);
+    if (!link) return null;
+  }
+  const open = range(m.start, m.from);
+  const close = range(m.to, line.length);
+  return () => {
+    close.deleteContents();
+    open.deleteContents();
+    const el = doc.createElement(m.mark === 'link' ? 'a' : m.mark);
+    const inner = words.extractContents();
+    // A mark holds none of its own kind.
+    if (m.mark !== 'link') inner.querySelectorAll(TYPED_MARKS[m.mark].same).forEach((x) => x.replaceWith(...x.childNodes));
+    el.appendChild(inner);
+    words.insertNode(el);
+    if (link) {
+      const href = linkHref(link, state);
+      el.setAttribute('href', href);
+      keepLink(el, link, href);
+    }
+    // The caret goes after it. The browser keeps what is typed there out of a link by itself.
+    sel.collapse(el.parentNode, [...el.parentNode!.childNodes].indexOf(el) + 1);
+    const within = (selector: string) => {
+      const found = el.parentElement?.closest(selector);
+      return !!found && root.contains(found);
+    };
+    const marks = Object.values(TYPED_MARKS);
+    const endsInCode = [...el.querySelectorAll('code')].some((code) => {
+      const rest = doc.createRange();
+      rest.setStartAfter(code);
+      rest.setEnd(el, el.childNodes.length);
+      return !rest.toString();
+    });
+    // The browser would go on in code the result ends with, and where the block draws a mark the result carries, turning
+    // it off would leave a style of its own on the words typed next: there they are put after the result as they are
+    // typed, as after code.
+    const drawn = () => marks.some((k) => within(k.drawn) && !within(k.same) && (el.matches(k.same) || el.querySelector(k.same)));
+    if (endsInCode || (m.mark !== 'link' && drawn())) {
+      caretTo(el, (el.textContent ?? '').length);
+      setPending(root, el, false);
+      return true;
+    }
+    // Otherwise the browser would go on in the bold or italic the result ends with: turned off, unless it is around it.
+    for (const k of marks) if (!within(k.same) && !within(k.drawn) && doc.queryCommandState(k.command)) doc.execCommand(k.command);
+    return true;
+  };
 }

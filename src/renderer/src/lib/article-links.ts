@@ -37,6 +37,10 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
     : null;
 }
 
+/** A web address written without its scheme (example.com/page), given one; anything else as written. */
+export const withScheme = (address: string): string =>
+  /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(address) ? `https://${address}` : address;
+
 /** How the writer reads a link it shows: a page or post of this project, or an address of anywhere else. */
 export function articleLinks(state: ProjectState): ArticleRead {
   // A page of the storefront by its address, as the store's links are pasted (#3219).
