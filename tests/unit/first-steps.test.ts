@@ -50,6 +50,13 @@ describe('Get started', () => {
         if (node.kind !== 'instance') throw new Error('the starter leads with a section');
         node.props[target.prop] = value as (typeof node.props)[string];
       });
+    // A picture a component calls its heading is no words to write, though Content mode would take one.
+    const pictured = structuredClone(state);
+    const node = pictured.pages[target.pageId].nodes[target.nodeId];
+    if (node.kind !== 'instance') throw new Error('the starter leads with a section');
+    delete node.props[target.prop];
+    pictured.components[node.definitionId].properties[target.prop] = { type: 'image', label: 'Heading' };
+    expect(shownFirstSteps(pictured, true)).not.toContain('heading');
     // An emptied heading can be written again; one filled from elsewhere, or under a lock, cannot be.
     expect(shownFirstSteps(withHeading(''), true)).toContain('heading');
     expect(shownFirstSteps(withHeading({ $entry: 'title' }), true)).not.toContain('heading');
