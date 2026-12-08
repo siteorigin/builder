@@ -234,6 +234,10 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     // A whole-site edit may change anything, from whichever page either was written on.
     const site = { ...page, scope: 'site' as const };
     expect(steerRefusal({ ...about, scope: 'site' }, 'edit', site)).toBeNull();
+    // From an SEO archive, the same archive whatever it is called by now.
+    const news = { ...site, seo: { view: 'archive' as const, collectionId: 'blog', term: { taxonomy: 'tag', id: 't1' }, title: 'News' } };
+    expect(steerRefusal({ ...news, seo: { ...news.seo, title: 'Updates' } }, 'edit', news)).toBeNull();
+    expect(steerRefusal({ ...news, seo: { ...news.seo, term: { taxonomy: 'tag', id: 't2' } } }, 'edit', news)).not.toBeNull();
     // From a post, it is still from that post: "this post" means the one it was written from.
     const fromPost = { ...post, scope: 'site' as const };
     expect(steerRefusal(fromPost, 'edit', fromPost)).toBeNull();

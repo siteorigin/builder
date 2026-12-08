@@ -202,7 +202,12 @@ function targetKey(ctx: ChatContext): string {
       ctx.post ? [ctx.post.collectionId, ctx.post.entryId] : null,
       ctx.template ? [ctx.template.collectionId, !!ctx.template.archive, ctx.template.entryId ?? null] : null,
       ctx.component?.id ?? null,
-      ctx.seo ?? null,
+      // An archive by what it is, never its heading, which the request may rename.
+      ctx.seo
+        ? ctx.seo.view === 'archive'
+          ? [ctx.seo.collectionId, ctx.seo.term?.taxonomy ?? null, ctx.seo.term?.id ?? null]
+          : 'seo'
+        : null,
       ...task
     ]);
   const exact = (r: ChatContext['selection']) => (r ? [r.itemPath ?? [], r.partId ?? null] : null);

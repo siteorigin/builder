@@ -1247,17 +1247,25 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     });
 
     it('keeps a steered message in the box until main takes it, and sends or queues nothing else meanwhile (#4540)', async () => {
-      await page.evaluate("window.answers['ai.steer'] = new Promise((resolve) => (window.releaseSteer = resolve))");
+      await page.evaluate("void (window.answers['ai.steer'] = new Promise((resolve) => (window.releaseSteer = resolve)))");
       await box().fill('Use a warmer tone');
       await box().press('Enter');
       await expect.poll(steers).toHaveLength(1);
       expect(await page.evaluate<string>('so.draft()')).toBe('Use a warmer tone');
-      // Neither queued nor sent again while it is on its way.
+      // Neither queued nor steered again while it is on its way.
       await box().press('ControlOrMeta+Enter');
-      await box().press('Enter');
       expect(await page.getByRole('button', { name: 'Queue' }).isDisabled()).toBe(true);
       expect(await page.evaluate('so.queued()')).toBeNull();
+      // Nor sent as a request of its own once the request has ended, before main has answered.
+      await page.evaluate('so.done()');
+      await page.evaluate('so.idle()');
+      const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+      await sendButton.waitFor();
+      expect(await sendButton.isDisabled()).toBe(true);
+      await box().press('Enter');
+      expect(await sends()).toEqual([]);
       expect(await steers()).toHaveLength(1);
+      expect(await page.evaluate<string>('so.draft()')).toBe('Use a warmer tone');
       await page.evaluate('window.releaseSteer({ ok: true })');
       await expect.poll(() => page.evaluate<string>('so.draft()')).toBe('');
       expect(await page.evaluate('so.queued()')).toBeNull();
