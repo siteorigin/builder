@@ -369,7 +369,12 @@ try {
   await media.click({ modifiers: ['Alt'] });
   await win.getByTestId('layout-size-ratio-bottom').waitFor({ timeout: 15000 });
   const mediaHandles = await apart();
-  assert.ok(!mediaHandles.some((id) => id.startsWith('spacing-')), `size handles alone: ${mediaHandles}`);
+  // Its one declared size gives it one handle: no width, height, corner or spacing handle beside it.
+  assert.deepEqual(
+    mediaHandles.filter((id) => id.startsWith('layout-') || id.startsWith('spacing-')),
+    ['layout-size-ratio-bottom'],
+    `the ratio handle alone: ${mediaHandles}`
+  );
   const startMedia = await extent(media);
   const beforeMedia = await snap();
   await dragBy('layout-size-ratio-bottom', 0, 120);

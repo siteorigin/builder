@@ -377,21 +377,22 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
       const page = await open(p.state());
       await page.evaluate("document.documentElement.dir = 'rtl'");
       const wide = await at(page, 1280);
-      // The first column, on the right in a right-to-left page, is the wide one whichever slot it holds.
+      // The first column, on the right in a right-to-left page, is the wide one (eight of the twelve columns) whichever slot it holds.
       const right = primaryLeft(wide) ? wide.secondary : wide.primary;
       const left = primaryLeft(wide) ? wide.primary : wide.secondary;
       const phone = await at(page, 390);
       seen[side] = {
         primaryLeft: primaryLeft(wide),
-        firstWider: right.width > left.width * 1.5,
+        // Whole columns: the hairline's 1px border is in the measured width.
+        firstColumns: Math.round(columnsOf(right, left)),
         hairline: wide.primary.border,
         phonePrimaryOnTop: phone.secondary.y > phone.primary.bottom
       };
       await page.close();
     }
     expect(seen).toEqual({
-      start: { primaryLeft: false, firstWider: true, hairline: { left: 1, right: 0, bottom: 0 }, phonePrimaryOnTop: true },
-      end: { primaryLeft: true, firstWider: true, hairline: { left: 0, right: 1, bottom: 0 }, phonePrimaryOnTop: true }
+      start: { primaryLeft: false, firstColumns: 8, hairline: { left: 1, right: 0, bottom: 0 }, phonePrimaryOnTop: true },
+      end: { primaryLeft: true, firstColumns: 8, hairline: { left: 0, right: 1, bottom: 0 }, phonePrimaryOnTop: true }
     });
   }, 60_000);
 
