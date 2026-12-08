@@ -1,6 +1,6 @@
 import type { RuntimeState } from '@shared/api';
 import { keptPageFits, keptPlaceFits, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
-import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, type PreviewStartMark } from '@shared/preview-start';
+import { PREVIEW_START_STEPS, type PreviewStartMark } from '@shared/preview-start';
 
 /** What the canvas knows about a project's first page while it waits for it (Canvas). */
 export interface FirstPageWait {
@@ -70,22 +70,49 @@ export interface StartupProgress {
   done: number;
 }
 
-/** Each phase in a few words: a step as the start's card lists it (PREVIEW_START_LABELS), the rest as the status bar
- *  says them. */
-const PHASE_LABELS: Record<StartupPhase, string> = {
-  setup: 'Setting up website tools',
-  starting: 'Starting preview',
-  ...PREVIEW_START_LABELS,
-  opening: 'Opening page'
+/**
+ * How far along the bar is at the start of each phase: the share of a usual wait that has passed by then, from the
+ * phases' measured lengths (a new project's on a warm machine: the website tools' setup and the native binaries most
+ * of a second each, the home page's first compile and the page opening about half a second each, the rest a few dozen
+ * to 150 ms). So the bar neither races through the quick steps nor sits still through the ones that take the time; on
+ * a cold launch, loading the binaries and Vite can take far longer, and the sheen says it is still moving. Always
+ * rising in the order a wait passes through them, never reaching the end: the page ready is the end.
+ */
+const PHASE_DONE: Record<StartupPhase, number> = {
+  setup: 0.12,
+  starting: 0.22,
+  process: 0.27,
+  natives: 0.33,
+  loading: 0.46,
+  creating: 0.51,
+  listening: 0.56,
+  'first-page': 0.62,
+  opening: 0.85
 };
+/** A preview not asked for yet: before a new project's website tools are set up, so short of setting them up. */
+const WAITING_DONE = 0.06;
+
+/**
+ * Each phase in the words the status bar uses for the same wait (StatusBar): the website tools being set up, the
+ * preview starting through all its steps, and the page opening. The steps themselves pass too quickly to read (most
+ * in well under half a second) and name the preview's machinery; the bar says they are moving, and a start that runs
+ * long hands over to its card, which lists them (PreviewStatus).
+ */
+function phaseLabel(phase: StartupPhase, keptShown: boolean): string {
+  if (phase === 'setup') return 'Setting up website tools';
+  // Under the picture kept of the page, the page opening is part of the preview starting until the page takes over,
+  // as the status bar says it (#1766).
+  return phase === 'opening' && !keptShown ? 'Opening page' : 'Starting preview';
+}
 
 /**
  * The progress of the first page's wait, for exactly the wait the outline (or the picture standing in for it) is drawn
  * for, and null for any other: the page ready, a wait with something to say (its card), a later page. `steps` are the
  * start's own (RuntimeState `starting`): a start whose process has not reported one yet (started early, before the
- * opening took it over) is the start as a whole, never a step it may not have reached.
+ * opening took it over) is the start as a whole, never a step it may not have reached. `keptShown`: the picture kept
+ * of the page stands in for it, so its opening is said as the preview starting.
  */
-export function startupProgress(w: FirstPageWait, steps?: readonly PreviewStartMark[]): StartupProgress | null {
+export function startupProgress(w: FirstPageWait, steps?: readonly PreviewStartMark[], keptShown = false): StartupProgress | null {
   if (!outlinesFirstPage(w)) return null;
   const last = w.runtime === 'starting' ? steps?.at(-1)?.step : undefined;
   const phase: StartupPhase =
@@ -96,5 +123,5 @@ export function startupProgress(w: FirstPageWait, steps?: readonly PreviewStartM
         : last && PREVIEW_START_STEPS.includes(last)
           ? last
           : 'starting';
-  return { phase, label: PHASE_LABELS[phase], done: (STARTUP_PHASES.indexOf(phase) + 1) / (STARTUP_PHASES.length + 1) };
+  return { phase, label: phaseLabel(phase, keptShown), done: w.runtime === 'idle' ? WAITING_DONE : PHASE_DONE[phase] };
 }
