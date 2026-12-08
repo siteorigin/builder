@@ -1873,7 +1873,7 @@ export interface DraftHandle {
    * Put this text in the field and save it, as typing it and leaving the field would (a checked field's fix). In place,
    * a field that has focus keeps it and saves only this text, never what was typed before it (an arrow key's step).
    */
-  commit: (text: string, opts?: { inPlace?: boolean }) => void;
+  commit: (text: string, opts?: { inPlace?: boolean; always?: boolean }) => void;
   /** Commit `text` now as its own undo step (a formatting command's result), checked as typing is when the AI ran. */
   commitNow: (text: string) => unknown;
   /** Put the saved value back over what was typed and kept, as Escape does: nothing is sent, and the draft is settled. */
@@ -2548,7 +2548,7 @@ function DraftField({
     else retainRefused(draftKey, null);
   });
   const aiRan = (from: { ai: number }) => !!useStore.getState().snapshot?.aiBusy || aiActivity() !== from.ai;
-  /** A step made in place is being committed (the handle's `inPlace`). */
+  /** A commit that must be sent is being made (the handle's `always`). */
   const stepping = useRef(false);
   /** Commit what was typed; returns what the commit returned (false: the project refused it; TOO_LONG: the
    *  text is over the limit and was not sent). `refused` hears if the project refuses it once it is sent. */
@@ -3026,8 +3026,8 @@ function DraftField({
         edit.current++;
         draftRef.current = text;
         setDraft(text);
-        // A step is sent even when it matches what the field shows: an earlier step still saving would otherwise stand.
-        stepping.current = !!opts?.inPlace;
+        // `always`: sent even when it matches what the field shows, since an earlier step still saving would otherwise stand.
+        stepping.current = !!opts?.always;
         leave(text, el);
         stepping.current = false;
         // The button that did this goes with the problem it fixed: focus stays with the field.

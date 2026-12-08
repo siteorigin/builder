@@ -2,6 +2,8 @@
 // The site's header that stays at the top of the frame, which the editor keeps what it shows clear of
 // ---------------------------------------------------------------------------
 
+import { headerBoxes, rectOf } from './dom.js';
+
 /**
  * How far down the frame the site's header reaches while it stays at the top (0 when it does not): as the header
  * publishes it, or, for a header of the site's own that publishes nothing, as it is styled and measured.
@@ -45,16 +47,18 @@ export function screenFixed(el) {
   return held;
 }
 
-/** Whether a screen-fixed element reaching into the site's header is drawn in front of it there. */
-export function inFront(el) {
-  if (!screenFixed(el)) return false;
-  const r = el.getBoundingClientRect();
-  const top = Math.max(r.top, 0);
-  const bottom = Math.min(r.bottom, coveredTop());
-  if (bottom <= top) return false;
-  const left = Math.max(r.left, 0);
-  const right = Math.min(r.right, document.documentElement.clientWidth);
-  const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-  // The method itself: a form's field named "contains" hides the form's own.
-  return !!hit && Node.prototype.contains.call(el, hit);
+/** Whether a screen-fixed element reaching into the site's header (stuck or not) is drawn in front of it there. */
+export function inFront(el, headers = headerBoxes()) {
+  if (!headers.length || !screenFixed(el)) return false;
+  const r = rectOf(el);
+  return headers.some((h) => {
+    const left = Math.max(r.x, h.x, 0);
+    const right = Math.min(r.x + r.width, h.x + h.width, document.documentElement.clientWidth);
+    const top = Math.max(r.y, h.y, 0);
+    const bottom = Math.min(r.y + r.height, h.y + h.height);
+    if (right <= left || bottom <= top) return false;
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    // The method itself: a form's field named "contains" hides the form's own.
+    return !!hit && Node.prototype.contains.call(el, hit);
+  });
 }

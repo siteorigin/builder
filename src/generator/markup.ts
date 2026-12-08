@@ -2084,7 +2084,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       const parent = boxes[i + 1] ? boxStyle(boxes[i + 1], 'layout', range) : i === 0 ? parentLayout(range) : undefined;
       const sized = rawWidth === undefined || rawWidth === 'fill' || (width?.unit === '%' && width.n === 100);
       // A floated box is as wide as its content needs, which can be wider than anything around it.
-      if (i > 0 && !frozen && width?.unit !== 'px' && !['none', undefined].includes(get('float') as string | undefined)) return null;
+      if (i > 0 && width?.unit !== 'px' && !['none', undefined].includes(get('float') as string | undefined)) return null;
       // Growing in a row or stack, a declared width is only where the box starts.
       if ((!sized || unread) && (parent === 'row' || parent === 'stack' || parent === '?') && Number(get('flexGrow')) > 0) return null;
       // An image sized by its own picture stays inside its parent only through the theme's max-width: 100%, which a

@@ -211,7 +211,7 @@ export function sendRects() {
     ...(stylePart ? { stylePart } : {}),
     empty: emptyArea(),
     headers,
-    ...(headers.length && first >= 0 && inFront(selEls[first]) ? { front: true } : {}),
+    ...(first >= 0 && inFront(selEls[first], headers) ? { front: true } : {}),
     // Whether a placement's note shows: the editor keeps no place of a page it has shortened (#4511).
     viewport: { width: innerWidth, height: innerHeight, scrollY, ...(bridge.renderBroken ? { broken: true } : {}) },
     ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {})

@@ -2281,7 +2281,7 @@ function InsetField({
         if (next === null) return;
         e.preventDefault();
         stepped.current.push(next);
-        handle.current?.commit(next, { inPlace: true });
+        handle.current?.commit(next, { inPlace: true, always: true });
       }}
     >
       <CheckedValueInput {...field} clearable handle={handle} />
