@@ -174,6 +174,25 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     expect(failure(await run(request(EXPORT, { mode: 'sync' }), blank.fetch))).toMatchObject({ code: 'invalid' });
   });
 
+  it('stops on a column its mapping reads that the sheet no longer has, even with only its header row', async () => {
+    const renamed = await cannedWeb({ [EXPORT]: () => text('Store ID,Name,Telephone\r\nS-1,A,555\r\n') });
+    const phone = { externalId: 'Store ID', title: 'Name', values: { phone: 'Phone' } };
+    const r = await run(request(EXPORT, { mapping: phone, fields: { phone: 'string' }, mode: 'sync' }), renamed.fetch);
+    expect(failure(r)).toEqual({ code: 'invalid', detail: 'the sheet has no column Phone, which its mapping reads' });
+    await closeCannedWebs();
+    // A sheet with only its header row has no records, and says so only when its columns are the ones read.
+    const header = await cannedWeb({
+      [EXPORT]: () => text('Store ID,Name\r\n'),
+      'https://data.example.org/renamed.csv': () => text('Code,Name\r\n')
+    });
+    const empty = await run(request(EXPORT, { mode: 'sync' }), header.fetch);
+    expect(empty.ok && empty.records).toEqual([]);
+    expect(failure(await run(request('https://data.example.org/renamed.csv', { mode: 'sync' }), header.fetch))).toMatchObject({
+      code: 'invalid',
+      detail: expect.stringContaining('no column Store ID')
+    });
+  });
+
   it('refuses a table whose columns can’t be told apart, or that has more rows than a sync reads', async () => {
     const twice = await cannedWeb({ [EXPORT]: () => text('id,title,id\r\n1,a,2\r\n') });
     expect(failure(await run(request(EXPORT), twice.fetch))).toMatchObject({

@@ -7,6 +7,7 @@
 import { csvSeparator, parseCsv } from './csv';
 import { isLocalHostname } from './local-address';
 import { isPath } from './source-paths';
+import type { SourceMapping } from './types';
 
 /** Google's address for its spreadsheets. */
 const GOOGLE_HOST = 'docs.google.com';
@@ -307,3 +308,22 @@ export const copyTable = (t: SourceTable): SourceTable => ({
   rows: t.rows,
   columns: t.columns.map((c) => ({ label: c.label, path: c.path, type: c.type }))
 });
+
+/**
+ * The first column a sheet's mapping reads that its table doesn't have, or null: every column the author chose
+ * (`own`), and the ID and title an entry can't be without, read where the mapping says (`effective`). A column renamed
+ * or removed is said, never read as blank cells, nor (in a sheet with only its header row) as every record removed.
+ */
+export function missingColumn(table: SourceTable, own: SourceMapping | undefined, effective: SourceMapping): string | null {
+  const columns = new Set(table.columns.map((c) => c.path));
+  const read = [
+    effective.externalId,
+    effective.title,
+    ...Object.entries(own ?? {}).flatMap(([k, v]) =>
+      k === 'bodyFormat' ? [] : typeof v === 'string' ? [v] : k === 'terms' ? Object.values(v ?? {}) : []
+    ),
+    ...Object.values(own?.values ?? {}).flatMap((v) => (typeof v === 'string' ? [v] : [v.path]))
+  ];
+  for (const path of read) if (typeof path === 'string' && path.trim() && !columns.has(path.trim())) return path.trim();
+  return null;
+}

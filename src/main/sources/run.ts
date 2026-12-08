@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
-import type { SourceTable } from '@shared/csv-source';
+import { missingColumn, type SourceTable } from '@shared/csv-source';
 import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
@@ -384,6 +384,12 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const wrong = mappingFieldsProblem(mapping, fields, req.taxonomies ?? {});
         if (wrong) return failed('invalid', wrong);
         read = await items();
+        // A sheet's mapping reads its columns by name: one it doesn't have is said before any row is read without it.
+        const absent = table ? missingColumn(table, req.mapping, mapping) : null;
+        if (absent !== null) {
+          if (Array.isArray(read)) fetched = read;
+          return failed('invalid', `the sheet has no column ${absent.slice(0, 80)}, which its mapping reads`);
+        }
         if (conditional) replied = transport.validators();
         if (Array.isArray(read)) fetched = read;
         try {
