@@ -434,7 +434,6 @@ function AxisField({
   // The pointer holding the slider: its release is heard wherever it is let go, and the window losing focus calls the
   // drag off (a release in another app never comes back here).
   const held = useRef<(() => void) | null>(null);
-  useEffect(() => () => held.current?.(), []);
   const read = value === '' && blank !== undefined ? NEUTRAL[grammar] : value;
   const reading = sliderReading(read, grammar);
   const range = reading ? (SLIDER[grammar][reading.unit] ?? null) : null;
@@ -445,9 +444,20 @@ function AxisField({
   };
   const ending = useRef(end);
   ending.current = end;
-  const hold = () => {
+  // A slider taken away while held (its layer replaced by a stack from elsewhere) calls its drag off: its release
+  // would never come.
+  useEffect(
+    () => () => {
+      held.current?.();
+      ending.current(false);
+    },
+    []
+  );
+  const hold = (down: React.PointerEvent) => {
     held.current?.();
+    // Only the pointer that took hold lets go: another tapping elsewhere does not.
     const up = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
       held.current?.();
       ending.current(e.type === 'pointerup');
     };

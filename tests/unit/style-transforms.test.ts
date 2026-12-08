@@ -124,6 +124,7 @@ describe('transform, origin, perspective and backface styles', () => {
     expect(move('calc(10%)')).toBeTruthy();
     expect(move('calc(2rem + 10px)')).toBeNull();
     expect(move('0px', 'calc(1px /* a note */)')).toBeTruthy();
+    expect(move('0px', 'calc(1px /**/ + 2px)')).toBeTruthy();
     expect(move('0px', 'calc(1px + wide)')).toBeTruthy();
     expect(move('0px', 'calc(var(--so-space-lg) * -1)')).toBeNull();
     expect(transformError({ transforms: [{ kind: 'scale', x: 'calc(10px)', y: '1', z: '1' }] })).toBeTruthy();
@@ -267,6 +268,11 @@ describe('transform, origin, perspective and backface styles', () => {
       typeof partStyleControls
     >[0];
     expect(partStyleControls(still, 'card')).toEqual(['background']);
+    const listed = {
+      kind: 'design',
+      parts: { card: { nodeId: 'n_card', styleControls: ['scale', 'transform', 'opacity'] } }
+    } as unknown as Parameters<typeof partStyleControls>[0];
+    expect(partStyleControls(listed, 'card')).toEqual(['scale', 'transform', 'transformOrigin', 'backfaceVisibility', 'opacity']);
   });
 
   it('show an origin row once something turns, scales or transforms it, and a perspective origin once there is a perspective', () => {
@@ -290,6 +296,7 @@ describe('transform, origin, perspective and backface styles', () => {
     // As does a code component's reveal, which may arm a box slotted into it.
     const motion = motionCss();
     expect(motion).toContain('@keyframes so-motion-lift { from { transform: translateY(0.75rem); } to { transform: translateY(0); } }');
+    expect(motion).toContain('@keyframes so-motion-drop { from { transform: translateY(-0.75rem); } to { transform: translateY(0); } }');
     expect(motion).toContain('@keyframes so-motion-scale { from { transform: scale(0.96); } to { transform: scale(1); } }');
     expect(motion).toMatch(
       /\[data-so-reveal-effect="lift"\]:not\(:focus-within\) \{ animation-name: so-motion-fade, so-motion-lift; animation-composition: replace, add; \}/

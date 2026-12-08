@@ -33,6 +33,9 @@ export function OriginControl({
   const chosen = useRef<{ from: StyleValue | undefined; point: OriginPoint } | null>(null);
   if (chosen.current && chosen.current.from !== value) chosen.current = null;
   const latest = chosen.current?.point ?? point;
+  // Left and Top write one value, so the store takes them as one control: a save from one is no change the other's
+  // author did not see.
+  const [oneValue] = useState(() => ({}));
   const choose = (p: OriginPoint) => {
     const next = originToSave(p, under);
     chosen.current = { from: value, point: p };
@@ -66,6 +69,7 @@ export function OriginControl({
           name="Left"
           value={point.x}
           inherited={inherited}
+          shares={oneValue}
           onCommit={(x) => choose({ x, y: (chosen.current?.point ?? latest).y })}
         />
         <Percent
@@ -73,6 +77,7 @@ export function OriginControl({
           name="Top"
           value={point.y}
           inherited={inherited}
+          shares={oneValue}
           onCommit={(y) => choose({ x: (chosen.current?.point ?? latest).x, y })}
         />
       </div>
@@ -85,12 +90,15 @@ function Percent({
   name,
   value,
   inherited,
+  shares,
   onCommit
 }: {
   label: string;
   name: string;
   value: number;
   inherited: boolean;
+  /** The object both fields hand their DraftInput: they write one value. */
+  shares: object;
   onCommit: (n: number) => void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -103,6 +111,7 @@ function Percent({
           className={`input sm style-input${inherited ? ' is-inherited' : ' is-set'}`}
           value={String(value)}
           ariaLabel={`${label} ${name.toLowerCase()}, percent`}
+          shares={shares}
           check={(t) => (readPercent(t) !== null ? null : { message: 'Use a percentage from 0 to 100.' })}
           onProblem={(p) => setProblem(p?.message ?? null)}
           onCommit={(t) => {
