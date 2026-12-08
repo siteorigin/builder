@@ -32,12 +32,12 @@ export type ContainerKind = 'stack' | 'row' | 'grid';
 
 export const CONTAINER_NAMES: Record<ContainerKind, string> = { stack: 'Stack', row: 'Row', grid: 'Grid' };
 
-/** One quick change to a container's structure. A swap names the column that changes places with the one after it. */
+/** One quick change to a container's structure. A swap names the two neighbouring columns that change places. */
 export type LayoutAction =
   | { kind: 'switch'; to: ContainerKind }
   | { kind: 'addColumn' }
   | { kind: 'removeColumn'; childId: string }
-  | { kind: 'swapColumns'; leftId: string };
+  | { kind: 'swapColumns'; leftId: string; rightId: string };
 
 /** What a container offers: the kinds it can switch to, and its column actions when its items are its columns. */
 export interface LayoutOffers {
@@ -68,8 +68,8 @@ const GRID_TRACK_PROPS = [
 ];
 /** A grid item placed by line, area, rows or an order of its own, which adding, removing or swapping columns can't follow. */
 const PLACED_ITEM_PROPS = ['columnStart', 'gridArea', 'rowSpan', 'order'];
-/** The tags a new column (a Stack, a `div`) can go into. */
-const BLOCK_TAGS = new Set(['div', 'section', 'article', 'aside', 'main', 'header', 'footer']);
+/** The tags a new column (a Stack, a `div`) can't go into: text, or a list that holds only its own items. */
+const NO_COLUMN_TAGS = new Set(['span', 'p', 'summary', 'ul', 'ol', 'dl']);
 const MAX_COLUMNS = 12;
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -133,7 +133,8 @@ function columnModel(state: ProjectState, owner: OwnerRef, tree: NodeTree, node:
   if (containerKind(node) !== 'grid' || layoutPerSize(node)) return null;
   const ids = node.children;
   const kids = ids.map((id) => own(tree.nodes, id));
-  if (!ids.length || kids.some((k) => !k || k.kind === 'repeat' || k.kind === 'slot')) return null;
+  // A list or slot shows any number of items; a placement's own design can place its root where these styles can't see.
+  if (!ids.length || kids.some((k) => !k || k.kind === 'repeat' || k.kind === 'slot' || k.kind === 'instance')) return null;
   const def = designOf(state, owner);
   if (lookStyled(def, node.id) || ids.some((id) => lookStyled(def, id))) return null;
   const styles = node.styles;
@@ -218,7 +219,7 @@ const evenSizes = (node: ElementNode, model: ColumnModel) =>
 
 /** Whether Add column can add one: room for one more track where every column has its own, and a tag a Stack can go in. */
 function addable(tree: NodeTree, node: ElementNode, model: ColumnModel): boolean {
-  if (typeof node.tag !== 'string' || !BLOCK_TAGS.has(node.tag)) return false;
+  if (typeof node.tag !== 'string' || NO_COLUMN_TAGS.has(node.tag)) return false;
   const n = model.ids.length;
   if (model.template) return n < MAX_COLUMNS;
   if (evenSizes(node, model).some(([, t]) => t === n && n >= MAX_COLUMNS)) return false;
@@ -276,7 +277,7 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
   const ops: EditOperation[] = [];
   if (action.kind === 'swapColumns') {
     const i = ids.indexOf(action.leftId);
-    if (i < 0 || i + 1 >= n) return 'Those columns are no longer side by side in this grid.';
+    if (i < 0 || ids[i + 1] !== action.rightId) return 'Those columns are no longer side by side in this grid.';
     // The document order changes, so reading and keyboard order follow what is seen, and each keeps its own span.
     ops.push({ type: 'node.move', owner, nodeId: ids[i + 1], parentId: node.id, index: i });
     if (model.template) {
@@ -314,17 +315,18 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
   if (!emptyColumn(state, owner, own(tree.nodes, action.childId))) return 'That column isn’t empty any more, so it stays.';
   if (n < 2) return 'A grid keeps at least one column.';
   ops.push({ type: 'node.remove', owner, nodeId: action.childId });
+  // A phone showing every column side by side gets one track fewer.
+  if (tracksAt(node.styles, 'phone') === n) ops.push(setStyle(owner, node.id, 'phone', 'columns', n - 1));
   if (model.template) {
     const tracks = model.template.tracks.filter((_, j) => j !== i);
     return [...ops, setStyle(owner, node.id, 'base', 'gridTemplate', writeTrackList({ ...model.template, tracks }))];
   }
   // Its tracks go to the column before it (or after, for the first), so the row stays full; a size showing every
-  // column side by side, a phone's too, gets one track fewer.
+  // column side by side gets one track fewer.
   const into = ids[i === 0 ? 1 : i - 1];
   for (const s of model.spanSizes)
     ops.push(setStyle(owner, into, s, 'columnSpan', String(spanAt(tree, into, s) + spanAt(tree, action.childId, s))));
   for (const [s, t] of evenSizes(node, model)) if (t === n) ops.push(setStyle(owner, node.id, s, 'columns', n - 1));
-  if (tracksAt(node.styles, 'phone') === n) ops.push(setStyle(owner, node.id, 'phone', 'columns', n - 1));
   return ops;
 }
 
@@ -332,7 +334,8 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
  * Switch a container to a Stack, Row or Grid for every size, keeping what it holds as it is. What only the old layout
  * used goes with it: a grid's tracks for a Stack or Row, wrapping for a Stack or Grid. A Row wraps, as Insert's does,
  * unless the container already says. A new Grid gets one column on phones, and at each wider size the tracks its items
- * span there (a split switched back), or else up to two on tablets and three on desktops.
+ * span there (a split switched back), twelve where they are pinned to lines, or else up to two on tablets and three on
+ * desktops.
  */
 function switchOps(tree: NodeTree, owner: OwnerRef, node: ElementNode, to: ContainerKind): EditOperation[] | string {
   if (containerKind(node) === to && !layoutPerSize(node)) return `It is already a ${CONTAINER_NAMES[to]}.`;
@@ -355,7 +358,9 @@ function switchOps(tree: NodeTree, owner: OwnerRef, node: ElementNode, to: Conta
       if (stored(styles, size, 'columns') !== undefined) continue;
       const spans = node.children.map((id) => count(atSize(styleOf(tree, id), size, 'columnSpan')));
       const total = spans.every((v) => v !== null) ? spans.reduce((a, b) => a! + b!, 0)! : 0;
-      const tracks = spans.length && total && total <= MAX_COLUMNS ? total : Math.min(n, size === 'tablet' ? 2 : 3);
+      // Items pinned to lines there need every track of the twelve they were placed on.
+      const lined = node.children.some((id) => atSize(styleOf(tree, id), size, 'columnStart') !== undefined);
+      const tracks = lined ? MAX_COLUMNS : spans.length && total && total <= MAX_COLUMNS ? total : Math.min(n, size === 'tablet' ? 2 : 3);
       if (tracks > 1) ops.push(setStyle(owner, node.id, size, 'columns', tracks));
     }
   }

@@ -5,7 +5,6 @@ import type { ProjectSnapshot } from '@shared/api';
 import { CONTAINER_NAMES, type ContainerKind, type LayoutAction } from '@shared/container-layout';
 import type { MenuItem } from '../components/ui';
 import { layoutTarget, restructureContainer } from '../lib/container-layout';
-import { nodeLabel } from '@shared/insert-at';
 
 /** The icons for each kind of container, as Wrap shows them. */
 const ICONS: Record<ContainerKind, ReactNode> = { stack: <Rows3 />, row: <Columns3 />, grid: <LayoutGrid /> };
@@ -26,7 +25,6 @@ export function layoutItems(
   const { offers } = target;
   const run = (action: LayoutAction) => () => act(() => restructureContainer(target.ref, action));
   const cols = offers.columns;
-  const name = (id: string) => nodeLabel(snap!.state, target.ref.owner, id);
   return [
     ...offers.switchTo.map((k): MenuItem => ({
       label: `Switch to ${CONTAINER_NAMES[k]}`,
@@ -37,11 +35,11 @@ export function layoutItems(
     ...(cols?.remove
       ? [{ label: 'Remove empty column', icon: <SquareMinus />, onSelect: run({ kind: 'removeColumn', childId: cols.remove }) }]
       : []),
-    // Two columns swap places; of more, each pair of neighbours is named, so one click moves just those two.
-    ...(cols?.swaps.map(([left, right]): MenuItem => ({
-      label: cols.swaps.length === 1 ? 'Swap columns' : `Swap ${name(left)} and ${name(right)}`,
+    // Two columns swap places; of more, each pair of neighbours is named by place, so one click moves just those two.
+    ...(cols?.swaps.map(([left, right], i): MenuItem => ({
+      label: cols.swaps.length === 1 ? 'Swap columns' : `Swap columns ${i + 1} and ${i + 2}`,
       icon: <ArrowLeftRight />,
-      onSelect: run({ kind: 'swapColumns', leftId: left })
+      onSelect: run({ kind: 'swapColumns', leftId: left, rightId: right })
     })) ?? [])
   ];
 }

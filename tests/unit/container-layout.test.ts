@@ -59,7 +59,7 @@ describe('a 12-column split restructured in one click (#4898)', () => {
   it('swaps the two columns, each keeping its span, so 5 / 7 becomes 7 / 5 in document order too', () => {
     const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
     const before = box(state).children;
-    const { s, ops } = act(state, owner, { kind: 'swapColumns', leftId: before[0] });
+    const { s, ops } = act(state, owner, { kind: 'swapColumns', leftId: before[0], rightId: before[1] });
     expect(ops).toEqual([{ type: 'node.move', owner, nodeId: before[1], parentId: 'n_box', index: 0 }]);
     expect(box(s).children).toEqual([before[1], before[0]]);
     expect(spans(s)).toEqual(['7', '5']);
@@ -122,10 +122,12 @@ describe('a 12-column split restructured in one click (#4898)', () => {
       [a, b],
       [b, c]
     ]);
-    const { s } = act(three, owner, { kind: 'swapColumns', leftId: b });
+    const { s } = act(three, owner, { kind: 'swapColumns', leftId: b, rightId: c });
     expect(box(s).children).toEqual([a, c, b]);
     // `c` is last now: nothing after it to swap with.
-    expect(layoutActionOps(s, owner, 'n_box', { kind: 'swapColumns', leftId: b })).toMatch(/no longer side by side/);
+    expect(layoutActionOps(s, owner, 'n_box', { kind: 'swapColumns', leftId: b, rightId: c })).toMatch(/no longer side by side/);
+    // A swap offered for `a` and `b`, chosen once `c` came between them, moves nothing.
+    expect(layoutActionOps(s, owner, 'n_box', { kind: 'swapColumns', leftId: a, rightId: b })).toMatch(/no longer side by side/);
   });
 
   it('keeps the sizes consistent: tablets showing the columns one to a track get a track more, desktops a share of the spans', () => {
@@ -160,6 +162,12 @@ describe('a 12-column split restructured in one click (#4898)', () => {
     const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
     const ordered = styled(state, owner, box(state).children[1], [['desktop', 'order', -1]]);
     expect(layoutOffers(ordered, owner, 'n_box')!.columns).toBeNull();
+  });
+
+  it('adds a column to any block container, a nav among them', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const nav = applyOperations(state, [{ type: 'node.setContent', owner, nodeId: 'n_box', field: 'tag', value: 'nav' }]).state;
+    expect(layoutOffers(nav, owner, 'n_box')!.columns!.add).toBe(true);
   });
 
   it('adds no column inside a list, where a Stack can’t go', () => {
@@ -224,7 +232,7 @@ describe('a grid sized by its column sizes', () => {
     const { state, owner } = withInserted({ primitive: 'grid', columns: 2 });
     const sized = styled(state, owner, 'n_box', [['base', 'gridTemplate', '2fr 1fr']]);
     const [a, b] = box(sized).children;
-    const swapped = act(sized, owner, { kind: 'swapColumns', leftId: a }).s;
+    const swapped = act(sized, owner, { kind: 'swapColumns', leftId: a, rightId: b }).s;
     expect(box(swapped).children).toEqual([b, a]);
     expect(box(swapped).styles?.base?.gridTemplate).toBe('1fr 2fr');
     const added = act(sized, owner, { kind: 'addColumn' }).s;
@@ -257,6 +265,22 @@ describe('switching a container between a Stack, a Row and a Grid, keeping what 
       desktop: { columns: 12 }
     });
     expect(layoutOffers(grid, owner, 'n_box')!.columns).toEqual({ add: true, remove: before[1], swaps: [[before[0], before[1]]] });
+  });
+
+  it('items pinned to lines get the twelve tracks they were placed on back, at the size they are pinned at', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const [a, b] = box(state).children;
+    let s = styled(state, owner, a, [
+      ['desktop', 'columnStart', '3'],
+      ['desktop', 'columnSpan', '2']
+    ]);
+    s = styled(s, owner, b, [
+      ['desktop', 'columnStart', '7'],
+      ['desktop', 'columnSpan', '2']
+    ]);
+    const row = act(s, owner, { kind: 'switch', to: 'row' }).s;
+    const grid = act(row, owner, { kind: 'switch', to: 'grid' }).s;
+    expect(box(grid).styles).toMatchObject({ tablet: { columns: 12 }, desktop: { columns: 12 } });
   });
 
   it('a Stack becomes a Grid with a column for each item, up to two on tablets and three on desktops', () => {
