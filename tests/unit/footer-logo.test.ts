@@ -208,5 +208,7 @@ describe('the shared footer’s logo (#4082)', () => {
     const footer = footerOf(own);
     const def = own.components[footer.definitionId];
     expect(headerLogoBesideName(own, def, footer.props)).toBe(true);
+    // With no name it would speak for itself once shown, so its description is still asked for.
+    expect(headerLogoBesideName(own, def, { ...footer.props, siteName: '' })).toBe(false);
   });
 });

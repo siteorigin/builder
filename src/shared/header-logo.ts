@@ -61,9 +61,9 @@ function namesBesideLogo(def: ComponentDefinition | undefined, props: Record<str
   const named = typeof name === 'string' && !!name.trim();
   if (def.componentId === 'shell.header') return given(def, props, 'showSiteName') === true && named;
   if (def.componentId !== 'shell.footer') return false;
-  // A footer logo not shown is never read: its field is hidden until Show logo is turned on.
-  const show = given(def, props, 'showLogo');
-  return show === true ? named : !isBinding(show);
+  // Shown or not (its field is hidden until Show logo is on), a footer logo beside a name is never read; one bound to
+  // data is known only where the footer renders. With no name, a logo shown alone speaks for itself.
+  return named && !isBinding(given(def, props, 'showLogo'));
 }
 
 /**
