@@ -7,7 +7,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import type { HealthRule } from '@shared/health-rules';
 import { auditForHealth } from '../../src/renderer/src/lib/seo-health';
 import { seoOverview } from '../../src/renderer/src/lib/seo-overview';
 import { seoDocuments } from '../../src/renderer/src/lib/seo-view';
@@ -34,7 +33,7 @@ interface Source {
   packs(): number;
   day(): string;
   ask(input: { day: string }): Promise<SeoReport>;
-  compute(state: ProjectState, day: string): SeoReport;
+  compute(state: ProjectState, day: string): Generator<void, SeoReport, void>;
   later(fn: () => void): void;
   timer(fn: () => void, ms: number): () => void;
   untilTomorrow(): number;
@@ -52,6 +51,7 @@ const { createSeoReportCache } = (await load('../../src/renderer/src/lib/seo-rep
 };
 
 const DAY = '2026-12-08';
+const IDENTITY = 'SEO_ENTITY_IDENTITY_MISSING';
 const sites = (): Array<[string, ProjectState]> => {
   const { state: audited } = auditSite();
   const { state: plain, services } = seoSite({ identity: false });
@@ -59,12 +59,12 @@ const sites = (): Array<[string, ProjectState]> => {
   // A page with no address, written by hand: Project health reports it, and the rest is read.
   (damaged.pages[services] as { route?: string }).route = undefined;
   const ruled = copy(plain);
-  ruled.manifest = { ...ruled.manifest, healthRules: [{ code: 'SEO_SITE_IDENTITY_MISSING', level: 'off' } as HealthRule] };
+  ruled.manifest = { ...ruled.manifest, healthRules: { [IDENTITY]: 'off' } };
   return [
     ['a site the audit finds nothing on', audited],
     [
       'a site with findings, a draft and a repeated description',
-      run(plain, { type: 'page.create', pageId: 'pg_draft', title: 'Services', route: '/draft/' })
+      run(plain, { type: 'page.create', pageId: 'pg_draft', title: 'Services', route: '/draft/', draft: true })
     ],
     ['a site with a record too damaged to read', damaged],
     ['a site with a check turned off in Project health', ruled]
@@ -77,6 +77,29 @@ describe('the SEO report', () => {
     expect(report).toEqual({ audit: auditForHealth(state), documents: seoDocuments(state), overview: seoOverview(state) });
     // It crosses to the editor as the worker sends it: a structured clone, whole.
     expect(structuredClone(report)).toEqual(report);
+  });
+
+  it('leaves out what Project health has turned off, as Project health does', () => {
+    const codes = (state: ProjectState) => {
+      const { audit } = seoReportOf(state, DAY);
+      return audit.ok ? audit.findings.map((f) => f.code) : [];
+    };
+    const [, [, withFindings], , [, ruled]] = sites();
+    expect(codes(withFindings)).toContain(IDENTITY);
+    expect(codes(ruled)).not.toContain(IDENTITY);
+  });
+
+  it('keeps the audit’s findings when the SEO view can’t list a record', () => {
+    const { state, entry } = seoSite({ identity: false });
+    const broken = copy(state);
+    // A draft whose address was hand-edited into something no route is made from: the view can't place it.
+    const spring = broken.collections.posts.entries[entry] as unknown as { slug: unknown; draft: boolean };
+    spring.slug = { toString: null };
+    spring.draft = true;
+    expect(() => seoDocuments(broken)).toThrow();
+    const { audit, documents } = seoReportOf(broken, DAY);
+    expect(audit.ok && audit.findings.some((f) => f.code === IDENTITY)).toBe(true);
+    expect(Array.isArray(documents)).toBe(true);
   });
 
   it('is worked out a part at a time, the audit a rule at a time, so the worker takes a change of the project between them', () => {
@@ -129,7 +152,11 @@ function editor() {
     packs: () => packs,
     day: () => today,
     ask: ({ day }) => new Promise((resolve, reject) => asks.push({ day, state: project?.state, resolve, reject })),
-    compute: (state, day) => (computed.push({ state, day }), fake(100 + computed.length)),
+    *compute(state, day) {
+      computed.push({ state, day });
+      yield;
+      return fake(100 + computed.length);
+    },
     later: (fn) => void later.push(fn),
     timer(fn, ms) {
       const t = { fn, ms };
@@ -264,7 +291,10 @@ describe('the SEO report’s cache', () => {
     e.asks[1].resolve(fake(2));
     await e.settle();
     expect(e.cache.snapshot().current?.report).toEqual(fake(2));
+    e.hold(stateOf('two'), 'b');
+    const waiting = e.cache.settled();
     e.hold(null);
+    expect(await waiting).toBeNull();
     expect(e.cache.snapshot()).toEqual({ opening: null, current: null, pending: false });
     expect(await e.cache.settled()).toBeNull();
     done();
@@ -278,12 +308,15 @@ describe('the SEO report’s cache', () => {
     e.midnight('2026-12-09');
     expect(e.asks.map((a) => a.day)).toEqual([DAY, '2026-12-09']);
     expect(e.cache.snapshot()).toMatchObject({ current: null, pending: true });
+    // And the day after.
+    e.midnight('2026-12-10');
+    expect(e.asks.map((a) => a.day)).toEqual([DAY, '2026-12-09', '2026-12-10']);
     done();
     // Wanted by none, it follows the clock no more, and asks nothing of the project's changes; it lets go of a report
     // of a state the editor no longer holds.
     expect(e.timers.size).toBe(0);
     e.hold(stateOf('three'));
-    expect(e.asks).toHaveLength(2);
+    expect(e.asks).toHaveLength(3);
     expect(e.cache.snapshot()).toEqual({ opening: 'a', current: null, pending: false });
   });
 
@@ -323,6 +356,46 @@ describe('the SEO report’s cache', () => {
     done();
   });
 
+  it('asks again only so many times when the project keeps changing under the question, then works it out itself', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    for (let n = 0; n < 4; n++) {
+      e.asks[n].reject(new ProjectQueryError('stale', 'The project changed before its question was answered.'));
+      await e.settle();
+    }
+    expect(e.asks).toHaveLength(4);
+    expect(e.computed).toEqual([{ state: stateOf('one'), day: DAY }]);
+    done();
+  });
+
+  it('gives up working a failed report out once no surface wants it, and asks the worker again when one does', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    e.asks[0].reject(new ProjectQueryError('failed', 'The project worker stopped.'));
+    await Promise.resolve();
+    await Promise.resolve();
+    done();
+    await e.settle();
+    expect(e.computed).toEqual([]);
+    const again = e.cache.want();
+    expect(e.asks).toHaveLength(2);
+    again();
+  });
+
+  it('asks for today’s report when the day ends before a failed report is worked out', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    e.asks[0].reject(new ProjectQueryError('failed', 'The project worker stopped.'));
+    await Promise.resolve();
+    await Promise.resolve();
+    e.today('2026-12-09');
+    await e.settle();
+    expect(e.computed).toEqual([]);
+    expect(e.asks.map((a) => a.day)).toEqual([DAY, '2026-12-09']);
+    expect(e.cache.snapshot().pending).toBe(true);
+    done();
+  });
+
   it('says a report is on its way again when a surface wants it again before it comes', () => {
     const e = editor();
     e.cache.want()();
@@ -340,6 +413,8 @@ describe('the SEO report’s cache', () => {
     await e.settle();
     const shown = e.cache.snapshot().current!;
     expect(e.cache.live(shown)).toBe(true);
+    // The very answer the cache holds, not one like it.
+    expect(e.cache.live({ ...shown })).toBe(false);
     done();
     e.packs(2);
     expect(e.cache.live(shown)).toBe(false);

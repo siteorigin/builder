@@ -19,7 +19,7 @@ import type { ProjectState } from '@shared/types';
 import { getState, useStore } from '../store';
 import { projectWorker, ProjectQueryError } from './project-worker';
 import { seoReport } from './project-worker/queries/seo-report';
-import { seoReportOf, type SeoReport } from './seo-report';
+import { seoReportSteps, type SeoReport } from './seo-report';
 
 /** A report and the saved state it was worked out from. */
 export interface SeoReportShown {
@@ -57,8 +57,8 @@ export interface SeoReportSource {
   day(): string;
   /** The report of the project the editor holds now, from its project worker. */
   ask(input: { day: string }): Promise<SeoReport>;
-  /** The report worked out here, when the worker can't answer. */
-  compute(state: ProjectState, day: string): SeoReport;
+  /** The report worked out here, a part at a time, when the worker can't answer. */
+  compute(state: ProjectState, day: string): Generator<void, SeoReport, void>;
   /** `fn` in a task of its own, never in the middle of a render. */
   later(fn: () => void): void;
   /** `fn` once `ms` have passed; the returned function cancels it. */
@@ -82,6 +82,8 @@ export interface SeoReportCache {
 
 /** How often a report is asked for again when the project changes under it before the worker answers. */
 const STALE_RETRIES = 3;
+/** How long the editor's thread works on a report before it lets other work in, when the worker can't answer. */
+const SLICE_MS = 8;
 
 export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   let key: Key | null = null;
@@ -90,7 +92,6 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   /** The key a report is being worked out for. */
   let asking: Key | null = null;
   let retries = 0;
-  let day = source.day();
   let wanted = 0;
   let waiters: Array<(shown: SeoReportShown | null) => void> = [];
   let counter: (() => void) | null = null;
@@ -128,11 +129,7 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
     // The first answer for a key is the one every surface reads.
     if (!key || !sameKey(k, key) || current) return;
     // Worked out for a day that has since ended (answered after midnight, before the clock's own check): asked again.
-    if (source.day() !== k.day) {
-      day = source.day();
-      refresh();
-      return;
-    }
+    if (source.day() !== k.day) return void refresh();
     current = { state: k.state, report };
     retries = 0;
     release(current);
@@ -140,23 +137,41 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   };
 
   /**
-   * Worked out here: the worker could not answer, and the project is still as it was asked of. Never for a project the
-   * editor no longer holds (closed, or changed while no surface wanted a report), nor for one already answered.
+   * Worked out here: the worker could not answer, and the project is still as it was asked of. A part at a time, in tasks
+   * of its own that let the editor's other work in between, and given up as soon as no surface wants it or the project
+   * is no longer as it was asked of (closed, changed, or another day). Never for one already answered.
    */
   const fallback = (k: Key) => {
     asking = k;
-    source.later(() => {
-      if (asking === k) asking = null;
-      if (!key || !sameKey(k, key) || current || !isLive(k)) return;
+    let steps: Generator<void, SeoReport, void> | null = null;
+    const slice = () => {
+      // Another question took its place.
+      if (asking !== k) return;
+      if (!key || !sameKey(k, key) || current || !demanded()) return void (asking = null);
+      if (!isLive(k)) {
+        asking = null;
+        return void refresh();
+      }
       let report: SeoReport;
       try {
-        report = source.compute(k.state, k.day);
+        steps ??= source.compute(k.state, k.day);
+        const until = performance.now() + SLICE_MS;
+        for (;;) {
+          const step = steps.next();
+          if (step.done) {
+            report = step.value;
+            break;
+          }
+          if (performance.now() >= until) return void source.later(slice);
+        }
       } catch (e) {
         // A project too damaged to read is Project health's to report, never a reason a surface cannot show.
         report = { audit: { ok: false, message: (e as Error)?.message || String(e) }, documents: [], overview: [] };
       }
+      asking = null;
       settle(k, report);
-    });
+    };
+    source.later(slice);
   };
 
   const ask = () => {
@@ -198,7 +213,7 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   /** The key read again from the editor; a new one lets the report of the old go, and is asked for when wanted. */
   function refresh() {
     const project = source.project();
-    const next: Key | null = project ? { opening: project.opening, state: project.state, packs: source.packs(), day } : null;
+    const next: Key | null = project ? { opening: project.opening, state: project.state, packs: source.packs(), day: source.day() } : null;
     if (key && next && sameKey(key, next)) return;
     const closed = !next || (key !== null && next.opening !== key.opening);
     key = next;
@@ -214,7 +229,6 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
     cancelTimer = demanded()
       ? source.timer(() => {
           cancelTimer = null;
-          day = source.day();
           refresh();
           armMidnight();
         }, source.untilTomorrow())
@@ -229,7 +243,6 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
     unsubscribe ??= source.subscribe(refresh);
     if (demanded()) {
       if (!cancelTimer) armMidnight();
-      day = source.day();
       refresh();
       ask();
     } else {
@@ -257,7 +270,6 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
       };
     },
     settled() {
-      day = source.day();
       refresh();
       if (current) return Promise.resolve(current);
       if (!key) return Promise.resolve(null);
@@ -285,7 +297,7 @@ export const seoReports = createSeoReportCache({
   packs: packsGeneration,
   day: thisDay,
   ask: (input) => projectWorker.ask(seoReport, input),
-  compute: seoReportOf,
+  compute: seoReportSteps,
   later: (fn) => void setTimeout(fn, 0),
   timer: (fn, ms) => {
     const t = setTimeout(fn, ms);

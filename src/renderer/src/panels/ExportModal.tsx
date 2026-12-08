@@ -1767,13 +1767,14 @@ export function ExportModal() {
           ...(listing && !seoNow ? { fixesPending: true as const } : {})
         });
       if (listing && !seoNow)
-        void seoReports
-          .settled()
-          .then((seo) =>
-            setResult((was) =>
-              was?.report === report ? { ...was, fixesListed: seo ? fixesFor(seo) : undefined, fixesPending: undefined } : was
-            )
-          );
+        void seoReports.settled().then((seo) =>
+          setResult((was) => {
+            // A project closed or another opened first: the receipt is left saying nothing of what to fix, never that
+            // there is nothing.
+            const fixesListed = seo ? fixesFor(seo) : undefined;
+            return was?.report === report && fixesListed ? { ...was, fixesListed, fixesPending: undefined } : was;
+          })
+        );
       settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
       settle.current = 'result';
@@ -2832,9 +2833,11 @@ export function ExportModal() {
               <span id="publish-checks-line" hidden={checksShown}>
                 <span className="publish-checks-lead">
                   {checks.lead ||
-                    (samplesKept.length
-                      ? 'Nothing left to check. Sample contact details are kept as you chose.'
-                      : 'Nothing left to check.')}
+                    (state && !seoReport
+                      ? 'Search and AI readiness is still being checked.'
+                      : samplesKept.length
+                        ? 'Nothing left to check. Sample contact details are kept as you chose.'
+                        : 'Nothing left to check.')}
                 </span>
                 {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
                         author's call, so a long count of suggestions never reads as work standing between them and Publish. */}

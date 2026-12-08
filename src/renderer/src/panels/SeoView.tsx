@@ -158,7 +158,8 @@ export function SeoPanel() {
   useEffect(() => {
     if (!listRef.current?.offsetParent) return;
     listRef.current.querySelector<HTMLElement>(`[data-seo="${CSS.escape(chosen)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [chosen]);
+    // And again once the report draws the rows: opened on a document before it was ready, its row was not there yet.
+  }, [chosen, !seo]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!state) return null;
   const documentRow = ({ d, place, of }: SeoListRow) => (
     <div
@@ -217,7 +218,7 @@ export function SeoPanel() {
       )
     }
   ];
-  if (filtering && !found) blocks.push({ key: 'none', node: <p className="seo-note">No {noun.one} matches.</p> });
+  if (seo && filtering && !found) blocks.push({ key: 'none', node: <p className="seo-note">No {noun.one} matches.</p> });
   for (const g of listed) {
     const id = `seo-group-${g.id}`;
     blocks.push({
@@ -649,17 +650,20 @@ function SeoOverview({
     setNarrowState({ narrowed, total: all.length, restored: cleared });
   }
   const restored = narrowState.restored;
-  const countText = narrowed
-    ? rows.length
-      ? `Showing ${rows.length} of ${all.length}`
-      : matching && !matching.size
-        ? `No ${noun.one} matches`
-        : matching
-          ? `Nothing to fix among the ${noun.many} that match`
-          : `No ${noun.any} need a fix`
-    : restored
-      ? `Showing all ${all.length}`
-      : '';
+  // Nothing said of matches until the report is ready: an empty list then is no answer.
+  const countText = !seo
+    ? ''
+    : narrowed
+      ? rows.length
+        ? `Showing ${rows.length} of ${all.length}`
+        : matching && !matching.size
+          ? `No ${noun.one} matches`
+          : matching
+            ? `Nothing to fix among the ${noun.many} that match`
+            : `No ${noun.any} need a fix`
+      : restored
+        ? `Showing all ${all.length}`
+        : '';
   const ref = useRef<HTMLDivElement>(null);
   const uid = useId();
   // What the row under the pointer or the keyboard's focus cuts short, measured as its tooltip would open: the tooltip
@@ -693,9 +697,15 @@ function SeoOverview({
   // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
   // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
   // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
-  // Once the report is ready: until then no row is drawn to go back to.
+  // Once the report is ready: until then no row is drawn to go back to, and focus the author moves meanwhile (to the
+  // search, say) stays where they put it.
+  const soughtFocus = useRef<Element | null | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!sought || !ref.current || !seo) return;
+    if (!sought || !ref.current) return;
+    if (!seo) return void (soughtFocus.current ??= document.activeElement);
+    const moved = soughtFocus.current !== undefined && document.activeElement !== soughtFocus.current;
+    soughtFocus.current = undefined;
+    if (moved) return;
     const { key, back } = sought;
     let at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`);
     if (!at && back) {
@@ -851,7 +861,7 @@ function SeoOverview({
             {notes ? <Status tone="note">{notes} worth a look</Status> : null}
             {!problems.length && all.length ? <Status tone="ok">Nothing to fix</Status> : null}
             {excluded ? <Status tone="quiet">{excluded} kept out of search</Status> : null}
-            {narrowed && (
+            {seo && narrowed && (
               <span className="seo-filter-count" aria-hidden="true">
                 Showing {rows.length} of {all.length}
               </span>

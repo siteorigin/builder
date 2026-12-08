@@ -1189,7 +1189,7 @@ export function HealthModal() {
           role="group"
           aria-labelledby={`${summaryId}-head`}
           aria-describedby={`${summaryId}-text`}
-          data-autofocus={(!atSeo && !toWarnings && !atSamples && !atUpdates) || undefined}
+          data-autofocus={((!atSeo || seoPending) && !toWarnings && !atSamples && !atUpdates) || undefined}
         >
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? (

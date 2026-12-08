@@ -39,10 +39,20 @@ function* onDay<T>(day: string, steps: Generator<void, T, void>): Generator<void
 export function* seoReportSteps(state: ProjectState, day: string): Generator<void, SeoReport, void> {
   const audit = yield* onDay(day, auditForHealthSteps(state));
   yield;
-  const documents = inGenerationDay(day, () => seoDocuments(state));
+  // A record the view can't place costs the view its lists, never the audit its findings (which report the damage).
+  const documents = inGenerationDay(day, () => orNone(() => seoDocuments(state)));
   yield;
-  const overview = inGenerationDay(day, () => seoOverview(state, audit));
+  const overview = inGenerationDay(day, () => orNone(() => seoOverview(state, audit)));
   return { audit, documents, overview };
+}
+
+function orNone<T>(list: () => T[]): T[] {
+  try {
+    return list();
+  } catch (e) {
+    console.warn('The SEO view could not list the project’s documents.', e);
+    return [];
+  }
 }
 
 /** The report of `state` on `day`, all at once: in the editor's own thread, when its project worker can't answer. */
