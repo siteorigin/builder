@@ -130,7 +130,7 @@ const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 function repositoryPath(from, bare, aliases) {
   if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
   // Vite's root-relative form.
-  if (bare.startsWith('/src/')) return posix.normalize(bare.slice(1));
+  if (bare === '/src' || bare.startsWith('/src/')) return posix.normalize(bare.slice(1));
   const alias = Object.keys(aliases).find((a) => bare === a || bare.startsWith(`${a}/`));
   return alias ? posix.normalize(aliases[alias] + bare.slice(alias.length)) : undefined;
 }
@@ -141,24 +141,25 @@ function repositoryPath(from, bare, aliases) {
  */
 function classify(from, { specifier, glob }, aliases, files) {
   if (glob) {
-    // Matched as Vite matches them (tinyglobby, through picomatch): with case unless the call says otherwise, no
-    // dotfiles, no extglobs. Only the pattern's own glob part is syntax: the folder it starts from (the importer's,
-    // an alias's, and the pattern's literal leading segments) is a path, compared exactly. A glob's `?` matches a
-    // character; Vite takes its query from the options instead.
-    const options = { dot: false, noextglob: true, nocase: !glob.caseSensitive };
-    const tests = (patterns) =>
+    // Matched as Vite matches them (tinyglobby, through picomatch): no dotfiles, no extglobs, and only the pattern's
+    // own glob part is syntax; the folder it starts from (the importer's, an alias's, and the pattern's literal leading
+    // segments) is a path. A glob's `?` matches a character; Vite takes its query from the options instead. Where the
+    // match is uncertain it errs towards reporting: with `caseSensitive: false` an included path is compared without
+    // case throughout, and an exclusion always with case.
+    const tests = (patterns, nocase) =>
       patterns.flatMap((pattern) => {
         const segments = pattern.split('/');
         const first = segments.findIndex((segment) => GLOB_SYNTAX.test(segment));
         const base = repositoryPath(from, (first < 0 ? segments : segments.slice(0, first)).join('/') || '.', aliases);
         if (base === undefined) return [];
-        if (first < 0) return [(file) => file === base];
-        const match = picomatch(segments.slice(first).join('/'), options);
+        const fold = (text) => (nocase ? text.toLowerCase() : text);
+        if (first < 0) return [(file) => fold(file) === fold(base)];
+        const match = picomatch(segments.slice(first).join('/'), { dot: false, noextglob: true, nocase });
         const prefix = base === '.' ? '' : `${base}/`;
-        return [(file) => file.startsWith(prefix) && match(file.slice(prefix.length))];
+        return [(file) => fold(file).startsWith(fold(prefix)) && match(file.slice(prefix.length))];
       });
-    const include = tests(glob.include);
-    const exclude = tests(glob.exclude);
+    const include = tests(glob.include, !glob.caseSensitive);
+    const exclude = tests(glob.exclude, false);
     return [...files]
       .filter((f) => include.some((match) => match(f)) && !exclude.some((match) => match(f)))
       .map((f) => ({ kind: 'path', path: f }));

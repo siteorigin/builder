@@ -293,6 +293,9 @@ describe('import boundaries', () => {
           "const workers = import.meta.glob(['../../../main/**/*-worker.ts', '!../../../main/**-worker.ts']);",
           "const flat = import.meta.glob('../../../main/**/index.ts');",
           "const folded = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts'], { caseSensitive: false });",
+          // Without case, an included folder and name match whatever their case; an exclusion still needs it.
+          "const loud = import.meta.glob(['../../../MAIN/INDEX.ts', '!../../../MAIN/INDEX*.ts'], { caseSensitive: false });",
+          "const root = import.meta.glob('/src/*/index.ts');",
           ''
         ].join('\n')
       }
@@ -306,7 +309,10 @@ describe('import boundaries', () => {
       ['src/renderer/src/lib/load.ts', 8, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 9, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 10, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 11, 'src/renderer -> src/main']
+      ['src/renderer/src/lib/load.ts', 11, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 12, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 13, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 14, 'src/renderer -> src/main']
     ]);
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
     expect(violations[1].message).toContain('resolves to src/main/index.ts');
