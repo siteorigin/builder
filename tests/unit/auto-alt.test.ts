@@ -225,6 +225,11 @@ describe('alt text written automatically for new images (#4269)', () => {
     d.asked[1].answer({ ok: false, reason: 'unavailable', unavailable: 'no-key', message: 'Add an OpenAI API key.' });
     await until(() => !w.accepting());
     expect(s.state.assets.assets[d.asked[1].target.asset.id].altPending).toBe(true);
+    // The model is back (the editor asked, and it answered): the picture still waiting is described.
+    w.heard(CHOICE);
+    expect(w.accepting()).toBe(true);
+    await until(() => d.asked.length === 3);
+    expect(d.asked[2].target.asset.id).toBe(d.asked[1].target.asset.id);
   });
 
   it('holds words an AI request kept from being saved, and gives them once it ends without describing again', async () => {

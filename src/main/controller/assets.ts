@@ -487,6 +487,8 @@ export class AssetCoordinator {
     askingRun: string | null,
     library?: LibraryImport
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+    // A switch for automatic alt text that can't take pictures now asks again, for the imports after this one (#4269).
+    if (this.autoAlt && !this.autoAlt.accepting()) void this.autoAlt.refresh().catch(() => undefined);
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
     // has its answer once the pictures have landed; their copies follow in the same turn (#979), which the span covers.
     return this.serialImportAnswering(async () => {

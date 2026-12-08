@@ -73,6 +73,18 @@ export function createAutoAlt(deps: AutoAltDeps) {
   /** Whether the switch takes new pictures now: on, and the describer last said it describes with the switch's model. */
   const accepting = () => choiceIsRoute(choice, deps.route());
 
+  /** The describer's newest answer: once it names the switch's model, the project open is looked at again. */
+  const heard = (answer: DescriberChoice) => {
+    const was = accepting();
+    choice = answer;
+    if (!was && accepting() && last?.current()) {
+      const w = workOf(last.s, last.current);
+      // A picture that failed for want of a model may be described now.
+      w.failed.clear();
+      void pass(last.s, w);
+    }
+  };
+
   /** The next picture still waiting that this opening hasn't given up on. */
   const next = (s: AutoAltSession, w: Work): AssetRecord | undefined =>
     Object.values(s.state.assets.assets).find(
@@ -185,13 +197,12 @@ export function createAutoAlt(deps: AutoAltDeps) {
         (e: unknown): DescriberChoice => ({ ok: false, unavailable: 'no-vision-model', message: e instanceof Error ? e.message : String(e) })
       );
       if (n !== asked) return;
-      choice = answer;
-      if (last?.current() && accepting()) {
-        const w = workOf(last.s, last.current);
-        // A picture that failed for want of a model may be described now.
-        w.failed.clear();
-        void pass(last.s, w);
-      }
+      heard(answer);
+    },
+    /** What the describer said when the editor asked it (Settings, Write with AI): the newest answer, as refresh's. */
+    heard(answer: DescriberChoice) {
+      asked++;
+      heard(answer);
     },
     /** Look at `s`'s waiting pictures (an import landed, History moved, an AI request ended, the project opened). */
     kick(s: AutoAltSession, current: () => boolean) {

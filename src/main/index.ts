@@ -3361,7 +3361,12 @@ function registerIpc() {
   });
   handle('ai:cancelDescribeImage', (requestId: unknown) => typeof requestId === 'string' && imageDescriber.cancel(requestId));
   // Which model a bulk run of descriptions would use (#4266): it opens the model as a description would, and sends nothing.
-  handle('ai:describerChoice', () => imageDescriber.choose());
+  handle('ai:describerChoice', async () => {
+    const choice = await imageDescriber.choose();
+    // A model that has become available (a local server started since) takes new pictures again (#4269).
+    autoAlt.heard(choice);
+    return choice;
+  });
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {
