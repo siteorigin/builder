@@ -613,6 +613,21 @@ describe('the Review Inbox, offline end to end', () => {
     });
     unsettled.mockRestore();
     expect(await createEditorialStaging(dir).decision(termsRef, 'approve')).toBeNull();
+    // Closed as the approval's record waits for its turn: nothing is recorded, and the approval says so.
+    const closing = vi.spyOn(s, 'whileOwner').mockImplementationOnce((held) =>
+      hold(async () => {
+        const recording = held();
+        open.delete(s);
+        await recording;
+      })
+    );
+    expect(await service.reviewDecide(s, { ref: termsRef, action: 'approve', publishes: false })).toMatchObject({
+      status: 'refused',
+      message: 'The project is no longer open, so nothing was recorded.'
+    });
+    closing.mockRestore();
+    open.add(s);
+    expect(await createEditorialStaging(dir).decision(termsRef, 'approve')).toBeNull();
     let deleting: ReturnType<typeof s.apply> | undefined;
     let recordedFirst = false;
     const first = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>

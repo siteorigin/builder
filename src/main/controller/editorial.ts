@@ -743,7 +743,7 @@ export class EditorialService {
                 };
               // An edit whose save stopped part way is still to land, where the project as read here does not show it.
               else if (s.saveUnfinished) held.done = { refused: UNSETTLED };
-              else held.done = { value: await fn() };
+              else held.done = { value: await fn(open) };
             });
             // Not run: the project is read-only here now, or its lock could not be confirmed as this app's.
             return held.done ?? { refused: s.readOnly?.reason ?? LOCK_UNCHECKED };

@@ -87,9 +87,11 @@ export interface DecisionHost {
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
   /**
    * Run `fn` while no edit lands in the project and this app still holds it (ProjectSession.whileOwner), so what it reads
-   * stays true until it ends. `refused`, with `fn` never run, says why the project can't be changed here now.
+   * stays true until it ends. `refused`, with `fn` never run, says why the project can't be changed here now. `fn` is
+   * handed whether the project is still open here, for a record it keeps: one whose turn comes once the project has
+   * started closing is not kept.
    */
-  steady<T>(fn: () => Promise<T>): Promise<{ value: Awaited<T> } | { refused: string }>;
+  steady<T>(fn: (open: () => boolean) => Promise<T>): Promise<{ value: Awaited<T> } | { refused: string }>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -723,8 +725,8 @@ async function land(
   // The page the brief names, or the one made of this very submission: never one a record names on its own say.
   const pageId = create ? acceptedPageId(k.ref) : brief.pageId!;
   const mode = create ? ('create' as const) : ('update' as const);
-  const record = (outcome: 'created' | 'updated' | 'unchanged') =>
-    staging.putDecision({ ...receipt, decision: action, pageId, outcome, at: now() });
+  const record = (outcome: 'created' | 'updated' | 'unchanged', wanted?: () => boolean) =>
+    staging.putDecision({ ...receipt, decision: action, pageId, outcome, at: now() }, wanted);
 
   // Kept before anything changes the page, as an entry's decision keeps its own (entries.ts): a try that finds one with
   // no decision may have saved, unrecorded, and lands again only when the owner says so. Taken back when the try is
@@ -743,15 +745,19 @@ async function land(
     if (mine && !unsure) await staging.withdrawIntent(mine.intent);
     return r;
   };
-  /** Landed, as the owner said to after an earlier try stopped part way: that try's intent of the other kind is settled. */
-  const landed = async (outcome: 'created' | 'updated' | 'unchanged') => {
-    await record(outcome);
-    if (!opts.again) return;
+  /**
+   * Landed, as the owner said to after an earlier try stopped part way: that try's intent of the other kind is settled.
+   * False, with nothing recorded, when `wanted` no longer holds as the record's turn comes.
+   */
+  const landed = async (outcome: 'created' | 'updated' | 'unchanged', wanted?: () => boolean): Promise<boolean> => {
+    if (!(await record(outcome, wanted))) return false;
+    if (!opts.again) return true;
     for (const kind of ENTRY_DECISIONS) {
       if (kind === action) continue;
       const other = await staging.intent(k.ref, kind);
       if (other && !(await staging.decision(k.ref, kind))) await staging.withdrawIntent(other);
     }
+    return true;
   };
 
   const state = src.state();
@@ -759,13 +765,15 @@ async function land(
    * A plain approval that saves nothing: the page checked as the owner was shown it and the decision recorded while no
    * edit lands, so a page deleted, or made a draft again, meanwhile is never reported approved.
    */
+  const closed = refused('The project is no longer open, so nothing was recorded.');
   const approveAsIs = async (): Promise<ReviewDecisionResult | { message: string }> => {
-    const held = await src.steady(async (): Promise<ReviewDecisionResult | { message: string }> => {
+    const held = await src.steady(async (open): Promise<ReviewDecisionResult | { message: string }> => {
       const page = own(src.state().pages, pageId);
       if (!page) return refused('The page is no longer in the project.');
       if (brief.target === 'document-page' && page.draft)
         return { status: 'conflict', message: 'The page is a draft again, so approving it would publish it. Look at it again.' };
-      await landed('unchanged');
+      // Saves nothing, so recorded only while the project is open, as an entry's no-op decision is (entries.ts).
+      if (!(await landed('unchanged', open))) return closed;
       return { message: 'Approved.' };
     });
     return 'value' in held ? held.value : refused(held.refused);
@@ -811,7 +819,8 @@ async function land(
     // nothing, so its intent is taken back when that is refused.
     if (action === 'approve' && r.already && !opts.publish) {
       const out = await approveAsIs();
-      return 'status' in out ? stop(out) : out;
+      // Its intent is left as it is when the project closed meanwhile: nothing more is written to a project closing.
+      return 'status' in out ? stop(out, out === closed) : out;
     }
     const page = own(src.state().pages, r.pageId);
     if (action === 'approve' && r.already && page?.draft && opts.publish) {
