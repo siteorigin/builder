@@ -1781,8 +1781,10 @@ export function Canvas() {
     const stop = takeHeadingEdits((req) => {
       clearInterval(headingWait.current);
       const began = Date.now();
-      // Where focus was as it was asked for (the step's button): focus somewhere else since is the author's.
+      // Where focus was as it was asked for (the step's button): focus somewhere else since is the author's. A text
+      // edit open then is let finish (the click on the step ends it); one begun since is the author's too.
       const from = document.activeElement;
+      let editing = inlineEdit.active;
       const finish = () => {
         clearInterval(headingWait.current);
         headingWait.current = undefined;
@@ -1790,11 +1792,12 @@ export function Canvas() {
       const tick = () => {
         const s = getState();
         const focus = document.activeElement;
+        if (!inlineEdit.active) editing = false;
         if (
           s.snapshot?.workspaceKey !== req.opening ||
           !sameRef(s.selection, req.ref) ||
           s.modal ||
-          inlineEdit.active ||
+          (inlineEdit.active && !editing) ||
           (focus !== from && !!focus && focus !== document.body && focus !== frameRef.current)
         )
           return finish();
@@ -1808,7 +1811,7 @@ export function Canvas() {
           !!frameAt.current &&
           samePath(frameAt.current, shown.route) &&
           !nav.current.request;
-        if (!readyNow.current || s.mode !== 'edit' || !there || pageBehind() || canvasCovered(activeWorkspace(s))) {
+        if (!readyNow.current || s.mode !== 'edit' || !there || pageBehind() || inlineEdit.active || canvasCovered(activeWorkspace(s))) {
           if (Date.now() - began < HEADING_WAIT_MS) return;
           finish();
           return req.fallback();

@@ -11,6 +11,7 @@ import type { ProjectState } from '@shared/types';
 import { firstStepsStart, headingTarget, type FirstStepsRecord } from '@shared/first-steps';
 import { codeTextTarget, codeTextDesc } from '@shared/model';
 import {
+  forgetPressOnHeading,
   headingCodeText,
   headingRef,
   notePressOnHeading,
@@ -83,5 +84,10 @@ describe('a new site’s main heading on the canvas', () => {
     notePressOnHeading('w-press');
     expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(false);
     expect(pressBeginsHeadingEdit({ ...snap, workspaceKey: 'w-other' }, record, true, picked)).toBe(true);
+    // A press the page refused is given back; giving back another opening's changes nothing.
+    forgetPressOnHeading('w-other');
+    expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(false);
+    forgetPressOnHeading('w-press');
+    expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(true);
   });
 });

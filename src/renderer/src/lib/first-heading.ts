@@ -83,6 +83,11 @@ export function notePressOnHeading(opening: string) {
   pressed = opening;
 }
 
+/** The press taken in `opening` began no edit (the page refused it): the next press may. */
+export function forgetPressOnHeading(opening: string) {
+  if (pressed === opening) pressed = null;
+}
+
 /**
  * Get started's request for an edit of the heading on the canvas: the opening it was made in, the heading's section or
  * element (selected as it is made), its marked text when a code section shows it, and what to do instead (its field

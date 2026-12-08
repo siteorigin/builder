@@ -86,10 +86,11 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
   const opening = snap.workspaceKey;
   backToEdit();
   keepingPages(() => selectPage(h.pageId, ref));
-  // Should the canvas not begin it, the field opens, unless the author has moved on meanwhile.
+  // Should the canvas not begin it, the field opens, unless the author has moved on meanwhile (another selection, a
+  // dialog) or the project is closing.
   const fallback = () => {
     const now = getState();
-    if (now.snapshot?.workspaceKey === opening && sameRef(now.selection, ref)) field();
+    if (now.screen === 'editor' && !now.modal && now.snapshot?.workspaceKey === opening && sameRef(now.selection, ref)) field();
   };
   if (!requestHeadingEdit({ opening, ref, code, fallback })) field();
 }

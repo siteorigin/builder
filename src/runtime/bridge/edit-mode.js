@@ -119,6 +119,8 @@ export function installEditMode() {
       e.preventDefault();
       e.stopPropagation();
       if (bridge.editing) commitEdit();
+      // An answer to an earlier press begins nothing once the author has pressed again (the press is set below).
+      bridge.clickHit = null;
       // A dialog or drawer's button of the editor's own shows it in place, or hides it, and selects nothing.
       const overlayButton = e.target.closest && e.target.closest('[data-so-overlay-peek]');
       if (overlayButton) {

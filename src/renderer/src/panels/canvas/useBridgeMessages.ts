@@ -89,7 +89,7 @@ import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
-import { notePressOnHeading, pressBeginsHeadingEdit } from '../../lib/first-heading';
+import { forgetPressOnHeading, notePressOnHeading, pressBeginsHeadingEdit } from '../../lib/first-heading';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
@@ -100,7 +100,7 @@ import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory 
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
-import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
+import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './inline-edit-state';
 import {
   canvasDraftCommitted,
   canvasDraftRefused,
@@ -214,7 +214,15 @@ export interface BridgeContext {
   // The canvas's own steps the handler takes, bound for this render.
   arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
   backToShownPage: (path: string) => void;
-  beginTextEdit: (ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc) => void;
+  beginTextEdit: (
+    ref: ElementRef,
+    desc: BridgeDesc,
+    hit?: string,
+    code?: CodeTextTarget,
+    within?: BridgeDesc,
+    restore?: { id: string; seed: { text: string } | { rich: unknown } },
+    opts?: { all?: boolean; fallback?: () => void }
+  ) => void;
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
   endInlineEdit: (editId?: string) => void;
@@ -964,11 +972,18 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // may have moved, nor one that adds to the selection. The page answers only its latest press (or double-click).
           const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
           if (text && hit && !held && !p.alt && !p.meta && pressBeginsHeadingEdit(s.snapshot, s.firstSteps, pickOpensDock(s), text)) {
-            notePressOnHeading(s.snapshot!.workspaceKey);
+            const opening = s.snapshot!.workspaceKey;
+            notePressOnHeading(opening);
             selectOnPage(text.ref);
             const panel = canvasPickPanel(getState());
             if (panel) setState(panel);
-            beginTextEdit(text.ref, text.desc, hit, text.code);
+            // Refused by the page (its heading replaced by an update meanwhile), with no other edit on its way: the next
+            // press may begin one. One a later press or double-click took over from keeps it taken.
+            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, {
+              fallback: () => {
+                if (!inlineEdit.active) forgetPressOnHeading(opening);
+              }
+            });
             break;
           }
           const next = pick(chain, !!p.alt || !!p.meta);
