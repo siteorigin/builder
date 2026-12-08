@@ -10,15 +10,15 @@ from a `.sopack` file.
 
 `ThemePack` (`src/catalogue/pack.ts`) extends `ThemeContent` (`src/catalogue/content.ts`):
 
-| Content            | What it is                                                                                       | Where people meet it                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| Components         | Svelte 5 components with manifests, copied into a project when placed                            | Insert                                                               |
-| Page layouts       | A whole page of sections, filled with sample copy                                                | Pages → Add page → Starts with; `page.create` `layoutId`             |
-| Patterns           | One or a few sections arranged and filled for a purpose                                          | Insert → Patterns; `pattern.insert`                                  |
-| Site kits          | A complete website: pages, shared header and footer, collections with entries, a style variation | New project                                                          |
-| Style variations   | A partial set of token values: another look for the same design                                  | Site styles; `theme.applyVariation`                                  |
-| Collection layouts | Entry and archive layouts for collections                                                        | New collections (`defaults.entryLayout`)                             |
-| Media              | Sample pictures with their licenses                                                              | Placed by kits, layouts and patterns when sample pictures are wanted |
+| Content | What it is | Where people meet it |
+| --- | --- | --- |
+| Components | Svelte 5 components with manifests, copied into a project when placed | Insert |
+| Page layouts | A whole page of sections, filled with sample copy | Pages → Add page → Starts with; `page.create` `layoutId` |
+| Patterns | One or a few sections arranged and filled for a purpose | Insert → Patterns; `pattern.insert` |
+| Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
+| Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
+| Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
+| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
@@ -32,17 +32,17 @@ Every site kit says which kinds of site it is for with `siteTypes`, one or more 
 theme, `SITE_TYPES` in `src/catalogue/content.ts`, so New project and the catalogue can show kits from any theme by
 the kind of site someone is making. A kit's `tags` stay its author's own words, for search; a filter never reads them.
 
-| ID            | Label                         |
-| ------------- | ----------------------------- |
-| `business`    | Business and services         |
-| `portfolio`   | Portfolio and creative work   |
-| `publication` | Blog and publication          |
+| ID | Label |
+| --- | --- |
+| `business` | Business and services |
+| `portfolio` | Portfolio and creative work |
+| `publication` | Blog and publication |
 | `hospitality` | Restaurants, cafés and venues |
-| `shop`        | Shop                          |
-| `community`   | Community and nonprofit       |
-| `personal`    | Personal                      |
-| `product`     | Product and app               |
-| `other`       | Other                         |
+| `shop` | Shop |
+| `community` | Community and nonprofit |
+| `personal` | Personal |
+| `product` | Product and app |
+| `other` | Other |
 
 A kit for an architect's studio that also keeps a journal names `siteTypes: ['portfolio', 'publication']`. Each
 label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`), translated into every editor
@@ -366,8 +366,8 @@ edit to a project's own component.
 Every published release is listed in one signed catalogue index (#4979), which builder-themes' CI writes and signs and
 the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`; reading,
 verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its `builder/`
-submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing from it (#4987) and
-repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
+submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing from it
+(#4987) and repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
   signed it and an Ed25519 signature over the payload's exact bytes, so a cache can never pair one index with another's
