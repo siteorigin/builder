@@ -367,13 +367,19 @@ describe('the Review Inbox, offline end to end', () => {
     let told = 0;
     service = builder(() => told++);
     await service.opened(s);
-    const inbox = await until(async () => {
+    await until(async () => {
       const got: ReviewInbox = await service.reviewList(s);
       return got.threads.length === 3 && got.threads.every((t) => t.rounds.length) ? got : null;
     });
-    await until(async () => (await held()) === 0);
+    // Each submission's ciphertext, photo and all, is gone once Builder acknowledged it; the Editor's word stays only
+    // for the writer to read, out of the owner's queue.
+    const pending = async () => (await relay.mailboxRows(MAILBOX, mailboxId, 'SELECT seq FROM messages WHERE host_pending = 1')).length;
+    await until(async () => (await pending()) === 0);
+    expect(await held()).toBe(1);
     await until(async () => !(await relay.blobKeys()).length);
     expect(told).toBeGreaterThan(0);
+    // Everything is taken in by now, the Editor's word with it.
+    const inbox = await service.reviewList(s);
     expect(inbox.waiting).toEqual({ all: 3, entries: 1, pages: 2, byCollection: { stories: 1 } });
     const entryThread = inbox.threads.find((t) => t.target === 'entry')!;
     expect(entryThread).toMatchObject({ writer: { name: 'Sam Rivers', role: 'author' }, where: 'Stories', mode: 'create' });
@@ -402,8 +408,8 @@ describe('the Review Inbox, offline end to end', () => {
     ).toMatchObject({
       status: 'done'
     });
-    // The owner's answer waits at the relay for the writer: the only message it holds.
-    await until(async () => (await held()) === 1);
+    // The owner's answer waits at the relay for the writer, beside the Editor's.
+    await until(async () => (await held()) === 2);
     expect((await service.reviewList(s)).threads.find((t) => t.key === entryThread.key)!.rounds[0].state).toBe('changes-requested');
 
     // The writer's revision, then accepted as a draft and approved, which publishes it.

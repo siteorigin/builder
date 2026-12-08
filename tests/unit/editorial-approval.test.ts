@@ -369,6 +369,24 @@ describe('an unattended approval', () => {
     expect(d.deploy).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a revision the owner accepted and kept for approval to the owner, and says nothing to the writer (#4345)', async () => {
+    const { ref, digest } = await received({ autoAccept: true, autoDeploy: null });
+    // Accepted in the Review Inbox: a published entry's revision, kept here until the owner approves it.
+    await staging.putAccepted({
+      ...ref,
+      payloadDigest: digest,
+      collectionId: 'c',
+      entryId: 'e',
+      baseDigest: world.brief.baseDigest,
+      at: Date.now()
+    });
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.autoStart(ref)).toBeNull();
+    expect(await staging.reply(ref)).toBeNull();
+  });
+
   it('records the approval as Accepted for next site publish when the site is not exactly what was last published', async () => {
     const { ref } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
     const d = deps({ baseline: async () => ({ reason: 'Other changes are waiting to be published.' }) });

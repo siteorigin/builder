@@ -262,7 +262,7 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await dialog.locator('.review-photo img').waitFor();
 
     // Nothing lands while a place both changed is undecided; then it lands with the choice made against what it showed.
-    const approve = dialog.getByRole('button', { name: 'Approve' });
+    const approve = dialog.getByRole('button', { name: 'Approve', exact: true });
     expect(await approve.isDisabled()).toBe(true);
     expect(await dialog.getByRole('button', { name: 'Accept as draft' }).isDisabled()).toBe(true);
     await dialog.getByText('Use the writer’s').click();
@@ -302,10 +302,10 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     // An earlier version, and another thread decided already: read only.
     await dialog.getByRole('button', { name: 'Version 1' }).click();
     await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Sent back for changes');
-    expect(await dialog.getByRole('button', { name: 'Approve' }).count()).toBe(0);
+    expect(await dialog.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0);
     await dialog.getByRole('button', { name: /Write a new entry for Stories/ }).click();
     await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Approved');
     expect(await dialog.innerText()).toContain('Your answer is waiting to reach the writer.');
-    expect(await dialog.getByRole('button', { name: 'Approve' }).count()).toBe(0);
+    expect(await dialog.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0);
   });
 });
