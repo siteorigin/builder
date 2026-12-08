@@ -933,7 +933,7 @@ describe('a cached run', () => {
     const after = made();
     for (const id of ['en_winter', 'en_spring', 'en_secret'])
       expect(after).toEqual(expect.arrayContaining([`entry:posts:${id}#clean`, `entry:posts:${id}#dev`]));
-    expect(after).toContain('site.css');
+    expect(after).toEqual(expect.arrayContaining(['site.css#clean', 'site.css#dev']));
     expect(after.filter((k) => k.startsWith('page:') || k.startsWith('entry:projects:'))).toEqual([]);
     // Spring's title shows on Winter's page (its previous entry), so Winter's page is made again with it.
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open day' });
