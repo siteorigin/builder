@@ -50,6 +50,7 @@ import {
 } from '@pipeline/validate';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { isSyncedCollection } from '@shared/collections';
+import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
 import { newPageAt } from '@shared/page-tree';
 import { fileName } from '@shared/version-review';
 import { IMPORTED_MEDIA_FILE as IMPORTED_ASSET_RE, assetSearchText, assetToken, libraryFiles } from './asset-files';
@@ -1617,6 +1618,10 @@ async function restoreDocItem(session: SavedVersionsHost, v: SavedVersion, targe
       order.splice(at < 0 ? order.length : at, 0, pageId);
       next.site = { ...state.site, pageOrder: order };
     }
+    // Two versions of one page in the same language can't be told apart, which an edit is refused for too.
+    const group = translationGroup(doc);
+    const clash = group && !translationClash(state, group) ? translationClash(next, group) : null;
+    if (clash) return refuse(`“${name}” can’t be restored on its own: ${translationClashMessage(clash)}`);
     settleTranslationReview(state, next);
   } else {
     const { collectionId, entryId } = collectionPathOf(target.path)!;

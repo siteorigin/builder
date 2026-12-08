@@ -170,6 +170,30 @@ describe('restoring one item of a saved version (#4619)', () => {
     expect(s.historyInfo().undoLabel).toBe('Add offers');
   });
 
+  both('refuses a deleted translation whose language another version of its page has taken since', async () => {
+    const { s } = await make();
+    const home = s.state.site.homePageId;
+    await edit(
+      s,
+      'Spanish',
+      { type: 'page.create', pageId: 'pg_inicio', title: 'Inicio', route: '/inicio/', language: 'es' },
+      { type: 'page.update', pageId: 'pg_inicio', linkTranslationTo: home }
+    );
+    const saved = await ok(s.saveVersion('V1'));
+    await edit(s, 'Remove Spanish', { type: 'page.remove', pageId: 'pg_inicio' });
+    await edit(
+      s,
+      'Spanish again',
+      { type: 'page.create', pageId: 'pg_portada', title: 'Portada', route: '/portada/', language: 'es' },
+      { type: 'page.update', pageId: 'pg_portada', linkTranslationTo: home }
+    );
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    const r = await s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath('pg_inicio'))!);
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^“Inicio” can’t be restored on its own: /) });
+    expect(s.state.pages.pg_inicio).toBeUndefined();
+    expect(s.historyInfo().undoLabel).toBe('Spanish again');
+  });
+
   both('puts back one entry in Content mode, where a page keeps its design', async () => {
     const { s } = await make();
     const home = s.state.site.homePageId;
