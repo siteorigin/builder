@@ -822,6 +822,120 @@ describe('a change of the guest’s the host undid (#2192)', () => {
   });
 });
 
+describe('a guest’s own Undo and Redo (#4648)', () => {
+  const admittedState = (g: ReturnType<typeof guest>) => g.manager.state as Extract<RemoteState, { phase: 'admitted' }>;
+
+  it('shows what the host offers it to undo and redo, read with care, and offers a viewer nothing', async () => {
+    const g = guest();
+    await inRoom(g);
+    expect(admittedState(g).history).toEqual({ undo: null, redo: null });
+    const told = g.states.length;
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: { undo: { entryId: 'h-3', label: '  Rename Home  ' }, redo: null }
+    });
+    expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-3', label: 'Rename Home' }, redo: null });
+    expect(g.states.length).toBe(told + 1);
+    // The same again changes nothing; what is not an offer is ignored.
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: { undo: { entryId: 'h-3', label: 'Rename Home' }, redo: null }
+    });
+    for (const payload of [null, {}, { undo: 'h-3', redo: null }, { undo: { entryId: '', label: 'x' }, redo: null }, { undo: null }])
+      g.socket().receive({ type: 'rpc:event', event: 'history:state', payload });
+    expect(g.states.length).toBe(told + 1);
+    expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-3', label: 'Rename Home' }, redo: null });
+    // A label with nothing to show reads as an edit; a long one is cut short.
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: { undo: { entryId: 'h-4', label: '   ' }, redo: { entryId: 'h-3', label: 'x'.repeat(500) } }
+    });
+    expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-4', label: 'Edit' }, redo: { entryId: 'h-3', label: 'x'.repeat(200) } });
+
+    // Held back by the host: said as the host said it, and held back even when that can't be shown.
+    const blocked = 'The host changed your access after “Rename Home”, so only the host can undo it now.';
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: {
+        undo: { entryId: 'h-4', label: 'Rename Home', blocked: `  ${blocked}  ` },
+        redo: { entryId: 'h-3', label: 'x', blocked: '\u202e' }
+      }
+    });
+    expect(admittedState(g).history).toEqual({
+      undo: { entryId: 'h-4', label: 'Rename Home', blocked },
+      redo: { entryId: 'h-3', label: 'x', blocked: 'Only the host can take this step now.' }
+    });
+    // An ID that is blank, padded or too long, or a reason that is not text, is no offer; a label that would reorder or
+    // hide text reads as an edit.
+    const was = admittedState(g).history;
+    for (const undo of [
+      { entryId: '   ', label: 'x' },
+      { entryId: ' h-5', label: 'x' },
+      { entryId: 'h'.repeat(5000), label: 'x' },
+      { entryId: 'h-5', label: 'x', blocked: 7 }
+    ])
+      g.socket().receive({ type: 'rpc:event', event: 'history:state', payload: { undo, redo: null } });
+    expect(admittedState(g).history).toEqual(was);
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: { undo: { entryId: 'h-5', label: 'Rename\u202eemaN' }, redo: null }
+    });
+    expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-5', label: 'Edit' }, redo: null });
+
+    const viewer = guest();
+    await inRoom(viewer, 'viewer');
+    viewer
+      .socket()
+      .receive({ type: 'rpc:event', event: 'history:state', payload: { undo: { entryId: 'h-3', label: 'Rename' }, redo: null } });
+    expect(admittedState(viewer).history).toEqual({ undo: null, redo: null });
+    // Nor does a viewer ask the host for anything.
+    const asked = viewer.socket().sent.length;
+    expect(await viewer.manager.stepHistory(admittedState(viewer).joinId, 'undo', 'h-3')).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
+    expect(viewer.socket().sent.length).toBe(asked);
+  });
+
+  it('sends the host the step it was offered, and answers with the revision that has it', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const undoing = g.manager.stepHistory(joinId, 'undo', 'h-3');
+    const ask = g.socket().last('rpc:request')!;
+    expect(ask).toMatchObject({ method: 'project.undo', args: [{ entryId: 'h-3' }] });
+    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.undo', ok: true, result: { revision: 4 } });
+    expect(await undoing).toEqual({ ok: true, revision: 4, results: [] });
+    // Refused by the host: as it said.
+    const redoing = g.manager.stepHistory(joinId, 'redo', 'h-3');
+    const again = g.socket().last('rpc:request')!;
+    expect(again).toMatchObject({ method: 'project.redo', args: [{ entryId: 'h-3' }] });
+    const conflict = {
+      code: 'CONFLICT',
+      message: 'Nothing was redone: someone else has changed what “Rename” changed since you undid it.'
+    };
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: again.requestId,
+      method: 'project.redo',
+      ok: false,
+      error: { ...conflict, recoverable: false }
+    });
+    expect(await redoing).toMatchObject({ ok: false, error: conflict });
+    // Nothing is sent for another join, another way, or no step.
+    const sent = g.socket().sent.length;
+    expect(await g.manager.stepHistory('join-other', 'undo', 'h-3')).toMatchObject({ ok: false });
+    expect(await g.manager.stepHistory(joinId, 'sideways', 'h-3')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const entryId of ['', 7, 'h'.repeat(5000)])
+      expect(await g.manager.stepHistory(joinId, 'undo', entryId)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(g.socket().sent.length).toBe(sent);
+  });
+});
+
 describe('the host’s AI (#769)', () => {
   const PAGE = { scope: 'page', pageId: 'pg_home', selection: null, viewport: 1280 };
   const turn = (runId: string, extra: Record<string, unknown> = {}) => ({

@@ -382,6 +382,8 @@ export class Controller {
     guestSnapshot: (opening) => this.snapshots.guestSnapshot(opening),
     guestPageTitle: (opening, pageId) => this.snapshots.guestPageTitle(opening, pageId),
     applyGuest: (opening, guest, batch) => this.snapshots.applyGuest(opening, guest, batch),
+    guestHistory: (opening, grantId, now) => this.snapshots.guestHistory(opening, grantId, now),
+    stepGuestHistory: (opening, guest, direction, step) => this.snapshots.stepGuestHistory(opening, guest, direction, step),
     hostPaths: () => (this.session ? [this.session.dir, homedir()] : [homedir()]),
     notes: {
       list: async (opening) => {
@@ -777,6 +779,11 @@ export class Controller {
 
   applyGuest(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult> {
     return this.snapshots.applyGuest(opening, guest, batch);
+  }
+
+  /** A live-session guest's own Undo or Redo (#4648), as the live session's host asks for it (SnapshotFeed.stepGuestHistory). */
+  stepGuestHistory(opening: string, guest: LiveGuestEdit, direction: 'undo' | 'redo', step: { entryId: string }): Promise<LiveApplyResult> {
+    return this.snapshots.stepGuestHistory(opening, guest, direction, step);
   }
 
   /**

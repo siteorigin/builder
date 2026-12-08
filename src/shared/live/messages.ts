@@ -323,11 +323,19 @@ const rpcResponse = <E extends z.ZodRawShape, N extends typeof method | typeof l
  * `ai:access` (whether the host lets a collaborator use its AI, and how many requests are left) and `ai:turn` (that
  * collaborator's own AI request as it runs) go only to the one guest they are about, never to everyone (shared/live/ai.ts).
  * `notes:changed` says the project's pinned notes changed (#770), to everyone. `history:undone` tells one guest the host
- * undid a History step of theirs (#2192).
+ * undid a History step of theirs (#2192), and `history:state` what that guest's own Undo and Redo would take now (#4648).
  */
-export const LIVE_EVENTS = ['project:changed', 'runtime:status', 'ai:access', 'ai:turn', 'notes:changed', 'history:undone'] as const;
+export const LIVE_EVENTS = [
+  'project:changed',
+  'runtime:status',
+  'ai:access',
+  'ai:turn',
+  'notes:changed',
+  'history:undone',
+  'history:state'
+] as const;
 /** The events the host sends one guest alone: a frame of one with no guest named is never sent, nor passed on. */
-export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn', 'history:undone'];
+export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn', 'history:undone', 'history:state'];
 export type LiveEvent = (typeof LIVE_EVENTS)[number];
 
 /** The longest step name a `history:undone` event carries. */
@@ -340,6 +348,46 @@ export interface LiveHistoryUndone {
 export function readHistoryUndone(payload: unknown): LiveHistoryUndone | null {
   const label = (payload as { label?: unknown } | null)?.label;
   return typeof label === 'string' && label.trim() ? { label: label.trim().slice(0, LIVE_UNDONE_LABEL_MAX) } : null;
+}
+/**
+ * A step of a guest's own that its Undo or Redo would take (#4648): the ID it is asked for by (`project.undo` and
+ * `project.redo`) and its name, as the guest named the edit.
+ */
+export interface LiveHistoryOffer {
+  entryId: string;
+  label: string;
+  /** Why the guest can't take it itself now, when it can't: the host has narrowed its access since it made that edit. */
+  blocked?: string;
+}
+/**
+ * The `history:state` payload: what one guest's Undo and Redo would take now, each null when there is nothing of its
+ * own to take. Only that guest's own steps are ever named in it, never the host's or another guest's.
+ */
+export interface LiveHistoryState {
+  undo: LiveHistoryOffer | null;
+  redo: LiveHistoryOffer | null;
+}
+/** Nothing of a guest's own to undo or redo. */
+export const NO_LIVE_HISTORY: LiveHistoryState = Object.freeze({ undo: null, redo: null });
+/** Text the host sent to show, as a name is shown (normalizeDisplayName): cut to `max`, or null when nothing safe is left. */
+const shownText = (raw: string, max: number) => normalizeDisplayName([...raw.trim()].slice(0, max).join(''), max);
+const readOffer = (value: unknown): LiveHistoryOffer | null | undefined => {
+  if (value === null) return null;
+  const { entryId, label, blocked } = (value ?? {}) as { entryId?: unknown; label?: unknown; blocked?: unknown };
+  if (typeof entryId !== 'string' || !/^\S+$/u.test(entryId) || entryId.length > MAX_ID_LENGTH || typeof label !== 'string')
+    return undefined;
+  if (blocked !== undefined && typeof blocked !== 'string') return undefined;
+  const offer: LiveHistoryOffer = { entryId, label: shownText(label, LIVE_UNDONE_LABEL_MAX) ?? 'Edit' };
+  // Held back by the host, though its reason can't be shown: still held back.
+  if (blocked !== undefined) offer.blocked = shownText(blocked, MAX_MESSAGE_LENGTH) ?? 'Only the host can take this step now.';
+  return offer;
+};
+/** A `history:state` payload as the guest reads it, or null when it is not one. */
+export function readHistoryState(payload: unknown): LiveHistoryState | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const { undo, redo } = payload as { undo?: unknown; redo?: unknown };
+  const [u, r] = [readOffer(undo), readOffer(redo)];
+  return u === undefined || r === undefined ? null : { undo: u, redo: r };
 }
 const rpcEvent = <E extends z.ZodRawShape>(extra: E) => msg('rpc:event', { ...extra, event: z.enum(LIVE_EVENTS), payload: z.unknown() });
 

@@ -123,7 +123,7 @@ import {
   typedText,
   whereOf
 } from '@shared/held';
-import { liveDelivery } from '@shared/remote-snapshot';
+import { isRemoteOpening, liveDelivery } from '@shared/remote-snapshot';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -2257,7 +2257,10 @@ function sendHistory(
 function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: ApplyResult | null) {
   const s = getState();
   const now = s.snapshot;
-  const entry = before ? historyEntryFor(action, before) : undefined;
+  // A live-session guest's Undo and Redo take only its own edits (#4648), which its History does not list: what the
+  // host offers it next says whether there is another to take.
+  const guest = !!before && isRemoteOpening(before.workspaceKey);
+  const entry = before && !guest ? historyEntryFor(action, before) : undefined;
   const exact =
     !!r?.ok &&
     !!now &&
@@ -2266,11 +2269,10 @@ function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: Ap
     // Nothing saved between what the editor showed when the step was sent and the step itself (a setting, say).
     r.revision === before.revision + 1 &&
     now.revision === r.revision &&
-    entry !== undefined &&
-    now.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
+    (guest || (entry !== undefined && now.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo')));
   while (exact && historyQueue?.length) {
     const next = historyQueue.shift()!;
-    const entryId = historyEntryFor(next, now);
+    const entryId = guest ? guestStepFor(next, now) : historyEntryFor(next, now);
     // Nothing left to take that way: pressed on its own just then, it would change nothing either.
     if (entryId === undefined) continue;
     const last = !historyQueue.length;
@@ -2280,6 +2282,14 @@ function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: Ap
     return;
   }
   releaseHistory();
+}
+
+/**
+ * A live-session guest's own next step, which way `action` goes (#4648): the host takes the one it offered when the
+ * press arrives, so any name stands for it here. Undefined when there is none to take.
+ */
+function guestStepFor(action: 'undo' | 'redo', snap: ProjectSnapshot): string | undefined {
+  return (action === 'undo' ? snap.history?.canUndo : snap.history?.canRedo) ? 'guest-step' : undefined;
 }
 
 /** The History entry an Undo takes back, or a Redo brings back, by History as `snap` shows it. */

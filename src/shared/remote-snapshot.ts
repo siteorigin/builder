@@ -1,6 +1,6 @@
 import type { ProjectSnapshot, RemoteState, RuntimeState } from '@shared/api';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
-import type { RpcError } from '@shared/live/messages';
+import type { LiveHistoryOffer, RpcError } from '@shared/live/messages';
 import type { LiveApplyResult, LiveDelivery, LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { ProjectState } from '@shared/types';
 import { packsGeneration } from '@catalogue/index';
@@ -104,16 +104,40 @@ export function remoteState(live: LiveProjectSnapshot): ProjectState {
 }
 
 /**
- * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can undo,
- * export, version or save anything locally; the host's AI never shows as this editor's own (it would offer a Stop
- * for a run that is not this computer's), only as a reason editing waits.
+ * What this guest's own Undo and Redo would take in the host's project (#4648), as the host last said, offered while it
+ * can edit it: never a viewer's, and named with why while editing waits or the host has narrowed its access since. The steps of the host's History are the host's, so none is
+ * listed: the guest undoes and redoes only its own edits, one at a time.
+ */
+export function remoteHistory(remote: AdmittedRemote, live: LiveProjectSnapshot): ProjectSnapshot['history'] {
+  if (remote.role === 'viewer') return { canUndo: false, canRedo: false, entries: [] };
+  // Named while it waits too, with why: the host's access narrowed since that edit, or editing paused.
+  const pause = remotePause(remote, live);
+  const side = (o: LiveHistoryOffer | null | undefined) => (o ? { label: o.label, blocked: pause ?? o.blocked } : null);
+  const undo = side(remote.history?.undo);
+  const redo = side(remote.history?.redo);
+  return {
+    canUndo: !!undo && !undo.blocked,
+    canRedo: !!redo && !redo.blocked,
+    ...(undo ? { undoLabel: undo.label } : {}),
+    ...(redo ? { redoLabel: redo.label } : {}),
+    ...(undo?.blocked ? { undoBlocked: undo.blocked } : {}),
+    ...(redo?.blocked ? { redoBlocked: redo.blocked } : {}),
+    entries: []
+  };
+}
+
+/**
+ * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can export,
+ * version or save anything locally, and its Undo and Redo take only its own edits (remoteHistory); the host's AI never
+ * shows as this editor's own (it would offer a Stop for a run that is not this computer's), only as a reason editing
+ * waits.
  */
 export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot): ProjectSnapshot {
   return {
     dir: '',
     state: remoteState(live),
     revision: live.revision,
-    history: { canUndo: false, canRedo: false, entries: [] },
+    history: remoteHistory(remote, live),
     // The host's findings for these documents: some read code guests are never sent, so only the host can find them.
     diagnostics: live.diagnostics ?? HEALTH_WITHHELD,
     runtime: remoteRuntime(remote),

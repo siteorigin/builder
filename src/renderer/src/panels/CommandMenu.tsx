@@ -1553,8 +1553,8 @@ export function CommandMenu() {
   const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
     if (c.locked) return 'Locked in Content mode';
-    if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
-    if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
+    if (c.id === 'undo') return history?.canUndo ? undefined : (history?.undoBlocked ?? 'Nothing to undo');
+    if (c.id === 'redo') return history?.canRedo ? undefined : (history?.redoBlocked ?? 'Nothing to redo');
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
       return 'Not in the SEO view';
     if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))

@@ -82,7 +82,16 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/snapshots.ts',
     cls: 'SnapshotFeed',
     field: 'snapshots',
-    delegated: ['snapshot', 'broadcast', 'forgetEditorCopy', 'resyncEditor', 'editorFeed', 'guestSnapshot', 'applyGuest']
+    delegated: [
+      'snapshot',
+      'broadcast',
+      'forgetEditorCopy',
+      'resyncEditor',
+      'editorFeed',
+      'guestSnapshot',
+      'applyGuest',
+      'stepGuestHistory'
+    ]
   },
   {
     file: 'src/main/controller/notes.ts',

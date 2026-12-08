@@ -881,6 +881,7 @@ export const IPC = {
   'remote:state': ch('remote.state'),
   'remote:snapshot': ch('remote.snapshot', str, opt(bool)),
   'remote:apply': ch('remote.apply', str, shape({ operations: list, expectedRevision: opt(int), label: opt(str) })),
+  'remote:stepHistory': ch('remote.stepHistory', str, oneOf('undo', 'redo'), str),
   'remote:drafts': ch('remote.drafts', str),
   'remote:keepDraft': ch('remote.keepDraft', str, obj),
   'remote:dropDraft': ch('remote.dropDraft', str, str, opt(int)),

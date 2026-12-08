@@ -3,7 +3,8 @@
 // joins through the invite link the host shows and becomes a remote shell over the host's project once the host lets
 // it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas, and its pointer, shown at
 // Phone width, lands on the same spot of the same heading on the host's Desktop canvas (#4645); a visual edit it makes in
-// its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, and
+// its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, which it
+// then undoes from its toolbar and redoes from its keyboard as steps of the host's History of its own (#4648), and
 // reaches a viewer in the same room (played over the relay's own socket, as a browser would join) as a reload of the
 // preview alone, never the project's documents (#4324); it resolves a note
 // that viewer pinned; it browses the site's components read-only, with no way to change a definition, and View on page
@@ -369,6 +370,30 @@ try {
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-history.png') });
   await hw.keyboard.press('Escape');
   await history.waitFor({ state: 'detached' });
+
+  step('the collaborator undoes its own edit from the toolbar and redoes it from the keyboard, each a step of the host’s History (#4648)');
+  const guestUndo = gw.locator('.toolbar').getByRole('button', { name: /^Undo/ });
+  // Offered as soon as the host says so, named as the collaborator's edit.
+  await eventually(
+    async () => assert.equal(await guestUndo.getAttribute('aria-disabled'), null, 'the collaborator’s Undo is offered'),
+    15000
+  );
+  assert.match(await guestUndo.getAttribute('aria-label'), /^Undo /, 'the collaborator’s Undo names its edit');
+  await guestUndo.click();
+  await eventually(
+    async () => assert.equal(savedHeading(), heroHeading, 'the collaborator’s Undo puts the heading back on the host’s disk'),
+    15000
+  );
+  await eventually(async () => {
+    const top = (await hostSnap()).history.entries.at(-1);
+    assert.match(top.label, /^Undo .*\(Ann\)$/, `the host's History names the collaborator's Undo: ${top.label}`);
+    assert.equal(top.guestName, 'Ann');
+    assert.equal(top.applied, true);
+  });
+  await gw.keyboard.press(process.platform === 'win32' ? 'Control+y' : 'ControlOrMeta+Shift+z');
+  await eventually(async () => assert.equal(savedHeading(), marker, 'the collaborator’s Redo brings its heading back'), 15000);
+  await eventually(async () => assert.match((await hostSnap()).history.entries.at(-1).label, /^Redo .*\(Ann\)$/));
+  await eventually(async () => assert.match((await remoteState()).history?.undo?.label ?? '', /\S/, 'and its Undo is offered again'));
 
   step('the collaborator resolves a note pinned in the room');
   const noteText = `Can the hero say more? ${Date.now().toString(36)}`;
