@@ -9,6 +9,8 @@ export type { AltReviewRecord } from './alt-review-saved';
 /** A use whose alt text an image replacement left for the author to check, as the Assets panel lists it. */
 export interface AltCheck {
   key: string;
+  /** The use as the replacement listed it, to find its alt text field again (#4270). */
+  use: AltReview;
   reason: AltReview['reason'];
   /** The alt text it was left with. */
   alt: string;
@@ -34,7 +36,7 @@ export function altChecks(state: ProjectState, withId: string, review: readonly 
   const trees = new Map(allTrees(state).map((t) => [`${t.owner.kind}/${t.owner.id}`, t]));
   return altStillToCheck(state, withId, review).flatMap((r): AltCheck[] => {
     const label = 'collectionId' in r ? describeEntryPlace(state, r) : describePlace(state, r, trees);
-    return label ? [{ key: JSON.stringify(r), reason: r.reason, alt: r.alt, ...label }] : [];
+    return label ? [{ key: JSON.stringify(r), use: r, reason: r.reason, alt: r.alt, ...label }] : [];
   });
 }
 

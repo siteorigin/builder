@@ -41,6 +41,12 @@ export interface Diagnostic {
    * link to a draft), so Project health opens that field. Where to fix it, not what the problem is: no part of telling it apart.
    */
   at?: ContentField;
+  /**
+   * For a picture with no description that no field of its own holds (a page list's card showing its page's sharing
+   * image): the library image, which Project health opens in Assets, where its suggested alt text is written. Where to
+   * fix it, not what the problem is: no part of telling it apart.
+   */
+  assetId?: string;
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

@@ -48,6 +48,8 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { aiHandoffOffered, guestReachesOwner, shellRole } from '../../lib/remote-session';
 import { openAsset, openOutline } from '../../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
+import { diagnosticAltField } from '../../lib/alt-targets';
+import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../../lib/open-destination';
 import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere } from '../../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -793,9 +795,16 @@ export function HealthModal() {
     });
   };
 
+  /**
+   * The library image a picture with no description shows when no field of its own holds it (a card showing its page's
+   * sharing image, #4270): it is opened in Assets, where its suggested alt text is written.
+   */
+  const pictureOf = (d: Diagnostic): string | null =>
+    d.code === 'ALT_MISSING' && !d.at && d.assetId && Object.hasOwn(st.assets.assets, d.assetId) ? d.assetId : null;
   /** The element an item's row would show on the page: only when nothing else (Assets, the outline, a setting) fixes it. */
   const elementOf = (d: Diagnostic): ElementRef | null => {
     if (d.code === 'ASSET_FILE_MISSING' && d.owner?.kind === 'asset') return null;
+    if (pictureOf(d)) return null;
     if (headingOutlineOf(d, role, st)) return null;
     if (reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st)) return null;
     return reachableTarget(diagnosticTarget(st, d), role, st);
@@ -816,7 +825,7 @@ export function HealthModal() {
     const asset =
       (missing || d.code === 'ASSET_PIXEL_LIMIT' || d.code === 'ASSET_LARGE' || d.code === ASSET_ALT_UNCHECKED) && d.owner?.kind === 'asset'
         ? d.owner.id
-        : null;
+        : pictureOf(d);
     const uses = asset ? (snap.assetUsage[asset] ?? 0) : 0;
     // A page's heading outline is reviewed (and fixed) in its outline, beside the page.
     const outlinePage = headingOutlineOf(d, role, st);
@@ -884,25 +893,30 @@ export function HealthModal() {
         Show on page
       </button>
     ) : undefined;
-    const fix = aiFix(d);
+    // An image with no alt text that a field holds is described here, for where it sits (#4270), in place of the chat.
+    const altField = d.code === 'ALT_MISSING' ? diagnosticAltField(st, d) : null;
+    const fix = altField ? null : aiFix(d);
     const contact = review && sample ? sampleGroups(st).find((g) => g.kind === sample) : undefined;
-    return (
+    const key = sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`;
+    const row = (ai?: RowAltWriter) => (
       <HealthRow
-        key={sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`}
+        key={key}
         item={sample ? `contact:${sample}` : undefined}
         rule={d}
         tone={review ? 'quiet' : d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={review ? <SquarePen /> : d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
         actions={
-          fix ? (
+          fix || ai?.action ? (
             <>
               {open}
               {fix}
+              {ai?.action}
             </>
           ) : (
             open
           )
         }
+        details={ai?.panel}
       >
         {review && <span className="sr-only">To review: </span>}
         {contact ? (
@@ -933,8 +947,16 @@ export function HealthModal() {
               : 'Nothing uses it.'}
           </>
         )}
+        {ai?.held && <span className="health-hint">{ai.held}</span>}
       </HealthRow>
     );
+    if (altField)
+      return (
+        <AltRowWriter key={key} find={(s) => diagnosticAltField(s, d)} name={(f) => `${f.label.replace(/ › Alt text$/, '')} on ${f.where}`}>
+          {(ai) => row(ai)}
+        </AltRowWriter>
+      );
+    return row();
   };
   /**
    * The same item said about several elements of one page (three sections' "Start a project" buttons, say): one row,

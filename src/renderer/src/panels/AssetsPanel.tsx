@@ -102,6 +102,8 @@ import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
+import { reviewAltField } from '../lib/alt-targets';
+import { AltRowWriter, type RowAltWriter } from '../components/AltRowWriter';
 import { defaultEditorNode } from '../lib/design-content';
 import { copiesWrong, MAX_DROPPED_FILES, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
@@ -3263,7 +3265,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                         {go && <ChevronRight className="go" aria-hidden="true" />}
                       </>
                     );
-                    return (
+                    const row = (ai?: RowAltWriter) => (
                       <li key={c.key}>
                         {go ? (
                           <Tooltip side="right" label={showLabel(snap.state, c)}>
@@ -3282,8 +3284,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                         )}
                         <span className="asset-alt-text" id={why}>
                           {c.reason === 'custom' ? `${relinked ? 'Carried over' : 'Kept its own'}: “${c.alt}”` : 'No alt text'}
+                          {ai?.held && !c.definitionId && <span className="asset-use-hint">{ai.held}</span>}
                         </span>
+                        {ai?.action && <span className="asset-alt-ai">{ai.action}</span>}
+                        {ai?.panel}
                       </li>
+                    );
+                    // A use left with no alt text of its own is described here, for where it sits (#4270).
+                    if (c.reason !== 'missing' || !reviewAltField(snap.state, c.use)) return row();
+                    return (
+                      <AltRowWriter key={c.key} find={(s) => reviewAltField(s, c.use)} name={() => `${c.what} on ${c.where}`}>
+                        {(ai) => row(ai)}
+                      </AltRowWriter>
                     );
                   })}
                 </ul>

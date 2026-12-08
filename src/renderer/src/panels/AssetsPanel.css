@@ -2099,6 +2099,18 @@
     overflow-wrap: anywhere;
     color: var(--text-2);
   }
+  /* Write with AI for a use left with no alt text (#4270), and what it says, under the use's own words. */
+  .asset-alt-review .asset-alt-text .asset-use-hint {
+    display: block;
+  }
+  .asset-alt-review .asset-alt-ai {
+    display: block;
+    padding-block: 0 4px;
+    padding-inline: 25px 6px;
+  }
+  .asset-alt-review li > .alt-ai-note {
+    margin-inline: 25px 6px;
+  }
   .asset-tile-id {
     margin-top: -4px;
     font-size: 12px;
