@@ -16,6 +16,8 @@ export interface GridSnap {
   /** A width's columns (one count), a divider's on either side of it (two); empty where a part does not start and end on
    *  a column's edge, so its columns cannot be counted. */
   cols: number[];
+  /** A width's border box as it lands on the grid, in frame pixels: the span the readout names. */
+  span?: number;
 }
 
 /** Every column's left and right edge, in frame pixels, left to right. */
@@ -77,7 +79,7 @@ export function snapWidth(
     if (d < gap) {
       gap = d;
       const n = columnsBetween(grid, lo, hi);
-      best = { width, lines: factor === 2 ? [lo, hi] : [side === 'right' ? hi : lo], cols: n === null ? [] : [n] };
+      best = { width, lines: factor === 2 ? [lo, hi] : [side === 'right' ? hi : lo], cols: n === null ? [] : [n], span: width };
     }
   }
   return best;

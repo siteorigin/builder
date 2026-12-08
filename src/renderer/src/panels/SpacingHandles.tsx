@@ -605,6 +605,8 @@ export function SpacingHandles({
     const width = planWidth(t, scope, shown, layout);
     const wr = width && widthReach(layout, edges);
     if (width && wr) {
+      // Its min width holds it wider than a grid span below it (one the page cannot say, no narrower than it is).
+      const minWidth = Math.min(wr.start, layout.width?.min ?? wr.start);
       // Both edges move: each is marked, so the one not held is seen to move too.
       const edgeMarks = [box.left, box.left + box.width].map((x) => ({ left: x, top: box.top, width: 0, height: box.height }));
       for (const side of ['left', 'right'] as const) {
@@ -644,7 +646,9 @@ export function SpacingHandles({
               const px = draggedSize(wr.start, travel * 2, zm, grow);
               // Both edges move, so only an even span about its centre lands both on the column grid (#4901).
               const on =
-                grid && !exact ? widthGridValue(grid, border, wr.start, side, 2, px, { least: 0, most: wr.most, short: true }) : null;
+                grid && !exact
+                  ? widthGridValue(grid, border, wr.start, side, 2, px, { least: minWidth, most: wr.most, short: true })
+                  : null;
               return on ?? widthDragValue(px, stops, exact, wr);
             },
             decls: (v) => widthDecls(v.value),

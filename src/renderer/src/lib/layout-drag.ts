@@ -385,13 +385,13 @@ export function widthGridValue(
   if (!s) return null;
   const whole = Math.round(s.width - extra);
   if (whole < least || whole > most) return null;
-  return { value: whole === 0 ? '0' : `${whole}px`, px: whole, grid: { lines: s.lines, cols: s.cols } };
+  return { value: whole === 0 ? '0' : `${whole}px`, px: whole, grid: { lines: s.lines, cols: s.cols, span: s.span } };
 }
 
-/** The HUD's words for a width: the columns it spans where it snapped to the grid ("5 cols (486 px)"), else as `plain`
- *  says it. */
+/** The HUD's words for a width: the columns it spans where it snapped to the grid, and how wide they are ("5 cols
+ *  (486 px)"), else as `plain` says it. */
 export const gridWidthLabel = (v: DragValue, plain: (v: DragValue) => string): string =>
-  v.grid?.cols.length === 1 ? `${colsText(v.grid.cols[0])} (${Math.round(v.px)} px)` : plain(v);
+  v.grid?.cols.length === 1 ? `${colsText(v.grid.cols[0])} (${Math.round(v.grid.span ?? v.px)} px)` : plain(v);
 
 export const widthDecls = (value: StyleValue): Array<[string, string]> => [['max-width', cssOf(value)]];
 
@@ -953,12 +953,7 @@ export function splitDragValue(
 }
 
 /** The shares with the pair after `index` split at `pick` (the first's part of the two): see splitDragValue. */
-function splitAt(
-  shares: number[],
-  index: number,
-  pick: number,
-  round: (n: number) => number
-): { value: string; shares: number[] } | null {
+function splitAt(shares: number[], index: number, pick: number, round: (n: number) => number): { value: string; shares: number[] } | null {
   const pair = shares[index] + shares[index + 1];
   let next = [...shares];
   if (shares.length === 2 && pair >= 1) {
@@ -995,10 +990,10 @@ export function splitGridValue(
   const s = snapSplit(grid, { ...pair, rtl }, (a + d) / (a + b), MIN_SPLIT);
   if (!s) return null;
   const snap = { lines: s.lines, cols: s.cols };
-  // Already on that line: the columns stay as they are.
-  if (Math.abs(s.share * (a + b) - a) < 0.5) return { value: sharesText(shares), shares: [...shares], grid: snap };
   const next = splitAt(shares, index, s.share, round4);
-  return next && { ...next, grid: snap };
+  // Already on that line, as near as a save would tell: the columns stay as they are.
+  if (!next || sameSplit(next.shares, shares)) return { value: sharesText(shares), shares: [...shares], grid: snap };
+  return { ...next, grid: snap };
 }
 
 /** The HUD's words for column sizes: the grid's columns either side where the divider snapped to them ("5 and 7 cols
