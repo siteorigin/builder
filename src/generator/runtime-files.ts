@@ -473,6 +473,18 @@ export const ACTION_SVELTE = `<script>
 {:else}
 	{@render children?.()}
 {/if}
+
+<style>
+	/* The link is pressed through the container it wraps, never around it: a container set to let the pointer through
+	   (Pointer events: None, a switched-off card) lets it through the link too. The container takes the pointer at no
+	   weight, so its own rules decide. */
+	.so-action {
+		pointer-events: none;
+	}
+	:global(:where(.so-action) > *) {
+		pointer-events: auto;
+	}
+</style>
 `;
 
 /**

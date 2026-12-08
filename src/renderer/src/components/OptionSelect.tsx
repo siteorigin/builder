@@ -191,7 +191,7 @@ export function OptionSelect<T extends string>({
   }, [open, all, query]); // eslint-disable-line react-hooks/exhaustive-deps
   // The highlighted option kept in view within the list (never by scrolling what holds the select).
   useEffect(() => {
-    const el = open && list.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(active))}`);
+    const el = open && list.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(Math.min(active, options.length - 1)))}`);
     if (el) scrollWithin(list.current!, el, head.current?.offsetHeight ?? 0);
   }, [open, active, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -285,7 +285,7 @@ export function OptionSelect<T extends string>({
       close();
       return;
     } else return;
-    if (e.key !== 'Enter' && e.key !== 'Escape' && e.key !== 'Tab') keyed.current = true;
+    if (e.key !== 'Enter' && e.key !== 'Escape') keyed.current = true;
     e.preventDefault();
   };
 

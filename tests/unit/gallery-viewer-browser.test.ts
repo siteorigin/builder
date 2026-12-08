@@ -179,6 +179,35 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
     }
   });
 
+  it('lets a press through a container set to let the pointer through, link and all (#4607)', async () => {
+    const { page, problems } = await open(16, { width: 800, height: 900 });
+    try {
+      // The first photo's container is set to None, as the stylesheet writes a container's own style.
+      await page.addStyleTag({ content: '#app > a:first-child > figure { pointer-events: none; }' });
+      const centre = (n: number) =>
+        page
+          .locator('a.so-action--image > figure')
+          .nth(n)
+          .evaluate((el: unknown) =>
+            (el as { getBoundingClientRect(): { left: number; top: number; width: number; height: number } }).getBoundingClientRect()
+          )
+          .then((r) => ({ x: r.left + r.width / 2, y: r.top + 30 }));
+      const first = await centre(0);
+      expect(await page.evaluate(`!!document.elementFromPoint(${first.x}, ${first.y})?.closest('a')`)).toBe(false);
+      await page.mouse.click(first.x, first.y);
+      await page.waitForTimeout(200);
+      expect(await page.locator('dialog.so-viewer[open]').count()).toBe(0);
+      // The other photo's link still opens it.
+      const second = await centre(1);
+      await page.mouse.click(second.x, second.y);
+      await page.waitForSelector('dialog.so-viewer[open]');
+      expect((await captionOf(page)).start).toBe('Second photo.');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('makes the caption a keyboard stop only while it needs its own scrolling area (#1430)', async () => {
     const { page, problems } = await open();
     try {
