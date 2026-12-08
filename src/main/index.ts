@@ -4663,14 +4663,18 @@ app.on('before-quit', (e) => {
     if (quitState === 'idle' && (writesLeft() || toolsSeeding())) {
       e.preventDefault();
       quitState = 'closing';
+      // No project is begun meanwhile: the quit that follows would not wait for it.
+      controller.quitting = true;
       void Promise.all([drainWrites(), endToolsSeeds(TOOLS_SEED_QUIT_MS)]).finally(() => {
         quitState = 'done';
         app.quit();
       });
       return;
     }
-    // Nothing to ask: the app quits now, and a crash meanwhile is not asked about.
+    // Nothing to ask: the app quits now, and a crash meanwhile is not asked about. No website tools are set up ahead
+    // of Create from here on (a New project form's check still under way would start some).
     quitAccepted = true;
+    void endToolsSeeds(0);
     // Restart to Install Update…: with the project closed and every write made, the installer takes the quit over. It
     // quits the app itself, and that quit passes here.
     if (updates?.takeInstall()) {

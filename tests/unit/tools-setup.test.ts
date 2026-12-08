@@ -1590,6 +1590,7 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       const staged = stageDependencies(dir, read(dir));
       // The form closes as the editor opens: the copy goes on for the Create waiting on it.
       hold.abort();
+      expect(seedUnderWay(read(dir))).toBe(true);
       const lines: string[] = [];
       const adopting = staged.adopt((l) => lines.push(l), owner);
       copy.release();
@@ -1698,6 +1699,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       const dir = made('harbour-cafe');
       const staged = stageDependencies(dir, read(dir));
       hold.abort();
+      // Joined: the form's going left the copy to the Create.
+      expect(seedUnderWay(read(dir))).toBe(true);
       const adopting = staged.adopt(() => undefined, owner);
       release();
       await adopting;

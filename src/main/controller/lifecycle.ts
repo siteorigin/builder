@@ -1574,12 +1574,17 @@ export class ProjectLifecycle {
 
   /**
    * The New project form `hold` has closed (or, with none, whichever is open has gone with its window): the tools set
-   * up for it stop, unless a Create waits on them. A form that has been replaced since is no longer the one held.
+   * up for it stop, unless a Create waits on them. A form that has been replaced since is no longer the one held. A
+   * creation under way keeps them going until it has ended: it waits on them itself only once its package files are
+   * written (seedUnderWay), and its window can close before then.
    */
   releaseWebsiteTools(hold?: string): void {
-    if (!this.toolsHold || (hold !== undefined && this.toolsHold.id !== hold)) return;
-    this.toolsHold.end.abort();
+    const held = this.toolsHold;
+    if (!held || (hold !== undefined && held.id !== hold)) return;
     this.toolsHold = null;
+    const creating = [...this.creations.keys()];
+    if (!creating.length) held.end.abort();
+    else void Promise.allSettled(creating).then(() => held.end.abort());
   }
 
   /**

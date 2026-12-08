@@ -93,6 +93,10 @@ export class ToolsStore {
   private readonly touched = new Map<string, number>();
   /** The installs under way in `staging`: never cleared by a sweep. */
   private readonly staging = new Set<string>();
+  /** The keys a seed failed to set up (not stopped: failed): none is seeded again by this store. */
+  private readonly seedsFailed = new Set<string>();
+  /** Set once the app quits, or this store is replaced (endSeeds): no seed starts until resumeSeeds. */
+  private sealed = false;
 
   constructor(
     readonly root: string,
@@ -124,7 +128,10 @@ export class ToolsStore {
   async acquire(key: string, files: EntryFiles, onLine: (line: string) => void, signal?: AbortSignal): Promise<Acquired> {
     this.entry(key);
     if (signal?.aborted) throw canceled();
-    if (this.acquiring.get(key)?.abort.signal.aborted) await this.stopped(key);
+    // One being stopped (every project waiting on it gave up) is let finish first, and this one starts anew. Looked at
+    // again in the same turn as it is joined: work under way is joined at once, before anything else runs.
+    for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
+      await found.done.catch(() => undefined);
     if (signal?.aborted) throw canceled();
     const acquisition = this.acquiring.get(key) ?? this.begin(key, files, false);
     try {
@@ -142,14 +149,16 @@ export class ToolsStore {
    * Set the entry for `key` up from `files` ahead of any project asking for it, with only what the app has to hand
    * (the hooks' `install` is told so), for as long as `signal` has not aborted: a project that asks for it meanwhile
    * waits on the same work, and one left waiting alone when it fails sets it up anew (acquire). Null, doing nothing,
-   * when the entry is already being looked for or installed for a project: a seed never joins that work, which could
-   * then run on, npm and all, for the seed alone.
+   * when the entry is already being looked for or installed for a project (a seed never joins that work, which could
+   * then run on, npm and all, for the seed alone), when a seed of it failed before, or while seeds are sealed
+   * (endSeeds): each looked at again once a seed being stopped has ended.
    */
   async seed(key: string, files: EntryFiles, signal: AbortSignal): Promise<Acquired | null> {
     this.entry(key);
-    if (this.acquiring.get(key)?.abort.signal.aborted) await this.stopped(key);
+    for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
+      await found.done.catch(() => undefined);
     const found = this.acquiring.get(key);
-    if (signal.aborted || (found && !found.seed)) return null;
+    if (signal.aborted || this.sealed || this.seedsFailed.has(key) || (found && !found.seed)) return null;
     return this.wait(found ?? this.begin(key, files, true), () => undefined, signal);
   }
 
@@ -165,10 +174,12 @@ export class ToolsStore {
   }
 
   /**
-   * Stop every seed under way, whoever waits on it, and settle once each has ended and removed what it staged: the app
-   * is quitting.
+   * Seal seeds (the app is quitting, or this store is being replaced): none starts from now on, even one already asked
+   * for and waiting on another to end, and every one under way stops, whoever waits on it. Settles once each has ended
+   * and removed what it staged.
    */
   async endSeeds(): Promise<void> {
+    this.sealed = true;
     const ending = [...this.acquiring.values()].filter((a) => a.seed);
     for (const a of ending) {
       a.ended = true;
@@ -177,13 +188,9 @@ export class ToolsStore {
     await Promise.all(ending.map((a) => a.done.catch(() => undefined)));
   }
 
-  /**
-   * Until no acquisition for `key` is being stopped: one every project waiting on gave up is let finish first. Only
-   * waited on when there is one, so a project asking for work under way joins it at once, before anything else runs.
-   */
-  private async stopped(key: string): Promise<void> {
-    for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
-      await found.done.catch(() => undefined);
+  /** Seeds may start again: a quit that did not go ahead after all. */
+  resumeSeeds(): void {
+    this.sealed = false;
   }
 
   /**
@@ -260,18 +267,26 @@ export class ToolsStore {
           if (signal.aborted) throw canceled();
           await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
           await fs.mkdir(join(this.root, 'entries'), { recursive: true });
+          // Stopped meanwhile (the app quitting, say): nothing is published, nor anything there moved aside.
+          if (signal.aborted) throw canceled();
           // An entry there that is not whole (damaged, or emptied outside the app) goes to the trash first.
           await this.discard(dir);
+          if (signal.aborted) throw canceled();
           await this.move(stage, dir);
           this.touched.set(key, this.now());
           if (!seed) return { root: dir, installed: true, natives };
-          // Loaded once as the seed's entry is in place, whether the seed or a project that joined it is still waiting.
+          // Loaded once as the seed's entry is in place, whether the seed or a project that joined it is still waiting;
+          // not once the app is quitting (a move already made when it was stopped leaves the entry whole, and in place).
           try {
-            if (natives.length) this.hooks.seeded?.(dir, natives);
+            if (natives.length && !acquisition.ended) this.hooks.seeded?.(dir, natives);
           } catch {
             // Not loaded ahead: only time not saved.
           }
           return { root: dir, installed: true, natives: [] };
+        } catch (e) {
+          // Failed, not stopped: this store seeds it no more.
+          if (seed && !signal.aborted) this.seedsFailed.add(key);
+          throw e;
         } finally {
           this.staging.delete(stage);
           await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);

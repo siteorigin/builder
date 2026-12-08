@@ -319,16 +319,77 @@ describe('the shared store of website tools', () => {
       await asked(2);
       expect(store.seeds).toBe(true);
       await store.endSeeds();
+      // Settled only once what the seed staged is gone.
+      expect(folder('staging')).toEqual([installs[1].dir.split(/[\\/]/).pop()]);
+      expect(store.seeds).toBe(false);
       expect(installs[0].signal.aborted).toBe(true);
       expect(installs[1].signal.aborted).toBe(false);
       await expect(seed).rejects.toThrow('Canceled');
       // Stopped outright, never set up anew for the project.
       await expect(project).rejects.toThrow('Canceled');
       expect(installs).toHaveLength(2);
-      expect(folder('staging')).toEqual([installs[1].dir.split(/[\\/]/).pop()]);
-      expect(store.seeds).toBe(false);
       installs[1].finish();
       expect((await other).root).toBe(join(root, 'entries', B));
+      // None starts from then on, until the quit is called off.
+      expect(await store.seed(A, files(A), new AbortController().signal)).toBeNull();
+      expect(installs).toHaveLength(2);
+      store.resumeSeeds();
+      const again = store.seed(A, files(A), new AbortController().signal);
+      await asked(3);
+      installs[2].finish();
+      expect((await again)?.root).toBe(join(root, 'entries', A));
+    });
+
+    it('starts a seed asked for while the last is still stopping once that has gone, and none once the app quits', async () => {
+      const store = make();
+      const first = new AbortController();
+      void store.seed(A, files(A), first.signal).catch(() => undefined);
+      await asked(1);
+      // The form closes, and opens again while the copy it started is still being stopped: the new one waits for it.
+      first.abort();
+      const reopened = store.seed(A, files(A), new AbortController().signal);
+      await asked(2);
+      expect(installs[0].signal.aborted).toBe(true);
+      expect(installs[1].seed).toBe(true);
+      installs[1].finish();
+      expect((await reopened)?.root).toBe(join(root, 'entries', A));
+      // The same again for another lock, with the app quitting while the next one waits: it never starts.
+      const second = new AbortController();
+      void store.seed(B, files(B), second.signal).catch(() => undefined);
+      await asked(3);
+      second.abort();
+      const queued = store.seed(B, files(B), new AbortController().signal);
+      await store.endSeeds();
+      expect(await queued).toBeNull();
+      expect(installs).toHaveLength(3);
+      expect(folder('staging')).toEqual([]);
+      expect(entries()).toEqual([A]);
+    });
+
+    it('seeds a lock no more once a seed of it failed, while a project still sets it up', async () => {
+      const store = make();
+      const seed = store.seed(A, files(A), new AbortController().signal);
+      await asked(1);
+      installs[0].fail(new Error('the shipped tools would not copy'));
+      await expect(seed).rejects.toThrow('would not copy');
+      expect(await store.seed(A, files(A), new AbortController().signal)).toBeNull();
+      expect(installs).toHaveLength(1);
+      // One stopped is no failure: another lock's seed stopped by its form is seeded again.
+      const stop = new AbortController();
+      const stopped = store.seed(B, files(B), stop.signal);
+      await asked(2);
+      stop.abort();
+      await expect(stopped).rejects.toThrow('Canceled');
+      const again = store.seed(B, files(B), new AbortController().signal);
+      await asked(3);
+      installs[2].finish();
+      expect((await again)?.root).toBe(join(root, 'entries', B));
+      // A project sets the failed one up as it always has.
+      const project = store.acquire(A, files(A), () => undefined);
+      await asked(4);
+      expect(installs[3].seed).toBe(false);
+      installs[3].finish();
+      expect((await project).root).toBe(join(root, 'entries', A));
     });
   });
 

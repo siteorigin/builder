@@ -68,6 +68,8 @@ const deps = vi.hoisted(() => ({
   /** Whether the New project form is setting the starter's tools up now (#4393), and the package files each creation asked about. */
   seeding: false,
   seedAsked: [] as Array<Record<string, string>>,
+  /** The hold the last New project form's check of the website tools was given. */
+  seedHold: null as AbortSignal | null,
   // The site's document as each preview server found it when it started.
   startedWith: [] as string[]
 }));
@@ -90,6 +92,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
     prepareDependencies,
     previewOutputReady: async () => {},
     seedUnderWay: (files: Record<string, string>) => (deps.seedAsked.push(files), deps.seeding),
+    starterTools: async (_dir: string, seed?: AbortSignal) => ((deps.seedHold = seed ?? null), 'local'),
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
       const staged = { dir, held: readdirSync(dir).sort(), discarded: false, files };
       deps.staged.push(staged);
@@ -153,6 +156,7 @@ afterEach(async () => {
   deps.onStage = null;
   deps.seeding = false;
   deps.seedAsked = [];
+  deps.seedHold = null;
   deps.startedWith = [];
   settings.recentsFail = false;
   settings.atTrust = null;
@@ -320,6 +324,30 @@ describe('New project after Cancel', () => {
       await c.close();
       deps.starts = 0;
     }
+  });
+
+  it('holds what the New project form set going until it closes, or until a Create under way as its window went has ended', async () => {
+    const { c, parent } = setup();
+    expect(await c.websiteTools('form-1')).toBe('local');
+    const first = deps.seedHold!;
+    // A form opened in its place takes the hold over; a late release from the one before changes nothing.
+    expect(await c.websiteTools('form-2')).toBe('local');
+    expect(first.aborted).toBe(true);
+    const second = deps.seedHold!;
+    c.releaseWebsiteTools('form-1');
+    expect(second.aborted).toBe(false);
+    // The window goes just after Create is pressed: the hold lasts until the creation has ended.
+    const creating = c.create(opts(parent));
+    c.releaseWebsiteTools();
+    expect(second.aborted).toBe(false);
+    expect((await creating).ok).toBe(true);
+    await vi.waitFor(() => expect(second.aborted).toBe(true));
+    // With nothing being made, a form closing lets go at once; with no form asking, nothing is held.
+    expect(await c.websiteTools('form-3')).toBe('local');
+    c.releaseWebsiteTools('form-3');
+    expect(deps.seedHold!.aborted).toBe(true);
+    expect(await c.websiteTools()).toBe('local');
+    expect(deps.seedHold).toBeNull();
   });
 
   it('installs from the package files it wrote, made from its own template, whatever the folder held after the copy', async () => {

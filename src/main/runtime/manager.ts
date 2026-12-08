@@ -294,10 +294,8 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
   foundWhole.clear();
   openProjects = open;
   shippedFound = null;
-  // The last store's seeds stop: nothing of theirs is published once this one serves.
+  // The last store's seeds stop, and none of it starts: nothing of theirs is published once this one serves.
   void store?.endSeeds();
-  seedsFailed.clear();
-  seedsHeld = false;
   store = root
     ? new ToolsStore(root, {
         // Installed as a project's own install is (installTools), in a folder of the store's, and noted once it ends;
@@ -306,10 +304,7 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
         install: async (dir, onLine, signal, key, seed) => {
           const shipped = await installShipped(dir, key, onLine, signal);
           if (shipped) return shipped;
-          if (seed) {
-            seedsFailed.add(key);
-            throw new Error('The website tools shipped with the app could not be set up ahead of Create.');
-          }
+          if (seed) throw new Error('The website tools shipped with the app could not be set up ahead of Create.');
           const natives = await installTools(
             dir,
             onLine,
@@ -753,25 +748,22 @@ export async function starterTools(dir: string, seed?: AbortSignal): Promise<Web
   return !tools ? 'unknown' : tools.offline ? 'local' : 'download';
 }
 
-/** The keys whose seed the shipped tools could not set up, for as long as this store serves: none is tried again. */
-const seedsFailed = new Set<string>();
-/** Set while the app quits (endToolsSeeds): no seed starts. */
-let seedsHeld = false;
-
 /**
  * Set the store's entry for the starter's lock (`choice`) up from the tools shipped with the app while the New project
  * form is open (`hold`), so a Create finds it there or joins the copy under way rather than making it after the editor
  * opens (#4393): the copy, the commands' links, the shared native modules and their first load. Only from the shipped
  * tools: one that cannot be made from them stops quietly, and Create sets it up as it always has, npm and all. Nothing
- * is started while a project's own setup of that entry is under way, nor once one seed failed, nor while the app quits;
- * the form closing stops the copy unless a Create has joined it.
+ * is started while a project's own setup of that entry is under way, nor once one seed failed, nor while the app quits
+ * (ToolsStore.seed); the form closing stops the copy unless a Create has joined it.
  */
 function seedShipped(choice: StoreChoice, hold: AbortSignal): void {
-  if (!store || hold.aborted || seedsHeld || seedsFailed.has(choice.key)) return;
+  if (!store || hold.aborted) return;
   const seeding = perf.span('tools.seed');
-  trace('preview', `setting up the website tools for install ${choice.key.slice(0, 12)} ahead of Create`);
   store.seed(choice.key, choice.files, hold).then(
-    (got) => seeding(got ? { installed: got.installed } : { skipped: true }),
+    (got) => {
+      seeding(got ? { installed: got.installed } : { skipped: true });
+      if (got?.installed) trace('preview', `set up the website tools for install ${choice.key.slice(0, 12)} ahead of Create`);
+    },
     (e: Error) => {
       seeding({ failed: true });
       if (e.message !== 'Canceled') trace('preview', `the website tools could not be set up ahead of Create (${e.message})`);
@@ -793,15 +785,15 @@ export const toolsSeeding = (): boolean => !!store?.seeds;
 
 /**
  * The app is quitting: no seed starts from now on, and every one under way stops, settling once each has removed what
- * it staged, or once `ms` has passed (what is left then is cleared at the next launch's sweep).
+ * it staged, or once `ms` has passed (what is left then is cleared at the next launch's sweep); with no `ms`, at once.
  */
 export async function endToolsSeeds(ms: number): Promise<void> {
-  seedsHeld = true;
-  if (!store?.seeds) return;
+  const ending = store?.endSeeds();
+  if (!ending || !ms) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((r) => (timer = setTimeout(r, ms)));
   try {
-    await Promise.race([store.endSeeds(), late]);
+    await Promise.race([ending, late]);
   } finally {
     clearTimeout(timer);
   }
@@ -809,7 +801,7 @@ export async function endToolsSeeds(ms: number): Promise<void> {
 
 /** A quit that did not go ahead after all (an update that failed to install): seeds may start again. */
 export function resumeToolsSeeds(): void {
-  seedsHeld = false;
+  store?.resumeSeeds();
 }
 
 /** npm failures an install from the cache alone can have that a fresh download may fix. */

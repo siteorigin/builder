@@ -1,0 +1,36 @@
+/**
+ * The website tools set up while New project is open (#4393) never outlive the app, nor the window that held them: the
+ * quit waits for them to stop and remove what they staged, with or without a project open, and no project is begun
+ * meanwhile. Read from the main process's own wiring, which no unit test drives.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const index = readFileSync('src/main/index.ts', 'utf8');
+const quit = index.slice(index.indexOf("app.on('before-quit'"));
+
+describe('quitting with website tools set up ahead of Create (#4393)', () => {
+  it('waits for them to stop on a quit with no project open, beginning no project meanwhile', () => {
+    expect(quit).toMatch(
+      /if \(quitState === 'idle' && \(writesLeft\(\) \|\| toolsSeeding\(\)\)\) \{\s*e\.preventDefault\(\);\s*quitState = 'closing';\s*(?:\/\/.*\n\s*)*controller\.quitting = true;\s*void Promise\.all\(\[drainWrites\(\), endToolsSeeds\(TOOLS_SEED_QUIT_MS\)\]\)/
+    );
+    // A quit with nothing left to wait for starts none either.
+    expect(quit).toMatch(/quitAccepted = true;\s*void endToolsSeeds\(0\);/);
+  });
+
+  it('waits for them once the open project has closed, only after the author chose to leave', () => {
+    const asked = quit.indexOf('void controller.mayLeave().then(');
+    const drained = quit.indexOf('await Promise.all([drainWrites(), endToolsSeeds(TOOLS_SEED_QUIT_MS)]);');
+    expect(asked).toBeGreaterThan(-1);
+    expect(drained).toBeGreaterThan(asked);
+    expect(quit.slice(asked, drained)).toMatch(/if \(!ok\) \{[^}]*return;\s*\}/);
+  });
+
+  it('lets them start again when the quit did not go ahead, and lets go of the form’s hold when its window goes', () => {
+    expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*resumeToolsSeeds\(\);/);
+    expect(index).toMatch(
+      /self\.webContents\.on\('render-process-gone', \(_e, details\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/
+    );
+    expect(index).toMatch(/self\.on\('closed', \(\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/);
+  });
+});
