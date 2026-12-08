@@ -1109,6 +1109,12 @@ describe('what a constrained local run sends first (#364)', () => {
    */
   const BUTTON_PARTS_BYTES = 50;
   /**
+   * The Split hero's Proportions (5-7, 6-6, 7-5 or 4-8 columns of the site's grid) and its Copy and Image container
+   * parts (#4903): the section run's style tool names them in its part list and its schema, 201 bytes measured on the
+   * section run.
+   */
+  const SPLIT_HERO_GRID_BYTES = 210;
+  /**
    * request_tools (#2342): the groups of tools a request may ask for in any language, in a small model's grammar, its
    * signature and its brief, 608 bytes measured on the section run; and the domains a small model asks for itself
    * (#3863), Undo and Redo and find and replace on that run, 50 more.
@@ -1306,6 +1312,7 @@ describe('what a constrained local run sends first (#364)', () => {
         EASING_BYTES +
         START_BYTES +
         BUTTON_PARTS_BYTES +
+        SPLIT_HERO_GRID_BYTES +
         REQUEST_TOOLS_BYTES +
         HEADING_ENTRANCE_BYTES +
         PARALLAX_BYTES +
@@ -1340,7 +1347,7 @@ describe('what a constrained local run sends first (#364)', () => {
       themeCode: 0,
       uses: ASSET_USES_BYTES,
       choices: CHOICES_BYTES,
-      parts: BUTTON_PARTS_BYTES,
+      parts: BUTTON_PARTS_BYTES + SPLIT_HERO_GRID_BYTES,
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
