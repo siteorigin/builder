@@ -513,6 +513,11 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
     expect(clipKeys.clipKeyIsEditors('paste', null, body)).toBe(true);
   });
 
+  it('leaves ⌘V to the Assets library, which takes pictures pasted on it (#4641)', () => {
+    expect(clipKeys.clipKeyIsEditors('paste', inside('[data-assets-paste]'), body)).toBe(false);
+    expect(clipKeys.clipKeyIsEditors('paste', inside('.assets', '[data-assets-paste]'), body)).toBe(false);
+  });
+
   it('keeps ⌘C to the page, Layers, the Pages list, the chip and the selection’s own heading', () => {
     for (const control of [body, layers, inside('.canvas'), inside('.ov-chip'), pagesTree, inside('.insp-head')])
       expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(true);

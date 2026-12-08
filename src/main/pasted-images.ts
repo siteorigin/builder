@@ -1,5 +1,6 @@
 /**
- * Images pasted into the AI Chat composer with no file of their own, such as a screenshot on the clipboard (#1410).
+ * Images pasted into the AI Chat composer (#1410), or straight into Assets (#4641), with no file of their own, such as a
+ * screenshot on the clipboard.
  * Each paste's pictures are written to a private folder of their own in the system's temporary folder, so the verified
  * importer reads them as it reads dropped files (review included). Pictures downloaded by address (url-images.ts) are kept the same way. The folder goes once the import is done with it,
  * and every one left goes when the editor's page is replaced or gone (it can release none) and when the app quits.
@@ -9,6 +10,7 @@ import { rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { MAX_URL_IMAGES } from '@shared/api';
 
 /** The pictures a paste can carry, by type, with the extension the importer knows each one by. */
 export const PASTED_IMAGE_TYPES: Readonly<Record<string, string>> = {
@@ -18,8 +20,10 @@ export const PASTED_IMAGE_TYPES: Readonly<Record<string, string>> = {
   'image/webp': 'webp',
   'image/avif': 'avif'
 };
-/** The most pictures one paste writes: a message carries at most four, so more is never asked for. */
+/** The most pictures one paste writes for a message: a message carries at most four, so more is never asked for. */
 export const MAX_PASTED_IMAGES = 4;
+/** The most pictures one paste into Assets writes (#4641): as many as one import from the web takes. */
+export const MAX_ASSET_PASTED_IMAGES = MAX_URL_IMAGES;
 /** The largest picture written: the largest photo the importer reads (it stores a web-sized copy of a big one). */
 export const MAX_PASTED_BYTES = 64 * 1024 * 1024;
 /** The most pastes written and not yet released: more is a renderer that never releases them. */
@@ -30,12 +34,18 @@ export interface PastedImage {
   bytes: Uint8Array;
 }
 
+/** Where a paste's pictures go: the AI Chat composer's message, or straight into Assets. */
+export type PasteInto = 'chat' | 'assets';
+
 export type StageResult = { ok: true; batch: string; paths: string[] } | { ok: false; message: string };
 
 /** One paste's pictures as sent over IPC: anything else is refused before a file is written. */
-export function readPasted(files: unknown): PastedImage[] | string {
+export function readPasted(files: unknown, into: PasteInto = 'chat'): PastedImage[] | string {
   if (!Array.isArray(files) || !files.length) return 'There was no image to paste.';
-  if (files.length > MAX_PASTED_IMAGES) return `A message carries at most ${MAX_PASTED_IMAGES} images. Paste fewer at once.`;
+  if (into === 'assets') {
+    if (files.length > MAX_ASSET_PASTED_IMAGES)
+      return `Paste up to ${MAX_ASSET_PASTED_IMAGES} images at a time. ${files.length} were pasted, so none were added.`;
+  } else if (files.length > MAX_PASTED_IMAGES) return `A message carries at most ${MAX_PASTED_IMAGES} images. Paste fewer at once.`;
   const out: PastedImage[] = [];
   for (const f of files as unknown[]) {
     const o = f as { type?: unknown; bytes?: unknown } | null;
@@ -65,12 +75,18 @@ export class PastedImages {
 
   constructor(private readonly root: () => string = tmpdir) {}
 
-  /** Write one paste's pictures, named as Assets will list them. */
-  async stage(files: unknown): Promise<StageResult> {
-    const read = readPasted(files);
+  /** Write one paste's pictures, named as Assets will list them, for a message or (`into` 'assets') the library itself. */
+  async stage(files: unknown, into: unknown = 'chat'): Promise<StageResult> {
+    const read = readPasted(files, into === 'assets' ? 'assets' : 'chat');
     if (typeof read === 'string') return { ok: false, message: read };
     if (this.batches.size >= MAX_PASTED_BATCHES)
-      return { ok: false, message: 'Too many pasted images are still being added. Paste again once they show under your message.' };
+      return {
+        ok: false,
+        message:
+          into === 'assets'
+            ? 'Too many pasted images are still being added. Paste again once they show in Assets.'
+            : 'Too many pasted images are still being added. Paste again once they show under your message.'
+      };
     // Held before anything is awaited, so the cap counts it and a release meanwhile removes what it goes on to make.
     const batch = randomUUID();
     const entry: Batch = { dir: null, reading: 1, release: new AbortController() };

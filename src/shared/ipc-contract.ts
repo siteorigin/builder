@@ -558,7 +558,7 @@ export const IPC = {
       })
     )
   ),
-  'project:stagePastedImages': ch('project.stagePastedImages', arrayOf(shape({ type: str, bytes }))),
+  'project:stagePastedImages': ch('project.stagePastedImages', arrayOf(shape({ type: str, bytes })), opt(oneOf('chat', 'assets'))),
   'project:releasePastedImages': ch('project.releasePastedImages', str),
   'project:downloadImages': ch('project.downloadImages', str, strings),
   'project:exportComponent': ch('project.exportComponent', str),

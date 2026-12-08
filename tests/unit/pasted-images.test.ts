@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_PASTED_BATCHES, MAX_PASTED_BYTES, PastedImages, readPasted } from '../../src/main/pasted-images';
+import { MAX_ASSET_PASTED_IMAGES, MAX_PASTED_BATCHES, MAX_PASTED_BYTES, PastedImages, readPasted } from '../../src/main/pasted-images';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -58,6 +58,30 @@ describe('pasted images written for the importer (#1410)', () => {
     expect(readPasted(Array.from({ length: 5 }, () => ({ type: 'image/png', bytes: png })))).toMatch(/at most 4/);
     expect(await pasted.stage([{ type: 'image/tiff', bytes: png }])).toEqual({ ok: false, message: expect.stringMatching(/Only PNG/) });
     expect(readdirSync(root)).toHaveLength(0);
+  });
+
+  it('takes up to twenty pictures pasted straight into Assets, where a message takes four (#4641)', async () => {
+    const { root, pasted } = store();
+    const many = (n: number) => Array.from({ length: n }, () => ({ type: 'image/png', bytes: png }));
+    expect(MAX_ASSET_PASTED_IMAGES).toBe(20);
+    expect(readPasted(many(5), 'assets')).toHaveLength(5);
+    expect(readPasted(many(20), 'assets')).toHaveLength(20);
+    expect(readPasted(many(21), 'assets')).toMatch(/Paste up to 20 images at a time\. 21 were pasted, so none were added/);
+    // The byte limit and the types are the same wherever a paste goes.
+    expect(readPasted([{ type: 'image/png', bytes: new Uint8Array(MAX_PASTED_BYTES + 1) }], 'assets')).toMatch(/larger than 64 MB/);
+    expect(readPasted([{ type: 'image/tiff', bytes: png }], 'assets')).toMatch(/Only PNG/);
+    // Anything but Assets is a message's paste.
+    expect(await pasted.stage(many(5), 'elsewhere')).toEqual({ ok: false, message: expect.stringMatching(/at most 4/) });
+    expect(await pasted.stage(many(21), 'assets')).toEqual({ ok: false, message: expect.stringMatching(/Paste up to 20/) });
+    expect(readdirSync(root)).toHaveLength(0);
+    const twenty = await pasted.stage(many(20), 'assets');
+    expect(twenty.ok && twenty.paths.map((p) => basename(p))).toEqual(Array.from({ length: 20 }, (_, i) => `Pasted image ${i + 1}.png`));
+    // Released once the import is done with it, its folder goes.
+    if (twenty.ok) await pasted.release(twenty.batch);
+    expect(readdirSync(root)).toHaveLength(0);
+    // The batch cap holds for Assets too, and says where the pictures will show.
+    for (let i = 0; i < MAX_PASTED_BATCHES; i++) expect((await pasted.stage(many(1), 'assets')).ok).toBe(true);
+    expect(await pasted.stage(many(1), 'assets')).toEqual({ ok: false, message: expect.stringMatching(/once they show in Assets/) });
   });
 
   it('writes no more pastes than a renderer has left unreleased room for', async () => {
