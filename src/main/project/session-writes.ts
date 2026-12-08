@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
-import { existsSync, promises as fs, statSync } from 'node:fs';
+import { promises as fs, statSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
@@ -324,6 +324,23 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
   }
 }
 
+/**
+ * The versions in `named` (by hash) that are not stored in History yet, each looked for once, several at a time, off
+ * the main thread. One that cannot be looked at is stored again: writing a version is always safe, as it is named by
+ * its content.
+ */
+export async function unstoredBlobs(session: Pick<WritesHost, 'local'>, named: Map<string, string>): Promise<Map<string, string>> {
+  const versions = [...named];
+  perf.count('files.stats', versions.length);
+  const stored = await inBatches(versions, ([h]) =>
+    fs.access(session.local('history', 'blobs', `${h}.json`)).then(
+      () => true,
+      () => false
+    )
+  );
+  return new Map(versions.filter((_, i) => !stored[i]));
+}
+
 export async function writeState(session: WritesHost, next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
   session.journalInPlace = false;
   // Frozen now, as it will be once it is the project: generated and serialized as it will stay.
@@ -351,11 +368,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   const changed: Record<string, { before: string | null; after: string | null }> = {};
   const writes: Array<{ path: string; blob: string; content: string; before: string | null }> = [];
   const deletes: Array<{ path: string; before: string }> = [];
-  // The versions this change's journal and History step name that are not stored yet: stored with the journal.
-  const blobs = new Map<string, string>();
+  // Every version this change's journal and History step name, by hash, each once: looked for together below.
+  const named = new Map<string, string>();
   const blobOf = (content: string) => {
     const h = sha(content);
-    if (!blobs.has(h) && !existsSync(session.local('history', 'blobs', `${h}.json`))) blobs.set(h, content);
+    if (!named.has(h)) named.set(h, content);
     return h;
   };
   for (const [path, content] of rewritten) {
@@ -406,6 +423,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       const a = rebased.get(path);
       if (b !== a) step[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
     }
+  // The versions named that are not stored yet: stored with the journal. Saves and sweeps take turns (serialize), so
+  // none found here is swept before the journal or History that names it is on disk.
+  const blobs = await unstoredBlobs(session, named);
   // Authored sources go before the definitions that name them, so a component's definition is never missing
   // beside its source part way through a delete: recovery can then tell that from a definition deleted outside.
   // Entries go before their collection's settings for the same reason: an entry is never left without the collection
@@ -1221,10 +1241,16 @@ export async function publishGeneratedNow(
   const variantsChanged = new Set<string>();
   for (const [i, { path, content, abs }] of variants.entries()) {
     if (keptExternal.has(path)) {
-      const variant = safeJoin(devRoot, path);
-      perf.count('fs.syncCalls');
-      if (existsSync(variant)) {
-        await fs.rm(variant, { force: true });
+      // Removed if it is there, in one call: a variant already gone (or a folder on its path that is a file) leaves
+      // nothing to drop.
+      const dropped = await fs.rm(safeJoin(devRoot, path)).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+          throw e;
+        }
+      );
+      if (dropped) {
         session.seenOnDisk.delete(abs);
         // The preview may have cached the variant; touching the real file makes it load that file instead.
         const now = new Date();
