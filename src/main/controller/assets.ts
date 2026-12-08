@@ -54,6 +54,7 @@ import { familyKey, installedFonts } from '@catalogue/fonts';
 import { getTheme } from '@catalogue/index';
 import { readPackFile } from '../packs/files';
 import { createHash } from 'node:crypto';
+import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
 import { libraryFamily } from '@catalogue/font-library';
 import { themeFontSampleFace } from '@catalogue/fonts';
@@ -88,7 +89,8 @@ async function readProjectFont(dir: string, a: AssetRecord): Promise<Buffer | nu
     try {
       const st = await fh.stat();
       if (!st.isFile() || st.size > MAX_FONT_FILE) return null;
-      return await fh.readFile();
+      // Never more than the cap, though the file grow after its stat.
+      return await readAtMost(fh, st.size, MAX_FONT_FILE);
     } finally {
       await fh.close();
     }
@@ -123,8 +125,9 @@ function typographyOf(bytes: Buffer): Promise<FontTypography | null> {
   }
   hit = fontTypography(bytes);
   typographyCache.set(key, hit);
-  // A file that could not be read is asked about afresh next time.
-  void hit.then((r) => r ?? typographyCache.delete(key));
+  // A file that could not be read is asked about afresh next time, unless a newer ask has taken its place.
+  const asking = hit;
+  void hit.then((r) => r ?? (typographyCache.get(key) === asking && typographyCache.delete(key)));
   if (typographyCache.size > TYPOGRAPHY_CACHE_MAX) typographyCache.delete(typographyCache.keys().next().value!);
   return hit;
 }

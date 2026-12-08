@@ -146,7 +146,8 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
     const h4 = await labels('text.h4');
     await page.locator('#site-styles-panel-tok-text .ss-text[data-token-id="text.h3"] .ss-text-toggle').click();
     expect(h4).toEqual(await labels('text.h3'));
-    expect(h4).toHaveLength(6);
+    // Font, size, weight, case, line height, letter spacing, and its OpenType features and variable axes (#4527).
+    expect(h4).toHaveLength(8);
     // Its font is the text's around it, one choice among the fonts; its size is the CSS it is written in, not pixels.
     await row().locator('.ss-text-toggle').click();
     const font = row().locator('select').first();

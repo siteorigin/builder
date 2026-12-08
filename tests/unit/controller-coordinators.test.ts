@@ -218,6 +218,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'importAssets',
       'fontFile',
       'themeFontFace',
+      'fontTypography',
       'webCopyPlan',
       'makeWebCopy',
       'editImage',

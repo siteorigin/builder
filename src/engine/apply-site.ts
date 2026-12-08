@@ -422,9 +422,7 @@ export function tokenCreate(state: ProjectState, op: Op<'token.create'>): OpResu
     // Only the text-style keys are kept, so nothing else can change how the style is generated.
     op = {
       ...op,
-      value: Object.fromEntries(
-        ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'].filter((k) => v[k] !== undefined).map((k) => [k, v[k]])
-      )
+      value: Object.fromEntries(TEXT_KEYS.filter((k) => v[k] !== undefined).map((k) => [k, v[k]]))
     };
   }
   // Custom IDs carry a "custom-" step so a later theme token can never take the same name.

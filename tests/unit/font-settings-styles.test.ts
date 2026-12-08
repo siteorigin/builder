@@ -21,7 +21,7 @@ describe('a text style’s OpenType features and variable axes', () => {
     expect(style(s, 'text.h1')).toMatchObject({ features: '"smcp" 1, "tnum" 1', variations: '"opsz" 32.5' });
     s = run(s, { type: 'token.set', tokenId: 'text.h1', value: { size: '3rem' } });
     expect(style(s, 'text.h1')).toMatchObject({ size: '3rem', features: '"smcp" 1, "tnum" 1', variations: '"opsz" 32.5' });
-    expect(textMetrics(effectiveTokens(s), 'text.h1')).toMatchObject({ features: '"smcp" 1, "tnum" 1' });
+    expect(textMetrics(effectiveTokens(s), 'text.h1')).toMatchObject({ features: '"smcp" 1, "tnum" 1', variations: '"opsz" 32.5' });
   });
 
   it('takes them away for null, an empty value or normal', () => {
@@ -29,6 +29,9 @@ describe('a text style’s OpenType features and variable axes', () => {
     s = run(s, { type: 'token.set', tokenId: 'text.body', value: { features: null, variations: 'normal' } });
     expect(style(s, 'text.body')).not.toHaveProperty('features');
     expect(style(s, 'text.body')).not.toHaveProperty('variations');
+    s = run(s, { type: 'token.set', tokenId: 'text.body', value: { features: '"onum" 1' } });
+    s = run(s, { type: 'token.set', tokenId: 'text.body', value: { features: '' } });
+    expect(style(s, 'text.body')).not.toHaveProperty('features');
   });
 
   it('refuses anything that is not tags and numbers', () => {
@@ -43,6 +46,31 @@ describe('a text style’s OpenType features and variable axes', () => {
       expect(() => run(fresh(), { type: 'token.set', tokenId: 'text.h2', value }), JSON.stringify(value)).toThrow(
         /Features must|Variations must/
       );
+  });
+
+  it('keeps them on a new text style started from one that has them', () => {
+    const s = fresh();
+    const from = textMetrics(effectiveTokens(s), 'text.h2')!;
+    const made = run(s, {
+      type: 'token.create',
+      group: 'text',
+      label: 'Figures',
+      value: { ...from, features: '"tnum" 1', variations: '"wdth" 90' }
+    });
+    const custom = made.tokens.custom.find((t) => t.label === 'Figures')!;
+    expect(custom.value).toMatchObject({ features: '"tnum" 1', variations: '"wdth" 90' });
+  });
+
+  it('writes nothing of a hand-edited value that is not one, and never fails to write the stylesheet over it', () => {
+    const s = fresh();
+    const h1 = textMetrics(effectiveTokens(s), 'text.h1')!;
+    s.tokens.overrides['text.h1'] = { ...h1, features: ['"tnum" 1'], variations: { toString: null } } as unknown as TextStyleValue;
+    const css = generateTokensCss(s);
+    expect(css).toContain('--so-text-h1-features: normal;');
+    expect(css).toContain('--so-text-h1-variations: normal;');
+    // An edit of another metric lets the broken values go rather than refusing.
+    const fixed = run(s, { type: 'token.set', tokenId: 'text.h1', value: { size: '3rem' } });
+    expect(style(fixed, 'text.h1')).not.toHaveProperty('features');
   });
 
   it('writes a variable for each in tokens.css, normal where none is set', () => {
@@ -60,6 +88,10 @@ describe('a text style’s OpenType features and variable axes', () => {
     const css = generateTokensCss(s);
     expect(css).toMatch(/body \{\n\tfont-feature-settings: var\(--so-text-body-features\);\n\}/);
     expect(css).not.toContain('font-variation-settings: var(');
+    const both = generateTokensCss(run(s, { type: 'token.set', tokenId: 'text.body', value: { variations: '"opsz" 14' } }));
+    expect(both).toMatch(
+      /body \{\n\tfont-feature-settings: var\(--so-text-body-features\);\n\tfont-variation-settings: var\(--so-text-body-variations\);\n\}/
+    );
   });
 });
 
@@ -73,6 +105,7 @@ describe('OpenType features and variable axes on a text element', () => {
     expect(styleToCss('fontFeatureSettings', `"tnum" on, 'liga' 0`)).toEqual(['font-feature-settings: "tnum" 1, "liga" 0']);
     expect(styleToCss('fontVariationSettings', '"opsz" 24, "wdth" 87.5')).toEqual(['font-variation-settings: "opsz" 24, "wdth" 87.5']);
     expect(styleToCss('fontFeatureSettings', 'normal')).toEqual(['font-feature-settings: normal']);
+    expect(styleToCss('fontVariationSettings', 'normal')).toEqual(['font-variation-settings: normal']);
     expect(styleToCss('fontFeatureSettings', '"tnum" 1; color: red')).toEqual([]);
     expect(styleToCss('fontVariationSettings', '"opsz" x')).toEqual([]);
     expect(cssNames('fontFeatureSettings', '"tnum" 1')).toEqual(['font-feature-settings']);
@@ -81,7 +114,7 @@ describe('OpenType features and variable axes on a text element', () => {
   it('are checked as tags and numbers', () => {
     expect(validateStyleValue('fontFeatureSettings', '"smcp" 1, "c2sc" 1')).toBeNull();
     expect(validateStyleValue('fontFeatureSettings', 'smcp')).toMatch(/four-letter feature tags/);
-    expect(validateStyleValue('fontVariationSettings', '"slnt" -10')).toBeNull();
+    expect(validateStyleValue('fontVariationSettings', '"slnt" -10, "wdth" 87.5')).toBeNull();
     expect(validateStyleValue('fontVariationSettings', '"slnt"')).toMatch(/four-letter axis tags/);
   });
 

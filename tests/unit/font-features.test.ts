@@ -19,6 +19,8 @@ describe('OpenType feature and variation settings (#4527)', () => {
 
   it('reads font-variation-settings, every axis given a number', () => {
     expect(parseSettings('"opsz" 32, "wdth" 87.5, "GRAD" -50', 'variations')).toEqual({ opsz: 32, wdth: 87.5, GRAD: -50 });
+    expect(parseSettings('"opsz" -99999', 'variations')).toBeNull();
+    expect(parseSettings('"tnum" OFF, "smcp" On', 'features')).toEqual({ tnum: 0, smcp: 1 });
     expect(parseSettings('"opsz"', 'variations')).toBeNull();
     expect(parseSettings('"wdth" on', 'variations')).toBeNull();
   });
@@ -95,7 +97,30 @@ describe('OpenType feature and variation settings (#4527)', () => {
     // Italic text is set in the italic face alone, which has no tabular figures.
     expect(familyTypography(family, 'italic')).toEqual({ features: ['liga'], axes: [{ tag: 'GRAD', min: 0, max: 10, default: 0 }] });
     expect(familyTypography({ faces: [face('normal', [], [], false)] })).toBeNull();
+    // A family with no italic face draws italic text with its upright ones, as the browser does.
+    expect(familyTypography({ faces: [face('normal', ['tnum'], [])] }, 'italic')?.features).toEqual(['tnum']);
     expect(familyTypography(null)).toBeNull();
+  });
+
+  it('reads the files of the weight the text is drawn at, the nearest when none draws it', () => {
+    const at = (weight: string, features: string[], axes: Array<[string, number, number]> = []) => ({
+      style: 'normal' as const,
+      weight,
+      typography: { features, axes: axes.map(([tag, min, max]) => ({ tag, min, max, default: min })) }
+    });
+    const family = {
+      faces: [at('400', ['smcp'], [['opsz', 8, 72]]), at('400', ['tnum']), at('700', ['liga'], [['opsz', 80, 100]])]
+    };
+    // 400's two subsets, its features both and its optical size: 700's face, with a range of its own, plays no part.
+    expect(familyTypography(family, 'normal', 400)).toEqual({
+      features: ['smcp', 'tnum'],
+      axes: [{ tag: 'opsz', min: 8, max: 72, default: 8 }]
+    });
+    expect(familyTypography(family, 'normal', 700)?.features).toEqual(['liga']);
+    expect(familyTypography(family, 'normal', 600)?.features).toEqual(['liga']);
+    expect(familyTypography(family, 'normal', 500)?.features).toEqual(['smcp', 'tnum']);
+    // A variable face draws every weight in its range.
+    expect(familyTypography({ faces: [at('100 900', ['ss01']), at('400', ['zero'])] }, 'normal', 650)?.features).toEqual(['ss01']);
   });
 
   it('groups every offered feature under one of the four groups, each tag once', () => {

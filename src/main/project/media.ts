@@ -806,53 +806,81 @@ export async function fontCoverage(buf: Buffer): Promise<FontCoverage | null> {
 
 /** Most feature records a layout table's feature list is read for: real fonts list a few hundred at most. */
 const MAX_FEATURE_RECORDS = 4096;
+/** Most axes a font's fvar is read for: real fonts have a handful, and the registered and custom ones together a few dozen. */
+const MAX_AXES = 64;
 
-/** The feature tags a GSUB or GPOS table's feature list names. Empty when it has none that can be read. */
+/** The feature tags a GSUB or GPOS table (version 1) lists. Empty when it has none that can be read. */
 function layoutFeatures(table: Buffer | undefined): string[] {
-  if (!table || table.length < 10) return [];
+  if (!table || table.length < 10 || table.readUInt16BE(0) !== 1) return [];
   const list = table.readUInt16BE(6);
-  if (!list || list + 2 > table.length) return [];
+  // The list sits after the table's header, never inside it.
+  if (list < 10 || list + 2 > table.length) return [];
   const count = Math.min(table.readUInt16BE(list), MAX_FEATURE_RECORDS);
-  const out: string[] = [];
+  const out = new Set<string>();
   for (let k = 0; k < count; k++) {
     const r = list + 2 + k * 6;
     if (r + 6 > table.length) break;
     const tag = table.toString('latin1', r, r + 4);
-    if (isTag(tag)) out.push(tag);
+    if (isTag(tag)) out.add(tag);
   }
-  return out;
+  return [...out];
 }
 
-/** A variable font's axes, from its `fvar` table, named from its `name` table where it names them. */
+/** A font's name records by ID, read once: the first a Windows or Unicode record gives, else a Macintosh one. */
+function nameIndex(name: Buffer | undefined): (id: number) => string | null {
+  const byId = new Map<number, string>();
+  if (!name || name.length < 6) return () => null;
+  const count = Math.min(name.readUInt16BE(2), Math.floor((name.length - 6) / 12));
+  const strings = name.readUInt16BE(4);
+  const mac = new Map<number, string>();
+  for (let k = 0; k < count; k++) {
+    const r = 6 + k * 12;
+    const platform = name.readUInt16BE(r);
+    const id = name.readUInt16BE(r + 6);
+    const length = name.readUInt16BE(r + 8);
+    const offset = strings + name.readUInt16BE(r + 10);
+    if (offset + length > name.length) continue;
+    const raw = name.subarray(offset, offset + length);
+    if ((platform === 3 || platform === 0) && !byId.has(id) && length % 2 === 0) {
+      const swapped = Buffer.from(raw);
+      swapped.swap16();
+      byId.set(id, swapped.toString('utf16le').trim());
+    } else if (platform === 1 && !mac.has(id)) mac.set(id, raw.toString('latin1').trim());
+  }
+  return (id) => byId.get(id) ?? mac.get(id) ?? null;
+}
+
+/**
+ * A variable font's axes, from its `fvar` table, named from its `name` table where it names them. An axis the font
+ * marks hidden (flag 1), one it means to be set only through another, is kept marked, so a saved value on it is known
+ * to be the font's, but offered no slider.
+ */
 function fontAxes(fvar: Buffer | undefined, name: Buffer | undefined): FontAxis[] {
   if (!fvar || fvar.length < 16) return [];
   const at = fvar.readUInt16BE(4);
-  const count = fvar.readUInt16BE(8);
+  const count = Math.min(fvar.readUInt16BE(8), MAX_AXES);
   const size = fvar.readUInt16BE(10);
   if (size < 20) return [];
-  const fixed = (o: number) => Math.round((fvar.readInt32BE(o) / 65536) * 1000) / 1000;
+  const named = nameIndex(name);
+  const fixed = (o: number) => fvar.readInt32BE(o) / 65536;
+  const seen = new Set<string>();
   const out: FontAxis[] = [];
   for (let k = 0; k < count; k++) {
     const a = at + k * size;
     if (a + 20 > fvar.length) break;
     const tag = fvar.toString('latin1', a, a + 4);
-    // An axis the font marks hidden (flag 1) is one it means to be set only through its instances or another axis.
-    if (!isTag(tag) || fvar.readUInt16BE(a + 16) & 1 || out.some((x) => x.tag === tag)) continue;
+    if (!isTag(tag) || seen.has(tag)) continue;
+    seen.add(tag);
     const min = fixed(a + 4);
     const def = fixed(a + 8);
     const max = fixed(a + 12);
     if (!(min <= def && def <= max) || min === max) continue;
-    let label: string | null = null;
-    try {
-      label = name ? nameString(name, [fvar.readUInt16BE(a + 18)]) : null;
-    } catch {
-      label = null;
-    }
-    const clean = label
+    const clean = named(fvar.readUInt16BE(a + 18))
       ?.replace(/[^\p{L}\p{N} _-]/gu, '')
       .trim()
       .slice(0, 40);
-    out.push({ tag, min, max, default: def, ...(clean ? { name: clean } : {}) });
+    const hidden = (fvar.readUInt16BE(a + 16) & 1) === 1;
+    out.push({ tag, min, max, default: def, ...(clean ? { name: clean } : {}), ...(hidden ? { hidden: true as const } : {}) });
   }
   return out;
 }

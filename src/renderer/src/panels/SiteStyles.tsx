@@ -2225,6 +2225,7 @@ export function SiteStyles() {
             label={`OpenType features of ${t.label}`}
             value={v.features}
             stack={stack}
+            weight={v.weight}
             onSet={(features) => set(t.id, { features })}
           />
         ))}
@@ -2235,6 +2236,7 @@ export function SiteStyles() {
             label={`Variable axes of ${t.label}`}
             value={v.variations}
             stack={stack}
+            weight={v.weight}
             onSet={(variations) => set(t.id, { variations })}
             onLive={(variations) => live(t.id, variations ? { variations } : null)}
           />

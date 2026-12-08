@@ -1,5 +1,5 @@
 import './StyleControls.css';
-import { FontSettingsField, textFontStack } from './FontSettingsControl';
+import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -54,6 +54,7 @@ import {
   cornerRules,
   winningRival,
   stylePropBindingError,
+  textWeight,
   validateStyleValue,
   withColumnSizes,
   wrapApplies,
@@ -1216,17 +1217,33 @@ export function StyleControls({
             />
           ) : p.kind === 'fontFeatures' || p.kind === 'fontVariations' ? (
             // What the element's font offers (#4527): its own font, else its text style's, else Body's.
-            <FontSettingsField
-              key={`${scope}:${state ?? ''}`}
-              kind={p.kind === 'fontFeatures' ? 'features' : 'variations'}
-              label={label}
-              value={typeof (value ?? under) === 'string' ? String(value ?? under) : undefined}
-              stack={textFontStack(tokens, own.fontFamily ?? shownUnder('fontFamily'), own.textStyle ?? shownUnder('textStyle'))}
-              style={String(own.fontStyle ?? shownUnder('fontStyle') ?? '') === 'italic' ? 'italic' : 'normal'}
-              // Clearing what shows through from elsewhere saves "normal", so it stays cleared here.
-              onSet={(v) => onSet(p.id, v ?? (under !== undefined ? 'normal' : null), undefined, state ?? undefined)}
-              onLive={onPreview && !state ? (v) => v !== null && onPreview(p.id, v) : undefined}
-            />
+            (() => {
+              const kind = p.kind === 'fontFeatures' ? 'features' : 'variations';
+              const textStyle = own.textStyle ?? shownUnder('textStyle');
+              const metrics = textStyleMetrics(tokens, textStyle);
+              // With nothing set here or showing through, the text style's own settings are in effect.
+              const inEffect = typeof under === 'string' ? under : metrics?.[kind];
+              const weight = textWeight(own.fontWeight ?? shownUnder('fontWeight') ?? metrics?.weight);
+              return (
+                <FontSettingsField
+                  key={`${scope}:${state ?? ''}`}
+                  kind={kind}
+                  label={label}
+                  value={typeof value === 'string' ? value : inEffect}
+                  stack={textFontStack(tokens, own.fontFamily ?? shownUnder('fontFamily'), textStyle)}
+                  style={String(own.fontStyle ?? shownUnder('fontStyle') ?? '') === 'italic' ? 'italic' : 'normal'}
+                  weight={Number.isFinite(weight) ? weight : 400}
+                  // Clearing what is in effect from elsewhere saves "normal", so it stays cleared here.
+                  onSet={(v) => onSet(p.id, v ?? (inEffect !== undefined ? 'normal' : null), undefined, state ?? undefined)}
+                  // A drag let go where it began shows what is in effect again.
+                  onLive={
+                    onPreview && !state
+                      ? (v) => onPreview(p.id, v ?? (typeof value === 'string' ? value : (inEffect ?? 'normal')))
+                      : undefined
+                  }
+                />
+              );
+            })()
           ) : (
             <Control
               def={p}

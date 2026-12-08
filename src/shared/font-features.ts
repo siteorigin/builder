@@ -14,6 +14,8 @@ export interface FontAxis {
   default: number;
   /** What the font calls the axis, when its name table says. */
   name?: string;
+  /** The font marks it hidden: one meant to be set through another axis or its instances, so it gets no slider. */
+  hidden?: true;
 }
 
 /** What a font family's files offer: the feature tags their layout tables list, and their variable axes. */
@@ -170,19 +172,32 @@ export function unsupportedTags(settings: Settings, kind: 'features' | 'variatio
   return Object.keys(settings).filter((tag) => !have.has(tag));
 }
 
+/** How far a face's weight (`400`, or a variable range `100 900`) is from a weight: 0 when it draws it. */
+function weightDistance(face: string, weight: number): number {
+  const [low, high = low] = face.trim().split(/\s+/).map(Number);
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return Infinity;
+  return weight < low ? low - weight : weight > high ? weight - high : 0;
+}
+
 /**
- * What a family offers text set in `style` (#4527): its faces in that style (all of them when it has none), as one. A
- * feature any of them lists is offered, since a family's subsets each list what their characters need; an axis is
- * offered over the range every face that has it shares, so a value never lands outside one of them, and not at all when
- * they share none. Null when no face could be read: then nothing can be said about the font.
+ * What a family offers text set in `style` at `weight` (#4527): the files the browser would draw it with, as one. Those
+ * are the faces in that style (all of them when it has none) nearest the weight, as CSS matches faces, each of them one
+ * subset of the family's characters. A feature any of them lists is offered, since each subset lists what its
+ * characters need; an axis is offered over the range every face that has it shares, so a value never lands outside one
+ * of them, and not at all when they share none. Null when none of those files could be read: then nothing can be said
+ * about the font.
  */
 export function familyTypography(
   family: FamilyTypography | null | undefined,
-  style: 'normal' | 'italic' = 'normal'
+  style: 'normal' | 'italic' = 'normal',
+  weight = 400
 ): FontTypography | null {
   if (!family) return null;
   const inStyle = family.faces.filter((f) => f.style === style);
-  const read = (inStyle.length ? inStyle : family.faces).flatMap((f) => (f.typography ? [f.typography] : []));
+  const styled = inStyle.length ? inStyle : family.faces;
+  const nearest = Math.min(...styled.map((f) => weightDistance(f.weight, weight)));
+  const drawn = styled.filter((f) => weightDistance(f.weight, weight) === nearest || nearest === Infinity);
+  const read = drawn.flatMap((f) => (f.typography ? [f.typography] : []));
   if (!read.length) return null;
   const features = new Set<string>();
   const axes = new Map<string, FontAxis | null>();

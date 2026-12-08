@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
 import {
   AXES_SET_ELSEWHERE,
@@ -24,24 +24,25 @@ import { api, useStore } from '../store';
 import './FontSettingsControl.css';
 
 /**
- * What the families' files offer, by project, family and the project's files of it: asked of the main process once,
- * and again when the project gains or loses a file of the family.
+ * What the families' files offer, by project, theme, family and the project's files of it (each by its content and its
+ * face): asked of the main process once, and again when the family's files change.
  */
 const asked = new Map<string, Promise<FamilyTypography | null>>();
 const ASKED_MAX = 64;
 
 /**
- * The OpenType features and variable axes a family's files offer text in `style` (#4527): undefined while they are
- * read, null when the family has no files the site loads (a system font) or none could be read.
+ * The OpenType features and variable axes a family's files offer text in `style` at `weight` (#4527): undefined while
+ * they are read, null when the family has no files the site loads (a system font) or none could be read.
  */
-function useFontTypography(family: string | null, style: 'normal' | 'italic' = 'normal'): FontTypography | null | undefined {
+function useFontTypography(family: string | null, style: 'normal' | 'italic', weight: number): FontTypography | null | undefined {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  // The project's own files of the family, by content: a file added, replaced or removed asks again.
+  // The project's own files of the family, by content and face: a file added, replaced, removed or relabelled asks again.
   const files = useStore((s) => {
     if (!family || !s.snapshot) return '';
     const key = family.trim().toLowerCase();
     const f = projectFontFamilies(s.snapshot.state).find((x) => x.family.toLowerCase() === key);
-    return f ? f.faces.map((a) => a.hash).join(',') : '';
+    const faces = f ? f.faces.map((a) => `${a.hash}:${a.font?.style}:${a.font?.weight}`).join(',') : '';
+    return `${s.snapshot.state.site.themeId}|${faces}`;
   });
   const [answer, setAnswer] = useState<{ key: string; value: FamilyTypography | null } | null>(null);
   const key = family && opening ? `${opening}\n${family}\n${files}` : '';
@@ -50,11 +51,13 @@ function useFontTypography(family: string | null, style: 'normal' | 'italic' = '
     let live = true;
     let ask = asked.get(key);
     if (!ask) {
-      ask = api.project.fontTypography(family, opening).catch(() => null);
-      asked.set(key, ask);
+      const asking = api.project.fontTypography(family, opening).catch(() => null);
+      ask = asking;
+      asked.set(key, asking);
       if (asked.size > ASKED_MAX) asked.delete(asked.keys().next().value!);
-      // An answer that came back empty (the project busy closing) is asked for again next time.
-      void ask.then((r) => r ?? asked.delete(key));
+      // An answer that came back empty (the project busy closing), or with a file that could not be read (one missing
+      // for a moment), is asked for again next time rather than kept.
+      void asking.then((r) => (!r || r.faces.some((f) => !f.typography)) && asked.get(key) === asking && asked.delete(key));
     }
     void ask.then((value) => live && setAnswer({ key, value }));
     return () => {
@@ -63,7 +66,33 @@ function useFontTypography(family: string | null, style: 'normal' | 'italic' = '
   }, [key, family, opening]);
   if (!key) return null;
   if (answer?.key !== key) return undefined;
-  return familyTypography(answer.value, style);
+  return familyTypography(answer.value, style, weight);
+}
+
+/**
+ * Settings as the control edits them: the saved ones, with the changes sent and not yet saved over them, so a second
+ * change made before the first save lands is made to the first. A save that comes back, or anything else changing the
+ * saved value (an undo, another editor), lets go of those sent before it.
+ */
+function useSettings(value: string | undefined, kind: 'features' | 'variations', onSet: (v: string | null) => unknown) {
+  const saved = value ?? '';
+  const sent = useRef<string[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => {
+    const at = sent.current.indexOf(saved);
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1) ?? null);
+  }, [saved]);
+  const shown = pending ?? saved;
+  const settings = useMemo(() => (shown ? (parseSettings(shown, kind) ?? {}) : {}), [shown, kind]);
+  const save = (next: Settings) => {
+    if (sameSettings(next, settings)) return;
+    const css = Object.keys(next).length ? formatSettings(next) : '';
+    sent.current = [...sent.current, css];
+    setPending(css);
+    void onSet(css || null);
+  };
+  return { settings, save };
 }
 
 const sameSettings = (a: Settings, b: Settings) =>
@@ -112,11 +141,7 @@ function FontFeaturesControl({
   /** The new value, or null for none. */
   onSet: (v: string | null) => unknown;
 }) {
-  const saved = useMemo(() => (value ? (parseSettings(value, 'features') ?? {}) : {}), [value]);
-  const save = (next: Settings) => {
-    if (sameSettings(next, saved)) return;
-    void onSet(Object.keys(next).length ? formatSettings(next) : null);
-  };
+  const { settings: saved, save } = useSettings(value, 'features', onSet);
   const toggle = (tag: string, on: boolean) => {
     const next = { ...saved };
     const def = featureDef(tag);
@@ -193,13 +218,21 @@ function AxisSlider({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<number | null>(null);
+  // The drag's value, read when it ends: pointer up, a key let go and leaving the slider can each end one, and only the
+  // first commits it.
+  const dragging = useRef<number | null>(null);
   // A save (or an undo) arriving ends the drag's draft.
   useEffect(() => setDraft(null), [value]);
   const shown = draft ?? value ?? axis.default;
   const commit = () => {
-    if (draft === null) return;
-    if (draft !== value) onCommit(draft);
-    else onLive?.(null);
+    const n = dragging.current;
+    dragging.current = null;
+    if (n === null) return;
+    if (n !== value) onCommit(n);
+    else {
+      setDraft(null);
+      onLive?.(null);
+    }
   };
   return (
     <div className="font-settings-axis">
@@ -230,10 +263,12 @@ function AxisSlider({
         aria-valuetext={`${shownNumber(shown)}, from ${shownNumber(axis.min)} to ${shownNumber(axis.max)}`}
         onChange={(e) => {
           const n = Number(e.target.value);
+          dragging.current = n;
           setDraft(n);
           onLive?.(n);
         }}
         onPointerUp={commit}
+        onPointerCancel={commit}
         onKeyUp={commit}
         onBlur={commit}
       />
@@ -263,17 +298,14 @@ function FontVariationsControl({
   /** The value while an axis is dragged, before its save; null when the drag ends where it began. */
   onLive?: (v: string | null) => void;
 }) {
-  const saved = useMemo(() => (value ? (parseSettings(value, 'variations') ?? {}) : {}), [value]);
+  const { settings: saved, save } = useSettings(value, 'variations', onSet);
   const withAxis = (tag: string, n: number | null) => {
     const next = { ...saved };
     if (n === null) delete next[tag];
     else next[tag] = n;
     return next;
   };
-  const save = (next: Settings) => {
-    if (!sameSettings(next, saved)) void onSet(Object.keys(next).length ? formatSettings(next) : null);
-  };
-  const axes = font ? font.axes.filter((a) => !AXES_SET_ELSEWHERE.has(a.tag)) : [];
+  const axes = font ? font.axes.filter((a) => !a.hidden && !AXES_SET_ELSEWHERE.has(a.tag)) : [];
   const missing = new Set(unsupportedTags(saved, 'variations', font));
   const others = Object.keys(saved).filter((tag) => !axes.some((a) => a.tag === tag));
   return (
@@ -319,6 +351,12 @@ const textStyleId = (v: unknown): string | null =>
       ? v.trim()
       : null;
 
+/** The metrics of the text style a `textStyle` value names, or null. */
+export const textStyleMetrics = (tokens: TokenDef[], textStyle: unknown) => {
+  const id = textStyleId(textStyle);
+  return id ? textMetrics(tokens, id) : null;
+};
+
 /**
  * The font stack text is set in: its own font (a font style's or a stack), else its text style's, else Body's, as a
  * theme sets the page's text. Null when none names one.
@@ -345,6 +383,7 @@ export function FontSettingsField({
   value,
   stack,
   style = 'normal',
+  weight = 400,
   onSet,
   onLive
 }: {
@@ -356,11 +395,13 @@ export function FontSettingsField({
   /** The font stack the text is set in, or null when nothing names one. */
   stack: string | null;
   style?: 'normal' | 'italic';
+  /** The weight the text is drawn at, which picks the font's file among its weights. */
+  weight?: number;
   onSet: (v: string | null) => unknown;
   onLive?: (v: string | null) => void;
 }) {
   const family = stack ? (fontFamilies(stack)[0] ?? null) : null;
-  const font = useFontTypography(family, style);
+  const font = useFontTypography(family, style, Number.isFinite(weight) ? weight : 400);
   const fontName = stack ? familyName(stack) : 'The font';
   return kind === 'features' ? (
     <FontFeaturesControl id={id} label={label} value={value} font={font} fontName={fontName} onSet={onSet} />

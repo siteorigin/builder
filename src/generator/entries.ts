@@ -230,6 +230,8 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3,
 		line-height: var(--so-text-h2-line-height, 1.2);
 		font-weight: var(--so-text-h2-weight, 600);
 		letter-spacing: var(--so-text-h2-tracking, normal);
+		font-feature-settings: var(--so-text-h2-features, normal);
+		font-variation-settings: var(--so-text-h2-variations, normal);
 	}
 	:global(.so-article-body .so-rich__figure) {
 		margin-block: var(--so-space-xl, 2rem);

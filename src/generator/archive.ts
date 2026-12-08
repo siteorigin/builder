@@ -658,6 +658,8 @@ font-size: var(--so-text-eyebrow-size, 0.78rem);
 line-height: var(--so-text-eyebrow-line-height, 1.4);
 font-weight: var(--so-text-eyebrow-weight, 600);
 letter-spacing: var(--so-text-eyebrow-tracking, 0.12em);
+font-feature-settings: var(--so-text-eyebrow-features, normal);
+font-variation-settings: var(--so-text-eyebrow-variations, normal);
 text-transform: var(--so-text-eyebrow-transform, uppercase);
 color: var(--so-color-brand, inherit);`
   ],
@@ -694,6 +696,8 @@ font-size: var(--so-text-h1-size, 2.5rem);
 line-height: var(--so-text-h1-line-height, 1.1);
 font-weight: var(--so-text-h1-weight, 600);
 letter-spacing: var(--so-text-h1-tracking, normal);
+font-feature-settings: var(--so-text-h1-features, normal);
+font-variation-settings: var(--so-text-h1-variations, normal);
 text-transform: var(--so-text-h1-transform, none);`
   ],
   [
@@ -904,7 +908,9 @@ border-radius: var(--so-radius-md, 6px);`
 font-size: var(--so-text-h3-size, 1.2rem);
 line-height: var(--so-text-h3-line-height, 1.35);
 font-weight: var(--so-text-h3-weight, 600);
-letter-spacing: var(--so-text-h3-tracking, normal);`
+letter-spacing: var(--so-text-h3-tracking, normal);
+font-feature-settings: var(--so-text-h3-features, normal);
+font-variation-settings: var(--so-text-h3-variations, normal);`
   ],
   [
     [['.so-archive__title a', 'card']],
@@ -964,7 +970,9 @@ gap: var(--so-space-sm, 0.75rem);`
 font-size: var(--so-text-h2-size, 2rem);
 line-height: var(--so-text-h2-line-height, 1.2);
 font-weight: var(--so-text-h2-weight, 600);
-letter-spacing: var(--so-text-h2-tracking, normal);`
+letter-spacing: var(--so-text-h2-tracking, normal);
+font-feature-settings: var(--so-text-h2-features, normal);
+font-variation-settings: var(--so-text-h2-variations, normal);`
   ],
   [
     [['.so-archive__post-title a', 'post']],
@@ -994,6 +1002,8 @@ font-size: var(--so-text-h4-size, 1.05rem);
 line-height: var(--so-text-h4-line-height, 1.4);
 font-weight: var(--so-text-h4-weight, 600);
 letter-spacing: var(--so-text-h4-tracking);
+font-feature-settings: var(--so-text-h4-features, normal);
+font-variation-settings: var(--so-text-h4-variations, normal);
 text-transform: var(--so-text-h4-transform);`
   ],
   [
@@ -1009,7 +1019,9 @@ text-underline-offset: 0.2em;`
 font-size: var(--so-text-h2-size, 2rem);
 line-height: var(--so-text-h2-line-height, 1.2);
 font-weight: var(--so-text-h2-weight, 600);
-letter-spacing: var(--so-text-h2-tracking, normal);`
+letter-spacing: var(--so-text-h2-tracking, normal);
+font-feature-settings: var(--so-text-h2-features, normal);
+font-variation-settings: var(--so-text-h2-variations, normal);`
   ],
   [[['.so-archive__card--lead :global(.so-archive__image)', 'leadImage']], `border-radius: var(--so-radius-lg, 10px);`],
   [

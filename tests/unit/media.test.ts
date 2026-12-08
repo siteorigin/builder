@@ -888,7 +888,7 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
     ).toEqual(expected);
   });
 
-  it('leaves out hidden and fixed axes and tags that could not be written in CSS, and is empty for a static font', async () => {
+  it('marks hidden axes, leaves out fixed ones and tags that could not be written in CSS, and is empty for a static font', async () => {
     const axes = fvar([
       ['HIDE', 0, 0, 10, true],
       ['FLAT', 5, 5, 5],
@@ -905,9 +905,46 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
       )
     ).toEqual({
       features: ['ss02'],
-      axes: [{ tag: 'opsz', min: 8, max: 72, default: 12 }]
+      axes: [
+        { tag: 'HIDE', min: 0, max: 10, default: 0, hidden: true },
+        { tag: 'opsz', min: 8, max: 72, default: 12 }
+      ]
     });
     expect(await fontTypography(woff([['name', nameTable('X')]]))).toEqual({ features: [], axes: [] });
+  });
+
+  it('keeps an axis’s fractional range as the font gives it, and reads at most 64 axes', async () => {
+    const many = fvar(Array.from({ length: 70 }, (_, k): [string, number, number, number] => [`A${String(k).padStart(3, '0')}`, 0, 0, 1]));
+    const read = await fontTypography(
+      woff([
+        ['name', nameTable('X')],
+        ['fvar', many]
+      ])
+    );
+    expect(read?.axes).toHaveLength(64);
+    const fine = await fontTypography(
+      woff([
+        ['name', nameTable('X')],
+        ['fvar', fvar([['slnt', -12.5, 0, 0.25]])]
+      ])
+    );
+    expect(fine?.axes).toEqual([{ tag: 'slnt', min: -12.5, max: 0.25, default: 0 }]);
+  });
+
+  it('reads no features from a layout table that is not version 1, or whose list would overlap its header', async () => {
+    const v2 = layout(['smcp']);
+    v2.writeUInt16BE(2, 0);
+    const overlapping = layout(['smcp']);
+    overlapping.writeUInt16BE(4, 6);
+    for (const GSUB of [v2, overlapping])
+      expect(
+        await fontTypography(
+          woff([
+            ['name', nameTable('X')],
+            ['GSUB', GSUB]
+          ])
+        )
+      ).toEqual({ features: [], axes: [] });
   });
 
   it('is null, never a throw, for a file it cannot read, and skips a cut layout table', async () => {

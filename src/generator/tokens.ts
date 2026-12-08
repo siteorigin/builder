@@ -246,8 +246,8 @@ export function tokenDeclarations(state: ProjectState): {
       push(`${name}-tracking`, `${ts.tracking}`);
       push(`${name}-transform`, `${ts.transform ?? 'none'}`);
       // Only settings in their one spelling (#4527); anything else is the font's own defaults.
-      push(`${name}-features`, normalSettings(String(ts.features ?? ''), 'features') ?? 'normal');
-      push(`${name}-variations`, normalSettings(String(ts.variations ?? ''), 'variations') ?? 'normal');
+      push(`${name}-features`, (typeof ts.features === 'string' && normalSettings(ts.features, 'features')) || 'normal');
+      push(`${name}-variations`, (typeof ts.variations === 'string' && normalSettings(ts.variations, 'variations')) || 'normal');
     } else {
       push(name, tokenCssValue(t.value));
     }
