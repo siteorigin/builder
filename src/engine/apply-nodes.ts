@@ -1049,8 +1049,9 @@ export function nodeDuplicate(state: ProjectState, op: Op<'node.duplicate'>): Op
   // same list, so the copies stay together after the last of them.
   const at = op.index ?? info.index + 1;
   if (at > info.list.length) fail(`index ${at} is past the end of the list, which has ${info.list.length} items.`);
+  if (op.newNodeId && Object.hasOwn(tree.nodes, op.newNodeId)) fail(`Node "${op.newNodeId}" already exists.`);
   const landed = slotLanding(state, op.owner, tree, info.parentId, info.list);
-  const nid = copySubtree(tree, tree, op.nodeId, state);
+  const nid = copySubtree(tree, tree, op.nodeId, state, undefined, false, undefined, op.newNodeId);
   info.list.splice(at, 0, nid);
   landed([nid]);
   return { nodeId: nid };

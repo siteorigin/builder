@@ -27,7 +27,7 @@ const MOVE_TRIES = 20;
  */
 const CONTROLS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
 /** The bridge's hidden forms ({ form, id }), by the page's form (or null) the copied controls belong to. */
-let moveForms = new Map();
+const moveForms = new Map();
 /** How many times the page may take a copy away from one place before the move ends there (see reconcileMove). */
 const MOVE_LOSSES = 2;
 /** Through the prototype: a form's control named "closest", "matches" or a sibling would hide the form's own. */
@@ -97,7 +97,7 @@ function nearest(els, el, showing) {
   return best;
 }
 /** An element with the link an action wraps it in (Action.svelte), which is part of it wherever it is in its list. */
-function outer(el) {
+export function outer(el) {
   let n = el;
   for (let p = n.parentNode; p && p.nodeType === 1 && MATCHES.call(p, '.so-action:not([data-so-node])'); p = p.parentNode) n = p;
   return n;
@@ -196,30 +196,49 @@ function placeholderFor(m, a, items, showing) {
 }
 
 /**
- * A copy of `unit` to show in its place: nothing in it plays or loads (a video, a map's frame), the ids in it are its
- * own, so a picture's gradient or symbol, or a button's dialog, inside it is found in it rather than in the hidden
- * element, and its form controls are in the bridge's own form, so a checked one never unchecks the page's own and no
- * form of the page sends or checks it.
- */
-/**
  * The id of the hidden form a copied control of the page's form `owner` (null for none) belongs to: one for each, so
- * radio buttons of two forms stay two groups, as on the page.
+ * radio buttons of two forms stay two groups, as on the page. `forms` holds those of one kind of copy (a move's, a
+ * stand-in's), which takes them away with its copies.
  */
-function formFor(owner) {
-  let made = moveForms.get(owner);
+function formFor(owner, forms) {
+  let made = forms.get(owner);
   if (!made?.form.isConnected) {
     // Its id kept apart: a copied control named "id" in it would hide the form's own.
     made = { form: document.createElement('form'), id: `so-move-form-${Math.random().toString(36).slice(2)}` };
     made.form.id = made.id;
     made.form.hidden = true;
     document.body.append(made.form);
-    moveForms.set(owner, made);
+    forms.set(owner, made);
   }
   return made.id;
 }
+/** Take away the hidden forms `forms` holds (see formFor). */
+export function dropForms(forms) {
+  for (const { form } of forms.values()) Element.prototype.remove.call(form);
+  forms.clear();
+}
 function copyOf(unit) {
-  const copy = unit.cloneNode(true);
+  const copy = copyUnit(unit, moveForms);
   copy.setAttribute(MOVE_COPY, '');
+  return copy;
+}
+/** An element's own attributes and id, read as an element's even where a form's control named `attributes` or `id`
+ *  stands in for them on the form. */
+const ATTRIBUTES = Object.getOwnPropertyDescriptor(Element.prototype, 'attributes').get;
+const attrsOf = (el) => [...ATTRIBUTES.call(el)];
+const GET = Element.prototype.getAttribute;
+const SET = Element.prototype.setAttribute;
+const REMOVE = Element.prototype.removeAttribute;
+
+/**
+ * A copy of `unit` to show in its place: nothing in it plays or loads (a video, a map's frame), the ids in it are its
+ * own, so a picture's gradient or symbol, or a button's dialog, inside it is found in it rather than in the hidden
+ * element, and its form controls are in the bridge's own forms (`forms`, see formFor), so a checked one never unchecks
+ * the page's own and no form of the page sends or checks it. Its ids end in `suffix`, one of its own for each copy
+ * shown at once, and nothing in it runs a handler written in its markup. Shared with stand-ins (stand-ins.js).
+ */
+export function copyUnit(unit, forms, suffix = '--so-move') {
+  const copy = unit.cloneNode(true);
   const all = [copy, ...copy.querySelectorAll('*')];
   // The page's own, element for element, as cloned.
   const originals = [unit, ...unit.querySelectorAll('*')];
@@ -234,16 +253,18 @@ function copyOf(unit) {
       el.removeAttribute('autoplay');
       el.setAttribute('preload', 'none');
     }
-    if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i]?.form ?? null));
-    if (el.id) {
-      renamed.set(el.id, `${el.id}--so-move`);
-      el.id = `${el.id}--so-move`;
+    if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i]?.form ?? null, forms));
+    for (const attr of attrsOf(el)) if (attr.localName.startsWith('on')) REMOVE.call(el, attr.name);
+    const id = GET.call(el, 'id');
+    if (id) {
+      renamed.set(id, `${id}${suffix}`);
+      SET.call(el, 'id', `${id}${suffix}`);
     }
   }
   if (renamed.size) {
     const ref = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
     for (const el of all)
-      for (const attr of [...el.attributes]) {
+      for (const attr of attrsOf(el)) {
         let v = attr.value;
         if (v.includes('url(')) v = v.replace(ref, (s, q, id) => (renamed.has(id) ? `url(${q}#${renamed.get(id)}${q})` : s));
         if (attr.localName === 'href' && el instanceof SVGElement && v.startsWith('#') && renamed.has(v.slice(1)))
@@ -285,8 +306,7 @@ function unproject(m) {
   }
   m.shown = [];
   m.copies = new Set();
-  for (const { form } of moveForms.values()) Element.prototype.remove.call(form);
-  moveForms = new Map();
+  dropForms(moveForms);
   for (const el of document.querySelectorAll(`[${MOVE_COPY}]`)) el.remove();
   for (const el of document.querySelectorAll(`[${MOVE_HIDDEN}]`)) el.removeAttribute(MOVE_HIDDEN);
   for (const el of document.querySelectorAll(`[${MOVE_INTO}]`)) el.removeAttribute(MOVE_INTO);

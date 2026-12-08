@@ -18,6 +18,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { placedPanel } from './right-rail';
 import {
+  afterEarly,
   currentOwner,
   focusInLayers,
   focusSelectedRow,
@@ -26,6 +27,7 @@ import {
   lockedGroup,
   planLayers,
   removeCut,
+  waitsForEarly,
   type InsertAt,
   type LayersPlan
 } from './actions';
@@ -217,10 +219,32 @@ export function restoreHeldCopy() {
 /** The opening of the project shown now, or null while none is (or one is closing). */
 const openingNow = () => getState().snapshot?.workspaceKey || null;
 
+/** The Copies and Cuts asked for while the selection is a new element waiting for its save (actions' afterEarly), in
+ *  the order asked: each copies once the project has the element (true), or not at all (false). A Paste asked for
+ *  meanwhile waits for those before it, so it pastes their copy, and only while the author is still where they pressed. */
+let deferred: Promise<boolean> | null = null;
+function defer(run: () => unknown): true {
+  const before = deferred ?? Promise.resolve(true);
+  const wait = afterEarly();
+  const d: Promise<boolean> = Promise.all([before, wait])
+    .then(([, ok]) => {
+      if (ok) run();
+      return ok;
+    })
+    .catch(() => false)
+    .finally(() => {
+      if (deferred === d) deferred = null;
+    });
+  deferred = d;
+  return true;
+}
+
 /** Copy the selected section or element (the whole section when a part of one is selected), or the sections or
  *  elements selected together in Layers; or what `plan` names (a menu's, made as it opened). False when nothing is
  *  selected to copy. */
 export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
+  // A new element selected as the canvas shows it is copied once the project has it (actions' afterEarly).
+  if (waitsForEarly()) return defer(() => copySelection());
   if (!plan) return false;
   const g = plan.group;
   if (g.owner.kind !== 'page') {
@@ -256,6 +280,7 @@ async function cutsSettled(): Promise<void> {
  * the menus never offer it then.
  */
 export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
+  if (waitsForEarly() && cutOffered(getState())) return defer(() => cutSelection());
   if (!plan || !cutOffered(getState())) return false;
   const why = cutRefusal(plan);
   if (why) return (toast(why, 'error'), true);
@@ -409,6 +434,28 @@ export function copyComponent(definitionId: string): boolean {
 export function pasteCopy(follow = focusInLayers()): boolean {
   const opening = openingNow();
   if (!opening) return false;
+  // A Copy or Cut asked for just before is pasted once it has been taken: not if it was dropped, or the author has
+  // moved on meanwhile. In line with them, so a Copy or Cut asked for after it waits for it.
+  if (deferred) {
+    const pressed = getState();
+    const owner = currentOwner();
+    const d: Promise<boolean> = deferred
+      .then((ok) => {
+        if (ok && unmovedSince(pressed, owner, opening)) pasteNow(opening, follow);
+        return ok;
+      })
+      .catch(() => false)
+      .finally(() => {
+        if (deferred === d) deferred = null;
+      });
+    deferred = d;
+    return true;
+  }
+  return pasteNow(opening, follow);
+}
+
+/** Paste now, the latest copy of this project's (see pasteCopy). */
+function pasteNow(opening: string, follow: boolean): boolean {
   leaveOtherOpenings(opening);
   // A copy that was refused is not one to paste (it has said so); a refused latest one falls back to the copy before it.
   if (copied && latest()) {
@@ -480,6 +527,8 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  * only while the author is still where they pressed it. A copied component goes as a fresh placement (pasteComponent).
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
+  // Pasted beside a new element selected as the canvas shows it once the project has it (actions' afterEarly).
+  if (waitsForEarly() && !(await afterEarly())) return;
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
   // with it still there; and only while the author is still on the page (or component) they pressed it on, editing.
   if (cutting.size) {

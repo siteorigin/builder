@@ -1414,7 +1414,7 @@ function offeredOperations(
           : t === 'instance.setProp'
             ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
             : t === 'node.duplicate'
-              ? OPERATION_SCHEMAS[t].omit({ index: true })
+              ? OPERATION_SCHEMAS[t].omit({ index: true, newNodeId: true })
               : t === 'component.create'
                 ? OPERATION_SCHEMAS[t].omit({ definitionId: true })
                 : t === 'component.createCode' && focused
@@ -4728,6 +4728,8 @@ async function runTool(
       // The copy goes right after the original; placing it elsewhere is a node.move of the copy it returns.
       if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined))
         return toolError('INVALID_ARGUMENT', 'node.duplicate does not take an index.');
+      if (ops.some((o) => o.type === 'node.duplicate' && o.newNodeId !== undefined))
+        return toolError('INVALID_ARGUMENT', 'node.duplicate does not take a newNodeId.');
       // Keeping every use's alt text is for the app's own web-sized copies, which are the same picture.
       if (ops.some((o) => o.type === 'asset.replace' && o.keepAlt !== undefined))
         return toolError(
@@ -5760,6 +5762,8 @@ async function runEditLayout(
     return toolError('INVALID_ARGUMENT', 'Operations do not take samplePrices.');
   if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined))
     return toolError('INVALID_ARGUMENT', 'node.duplicate does not take an index.');
+  if (ops.some((o) => o.type === 'node.duplicate' && o.newNodeId !== undefined))
+    return toolError('INVALID_ARGUMENT', 'node.duplicate does not take a newNodeId.');
   if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))
     return toolError('INVALID_ARGUMENT', 'instance.swapComponent does not take allowDrops.');
   const res = await host.apply(ops, a.expectedRevision, labelForOps(ops, state), callId, { collectionWrite: { kind: 'layout', owner } });

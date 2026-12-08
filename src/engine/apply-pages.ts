@@ -566,7 +566,10 @@ function languageLabel(code: string): string {
   return name !== code ? `${name} (${code})` : code;
 }
 
-/** Copy a node subtree from one tree into another, allocating new IDs. Returns the new root ID. */
+/**
+ * Copy a node subtree from one tree into another, allocating new IDs (`rootId`, when given, for the copy of `nodeId`
+ * itself). Returns the new root ID.
+ */
 export function copySubtree(
   from: NodeTree,
   to: NodeTree,
@@ -574,10 +577,11 @@ export function copySubtree(
   state: ProjectState,
   groups = new Map<string, string>(),
   keepAnchors = false,
-  copied?: Map<string, string>
+  copied?: Map<string, string>,
+  rootId?: string
 ): string {
   const idMap = new Map<string, string>();
-  for (const id of subtreeIds(from, nodeId)) idMap.set(id, newId('n'));
+  for (const id of subtreeIds(from, nodeId)) idMap.set(id, id === nodeId && rootId ? rootId : newId('n'));
   for (const [id, nid] of idMap) copied?.set(id, nid);
   // A copied detached gallery is a gallery of its own: its images move through the viewer together, apart. Copies made
   // together (a page's sections) share one map, so a gallery spread over them stays one.

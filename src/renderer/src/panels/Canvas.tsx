@@ -101,6 +101,7 @@ import { arrivedRestored, documentOf, leaving, newScrollMemory, reloadingFrame }
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
+import { earlyDesc, setStandInSink } from '../lib/stand-ins';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import {
@@ -2500,6 +2501,22 @@ export function Canvas() {
     });
     return () => setTokenPreviewSink(null);
   });
+  // An element inserted or duplicated, shown on the page before its save (lib/stand-ins, #4593): on the canvas in Edit,
+  // never in Preview or Component Studio, nor while the AI works on the project (the save is refused then). It goes on
+  // the same port, which reaches the page while a save keeps the main process busy.
+  useEffect(() => {
+    setStandInSink({
+      show: (id, entries) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode || s.snapshot?.aiBusy) return false;
+        sendStyle({ standIn: true, id, entries }, 'standIn');
+        return true;
+      },
+      handoff: (id, revision) => sendStyle({ standIn: true, id, handoff: revision }, 'standIn'),
+      clear: (id) => sendStyle({ standIn: true, id, clear: true }, 'standIn')
+    });
+    return () => setStandInSink(null);
+  });
   useEffect(
     () => () => {
       stylePort.current?.close();
@@ -2508,7 +2525,7 @@ export function Canvas() {
     []
   );
   /** A style or token preview's message, on the frame's own port when it has one (see openFramePort). */
-  function sendStyle(payload: Record<string, unknown>, type: 'stylePreview' | 'tokenPreview' = 'stylePreview') {
+  function sendStyle(payload: Record<string, unknown>, type: 'stylePreview' | 'tokenPreview' | 'standIn' = 'stylePreview') {
     // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
     const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
     if (stylePort.current) stylePort.current.postMessage(stamped);
@@ -2667,6 +2684,10 @@ export function Canvas() {
     const dm = getState().definitionMode;
     const st = getState().snapshot?.state;
     if (dm?.studio) return st ? studioDescOf(st, dm.definitionId, ref) : null;
+    // A new element selected as the page shows its stand-in, before the project has it: found as its stand-in is (a
+    // placement's copy by its design's root), lib/stand-ins.
+    const planned = earlyDesc(ref);
+    if (planned && ref && st && !refExists(st, ref)) return planned;
     const at = pageRefFor(ref, via);
     return st && at ? descOf(st, at) : null;
   }

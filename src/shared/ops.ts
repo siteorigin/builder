@@ -1416,6 +1416,13 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('node.duplicate'),
     owner,
     nodeId: z.string(),
+    newNodeId: z
+      .string()
+      .regex(/^n_[a-z0-9]{4,32}$/)
+      .optional()
+      .describe(
+        'Internal: names the copy, so the editor can show it on the canvas and select it before the save lands. Not offered to the model.'
+      ),
     index: z
       .number()
       .int()

@@ -1484,6 +1484,31 @@ export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: 
   :where(body > div > main#main) { flex: 1 0 auto; }
 }`;
 
+/** The rules a node of a page, a layout or the shared header and footer (not a placement) takes from its own styles. */
+function addPageNodeRules(rules: RuleSet, state: ProjectState, n: GraphNode, grouped: boolean) {
+  addRules(rules, `.${pageNodeClass(n.id)}`, n.styles, {
+    link: n.kind === 'link',
+    media: mediaFor(state, hasBackgroundImage(n.styles)),
+    frame: parallaxFrame(state, undefined, n),
+    zoom: zoomFramed(n),
+    grouped
+  });
+}
+
+/**
+ * The rules generateSiteCss writes for `ids`, nodes of `tree` (a page's, a layout's, or the shared header's or footer's):
+ * what the editor's stand-in for a new element carries until the page's own stylesheet has it (#4593).
+ */
+export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<string>): string {
+  const rules = newRules();
+  const group = groupLookup(tree);
+  for (const id of [...ids].sort()) {
+    const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    if (n && n.kind !== 'instance') addPageNodeRules(rules, state, n, group(id) !== null);
+  }
+  return emitRules(rules);
+}
+
 export function generateSiteCss(state: ProjectState): string {
   const rules = newRules();
   const lookups = new Map<string, (nodeId: string) => string | null>();
@@ -1530,15 +1555,7 @@ export function generateSiteCss(state: ProjectState): string {
             });
           }
         }
-      } else {
-        addRules(rules, `.${pageNodeClass(id)}`, n.styles, {
-          link: n.kind === 'link',
-          media: mediaFor(state, hasBackgroundImage(n.styles)),
-          frame: parallaxFrame(state, undefined, n),
-          zoom: zoomFramed(n),
-          grouped: group(id) !== null
-        });
-      }
+      } else addPageNodeRules(rules, state, n, group(id) !== null);
     }
   }
   // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.

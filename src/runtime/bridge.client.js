@@ -25,6 +25,7 @@ import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
 import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
+import { endStandIns, settleStandIns, STAND_IN_BAR, STAND_IN_HIDDEN, STAND_IN_INTO } from './bridge/stand-ins.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
@@ -62,8 +63,9 @@ if (import.meta.hot) {
     // An element asked for at this revision is looked for now (#4516).
     if (hiddenWatched()) bridge.hiddenDirty = true;
     // A move shown before its save gives way to the page, which has rendered the update by now (Vite applies an update
-    // before it passes on what was sent after it).
+    // before it passes on what was sent after it), and so do stand-ins of elements inserted or duplicated.
     settleMove();
+    settleStandIns();
     // The change shows as designed: a replay of what was there before stops.
     stopReplay();
     // A code placement that threw is tried again with the change (#1526).
@@ -87,8 +89,9 @@ if (import.meta.hot) {
   // A build error: an update the editor waits on is not coming (the editor's picks stop waiting for it).
   import.meta.hot.on('vite:error', (data) => {
     const err = data?.err;
-    // A move shown before its save shows the page as it is: the save will not reach it.
+    // A move shown before its save shows the page as it is: the save will not reach it. Nor will an insert's.
     endMove();
+    endStandIns();
     reportError(err?.message || 'Build error', err?.stack, err?.loc?.file || err?.id, true);
   });
 }
@@ -135,6 +138,15 @@ style.textContent =
   ` [${MOVE_HIDDEN}]:not(#so-editor) { display: none !important; }` +
   ` html[data-so-editing] [data-so-empty-layout][${MOVE_INTO}]:not(#so-editor) { outline: none; column-rule: none; }` +
   ` html[data-so-editing] [data-so-empty-layout][${MOVE_INTO}]:not(#so-editor)::before { content: none; display: none; }` +
+  // An element inserted or duplicated, before its save reaches the page (stand-ins.js): the empty slot's placeholder its
+  // stand-in shows in place of takes no room, and an empty container it shows in has no empty frame around it. A
+  // component with nothing to copy has its place marked by a quiet bar over the page, which moves nothing.
+  ` [${STAND_IN_HIDDEN}]:not(#so-editor) { display: none !important; }` +
+  ` html[data-so-editing] [data-so-empty-layout][${STAND_IN_INTO}]:not(#so-editor) { outline: none; column-rule: none; }` +
+  ` html[data-so-editing] [data-so-empty-layout][${STAND_IN_INTO}]:not(#so-editor)::before { content: none; display: none; }` +
+  ` [${STAND_IN_BAR}]:not(#so-editor) { position: absolute; z-index: 2147483000; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: rgba(100, 116, 139, 0.35); pointer-events: none; }` +
+  ' @keyframes so-stand-in-pulse { from { opacity: 0.45; } }' +
+  ` @media screen and (prefers-reduced-motion: no-preference) { [${STAND_IN_BAR}]:not(#so-editor) { animation: so-stand-in-pulse 0.9s ease-in-out infinite alternate; } }` +
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
   ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-line] > span:not(#so-editor) { animation: none !important; }' +
   ' html[data-so-editing] [data-appear-state] [data-so-line]:not(#so-editor) { clip-path: none !important; }' +
