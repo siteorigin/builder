@@ -159,7 +159,17 @@ export interface KitCollection {
  * theme by the kind of site someone is making. A kit's `tags` are its author's own words for search; these are not.
  * Each one's label is the editor message `welcome.siteType.<id>` (shared/i18n/catalogs), translated with the editor.
  */
-export const SITE_TYPES = ['business', 'portfolio', 'publication', 'hospitality', 'shop', 'community', 'personal', 'product', 'other'] as const;
+export const SITE_TYPES = [
+  'business',
+  'portfolio',
+  'publication',
+  'hospitality',
+  'shop',
+  'community',
+  'personal',
+  'product',
+  'other'
+] as const;
 export type SiteType = (typeof SITE_TYPES)[number];
 
 /** A complete starting website: its pages, shared header and footer, collections and look. */
