@@ -552,6 +552,7 @@ export function EndpointsPanel({ frame }: { frame?: (parts: EndpointParts) => Re
             saveHint={dirty ? 'saves' : null}
             inDialog={false}
             wrapScope="endpoint"
+            chat={{ path: open.file }}
           />
           {kept.offer && (
             <RecoveredCodeOffer

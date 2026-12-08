@@ -207,11 +207,13 @@ import {
   type MentionQuery,
   type ShownMention
 } from '../lib/chatMentions';
-import { ChipList, ChipValue, type ChipAnchor, type ChipRow } from './chat/ChipPopover';
+import { ChipList, ChipValue, CodePreview, type ChipAnchor, type ChipRow } from './chat/ChipPopover';
 import { MAX_MENTIONS, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
-import { DisclosureMark, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { DisclosureMark, openDialogs, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { CODE_DRAFT_TOO_LONG, codeDraftTooLong, codeInsertSpacing } from '../lib/chatCode';
+import { CODE_FOCUS_WAIT_MS } from '../lib/chatCodeHandoff';
 import { Tooltip } from '../components/Tooltip';
 import {
   AttachCopyOffer,
@@ -329,6 +331,8 @@ export function Chat() {
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
   const chatFocus = useStore((s) => s.chatFocus);
+  const chatCodeAdd = useStore((s) => s.chatCodeAdd);
+  const chatCodeFocus = useStore((s) => s.chatCodeFocus);
   const aiOpen = useStore((s) => s.aiOpen);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
@@ -2225,6 +2229,114 @@ export function Chat() {
     return () => cancelAnimationFrame(frame);
   }, [chatFocus, snap?.workspaceKey, pageId, aiOpen, configured, asking, draftFirst]);
 
+  /**
+   * Where the box's caret was when it last had focus (the end of what was selected), with the words it showed then:
+   * where code from the code editor goes (#4545), the box having given focus to the editor since.
+   */
+  const lastCaret = useRef<{ conversationId: string | undefined; text: string; at: number } | null>(null);
+  const noteCaret = (box: HTMLTextAreaElement) => {
+    lastCaret.current = { conversationId: conversation?.id, text: box.value, at: box.selectionEnd };
+  };
+  /** Where the caret goes once code added from a dialog can take focus: the draft it was written into, and its place. */
+  const codeCaret = useRef<{ conversationId: string; draft: string; caret: number } | null>(null);
+  // Code from the code editor (#4545), written in at the caret as the box's own edit where it can be, so one Undo takes it
+  // out, and never over anything already written.
+  useLayoutEffect(() => {
+    const req = chatCodeAdd;
+    if (!req || getState().chatCodeAdd !== req) return;
+    setState({ chatCodeAdd: null });
+    if (req.workspaceKey !== snap?.workspaceKey || !conversation || conversation.id !== req.conversationId || asking)
+      return void toast('The code wasn’t added: the chat changed before it arrived. Add it again.', 'error');
+    const draftNow = selectChatDraft(getState());
+    const shown = shownDraft(draftNow);
+    const ta = taRef.current;
+    const kept = lastCaret.current;
+    const typedAt =
+      ta && document.activeElement === ta && ta.value === shown.text
+        ? ta.selectionEnd
+        : kept && kept.conversationId === conversation.id && kept.text === shown.text
+          ? kept.at
+          : null;
+    // Never inside a chip: after it.
+    const { at, before, after } = codeInsertSpacing(shown.text, typedAt === null ? null : shownOffset(shown, draftOffset(shown, typedAt)));
+    const edit = { start: at, end: at, shown: before + shownDraft(req.words).text + after, draft: before + req.words + after };
+    const from = draftOffset(shown, at);
+    const next = draftNow.slice(0, from) + edit.draft + draftNow.slice(from);
+    const caretAt = at + edit.shown.length;
+    answeredAt.current = 0;
+    // With no AI provider connected yet the box still takes the message, as it does Write with AI's.
+    if (!configured) setDraftFirst(true);
+    codeCaret.current = { conversationId: conversation.id, draft: next, caret: caretAt };
+    lastCaret.current = { conversationId: conversation.id, text: shownDraft(next).text, at: caretAt };
+    const id = conversation.id;
+    // Once this commit is done: the box's input event, read while React is still committing, would have its draft put
+    // back and set again, and a textarea whose value is set loses its native Undo.
+    queueMicrotask(() => {
+      if (selectChatDraft(getState()) !== draftNow || getState().conversation?.id !== id)
+        return void toast('The code wasn’t added: the message changed before it arrived. Add it again.', 'error');
+      if (req.focus && ta && !ta.readOnly) {
+        ta.focus();
+        if (document.activeElement === ta && mentionBox.write(ta, edit)) {
+          ta.setSelectionRange(caretAt, caretAt);
+          setCaret(caretAt);
+          sizeToFit(ta);
+          return;
+        }
+      }
+      if (req.focus) caretAfterPick.current = { text: shownDraft(next).text, caret: caretAt };
+      setChatDraft(id, next);
+    });
+  }, [chatCodeAdd]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Focus once the dialog the code was added from has closed (#4545), with the caret after the code. A dialog still
+  // going, or the chat still showing, is waited for; past CODE_FOCUS_WAIT_MS, or once the author presses a key or the
+  // pointer anywhere, they have moved on.
+  useLayoutEffect(() => {
+    const req = chatCodeFocus;
+    if (!req) return;
+    let frame = 0;
+    const done = () => {
+      if (getState().chatCodeFocus === req) setState({ chatCodeFocus: null });
+    };
+    const attempt = () => {
+      const now = getState();
+      if (now.chatCodeFocus !== req) return;
+      if (
+        Date.now() - req.at > CODE_FOCUS_WAIT_MS ||
+        now.snapshot?.workspaceKey !== req.workspaceKey ||
+        now.conversation?.id !== req.conversationId
+      )
+        return done();
+      const ta = taRef.current;
+      if (ta && !openDialogs.length && !ta.closest('[inert]')) {
+        ta.focus();
+        if (document.activeElement === ta) {
+          const want = codeCaret.current;
+          const at =
+            want &&
+            want.conversationId === req.conversationId &&
+            want.draft === selectChatDraft(now) &&
+            ta.value === shownDraft(want.draft).text
+              ? want.caret
+              : ta.value.length;
+          ta.setSelectionRange(at, at);
+          setCaret(at);
+          sizeToFit(ta);
+          return done();
+        }
+      }
+      frame = requestAnimationFrame(attempt);
+    };
+    const movedOn = () => (cancelAnimationFrame(frame), done());
+    window.addEventListener('keydown', movedOn, true);
+    window.addEventListener('pointerdown', movedOn, true);
+    frame = requestAnimationFrame(attempt);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', movedOn, true);
+      window.removeEventListener('pointerdown', movedOn, true);
+    };
+  }, [chatCodeFocus]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Answer the waiting question, with a choice, an offered picture or the composer's text. Each question takes one answer. */
   const answer = async (q: WaitingQuestion, value: string | ChatImageRef, typed: boolean) => {
     const key = `${q.runId}:${q.question.id}`;
@@ -2422,6 +2534,8 @@ export function Chat() {
     anchor: ChipAnchor;
     /** The component prop whose value is being typed. */
     prop?: { key: string; label: string };
+    /** A file or code chip's preview shown while the pointer rests on it (#4545): it takes no focus. */
+    peek?: boolean;
   } | null>(null);
   /** Whether the message holds a chip that opens a popover, so the box says how to open it from the keys. */
   const chipKeys = mentionBox.shown.mentions.some((m) => chipOpens(m.mention));
@@ -2470,6 +2584,38 @@ export function Chat() {
     if (typedMention) setMentionShut(typedMention.start);
     return true;
   };
+  /**
+   * The preview of the file or code chip under the pointer (#4545), shown as it rests there and put away once it leaves:
+   * never over a popover opened on purpose, nor while the message is being written in an input method.
+   */
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (peekTimer.current && clearTimeout(peekTimer.current)), []);
+  const peekChip = (point: { x: number; y: number } | null) => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+    const ta = taRef.current;
+    if (chip && !chip.peek) return;
+    const hit =
+      point && ta && conversation && !asking && ta.value === mentionBox.shown.text
+        ? mentionBox.shown.mentions
+            .filter((m) => m.mention.kind === 'file' || m.mention.kind === 'code')
+            .flatMap((m) =>
+              [...(ta.parentElement?.querySelector(`.composer-marks mark[data-start="${m.start}"]`)?.getClientRects() ?? [])]
+                .filter((b) => point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom)
+                .map((r) => ({ m, r }))
+            )[0]
+        : undefined;
+    if (!hit) {
+      if (chip?.peek) setChip(null);
+      return;
+    }
+    if (chip?.peek && chip.start === hit.m.start) return;
+    const { left, top, width, height } = hit.r;
+    const opened = { conversationId: conversation!.id, draft, start: hit.m.start, anchor: { left, top, width, height }, peek: true };
+    // As a tooltip waits before it shows; straight away when moving from one chip's preview to another's.
+    if (chip?.peek) setChip(opened);
+    else peekTimer.current = setTimeout(() => setChip((c) => (c && !c.peek ? c : opened)), 300);
+  };
   /** Put the chip's popover away: with the cursor back in the message (`back`), or wherever a press outside put focus. */
   const closeChip = (back: boolean) => {
     setChip(null);
@@ -2501,6 +2647,17 @@ export function Chat() {
   const chipPopover = (() => {
     if (!chip || !chipAt) return null;
     const m = chipAt.mention;
+    if (m.kind === 'file' || m.kind === 'code')
+      return (
+        <CodePreview
+          key={`code:${chip.start}:${chip.peek ? 'peek' : 'open'}`}
+          anchor={chip.anchor}
+          box={taRef.current}
+          mention={m}
+          peek={!!chip.peek}
+          onClose={closeChip}
+        />
+      );
     if (m.kind === 'token') {
       const siblings = tokenSiblings(st, m.tokenId);
       if (!siblings) return null;
@@ -2646,6 +2803,8 @@ export function Chat() {
     const named = context ? [] : messageMentions(text);
     if (named.length > MAX_MENTIONS)
       return (toast(`A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.`, 'info'), false);
+    // Code from the code editor (#4545) goes whole within what such a message holds, never cut to fit.
+    if (!context && codeDraftTooLong(text)) return (toast(CODE_DRAFT_TOO_LONG, 'error'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
@@ -2824,6 +2983,7 @@ export function Chat() {
     const named = messageMentions(draft);
     if (named.length > MAX_MENTIONS)
       return void toast(`A message can name up to ${MAX_MENTIONS} items with @. Remove some and queue it again.`, 'info');
+    if (codeDraftTooLong(draft)) return void toast(CODE_DRAFT_TOO_LONG, 'error');
     const ctx = chatContextFor(st, scope, {
       enabled: ctxOn,
       viewport,
@@ -4144,7 +4304,7 @@ export function Chat() {
               {!queued.sending && !queued.held && ' to send if this request finishes without a problem'}
               {queued.held && !queued.sending && <span className="queued-why">: {queued.held}</span>}
             </span>
-            <span className="queued-text">{queued.text.trim()}</span>
+            <span className="queued-text">{plainMentions(queued.text).trim()}</span>
             <span className="queued-target">{queuedTarget(queued.context)}</span>
             <span className="queued-actions">
               {queued.held && (
@@ -4577,11 +4737,16 @@ export function Chat() {
               onFocus={(e) => {
                 setBoxFocused(true);
                 setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
+                noteCaret(e.currentTarget);
               }}
-              onBlur={() => setBoxFocused(false)}
-              onSelect={(e) =>
-                setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)
-              }
+              onBlur={(e) => {
+                setBoxFocused(false);
+                noteCaret(e.currentTarget);
+              }}
+              onSelect={(e) => {
+                setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
+                noteCaret(e.currentTarget);
+              }}
               // Until the project's conversation has loaded, there is no thread to write in.
               readOnly={!conversation}
               // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
@@ -4639,6 +4804,8 @@ export function Chat() {
                 if (asking || e.button !== 0 || e.detail > 1 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
                 if (ta.selectionStart === ta.selectionEnd) openChip(ta.selectionStart, { x: e.clientX, y: e.clientY });
               }}
+              onMouseMove={(e) => peekChip({ x: e.clientX, y: e.clientY })}
+              onMouseLeave={() => peekChip(null)}
               aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
                 // A key in the box is the author's: their caret, not dictation's, is where the next words go.

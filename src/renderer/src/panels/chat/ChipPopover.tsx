@@ -1,10 +1,24 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
+import type { ChatMention } from '@shared/api';
+import { lineRange } from '@shared/chat-mentions';
 import { CHIP_SEARCH_FROM, filterChipRows } from '../../lib/chatMentions';
 import { isImeComposing } from '../../lib/ime';
 import { openMenus } from '../../components/ui';
-import { TokenSwatch } from './Mentions';
+import { resolveCssColor } from '../../lib/color';
+
+/** A colour token's swatch: the colour as the browser reads it, or a struck-through empty square when it can't. */
+export function TokenSwatch({ color }: { color: string }) {
+  const c = resolveCssColor(color);
+  return (
+    <span
+      className={`mention-swatch${c ? '' : ' none'}`}
+      aria-hidden="true"
+      style={c ? { background: `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)} / ${c.a})` } : undefined}
+    />
+  );
+}
 
 /**
  * The popover a chip in the AI chat composer opens when clicked, or with Alt+Down at it (#4544): a design token's lists
@@ -337,6 +351,63 @@ export function ChipValue({
           </button>
         </div>
       </form>
+    </ChipShell>
+  );
+}
+
+/** A file or code chip as its preview shows it (#4545). */
+export type CodeChipMention = Extract<ChatMention, { kind: 'file' | 'code' }>;
+
+/** What a file or code chip names, in words: "Lines 12–20 of src/lib/Hero.svelte", or the file's path. */
+export const codeChipSaid = (m: CodeChipMention): string =>
+  m.kind === 'code' ? `${m.startLine === m.endLine ? 'Line' : 'Lines'} ${lineRange(m.startLine, m.endLine)} of ${m.path}` : m.path;
+
+/**
+ * The preview of a file or code chip (#4545): the file's project path, and for code the lines' range and their exact
+ * text, as they were added. Opened by pointing at the chip (`peek`: it never takes focus, and goes when the pointer
+ * leaves), or by a click or Alt+Down, when its code takes focus so the keys scroll it, and Escape puts it away.
+ */
+export function CodePreview({
+  anchor,
+  box,
+  mention,
+  peek = false,
+  onClose
+}: {
+  anchor: ChipAnchor;
+  box: HTMLElement | null;
+  mention: CodeChipMention;
+  peek?: boolean;
+  onClose: (back: boolean) => void;
+}) {
+  const code = useRef<HTMLPreElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!peek) (code.current ?? head.current)?.focus({ preventScroll: true });
+  }, [peek]);
+  const lines = mention.kind === 'code' ? mention.endLine - mention.startLine + 1 : 0;
+  return (
+    <ChipShell anchor={anchor} box={box} label={codeChipSaid(mention)} onClose={onClose}>
+      <div className={`code-preview${peek ? ' peek' : ''}`} dir="ltr">
+        <div className="code-preview-head" ref={head} tabIndex={mention.kind === 'code' || peek ? undefined : -1}>
+          <span className="code-preview-path">{mention.path}</span>
+          {mention.kind === 'code' && (
+            <span className="hint">
+              {mention.startLine === mention.endLine ? 'Line' : 'Lines'} {lineRange(mention.startLine, mention.endLine)}
+            </span>
+          )}
+        </div>
+        {mention.kind === 'code' && (
+          <pre
+            ref={code}
+            className="code-preview-code"
+            tabIndex={peek ? undefined : 0}
+            aria-label={`${lines === 1 ? '1 line' : `${lines} lines`} of code`}
+          >
+            {mention.code ?? ''}
+          </pre>
+        )}
+      </div>
     </ChipShell>
   );
 }

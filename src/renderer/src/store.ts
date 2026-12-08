@@ -146,6 +146,7 @@ import { historyChangeRefs, SITE_DOC } from './lib/history-change';
 import { templateOwner, type TemplateMode } from '@shared/template-view';
 import type { DefinitionMode } from '@shared/studio';
 import type { ChatFocusRequest } from './lib/page-start';
+import type { ChatCodeAdd, ChatCodeFocus } from './lib/chatCodeHandoff';
 import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
 import { guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
@@ -1078,6 +1079,10 @@ export interface State {
   chatFocus: ChatFocusRequest | null;
   /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
   chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
+  /** Code from the code editor for the composer to take at its caret (#4545), taken once by Chat (see lib/chatCodeHandoff). */
+  chatCodeAdd: ChatCodeAdd | null;
+  /** The composer's focus after code was added from a dialog that has since closed (#4545), taken once by Chat. */
+  chatCodeFocus: ChatCodeFocus | null;
   /**
    * A request to show the turn of run `runId` in conversation `conversationId` (a sent comment pin's, #4548), taken once
    * Chat shows that conversation with the turn in it (see Chat).
@@ -1355,6 +1360,8 @@ const live = create<State>((set) => ({
   chatMode: 'edit',
   chatFocus: null,
   chatCommand: null,
+  chatCodeAdd: null,
+  chatCodeFocus: null,
   chatReveal: null,
   keptSamples: [],
   keptPublicUrl: null,

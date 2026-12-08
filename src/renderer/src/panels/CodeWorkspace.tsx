@@ -1234,8 +1234,9 @@ function ProjectFileEditor({
     if (fileText !== undefined) onFile?.({ path, text: fileText });
   }, [fileText, path]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const leaveNow = (then: () => void, closing: boolean) => {
-    if (saving || changing) return;
+  /** Leave the file, asking about unsaved changes first: `then` once it can, `stay` when the author keeps editing. */
+  const leaveNow = (then: () => void, closing: boolean, stay?: () => void) => {
+    if (saving || changing) return stay?.();
     if (!dirty) return then();
     void confirmDialog({
       title: 'Discard your changes?',
@@ -1249,9 +1250,19 @@ function ProjectFileEditor({
       cancelLabel: 'Keep editing',
       tone: 'caution',
       icon: 'discard'
-    }).then((ok) => ok === true && then());
+    }).then((ok) => (ok === true ? then() : stay?.()));
   };
   const close = () => leaveNow(() => setState({ modal: null }), true);
+  /** Code added to the AI chat (#4545) closes the editor as Close does, and says whether it closed. */
+  const chat = {
+    path,
+    leave: (after: (left: boolean) => void) =>
+      leaveNow(
+        () => (setState({ modal: null }), after(true)),
+        true,
+        () => after(false)
+      )
+  };
   leave.current = (then) => leaveNow(then, false);
 
   const save = async () => {
@@ -1494,6 +1505,7 @@ function ProjectFileEditor({
             completeFor={path}
             handle={editor}
             onSpotsLost={onSpotsLost}
+            chat={chat}
           />
         ) : (
           <SourceLoading failed={!!failed} what={path} onRetry={() => setReload((n) => n + 1)} />

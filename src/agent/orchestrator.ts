@@ -194,7 +194,15 @@ import {
 import { outsideOffer } from './theme-update';
 import { mentionedNow } from './mentions';
 import { attachedComponentNow, readCopiedComponent } from './copied-component';
-import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import {
+  maskCode,
+  maskMentions,
+  MAX_CODE_DRAFT_CHARS,
+  mentionSpans,
+  plainMentions,
+  readMentions,
+  withoutCode
+} from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import {
   authorityCheck,
@@ -804,6 +812,13 @@ export class Orchestrator extends ConversationStore {
     // runs. One that is gone by then is said to be removed, never refused: the words still say what the author meant.
     const mentions = readMentions(context.mentions);
     if (mentions === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // Code added from the code editor (#4545) is carried in the words, within what such a message holds: a longer one is
+    // refused whole, never cut.
+    if (text.length > MAX_CODE_DRAFT_CHARS && mentionSpans(text).some((x) => x.mention.kind === 'code'))
+      return {
+        ok: false,
+        message: `A message with code from the code editor can be up to ${MAX_CODE_DRAFT_CHARS.toLocaleString('en-US')} characters. Remove some code and send again.`
+      };
     // The copied component the author attached (#3476): read as its ID alone, and told to the AI as the project has it
     // when it runs (one deleted by then is said to be removed). Only ever what the author attached, never the clipboard.
     const copiedComponent = readCopiedComponent(context.copiedComponent);
@@ -1715,10 +1730,11 @@ export class Orchestrator extends ConversationStore {
       !ask &&
       authority.kind === 'site' &&
       (userMsg.context?.task === 'component' || (CONTINUE.test(userMsg.text) && requestTask === 'component'));
-    /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's. */
-    const gateText = withoutNoteFeedback(userMsg.text);
+    /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's,
+     *  and code added from the code editor (#4545) is material to read, never the author asking for anything. */
+    const gateText = withoutNoteFeedback(maskCode(userMsg.text));
     /** And the request a "Continue" carries on, read the same way. */
-    const requestGate = request ? withoutNoteFeedback(request) : request;
+    const requestGate = request ? withoutNoteFeedback(maskCode(request)) : request;
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
     const componentAsked =
       !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForComponent(requestGate)));
@@ -1821,7 +1837,7 @@ export class Orchestrator extends ConversationStore {
     /** What the author wrote in this conversation, this request included: their own words, without a note quoted in them. */
     const authorTexts = [userMsg, ...earlier]
       .filter((m) => m?.role === 'user' && typeof m.text === 'string')
-      .map((m) => withoutNoteFeedback(m.text));
+      .map((m) => withoutNoteFeedback(maskCode(m.text)));
     const groupAsked: Record<ToolGroup, boolean> = {
       open_page: asksToOpenPage(gateText, session.state),
       editor_views: asksToOpenInEditor(gateText, session.state),
@@ -1950,9 +1966,9 @@ export class Orchestrator extends ConversationStore {
       const text = (t: string) => ({ about: mentions(t), yes: asksDecorative(t) });
       // In the order the author said them: the latest words about decorative decide, so a later no undoes an earlier yes.
       const words = [
-        text(continuing ? (request ?? '') : ''),
+        text(continuing ? maskCode(request ?? '') : ''),
         ...since.flatMap(said),
-        text(withoutNoteFeedback(userMsg.text)),
+        text(withoutNoteFeedback(maskCode(userMsg.text))),
         ...said(msg)
       ];
       return words.findLast((w) => w.about)?.yes === true;
@@ -2105,7 +2121,7 @@ export class Orchestrator extends ConversationStore {
       const typed = (m: ChatMessage) => (Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []);
       for (const m of earlier)
         for (const said of m.role === 'user' ? (typeof m.text === 'string' ? [m.text] : []) : typed(m))
-          webPages.name(maskMentions(withoutNoteFeedback(said)), true);
+          webPages.name(maskMentions(withoutNoteFeedback(maskCode(said))), true);
       webPages.name(masked);
     }
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
@@ -2293,7 +2309,9 @@ export class Orchestrator extends ConversationStore {
     /** Whether the request a "continue" carries on has left the messages replayed in full, as they stand now. */
     const carriedOut = () => continuing && !!requestGate && !earlier.slice(replayFrom).some((m) => m.role === 'user' && m.text === request);
     /** What was asked for: a "continue" carries on with the request before it (a blank page there stays wanted blank). */
-    const requestText = (continuing && request) || userMsg.text;
+    // The author's words: code added from the code editor (#4545) never asks for pages, components or anything else.
+    const requestRaw = (continuing && request) || userMsg.text;
+    const requestText = maskCode(requestRaw);
     /** The earlier conversation as the model hears it: the summary, labelled, then the recent messages as they were said. */
     const historyItems = (): CanonicalItem[] => {
       const items: CanonicalItem[] = [];
@@ -2369,8 +2387,13 @@ export class Orchestrator extends ConversationStore {
     };
     const items: CanonicalItem[] = historyItems();
     const ctx = userMsg.context;
-    /** Whether the request names items with `@` (#1999): the run is told how to read them. */
-    const mentioned = !!ctx?.mentions?.length;
+    /** Whether the request names items with `@` (#1999), and code among them (#4545): the run is told how to read them. */
+    // Code is read from the words the model hears, this request's or an earlier one's it still has, not the mentions sent
+    // beside them: a follow-up about the code still reads it as code.
+    const hasCode = (t: unknown) =>
+      typeof t === 'string' && t.includes('](code:') && mentionSpans(t).some((x) => x.mention.kind === 'code');
+    const mentioned: boolean | 'code' =
+      hasCode(userMsg.text) || earlier.some((m) => m.role === 'user' && hasCode(m.text)) ? 'code' : !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx
       ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts })
@@ -2380,7 +2403,7 @@ export class Orchestrator extends ConversationStore {
       authority.kind === 'site' && !ask && !minimal
         ? retrieveExamples(
             session.state,
-            userMsg.text,
+            maskCode(userMsg.text),
             3,
             current.focused,
             !current.focused || groupOpen('shop') || !!session.state.site.shopify
@@ -2504,7 +2527,7 @@ export class Orchestrator extends ConversationStore {
           previewWidth: ctx?.viewport,
           // The request a "continue" carries on, once it has left the conversation the model hears in full (#3863): a
           // small model chooses its tools from it, which the summary may have cut short.
-          ...(carriedOut() ? { continuesRequest: cutAtWord(requestGate!, CARRIED_REQUEST_CHARS) } : {}),
+          ...(carriedOut() ? { continuesRequest: cutAtWord(withoutNoteFeedback(withoutCode(request!)), CARRIED_REQUEST_CHARS) } : {}),
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
           ...(current.tools.some((t) => t.name === 'step_history') ? { history: historyNext() } : {}),
@@ -3262,7 +3285,8 @@ export class Orchestrator extends ConversationStore {
         return { ok: true, opened: groups, tools };
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
-      onlyShownPage: () => asksForThisPage(userMsg.text),
+      // Chips after the words leave "here" where it ends the request.
+      onlyShownPage: () => asksForThisPage(maskCode(userMsg.text, true)),
       attachedComponent: () => attachedCopy,
       shownPageId: () =>
         typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId)
@@ -3388,7 +3412,7 @@ export class Orchestrator extends ConversationStore {
               stage: noteStage,
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
-              only: notesNamed(userMsg.text),
+              only: notesNamed(maskCode(userMsg.text)),
               // Only notes inside what the request may change (#2270), as the run's scope stands when each is changed: a
               // widened one reaches them all.
               outside: (note) =>
@@ -4399,7 +4423,7 @@ export class Orchestrator extends ConversationStore {
       ];
       // A shop section it placed with nothing chosen yet (#3604), read against the run's checkpoint before it is cleared.
       const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
-      const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
+      const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(withoutCode(requestRaw)), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
       if (!committed) {
@@ -5348,7 +5372,7 @@ export class Orchestrator extends ConversationStore {
               ...(shopifyHost?.changes() ?? []).map((label) => ({ label })),
               ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))
             ];
-            const label = turnName(finalText, userMsg.text);
+            const label = turnName(finalText, withoutCode(userMsg.text));
             // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
             // change was made: never one that left pages unbuilt or a change refused.
             // Nor one whose reply says part of it needs Developer mode: that part was never made.
@@ -5357,7 +5381,7 @@ export class Orchestrator extends ConversationStore {
             // An unfinished request is never labelled with the model's claim that it is done. Those it does not save are
             // said once it is decided: until then, a Stop still undoes it, as for any request with versions queued.
             const committed = await completeRun(
-              unfinished.length ? `AI (partial): ${cutAtWord(plainText(requestText), 60)}` : `AI: ${label}`,
+              unfinished.length ? `AI (partial): ${cutAtWord(plainText(withoutCode(requestRaw)), 60)}` : `AI: ${label}`,
               versions
             );
             if (versionsQueued.size)
@@ -5479,7 +5503,7 @@ export class Orchestrator extends ConversationStore {
               items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
               continue outer;
             }
-            const committed = await completeRun(noted ? `AI: ${turnName(finalText, userMsg.text)}` : 'AI (no changes)');
+            const committed = await completeRun(noted ? `AI: ${turnName(finalText, withoutCode(userMsg.text))}` : 'AI (no changes)');
             const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } =
               committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
             msg.text = finalText;

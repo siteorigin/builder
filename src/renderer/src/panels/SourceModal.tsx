@@ -461,7 +461,7 @@ export function ComponentSourceEditor({
   const problemsList = useRef<HTMLElement | null>(null);
   // A discard prompt still open: a save waits for its answer before it writes anything.
   const discarding = useRef<Promise<boolean | null> | null>(null);
-  const latest = useRef({ leave: (_then: () => void, _closing: boolean) => {}, save: () => {}, request: () => {} });
+  const latest = useRef({ leave: (_then: () => void, _closing: boolean, _stay?: () => void) => {}, save: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
   // Closing the editor cancels a fix the AI is still working on, and a save in progress.
   const alive = useAlive();
@@ -645,8 +645,8 @@ export function ComponentSourceEditor({
   }
   const changed = codeDirty && propsDirty ? 'code and properties' : codeDirty ? 'code' : 'properties';
   // Unsaved code is never lost to Escape, the backdrop, × or another file: ask first. Nothing leaves during the write.
-  const leaveNow = (then: () => void, closing: boolean) => {
-    if (writing || discarding.current) return;
+  const leaveNow = (then: () => void, closing: boolean, stay?: () => void) => {
+    if (writing || discarding.current) return stay?.();
     if (!dirty || !src?.editable) return then();
     const asked = confirmDialog({
       title: 'Discard your changes?',
@@ -666,12 +666,20 @@ export function ComponentSourceEditor({
     void asked.then((ok) => {
       discarding.current = null;
       if (ok === true) then();
+      else stay?.();
     });
   };
   const close = () => leaveNow(() => setState({ modal: null }), true);
   // A property field still being typed in commits first, so its text counts as an edit.
-  const requestLeave = (then: () => void, closing = false) =>
-    commitField() ? void setTimeout(() => latest.current.leave(then, closing)) : leaveNow(then, closing);
+  const requestLeave = (then: () => void, closing = false, stay?: () => void) =>
+    commitField() ? void setTimeout(() => latest.current.leave(then, closing, stay)) : leaveNow(then, closing, stay);
+  /** Code added to the AI chat (#4545) closes the editor as Close does, and says whether it closed. */
+  const chatLeave = (after: (left: boolean) => void) =>
+    requestLeave(
+      () => (setState({ modal: null }), after(true)),
+      true,
+      () => after(false)
+    );
   const requestClose = () => requestLeave(() => setState({ modal: null }), true);
   leave.current = (then) => requestLeave(then);
   const goToLine = (line: number, column?: number) => {
@@ -975,6 +983,7 @@ export function ComponentSourceEditor({
                     completeFor={src.path}
                     handle={editor}
                     onSpotsLost={onSpotsLost}
+                    chat={{ path: src.path, leave: chatLeave }}
                   />
                 ) : src ? (
                   <CodeEditor
@@ -984,6 +993,7 @@ export function ComponentSourceEditor({
                     height="100%"
                     handle={editor}
                     onSpotsLost={onSpotsLost}
+                    chat={src.path ? { path: src.path, leave: chatLeave } : undefined}
                   />
                 ) : (
                   <SourceLoading failed={loadFailed && !loading} what="This component’s source" onRetry={() => setReload((n) => n + 1)} />
