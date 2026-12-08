@@ -326,15 +326,16 @@ describe('teacher mode on a frontier model (#4919)', () => {
   it("fits a teacher's request without the provider data its earlier turns are replayed with", () => {
     const replayed = (): CanonicalItem[] => [
       { kind: 'user', text: 'Hi' },
-      { kind: 'assistant', text: 'Hello', toolCalls: [], providerData: [{ type: 'reasoning', encrypted_content: 'x'.repeat(40_000) }] },
+      { kind: 'assistant', text: 'Hello', toolCalls: [], providerData: [{ type: 'reasoning', encrypted_content: 'x'.repeat(60_000) }] },
       { kind: 'user', text: 'And now?' }
     ];
     const items = replayed();
-    expect(estimateRequestTokens('', [], items)).toBeGreaterThan(10_000);
+    expect(estimateRequestTokens('', [], items)).toBeGreaterThan(15_000);
     expect(estimateRequestTokens('', [], items, false, false, false)).toBe(
-      estimateRequestTokens('', [], [items[0], { ...items[1], providerData: undefined }, items[2]])
+      estimateRequestTokens('', [], [items[0], { kind: 'assistant', text: 'Hello', toolCalls: [] }, items[2]])
     );
-    // In a 12,000-token window the replayed reasoning overflows; counted as its target's adapter sends the turn, it fits.
+    // In a 12,000-token window (11,000 for the request) the replayed reasoning overflows; counted as its target's adapter
+    // sends the turn, it fits.
     const capabilities = { contextWindowTokens: 12_000, maxOutputTokens: 1_000 };
     const fit = (replay?: boolean) =>
       applyContextBudget(replayed(), {
