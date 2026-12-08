@@ -18,7 +18,15 @@ import {
   type PropSchema,
   type StateAction
 } from '@shared/types';
-import { BACKGROUND_IMAGE, FILTER_VALUE, TRANSFORM_VALUE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import {
+  BACKGROUND_IMAGE,
+  FILTER_VALUE,
+  TRANSFORM_VALUE,
+  TEXT_SHADOW_VALUE,
+  STYLE_PROP_REF,
+  STYLE_TOKEN_REF,
+  type EditOperation
+} from '@shared/ops';
 import {
   CONTAINER_SCOPE_HELP,
   STATE_STYLE_WORDS,
@@ -185,6 +193,7 @@ export const DEFINITION_ARGS = {
                 BACKGROUND_IMAGE,
                 FILTER_VALUE,
                 TRANSFORM_VALUE,
+                TEXT_SHADOW_VALUE,
                 STYLE_PROP_REF,
                 z.null()
               ])

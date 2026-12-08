@@ -133,7 +133,8 @@ import {
   shownClasses,
   codeParallaxFrame,
   nestedOverrideClass,
-  nestedStateMarker
+  nestedStateMarker,
+  truncatesText
 } from './style-rules';
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
@@ -2631,8 +2632,13 @@ function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: stri
  * A bound icon shows only while it is set, and a bound side is read at runtime.
  */
 function linkContent(ctx: EmitCtx, node: GraphNode & { kind: 'link' }, label: string): string {
+  // Where the site cuts text off, the label is a box of its own, taking the link's clipping: nothing where none
+  // applies. It gives up the room, so an icon beside it keeps its size.
+  const text = truncatesText(ctx.state)
+    ? `<span class="so-link__label" style="flex-shrink:999;min-width:0;overflow:inherit;text-overflow:inherit">{${label}}</span>`
+    : `{${label}}`;
   const icon = node.icon;
-  if (icon === undefined || (!isBinding(icon) && !String(icon).trim())) return `{${label}}`;
+  if (icon === undefined || (!isBinding(icon) && !String(icon).trim())) return text;
   useImport(ctx, 'SoIcon', `${RUNTIME_DIR}/Icon.svelte`);
   const name = isBinding(icon) ? bindExpr(ctx, icon) : js(String(icon));
   const mark = (side: string) => {
@@ -2641,7 +2647,7 @@ function linkContent(ctx: EmitCtx, node: GraphNode & { kind: 'link' }, label: st
     useImport(ctx, '{ has }', `${RUNTIME_DIR}/util.js`);
     return `{#if has(${name})}${svg}{/if}`;
   };
-  const at = (side: string) => (side === 'end' ? `{${label}}${mark('end')}` : `${mark('start')}{${label}}`);
+  const at = (side: string) => (side === 'end' ? `${text}${mark('end')}` : `${mark('start')}${text}`);
   const position = node.iconPosition;
   if (!isBinding(position)) return at(position === 'end' ? 'end' : 'start');
   return `{#if ${bindExpr(ctx, position)} === 'end'}${at('end')}{:else}${at('start')}{/if}`;

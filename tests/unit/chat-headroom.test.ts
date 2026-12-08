@@ -126,10 +126,10 @@ describe('composer headroom for a local model', () => {
     expect(messageRoom(20_000, 'native')).toBe(20_000 - 11_264 - 1024);
     expect(messageRoom(20_000, 'auto')).toBe(10_000);
     // A request without the page tools (a selection, a component, a question) is charged its small tools only.
-    expect(messageRoom(8192, 'native', false)).toBe(8192 - 4370 - 1024);
-    expect(messageRoom(10_789, 'native', false)).toBe(5394);
+    expect(messageRoom(8192, 'native', false)).toBe(8192 - 4551 - 1024);
+    expect(messageRoom(11_151, 'native', false)).toBe(5575);
     expect(messageRoom(12_288, 'native', false)).toBe(6144);
-    expect(messageRoom(6144, 'auto', false)).toBe(6144 - 4370 - 1024);
+    expect(messageRoom(6144, 'auto', false)).toBe(6144 - 4551 - 1024);
     expect(messageRoom(1024, 'native', false)).toBe(0);
     // This page in a small native window: its page tool's compact form leaves a draft room (#3862), where a request
     // that may reach the whole site still has the small set's reserve.

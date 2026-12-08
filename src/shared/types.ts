@@ -132,6 +132,10 @@ export type FilterLayer =
   | { kind: 'drop-shadow'; x: string; y: string; blur: string; color: string; hidden?: boolean };
 /** The `filter` style value: its layers in the order they apply (see shared/filters.ts). Only `filter` holds one. */
 export type FilterValue = { layers: FilterLayer[]; token?: never };
+/** One text shadow. Its colour may follow a site colour by its variable. A hidden one is kept, unwritten. */
+export type TextShadowLayer = { x: string; y: string; blur: string; color: string; hidden?: boolean };
+/** The `textShadow` style value, the first on top (see shared/text-shadows.ts). Only `textShadow` holds one. */
+export type TextShadowValue = { shadows: TextShadowLayer[]; token?: never };
 /**
  * One function of a `transform` stack: each axis is CSS text (a length, an angle or a factor, or one calc(), var(),
  * min(), max() or clamp() expression), so units and expressions survive. A hidden layer is kept, unwritten.
@@ -146,9 +150,11 @@ export type TransformLayer =
 export type TransformValue = { transforms: TransformLayer[]; perspective?: string; token?: never };
 /**
  * A literal style value, a reference to a site token, background layers (`backgroundImage` only), a filter list
- * (`filter` only), a transform stack (`transform` only), or (in a managed design) a component's site style property.
+ * (`filter` only), a list of text shadows (`textShadow` only), a transform stack (`transform` only), or (in a
+ * managed design) a component's site style property.
  */
-export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | TransformValue | StylePropRef;
+export type StyleValue =
+  string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | TextShadowValue | TransformValue | StylePropRef;
 export type StyleProps = Record<string, StyleValue>;
 /**
  * Style rules by where they apply: each size range's resting rules, and the rules for its interactive states, side by

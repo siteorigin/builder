@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { normalizeColorText } from '@shared/color-names';
-import { scrimVars } from '@shared/styles';
+import { STRICT_COLOR_PROPS, scrimVars } from '@shared/styles';
 import { scrimColorVars } from '@engine/effective-tokens';
 import { useStore } from '../store';
 import { DraftInput } from './ui';
@@ -45,8 +45,8 @@ export function ColorTextInput({
   /** Each colour typed that could be saved, as it is typed, and null when the text is not one or is put back (Escape). */
   onLive?: (color: string | null) => void;
 }) {
-  // An outline's colour (and a drop shadow's, checked the same way) may only follow a site colour there is.
-  const project = useStore((s) => (propId === 'outlineColor' ? s.snapshot?.state : undefined));
+  // An outline's or decoration's colour (and a shadow layer's, checked the same way) may only follow a site colour there is.
+  const project = useStore((s) => (STRICT_COLOR_PROPS.has(propId ?? '') ? s.snapshot?.state : undefined));
   const unknown = (t: string) =>
     project && scrimVars(t).some((v) => !scrimColorVars(project).has(v)) ? { message: 'That is not one of the site’s colors.' } : null;
   const refuse = (t: string) => (!t.trim() ? null : problemOf ? problemOf(t) : (colorFieldProblem(t, propId) ?? unknown(t)));

@@ -62,7 +62,8 @@ import {
   styleBindingProblem,
   containerStyleError,
   validateStyleValue,
-  canonicalStyleValue
+  canonicalStyleValue,
+  STRICT_COLOR_PROPS
 } from '@shared/styles';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
@@ -82,6 +83,7 @@ import { isCarouselTrack } from '@engine/card-links';
 import { iconTokenPlaces } from './image-uses';
 import { backgroundAssetIds, backgroundPaints, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
+import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
 import { canonicalGridAreas } from '@shared/grid-areas';
 import { canonicalClipPath } from '@shared/clip-path';
 import { canonicalEasing } from '@shared/easing';
@@ -1162,17 +1164,19 @@ function styleTokens(n: GraphNode): string[] {
 }
 
 /**
- * The site colour a drop shadow, an outline or a background layer names by its variable that this site doesn't have,
- * if any.
+ * The site colour a shadow, an outline, a decoration or a background layer names by its variable that this site
+ * doesn't have, if any.
  */
 function missingRuleColor(state: ProjectState, prop: string, v: unknown): string | undefined {
   const written = isFilterValue(v)
     ? filterColors(v)
-    : prop === 'backgroundImage'
-      ? backgroundPaints(v)
-      : prop === 'outlineColor' && typeof v === 'string'
-        ? [v]
-        : [];
+    : isTextShadowValue(v)
+      ? textShadowColors(v)
+      : prop === 'backgroundImage'
+        ? backgroundPaints(v)
+        : STRICT_COLOR_PROPS.has(prop) && typeof v === 'string'
+          ? [v]
+          : [];
   return written.map((c) => missingScrimColor(state, c)).find(Boolean);
 }
 
@@ -1559,9 +1563,13 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     checkTokenRef(state, op.value);
     if (STYLE_PROP_MAP[op.property].kind === 'media') checkBackgroundAsset(state, op.value as BackgroundImageValue);
     if (isFilterValue(op.value)) checkFilterColors(state, op.value);
-    if (op.property === 'outlineColor' && typeof op.value === 'string') {
+    if (isTextShadowValue(op.value)) {
+      const missing = missingRuleColor(state, op.property, op.value);
+      if (missing) fail(`A text shadow names ${missing}, which is not one of the site's colors.`);
+    }
+    if (STRICT_COLOR_PROPS.has(op.property) && typeof op.value === 'string') {
       const missing = missingScrimColor(state, op.value);
-      if (missing) fail(`Outline color names ${missing}, which is not one of the site's colors.`);
+      if (missing) fail(`${STYLE_PROP_MAP[op.property].label} names ${missing}, which is not one of the site's colors.`);
     }
     // A link is stored token first, its strength only when below full, so equal links compare equal.
     if (typeof op.value === 'object') op = { ...op, value: canonicalStyleValue(op.value) };

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
+import { MAX_TEXT_SHADOWS } from '@shared/text-shadows';
 import { MAX_POLYGON_POINTS, MIN_POLYGON_POINTS } from '@shared/clip-path';
 import { MAX_AREA_TRACKS } from '@shared/grid-areas';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
@@ -4102,6 +4103,11 @@ function valueHint(p: StylePropDef): string {
   if (p.kind === 'filter')
     return `: {"layers": up to ${MAX_FILTER_LAYERS}, applied in order}, each {"kind": ${FILTER_KINDS.join(', ')}, "amount"}: blur a length, hue-rotate degrees, the rest a number where 1 is 100%; drop-shadow takes "x", "y", "blur" and "color" (a color or a site color's var(--so-color-...)) instead; "hidden": true keeps a layer unapplied, and {"layers": []} turns off a filter set elsewhere`;
   if (p.kind === 'easing') return ' or a curve "cubic-bezier(x1, y1, x2, y2)", x1 and x2 from 0 to 1';
+  if (p.kind === 'textShadow')
+    return `: {"shadows": up to ${MAX_TEXT_SHADOWS}, the first on top}, each {"x", "y", "blur", "color" (a color or a site color's var(--so-color-...))}; "hidden": true keeps one unapplied, and {"shadows": []} turns off shadows set elsewhere`;
+  if (p.id === 'textDecorationThickness') return ' (auto, from-font, a length in px, rem or em, or a percentage)';
+  if (p.id === 'truncate')
+    return ' (ellipsis keeps one line and ends it with "…" where it runs out of width, so give it a limit such as maxWidth where nothing else does; none stops cutting off at a size, never a state)';
   if (p.kind === 'clipPath')
     return ` (an image or a container, never a state: a mask shape, every size and position a percentage of its own box: "circle(closest-side at 50% 50%)", "circle(40% at 50% 50%)", "ellipse(50% 35% at 50% 50%)", "inset(5% 5% 5% 5% round 10%)" (an arch is "inset(0% round 50% 50% 0% 0%)"), or "polygon(0% 0%, 100% 0%, 100% 85%, 0% 100%)" with ${MIN_POLYGON_POINTS} to ${MAX_POLYGON_POINTS} points; "none" turns off a shape set elsewhere)`;
   if (p.id === 'outlineWidth' || p.id === 'outlineOffset')

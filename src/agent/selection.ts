@@ -5,6 +5,7 @@
  */
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_TRANSFORM_LAYERS, TRANSFORM_KINDS } from '@shared/transforms';
+import { MAX_TEXT_SHADOWS } from '@shared/text-shadows';
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
 import {
@@ -25,7 +26,7 @@ import {
   type ProjectState,
   type PropSchema
 } from '@shared/types';
-import { BACKGROUND_IMAGE, FILTER_VALUE, TRANSFORM_VALUE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, FILTER_VALUE, TRANSFORM_VALUE, TEXT_SHADOW_VALUE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import {
   BACKGROUND_ATTACHMENTS,
   BACKGROUND_BOXES,
@@ -116,6 +117,7 @@ export const SELECTION_ARGS = {
                 BACKGROUND_IMAGE,
                 FILTER_VALUE,
                 TRANSFORM_VALUE,
+                TEXT_SHADOW_VALUE,
                 z.null()
               ])
             })
@@ -393,10 +395,34 @@ export const STYLE_VALUE: JsonSchema = {
       required: ['transforms'],
       additionalProperties: false
     },
+    {
+      type: 'object',
+      properties: {
+        shadows: {
+          type: 'array',
+          maxItems: MAX_TEXT_SHADOWS,
+          description: 'textShadow only, the first on top.',
+          items: {
+            type: 'object',
+            properties: {
+              x: { type: 'string' },
+              y: { type: 'string' },
+              blur: { type: 'string' },
+              color: { type: 'string' },
+              hidden: { type: 'boolean' }
+            },
+            required: ['x', 'y', 'blur', 'color'],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ['shadows'],
+      additionalProperties: false
+    },
     { type: 'null' }
   ],
   description:
-    'A value, a token reference, background layers (backgroundImage only), a filter list (filter only), a transform stack (transform only), or null to remove the override.'
+    'A value, a token reference, background layers (backgroundImage only), a filter list (filter only), a transform stack (transform only), text shadows (textShadow only), or null to remove the override.'
 };
 
 type ListSchema = Extract<PropSchema, { type: 'list' }>;

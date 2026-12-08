@@ -2,6 +2,7 @@ import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { describeOrigin, describeTransform } from '@shared/transforms';
+import { describeTextShadow } from '@shared/text-shadows';
 import { describeClipPath } from '@shared/clip-path';
 import { describeEasing } from '@shared/easing';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
@@ -84,7 +85,7 @@ import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
-import { FilterControl } from './FilterControl';
+import { FilterControl, TextShadowControl } from './FilterControl';
 import { TransformControl } from './TransformControl';
 import { OriginControl } from './OriginControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
@@ -243,9 +244,16 @@ function tokenText(def: StylePropDef, tokens: TokenDef[], id: string): string {
   return t.label;
 }
 
-/** A text style saved the older way, as its bare ID ("text.h2"), read as the Site styles link it is. */
-const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | undefined =>
-  def.kind === 'textStyle' && typeof v === 'string' && /^text\.[a-z0-9-]+$/.test(v.trim()) ? { token: v.trim() } : v;
+/**
+ * A value as the panel reads it. A text style saved the older way, as its bare ID ("text.h2"), is the Site styles link
+ * it is. A choice holding some other object (a hand-edited document) reads as that text, so it can be seen and
+ * replaced: such an object may have no way to turn into a string, which would throw and take the panel with it.
+ */
+const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | undefined => {
+  if (def.kind === 'textStyle' && typeof v === 'string' && /^text\.[a-z0-9-]+$/.test(v.trim())) return { token: v.trim() };
+  if (def.kind === 'enum' && v !== null && typeof v === 'object' && !isToken(v) && !isStylePropRef(v)) return JSON.stringify(v);
+  return v;
+};
 /** Whether a value is a Site styles link, however it was saved. */
 export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isToken(linkOf(def, v));
 /** A unit as the panel writes it after a number: degrees as °, scale as ×. */
@@ -274,6 +282,7 @@ export function describeStyleValue(
   if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
   if (def.kind === 'transform') return raw === undefined ? '' : describeTransform(raw);
   if (def.kind === 'origin') return raw === undefined ? '' : describeOrigin(raw);
+  if (def.kind === 'textShadow') return raw === undefined ? '' : describeTextShadow(raw);
   if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
   if (def.kind === 'easing') return raw === undefined ? '' : describeEasing(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
@@ -1137,6 +1146,9 @@ export function StyleControls({
       ![styles, inherited].some((rules) => Object.values(rules ?? {}).some((r) => r?.outlineStyle && r.outlineStyle !== 'none'))
     )
       lines.push({ text: 'Draws once Outline style is set' });
+    // A line wrapping set beside it wins over the one line it needs.
+    if (p.id === 'truncate' && value === 'ellipsis' && !['nowrap', 'pre', undefined].includes(own.whiteSpace as string | undefined))
+      lines.push({ text: 'Line wrapping set here wins, so the text can still wrap' });
     // A column rule draws nothing without a line style either.
     if (
       (p.id === 'columnRuleWidth' || p.id === 'columnRuleColor') &&
@@ -1340,6 +1352,20 @@ export function StyleControls({
           ) : p.kind === 'filter' ? (
             // Each size and state has its own fields, as the other layered editors do.
             <FilterControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              clears={scope === 'base' && !state && under === undefined}
+              colors={tokens.filter((t) => t.group === 'color')}
+              paint={(id) => linkedColor(tokens, { token: id })}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'textShadow' ? (
+            // Each size and state has its own fields, as the other layered editors do.
+            <TextShadowControl
               key={`${scope}:${state ?? ''}`}
               label={label}
               value={value}
