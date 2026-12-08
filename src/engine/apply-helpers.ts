@@ -1,5 +1,5 @@
 /** Helpers the operation handlers share: targets, asset usage and route allocation. A leaf: it imports no other apply-* module but the types. */
-import { backgroundAssetIds } from '@shared/background-image';
+import { backgroundAssetIds, isBackgroundImageValue } from '@shared/background-image';
 import {
   type ProjectState,
   type OwnerRef,
@@ -196,7 +196,10 @@ export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[
 function valueUses(root: unknown, out = new Map<string, number>()): Map<string, number> {
   const walk = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') {
+    else if (isBackgroundImageValue(v)) {
+      // Background layers are one use of each picture they show, however many of their layers show it.
+      for (const id of backgroundAssetIds(v)) out.set(id, (out.get(id) ?? 0) + 1);
+    } else if (v && typeof v === 'object') {
       countUse(out, v);
       Object.values(v).forEach(walk);
     }
