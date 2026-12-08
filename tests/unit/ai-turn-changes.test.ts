@@ -13,6 +13,7 @@ import { canCarryOn, itemsUndone, runStanding, turnState } from '@shared/turns';
 import type { AiTurnChanges, ChatMessage } from '@shared/api';
 import { ProjectSession } from '../../src/main/project/session';
 import { pageOrderWith } from '../../src/main/project/turn-review';
+import { packageImport } from '../../src/main/project/endpoints';
 import { turnRows } from '../../src/main/project/turn-review';
 import { componentDocPath } from '../../src/main/project/documents';
 import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
@@ -276,6 +277,31 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     await s.close();
     const s2 = await reopen(dir);
     expect(s2.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual(all);
+  });
+});
+
+describe('where an API endpoint’s # import leads (#4549)', () => {
+  it('resolves it as Node does: the key itself, else the most specific pattern, every * of the target taking its part', () => {
+    const imports = {
+      '#lib/*': './src/lib/*',
+      '#receipts/*': './src/lib/custom/Receipt-*.svelte',
+      '#receipts/Paid': './src/lib/server/db.ts',
+      '#receipts/fixed/*': './src/lib/custom/Fixed.svelte',
+      '#twice/*': './src/lib/custom/*-*.svelte',
+      '#cond': { node: './src/lib/custom/A.svelte', default: './src/lib/custom/B.svelte' },
+      '#lib/server/*.js': './src/lib/server/*.ts'
+    };
+    expect(packageImport(imports, '#lib/server/db')).toEqual(['src/lib/server/db']);
+    // The longer part before the * wins, whatever order the keys come in.
+    expect(packageImport(imports, '#lib/server/db.js')).toEqual(['src/lib/server/db.ts']);
+    expect(packageImport(imports, '#receipts/Card')).toEqual(['src/lib/custom/Receipt-Card.svelte']);
+    // A key written whole comes before any pattern.
+    expect(packageImport(imports, '#receipts/Paid')).toEqual(['src/lib/server/db.ts']);
+    expect(packageImport(imports, '#receipts/fixed/anything')).toEqual(['src/lib/custom/Fixed.svelte']);
+    expect(packageImport(imports, '#twice/Receipt')).toEqual(['src/lib/custom/Receipt-Receipt.svelte']);
+    expect(packageImport(imports, '#cond').sort()).toEqual(['src/lib/custom/A.svelte', 'src/lib/custom/B.svelte']);
+    expect(packageImport(imports, '#receipts/')).toEqual([]);
+    expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
 

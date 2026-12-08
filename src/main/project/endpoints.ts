@@ -85,10 +85,10 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
  * The first of the project's own endpoint files that may import one of the component files `paths` (project-relative,
  * as defFile gives them), so a component one of them may import for its server is not taken away from under it
  * (#4549): one whose text names the file (`/Receipt.svelte`), the way codeNeeds reads a code component's source, or
- * names the specifier an import alias of the project's package.json gives it (`#receipt`, or `#custom/Receipt` from
- * `#custom/*`), and one that cannot be read, which might. `file` is null when not every endpoint could be looked at.
- * `moved` holds the text endpoint files will have once a History step moves them (null for one it takes away), read
- * in place of what is there now. Null when none may.
+ * imports a `#` specifier the project's package.json `imports` resolve to it (see packageImport), and one that cannot
+ * be read, which might. `file` is null when not every endpoint could be looked at. `moved` holds the text endpoint files
+ * will have once a History step moves them (null for one it takes away), read in place of what is there now. Null when
+ * none may.
  */
 export async function endpointNaming(
   dir: string,
@@ -96,29 +96,17 @@ export async function endpointNaming(
   moved: ReadonlyMap<string, string | null> = new Map()
 ): Promise<{ file: string | null; path: string } | null> {
   if (!paths.length) return null;
-  // Each file's needles: its own name, and the specifiers the project's import aliases give it.
-  const needles = new Map(paths.map((p) => [p, [`/${p.split('/').pop()}`]]));
+  // src/routes that cannot be looked at may hold any endpoint, where one that is not there holds none.
+  const routes = await fs.lstat(join(dir, 'src/routes')).then(
+    () => null,
+    (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : e)
+  );
+  if (routes) return { file: null, path: paths[0] };
   const pkg = await fs
     .readFile(join(dir, 'package.json'), 'utf8')
     .then((t) => JSON.parse(t) as { imports?: unknown })
     .catch(() => null);
-  if (pkg?.imports && typeof pkg.imports === 'object') {
-    const targets = (v: unknown): string[] =>
-      typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
-    const plain = (t: string) => t.replace(/^\.\//, '');
-    for (const [key, v] of Object.entries(pkg.imports))
-      for (const target of targets(v).map(plain))
-        for (const p of paths) {
-          if (!key.includes('*') || !target.includes('*')) {
-            if (target === p) needles.get(p)!.push(...[`'`, `"`, '?'].map((q) => `${key}${q}`));
-            continue;
-          }
-          const [head, tail] = [target.slice(0, target.indexOf('*')), target.slice(target.indexOf('*') + 1)];
-          if (p.length < head.length + tail.length || !p.startsWith(head) || !p.endsWith(tail)) continue;
-          const spec = key.replace('*', p.slice(head.length, p.length - tail.length));
-          needles.get(p)!.push(...[`'`, `"`, '?'].map((q) => `${spec}${q}`));
-        }
-  }
+  const imports = pkg?.imports && typeof pkg.imports === 'object' ? (pkg.imports as Record<string, unknown>) : {};
   const { files, complete } = await endpointFiles(dir, { all: true, anyLength: true });
   for (const file of new Set([...files, ...moved.keys()])) {
     let text: string | null;
@@ -130,10 +118,40 @@ export async function endpointNaming(
         return { file, path: paths[0] };
       }
     if (text === null) continue;
-    const path = paths.find((p) => needles.get(p)!.some((n) => text.includes(n)));
+    const reached = new Set(
+      [...text.matchAll(IMPORT_SPEC)].flatMap((m) => (m[1].startsWith('#') ? packageImport(imports, m[1].replace(/[?#].*$/, '')) : []))
+    );
+    const path = paths.find((p) => text.includes(`/${p.split('/').pop()}`) || reached.has(p));
     if (path) return { file, path };
   }
   return complete ? null : { file: null, path: paths[0] };
+}
+
+/** A module specifier a file imports or re-exports, statically or dynamically. */
+const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]/g;
+
+/**
+ * The project-relative files `spec` (a `#` specifier, with no query) may resolve to through package.json `imports`,
+ * as Node resolves them: the key that is `spec` itself, else of the keys with one `*` that match it the one with the
+ * longest part before the `*` (then the longest key), every `*` of its targets taking the part `spec` has there. Every
+ * condition's target counts, as the build may take any of them.
+ */
+export function packageImport(imports: Record<string, unknown>, spec: string): string[] {
+  const targets = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
+  const plain = (t: string) => t.replace(/^\.\//, '');
+  if (Object.hasOwn(imports, spec) && !spec.includes('*')) return targets(imports[spec]).map(plain);
+  let best: { key: string; match: string } | null = null;
+  for (const key of Object.keys(imports)) {
+    const star = key.indexOf('*');
+    if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
+    const [base, trailer] = [key.slice(0, star), key.slice(star + 1)];
+    if (!spec.startsWith(base) || spec === base || spec.length < key.length || !spec.endsWith(trailer)) continue;
+    if (best && (base.length < best.key.indexOf('*') || (base.length === best.key.indexOf('*') && key.length <= best.key.length))) continue;
+    best = { key, match: spec.slice(base.length, spec.length - trailer.length) };
+  }
+  const found = best;
+  return found ? targets(imports[found.key]).map((t) => plain(t.replaceAll('*', found.match))) : [];
 }
 
 /**
