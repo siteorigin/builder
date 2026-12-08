@@ -2,7 +2,7 @@
  * Find and replace in the code editor (#4630). CodeMirror's search holds the query, marks the matches and makes the
  * replacements, so they undo and save as typing does; the bar is the app's own, drawn into CodeMirror's panel.
  */
-import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { SearchQuery, closeSearchPanel, getSearchQuery, openSearchPanel, search, setSearchQuery } from '@codemirror/search';
 import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -58,33 +58,50 @@ const makeQuery = ({ search, replace, caseSensitive, wholeWord, regexp }: Query)
 /** `precise` is false for a match inside a character that stands for several, which cannot be replaced on its own. */
 type Match = { from: number; to: number; precise: boolean; match?: RegExpExecArray };
 
-const found = new WeakMap<SearchQuery, { doc: EditorState['doc']; matches: Match[] }>();
-
 /**
- * Every match in document order. The count, stepping and replacing all read this one list, from the top of the text: a
- * search started part-way would find overlapping matches the count leaves out, and lose a lookbehind. It is kept until
- * the text or the query changes, so stepping through a large file reads it once.
+ * The matches in document order. The count, stepping and replacing all read from the top of the text: a search started
+ * part-way would find overlapping matches the count leaves out, and lose a lookbehind. Read afresh each time, since
+ * what counts as a whole word depends on the language where the caret is.
  */
-function matchesOf(state: EditorState, query: SearchQuery): Match[] {
-  if (!query.valid) return [];
-  const held = found.get(query);
-  if (held?.doc === state.doc) return held.matches;
-  const matches: Match[] = [];
+function* eachMatch(state: EditorState, query: SearchQuery): Generator<Match> {
+  if (!query.valid) return;
   const cursor = query.getCursor(state);
-  for (let m = cursor.next(); !m.done; m = cursor.next()) matches.push({ ...(m.value as Match) });
-  found.set(query, { doc: state.doc, matches });
-  return matches;
+  for (let m = cursor.next(); !m.done; m = cursor.next()) yield { ...(m.value as Match) };
 }
 
 type Range = { from: number; to: number };
 const same = (a: Range, b: Range) => a.from === b.from && a.to === b.to;
 
-/** The first match at or after `from`, other than `skip`, wrapping round to the top. */
-const matchFrom = (matches: Match[], from: number, skip?: Range) =>
-  matches.find((m) => m.from >= from && !(skip && same(m, skip))) ?? matches.find((m) => !(skip && same(m, skip)));
+/** The first match at or after `from` that `skip` does not pass over, wrapping round to the top. */
+function matchFrom(state: EditorState, query: SearchQuery, from: number, skip?: (m: Match) => boolean): Match | undefined {
+  let first: Match | undefined;
+  for (const m of eachMatch(state, query)) {
+    if (skip?.(m)) continue;
+    if (m.from >= from) return m;
+    first ??= m;
+  }
+  return first;
+}
 
 /** The last match ending at or before the selection, other than it, else the last of all. */
-const matchBefore = (matches: Match[], at: Range) => matches.findLast((m) => m.to <= at.from && !same(m, at)) ?? matches.at(-1);
+function matchBefore(state: EditorState, query: SearchQuery, at: Range): Match | undefined {
+  let before: Match | undefined;
+  let last: Match | undefined;
+  for (const m of eachMatch(state, query)) {
+    last = m;
+    if (m.to <= at.from && !same(m, at)) before = m;
+    else if (before && m.from >= at.from) break;
+  }
+  return before ?? last;
+}
+
+/** The match that is exactly `at`, if it is one. */
+function matchAt(state: EditorState, query: SearchQuery, at: Range): Match | undefined {
+  for (const m of eachMatch(state, query)) {
+    if (same(m, at)) return m;
+    if (m.from > at.from) return;
+  }
+}
 
 function select(view: EditorView, match: Range) {
   view.dispatch({
@@ -102,8 +119,7 @@ export function stepMatch(view: EditorView, forward: boolean): boolean {
   const query = getSearchQuery(view.state);
   if (!query.valid) return false;
   const at = view.state.selection.main;
-  const matches = matchesOf(view.state, query);
-  const match = forward ? matchFrom(matches, at.to, at) : matchBefore(matches, at);
+  const match = forward ? matchFrom(view.state, query, at.to, (m) => same(m, at)) : matchBefore(view.state, query, at);
   if (match) select(view, match);
   return true;
 }
@@ -132,39 +148,30 @@ function replaceOne(view: EditorView) {
   const { state } = view;
   const query = getSearchQuery(state);
   if (state.readOnly || !query.valid) return;
-  const at = state.selection.main;
-  const matches = matchesOf(state, query);
-  let current = matches.find((m) => same(m, at));
-  if (!current) {
-    // The match moved to after a replacement can pair the text differently from a reading from the top (`(.)(.)`): it
-    // is still the one on screen to replace.
-    const here = query.getCursor(state, at.from).next();
-    if (!here.done && same(here.value, at)) current = here.value as Match;
-  }
+  const current = matchAt(state, query, state.selection.main);
   if (!current?.precise) return void stepMatch(view, true);
-  const changes = state.changes({ from: current.from, to: current.to, insert: state.toText(replacementFor(query, current)) });
-  const next = matchFrom(matches, current.to, current);
-  // The next match keeps to its own text, past what was just put in. With no other, the caret goes past it too, so a
-  // match of no width is not replaced again where it was.
-  const selection = next
-    ? { anchor: changes.mapPos(next.from, 1), head: changes.mapPos(next.to, 1) }
-    : { anchor: changes.mapPos(current.to, 1) };
+  const insert = state.toText(replacementFor(query, current));
+  const end = current.from + insert.length;
   view.dispatch({
-    changes,
-    selection,
-    effects: [
-      EditorView.announce.of(`Replaced the match on line ${state.doc.lineAt(current.from).number}.`),
-      EditorView.scrollIntoView(selection.anchor, { y: 'center' })
-    ],
+    changes: { from: current.from, to: current.to, insert },
+    effects: EditorView.announce.of(`Replaced the match on line ${state.doc.lineAt(current.from).number}.`),
     userEvent: 'input.replace'
   });
+  // The next match is read from the text as it now stands, so what is selected is always one Find counts. A match of
+  // no width found again at either side of what was put in (`^`, `$`) is the one just replaced.
+  const empty = current.from === current.to;
+  const next = matchFrom(view.state, query, end, (m) => empty && m.from === m.to && (m.from === current.from || m.from === end));
+  if (next) return select(view, next);
+  // No other: the caret goes to a side of the replacement that is not a match, so another press only finds one.
+  const aside = [end, current.from].find((p) => !matchAt(view.state, query, { from: p, to: p })) ?? end;
+  view.dispatch({ selection: { anchor: aside } });
 }
 
 function replaceEvery(view: EditorView) {
   const { state } = view;
   const query = getSearchQuery(state);
   if (state.readOnly) return;
-  const changes = matchesOf(state, query)
+  const changes = [...eachMatch(state, query)]
     .filter((m) => m.precise)
     .map((m) => ({ from: m.from, to: m.to, insert: state.toText(replacementFor(query, m)) }));
   if (!changes.length) return;
@@ -181,7 +188,7 @@ export function openFind(view: EditorView) {
   const at = view.state.selection.main;
   const text = view.state.sliceDoc(at.from, at.to);
   // A selection that is the match just stepped to says nothing new: the pattern that found it stays.
-  const isMatch = matchesOf(view.state, before).some((m) => same(m, at));
+  const isMatch = !!matchAt(view.state, before, at);
   const seed = !at.empty && !isMatch && text.length <= 100 && !text.includes('\n') ? text : null;
   openSearchPanel(view);
   view.dispatch({
@@ -232,7 +239,11 @@ export function FindBar({
     field?.select();
   }, [focus]);
 
-  const matches = matchesOf(state, query);
+  const matches = useMemo(() => {
+    const out: Match[] = [];
+    for (const m of eachMatch(state, query)) if (out.push(m) > MATCH_CAP) break;
+    return out;
+  }, [state.doc, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const { from, to } = state.selection.main;
   const current = matches.findIndex((m) => m.from === from && m.to === to);
   const total = matches.length > MATCH_CAP ? `${MATCH_CAP.toLocaleString('en')}+` : matches.length.toLocaleString('en');
@@ -259,7 +270,7 @@ export function FindBar({
     });
     view.dispatch({ effects: setSearchQuery.of(next) });
     if ('replace' in patch || !next.valid) return;
-    const match = matchFrom(matchesOf(view.state, next), view.state.selection.main.from);
+    const match = matchFrom(view.state, next, view.state.selection.main.from);
     if (match) select(view, match);
   };
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {

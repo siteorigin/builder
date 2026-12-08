@@ -1449,24 +1449,31 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(code).toBe('> $foo x$xfoo\n> bar\n');
   });
 
-  it('replaces what is selected after a replacement, and a lone match of no width only once (#4630)', async () => {
-    await openText('ABCD');
+  it('replaces only a match Find counts, and a lone match of no width only once (#4630)', async () => {
+    await openText('foofoo');
     await page.keyboard.press(`${mod}+h`);
     await bar().getByRole('button', { name: 'Use regular expression' }).click();
     const field = bar().getByRole('textbox', { name: 'Find' });
     const replacement = bar().getByRole('textbox', { name: 'Replace with' });
-    await field.fill('(.)(.)');
-    await replacement.fill('$1');
+    // The space put in takes the second one out of the pattern, so another press leaves it.
+    await field.fill('(?<!\\s)foo');
+    await replacement.fill(' ');
     await replacement.press('Enter');
+    await expect.poll(count).toBe('No results');
     await replacement.press('Enter');
-    await expect.poll(code).toBe('AC');
-    await field.fill('^');
-    await replacement.fill('>');
-    // The first press only finds it, where the caret is not on it already.
-    await replacement.press('Enter');
-    await expect.poll(code).toBe('>AC');
-    await replacement.press('Enter');
-    await expect.poll(code).toBe('>AC');
+    await expect.poll(code).toBe(' foo');
+    for (const [pattern, after] of [
+      ['$', ' foo;'],
+      ['^', '; foo;']
+    ]) {
+      await field.fill(pattern);
+      await replacement.fill(';');
+      // Typing the pattern selected the match: one press replaces it, and the next only finds it again.
+      await replacement.press('Enter');
+      await expect.poll(code).toBe(after);
+      await replacement.press('Enter');
+      await expect.poll(code).toBe(after);
+    }
   });
 
   it('finds but never replaces in code that cannot be edited (#4630)', async () => {
