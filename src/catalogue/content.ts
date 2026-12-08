@@ -21,6 +21,7 @@
  */
 import type { CollectionKind, GraphNode, InstanceNode, NodeTree, SiteMotion, TokenDef } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { sha256Hex } from '@shared/sha256';
 
 /** A placement in theme content: a component of the theme, by its ID there, with only the values the content sets. */
 export type PackInstanceNode = Omit<InstanceNode, 'definitionId'> & { componentId: string };
@@ -261,24 +262,13 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
 }
 
 /**
- * The release file of a kit page's cover: `covers/<kit>.<page>.<viewport>.webp`, which no two covers share, since a
- * kit's ID and a page's key hold no dots. IDs too long for a release file name are shortened, and told apart by a hash
- * of the whole of both.
+ * The release file of a kit page's cover: `covers/<viewport>.<kit>.<page>.webp`, which no two covers share, since a
+ * kit's ID and a page's key hold no dots, and whose name never starts with one a computer reserves (a kit named `con`).
+ * IDs too long for a release file name are shortened, and told apart by a hash of the whole of both.
  */
 export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
   const stem = `${kitId}.${pageKey}`;
-  return `covers/${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${textHash(stem)}`}.${viewport}.webp`;
-}
-
-/** Sixteen hex digits from `text`: two 32-bit FNV-1a hashes, with different starting values. */
-function textHash(text: string): string {
-  return [0x811c9dc5, 0x050c5d1f]
-    .map((seed) => {
-      let h = seed;
-      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
-      return h.toString(16).padStart(8, '0');
-    })
-    .join('');
+  return `covers/${viewport}.${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`}.webp`;
 }
 
 /** The release file of a sample picture. */

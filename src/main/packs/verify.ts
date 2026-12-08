@@ -147,6 +147,8 @@ export interface ListedFile {
   rel: string;
   size: number;
   sha256: string;
+  /** For a picture the manifest gives a size (a site kit's cover), its width and height in pixels. */
+  pixels?: { width: number; height: number };
 }
 
 export interface FilesInput {
@@ -164,6 +166,26 @@ export interface FilesResult {
 }
 
 /** Is this a whole WOFF2 font or WebP image: its signature, and the length its header gives as the file's own? */
+/**
+ * The width and height a WebP file says its picture is (its VP8, VP8L or extended VP8X header), or null when it says
+ * none that can be read.
+ */
+export function webpPixels(b: Buffer): { width: number; height: number } | null {
+  if (b.length < 30) return null;
+  const chunk = b.subarray(12, 16).toString('latin1');
+  // A lossy picture: its key frame's start code, then two 14-bit sizes.
+  if (chunk === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
+    return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+  // A lossless one: its signature byte, then each size less one in 14 bits.
+  if (chunk === 'VP8L' && b[20] === 0x2f) {
+    const bits = b.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  // An extended one: the canvas, each size less one in 24 bits.
+  if (chunk === 'VP8X') return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+  return null;
+}
+
 const isWoff2 = (b: Buffer) => b.length >= 48 && b.subarray(0, 4).toString('latin1') === 'wOF2' && b.readUInt32BE(8) === b.length;
 const isWebp = (b: Buffer) =>
   b.length >= 20 &&
@@ -182,7 +204,7 @@ const FILES_AT_ONCE = 4;
 export async function checkPackFiles({ dir, files }: FilesInput): Promise<FilesResult> {
   const done: FilesResult = { reads: 0, hashed: 0, hashedBytes: 0 };
   /** Why the file is not the one listed, or null when it is. */
-  const check = async ({ rel, size, sha256: want }: ListedFile): Promise<string | null> => {
+  const check = async ({ rel, size, sha256: hash, pixels }: ListedFile): Promise<string | null> => {
     const [sub] = rel.split('/');
     const top = await plainPath(join(dir, sub), 'dir');
     if (typeof top === 'string') return top;
@@ -204,10 +226,15 @@ export async function checkPackFiles({ dir, files }: FilesInput): Promise<FilesR
       return `${rel} is ${bytes.length} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`;
     done.hashed++;
     done.hashedBytes += bytes.length;
-    if (sha256(bytes) !== want)
+    if (sha256(bytes) !== hash)
       return `${rel} does not match the hash the pack lists. The pack is damaged or was changed after it was built.`;
     if (rel.endsWith('.woff2') && !isWoff2(bytes)) return `${rel} is not a WOFF2 font.`;
     if (rel.endsWith('.webp') && !isWebp(bytes)) return `${rel} is not a WebP image.`;
+    if (pixels) {
+      const got = webpPixels(bytes);
+      if (!got || got.width !== pixels.width || got.height !== pixels.height)
+        return `${rel} is ${got ? `${got.width}×${got.height}` : 'a picture of a size it does not say'}, but the pack lists ${pixels.width}×${pixels.height}.`;
+    }
     return null;
   };
   for (let start = 0; start < files.length; start += FILES_AT_ONCE) {

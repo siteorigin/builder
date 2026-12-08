@@ -882,13 +882,13 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
     if (!f.startsWith('previews/')) refuse(`A thumbnail names ${f}, which is not in the previews folder.`);
     used.add(f);
   }
-  // Each kit's covers, each held to the weight its screen allows.
-  const coverBytes = new Map<string, number>();
+  // Each kit's covers, each held to the weight its screen allows and the size the manifest gives it.
+  const covers = new Map<string, { maxBytes: number; pixels: { width: number; height: number } }>();
   for (const kit of m.siteKits ?? [])
     for (const c of kit.covers ?? []) {
       if (used.has(c.file)) refuse(`${c.file} is named for more than one use.`);
       used.add(c.file);
-      coverBytes.set(c.file, COVER_VIEWPORTS[c.viewport].maxBytes);
+      covers.set(c.file, { maxBytes: COVER_VIEWPORTS[c.viewport].maxBytes, pixels: { width: c.width, height: c.height } });
     }
   const listed = Object.keys(m.files);
   if (listed.length > LIMITS.files) refuse(`The pack lists ${listed.length} files; at most ${LIMITS.files} are allowed.`);
@@ -906,12 +906,13 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   let tooLarge: string | undefined;
   let total = read.bytes;
   for (const [rel, want] of Object.entries(m.files)) {
+    const cover = covers.get(rel);
     const limit =
-      coverBytes.get(rel) ?? (rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes);
+      cover?.maxBytes ?? (rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes);
     if (want.size > limit) tooLarge = `${rel} is larger than ${limit / 1024} KB.`;
     else if ((total += want.size) > LIMITS.packBytes) tooLarge = `The pack is larger than ${LIMITS.packBytes / 1024 / 1024} MB.`;
     if (tooLarge) break;
-    listedFiles.push({ rel, size: want.size, sha256: want.sha256 });
+    listedFiles.push({ rel, size: want.size, sha256: want.sha256, ...(cover ? { pixels: cover.pixels } : {}) });
   }
   // Each file before it is the one listed: same size and hash, a real file inside the pack, of the expected type. A
   // problem with one of them comes before a later file's size, as when each file was checked in turn.

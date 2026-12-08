@@ -1,8 +1,13 @@
-// renderPages is what thumbnails and review captures both render generated pages through (#999).
-import { describe, expect, it } from 'vitest';
-import { getTheme } from '@catalogue/index';
+// renderPages is what thumbnails and review captures both render generated pages through (#999), and kitPagesHtml what
+// a site kit's covers are drawn from (#5058).
+import { afterEach, describe, expect, it } from 'vitest';
+import { getTheme, registerPacks } from '@catalogue/index';
+import { PACK_FILE_RE } from '@catalogue/pack';
+import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
-import { previewProject, renderPages } from '../../scripts/packs/previews';
+import { safeEntryPath } from '../../src/main/unzip';
+import { kitPagesHtml, packCss, previewProject, renderPages } from '../../scripts/packs/previews';
+import { restorePacks } from './fixtures/packs';
 
 describe('renderPages', () => {
   it('renders generated pages to html carrying the pack css, in order', async () => {
@@ -29,5 +34,48 @@ describe('renderPages', () => {
 
   it('renders nothing for no pages', async () => {
     expect(await renderPages(new Map(), [])).toEqual([]);
+  });
+});
+
+describe('the pages a site kit’s covers are drawn from (#5058)', () => {
+  afterEach(restorePacks);
+
+  it('are every page of each kit whole, in the site’s layout: its header and footer as that page chooses them, its menu and its pictures', async () => {
+    const foundation = getTheme('foundation');
+    const business = foundation.siteKits!.find((k) => k.id === 'business')!;
+    // Its Contact page goes without the shared header, as a kit's page may.
+    const kit = { ...business, pages: business.pages.map((p) => (p.key === 'contact' ? { ...p, showHeader: false } : p)) };
+    const pack = { ...foundation, siteKits: [kit] };
+    registerPacks([pack]);
+    const pages = await kitPagesHtml(pack);
+    expect(pages.map((p) => p.page.key)).toEqual(kit.pages.map((p) => p.key));
+    for (const { page, html } of pages) {
+      expect(html.startsWith('<!doctype html>'), page.key).toBe(true);
+      // As app.html lays the document out, laid out at the width of the screen it is shown on.
+      expect(html, page.key).toContain('<meta name="viewport" content="width=device-width, initial-scale=1" />');
+      expect(html, page.key).not.toContain('%sveltekit.');
+      expect(html, page.key).toContain('class="so-skip-link"');
+      expect(html, page.key).toContain('<main id="main">');
+      expect(html.includes('<header class="so-header'), page.key).toBe(page.key !== 'contact');
+      expect(html, page.key).toContain('<footer class="footer');
+      // The menu marks the page shown, so the layout knew which page it was rendering.
+      if (page.key !== 'contact') expect(html, page.key).toContain(`href="${page.route}" aria-current="page"`);
+    }
+    // The kit's sample pictures, where the site made with them holds them.
+    expect(pages[0].html).toMatch(/<img src="\/assets\/a_[a-z0-9]+\.webp"/);
+    // The same kit renders the same html again, so its covers are found in the cache.
+    expect((await kitPagesHtml(pack)).map((p) => p.html)).toEqual(pages.map((p) => p.html));
+  });
+
+  it('name each cover a release file no two covers share, and that every computer can hold', () => {
+    expect(coverFile('business', 'about', 'phone')).toBe('covers/phone.business.about.webp');
+    expect(coverFile('business', 'about', 'desktop')).toBe('covers/desktop.business.about.webp');
+    // A kit named as a computer reserves a name (CON on Windows) still makes a file a theme can be installed with.
+    expect(() => safeEntryPath(`con/${coverFile('con', 'nul', 'phone')}`, false, true)).not.toThrow();
+    // IDs as long as they may be are shortened, and kept apart.
+    const long = 'k'.repeat(80);
+    const files = ['a', 'b'].map((p) => coverFile(long, p.repeat(80), 'desktop'));
+    for (const f of files) expect(f).toMatch(PACK_FILE_RE);
+    expect(files[0]).not.toBe(files[1]);
   });
 });

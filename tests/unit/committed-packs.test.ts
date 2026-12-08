@@ -541,6 +541,22 @@ describe('the committed theme releases', () => {
     expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation has no thumbnail for ${missing}.`]);
   });
 
+  it('refuse a release missing a site kit page’s cover, even one that loads and matches its lock (#5058)', async () => {
+    const root = committedCopy();
+    repin(root, 'foundation', (m, dir) => {
+      // The kit goes without its covers whole, as a build that could not draw them all leaves it.
+      const kit = m.siteKits!.find((k) => k.id === 'studio')!;
+      for (const c of kit.covers!) {
+        delete m.files[c.file];
+        rmSync(join(dir, c.file));
+      }
+      delete kit.covers;
+    });
+    const problems = await committedReleaseProblems(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^resources\/packs\/foundation has no thumbnail for the studio kit's home page on a desktop, the studio kit's home page on a phone, /);
+  });
+
   it('count a thumbnail of the defaults and of each other option, for every component but the shell', () => {
     const def = (
       componentId: string,
