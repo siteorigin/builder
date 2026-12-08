@@ -122,7 +122,14 @@ export function GridAreasControl({
       setPending(sent.current.at(-1) ?? null);
     };
     const result = onSet(written);
-    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
+    // A save that lands makes every older one moot: only it stays, until the saved value moves on. Otherwise a value
+    // sent twice (out to B and back to A, saved as one) would leave B waiting, and a later B from someone else would
+    // be taken for it.
+    const landed = () => {
+      const at = sent.current.indexOf(mark);
+      if (at > 0) sent.current = sent.current.slice(at);
+    };
+    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : landed()), refused);
     return true;
   };
 

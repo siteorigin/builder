@@ -83,6 +83,12 @@ describe('the named areas a grid item can take (#4599)', () => {
     // A size where the box is no grid offers none.
     s.style(grid, 'layout', 'stack', 'tablet');
     expect(gridAreasAround(s.state, s.ref(cell), 'tablet')).toEqual([]);
+    // A container width reads the grid's own rules for that width, unless the grid is the query container its items
+    // read: its own rules then answer a container further out.
+    s.style(grid, 'gridTemplateAreas', '"narrow"', 'cq-narrow' as never);
+    expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).toContain('narrow');
+    s.style(grid, 'containerType', 'inline-size');
+    expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).not.toContain('narrow');
   });
 
   it('reads the grid through a repeat and a slot, as the site renders it', () => {
