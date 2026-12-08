@@ -406,7 +406,23 @@ describe('starters for a selection', () => {
     const { state, home } = lighthouse();
     const header = state.site.shell.header.rootIds[0];
     const inShell: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header };
-    expect(texts(picked(state, inShell))[0]).toMatch(/ in the site header /);
+    // The shared header or footer itself is named once, not as the Header in the site header.
+    expect(texts(picked(state, inShell))).toEqual([
+      'Make the site header more polished and easier to scan',
+      'Rewrite the text in the site header to sound warmer',
+      'Suggest a better layout for the site header'
+    ]);
+    const footer: ElementRef = { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: state.site.shell.footer.rootIds[0] };
+    expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    // Renamed, it is still the site footer.
+    state.site.shell.footer.nodes[footer.nodeId].name = 'Closing block';
+    expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    // Anything else in them still says where it is, whatever it is called.
+    state.site.shell.footer.nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: 'Open daily' };
+    state.site.shell.footer.rootIds.push('n_note');
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Make the Text in the site footer warmer and more confident');
+    state.site.shell.footer.nodes.n_note.name = 'Footer';
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Make the Footer in the site footer warmer and more confident');
     const section = Object.values(state.pages[home].nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
     expect(texts(picked(state, onPage(home, section.id)))[0]).toBe('Make the Section more polished and easier to scan');
     // An empty section is filled before it is polished.
@@ -511,8 +527,7 @@ describe('what the page holds, counted the way the page shows it', () => {
     expect(starters(state, second)[0].text).toBe('Write alt text for the “Quayside” image on the “お問い合わせ” page');
   });
 
-  // Release gap: chat starters read images from managed trees only (imageTraits), so the release's logo, shown only when set, is taken for one to fill.
-  it.fails("does not take the release's optional logo left empty for an image to fill", () => {
+  it("does not take the release's optional logo left empty for an image to fill", () => {
     const { state, second } = pageOf();
     logoStrip(state, second, { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: null, alt: '' } }] }, false);
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
@@ -556,6 +571,19 @@ describe('the image starter picks a real target', () => {
     // Everything is in use: the AI is told to choose, and no used image is named.
     addHero(state, home, { assetId: 'a_aold', alt: 'Used on Home too' });
     expect(starters(state, second)[0].text).toBe('Fill the empty image on the “お問い合わせ” page with one of my images');
+  });
+
+  it('asks for no image to be filled on a new Business site with sample images, nor for a service card shown with its icon', () => {
+    const state = createStarterState('business', 'Harbour Lane', true);
+    const home = state.site.homePageId;
+    expect(texts(starters(state, home)).join('\n')).not.toMatch(/empty image/);
+    const { state: other, second } = lighthouse();
+    const grid = makeInstance(other.components[installComponent(other, 'features.grid')], {
+      items: [{ id: 'i1', title: 'Repairs', description: 'Same week.', image: { assetId: null, alt: '' } }]
+    });
+    other.pages[second].nodes[grid.id] = grid;
+    other.pages[second].rootIds.push(grid.id);
+    expect(texts(starters(other, second)).join('\n')).not.toMatch(/empty image/);
   });
 
   it('breaks a tie between equally new images by ID, whatever order they were added in', () => {

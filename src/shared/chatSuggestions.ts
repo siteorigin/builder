@@ -6,6 +6,7 @@ import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
+import { unfilledImages } from '@generator/checks';
 import { listPropFor, refLabel, resolveRef } from '@shared/model';
 
 /**
@@ -67,8 +68,6 @@ interface ImageSlot {
   decorative: boolean;
   /** The component describes the image itself (its name, say) when it has no text of its own. */
   fallback: boolean;
-  /** The component shows nothing, or a wordmark, when the image is left empty (a logo, a portrait). */
-  optional: boolean;
 }
 
 interface Content {
@@ -91,7 +90,7 @@ function plainOf(v: unknown): string {
   return '';
 }
 
-function slotOf(state: ProjectState, v: unknown, traits?: ImageTraits): ImageSlot | null {
+function slotOf(state: ProjectState, v: unknown, fallback = false): ImageSlot | null {
   if (!v || typeof v !== 'object' || isBinding(v)) return null;
   const image = v as Partial<ImageValue>;
   const asset = typeof image.assetId === 'string' ? own(state.assets.assets, image.assetId) : undefined;
@@ -99,28 +98,16 @@ function slotOf(state: ProjectState, v: unknown, traits?: ImageTraits): ImageSlo
     asset: asset?.kind === 'image' ? asset : null,
     alt: typeof image.alt === 'string' ? image.alt : '',
     decorative: image.decorative === true,
-    fallback: !!traits?.fallback,
-    optional: !!traits?.optional
+    fallback
   };
 }
 
-interface ImageTraits {
-  fallback: boolean;
-  optional: boolean;
-}
-
-/** What a component's own image nodes do with the properties and list fields they show: describe the image themselves, or show nothing without it. */
-function imageTraits(def: ComponentDefinition | undefined): Map<string, ImageTraits> {
-  const out = new Map<string, ImageTraits>();
+/** The properties and list fields a component's own image nodes describe themselves. */
+function describedImages(def: ComponentDefinition | undefined): Set<string> {
+  const out = new Set<string>();
   for (const n of Object.values(def?.tree?.nodes ?? {})) {
-    if (n.kind !== 'image' || !isBinding(n.image) || '$entry' in n.image) continue;
-    const key = '$prop' in n.image ? n.image.$prop : n.image.$item;
-    const before = out.get(key);
-    const optional = n.when !== undefined;
-    out.set(key, {
-      fallback: (before?.fallback ?? false) || n.fallbackAlt !== undefined,
-      optional: before ? before.optional && optional : optional
-    });
+    if (n.kind !== 'image' || n.fallbackAlt === undefined || !isBinding(n.image) || '$entry' in n.image) continue;
+    out.add('$prop' in n.image ? n.image.$prop : n.image.$item);
   }
   return out;
 }
@@ -144,7 +131,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       out.chars += text.length;
     }
   };
-  const field = (schema: PropSchema, v: unknown, key: string, traits: Map<string, ImageTraits>) => {
+  const field = (schema: PropSchema, v: unknown, key: string, described: Set<string>) => {
     if (schema.type === 'string' || schema.type === 'richtext') copy(v);
     else if (schema.type === 'table') {
       // A table's column names and cells are its copy, counted as one piece of text.
@@ -157,14 +144,14 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       ];
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
     } else if (schema.type === 'image') {
-      const slot = slotOf(state, v, traits.get(key));
+      const slot = slotOf(state, v, described.has(key));
       if (slot) out.images.push(slot);
     } else if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v) {
         if (!item || typeof item !== 'object') continue;
         // A field a stored item leaves out is shown as the list's own default for it.
         for (const [k, f] of Object.entries(schema.fields))
-          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, traits);
+          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, described);
       }
     }
   };
@@ -177,15 +164,15 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
     if (n.kind === 'text') copy(n.text);
     else if (n.kind === 'link') copy(n.label);
     else if (n.kind === 'image') {
-      const slot = top ? slotOf(state, n.image, { fallback: n.fallbackAlt !== undefined, optional: false }) : null;
+      const slot = top ? slotOf(state, n.image, n.fallbackAlt !== undefined) : null;
       if (slot) out.images.push(slot);
     } else if (n.kind === 'instance') {
       // The properties as the page shows them: what is set, else the component's own default.
       const def = own(state.components, n.definitionId);
-      const traits = imageTraits(def);
+      const described = describedImages(def);
       const props = n.props ?? {};
       for (const [key, schema] of Object.entries(def?.properties ?? {}))
-        field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, traits);
+        field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, described);
       // Copy written into the component itself (a component made from a filled section) is on the page too.
       if (top && def?.tree) {
         const inner = contentOf(state, def.tree, def.tree.rootIds, false);
@@ -217,7 +204,9 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   if (undescribed?.asset) return `Write alt text for the ${quoted(undescribed.asset.name)} image on the ${on} page`;
   const library = imageAssets(state).sort(newestFirst);
   const unused = library.filter((a) => !(usage[a.id] > 0));
-  if (content.images.some((s) => !s.asset && !s.optional)) {
+  // Only an empty image the page shows a placeholder for, as Project health counts them: a logo or a card's picture
+  // that is left out until it is chosen is not one to fill.
+  if (unfilledImages(state, page).length) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
     return library.length
@@ -517,8 +506,17 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   }
   // A selection that no longer exists has nothing to start from; it goes once it is cleared.
   if (!n) return null;
-  const the = `the ${label}`;
-  const where = ref.owner.kind === 'shell' ? ` in the site ${ref.owner.id}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
+  // The shared header or footer itself, whatever its layer is called, is named once: not the Footer in the site footer.
+  const shell = ref.owner.kind === 'shell' ? ref.owner.id : null;
+  const whole =
+    !!shell &&
+    !ref.instancePath.length &&
+    !!r.tree?.rootIds.includes(n.id) &&
+    (n.kind === 'instance'
+      ? own(state.components, n.definitionId)?.componentId === `shell.${shell}`
+      : n.kind === 'element' && n.tag === shell);
+  const the = whole ? `the site ${shell}` : `the ${label}`;
+  const where = whole ? '' : shell ? ` in the site ${shell}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
   const out: string[] = [];
 
   if (n.kind === 'text') {
