@@ -48,15 +48,27 @@ export async function projectName(dir: string): Promise<string | null | undefine
     return code === 'ENOENT' || code === 'ENOTDIR' ? null : undefined;
   }
   if (text === null) return null;
+  // Too large to be read for its name (#4563): the project is named by its folder.
+  if (text === TOO_LARGE) return basename(dir);
   const own = field(text, 'workingCopyName');
   if (own !== null) return own;
   const site = await readRegular(join(dir, DOC_DIR, 'site.json')).catch(() => null);
-  return field(site, 'name') ?? field(text, 'name') ?? basename(dir);
+  return field(site === TOO_LARGE ? null : site, 'name') ?? field(text, 'name') ?? basename(dir);
 }
 
-/** A regular file's text; null for anything else there (a folder, or a pipe whose read would never end). */
+/** The most of a manifest or site document read for a project's name: far more than either holds. */
+const NAME_FILE_BYTES = 4 * 1024 * 1024;
+/** What readRegular gives for a file too large to read for a name. */
+const TOO_LARGE = '\u0000too-large';
+
+/**
+ * A regular file's text; null for anything else there (a folder, or a pipe whose read would never end), and TOO_LARGE
+ * for one past NAME_FILE_BYTES, which is never read: a folder looked through for projects is never held up by one.
+ */
 async function readRegular(path: string): Promise<string | null> {
-  if (!(await fs.stat(path)).isFile()) return null;
+  const stat = await fs.stat(path);
+  if (!stat.isFile()) return null;
+  if (stat.size > NAME_FILE_BYTES) return TOO_LARGE;
   return fs.readFile(path, 'utf8');
 }
 

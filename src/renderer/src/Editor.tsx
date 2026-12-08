@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
-import { DialogHandoff, openDialogs, openMenus, openPathDir, openRecentDir, useMenu, useWindowWidth, type MenuItem } from './components/ui';
+import { DialogHandoff, openDialogs, openMenus, openRecentDir, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { RegionCapture } from './components/RegionCapture';
 import { CanvasRecording } from './components/CanvasRecording';
 import { stopRecording } from './lib/canvas-recording';
@@ -191,6 +191,7 @@ import {
 } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { watchWindowDrops } from './lib/window-drop';
+import { takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
@@ -1021,12 +1022,12 @@ export function Editor() {
           if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
           // A website or a WordPress site dropped here starts a new project from it, as on Welcome (#3698, #4562); a
           // folder of projects and websites offers them (#4563). This project stays open until one is chosen and made.
-          else if (!r.ok && (r.wordpress || r.website)) {
-            endEditingHold();
-            setSwitching({ kind: 'new', wordpress: r.wordpress, website: r.website });
-          } else if (!r.ok && r.sites) {
-            endEditingHold();
-            setSwitching({ kind: 'sites', sites: r.sites });
+          // Nothing was asked of this project for them (no hold to let go), and none is offered over it once it is
+          // being closed, or another has taken its place.
+          else if (!r.ok && (r.wordpress || r.website || r.sites)) {
+            if (getState().leaving || getState().snapshot?.workspaceKey !== askedIn) return;
+            if (r.sites) setSwitching({ kind: 'sites', sites: r.sites });
+            else setSwitching({ kind: 'new', wordpress: r.wordpress, website: r.website });
           } else if (!r.ok && r.missing && dir !== undefined) {
             // Answered before anything was asked of this project (no save, no question), so it holds nothing to let go.
             // Looked for once this open has ended, and only while this project is still the one shown.
@@ -1075,6 +1076,17 @@ export function Editor() {
         cue: setFolderDrop,
         pathOf: (f) => api.pathForFile(f),
         dropped: (what) => ('message' in what ? toast(what.message, 'error') : openDropped.current(what.path, { dropped: true }))
+      }),
+    []
+  );
+  // A folder or file the system handed to the app (#4563), opened as one dropped here is, once nothing is in the way.
+  useEffect(
+    () =>
+      takeHandedPaths((path) => {
+        if (openingProject.current || openDialogs.length || openMenus.count || getState().leaving) return false;
+        if (showsRemote()) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+        else openDropped.current(path, { dropped: true });
+        return true;
       }),
     []
   );
@@ -1212,14 +1224,11 @@ export function Editor() {
       const detail: unknown = (e as CustomEvent).detail;
       // File → Open Recent, or the App menu's recent projects (#4146), names the project it opens.
       const recentDir = openRecentDir(detail);
-      // A folder or file the system handed to the app (#4563), opened as one dropped on the window is.
-      const pathDir = openPathDir(detail);
-      const cmd = recentDir !== null ? 'open-recent' : pathDir !== null ? 'open-path' : typeof detail === 'string' ? detail : '';
+      const cmd = recentDir !== null ? 'open-recent' : typeof detail === 'string' ? detail : '';
       if (
         openingProject.current &&
         (cmd === 'open-project' ||
           cmd === 'open-recent' ||
-          cmd === 'open-path' ||
           cmd === 'open-project-folder' ||
           cmd === 'new-project' ||
           cmd === 'duplicate-project' ||
@@ -1255,7 +1264,6 @@ export function Editor() {
       if (cmd === 'open-project' || cmd === 'open-project-folder')
         openProject(undefined, cmd === 'open-project-folder' ? { folder: true } : undefined);
       if (recentDir !== null) openProject(recentDir, { recent: true });
-      if (pathDir !== null) openProject(pathDir, { dropped: true });
       if (cmd === 'new-project') {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });

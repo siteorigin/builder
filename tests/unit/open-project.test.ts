@@ -880,12 +880,26 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 
-  it('says what a dropped file that is no project looks like, and where it goes instead (#4563)', async () => {
+  it('says what a dropped file that is no project looks like, and where it goes instead, inside a project too (#4563)', async () => {
     const dir = tmp('so-files-');
-    const picture = join(dir, 'photo.png');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
+    mkdirSync(join(dir, 'assets'));
+    const picture = join(dir, 'assets', 'photo.png');
     writeFileSync(picture, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
     const r = await new Controller(() => null).open(picture, { dropped: true });
     expect(r).toEqual({ ok: false, message: expect.stringContaining('Pictures are added in Assets.') });
+  });
+
+  it('starts a project from a website’s folder chosen with Open project…, never offering its sections (#4563)', async () => {
+    const dir = tmp('so-site-');
+    writeFileSync(join(dir, 'index.html'), '<html><head><title>Riverside Bakery</title></head><body>Hi</body></html>');
+    mkdirSync(join(dir, 'about'));
+    writeFileSync(join(dir, 'about', 'index.html'), '<p>About</p>');
+    answer([dir]);
+    expect(await new Controller(() => ({}) as never).open(undefined, { folder: true })).toEqual({
+      ok: false,
+      website: { path: dir, folder: basename(dir), siteName: 'Riverside Bakery' }
+    });
   });
 
   it('chooses a website’s folder with Start from a website folder, and says what anything else is', async () => {

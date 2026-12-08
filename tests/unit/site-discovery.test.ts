@@ -108,6 +108,37 @@ describe('discoverSites', () => {
     expect(await discoverSites(root)).toEqual({ folder: root, found: [{ kind: 'project', dir: cafe, name: 'Cafe' }], partial: false });
   });
 
+  it('names a project whose manifest is too large to read for its name by its folder, never reading it', async () => {
+    const root = tmp();
+    const big = project(join(root, 'big'), 'Big');
+    writeFileSync(join(big, 'siteorigin.project.json'), `{"name":"Big","pad":"${'x'.repeat(5 * 1024 * 1024)}"}`);
+    expect((await discoverSites(root)).found).toEqual([{ kind: 'project', dir: big, name: 'big' }]);
+  });
+
+  it('offers a linked site where it is, and counts a link back at the deepest level as nothing left unread', async () => {
+    const root = tmp();
+    const real = website(join(root, 'z-site'), 'Zed');
+    symlinkSync(real, join(root, 'a-link'));
+    expect((await discoverSites(root)).found).toEqual([{ kind: 'website', dir: real, name: 'Zed' }]);
+    const deep = tmp();
+    mkdirSync(join(deep, 'a', 'b', 'c'), { recursive: true });
+    symlinkSync(deep, join(deep, 'a', 'b', 'c', 'up'));
+    expect(await discoverSites(deep)).toEqual({ folder: deep, found: [], partial: false });
+  });
+
+  it('never looks past its limit of folders, and never offers a section of an export whose _app is past the entries read', async () => {
+    const root = tmp();
+    for (let i = 0; i < 6; i++) mkdirSync(join(root, `f${i}`, 'inner'), { recursive: true });
+    expect(await discoverSites(root, { limits: { folders: 3 } })).toEqual({ folder: root, found: [], partial: true });
+    const exported = tmp();
+    const build = website(join(exported, 'build'), 'Built');
+    for (let i = 0; i < 4; i++) writeFileSync(join(build, `a${i}.html`), 'x');
+    mkdirSync(join(build, '_app'));
+    expect((await discoverSites(exported)).found).toEqual([]);
+    // However few of its entries are read, its home page and _app are asked of it, and its sections never offered.
+    for (const entries of [2, 3, 4, 5]) expect((await discoverSites(exported, { limits: { entries } })).found, `${entries}`).toEqual([]);
+  });
+
   it('throws when the folder given cannot be read, and finds nothing once called off', async () => {
     await expect(discoverSites(join(tmp(), 'gone'))).rejects.toMatchObject({ code: 'ENOENT' });
     const root = tmp();

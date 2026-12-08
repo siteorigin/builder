@@ -4505,7 +4505,7 @@ function openNotices() {
 // The folder this launch names (#4563) goes to the instance already running with it, as Chromium may change the
 // arguments on their way there.
 const launchFolder = folderInArgs({ argv: process.argv, defaultApp: process.defaultApp === true, cwd: process.cwd() });
-const onlyInstance = app.requestSingleInstanceLock(launchFolder ? { folder: launchFolder } : undefined);
+const onlyInstance = app.requestSingleInstanceLock({ folder: launchFolder });
 if (!onlyInstance) app.exit(0);
 // The errors and warnings the main process meets are kept in a log on this computer, for a person to attach to a
 // report (main-log.ts). An automated run logs only into the profile it was given, never a person's own.
@@ -4608,11 +4608,16 @@ app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
   // Started again for a link (Windows and Linux, #4578): it is asked about, and brings up a window if there is none.
   const link = linkInArgs(argv);
   if (link) return receiveLink(link);
-  // Started again naming a folder (#4563): it is opened as one dropped on the window is. The launch said which itself;
-  // its arguments, as they arrive here, are read only when it did not.
-  const handed = (additionalData as { folder?: unknown } | null)?.folder;
-  const folder =
-    typeof handed === 'string' ? handed : folderInArgs({ argv, defaultApp: process.defaultApp === true, cwd: workingDirectory });
+  // Started again naming a folder (#4563): it is opened as one dropped on the window is. The launch says which itself,
+  // as it read its own arguments (null for none): they are read here only from a launch that said nothing, since this
+  // instance's way of starting (packaged, or in development) may not be the other's.
+  const said = additionalData !== null && typeof additionalData === 'object' && 'folder' in additionalData;
+  const handed = said ? (additionalData as { folder: unknown }).folder : undefined;
+  const folder = said
+    ? typeof handed === 'string'
+      ? handed
+      : null
+    : folderInArgs({ argv, defaultApp: process.defaultApp === true, cwd: workingDirectory });
   if (folder) return receiveFolder(folder);
   // On macOS the app can be running with no window; launching it again opens one, once startup is done.
   if (!win) {

@@ -44,7 +44,7 @@ import {
 } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
-import { Disclosure, openDialogs, openPathDir, openRecentDir, Spinner } from './components/ui';
+import { Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
 import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
@@ -63,6 +63,7 @@ import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
+import { takeHandedPaths } from './lib/folder-handoff';
 import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
 
@@ -325,7 +326,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
 
   // File → Open Recent's handler (below), read through a ref so the menu's listener, added once, sees the list as it is now.
   const openRecent = useRef<(dir: string) => void>(() => undefined);
-  const openDropped = useRef<(dir: string) => void>(() => undefined);
+  const openDropped = useRef<(dir: string) => boolean>(() => false);
+  useEffect(() => takeHandedPaths((dir) => openDropped.current(dir)), []);
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
@@ -334,9 +336,6 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // File → Open Recent (#4146): as the project's card here would.
       const recentDir = openRecentDir(cmd);
       if (recentDir !== null) openRecent.current(recentDir);
-      // A folder or file the system handed to the app (#4563), opened as one dropped here is.
-      const pathDir = openPathDir(cmd);
-      if (pathDir !== null) openDropped.current(pathDir);
       // A project on its way may still ask for trust: a New project form or Settings must not be underneath that.
       if (cmd === 'new-project' && !openingRef.current) {
         perfMark('newProject.requested', { from: 'menu' });
@@ -484,7 +483,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // File → Open Recent's project (#4146), opened as its card would. Whether its folder is still there is asked again
   // rather than taken from the cards, which may be older than the menu: a missing one is looked for by Find folder… (#217).
   openRecent.current = (dir: string) => void open(dir, { recent: true });
-  openDropped.current = (dir: string) => void open(dir, { dropped: true });
+  // A folder or file the system handed to the app (#4563), opened as one dropped here is, once nothing is in the way.
+  openDropped.current = (dir: string) => {
+    if (openingRef.current || covered || openDialogs.length) return false;
+    void open(dir, { dropped: true });
+    return true;
+  };
 
   const filtering = filter.trim().toLowerCase();
   // The project to come back to: the newest, in the full, unfiltered list (a missing one too, with its Find folder),

@@ -379,6 +379,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/unit/window-drop-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/folder-handoff.test.ts', kind: 'unit' },
+      { test: 'tests/unit/folder-handoff-renderer.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/menu-commands.test.ts',
         kind: 'unit',

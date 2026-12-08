@@ -806,7 +806,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(said).toContain('Choose a site to open');
     expect(said).toContain('This folder holds at least 1 project and 1 website.');
     expect(said).toContain('old/bakery');
-    expect(said).toContain('Only part of this folder was looked through');
+    expect(said).toContain('Not all of this folder could be looked through');
     // The first is chosen to start with, and opens as it is.
     expect(await page.getByRole('button', { name: 'Open', exact: true }).isEnabled()).toBe(true);
     await page.getByRole('radio', { name: /Riverside Bakery/ }).check();

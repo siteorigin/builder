@@ -39,6 +39,7 @@ import { readFirstSteps } from '@shared/first-steps';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
 import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
 import { Welcome } from './Welcome';
+import { handOffPath } from './lib/folder-handoff';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
 import { Toasts, openDialogs, openMenus } from './components/ui';
@@ -354,13 +355,20 @@ export function App() {
         api.menuReceived(id);
         if (id <= lastMenuCommand) return;
         lastMenuCommand = id;
+        // A folder or file the system handed to the app (#4563) waits for the screen on show to be able to open it, as
+        // one dropped on its window: past a dialog, a project on its way or one closing (lib/folder-handoff).
+        if (cmd === 'open-path') {
+          if (typeof dir === 'string')
+            handOffPath(dir, (path) =>
+              toast(`${path} wasn’t opened, because SiteOrigin Builder was busy. Drop it on the window to open it.`, 'info')
+            );
+          return;
+        }
         // A dialog open over the screen takes no command (#4119): it is said, not dropped without a word.
         if (refusedUnderDialog()) return;
-        // Open Recent carries the project it opens (#4146), and a path the system handed to the app the path (#4563);
-        // one with none has nothing to open.
-        const withDir = cmd === 'open-recent' || cmd === 'open-path';
-        if (withDir && typeof dir !== 'string') return;
-        window.dispatchEvent(new CustomEvent('builder-command', { detail: withDir ? { cmd, dir } : cmd }));
+        // Open Recent carries the project it opens (#4146); one with none has nothing to open.
+        if (cmd === 'open-recent' && typeof dir !== 'string') return;
+        window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd === 'open-recent' ? { cmd, dir } : cmd }));
       }),
       // A siteorigin:// link to ask about (#4578), held as a menu command is while the screen on show is not yet the
       // store's or a recent project is opening: the main process offers it again once the screen says it is ready.

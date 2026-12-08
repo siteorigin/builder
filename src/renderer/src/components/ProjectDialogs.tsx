@@ -567,8 +567,8 @@ export function SitePickerModal({
         </fieldset>
         {sites.partial && (
           <p className="sites-partial" role="note">
-            Only part of this folder was looked through: it holds too much to search whole. If the site you want isn’t listed, drop or
-            choose its own folder.
+            Not all of this folder could be looked through: it holds a great deal, or some of it couldn’t be read. If the site you want
+            isn’t listed, drop or choose its own folder.
           </p>
         )}
       </div>
