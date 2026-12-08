@@ -223,6 +223,7 @@
   .entry-list-rows {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 1px;
     padding: 4px;
   }
   .entry-list-rows:is(.has-status, .has-dates) {
@@ -245,10 +246,12 @@
     outline-offset: -2px;
     transition: background 120ms;
   }
-  .entry-list-row + .entry-list-row {
-    margin-top: 1px;
+  /* A long list draws only the rows near the view (WindowedRows); the rows left out are a spacer across every column. */
+  .entry-list-rows > [data-rows-gap] {
+    grid-column: 1 / -1;
   }
-  .entry-list-row + .entry-list-row::before {
+  /* A hairline over every row but the list's first, drawn or not: the row after a spacer has one too. */
+  .entry-list-row:not([aria-posinset='1'])::before {
     content: '';
     position: absolute;
     top: -1px;
@@ -359,6 +362,10 @@
   /* On an opaque ground, as the sidebar's, so a hovered row's tint cannot thin it below 4.5:1. */
   .entry-list-status .badge.amber {
     background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
+  /* A published row holds Draft's room unseen, so the column is as wide whichever rows the long list has drawn. */
+  .entry-list-status .badge.held {
+    visibility: hidden;
   }
   .entry-list-when {
     text-align: end;
@@ -484,7 +491,7 @@
       align-items: flex-end;
       gap: 4px;
     }
-    .entry-list-meta > :empty {
+    .entry-list-meta > :is(:empty, .entry-list-status:has(> .held)) {
       display: none;
     }
   }
