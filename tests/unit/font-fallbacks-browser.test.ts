@@ -165,16 +165,13 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
 
   it('leaves a file dropped on a row to the window, so it can open a folder dropped there (#4563)', async () => {
     await open("'Brand Sans', 'Noto Sans JP', Georgia, serif");
-    const cancelled = await page
-      .locator('.font-fallback')
-      .nth(0)
-      .evaluate((row) => {
-        const data = new DataTransfer();
-        data.items.add(new File(['x'], 'cafe'));
-        const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data });
-        row.dispatchEvent(drop);
-        return drop.defaultPrevented;
-      });
+    const cancelled = await page.evaluate<boolean>(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'cafe'));
+      const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data });
+      document.querySelector('.font-fallback').dispatchEvent(drop);
+      return drop.defaultPrevented;
+    })()`);
     expect(cancelled).toBe(false);
     expect(await chosen()).toEqual([]);
   });
