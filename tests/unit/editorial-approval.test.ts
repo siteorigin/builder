@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { considerUnattended, fenceKey, TrustFence, unattendedTrust, type ApprovalDeps } from '../../src/main/editorial/approval';
-import { finishReplies } from '../../src/main/editorial/review';
+import { decideReview, finishReplies, reviewDetail, reviewInbox, type DecisionHost } from '../../src/main/editorial/review';
 import { createStarterState } from '@catalogue/starters';
 import { deployBaseline, printDigest, samePrint } from '../../src/main/editorial/deploy';
 import { stageSubmission } from '../../src/main/editorial/intake';
@@ -262,6 +262,15 @@ describe('an unattended approval', () => {
       revoked: false,
       policy
     });
+    mailbox = mailboxId;
+    return submitted(1);
+  }
+
+  let mailbox = '';
+  /** Another submission from the world's writer on its brief, received as the sync receives one, at `seq`. */
+  async function submitted(seq: number) {
+    const mailboxId = mailbox;
+    const a = (await keys.authority(copy()))!;
     const sealed = await writerSubmission(world, Date.now());
     const opened = await openSubmission(
       { envelope: sealed.envelope, body: sealed.body, attachments: [] },
@@ -286,7 +295,7 @@ describe('an unattended approval', () => {
     await staging.putDelivery(
       await signDelivery(a.owner.signing, {
         mailboxId,
-        relay: { kind: 'submission', messageId: ref.submissionId, digest, seq: 1, acceptedAt: Date.now() },
+        relay: { kind: 'submission', messageId: ref.submissionId, digest, seq, acceptedAt: Date.now() },
         submissionId: ref.submissionId,
         envelope: sealed.envelope,
         signer: null,
@@ -409,6 +418,132 @@ describe('an unattended approval', () => {
     expect(await replyBody(delivery)).toEqual({ v: 1, decision: 'accept' });
     expect(await staging.reply(ref)).toMatchObject({ decision: 'accept' });
     expect(await finishReplies(src)).toBe(false);
+  });
+
+  it('seals the owner’s approval of what Auto-accept left to them, and leaves one Auto-accept began to it (#4345)', async () => {
+    const { ref, digest } = await received(NO_TRUST);
+    lastRef = ref;
+    const src = { staging, authority: (await keys.authority(copy()))!, state: () => createStarterState('blank', 'Harbour', false) };
+    const start = {
+      ...ref,
+      payloadDigest: digest,
+      grantId: world.writer.scope.grantId,
+      generation: world.writer.scope.generation,
+      decisionId: null,
+      deploy: false,
+      at: Date.now()
+    };
+    await staging.claimAutoStart(start);
+    await staging.putDecision({
+      ...ref,
+      payloadDigest: digest,
+      decision: 'approve',
+      collectionId: 'c',
+      entryId: 'e',
+      outcome: 'updated',
+      at: Date.now()
+    });
+    // Begun unattended and never finished: its own to answer.
+    expect(await finishReplies(src)).toBe(false);
+    // Left to the owner, who approved it: the owner's answer.
+    await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'review', reasons: ['The entry changed.'], at: Date.now() });
+    expect(await finishReplies(src)).toBe(true);
+    expect(await staging.reply(ref)).toMatchObject({ decision: 'accept' });
+  });
+
+  it('leaves a second version of a new post to the owner once Auto-accept took an earlier one in (#4345)', async () => {
+    const first = await received(TRUSTED);
+    lastRef = first.ref;
+    const d = deps();
+    await considerUnattended(d, first.ref.mailboxId, first.ref.submissionId);
+    expect(d.calls).toEqual([`entry ${first.ref.submissionId}`, 'replied']);
+    // The writer sent the post again, on the same brief: a second post would be made beside the first.
+    const second = await submitted(2);
+    await considerUnattended(d, second.ref.mailboxId, second.ref.submissionId);
+    expect(d.calls).toHaveLength(2);
+    expect(await staging.autoStart(second.ref)).toBeNull();
+  });
+
+  describe('the owner’s decisions (#4345)', () => {
+    const host = (calls: string[]): DecisionHost => ({
+      landEntry: vi.fn(async (ref, decision, opts) => {
+        calls.push(`${decision} ${opts.publish}`);
+        return {
+          status: 'created' as const,
+          target: { kind: 'entry' as const, collectionId: 'posts', entryId: 'e', mode: 'create' as const },
+          revision: 2,
+          drift: []
+        };
+      }),
+      landPage: vi.fn(async () => ({ status: 'refused' as const, reason: 'Not a page.' })),
+      publishPage: vi.fn(async () => ({ ok: false as const, reason: 'Not a page.' })),
+      replied: () => calls.push('replied')
+    });
+    const source = async () => ({
+      staging,
+      authority: (await keys.authority(copy()))!,
+      state: () => createStarterState('blank', 'Harbour', false)
+    });
+
+    it('rejects work from a link revoked since without telling anyone, and takes it off the inbox', async () => {
+      const { ref } = await received(NO_TRUST);
+      lastRef = ref;
+      await keys.updateGrant(copy(), world.writer.scope.grantId, world.writer.scope.generation, (g) => {
+        g.revoked = true;
+      });
+      const calls: string[] = [];
+      const src = { ...(await source()), ...host(calls) };
+      const detail = await reviewDetail(src, ref);
+      // Changes are never asked of a link that cannot read the request; a rejection is still the owner's to make.
+      expect(detail.tells).toBe(false);
+      expect(detail.actions).toContain('reject');
+      expect(detail.actions).not.toContain('request-changes');
+      expect(await decideReview(src, { ref, action: 'request-changes', feedback: 'More, please.' })).toMatchObject({
+        status: 'refused'
+      });
+      expect(await decideReview(src, { ref, action: 'reject' })).toMatchObject({ status: 'done' });
+      expect(await staging.reply(ref)).toBeNull();
+      expect(await staging.dismissed(ref)).not.toBeNull();
+      expect(calls).toEqual([]);
+      const inbox = await reviewInbox(src);
+      expect(inbox.waiting.all).toBe(0);
+      expect(inbox.threads[0].rounds[0].state).toBe('rejected');
+    });
+
+    it('asks before answering work an earlier try may have put in the project, then answers it', async () => {
+      const { ref, digest } = await received(NO_TRUST);
+      lastRef = ref;
+      await staging.putIntent({
+        ...ref,
+        payloadDigest: digest,
+        decision: 'approve',
+        collectionId: 'posts',
+        entryId: 'e',
+        mode: 'create',
+        at: Date.now()
+      });
+      const calls: string[] = [];
+      const src = { ...(await source()), ...host(calls) };
+      expect((await reviewDetail(src, ref)).interrupted).toBe(true);
+      expect(await decideReview(src, { ref, action: 'reject' })).toMatchObject({ status: 'interrupted' });
+      expect(await staging.reply(ref)).toBeNull();
+      expect(await decideReview(src, { ref, action: 'reject', again: true })).toMatchObject({ status: 'done' });
+      expect(await staging.reply(ref)).toMatchObject({ decision: 'reject' });
+      expect(calls).toEqual(['replied']);
+    });
+
+    it('lands an approval only as it was shown: one that would publish is never taken for one that would not', async () => {
+      const { ref } = await received(NO_TRUST);
+      lastRef = ref;
+      const calls: string[] = [];
+      const src = { ...(await source()), ...host(calls) };
+      expect((await reviewDetail(src, ref)).publishes).toBe(true);
+      expect(await decideReview(src, { ref, action: 'approve', publishes: false })).toMatchObject({ status: 'conflict' });
+      expect(await decideReview(src, { ref, action: 'approve' })).toMatchObject({ status: 'conflict' });
+      expect(calls).toEqual([]);
+      expect(await decideReview(src, { ref, action: 'approve', publishes: true })).toMatchObject({ status: 'done' });
+      expect(calls).toEqual(['approve true', 'replied']);
+    });
   });
 
   it('records the approval as Accepted for next site publish when the site is not exactly what was last published', async () => {

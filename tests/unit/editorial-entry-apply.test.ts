@@ -389,6 +389,20 @@ describe('deciding a revision', () => {
     ]);
     expect(stories(s).en_live1.title).toBe('Host’s title');
 
+    // Keeping their own title, then putting it back as the brief had it: asked again, never taken for the writer's.
+    const retitle = (title: string) =>
+      s.apply({ operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title }] }, { label: 'Retitle' });
+    await retitle('Spring open day');
+    const restored = await decideEntryProposal(deps, ref, 'approve', {
+      choices: [
+        { place: 'title', take: 'mine', current: placeToken('Host’s title') },
+        { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+      ]
+    });
+    expect(restored.status).toBe('conflict');
+    expect(stories(s).en_live1.title).toBe('Spring open day');
+    await retitle('Host’s title');
+
     expect(
       await decideEntryProposal(deps, ref, 'approve', {
         choices: [

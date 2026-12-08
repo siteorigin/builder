@@ -1,7 +1,7 @@
 import './ReviewInbox.css';
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check, Inbox, MessageSquareText, X } from 'lucide-react';
-import type { BlockDiff, ItemDiff, TextOp, ValueDiff } from '@shared/editorial/diff';
+import type { BlockDiff, BlockNote, ItemDiff, TextOp, ValueDiff } from '@shared/editorial/diff';
 import { blockRuns, runText, type Block } from '@shared/editorial/runs';
 import type { ContributorsResult, GrantRole } from '@shared/editorial/management';
 import { TEXT_MAX } from '@shared/editorial/content';
@@ -61,23 +61,25 @@ let held: { opening: string; inbox: ReviewInbox } | null = null;
 const readers = new Set<() => void>();
 const users = new Map<string, number>();
 let listening: (() => void) | null = null;
-let asking: { opening: string; again: boolean } | null = null;
+/** The request out for each opening's inbox, and whether it is to be asked again once it answers. */
+const asking = new Map<string, { again: boolean }>();
 
-/** Ask the main process for the inbox of the project open as `opening` again, once at a time. */
+/** Ask the main process for the inbox of the project open as `opening` again, once at a time for each opening. */
 function refreshInbox(opening: string): void {
-  if (asking?.opening === opening) return void (asking.again = true);
-  asking = { opening, again: false };
+  const out = asking.get(opening);
+  if (out) return void (out.again = true);
+  const mine = { again: false };
+  asking.set(opening, mine);
   void api.project
     .editorialReviewList(opening)
     .catch(() => null)
     .then((r) => {
-      const again = asking?.opening === opening && asking.again;
-      asking = null;
+      if (asking.get(opening) === mine) asking.delete(opening);
       if (r?.ok && getState().snapshot?.workspaceKey === opening) {
         held = { opening, inbox: r.value };
         for (const read of readers) read();
       }
-      if (again && users.has(opening)) refreshInbox(opening);
+      if (mine.again && users.has(opening)) refreshInbox(opening);
     });
 }
 
@@ -183,8 +185,43 @@ const BLOCK_NAMES: Partial<Record<Block['type'], string>> = {
   ol: 'Numbered list',
   check: 'Checklist',
   table: 'Table',
-  image: 'Picture'
+  image: 'Picture',
+  hr: 'Divider'
 };
+
+/** What else about a changed block changed, in words. */
+function noteText(n: BlockNote): string {
+  switch (n.kind) {
+    case 'type':
+      return '';
+    case 'depth':
+      return n.now > n.was ? 'Indented further' : 'Indented less';
+    case 'header':
+      return n.now ? 'First row made a header' : 'Header row made an ordinary row';
+    case 'language':
+      return n.now ? `Code language now ${n.now}` : 'Code language removed';
+  }
+}
+
+/** A table block's cells, as a grid. */
+function Cells({ block, op }: { block: Extract<Block, { type: 'table' }>; op: 'add' | 'del' | 'same' }) {
+  const Mark = op === 'add' ? 'ins' : op === 'del' ? 'del' : Fragment;
+  return (
+    <table className="review-cells">
+      <tbody>
+        {block.rows.map((row, r) => (
+          <tr key={r}>
+            {row.map((cell, c) => (
+              <td key={c}>
+                <Mark>{runText(cell)}</Mark>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 function Item({ item }: { item: ItemDiff }) {
   if (item.op === 'change')
@@ -205,12 +242,21 @@ function BlockRow({ diff }: { diff: BlockDiff }) {
     return (
       <div className={`review-block review-${diff.op}`}>
         {name && <span className="review-block-kind">{name}</span>}
-        {diff.op === 'add' ? <ins>{text}</ins> : diff.op === 'del' ? <del>{text}</del> : <span>{text}</span>}
+        {diff.block.type === 'table' ? (
+          <Cells block={diff.block} op={diff.op} />
+        ) : diff.op === 'add' ? (
+          <ins>{text}</ins>
+        ) : diff.op === 'del' ? (
+          <del>{text}</del>
+        ) : (
+          <span>{text}</span>
+        )}
       </div>
     );
   }
   const notes = [
     diff.retyped ? `${kind(diff.before) ?? 'Paragraph'} made ${(kind(diff.after) ?? 'a paragraph').toLowerCase()}` : '',
+    ...diff.notes.map(noteText),
     diff.formatting ? 'Formatting or links changed' : '',
     diff.picture ? 'Picture changed' : ''
   ].filter(Boolean);
@@ -249,7 +295,7 @@ function BlockRow({ diff }: { diff: BlockDiff }) {
   );
 }
 
-function Value({ value }: { value: ValueDiff }) {
+function Value({ value, changed = false }: { value: ValueDiff; changed?: boolean }) {
   if (value.kind === 'text')
     return value.ops.length ? (
       <span className="review-text">
@@ -274,6 +320,13 @@ function Value({ value }: { value: ValueDiff }) {
       : `${'attachmentId' in image.source ? 'An attached photo' : 'A library picture'}${image.alt ? `, described as “${image.alt}”` : ''}`;
   const before = name(value.before);
   const after = name(value.after);
+  // Another picture with the same description reads the same: said so, where the row is a change.
+  if (before === after && changed && value.after?.source)
+    return (
+      <span>
+        <del>{before}</del> <ins>Another picture, described the same way</ins>
+      </span>
+    );
   return before === after ? (
     <span>{after}</span>
   ) : (
@@ -293,7 +346,7 @@ function Rows({ rows }: { rows: readonly DiffRow[] }) {
             {row.changed && <span className="badge accent">Changed</span>}
           </dt>
           <dd>
-            <Value value={row.value} />
+            <Value value={row.value} changed={row.changed} />
           </dd>
         </div>
       ))}
@@ -322,12 +375,25 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
   const [ref, setRef] = useState<ReviewRef | null>(null);
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [choices, setChoices] = useState<Record<string, PlaceChoice['take']>>({});
+  // The owner's choices and note are about the round shown: a choice holds only while its place holds what it was made
+  // against (its `current`), and both go when another round is shown, so neither reaches another writer's work.
+  const [choices, setChoices] = useState<Record<string, PlaceChoice>>({});
   const [feedback, setFeedback] = useState('');
   const [unchanged, setUnchanged] = useState(false);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const shown = useRef(true);
   const asked = useRef(0);
+  const selected = useRef<ReviewRef | null>(null);
+  selected.current = ref;
+  const choose = useCallback((at: ReviewRef) => {
+    if (!sameRef(selected.current, at)) {
+      setChoices({});
+      setFeedback('');
+    }
+    setRef(at);
+  }, []);
   useEffect(
     () => () => {
       shown.current = false;
@@ -340,18 +406,20 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
   useEffect(() => {
     if (!inbox || ref) return;
     const first = firstOf(inbox, pages, collectionId);
-    if (first) setRef(roundOf(first));
-  }, [inbox, ref, pages, collectionId]);
+    if (first) choose(roundOf(first));
+  }, [inbox, ref, pages, collectionId, choose]);
 
   const load = useCallback(
     async (at: ReviewRef) => {
       const n = ++asked.current;
       setLoading(true);
+      setFailed(false);
       const d = await ask(api.project.editorialReviewDetail(opening, at));
       if (!shown.current || n !== asked.current) return;
       setLoading(false);
+      // A round that could not be read keeps whatever was shown of another away from the actions.
       setDetail(d);
-      setChoices({});
+      setFailed(!d);
     },
     [opening]
   );
@@ -359,7 +427,11 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     if (ref) void load(ref);
   }, [ref, load]);
   // What the list says changed (a round came in, or was decided elsewhere): the round shown is looked at again.
-  const listed = inbox?.threads.flatMap((t) => t.rounds.map((r) => `${r.ref.submissionId}:${r.state}:${r.replySent}`)).join(',');
+  const listed = inbox?.threads
+    .flatMap((t) =>
+      t.rounds.map((r) => `${r.ref.submissionId}:${r.state}:${r.replySent}:${r.recommendations.length}:${r.unattended?.result ?? ''}`)
+    )
+    .join(',');
   useEffect(() => {
     if (ref && listed !== undefined && !busy) void load(ref);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change to the list itself looks again
@@ -367,15 +439,23 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
 
   const thread = inbox?.threads.find((t) => t.rounds.some((r) => sameRef(r.ref, ref))) ?? null;
   const conflicts = detail?.places.filter((p) => p.state === 'conflict') ?? [];
-  const settled = conflicts.every((p) => choices[p.place]);
-  const can = (a: OwnerAction) => !!detail?.actions.includes(a) && !busy && !loading;
+  // The owner's choice at each place, while the place holds what it was made against.
+  const taken = (p: ReviewPlace): PlaceChoice['take'] | undefined =>
+    choices[p.place]?.current === p.current ? choices[p.place].take : undefined;
+  const settled = conflicts.every((p) => taken(p));
+  // Only about the round shown, once it is read, in a project open for editing.
+  const current = !!detail && sameRef(detail.ref, ref);
+  const can = (a: OwnerAction) => current && !readOnly && !!detail?.actions.includes(a) && !busy && !loading;
 
   const decide = async (action: OwnerAction, again = false): Promise<void> => {
-    if (!detail) return;
-    if (action === 'reject') {
+    if (!detail || !current) return;
+    const at = detail.ref;
+    if (action === 'reject' && !again) {
       const ok = await confirmDialog({
         title: `Reject “${detail.thread.title}”?`,
-        body: `${detail.thread.writer.name} is told it was rejected${feedback.trim() ? ', with your note' : ''}. Nothing of it is applied.`,
+        body: detail.tells
+          ? `${detail.thread.writer.name} is told it was rejected${feedback.trim() ? ', with your note' : ''}. Nothing of it is applied.`
+          : `${detail.thread.writer.name}’s link has ended, so they aren’t told. Nothing of it is applied.`,
         confirmLabel: 'Reject',
         danger: true
       });
@@ -384,10 +464,20 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     setBusy(true);
     const r: ReviewDecisionResult | null = await ask(
       api.project.editorialReviewDecide(opening, {
-        ref: detail.ref,
+        ref: at,
         action,
-        choices: conflicts.filter((p) => choices[p.place]).map((p) => ({ place: p.place, take: choices[p.place], current: p.current })),
+        // What lands: each place both changed as the owner chose, and each the writer changed that is gone from the page
+        // kept as it is (the inbox said their change there is left out).
+        choices:
+          action === 'accept-draft' || action === 'approve'
+            ? detail.places.flatMap((p): PlaceChoice[] => {
+                if (p.state === 'gone') return [{ place: p.place, take: 'mine', current: p.current }];
+                const take = p.state === 'conflict' ? taken(p) : undefined;
+                return take ? [{ place: p.place, take, current: p.current }] : [];
+              })
+            : [],
         ...(feedback.trim() && (action === 'reject' || action === 'request-changes') ? { feedback: feedback.trim() } : {}),
+        ...(action === 'approve' ? { publishes: detail.publishes } : {}),
         ...(again ? { again: true } : {})
       })
     );
@@ -395,14 +485,23 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     setBusy(false);
     if (!r) return;
     if (r.status === 'interrupted') {
-      const ok = await confirmDialog({ title: 'Land it anyway?', body: r.message, confirmLabel: 'Land it' });
-      if (ok && shown.current) return decide(action, true);
+      const ok = await confirmDialog(
+        action === 'reject' || action === 'request-changes'
+          ? {
+              title: action === 'reject' ? 'Reject it anyway?' : 'Send it back anyway?',
+              body: r.message,
+              confirmLabel: action === 'reject' ? 'Reject' : 'Send it back'
+            }
+          : { title: 'Land it anyway?', body: r.message, confirmLabel: 'Land it' }
+      );
+      if (ok && shown.current && sameRef(selected.current, at)) return decide(action, true);
       return;
     }
     toast(r.message, r.status === 'done' ? 'success' : r.status === 'conflict' ? 'info' : 'error');
     if (r.status === 'done') setFeedback('');
     refreshInbox(opening);
-    await load(detail.ref);
+    // Looked at again only while it is still the round shown.
+    if (sameRef(selected.current, at)) await load(at);
   };
 
   const threads = inbox?.threads ?? [];
@@ -418,20 +517,21 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
       busy={busy}
       subtitle={inbox ? (inbox.waiting.all ? `${inbox.waiting.all} waiting for you` : 'Nothing waiting for you') : undefined}
       footer={
-        detail && detail.actions.length > 0 ? (
+        detail && current && !readOnly && detail.actions.length > 0 ? (
           <>
             <button type="button" className="btn btn-ghost" disabled={!can('reject')} onClick={() => void decide('reject')}>
               <X aria-hidden="true" /> Reject
             </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={!can('request-changes') || !feedback.trim()}
-              title={feedback.trim() ? undefined : 'Write a note to the writer first'}
-              onClick={() => void decide('request-changes')}
-            >
-              <MessageSquareText aria-hidden="true" /> Ask for changes
-            </button>
+            {detail.actions.includes('request-changes') && (
+              <button
+                type="button"
+                className="btn"
+                disabled={!can('request-changes') || !feedback.trim()}
+                onClick={() => void decide('request-changes')}
+              >
+                <MessageSquareText aria-hidden="true" /> Ask for changes
+              </button>
+            )}
             <span className="grow" />
             {detail.actions.includes('accept-draft') && (
               <button type="button" className="btn" disabled={!can('accept-draft') || !settled} onClick={() => void decide('accept-draft')}>
@@ -477,7 +577,8 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
                     type="button"
                     className={`review-thread${current ? ' current' : ''}${t.waiting ? ' waiting' : ''}`}
                     aria-current={current ? 'true' : undefined}
-                    onClick={() => setRef(roundOf(t))}
+                    disabled={busy}
+                    onClick={() => choose(roundOf(t))}
                   >
                     <strong className="ellipsis">{t.title}</strong>
                     <Facts className="muted">
@@ -491,7 +592,14 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
             })}
           </ul>
           <section className="review-detail" aria-busy={loading || undefined}>
-            {!detail || !thread ? (
+            {failed && ref ? (
+              <div className="review-loading">
+                <p className="muted">This version could not be read.</p>
+                <button type="button" className="btn btn-sm" onClick={() => void load(ref)}>
+                  Try again
+                </button>
+              </div>
+            ) : !detail || !thread ? (
               <div className="review-loading">
                 <Spinner />
               </div>
@@ -499,9 +607,13 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
               <Detail
                 detail={detail}
                 thread={thread}
-                choices={choices}
-                onChoose={(place, take) => setChoices((c) => ({ ...c, [place]: take }))}
-                onRound={(r) => setRef(r)}
+                taken={taken}
+                onChoose={(place, take) =>
+                  setChoices((c) => ({ ...c, [place.place]: { place: place.place, take, current: place.current } }))
+                }
+                onRound={choose}
+                busy={busy}
+                readOnly={readOnly}
                 feedback={feedback}
                 onFeedback={setFeedback}
                 unchanged={unchanged}
@@ -543,13 +655,19 @@ function Place({
       <span className="muted">You and the writer both changed it. Choose which stays.</span>
       <div className="review-place-sides" role="radiogroup" aria-label={`${place.label}: which stays`}>
         <label className={`review-side${take === 'mine' ? ' chosen' : ''}`}>
-          <input type="radio" name={name} checked={take === 'mine'} onChange={() => onChoose('mine')} />
-          <span className="review-side-title">Keep yours</span>
+          <input type="radio" name={name} checked={take === 'mine'} onChange={() => onChoose('mine')} aria-label="Keep yours" />
+          <span className="review-side-title">
+            <span className="review-side-mark" aria-hidden="true" />
+            Keep yours
+          </span>
           {place.unavailable ? <span className="muted">{place.unavailable}</span> : <Rows rows={place.yours} />}
         </label>
         <label className={`review-side${take === 'writer' ? ' chosen' : ''}`}>
-          <input type="radio" name={name} checked={take === 'writer'} onChange={() => onChoose('writer')} />
-          <span className="review-side-title">Use the writer’s</span>
+          <input type="radio" name={name} checked={take === 'writer'} onChange={() => onChoose('writer')} aria-label="Use the writer’s" />
+          <span className="review-side-title">
+            <span className="review-side-mark" aria-hidden="true" />
+            Use the writer’s
+          </span>
           <Rows rows={place.theirs} />
         </label>
       </div>
@@ -586,9 +704,11 @@ function Photo({ opening, at, photo }: { opening: string; at: ReviewRef; photo: 
 function Detail({
   detail,
   thread,
-  choices,
+  taken,
   onChoose,
   onRound,
+  busy,
+  readOnly,
   feedback,
   onFeedback,
   unchanged,
@@ -597,9 +717,11 @@ function Detail({
 }: {
   detail: ReviewDetail;
   thread: ReviewThread;
-  choices: Record<string, PlaceChoice['take']>;
-  onChoose: (place: string, take: PlaceChoice['take']) => void;
+  taken: (place: ReviewPlace) => PlaceChoice['take'] | undefined;
+  onChoose: (place: ReviewPlace, take: PlaceChoice['take']) => void;
   onRound: (ref: ReviewRef) => void;
+  busy: boolean;
+  readOnly: boolean;
   feedback: string;
   onFeedback: (text: string) => void;
   unchanged: boolean;
@@ -608,11 +730,21 @@ function Detail({
 }): ReactNode {
   const { round } = detail;
   const state = STATE_WORDS[round.state];
-  const sections = detail.sections
-    .map((s) => ({ ...s, rows: unchanged ? s.rows : s.rows.filter((r) => r.changed) }))
-    .filter((s) => s.rows.length);
-  const hidden = detail.sections.reduce((n, s) => n + s.rows.filter((r) => !r.changed).length, 0);
-  const deciding = detail.actions.length > 0;
+  // A place where the owner keeps their own is compared as it stays: theirs, unchanged.
+  const kept = new Map(detail.places.filter((p) => p.state === 'conflict' && taken(p) === 'mine').map((p) => [p.place, p]));
+  const resolved = detail.sections.map((s) => ({
+    ...s,
+    rows: s.rows.flatMap((r, i): DiffRow[] => {
+      const place = r.place !== undefined ? kept.get(r.place) : undefined;
+      if (!place) return [r];
+      // The place's rows once, where its first row was.
+      if (s.rows.findIndex((x) => x.place === r.place) !== i) return [];
+      return place.yours.map((y) => ({ ...y, changed: false }));
+    })
+  }));
+  const sections = resolved.map((s) => ({ ...s, rows: unchanged ? s.rows : s.rows.filter((r) => r.changed) })).filter((s) => s.rows.length);
+  const hidden = resolved.reduce((n, s) => n + s.rows.filter((r) => !r.changed).length, 0);
+  const deciding = detail.actions.length > 0 && !readOnly;
   return (
     <div className="review-round">
       <header className="review-round-head">
@@ -632,6 +764,7 @@ function Detail({
               type="button"
               className={`btn btn-sm${r.round === round.round ? ' btn-primary' : ' btn-ghost'}`}
               aria-pressed={r.round === round.round}
+              disabled={busy}
               onClick={() => onRound(r.ref)}
             >
               Version {r.round}
@@ -673,12 +806,20 @@ function Detail({
           {detail.blocked}
         </p>
       )}
+      {deciding && detail.interrupted && (
+        <p className="review-blocked" role="alert">
+          An earlier try to accept this stopped part way, and it may be in the project already. Check the project before you decide.
+        </p>
+      )}
+      {readOnly && detail.actions.length > 0 && (
+        <p className="muted">This project is open read-only, so decisions are made where it is open for editing.</p>
+      )}
       {detail.places.length > 0 && (
         <section className="review-places" aria-label="Changed since the writer started">
           <h4>Changed since the writer started</h4>
           <ul>
             {detail.places.map((p) => (
-              <Place key={p.place} place={p} take={choices[p.place]} onChoose={(take) => onChoose(p.place, take)} />
+              <Place key={p.place} place={p} take={taken(p)} onChoose={(take) => onChoose(p, take)} />
             ))}
           </ul>
         </section>
@@ -714,7 +855,7 @@ function Detail({
         </section>
       )}
       {deciding && detail.actions.includes('request-changes') && (
-        <Field label="Note to the writer" hint="Sent with Ask for changes or Reject. Only the writer reads it.">
+        <Field label="Note to the writer" hint="Needed to ask for changes, and sent with a rejection too. Only the writer reads it.">
           <textarea
             className="input"
             rows={3}

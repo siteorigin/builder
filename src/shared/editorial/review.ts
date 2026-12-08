@@ -61,7 +61,12 @@ export const REVIEW_DECISION_SCHEMA = z
     /** What the writer is told: needed to ask for changes, optional with a rejection. */
     feedback: z.string().max(TEXT_MAX).optional(),
     /** Land a decision an earlier try may have landed and lost (one the inbox said was interrupted). */
-    again: z.boolean().optional()
+    again: z.boolean().optional(),
+    /**
+     * With an approval: whether the owner was shown it would make the entry or page public (ReviewDetail.publishes).
+     * One that would now do otherwise is refused, to be looked at again.
+     */
+    publishes: z.boolean().optional()
   })
   .refine((d) => new Set(d.choices.map((c) => c.place)).size === d.choices.length, 'A place is chosen twice.')
   .refine((d) => d.action !== 'request-changes' || !!d.feedback?.trim(), 'Say what the writer should change.');
@@ -173,6 +178,10 @@ export interface ReviewDetail {
   publishes: boolean;
   /** Why it cannot be accepted or approved as it stands, when it cannot (it may still be rejected or sent back). */
   blocked: string | null;
+  /** Whether the writer's link can still be told of a decision (not revoked, ended, or no longer kept). */
+  tells: boolean;
+  /** An earlier try to accept or approve it stopped part way, and may be in the project already. */
+  interrupted: boolean;
   /** What approving does, in a sentence. */
   effect: string;
 }

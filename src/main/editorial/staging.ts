@@ -14,6 +14,7 @@
  *   intents/<hash of mailbox and submission>/intent.json       a decision about to land in the project (#4336)
  *   decisions/<hash of mailbox and submission>/decision.json   a decision landed, and what it did
  *   accepted/<hash of mailbox and submission>/accepted.json    a revision of a published entry accepted, kept here
+ *   dismissed/<hash of mailbox and submission>/dismissed.json  rejected where the writer's link can no longer be told
  *   deliveries/<hash of mailbox and message>/delivery.json     what the relay delivered, signed by the owner (#4341)
  *   replies/<hash of mailbox and submission>/reply.json        the owner's sealed decision, kept before it is sent
  *   sent/<hash of mailbox and decision>/sent.json              the relay's receipt for a reply sent
@@ -135,7 +136,11 @@ const PAGE_TARGET = { pageId: PROJECT_KEY_SCHEMA };
  * A decision about to change the project, kept before it does: a later try that finds it, and no decision record, knows
  * an earlier one may have landed, and lands it again only when the host says so (main/editorial/entries.ts).
  */
-const INTENT_SCHEMA = z.strictObject({ ...DECIDED, ...ENTRY_TARGET, mode: z.enum(['create', 'update']), at: TIME_SCHEMA });
+const INTENT_MODE = { mode: z.enum(['create', 'update']), at: TIME_SCHEMA };
+const INTENT_SCHEMA = z.union([
+  z.strictObject({ ...DECIDED, ...ENTRY_TARGET, ...INTENT_MODE }),
+  z.strictObject({ ...DECIDED, ...PAGE_TARGET, ...INTENT_MODE })
+]);
 export type DecisionIntent = z.infer<typeof INTENT_SCHEMA>;
 /** A decision that landed (or found the project already held it): the submission is consumed. */
 const OUTCOME = { outcome: z.enum(['created', 'updated', 'unchanged']), at: TIME_SCHEMA };
@@ -160,6 +165,17 @@ const ACCEPTED_SCHEMA = z.union([
   z.strictObject({ ...ACCEPTED_FIELDS, ...PAGE_TARGET })
 ]);
 export type AcceptedRevision = z.infer<typeof ACCEPTED_SCHEMA>;
+/**
+ * A submission the owner rejected whose writer's link can no longer be told (#4345): revoked, or a generation the
+ * project no longer keeps. What a reply would otherwise record, so it is decided, and off the Review Inbox's count.
+ */
+const DISMISSED_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  payloadDigest: DIGEST_SCHEMA,
+  at: TIME_SCHEMA
+});
+export type DismissedSubmission = z.infer<typeof DISMISSED_SCHEMA>;
 const MAX_RECORD_BYTES = 4096;
 
 /**
@@ -323,7 +339,7 @@ const refOk = (r: ReceiptRef | SubmissionRef) =>
   ID_SCHEMA.safeParse(r.submissionId).success &&
   (!('payloadDigest' in r) || DIGEST_SCHEMA.safeParse(r.payloadDigest).success);
 
-type RecordKind = 'intents' | 'decisions' | 'accepted';
+type RecordKind = 'intents' | 'decisions' | 'accepted' | 'dismissed';
 /**
  * A decision record's slot: an intent and a decision of each kind (a submission accepted as a draft is approved after),
  * and one accepted revision.
@@ -331,8 +347,8 @@ type RecordKind = 'intents' | 'decisions' | 'accepted';
 const recordSlot = (kind: RecordKind, r: SubmissionRef, decision?: EntryDecision) =>
   sha(
     canonicalJson(
-      kind === 'accepted'
-        ? ['accepted', r.mailboxId, r.submissionId]
+      kind === 'accepted' || kind === 'dismissed'
+        ? [kind, r.mailboxId, r.submissionId]
         : [kind === 'intents' ? 'intent' : 'decision', r.mailboxId, r.submissionId, decision]
     )
   );
@@ -344,6 +360,7 @@ const KINDS = {
   intents: 'intent.json',
   decisions: 'decision.json',
   accepted: 'accepted.json',
+  dismissed: 'dismissed.json',
   deliveries: 'delivery.json',
   replies: 'reply.json',
   sent: 'sent.json',
@@ -401,6 +418,8 @@ export interface EditorialStaging {
   putIntent(record: DecisionIntent, wanted?: () => boolean): Promise<{ intent: DecisionIntent; stored: boolean } | null>;
   putDecision(record: DecisionRecord, wanted?: () => boolean): Promise<DecisionRecord | null>;
   putAccepted(record: AcceptedRevision, wanted?: () => boolean): Promise<AcceptedRevision | null>;
+  /** Keep the owner's rejection of a submission whose writer can no longer be told, once. */
+  putDismissed(record: DismissedSubmission): Promise<DismissedSubmission | null>;
   /**
    * Take back `intent`, kept by putIntent, once the decision is known not to have landed (every try of it refused before
    * anything was saved), so a later one is not told it may have. Nothing when its slot holds another.
@@ -410,6 +429,7 @@ export interface EditorialStaging {
   intent(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionIntent | null>;
   decision(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionRecord | null>;
   accepted(ref: SubmissionRef): Promise<AcceptedRevision | null>;
+  dismissed(ref: SubmissionRef): Promise<DismissedSubmission | null>;
   /**
    * Keep a delivery's record (#4341): `stored`, or `already` when one for the same message was kept from the same
    * delivery (signed again, so not the same bytes). Rejects with EditorialConflictError for another delivery of it.
@@ -759,6 +779,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       putRecord('intents', INTENT_SCHEMA, record, wanted).then((r) => r && { intent: r.record, stored: r.stored }),
     putDecision: (record, wanted) => putRecord('decisions', DECISION_SCHEMA, record, wanted).then((r) => r && r.record),
     putAccepted: (record, wanted) => putRecord('accepted', ACCEPTED_SCHEMA, record, wanted).then((r) => r && r.record),
+    putDismissed: (record) => putRecord('dismissed', DISMISSED_SCHEMA, record).then((r) => r && r.record),
     withdrawIntent: (intent) =>
       serial(async () => {
         if (!refOk(intent) || !(await folders('intents', false))) return;
@@ -772,6 +793,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     intent: (ref, decision) => readRecord('intents', INTENT_SCHEMA, ref, decision),
     decision: (ref, decision) => readRecord('decisions', DECISION_SCHEMA, ref, decision),
     accepted: (ref) => readRecord('accepted', ACCEPTED_SCHEMA, ref),
+    dismissed: (ref) => readRecord('dismissed', DISMISSED_SCHEMA, ref),
     async putDelivery(record) {
       const checked = DELIVERY_SCHEMA.safeParse(record);
       if (!checked.success) throw new EditorialStagingError('That is not a delivery the app can keep.');

@@ -307,6 +307,8 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await p.getByRole('radio', { name: '30 days' }).click();
     await p.getByText('Let them attach photos').click();
     await p.getByLabel('Note for the writer').fill('Keep it short.');
+    // An Editor who reads what Ana sends: Builder makes their link beside hers (#4345).
+    await p.getByLabel('Ask an Editor to review').fill('Eve Editor');
     await make.click();
 
     await expect
@@ -327,7 +329,8 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
                 { kind: 'new-page', title: 'Privacy policy' }
               ],
               instructions: 'Keep it short.',
-              trust: { autoAccept: true, autoDeploy: 'b_site1' }
+              trust: { autoAccept: true, autoDeploy: 'b_site1' },
+              reviewer: { name: 'Eve Editor' }
             }
           ]
         }
@@ -338,6 +341,19 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     const order = (await names(p)).filter((n) => n !== 'editorialTargets');
     expect(order.indexOf('editorialIssue')).toBeLessThan(order.lastIndexOf('editorialContributors'));
     expect(order.lastIndexOf('editorialContributors')).toBeLessThan(order.indexOf('editorialCopyLink'));
+  });
+
+  it('names an Editor only while there is room for their link beside the writer’s (#4345)', async () => {
+    const p = await open({ ...(bound([]) as Extract<ContributorsView, { state: 'bound' }>), room: 1 }, { collectionId: 'stories' });
+    const make = p.getByRole('button', { name: 'Make link and copy it' });
+    await make.waitFor();
+    await p.getByLabel('Who it is for').fill('Ana');
+    expect(await make.isEnabled()).toBe(true);
+    await p.getByLabel('Ask an Editor to review').fill('Eve Editor');
+    expect(await make.isDisabled()).toBe(true);
+    expect(await p.getByRole('dialog').innerText()).toContain('this project has room for one more');
+    await p.getByLabel('Ask an Editor to review').fill('');
+    expect(await make.isEnabled()).toBe(true);
   });
 
   it('offers no Auto-deploy while the project has no publishing host', async () => {

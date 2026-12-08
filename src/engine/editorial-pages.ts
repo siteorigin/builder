@@ -681,17 +681,19 @@ function pagePlace(place: string, label: string, base: unknown, current: unknown
 
 /**
  * How a place lands: `write` the writer's value, `skip` it (the writer left it, the page holds it already, or the owner
- * chose to keep their own), or `conflict`: both changed it, or it is gone, and the owner has not chosen (a choice made
- * against another value than the page holds now is none).
+ * chose to keep their own), or `conflict`: both changed it, or it is gone, and the owner has not chosen. A choice made
+ * against another value than the page holds now is asked again, even where the page is back as the brief showed it:
+ * keeping their own value must never turn into taking the writer's.
  */
 function settle(p: PagePlace, chosen: ReadonlyMap<string, PlaceChoice>): 'write' | 'skip' | 'conflict' {
   if (!p.writer) return 'skip';
   const c = chosen.get(p.place);
-  const choice = c && c.current === p.token ? c.take : null;
-  if (p.gone) return choice === 'mine' ? 'skip' : 'conflict';
+  const stale = !!c && c.current !== p.token;
+  if (p.gone) return c && !stale && c.take === 'mine' ? 'skip' : 'conflict';
   if (same(p.current, p.proposed)) return 'skip';
+  if (stale) return 'conflict';
   if (!p.owner) return 'write';
-  return choice === 'mine' ? 'skip' : choice === 'writer' ? 'write' : 'conflict';
+  return c?.take === 'mine' ? 'skip' : c?.take === 'writer' ? 'write' : 'conflict';
 }
 
 /** The attachments among pictures, each once. */

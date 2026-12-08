@@ -165,6 +165,8 @@ export class EditorialService {
           createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: this.host.transport }),
         event: (e) => {
           if (e.kind === 'refused') return;
+          // A reply reached the relay: the inbox stops saying it is waiting to.
+          if (e.kind === 'sent') return this.reviewChanged(running);
           // Holding the lease (again): what was kept before and never finished is looked at once more.
           if (e.kind === 'holding') return this.recover(running, staging, binding.mailboxId);
           // One at a time, after what came before: an Editor's acceptance is looked at once its submission was.
@@ -369,8 +371,20 @@ export class EditorialService {
     return { autoAccept: true, autoDeploy: { bindingId: target.bindingId } };
   }
 
-  /** A new link, from what the owner chose (InviteDraft): the grant it is issued under. */
-  async issue(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
+  /** The links being made, one at a time. */
+  private issuing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * A new link, from what the owner chose (InviteDraft): the grant it is issued under. One at a time, so the room a
+   * writer and the Editor who reviews their work need is counted, and both kept, before another link takes any of it.
+   */
+  issue(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
+    const made = this.issuing.then(() => this.issueNow(s, draft));
+    this.issuing = made.catch(() => undefined);
+    return made;
+  }
+
+  private async issueNow(s: ProjectSession, draft: InviteDraft): Promise<GrantRef> {
     const running = this.runningFor(s);
     const a = await this.keys.authority(running.copy);
     if (!a) throw new EditorialKeyError('This folder does not receive the project’s contributions.');

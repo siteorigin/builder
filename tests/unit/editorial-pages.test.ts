@@ -263,6 +263,10 @@ describe('revising an existing prose page', () => {
     expect(
       await compilePageProposal(edited, { brief, draft }, new Map(), undefined, [{ place, take: 'writer', current: placeToken([]) }])
     ).toMatchObject({ ok: false, conflicts: [{ id: place }] });
+    // Keeping their own, then putting the place back as the brief had it: asked again, never taken for the writer's.
+    expect(
+      await compilePageProposal(state, { brief, draft }, new Map(), undefined, [{ place, take: 'mine', current: current.token }])
+    ).toMatchObject({ ok: false, conflicts: [{ id: place }] });
     // The owner's change to a place the writer left alone stands, and the writer's change lands beside it.
     const retitled = apply(state, [{ type: 'page.update', pageId: 'pg_terms001', title: 'Legal' } as EditOperation]);
     const beside = await compilePageProposal(retitled, { brief, draft }, new Map());
@@ -275,6 +279,15 @@ describe('revising an existing prose page', () => {
       ok: false,
       conflicts: [{ id: place, reason: 'no longer on the page' }]
     });
+    // Left out once the owner says so (the inbox sends it, having said so), and whatever else the writer changed lands.
+    const gone = pageProposalPlaces(removed, { brief, draft })!.find((p) => p.place === place)!;
+    expect(gone).toMatchObject({ writer: true, gone: 'no longer on the page' });
+    const retitledDraft = { ...draft, title: 'Terms of trade' };
+    const rest = await compilePageProposal(removed, { brief, draft: retitledDraft }, new Map(), undefined, [
+      { place, take: 'mine', current: gone.token }
+    ]);
+    if (!rest.ok) throw new Error(rest.problem);
+    expect(apply(removed, rest.operations).pages.pg_terms001.title).toBe('Terms of trade');
     // A part never offered is refused, as is a brief changed after it was issued.
     expect(
       await compilePageProposal(state, { brief, draft: { ...draft, regions: [{ regionId: 'body', blocks: [] }] } }, new Map())

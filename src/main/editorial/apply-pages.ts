@@ -28,6 +28,7 @@ import {
 import { applyOperations } from '@pipeline/apply';
 import { introducedProblems } from '@pipeline/validate';
 import type { PlaceChoice } from '@shared/editorial/review';
+import { SAVED_NOTHING } from './entries';
 import { createEditorialStaging, type StagedProposal, type SubmissionRef } from './staging';
 
 /** What accepting a proposal needs of the open project. */
@@ -54,13 +55,14 @@ export type NewPageOverrides = Omit<NewPageChoice, 'pageId'>;
 /**
  * What came of it. `applied`: saved, at `revision` (`already` when an earlier acceptance made the page). `conflict`:
  * the page moved on since the brief, at each of `conflicts`, and nothing was written. `refused`: the proposal cannot be
- * applied as it is, as `reason` says, and nothing changed.
+ * applied as it is, as `reason` says, and nothing changed (unless `unsure`: the save itself failed, and may have been
+ * written all the same).
  */
 export type PageApplyResult =
   /** `unchanged`: the page held every change already, so nothing was saved. */
   | { status: 'applied'; pageId: string; revision: number; already?: true; unchanged?: true }
   | { status: 'conflict'; reason: string; conflicts: PageConflict[] }
-  | { status: 'refused'; reason: string };
+  | { status: 'refused'; reason: string; unsure?: true };
 
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const own = <T>(record: Record<string, T>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
@@ -96,6 +98,11 @@ export async function applyPageProposal(
     choices?: readonly PlaceChoice[];
     /** Make a revised prose page that is a draft public with it, in the same History step (an owner's Approve & publish). */
     publish?: boolean;
+    /**
+     * Only into a page that is a draft when it is saved (an owner's Accept as draft): one published meanwhile is left as
+     * it is, its revision for the owner to look at again.
+     */
+    draftOnly?: boolean;
   } = {}
 ): Promise<PageApplyResult> {
   const staging = createEditorialStaging(host.dir);
@@ -181,6 +188,11 @@ export async function applyPageProposal(
       return { status: 'refused', reason: 'The page changed since the brief was issued.' };
     const compiled = await compilePageProposal(before, proposal, promoted, create, choices);
     if (!compiled.ok) return answer(compiled);
+    if (opts.draftOnly && !create && !own(before.pages, compiled.pageId)?.draft)
+      return {
+        status: 'refused',
+        reason: 'The page was published while it was being accepted, so it was left as it is. Look at it again.'
+      };
     // A draft prose page the owner approves goes public with the writer's words: a page's status is the owner's to
     // set, so it is a trusted edit, never a Copy Editor's.
     const publishing = !!opts.publish && !create && brief.target === 'document-page' && !!own(before.pages, compiled.pageId)?.draft;
@@ -199,7 +211,9 @@ export async function applyPageProposal(
     const r = await host.apply({ operations, expectedRevision: revision }, { label: `Accept “${brief.title.slice(0, 60)}”`, guard });
     if (r.ok) return { status: 'applied', pageId: compiled.pageId, revision: r.revision };
     if (r.error?.code === 'STALE_REVISION' && attempt < STALE_RETRIES) continue;
-    return { status: 'refused', reason: r.error?.message ?? 'The proposal could not be saved.' };
+    // A save that failed may have been written all the same (the project's journal may yet finish it).
+    const reason = r.error?.message ?? 'The proposal could not be saved.';
+    return SAVED_NOTHING.has(r.error?.code ?? '') ? { status: 'refused', reason } : { status: 'refused', reason, unsure: true };
   }
 }
 

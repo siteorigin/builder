@@ -2,7 +2,7 @@
  * The Review Inbox (#4345) in a real browser, with the app's own styles, against a bridge that answers as the main
  * process would: the badge Pages shows opening it, its threads with the round chosen compared, an Editor's
  * recommendation, a place both changed that needs the owner's choice before anything lands, and each decision sent
- * with what the owner chose and wrote.
+ * with what the owner chose and wrote, about the round shown.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -42,17 +42,28 @@ const BRIDGE = `
     window.__calls.push({ name, args });
     return Promise.resolve(value(...args));
   };
+  // A real picture, one pixel, as the main process sends a staged photo's bytes.
+  const PIXEL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
   const answers = {
     editorialReviewList: () => ({ ok: true, value: window.__inbox }),
     editorialReviewDetail: (_, ref) => ({ ok: true, value: window.__details[ref.submissionId] }),
-    editorialReviewMedia: () => ({ ok: true, value: { mediaType: 'image/png', bytes: new Uint8Array([137, 80, 78, 71]) } }),
+    editorialReviewMedia: () => ({ ok: true, value: { mediaType: 'image/png', bytes: PIXEL } }),
     editorialReviewDecide: () => ({ ok: true, value: window.__decided ?? { status: 'done', message: 'Approved. The writer will be told.' } })
   };
   const project = new Proxy({}, {
     get: (_, key) => (Object.hasOwn(answers, key) ? answer(key, answers[key]) : any('project.' + String(key)))
   });
+  // What the main process pushes, as the test says.
+  const listeners = {};
+  const on = (channel, cb) => {
+    (listeners[channel] ??= new Set()).add(cb);
+    return () => listeners[channel].delete(cb);
+  };
+  window.__emit = (channel, payload) => [...(listeners[channel] ?? [])].forEach((cb) => cb(payload));
   const base = any('');
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'platform' ? 'darwin' : base[key]) });
+  window.builder = new Proxy({}, {
+    get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'platform' ? 'darwin' : base[key])
+  });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -165,12 +176,23 @@ const PAGE_DETAIL: ReviewDetail = {
       yours: [{ label: 'Heading', changed: true, value: changed('We make bread', 'Bread!'), place: 'prop:n_hero:heading' }],
       theirs: [{ label: 'Heading', changed: true, value: changed('We make bread', 'We bake bread'), place: 'prop:n_hero:heading' }]
     },
-    { place: 'prop:n_hero:sub', label: 'Subheading', state: 'kept', current: '3.def', yours: [], theirs: [] }
+    { place: 'prop:n_hero:sub', label: 'Subheading', state: 'kept', current: '3.def', yours: [], theirs: [] },
+    {
+      place: 'prop:n_hero:tagline',
+      label: 'Tagline',
+      state: 'gone',
+      current: '9.gone',
+      yours: [],
+      theirs: [],
+      unavailable: 'It is no longer on the page as copy to change.'
+    }
   ],
   photos: [{ attachmentId: 'at_photo1', name: 'shop.png', mediaType: 'image/png', width: 64, height: 48 }],
   actions: ['accept-draft', 'approve', 'reject', 'request-changes'],
   publishes: false,
   blocked: null,
+  tells: true,
+  interrupted: false,
   effect: 'Approving changes the page’s words. Accepting it as a draft keeps the changes here until you approve them.'
 };
 const DONE_DETAIL: ReviewDetail = {
@@ -259,25 +281,61 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     expect(await dialog.locator('.review-compare').innerText()).not.toContain('Visit us');
     await dialog.getByRole('button', { name: 'Show 1 unchanged' }).click();
     expect(await dialog.locator('.review-compare').innerText()).toContain('Visit us');
-    await dialog.locator('.review-photo img').waitFor();
+    // The photo as staged, a picture the browser decodes.
+    const img = dialog.locator('.review-photo img');
+    await img.waitFor();
+    await expect.poll(() => p.evaluate<number>(`document.querySelector('.review-photo img')?.naturalWidth ?? 0`)).toBe(1);
+    expect(await dialog.innerText()).toContain('Their change there is left out.');
 
-    // Nothing lands while a place both changed is undecided; then it lands with the choice made against what it showed.
+    // Nothing lands while a place both changed is undecided.
     const approve = dialog.getByRole('button', { name: 'Approve', exact: true });
     expect(await approve.isDisabled()).toBe(true);
     expect(await dialog.getByRole('button', { name: 'Accept as draft' }).isDisabled()).toBe(true);
+    // Keeping their own shows the place as it stays; the writer's way shows the writer's change.
+    await dialog.getByText('Keep yours').click();
+    expect(await dialog.getByRole('radio', { name: 'Keep yours' }).isChecked()).toBe(true);
+    expect(await dialog.locator('.review-compare').innerText()).not.toContain('We bake bread');
     await dialog.getByText('Use the writer’s').click();
+    expect(await dialog.locator('.review-compare').innerText()).toContain('We bake bread');
     expect(await approve.isDisabled()).toBe(false);
+
+    // An earlier try that stopped part way: landed again only once the owner says so.
+    await p.evaluate(`window.__decided = { status: 'interrupted', message: 'An earlier try of this stopped part way.' }`);
     await approve.click();
+    await expect.poll(() => p.evaluate<string | null>('window.__confirm()?.title ?? null')).toBe('Land it anyway?');
+    await p.evaluate('window.__decided = undefined');
+    await p.evaluate('window.__confirm().resolve(true)');
+    // Each with the choice made against what the place showed, the place gone from the page kept as it is, and whether
+    // the owner was shown it publishes.
+    const landing = {
+      ref: ref('su_about2'),
+      action: 'approve',
+      choices: [
+        { place: 'prop:n_hero:heading', take: 'writer', current: '6.abc123' },
+        { place: 'prop:n_hero:tagline', take: 'mine', current: '9.gone' }
+      ],
+      publishes: false
+    };
     await expect
       .poll(() => calls(p, 'editorialReviewDecide'))
-      .toEqual([
-        {
-          args: [
-            'w1',
-            { ref: ref('su_about2'), action: 'approve', choices: [{ place: 'prop:n_hero:heading', take: 'writer', current: '6.abc123' }] }
-          ]
-        }
-      ]);
+      .toEqual([{ args: ['w1', landing] }, { args: ['w1', { ...landing, again: true }] }]);
+  });
+
+  it('looks again when the main process says the inbox changed, and leaves decisions to a project open for editing', async () => {
+    const p = await open();
+    await p.getByRole('button', { name: '1 to review' }).waitFor();
+    // More work for the pages came in, and the main process says so.
+    await p.evaluate(`window.__inbox = { ...window.__inbox, waiting: { all: 2, entries: 0, pages: 2, byCollection: {} } }`);
+    await p.evaluate(`window.__emit('editorial:review-changed')`);
+    await p.getByRole('button', { name: '2 to review' }).waitFor();
+
+    await p.evaluate('window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: true } }))');
+    await p.getByRole('button', { name: '2 to review' }).click();
+    const dialog = p.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Rewrite the About page' }).waitFor();
+    expect(await dialog.innerText()).toContain('This project is open read-only');
+    expect(await dialog.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0);
+    expect(await dialog.getByRole('button', { name: 'Reject' }).count()).toBe(0);
   });
 
   it('sends the writer a note with Ask for changes, asks before a rejection, and shows a decided round without actions', async () => {
@@ -298,6 +356,20 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await dialog.getByRole('button', { name: 'Reject' }).click();
     await answer(p, 'Reject “Rewrite the About page”?', false);
     expect(await calls(p, 'editorialReviewDecide')).toHaveLength(1);
+    await dialog.getByRole('button', { name: 'Reject' }).click();
+    await answer(p, 'Reject “Rewrite the About page”?', true);
+    await expect
+      .poll(async () => (await calls(p, 'editorialReviewDecide')).at(-1))
+      .toEqual({
+        args: ['w1', { ref: ref('su_about2'), action: 'reject', choices: [] }]
+      });
+
+    // A note is about the version it was written for: another version shown, and it is gone.
+    await dialog.getByLabel('Note to the writer').fill('Only for this one.');
+    await dialog.getByRole('button', { name: 'Version 1' }).click();
+    await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Sent back for changes');
+    await dialog.getByRole('button', { name: 'Version 2' }).click();
+    await expect.poll(() => dialog.getByLabel('Note to the writer').inputValue()).toBe('');
 
     // An earlier version, and another thread decided already: read only.
     await dialog.getByRole('button', { name: 'Version 1' }).click();

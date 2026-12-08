@@ -127,7 +127,7 @@ const CLOSED: EntryDecisionResult = { status: 'refused', reason: 'The project is
  * The refusals of a save that saved nothing (ProjectSession.apply): any other, such as a file changed on disk part way
  * through a save its journal may yet finish, may have.
  */
-const SAVED_NOTHING = new Set(['STALE_REVISION', 'SCOPE_MISMATCH', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'CANCELLED']);
+export const SAVED_NOTHING = new Set(['STALE_REVISION', 'SCOPE_MISMATCH', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'CANCELLED']);
 
 export interface DecideOptions {
   /** The host says to land a decision an earlier try may have landed and lost (one `interrupted` names). */
@@ -140,6 +140,8 @@ export interface DecideOptions {
   unattended?: StagedProposal;
   /** The owner's choices at places both changed since the brief (EntryProposalInput.choices). */
   choices?: readonly PlaceChoice[];
+  /** Whether the owner's approval puts a draft entry on the website, as they were shown (EntryProposalInput.publish). */
+  publish?: boolean;
 }
 
 /** Land the host's `decision` about the staged entry proposal `ref`. */
@@ -149,7 +151,9 @@ export function decideEntryProposal(
   decision: EntryDecision,
   opts: DecideOptions = {}
 ): Promise<EntryDecisionResult> {
-  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true, opts.unattended ?? null, opts.choices ?? []));
+  return serial(deps.session, () =>
+    decide(deps, ref, decision, opts.again === true, opts.unattended ?? null, opts.choices ?? [], opts.publish)
+  );
 }
 
 async function decide(
@@ -158,7 +162,8 @@ async function decide(
   decision: EntryDecision,
   again: boolean,
   unattended: StagedProposal | null,
-  choices: readonly PlaceChoice[]
+  choices: readonly PlaceChoice[],
+  publish?: boolean
 ): Promise<EntryDecisionResult> {
   const { session, staging } = deps;
   const now = deps.now ?? Date.now;
@@ -231,7 +236,7 @@ async function decide(
         newEntryId: editorialEntryId(ref),
         pictures,
         accepted: !!accepted,
-        ...(unattended ? { strict: true } : { choices })
+        ...(unattended ? { strict: true } : { choices, ...(publish !== undefined ? { publish } : {}) })
       });
       if (plan.status === 'refused' || plan.status === 'conflict') return plan;
       if (!deps.current()) return CLOSED;

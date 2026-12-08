@@ -753,9 +753,14 @@ export interface EntryProposalInput {
   /**
    * The owner's choices at places both the owner and the writer changed since the brief (#4345): `mine` keeps the
    * entry's value there, `writer` writes the proposal's over it. Each holds only while the entry still holds what it was
-   * made against (entryPlaceToken); otherwise that place is a conflict again. Never with `strict`.
+   * made against (entryPlaceToken); otherwise that place is a conflict again, whatever it holds now. Never with `strict`.
    */
   choices?: readonly PlaceChoice[];
+  /**
+   * Whether the owner's approval puts a draft entry on the website, as they were shown it would (#4345): false keeps a
+   * draft a draft, so an entry made a draft after they looked is never published by it. Unset: a draft is published.
+   */
+  publish?: boolean;
   /**
    * An unattended approval (#4341): only a proposal that lands exactly on the base its brief showed. A new entry not
    * made yet, an entry exactly as the brief showed it, never one accepted before, and nothing the project's checks would
@@ -953,7 +958,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId, mode: 'update' };
     const e = own(c.entries, entryId);
     if (!e) return refused('The entry the proposal was accepted into is no longer there.');
-    if (decision === 'accept-draft' || !isDraftEntry(e)) return { status: 'unchanged', target };
+    if (decision === 'accept-draft' || !isDraftEntry(e) || input.publish === false) return { status: 'unchanged', target };
     const op: Op<'entry.update'> = { type: 'entry.update', collectionId: c.settings.id, entryId, draft: false };
     const tried = attempt(op, []);
     if ('reason' in tried) return refused(tried.reason);
@@ -1035,11 +1040,16 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
         ? at(kept.draft, p)
         : at(draft, p);
   const changed = paths.filter((p) => !same(proposedAt(p), at(base, p)) && !same(keptAt(p), at(base, p)) && choice(p) !== 'mine');
+  // A choice made against a value the entry no longer holds is asked again, even where the entry is back as the brief
+  // showed it: keeping their own value must never turn into taking the writer's.
+  const stale = changed.filter(
+    (p) => chosen.has(p) && choice(p) === null && (now.unavailable.has(p) || !same(at(now.draft, p), keptAt(p)))
+  );
   if (changed.includes('title') && !draft.title.trim()) return refused('The submission has no title.');
   const schema = schemaDrift(changed);
   if (schema) return refused(schema);
   const drifted = !asBriefed;
-  const publish = decision === 'approve' && isDraftEntry(entry);
+  const publish = decision === 'approve' && isDraftEntry(entry) && input.publish !== false;
   const op = entryOperation(target, brief, draft, changed, entry, publish ? false : undefined, assetOf);
   const tried = attempt(op, placed(changed));
   if ('reason' in tried) return refused(tried.reason);
@@ -1069,7 +1079,21 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
         ];
       })
     : [];
-  if (drift.some((d) => d.conflict)) return { status: 'conflict', conflicts: drift };
+  const asked = stale
+    .filter((p) => !drift.some((d) => d.path === p))
+    .map((p): EntryConflict => {
+      const unavailable = now.unavailable.get(p);
+      return {
+        path: p,
+        base: at(base, p),
+        current: unavailable ? undefined : at(now.draft, p),
+        proposed: proposedAt(p),
+        ...(unavailable ? { unavailable } : {}),
+        conflict: true
+      };
+    });
+  const conflicts = [...drift.map((d) => (stale.includes(d.path) ? { ...d, conflict: true } : d)), ...asked];
+  if (conflicts.some((d) => d.conflict)) return { status: 'conflict', conflicts };
   if (!effective.length && !publish) return { status: 'unchanged', target };
   const attachments = placed(effective);
   return {

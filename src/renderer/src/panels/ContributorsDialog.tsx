@@ -637,7 +637,9 @@ function NewLinkForm({
 
   const trusted = role !== 'contributor';
   const asked = withPage(chosen);
-  const ready = !!name.trim() && asked.length > 0 && room > 0 && !busy;
+  const pairing = role !== 'editor' && !!reviewer.trim();
+  // A writer with an Editor takes two links' room.
+  const ready = !!name.trim() && asked.length > 0 && room >= (pairing ? 2 : 1) && !busy;
   const create = async () => {
     if (!ready) return;
     setBusy(true);
@@ -652,7 +654,7 @@ function NewLinkForm({
         targets: asked,
         instructions,
         trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null },
-        reviewer: role !== 'editor' && reviewer.trim() ? { name: reviewer.trim() } : null
+        reviewer: pairing ? { name: reviewer.trim() } : null
       })
     );
     setBusy(false);
@@ -725,9 +727,13 @@ function NewLinkForm({
           </Field>
           {role !== 'editor' && (
             <Field
-              label="Reviewed first by an Editor"
+              label="Ask an Editor to review"
               controlId={`${uid}-reviewer`}
-              hint="Optional. Builder makes a second link for them: they read what this writer sends and recommend what to do, and you decide."
+              hint={
+                pairing && room < 2
+                  ? 'The Editor’s link takes a second link’s room, and this project has room for one more. Revoke a link to make room.'
+                  : 'Optional. Builder makes a second link for them: they read what this writer sends and recommend what to do. You decide, and Auto-accept can still accept the writer’s work before they read it.'
+              }
             >
               <input
                 id={`${uid}-reviewer`}

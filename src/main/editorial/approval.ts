@@ -192,6 +192,25 @@ function notAccepted(r: EntryDecisionResult | PageApplyResult): string | null {
 }
 
 /**
+ * Whether another round of the brief `delivery` answers (the same link, generation, assignment and base, as the Review
+ * Inbox threads them) was accepted or approved: by the owner, as a draft or for good, or unattended.
+ */
+async function anotherRoundTaken(staging: EditorialStaging, delivery: Delivery): Promise<boolean> {
+  const c = delivery.envelope.context;
+  if (c.kind !== 'submission') return false;
+  for (const d of await staging.deliveries().catch(() => [])) {
+    const o = d.envelope.context;
+    if (d.relay.kind !== 'submission' || o.kind !== 'submission' || d.mailboxId !== delivery.mailboxId) continue;
+    if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.generation !== c.generation) continue;
+    if (o.assignmentId !== c.assignmentId || o.baseDigest !== c.baseDigest) continue;
+    const ref = { mailboxId: d.mailboxId, submissionId: d.submissionId };
+    if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft'))) return true;
+    if ((await staging.outcome(ref))?.result === 'accepted') return true;
+  }
+  return false;
+}
+
+/**
  * Approve the submission `submissionId` unattended, when the owner's trust covers it and it lands cleanly. Resolves
  * once it is recorded either way; never rejects for anything about the submission itself.
  */
@@ -263,6 +282,9 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   )
     return;
   if (!writer) return;
+  // A new entry or page another round of the same brief was taken into the project as already: a second would be made
+  // beside it, so the owner decides.
+  if (proposal.brief.target !== 'page-copy' && proposal.brief.mode === 'create' && (await anotherRoundTaken(staging, delivery))) return;
   const reviews: Array<{ editor: StoredGrant; decisionId: string; body: DecisionBody }> = [];
   for (const d of await staging.deliveries()) {
     if (d.mailboxId !== mailboxId || d.relay.kind !== 'decision' || d.submissionId !== submissionId || !d.review) continue;

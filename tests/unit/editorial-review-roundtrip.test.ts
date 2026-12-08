@@ -13,13 +13,21 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { EditOperation } from '@shared/ops';
-import type { Brief, DocumentPageBrief, EntryBrief, PageCopyBrief, SubmissionBody } from '@shared/editorial/briefs';
+import type { Brief, DecisionBody, DocumentPageBrief, EntryBrief, PageCopyBrief, SubmissionBody } from '@shared/editorial/briefs';
 import type { InvitationPayload } from '@shared/editorial/briefs';
 import type { GrantRegistration } from '@shared/editorial/wire';
 import type { ReviewInbox } from '@shared/editorial/review';
-import { newId, toBase64Url } from '@shared/editorial/bytes';
+import { fromBase64Url, newId, toBase64Url } from '@shared/editorial/bytes';
 import { deriveBootstrapKeys, openInvitation, parseFragment, signDeviceClaim } from '@shared/editorial/bootstrap';
-import { sealDecision, sealSubmission, submissionDigest, type SealedSubmission } from '@shared/editorial/envelope';
+import {
+  openDecision,
+  recipientKeyId,
+  sealDecision,
+  sealSubmission,
+  submissionDigest,
+  type SealedSubmission
+} from '@shared/editorial/envelope';
+import { importHpkePrivateKey } from '@shared/editorial/hpke';
 import {
   CLAIM_CHALLENGE_SCHEMA,
   CLAIM_RESPONSE_SCHEMA,
@@ -61,6 +69,7 @@ const { contributorTargets } = await import('../../src/main/editorial/invite');
 const { EditorialService } = await import('../../src/main/controller/editorial');
 const { acceptedPageId } = await import('../../src/main/editorial/apply-pages');
 const { editorialEntryId } = await import('../../src/main/editorial/entries');
+const { documentPageRegions, pageCopySlots } = await import('@engine/editorial-pages');
 type Session = InstanceType<typeof ProjectSession>;
 type Service = InstanceType<typeof EditorialService>;
 
@@ -75,7 +84,10 @@ afterAll(() => relay?.dispose());
 const dirs: string[] = [];
 const open = new Set<Session>();
 const sessions: Session[] = [];
+const services: Service[] = [];
 afterEach(async () => {
+  // Stopped whatever an assertion left running, before the folders it reads go.
+  for (const service of services.splice(0)) await service.closed().catch(() => undefined);
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
   open.clear();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -99,7 +111,7 @@ function builder(changed: () => void = () => {}): Service {
   const never = async (): Promise<never> => {
     throw new Error('Not in this test.');
   };
-  return new EditorialService({
+  const service = new EditorialService({
     userData: () => env.userData,
     stillOpen: (s) => open.has(s as Session),
     aiBusy: () => false,
@@ -114,6 +126,8 @@ function builder(changed: () => void = () => {}): Service {
     reviewChanged: changed,
     log: () => {}
   });
+  services.push(service);
+  return service;
 }
 
 /** The writer's and the Editor's browsers: the mailbox's own client, reaching the simulator. */
@@ -197,6 +211,45 @@ async function send(writer: Holder, sealed: SealedSubmission): Promise<number> {
   );
   if (!commit.ok) throw new Error(`submissions/commit: ${commit.error}`);
   return commit.body.seq;
+}
+
+/**
+ * The owner's answers as the writer's page reads them (relay/writer/outbox.ts refreshDecisions): listed for the link,
+ * fetched, and each opened with the link's own key and checked as the owner's, about the submission it names.
+ */
+async function answers(writer: Holder, mailboxId: string, subjects: readonly SealedSubmission[]): Promise<Map<string, DecisionBody>> {
+  const LIST = z.object({ items: z.array(z.object({ seq: z.number(), kind: z.string() }).loose()) }).loose();
+  const MESSAGE = z.object({ envelope: z.any(), body: z.array(z.string()) }).loose();
+  const scope = writer.invitation.grant.scope;
+  const owner = writer.invitation.owner;
+  const reader = await importHpkePrivateKey(fromBase64Url(writer.invitation.grantKey)!);
+  const got = new Map<string, DecisionBody>();
+  const page = await writer.client.asDevice(writer.identity, 'replies/list', { after: 0, limit: 50 }, LIST);
+  if (!page.ok) throw new Error(`replies/list: ${page.error}`);
+  for (const item of page.body.items) {
+    if (item.kind !== 'decision') continue;
+    const fetched = await writer.client.asDevice(writer.identity, 'replies/fetch', { seq: item.seq }, MESSAGE);
+    if (!fetched.ok) throw new Error(`replies/fetch: ${fetched.error}`);
+    const context = fetched.body.envelope.context;
+    if (context.signer.kind !== 'owner') continue;
+    const subject = subjects.find((x) => x.envelope.context.submissionId === context.subject.submissionId);
+    if (!subject) throw new Error('A reply about a submission the writer never sent.');
+    const opened = await openDecision(
+      { envelope: fetched.body.envelope, body: fetched.body.body.map((f) => fromBase64Url(f)!) },
+      {
+        mailboxId,
+        signerKey: owner.signingKey,
+        subject: subject.envelope,
+        ownerSigningKeyId: await signingKeyId(owner.signingKey),
+        ownerKeyId: await recipientKeyId(owner.encryptionKey),
+        subjectGrant: scope
+      },
+      { recipient: { kind: 'grant', grantId: scope.grantId, generation: scope.generation, keyId: scope.keyId }, keyPair: reader }
+    );
+    if (!opened.ok) throw new Error(`A reply did not open: ${opened.problem}`);
+    got.set(context.subject.submissionId, opened.value.body);
+  }
+  return got;
 }
 
 const briefOf = <B extends Brief>(h: Holder, target: B['target']) =>
@@ -434,6 +487,9 @@ describe('the Review Inbox, offline end to end', () => {
       return t.rounds.length === 2 ? t : null;
     });
     expect(second.rounds.map((r) => r.state)).toEqual(['waiting', 'changes-requested']);
+    // The revision's ciphertext and photo, gone once taken in, as the first's were.
+    await until(async () => (await pending()) === 0);
+    await until(async () => !(await relay.blobKeys()).length);
     // The first version is decided: only the latest one can be.
     expect(await service.reviewDecide(s, { ref: entryRef, action: 'approve' })).toMatchObject({ status: 'refused' });
     const latest = second.rounds[0].ref;
@@ -442,7 +498,7 @@ describe('the Review Inbox, offline end to end', () => {
     expect(s.state.collections.stories.entries[entryId]).toMatchObject({ title: 'Harbour day' });
     expect(isDraftEntry(s.state.collections.stories.entries[entryId])).toBe(true);
     expect((await service.reviewDetail(s, latest)).actions).toEqual(['approve', 'reject']);
-    expect(await service.reviewDecide(s, { ref: latest, action: 'approve' })).toMatchObject({ status: 'done' });
+    expect(await service.reviewDecide(s, { ref: latest, action: 'approve', publishes: true })).toMatchObject({ status: 'done' });
     const published = s.state.collections.stories.entries[entryId];
     expect(isDraftEntry(published)).toBe(false);
     // The photo is in the library now, placed as the entry's picture.
@@ -451,22 +507,36 @@ describe('the Review Inbox, offline end to end', () => {
 
     // The legal page: approved outright, made and published in one step.
     const legalThread = inbox.threads.find((t) => t.target === 'document-page')!;
-    expect(await service.reviewDecide(s, { ref: legalThread.rounds[0].ref, action: 'approve' })).toMatchObject({ status: 'done' });
-    const legalPage = s.state.pages[acceptedPageId(legalThread.rounds[0].ref)];
+    const legalRef = legalThread.rounds[0].ref;
+    // Approved as the owner was shown: one that would publish is never taken for one that would not.
+    expect(await service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: false })).toMatchObject({ status: 'conflict' });
+    expect(s.state.pages[acceptedPageId(legalRef)]).toBeUndefined();
+    expect(await service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: true })).toMatchObject({ status: 'done' });
+    const legalPage = s.state.pages[acceptedPageId(legalRef)];
     expect(legalPage).toMatchObject({ title: 'Privacy policy' });
     expect(legalPage.draft ?? false).toBe(false);
+    expect(JSON.stringify(documentPageRegions(s.state, legalPage.id))).toContain('We keep only what we need.');
 
     // The page's copy: compared with the page now, and approved.
     const copyThread = inbox.threads.find((t) => t.target === 'page-copy')!;
     const copyDetail = await service.reviewDetail(s, copyThread.rounds[0].ref);
     expect(copyDetail.compare).toBe('current');
     expect(copyDetail.sections.flatMap((x) => x.rows).find((r) => r.place === field.fieldId)).toMatchObject({ changed: true });
-    expect(await service.reviewDecide(s, { ref: copyThread.rounds[0].ref, action: 'approve' })).toMatchObject({ status: 'done' });
+    expect(copyDetail.publishes).toBe(false);
+    expect(await service.reviewDecide(s, { ref: copyThread.rounds[0].ref, action: 'approve', publishes: false })).toMatchObject({
+      status: 'done'
+    });
+    expect(pageCopySlots(s.state, copyPage.id).some((x) => x.value === 'Fresh bread every morning')).toBe(true);
 
     // Every answer reaches the relay for the writer, and nothing waits for the owner.
     const after = await service.reviewList(s);
     expect(after.waiting.all).toBe(0);
-    await until(async () => (await service.reviewList(s)).threads.every((t) => t.rounds.every((r) => r.replySent !== false)));
+    await until(async () => (await service.reviewList(s)).threads.every((t) => t.rounds.every((r) => r.replySent === true)));
+    // The writer's page opens each with the link's key: the note asked for, and every approval.
+    const read = await answers(writer, mailboxId, [entry, revision, legal, copy]);
+    const id = (x: SealedSubmission) => x.envelope.context.submissionId;
+    expect(read.get(id(entry))).toEqual({ v: 1, decision: 'request-changes', feedback: 'A line on the bakery, please.' });
+    for (const x of [revision, legal, copy]) expect(read.get(id(x))).toEqual({ v: 1, decision: 'accept' });
     await service.closed();
   });
 });
