@@ -209,6 +209,7 @@ try {
 
   step('with the grid hidden, the same drag snaps as it did without it');
   await command('Hide the column grid');
+  const hidden = await snap();
   await win.getByTestId('column-grid').waitFor({ state: 'detached' });
   await selectLayer('Lead heading');
   await win.getByTestId('layout-size-width-right').waitFor();
@@ -219,7 +220,9 @@ try {
   await win.keyboard.press('Escape');
   await win.mouse.up();
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
+  await win.waitForTimeout(300);
   const unmeasured = await snap();
+  assert.equal(unmeasured.revision, hidden.revision, 'nothing is saved');
 
   step('select the image: a corner, a right edge and a bottom edge, none over another handle');
   await selectLayer('Photo');

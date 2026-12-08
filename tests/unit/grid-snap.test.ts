@@ -63,6 +63,7 @@ describe('a width edge snapping to the grid', () => {
     // (further still from column 5's start at 448).
     expect(snapWidth(GRID, box, 'right', 1, colRight(5) - GRID_MAGNET + 0.5 - colLeft(1), ANY)!.lines).toEqual([colRight(5)]);
     expect(snapWidth(GRID, box, 'right', 1, colRight(5) - GRID_MAGNET - 0.5 - colLeft(1), ANY)).toBeNull();
+    expect(snapWidth(GRID, box, 'right', 1, colRight(5) - GRID_MAGNET - colLeft(1), ANY)).toBeNull();
     expect(GRID_MAGNET).toBe(12);
   });
 
@@ -150,7 +151,13 @@ describe('a width value on the grid', () => {
   it('grows a narrower centred box to the full span, written as the drag writes its container’s width', () => {
     const full = colRight(12) - colLeft(1);
     const kept: DragValue = { value: '', px: full, keep: true };
-    const v = widthGridValue(GRID, { left: 340, right: 940 }, 600, 'right', 2, full - 10, { least: 0, most: full, full: () => kept })!;
+    const asked: number[] = [];
+    const v = widthGridValue(GRID, { left: 340, right: 940 }, 600, 'right', 2, full - 10, {
+      least: 0,
+      most: full,
+      full: (at) => (asked.push(at), kept)
+    })!;
+    expect(asked).toEqual([full]);
     expect(v).toEqual({ ...kept, grid: { lines: [colLeft(1), colRight(12)], cols: [12], span: full } });
   });
 
@@ -214,6 +221,12 @@ describe('a column divider snapping to the grid', () => {
     const v = splitGridValue(GRID, [2, 2], 0, pair, 3, false)!;
     expect(v.value).toBe('2fr 2fr');
     expect(v.grid.cols).toEqual([6, 6]);
+  });
+
+  it('leaves a divider back where it was pressed as it was, though a line is within the magnet', () => {
+    const a = 1176 / 2.0038;
+    expect(splitGridValue(GRID, [1, 1.0038], 0, { ...pair, a, b: 1176 - a }, 0, false)).toBeNull();
+    expect(splitGridValue(GRID, [1, 1.0038], 0, { ...pair, a, b: 1176 - a }, 0.3, false)).toBeNull();
   });
 
   it('moves a divider a pixel off the line onto it', () => {

@@ -811,6 +811,9 @@ export function SpacingHandles({
           travelFor: (px) => ((px - sizeW.start) * z * grow) / sizeW.factor,
           reach: (travel, zm, stops, exact, grid) => {
             const px = draggedSize(sizeW.start, travel * sizeW.factor, zm, grow);
+            // Already as narrow as its min width lets it be, a drag inward leaves it as it is, grid or no grid.
+            const own = widthSizeValue(sizeW, px, stops, exact);
+            if (own.keep) return own;
             // Its moving edge on a column's edge where one is near (#4901); a max width out at its container's width as
             // the drag's own rules leave it there.
             const on =
@@ -821,7 +824,7 @@ export function SpacingHandles({
                     ...(sizeW.property === 'maxWidth' ? { full: (at: number) => widthSizeValue(sizeW, at, stops, exact) } : {})
                   })
                 : null;
-            return on ?? widthSizeValue(sizeW, px, stops, exact);
+            return on ?? own;
           },
           decls: (v) => sizeDecls(sizeW.property, v),
           media: previewMedia(scope),

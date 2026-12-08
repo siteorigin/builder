@@ -977,7 +977,7 @@ const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
  * and `b` pixels wide with `gap` between them, the first starting at `from` (its left edge, or on a right-to-left page
  * its right edge), dragged `travel` frame pixels. The divider goes to the nearest gutter centre of the grid within
  * GRID_MAGNET, written to four places so the columns stay on the grid's lines. Null where no gutter centre is that
- * near, so the drag snaps as it would without a grid.
+ * near, or the divider is back where it was pressed, so the drag snaps as it would without a grid.
  */
 export function splitGridValue(
   grid: ColumnGridLayout,
@@ -990,6 +990,8 @@ export function splitGridValue(
   const { a, b } = pair;
   if (index < 0 || index + 1 >= shares.length || !(a + b > 0)) return null;
   const d = (finite(travel) ? travel : 0) * (rtl ? -1 : 1);
+  // Back where it was pressed, it is left as it was: the drag's own rules keep the columns.
+  if (Math.abs(d) < 0.5) return null;
   const s = snapSplit(grid, { ...pair, rtl }, (a + d) / (a + b), MIN_SPLIT);
   if (!s) return null;
   const snap = { lines: s.lines, cols: s.cols };
