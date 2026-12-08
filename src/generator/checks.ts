@@ -101,7 +101,6 @@ import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems, type LoopRows } from './collection-loops';
-import { loopMembers } from '@engine/collection-sources';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
@@ -229,6 +228,8 @@ export interface Visit {
    * row, with the conditions and values each row decides. Without it those lists are not walked at all.
    */
   loops?: ReadonlyMap<string, Pick<LoopRows, 'rows' | 'schema'>>;
+  /** Walk what a page's loop repeats once when given no rows for it, for a check of what is placed there (#4555). */
+  loopsOnce?: boolean;
   /**
    * Walk what a visitor can reach by changing a component's UI state too (a tab not chosen at first, a closed
    * disclosure), not only what shows at first.
@@ -576,6 +577,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           // frame of its own, also inside a code component's slot: what a row decides, its slots show for that row.
           const rows = visit.loops?.get(n.id);
           const repeats = (frame.scope.repeats ?? 0) + 1;
+          if (!rows && visit.loopsOnce)
+            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats } }, c, inner);
           for (const item of rows?.rows ?? [])
             for (const c of n.children)
               walk(
@@ -2159,9 +2162,9 @@ export function codePlacements(
   tree: NodeTree
 ): Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> {
   const out: Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> = [];
-  type Step = { n: GraphNode; scope: Scope; def: ComponentDefinition | undefined };
-  const path: Step[] = [];
+  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
   walkRendered(state, tree, {
+    loopsOnce: true,
     everyState: true,
     node: (n, scope, _reportId, _inDef, def) => {
       path.push({ n, scope, def });
@@ -2173,16 +2176,6 @@ export function codePlacements(
       out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
     }
   });
-  // The walk shows a loop's elements only for rows it is handed.
-  for (const nodeId of loopMembers(tree).keys()) {
-    const n = tree.nodes[nodeId];
-    const def = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    if (def?.kind !== 'code') continue;
-    const above: Step[] = [];
-    for (let at: string | null = nodeId; at && Object.hasOwn(tree.nodes, at); at = findParent(tree, at)?.parentId ?? null)
-      above.unshift({ n: tree.nodes[at], scope: {} as Scope, def: undefined });
-    out.push({ def, nodeId, name: displayName(state, n!), hidden: hiddenOnPath(above) });
-  }
   return out;
 }
 

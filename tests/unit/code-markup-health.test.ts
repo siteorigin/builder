@@ -245,6 +245,34 @@ describe('Project health on what code components render', () => {
     expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE']);
   });
 
+  it('finds a component inside a design placed in a loop', async () => {
+    const s = await make();
+    const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
+    const design = (await apply(s, { type: 'component.create', name: 'Card' })).results![0];
+    const inside = { kind: 'component' as const, id: design.definitionId as string };
+    await apply(s, { type: 'node.insert', owner: inside, parentId: design.rootNodeId as string, definitionId: id });
+    await apply(s, {
+      type: 'collection.create',
+      collectionId: 'team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: {}
+    });
+    const owner = home(s);
+    const box = await apply(s, { type: 'node.insert', owner, parentId: null, primitive: 'container' });
+    const parentId = box.results![0].nodeId as string;
+    const loop = await apply(s, { type: 'node.insert', owner, parentId, primitive: 'repeat', query: { collectionId: 'team' } });
+    const placed = await apply(s, {
+      type: 'node.insert',
+      owner,
+      parentId: loop.results![0].nodeId as string,
+      definitionId: design.definitionId as string
+    });
+    expect(markup(s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_AUTOPLAY_UNSAFE', placed.results![0].nodeId]]);
+  });
+
   it('says a collection layout’s once, however many entry pages show it', async () => {
     const s = await make();
     const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
