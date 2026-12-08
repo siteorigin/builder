@@ -683,6 +683,14 @@ function Centre({ g, label, onChoose }: { g: Gradient; label: string; onChoose: 
             onClick={() => i !== on && choose(i)}
           />
         ))}
+        {/* A centre between the nine points (typed in CSS) is marked where it is, so none of them claims it. */}
+        {on < 0 && (
+          <span
+            className="gradient-centre-custom"
+            style={{ left: `${4 + 8 + (40 * clampPct(g.at.x)) / 100}px`, top: `${4 + 8 + (40 * clampPct(g.at.y)) / 100}px` }}
+            aria-hidden="true"
+          />
+        )}
       </div>
     </div>
   );

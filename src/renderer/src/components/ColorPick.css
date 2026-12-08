@@ -434,6 +434,7 @@
     gap: 4px;
   }
   .gradient-centre {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(3, 16px);
     gap: 4px;
@@ -441,6 +442,16 @@
     border-radius: var(--r-sm);
     background: var(--panel);
     box-shadow: 0 0 0 1px var(--border-control);
+  }
+  .gradient-centre-custom {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    translate: -50% -50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--panel);
+    pointer-events: none;
   }
   .gradient-centre-point {
     width: 16px;
