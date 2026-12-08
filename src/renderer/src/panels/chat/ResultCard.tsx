@@ -148,7 +148,7 @@ export function ResultCard({
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
   /** The turn's own History step, while History holds it: its changes are listed from it, each to open and undo (#4549). */
-  const entryId = useStore((s) => s.snapshot?.history.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
+  const entryId = useStore((s) => s.snapshot?.history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
   const rowsShown = !!entryId && !!workspaceKey && !!m.runId && r.canUndo && !undone;
   const [reportOpened, setShowReport] = useState(false);
   const reportToggle = useRef<HTMLButtonElement>(null);
