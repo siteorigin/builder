@@ -94,7 +94,8 @@ export function animePackage(dir = WORK): string {
   mkdirSync(dir, { recursive: true });
   const tarball = join(dir, `animejs-${ANIME.version}.tgz`);
   const pkg = join(dir, `animejs-${ANIME.version}`);
-  if (!existsSync(tarball)) execFileSync('npm', ['pack', `animejs@${ANIME.version}`, '--pack-destination', dir, '--silent'], { stdio: 'pipe' });
+  if (!existsSync(tarball))
+    execFileSync('npm', ['pack', `animejs@${ANIME.version}`, '--pack-destination', dir, '--silent'], { stdio: 'pipe' });
   const got = integrityOf(readFileSync(tarball));
   if (got !== ANIME.integrity) {
     rmSync(tarball, { force: true });
@@ -169,7 +170,8 @@ export { STEPS, expectedAt } from './timing.js';`;
     plugins: plugins(anime)
   });
   const inputs = Object.keys(out.metafile.inputs);
-  if (engine === 'anime' && !inputs.some((i) => resolve(ROOT, i).startsWith(anime))) throw new Error('The Anime.js bundle holds nothing from the pinned package');
+  if (engine === 'anime' && !inputs.some((i) => resolve(ROOT, i).startsWith(anime)))
+    throw new Error('The Anime.js bundle holds nothing from the pinned package');
   return { code: out.outputFiles[0].text, inputs };
 }
 
@@ -529,7 +531,9 @@ async function tracedRun(browser: Browser, harness: string): Promise<Json> {
     const done = new Promise<void>((r) => cdp.once('Tracing.tracingComplete', () => r()));
     await cdp.send('Tracing.start', {
       transferMode: 'ReportEvents',
-      traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.animations', 'cc', 'viz'] }
+      traceConfig: {
+        includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.animations', 'cc', 'viz']
+      }
     });
     const run = await probe<FrameRun>(page, 'frames(true)');
     await cdp.send('Tracing.end');
@@ -561,7 +565,13 @@ async function tracedRun(browser: Browser, harness: string): Promise<Json> {
 function summarizeFrames(runs: FrameRun[]): Json {
   const stats = runs.map((r) => {
     const cadence = median(r.idle);
-    return { cadence, ...frameStats(r.intervals, cadence), work: r.work, workPerFrame: r.work / Math.max(1, r.intervals.length), calls: r.calls };
+    return {
+      cadence,
+      ...frameStats(r.intervals, cadence),
+      work: r.work,
+      workPerFrame: r.work / Math.max(1, r.intervals.length),
+      calls: r.calls
+    };
   });
   const pick = (k: keyof (typeof stats)[number]) => median(stats.map((s) => s[k] as number));
   return {
@@ -599,7 +609,8 @@ async function main(): Promise<void> {
     brotli: sizes[e].brotli - sizes.none.brotli
   });
   const lines = {
-    waapi: codeLines(readFileSync(join(FIXTURE, 'waapi-sequence.js'), 'utf8')) + codeLines(readFileSync(join(FIXTURE, 'positions.js'), 'utf8')),
+    waapi:
+      codeLines(readFileSync(join(FIXTURE, 'waapi-sequence.js'), 'utf8')) + codeLines(readFileSync(join(FIXTURE, 'positions.js'), 'utf8')),
     anime: codeLines(readFileSync(join(FIXTURE, 'anime-sequence.js'), 'utf8'))
   };
 
@@ -611,10 +622,14 @@ async function main(): Promise<void> {
 
     // A warm-up run each, then paired runs, the engine that goes first alternating.
     for (const e of motion) await frameRun(browser, harness[e], false);
-    const frames = { idle: { waapi: [], anime: [] }, contention: { waapi: [], anime: [] } } as Record<'idle' | 'contention', Record<Motion, FrameRun[]>>;
+    const frames = { idle: { waapi: [], anime: [] }, contention: { waapi: [], anime: [] } } as Record<
+      'idle' | 'contention',
+      Record<Motion, FrameRun[]>
+    >;
     for (const condition of ['idle', 'contention'] as const) {
       for (let i = 0; i < runs; i++) {
-        for (const e of i % 2 ? [...motion].reverse() : motion) frames[condition][e].push(await frameRun(browser, harness[e], condition === 'contention'));
+        for (const e of i % 2 ? [...motion].reverse() : motion)
+          frames[condition][e].push(await frameRun(browser, harness[e], condition === 'contention'));
       }
     }
     const traces = {} as Record<Motion, Json>;

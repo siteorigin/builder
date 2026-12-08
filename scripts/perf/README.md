@@ -15,6 +15,7 @@ npm run perf:static                             # built output sizes and the mai
 npm run perf:prompt                             # what each turn of an AI run sends, and what a provider's cache serves
 npm run perf:git                                # a version saved in the bundled Git's repository: time, memory, growth
 npm run perf:bridge                             # the preview bridge's DOM walks, style reads and messages, offline
+npx tsx --tsconfig tsconfig.node.json scripts/perf/sequence.ts   # native WAAPI against Anime.js v4 on one sequence (below)
 ```
 
 `perf:run` takes `--scenario` (comma-separated; default `launch,open,edit`), `--fixture` (`small`, `large` or both;
@@ -1183,6 +1184,17 @@ in it, and a `require()` in a function that never runs is counted. A load that c
 Each row and package is shown beside `baseline/static.json`, with what changed. After a change that moves them on
 purpose, rebuild and refresh it with `npm run perf:static -- --update-baseline`, in the same pull request.
 `--json <file>` writes the full report.
+
+## Animation engines
+
+`scripts/perf/sequence.ts` (no npm alias: run it with `npx tsx --tsconfig tsconfig.node.json`, `--runs <n>` paired runs
+per condition, default 10, `--out <file>`, `--no-trace`) measures one seekable three-target sequence in a Svelte 5 code
+component (`sequence/`) on the browser's own Web Animations API and on Anime.js v4's timeline submodule (#5053): the
+marginal compressed bytes of each over a component with no motion, seek, retarget, cancel, mount and unmount and
+reduced-motion checks, requestAnimationFrame cadence idle and with a 100 ms main-thread task, and a Chromium trace of the
+frames the compositor drew during that task. It fetches the pinned Anime.js release into `.tmp/perf/sequence/` and checks
+its integrity; Anime.js is never installed in the app. The results and the adoption recommendation drawn from them are
+in `docs/motion-sequence-benchmark.md`.
 
 ## Prompts
 
