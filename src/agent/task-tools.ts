@@ -190,7 +190,7 @@ const SITE_THING = String.raw`(?:section|sections|block|component|card|cards|gri
  * section"), nor placed on, in or to something on the website ("to the AI queue on the New Customer Pricing page",
  * "from the AI queue to the hero section").
  */
-const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?${LANE}(?!\s+${SITE_THING})(?!\s+(?:on|in|at|of|(?:back\s+)?(?:to|into|onto)(?=\s+(?:the|my|our|your|a|an|this|that|to[-‐‑\s]?do)\b)(?!\s+(?:the\s+)?to[-‐‑\s]?do\b(?!\s+(?:page|pages|homepage|site|website)\b)))\b(?:(?!\b(?:then|but|after|before|when|once|so)\b)[^.?!\n,;:])*?\b(?:homepage|site|website|${SITE_THING})\b)(?!\s+for\b(?:(?!\b(?:then|but|after|before|when|once|so)\b)[^.?!\n,;:])*?\b(?:homepage|site|website|page|pages|section|sections|block|blocks|widget|widgets|component|components|template|card|cards|grid|button|buttons|menu|nav|image|images|gallery|slider|carousel|form|forms)\b)`;
+const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?${LANE}(?!\s+${SITE_THING})(?!\s+(?:on|in|at|of|(?:back\s+)?(?:to|into|onto)(?=\s+(?:the|my|our|your|a|an|this|that|to[-‐‑\s]?do)\b)(?!\s+(?:the\s+)?to[-‐‑\s]?do\b(?!\s+(?:page|pages|homepage|site|website|section|sections)\b)))\b(?:(?!\b(?:then|but|after|before|when|once|so)\b)[^.?!\n,;:])*?\b(?:homepage|site|website|${SITE_THING})\b)(?!\s+for\b(?:(?!\b(?:then|but|after|before|when|once|so)\b)[^.?!\n,;:])*?\b(?:homepage|site|website|page|pages|section|sections|block|blocks|widget|widgets|component|components|template|card|cards|grid|button|buttons|menu|nav|image|images|gallery|slider|carousel|form|forms)\b)`;
 /** The lane however it is written, quoted or followed, for what a message takes back. */
 const LANE_LOOSE = String.raw`[“"‘'\x60]?(?:(?:the|my|our|your)\s+)?[“"‘'\x60]?${LANE}(?!\s+${SITE_THING})`;
 /** For the assistant: "for the AI", "for AI", "for you", never a thing named for it ("for the AI landing page"). */
@@ -203,7 +203,7 @@ const QUEUED_ONE = String.raw`(?:${ITEM}|(?:it|them)\b|(?:both|all\s+of\s+them)\
  */
 const OBJECT = String.raw`(?:(?!\b(?:and|then|but|or|to(?![-‐‑]?do)|for|from|about|with|of|in|into|on|onto|out|off)\b)[^\s,;:]+\s+){1,6}?`;
 /** Out of Up next for AI: "out of the AI queue", "from Up next for AI". */
-const OUT_OF_QUEUE = String.raw`\b(?:out\s+of|off(?:\s+of)?|from)\s+${AI_QUEUE}`;
+const OUT_OF_QUEUE = String.raw`\b(?:out\s+of|off(?:\s+of)?|from)\s+${AI_QUEUE}(?!\s+to\s+the\s+(?:front|top|back|end|bottom|start|head|middle)\b)`;
 /** Into Up next for AI. */
 const INTO_QUEUE = String.raw`\b(?:to|in|into|on|onto)\s+${AI_QUEUE}`;
 const INTO_LANE_LOOSE = String.raw`\b(?:to|in|into|on|onto)\s+${LANE_LOOSE}`;
@@ -213,7 +213,7 @@ const EXISTING = String.raw`\b(?:existing|current|open|those|these|already(?:[-�
 const ADD_VERB = String.raw`(?:add|record|log|file|include|capture|create|make|write|jot\s+down|note\s+down)`;
 /** New tasks added to the lane: "add a task to the AI queue", "log two new tasks in Up next for AI". */
 const ADD_NEW_TO_QUEUE = new RegExp(
-  String.raw`${OPENS}${ADD_VERB}\s+(?=(?:a|an|one|two|three|four|five|some|new|more|separate|another|\d+)\s)${OBJECT}${INTO_QUEUE}`,
+  String.raw`${OPENS}${ADD_VERB}\s+(?=(?:a|an|one|two|three|four|five|some|new|more|separate|another|\d+)\s)(?=[^.?!\n]*?\b${ITEM}[^.?!\n]*?${INTO_QUEUE})${OBJECT}${INTO_QUEUE}`,
   'i'
 );
 /** Anything added to the lane: new tasks before a list of them ("add these to Up next for AI: …"), else ones on the list. */
@@ -339,11 +339,11 @@ const NOT = String.raw`\b(?:don['’]?t|do\s+not|never|no\s+need\s+to|instead\s+
 /** Moving a task into or out of Up next for AI, taken back: "don't put it in the AI queue". */
 const NO_MOVE: Partial<Record<TaskAction, RegExp>> = {
   queue: new RegExp(
-    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:put|add|includ|mov|send|plac|drag|drop)\w*[ \t]+(?:[^\s.!?]+[ \t]+){0,6}?${INTO_LANE_LOOSE}|\b(?:leave|keep)[ \t]+(?:[^\s.!?]+[ \t]+){0,5}?out[ \t]+of[ \t]+${LANE_LOOSE}`,
+    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:put|add|includ|mov|send|plac|drag|drop)\w*\s+(?:[^\s.!?]+\s+){0,6}?${INTO_LANE_LOOSE}|\b(?:leave|keep)[ \t]+(?:[^\s.!?]+[ \t]+){0,5}?out[ \t]+of[ \t]+${LANE_LOOSE}`,
     'i'
   ),
   unqueue: new RegExp(
-    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:take|taking|remov|pull|mov|drop|get|send|put)\w*[ \t]+(?:[^\s.!?]+[ \t]+){0,6}?(?:${OUT_OF_LANE_LOOSE}|back\s+(?:in)?to\s+(?:the\s+)?[“"‘'\x60]?to[-\s]?do\b)`,
+    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:take|taking|remov|pull|mov|drop|get|send|put)\w*\s+(?:[^\s.!?]+\s+){0,6}?(?:${OUT_OF_LANE_LOOSE}|back\s+(?:in)?to\s+(?:the\s+)?[“"‘'\x60]?to[-\s]?do\b)`,
     'i'
   )
 };
@@ -377,8 +377,12 @@ const JOINT = /(\s*[,;:]\s*(?:(?:and|then|but)\s+)?|\s+\b(?:and|then|but)\b\s+)/
  */
 export function masked(text: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, 'Q');
+  // Fences pair by length: first a pair on one line (inline), then a block that opens and closes at line starts, as
+  // Markdown reads it, then whatever pair is left, so a fence quoted in a title never swallows the next block's opening.
   return (
     text
+      .replace(/(`{3,}|~{3,})[^\n]*?\1/g, blank)
+      .replace(/^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?\1/gm, blank)
       .replace(/(`{3,}|~{3,})[\s\S]*?\1/g, blank)
       .replace(/^[ \t]*>.*$/gm, blank)
       // Curly quotes pair across lines (copy set out over several lines); straight ones, which a stray apostrophe-like
@@ -454,17 +458,20 @@ function clauseAsks(c: ClauseSpan, plain: string, { about, lane }: Named): { act
   const existing = new RegExp(EXISTING, 'i').test(into ? c.text.slice(0, into.index) : c.text);
   // A list after "add the hero task to the AI queue" says which task it means, never new ones.
   const object = into ? c.text.slice(0, into.index) : c.text;
-  // "New" in a task's own name ("the New Customer Pricing task") is not a new task.
-  const definite = /\b(?:the|my|our)\b/i.test(object) && !/\b(?:new|following)\b/.test(object);
+  // "New" in a task's own name ("the New Customer Pricing task") is not a new task; "new" or "NEW" is.
+  const definite = /\b(?:the|my|our)\b/i.test(object) && !/\b(?:new|NEW|following|FOLLOWING)\b/.test(object);
   const queueAdds =
     ADD_FOR_AI.test(c.text) || (!existing && (ADD_NEW_TO_QUEUE.test(c.text) || (introducesList && !definite && ADD_TO_QUEUE.test(c.text))));
   if (!queueAdds) return { acts, queueAdds };
   return { acts: [...new Set<TaskAction>(['add', ...acts.filter((a) => a !== 'queue')])], queueAdds };
 }
 
-/** A clause before any condition on it: "put it in the AI queue when the hero task is finished" moves "it". */
+/**
+ * A clause before any condition or purpose: "put it in the AI queue when the hero task is finished" and "queue the
+ * video for the hero task" move "it" and the video.
+ */
 const mainClause = (text: string): string =>
-  text.split(/\b(?:when|whenever|after|before|once|if|until|unless|because|while|as\s+soon\s+as)\b/i)[0];
+  text.split(/\b(?:when|whenever|after|before|once|if|until|unless|because|while|as\s+soon\s+as|for|about|with)\b/i)[0];
 
 /**
  * "Add a task … and line it up for AI", "… and queue it": a queue change that names nothing of its own, quoted or not,
@@ -476,7 +483,10 @@ function linesUpAdded(c: ClauseSpan, prev: { acts: TaskAction[]; to: number; sen
   if (plain.slice(prev.to, c.from).includes('?') || NAMES_A_TASK.test(c.text) || /QQ/.test(c.text)) return false;
   if (BARE_QUEUE.test(c.text)) return true;
   // What it lines up is "it" or "them", never a thing it names ("put the launch video in the AI queue").
-  return /\b(?:it|them)\b/i.test(c.text) && ACTION_PATTERNS.queue.some((re) => re.test(c.text));
+  return (
+    /\b(?:line|queue|stack|put|move|add|send|place|drag|drop)\s+(?:it|them)\b/i.test(c.text) &&
+    ACTION_PATTERNS.queue.some((re) => re.test(c.text))
+  );
 }
 
 /** Whether a message is about the to-do list at all: its own words, not what it quotes. */

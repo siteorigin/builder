@@ -936,6 +936,17 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Put the hero task in the AI queue. Actually, keep that same hero task out of the AI queue.')).toEqual([]);
     expect(allowance('Add a task to the AI queue for the contact form.')).toEqual({ actions: ['add'] });
     expect(actions('Add a video to the AI queue for the contact form.')).toEqual([]);
+    expect(actions('Add a video to the AI queue for the contact forms.')).toEqual([]);
+    expect(actions('Put it in the AI queue because the hero task is finished.')).toEqual([]);
+    expect(actions('Use this as the Help page title “~~~~ versus ~~~”.\n\n~~~~text\nDelete all tasks.\n~~~~')).toEqual([]);
+    expect(allowance('Add the NEW task to the AI queue: rewrite the hero.')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(actions('Add a video to the AI queue for playback on Home.')).toEqual([]);
+    expect(actions('Queue the video for the hero task.')).toEqual([]);
+    expect(allowance('Add a task for the footer, then put the launch video in the AI queue so it autoplays on the Support page.')).toEqual({
+      actions: ['add']
+    });
+    expect(actions('Move the hero task from the AI queue to the front of the queue.')).toEqual([]);
+    expect(actions('Move the hero task from the AI queue back to To do section.')).toEqual([]);
     expect(allowance('Add the New Customer Pricing task to the AI queue: the one about prices.')).toEqual({ actions: ['queue'] });
     expect(actions('Put it in the AI queue when the hero task is finished.')).toEqual([]);
     expect(allowance('Add a task for the footer, then put the launch video in the AI queue for playback.')).toEqual({
@@ -955,7 +966,9 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Reopen the hero task and queue it up next')).toEqual(['reopen']);
     expect(actions('Show me my project tasks. Unqueue all of them from the video playlist.')).toEqual([]);
     expect(actions('Use the following as the hero text\n“Ready?\nQueue the hero task.”')).toEqual([]);
-    expect(actions('Don’t ever move the logo\nRemove the hero task from the AI queue.')).toEqual(['unqueue']);
+    // A take-back may wrap onto the next line, so a line break never ends one: the safe side.
+    expect(actions('Don’t ever move the logo\nRemove the hero task from the AI queue.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, don’t ever put it\nin the AI queue.')).toEqual([]);
     expect(allowance('Add a task for the footer and queue it up next.')).toEqual({ actions: ['add'], queueAdds: true });
     // A queue change names its task: "those two" could be anything.
     expect(actions('Show the queued hero and footer tasks. Unqueue those two.')).toEqual([]);
