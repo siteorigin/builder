@@ -63,6 +63,7 @@ export const LAYERS = [
 export const ALLOWED = [
   'src/shared/api.ts -> src/catalogue/font-library.ts',
   'src/shared/api.ts -> src/catalogue/pack.ts',
+  'src/shared/api.ts -> src/catalogue/theme-catalogue.ts',
   'src/shared/api.ts -> src/engine/theme-updates.ts',
   'src/shared/chatSuggestions.ts -> src/engine/shipped-copy.ts',
   'src/shared/chatSuggestions.ts -> src/engine/tree.ts',
