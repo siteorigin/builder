@@ -131,14 +131,7 @@ export function TextShadowControl(props: ListProps) {
       {...props}
       list={TEXT_SHADOWS}
       adder={(full, add) => (
-        <button
-          type="button"
-          className="btn sm"
-          aria-label={`Add to ${props.label.toLowerCase()}`}
-          data-filter-add
-          disabled={full}
-          onClick={() => add(startingTextShadow())}
-        >
+        <button type="button" className="btn sm" data-filter-add disabled={full} onClick={() => add(startingTextShadow())}>
           {full ? `At most ${MAX_TEXT_SHADOWS} shadows` : 'Add a shadow'}
         </button>
       )}

@@ -73,11 +73,13 @@ export function textShadowCss(v: TextShadowValue): string {
   );
 }
 
-/** A list in words, for the panel: "0px 2px 4px, 0px 0px 12px (hidden)". */
+/** A list in words, for the panel: "0px 2px 4px red, 0px 0px 12px blue (hidden)". */
 export function describeTextShadow(v: unknown): string {
   if (!isTextShadowValue(v) || !v.shadows.length) return 'No text shadow';
   return v.shadows
-    .map((l) => (textShadowLayerError(l, () => true) ? 'Unreadable shadow' : `${l.x} ${l.y} ${l.blur}${l.hidden ? ' (hidden)' : ''}`))
+    .map((l) =>
+      textShadowLayerError(l, () => true) ? 'Unreadable shadow' : `${l.x} ${l.y} ${l.blur} ${l.color}${l.hidden ? ' (hidden)' : ''}`
+    )
     .join(', ');
 }
 

@@ -443,14 +443,28 @@ const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf
  */
 const SECONDARY_HOVER = ':is(a, button).so-btn--secondary:where(:hover)';
 export const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
-/** The border declarations of a button's rule, under `selector` for a secondary button being hovered, or null. */
-function secondaryHoverRule(selector: string, decls: string[], strong?: boolean): string | null {
-  const edge = decls.filter(isBorderDecl);
-  return edge.length
-    ? `${selector} {\n${lastCopies(edge)
-        .map((d) => `\t${strong ? important(d) : d};`)
-        .join('\n')}\n}`
-    : null;
+/**
+ * The theme's hovers that beat a link's own one-class rules, and what each would undo: a secondary button's border,
+ * a text link's decoration colour and thickness, and a plain link's whole underline (#4525).
+ */
+const THEME_HOVERS: ReadonlyArray<[string, (decl: string) => boolean]> = [
+  [SECONDARY_HOVER, isBorderDecl],
+  [':is(a, button).so-link:where(:hover)', (d) => /^text-decoration-(color|thickness)\s*:/i.test(d)],
+  [':is(a, button).so-plain-link:where(:hover)', (d) => /^text-decoration-(line|style|color|thickness)\s*:/i.test(d)]
+];
+/** A link's rule written again for each of those moments, its subject followed by what `selectorFor` is given, or null. */
+function themeHoverRules(selectorFor: (hover: string) => string, decls: string[], strong?: boolean): string | null {
+  const out = THEME_HOVERS.flatMap(([hover, undoes]) => {
+    const kept = decls.filter(undoes);
+    return kept.length
+      ? [
+          `${selectorFor(hover)} {\n${lastCopies(kept)
+            .map((d) => `\t${strong ? important(d) : d};`)
+            .join('\n')}\n}`
+        ]
+      : [];
+  });
+  return out.length ? out.join('\n') : null;
 }
 /**
  * Whether a design's node may draw a button: a link, a placed component (whatever its root turns out to be), or a part
@@ -562,7 +576,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
     const edge =
-      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+      (opts.link || opts.edge) && decls.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), decls, opts.important) : null;
     if (edge) rules[scope].push(edge);
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
@@ -588,7 +602,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     if (wide.length && props.customCss !== undefined) wide.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
     if (wide.length) rules.wide.push(rule(oneStartLine(wide)));
     const wideEdge =
-      (opts.link || opts.edge) && wide.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), wide, opts.important) : null;
+      (opts.link || opts.edge) && wide.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), wide, opts.important) : null;
     if (wideEdge) rules.wide.push(wideEdge);
   }
   addContainerRules(rules, raw, styles, input, opts);
@@ -646,7 +660,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
           .join('\n')}\n}`
       );
     const edge =
-      (opts.link || opts.edge) && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+      (opts.link || opts.edge) && decls.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), decls, opts.important) : null;
     if (edge) list.push(edge);
     if (movesNormal(opts.frame, decls))
       list.push(
@@ -772,12 +786,13 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       if (decls.length) rules.states[state][scope].push(rule(decls));
       const edge =
         (opts.link || opts.edge) && decls.length
-          ? secondaryHoverRule(
-              wrap(
-                group
-                  ? groupStateSelector(`${base}${SECONDARY_HOVER}`, state)
-                  : `${base}${SECONDARY_HOVER}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
-              ),
+          ? themeHoverRules(
+              (hover) =>
+                wrap(
+                  group
+                    ? groupStateSelector(`${base}${hover}`, state)
+                    : `${base}${hover}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
+                ),
               decls,
               opts.important
             )
@@ -902,20 +917,20 @@ export function parallaxNodes(state: ProjectState): ReadonlySet<string> {
 const setsTruncate = (styles: ResponsiveStyles | undefined): boolean =>
   !!styles &&
   typeof styles === 'object' &&
-  Object.values(styles).some((props) => !!props && typeof props === 'object' && props.truncate === 'ellipsis');
+  Object.values(styles).some((props) => !!props && typeof props === 'object' && String(props.truncate).trim() === 'ellipsis');
 
 const findTruncatedNodes = (state: ProjectState): readonly string[] => findStyledNodes(state, setsTruncate);
 
 /**
- * The nodes some style anywhere in the project cuts off with an ellipsis, keyed as `parallaxNodes` keys them. A link
- * among them wraps its label in a box of its own (see `linkContent`): a button lays its content out in a row, where
- * an ellipsis never reaches bare text.
+ * Whether anything in the project is cut off with an ellipsis. Every link then wraps its label in a box of its own
+ * (see `linkContent`): a button lays its content out in a row, where an ellipsis never reaches bare text. Asked of
+ * the whole project, since a placement's rule can reach a link any number of designs down.
  */
-export function truncatedNodes(state: ProjectState): ReadonlySet<string> {
+export function truncatesText(state: ProjectState): boolean {
   const keys = isTracked(state)
     ? derived(state, 'truncatedNodes', findTruncatedNodes)
     : perRun(state, 'truncatedNodes', findTruncatedNodes);
-  return new Set(keys);
+  return keys.length > 0;
 }
 
 /** Each list of framed nodes as a set to look in, made once per list. */

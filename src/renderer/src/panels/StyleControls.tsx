@@ -1139,6 +1139,9 @@ export function StyleControls({
       ![styles, inherited].some((rules) => Object.values(rules ?? {}).some((r) => r?.outlineStyle && r.outlineStyle !== 'none'))
     )
       lines.push({ text: 'Draws once Outline style is set' });
+    // A line wrapping set beside it wins over the one line it needs.
+    if (p.id === 'truncate' && value === 'ellipsis' && !['nowrap', 'pre', undefined].includes(own.whiteSpace as string | undefined))
+      lines.push({ text: 'Line wrapping set here wins, so nothing is cut off' });
     // A column rule draws nothing without a line style either.
     if (
       (p.id === 'columnRuleWidth' || p.id === 'columnRuleColor') &&

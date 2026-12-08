@@ -722,7 +722,7 @@ export const STYLE_PROPS: StylePropDef[] = [
     kind: 'enum',
     advanced: true,
     description:
-      'Keeps the text on one line and ends it with an ellipsis where it runs out of room. It needs a limit on its width to run out of, from what holds it or from Max width.',
+      'Keeps the text on one line and ends it with an ellipsis where it runs out of room: the width of what holds it, or a width set on it.',
     options: [
       { value: 'ellipsis', label: 'One line with an ellipsis' },
       { value: 'none', label: 'Show it all' }
@@ -2787,6 +2787,9 @@ function colorError(s: string): string {
 /** The colour properties that take only a whole colour, or a site colour by its variable. */
 export const STRICT_COLOR_PROPS: ReadonlySet<string> = new Set(['outlineColor', 'textDecorationColor']);
 
+/** A strict colour, or the variable the generator writes for a rule that follows a component's colour property. */
+const isEmittedColor = (value: string) => /^var\(--_so-prop-[a-zA-Z0-9_-]+\)$/.test(value) || isStrictColor(value);
+
 /** Validate a literal style value. Returns an error message or null. */
 export function validateStyleValue(propId: string, value: StyleValue): string | null {
   const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
@@ -3205,7 +3208,7 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`text-decoration-thickness: ${v}`];
     case 'textDecorationColor':
       // A hand-edited literal is read again; a link was checked above.
-      return typeof value === 'string' && !isStrictColor(value) ? [] : [`text-decoration-color: ${v}`];
+      return typeof value === 'string' && !isEmittedColor(value) ? [] : [`text-decoration-color: ${v}`];
     case 'textDecorationSkipInk':
       return [`text-decoration-skip-ink: ${v}`];
     case 'truncate':
@@ -3285,7 +3288,7 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`pointer-events: ${v}`];
     case 'outlineColor':
       // A hand-edited literal is read again; a link was checked above.
-      return typeof value === 'string' && !isStrictColor(value) ? [] : [`outline-color: ${v}`];
+      return typeof value === 'string' && !isEmittedColor(value) ? [] : [`outline-color: ${v}`];
     case 'position':
       return [`position: ${v}`];
     case 'top':
@@ -3359,9 +3362,11 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
  */
 export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   if (!styleToCss(propId, raw).length) return [];
-  // Text kept on one line is as wide as its words unless something limits it: at most what holds it, until a rule
-  // that names it says otherwise.
-  if (propId === 'truncate') return raw === 'ellipsis' ? ['max-width: 100%'] : [];
+  // Text cut off needs a box with a width to run out of: a block, so an inline link or span has one, no wider than
+  // what holds it. Beneath every rule that names the element: a theme's button keeps its own display, a hide still
+  // hides, and an author's Max width wins. Show it all takes both back where a wider rule set them.
+  if (propId === 'truncate')
+    return String(raw).trim() === 'ellipsis' ? ['display: flow-root', 'max-width: 100%'] : ['display: revert', 'max-width: revert'];
   // Neither comes from a grid item around this one.
   if (propId === 'columnStart' || propId === 'columnSpan') return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];
@@ -3825,6 +3830,8 @@ function covers(short: string, long: string): boolean {
   // `border` resets each side's width, style and colour, never the corners or an image; `background` never its blend mode.
   if (short === 'border' && /radius|image/.test(long)) return false;
   if (short === 'background' && long === 'background-blend-mode') return false;
+  // `overflow` is its two directions; `overflow-wrap`, only named like them, breaks words.
+  if (short === 'overflow') return long === 'overflow-x' || long === 'overflow-y';
   // `text-decoration` resets its line, style, colour and thickness, never whether it skips letters.
   if (short === 'text-decoration' && long === 'text-decoration-skip-ink') return false;
   // `outline` resets its width, style and colour, never how far off it sits.
@@ -3872,6 +3879,11 @@ export function cssParts(short: string): readonly string[] | null {
   return null;
 }
 /** The style properties a composite one also sets (Gap its row and column gaps), so inside one rule each beats it. */
+/**
+ * Properties that also write what another sets, without being its shorthand to the panel: a stronger one drops the
+ * other when layers are folded into one rule, where the other would otherwise be written after it and win.
+ */
+const FLATTEN_COVERS: Record<string, string[]> = { truncate: ['whiteSpace'], underlineReveal: ['textDecorationLine'] };
 export const STYLE_SHORTHANDS: Readonly<Record<string, readonly string[]>> = SHORTHANDS;
 
 export interface FlattenOptions {
@@ -3911,7 +3923,7 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
   for (const size of CASCADE_SIZES) {
     const applies = appliesAt(size);
     const best = new Map(winners(applies).map((d) => [d.prop, d]));
-    for (const [short, longs] of Object.entries(SHORTHANDS)) {
+    for (const [short, longs] of Object.entries({ ...SHORTHANDS, ...FLATTEN_COVERS })) {
       const s = best.get(short);
       if (s) for (const l of longs) if (best.has(l) && beats(s, best.get(l))) best.delete(l);
     }
@@ -4136,10 +4148,11 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
       for (const [prop, d] of best) if (d.state && d.index >= beneath) props[prop] = d.value;
       // One rule writes a border before its sides and a radius before its corners, so a side or corner a later
       // shorthand overrode here goes.
-      for (const short of ['border', 'radius']) {
+      for (const short of ['border', 'radius', 'underlineReveal']) {
         const whole = best.get(short);
         if (whole)
-          for (const edge of SHORTHANDS[short]) if (best.has(edge) && later(rank(whole), rank(best.get(edge)!))) delete props[edge];
+          for (const edge of SHORTHANDS[short] ?? FLATTEN_COVERS[short])
+            if (best.has(edge) && later(rank(whole), rank(best.get(edge)!))) delete props[edge];
       }
       bySize[size] = props;
       if (Object.keys(props).length) any = true;

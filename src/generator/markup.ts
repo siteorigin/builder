@@ -134,7 +134,7 @@ import {
   codeParallaxFrame,
   nestedOverrideClass,
   nestedStateMarker,
-  truncatedNodes
+  truncatesText
 } from './style-rules';
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
@@ -2632,9 +2632,10 @@ function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: stri
  * A bound icon shows only while it is set, and a bound side is read at runtime.
  */
 function linkContent(ctx: EmitCtx, node: GraphNode & { kind: 'link' }, label: string): string {
-  // A label some style cuts off is a box of its own, taking the link's own clipping: nothing where none applies.
-  const text = truncatedNodes(ctx.state).has(`${ctx.def?.id ?? ''}/${node.id}`)
-    ? `<span class="so-link__label" style="min-width:0;overflow:inherit;text-overflow:inherit">{${label}}</span>`
+  // Where the site cuts text off, the label is a box of its own, taking the link's clipping: nothing where none
+  // applies. It gives up the room, so an icon beside it keeps its size.
+  const text = truncatesText(ctx.state)
+    ? `<span class="so-link__label" style="flex-shrink:999;min-width:0;overflow:inherit;text-overflow:inherit">{${label}}</span>`
     : `{${label}}`;
   const icon = node.icon;
   if (icon === undefined || (!isBinding(icon) && !String(icon).trim())) return text;

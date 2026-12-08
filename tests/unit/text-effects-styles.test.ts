@@ -13,6 +13,7 @@ import {
   styleToCss,
   validateStyleValue,
   cssCovers,
+  flattenStyles,
   canonicalStyleValue
 } from '@shared/styles';
 import { describeTextShadow } from '@shared/text-shadows';
@@ -67,6 +68,50 @@ const shadows: TextShadowValue = {
 };
 
 describe('text decoration, shadow and wrapping styles', () => {
+  it('keep a rich text its wrapping, and trim every part of a shadow', () => {
+    expect(styleSetFor({ kind: 'text', rich: true })).toEqual(expect.arrayContaining(['whiteSpace', 'wordBreak', 'overflowWrap']));
+    expect(canonicalStyleValue({ shadows: [{ x: ' 1px ', y: ' 2px ', blur: ' 3px ', color: ' red ' }] })).toEqual({
+      shadows: [{ x: '1px', y: '2px', blur: '3px', color: 'red' }]
+    });
+    expect(validateStyleValue('textShadow', { shadows: [{ x: '501px', y: '0', blur: '0', color: 'red', hidden: true }] })).toBeTruthy();
+    expect(cssCovers('text-decoration', 'text-decoration-color')).toBe(true);
+    expect(cssCovers('text-decoration', 'text-decoration-thickness')).toBe(true);
+    // Named like a longhand, but a word-breaking property: never undone by overflow.
+    expect(cssCovers('overflow', 'overflow-wrap')).toBe(false);
+    expect(cssCovers('overflow', 'overflow-x')).toBe(true);
+  });
+
+  it('paste a shadow list whole, and save one for a state', () => {
+    const s = set(withNodes(), 'textShadow', shadows, 'hover');
+    expect(home(s).nodes.n_text).toMatchObject({ styles: { 'base:hover': { textShadow: shadows } } });
+    const resting = set(withNodes(), 'textShadow', shadows);
+    const copy = captureStyle(resting, { owner: owner(resting), instancePath: [], nodeId: 'n_text' })!;
+    const plan = planStylePaste(resting, copy, { owner: owner(resting), instancePath: [], nodeId: 'n_link' }, 'every');
+    expect(plan.operations).toContainEqual(expect.objectContaining({ property: 'textShadow', value: shadows }));
+  });
+
+  it('let a stronger layer win over what writes the same CSS when layers are folded into one rule', () => {
+    const fold = (under: Record<string, StyleValue>, over: Record<string, StyleValue>) =>
+      flattenStyles([
+        { styles: { base: under }, strength: 0 },
+        { styles: { base: over }, strength: 1 }
+      ]).base;
+    expect(fold({ whiteSpace: 'normal' }, { truncate: 'ellipsis' })).toEqual({ truncate: 'ellipsis' });
+    expect(fold({ textDecorationLine: 'overline' }, { underlineReveal: 'shown' })).toEqual({ underlineReveal: 'shown' });
+  });
+
+  it("follow a component's colour property in a decoration", () => {
+    expect(styleToCss('textDecorationColor', 'var(--_so-prop-accent)')).toEqual(['text-decoration-color: var(--_so-prop-accent)']);
+  });
+
+  it("write a link's decoration again over the theme's own hover", () => {
+    let s = set(withNodes(), 'textDecorationColor', 'red', 'hover', 'n_link');
+    s = set(s, 'textDecorationThickness', '4px', undefined, 'n_link');
+    const css = generateSiteCss(s);
+    expect(css).toMatch(/:is\(a, button\)\.so-link:where\(:hover\)[^{]*\{\s*text-decoration-color: red;/);
+    expect(css).toMatch(/:is\(a, button\)\.so-plain-link:where\(:hover\)[^{]*\{\s*text-decoration-thickness: 4px;/);
+  });
+
   it('are offered on text and links, with truncation left off rich text', () => {
     for (const node of [{ kind: 'text' }, { kind: 'link' }])
       for (const prop of [...EFFECTS, ...WRAPPING]) expect(styleSetFor(node), `${node.kind} ${prop}`).toContain(prop);
@@ -94,16 +139,17 @@ describe('text decoration, shadow and wrapping styles', () => {
     expect(styleToCss('overflowWrap', 'anywhere')).toEqual(['overflow-wrap: anywhere']);
     expect(styleToCss('truncate', 'ellipsis')).toEqual(['white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis']);
     expect(styleToCss('truncate', 'none')).toEqual(['white-space: normal', 'overflow: visible', 'text-overflow: clip']);
-    // Beneath every rule that names the element, so an author's Max width always wins.
-    expect(styleFallbackCss('truncate', 'ellipsis')).toEqual(['max-width: 100%']);
-    expect(styleFallbackCss('truncate', 'none')).toEqual([]);
+    // Beneath every rule that names the element: an inline link gets a box to clip in, and Max width still wins.
+    expect(styleFallbackCss('truncate', 'ellipsis')).toEqual(['display: flow-root', 'max-width: 100%']);
+    expect(styleFallbackCss('truncate', ' ellipsis ')).toEqual(['display: flow-root', 'max-width: 100%']);
+    expect(styleFallbackCss('truncate', 'none')).toEqual(['display: revert', 'max-width: revert']);
   });
 
   it('write shadows in order, leaving hidden ones out and writing none when nothing shows', () => {
     expect(styleToCss('textShadow', shadows)).toEqual(['text-shadow: 0px 1px 2px var(--so-color-text), -2px 2px 0 red']);
     expect(styleToCss('textShadow', { shadows: [{ ...shadows.shadows[1] }] })).toEqual(['text-shadow: none']);
     expect(styleToCss('textShadow', { shadows: [] })).toEqual(['text-shadow: none']);
-    expect(describeTextShadow(shadows)).toBe('0px 1px 2px, 0px 0px 12px (hidden), -2px 2px 0');
+    expect(describeTextShadow(shadows)).toBe('0px 1px 2px var(--so-color-text), 0px 0px 12px rgb(0 0 0 / 0.4) (hidden), -2px 2px 0 red');
     expect(canonicalStyleValue({ shadows: [{ color: ' red ', blur: '1px', y: '0', x: '0', hidden: false }] })).toEqual({
       shadows: [{ x: '0', y: '0', blur: '1px', color: 'red' }]
     });
@@ -152,15 +198,15 @@ describe('text decoration, shadow and wrapping styles', () => {
     let s = set(withNodes(), 'textShadow', shadows);
     s = set(s, 'textDecorationLine', 'underline', 'hover');
     const css = generateSiteCss(s);
-    expect(css).toContain('text-shadow: 0px 1px 2px var(--so-color-text), -2px 2px 0 red');
-    expect(css).toContain('text-decoration-line: underline');
+    expect(css).toMatch(/\{[^}]*text-shadow: 0px 1px 2px var\(--so-color-text\), -2px 2px 0 red;/);
+    expect(css).toMatch(/:where\(:hover\)[^{]*\{\s*text-decoration-line: underline;/);
   });
 
   it('write a line asked for after the drawn underline that would turn it off', () => {
     let s = set(withNodes(), 'textDecorationLine', 'line-through', undefined, 'n_link');
     s = set(s, 'underlineReveal', 'shown', undefined, 'n_link');
     const css = generateSiteCss(s);
-    expect(css.indexOf('text-decoration-line: line-through')).toBeGreaterThan(css.indexOf('text-decoration-line: none'));
+    expect(css).toMatch(/text-decoration-line: none;[^}]*text-decoration-line: line-through;/);
   });
 
   it('know the text-decoration shorthand leaves skipping alone', () => {
@@ -172,6 +218,8 @@ describe('text decoration, shadow and wrapping styles', () => {
     const pageOf = (s: ProjectState) =>
       [...generateProject(s)].find(([path, text]) => path.endsWith('+page.svelte') && text.includes('Read the whole'))![1];
     expect(pageOf(withNodes())).not.toContain('so-link__label');
-    expect(pageOf(set(withNodes(), 'truncate', 'ellipsis', undefined, 'n_link'))).toContain('class="so-link__label"');
+    expect(pageOf(set(withNodes(), 'truncate', 'ellipsis', undefined, 'n_link'))).toContain(
+      'class="so-link__label" style="flex-shrink:999;min-width:0;overflow:inherit;text-overflow:inherit"'
+    );
   });
 });
