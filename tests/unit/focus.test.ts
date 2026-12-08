@@ -580,10 +580,9 @@ describe('where Image focus is offered', () => {
     );
     expect(listed.find((p) => p.startsWith('translateY '))).toContain('500px, 32rem or em, or 100%');
     // A transition is taught as a list timed by itself (#4601), never the preset words a list at another size would retime.
-    const transition = listed.find((p) => p.startsWith('transition:'));
-    expect(transition).toContain('{"transitions": up to 12, in order}');
-    expect(transition).toContain('timed by itself, never by transitionDuration or transitionEasing');
-    expect(transition).not.toContain('[none|colors');
+    expect(listed.find((p) => p.startsWith('transition '))).toBe(
+      'transition {"transitions":[{"property","duration","delay","easing"}]}, timed by itself'
+    );
     expect(listed.find((p) => p.startsWith('opacity'))).toBe('opacity');
     // Frosted glass: a blur and its limit, and a color token at part strength (#353).
     expect(listed.find((p) => p.startsWith('backdropBlur '))).toBe(
