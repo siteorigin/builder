@@ -4113,7 +4113,7 @@ function valueHint(p: StylePropDef): string {
   if (p.id === 'objectFit')
     return ' (an image: cover crops to its box, contain shows all of it, fill stretches it, none keeps its own size, scale-down is the smaller of none and contain)';
   if (p.id === 'gridTemplate')
-    return ` or up to ${MAX_GRID_TRACKS} column sizes (repeats counted in full): fr shares, lengths, auto, minmax(min, max) with a min that is not fr, and repeat(count, sizes), such as "16rem 1fr 14rem" or "2fr repeat(2, 1fr)"; "repeat(auto-fit, minmax(18rem, 1fr))" (or auto-fill) for as many columns as fit, each at least that plain length (or the whole grid when narrower). Set for all sizes it applies from tablet up; set it at scope phone to use it on phones`;
+    return ` or up to ${MAX_GRID_TRACKS} column sizes (repeats counted in full): fr shares, lengths, auto, minmax(min, max) with a min that is not fr, and repeat(count, sizes), such as "16rem 1fr 14rem" or "2fr repeat(2, 1fr)"; "repeat(auto-fit, minmax(18rem, 1fr))" (or auto-fill) for as many columns as fit, each at least that plain length (or the whole grid when narrower); "site" (Match site grid) for the site's own columns (grid.columns, up to 8 on a tablet) with its grid gutter (grid.gutter) between them, following Site styles wherever they change. Set for all sizes it applies from tablet up; set it at scope phone to use it on phones`;
   if (p.id === 'gridAutoFlow')
     return ' (on a grid: "dense" packs gaps tightly, letting a later item show above an earlier one in a hole it left; keyboard and screen reader order stay as written)';
   if (p.id === 'gridAutoRows')
