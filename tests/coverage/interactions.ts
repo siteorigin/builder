@@ -3630,6 +3630,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/fonts.test.ts', kind: 'unit' }
     ]
   },
+  {
+    id: 'assets.view',
+    area: 'assets',
+    intent: 'See my library as a grid, a compact grid or a list, and keep the view each project opens in',
+    start: 'A project open, Assets showing',
+    routes: ['item:Assets:<data>'],
+    outcome:
+      'The View button shows the view chosen and its menu names Grid, Compact and List; List gives each picture a row with its facts; each project keeps its own view, and storage that refuses opens in Grid',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/unit/asset-view.test.ts', kind: 'unit' },
+      { test: 'tests/unit/asset-tiles-browser.test.ts', kind: 'unit' },
+      { test: 'tests/e2e/design/assets-tiles.mjs', kind: 'design' }
+    ]
+  },
   // ---- find ----
   {
     id: 'find.replace',
