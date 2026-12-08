@@ -547,6 +547,10 @@ const PROBES = `(() => {
         need(s.opacity >= low && s.opacity <= high, 'Card b was at opacity ' + s.opacity + ' at ' + Math.round(s.t) + ' ms, not between ' + low.toFixed(2) + ' and ' + high.toFixed(2));
         need(!i || s.opacity > samples[i - 1].opacity || s.opacity >= 0.999, 'Card b did not keep moving');
       }
+      need(
+        samples.some((s) => s.opacity > 0.02 && s.opacity < 0.98),
+        'Card b was never seen moving'
+      );
       need(resting(cards), 'The sequence did not play to its end');
       if (contention) need(busy && busy.start < 950, 'The main-thread task did not land inside the sequence');
       await unmountIt();
