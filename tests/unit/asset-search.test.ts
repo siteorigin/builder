@@ -85,6 +85,25 @@ describe('whether a picture moves', () => {
       expect(isAnimatedImage(await picture(2, format), `image/${format}`), format).toBe(true);
       expect(isAnimatedImage(await picture(1, format), `image/${format}`), format).toBe(false);
     }
+    // A WebP marked as animated that holds one frame is a still.
+    const two = await picture(2, 'webp');
+    const second = two.lastIndexOf('ANMF');
+    const one = Buffer.from(two.subarray(0, second));
+    one.writeUInt32LE(one.length - 8, 4);
+    expect(isAnimatedImage(one, 'image/webp')).toBe(false);
+    // A PNG moves when its animation chunk counts more than one frame.
+    const png = (frames: number) => {
+      const acTL = Buffer.alloc(20);
+      acTL.writeUInt32BE(8, 0);
+      acTL.write('acTL', 4, 'ascii');
+      acTL.writeUInt32BE(frames, 8);
+      return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), acTL]);
+    };
+    expect(isAnimatedImage(png(2), 'image/png')).toBe(true);
+    expect(isAnimatedImage(png(1), 'image/png')).toBe(false);
+    const avif = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from(`ftyp${brand}\0\0\0\0`, 'latin1')]);
+    expect(isAnimatedImage(avif('avis'), 'image/avif')).toBe(true);
+    expect(isAnimatedImage(avif('avif'), 'image/avif')).toBe(false);
     expect(isAnimatedImage(Buffer.from('GIF89a'), 'image/gif')).toBe(false);
     expect(isAnimatedImage(Buffer.from('<svg><animate/></svg>'), 'image/svg+xml')).toBe(false);
   });
@@ -96,13 +115,16 @@ describe('whether a picture moves', () => {
     const { record } = await importAsset(join(dir, 'project'), source, []);
     expect(record.animated).toBe(true);
     const add = { type: 'asset.add' as const, asset: record };
-    expect(validateOperation(add)).toMatchObject({ ok: true });
+    // The schema keeps the flag: what it does not name, it drops.
+    expect(validateOperation(add)).toMatchObject({ ok: true, op: { asset: { animated: true } } });
     const state = applyOperations(createStarterState('blank', 'Moves', false), [add]).state;
     expect(state.assets.assets[record.id].animated).toBe(true);
     const still = { file: 'static/assets/still-00000000.png', mime: 'image/png' as const, bytes: 5, hash: 'x' };
     const next = applyOperations(state, [{ type: 'asset.relink', assetId: record.id, ...still }]).state;
     expect(next.assets.assets[record.id].animated).toBeUndefined();
-    const again = applyOperations(next, [{ type: 'asset.relink', assetId: record.id, ...still, animated: true }]).state;
+    const moving = { type: 'asset.relink' as const, assetId: record.id, ...still, animated: true as const };
+    expect(validateOperation(moving)).toMatchObject({ ok: true, op: { animated: true } });
+    const again = applyOperations(next, [moving]).state;
     expect(again.assets.assets[record.id].animated).toBe(true);
   });
 });

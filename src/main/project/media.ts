@@ -105,14 +105,36 @@ export function isAnimatedPng(buf: Buffer): boolean {
 }
 
 /**
- * Whether a picture's file moves, going by its structure: a PNG with an animation chunk, a GIF of more than one
- * frame, a WebP flagged as animated, or an AVIF image sequence. An SVG is a vector whatever it does.
+ * Whether a picture's file moves, going by its structure: a PNG, GIF or WebP of more than one frame, or an AVIF image
+ * sequence. A file of one frame is a still however it is marked. An SVG is a vector whatever it does.
  */
 export function isAnimatedImage(buf: Buffer, mime: string): boolean {
-  if (mime === 'image/png') return isAnimatedPng(buf);
+  if (mime === 'image/png') return pngFrames(buf) > 1;
   if (mime === 'image/gif') return gifFrames(buf) > 1;
-  if (mime === 'image/webp') return buf.length > 20 && buf.toString('latin1', 12, 16) === 'VP8X' && (buf[20] & 0x02) !== 0;
+  if (mime === 'image/webp') return webpFrames(buf) > 1;
   return mime === 'image/avif' && heifBrands(buf).includes('avis');
+}
+
+/** The frames a PNG's animation control chunk (acTL, before its image data) says it has; 0 without one. */
+function pngFrames(buf: Buffer): number {
+  if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) return 0;
+  for (let i = 8; i + 12 <= buf.length;) {
+    const type = buf.toString('ascii', i + 4, i + 8);
+    if (type === 'acTL') return buf.readUInt32BE(i + 8);
+    if (type === 'IDAT' || type === 'IEND') return 0;
+    i += 12 + buf.readUInt32BE(i);
+  }
+  return 0;
+}
+
+/** A WebP's animation frames (its ANMF chunks), counted no further than two. */
+function webpFrames(buf: Buffer): number {
+  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return 0;
+  let frames = 0;
+  // A chunk of odd length is followed by a byte of padding.
+  for (let p = 12; p + 8 <= buf.length && frames < 2; p += 8 + buf.readUInt32LE(p + 4) + (buf.readUInt32LE(p + 4) % 2))
+    if (buf.toString('latin1', p, p + 4) === 'ANMF') frames++;
+  return frames;
 }
 
 /** A GIF's frames, counted no further than two: whether it moves is all that is asked. */

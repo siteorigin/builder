@@ -379,6 +379,12 @@ const FILE_WORDS = {
   }
 } as const;
 
+/** A place in the image grid: how far down it is scrolled, and the image its Tab stop is. */
+interface Place {
+  top: number;
+  tile: string | null;
+}
+
 /**
  * Library files shown as a list (#1899): downloadable documents, videos and recordings (#1945). Each one's name, its
  * file, where the site links to it (a document) or plays it (a video or a recording), and what can be done with it. A
@@ -503,7 +509,9 @@ function FileList({
       requestAnimationFrame(() =>
         (
           (next && toggles.current.get(next.id)) ||
-          document.querySelector<HTMLElement>('.doc-empty .asset-drop, .file-find input, .asset-add')
+          document.querySelector<HTMLElement>('.doc-empty .asset-drop') ||
+          document.querySelector<HTMLElement>('.file-find input') ||
+          document.querySelector<HTMLElement>('.asset-add')
         )?.focus()
       );
     }
@@ -1086,10 +1094,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [fileViews, setFileViews] = useState<Partial<Record<Section, FileView>>>({});
   const viewOf = (s: Section) => fileViews[s] ?? FILE_VIEW;
   const setView = (s: Section) => (view: FileView) => setFileViews((all) => ({ ...all, [s]: view }));
-  // Where the grid was when a search began, to go back to once it is cleared, while the grid would otherwise be the
-  // same (`key`); and the place the clearing now being drawn goes back to.
-  const beforeSearch = useRef<Partial<Record<'browse' | 'pick', { key: string; top: number }>>>({});
-  const resumeAt = useRef<number | null>(null);
+  // Where the grid was when a search began (and the first image in view there, its Tab stop on return), to go back to
+  // once it is cleared, while the grid would otherwise be the same (`key`); and the place the clearing now being drawn
+  // goes back to.
+  const beforeSearch = useRef<Partial<Record<'browse' | 'pick', Place & { key: string }>>>({});
+  const resumeAt = useRef<Place | null>(null);
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
@@ -1125,6 +1134,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const gridApi = useRef<WindowedGridApi | null>(null);
   const browseMeasures = useRef(gridMeasures());
   const pickMeasures = useRef(gridMeasures());
+  // A search's rows are measured apart, so the ones measured without it still say how far down the grid goes.
+  const searchMeasures = useRef(gridMeasures());
   // The images the grid shows, as last drawn: what a tile wanted after a later frame is looked up in.
   const shownNow = useRef<AssetRecord[]>([]);
   /**
@@ -1198,13 +1209,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const browseWords = searchTerms(q).join(' ');
   const pickWords = searchTerms(pickQ).join(' ');
   useEffect(() => {
-    const top = resumeAt.current;
+    const at = resumeAt.current;
     resumeAt.current = null;
-    setActiveTile(null);
+    setActiveTile(at?.tile ?? null);
     const body = bodyRef.current;
     if (!body) return;
-    body.scrollTop = top ?? 0;
-    if (top === null) return;
+    const top = at?.top ?? 0;
+    body.scrollTop = top;
+    if (!at) return;
     // The whole grid is laid out again by the next frame, tall enough to go that far down.
     const frame = requestAnimationFrame(() => {
       body.scrollTop = top;
@@ -1227,6 +1239,16 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [shownDocument, setShownDocument] = useState<string | null>(null);
   const revealed = useCallback(() => setShownDocument(null), []);
   const videos = useMemo(() => (snap ? libraryVideos(snap.state) : []), [snap]);
+  // A tab emptied of files has no search box to show its search in, so the next file added is not hidden by it.
+  const emptied = [!videos.length && 'videos', !fonts.length && 'fonts', !documents.length && 'documents', !recordings.length && 'audio']
+    .filter(Boolean)
+    .join(' ');
+  useEffect(() => {
+    setFileViews((all) => {
+      const stale = (emptied.split(' ') as Section[]).filter((s) => all[s]?.q);
+      return stale.length ? { ...all, ...Object.fromEntries(stale.map((s) => [s, { ...all[s]!, q: '' }])) } : all;
+    });
+  }, [emptied]);
   // The video "Open in Assets" asked for, until the list has opened it.
   const [shownVideo, setShownVideo] = useState<string | null>(null);
   const videoRevealed = useCallback(() => setShownVideo(null), []);
@@ -1471,10 +1493,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const view = replacing ? 'pick' : 'browse';
     const key = JSON.stringify([opening, replacing ? selected : '', assetSort, mode, kindShown, series.key, group.key, compact]);
     const searching = searchTerms(next).length > 0;
-    if (!needle && searching) beforeSearch.current[view] = { key, top: bodyRef.current?.scrollTop ?? 0 };
-    else if (needle && !searching) {
+    if (!needle && searching) {
+      const body = bodyRef.current;
+      const edge = body?.getBoundingClientRect().top ?? 0;
+      const first = [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().top >= edge);
+      beforeSearch.current[view] = { key, top: body?.scrollTop ?? 0, tile: first?.dataset.asset ?? null };
+    } else if (needle && !searching) {
       const kept = beforeSearch.current[view];
-      resumeAt.current = kept?.key === key ? kept.top : null;
+      resumeAt.current = kept?.key === key ? kept : null;
       delete beforeSearch.current[view];
     }
     (replacing ? setPickQ : setQ)(next);
@@ -2184,7 +2210,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           tile={tile}
           scroller={bodyRef}
           keep={[shown.findIndex((a) => a.id === roving)]}
-          measures={(drag || chosen ? browseMeasures : pickMeasures).current}
+          measures={(needle ? searchMeasures : drag || chosen ? browseMeasures : pickMeasures).current}
           // The rows measured hold while the same images are shown the same size.
           layoutKey={JSON.stringify([compact, assetSort, needle, series.key, group.key, mode, kindShown])}
           api={gridApi}
@@ -3415,17 +3441,21 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Missing files: an alert mark in the tab's top corner; its words are the tab's tooltip and description (`hint`).
   const tabWarn = <TriangleAlert className="asset-tab-warn" aria-hidden="true" />;
   /** A file tab's search and order, once it has files to find. */
-  const fileFind = (s: Section, files: AssetRecord[], one: string, noun: string) =>
-    files.length > 0 && (
-      <FileFind
-        one={one}
-        noun={noun}
-        view={viewOf(s)}
-        onView={setView(s)}
-        found={files.filter((a) => matchesSearch(a, searchTerms(viewOf(s).q))).length}
-        total={files.length}
-      />
+  const fileFind = (s: Section, files: AssetRecord[], one: string, noun: string) => {
+    const words = searchTerms(viewOf(s).q);
+    return (
+      files.length > 0 && (
+        <FileFind
+          one={one}
+          noun={noun}
+          view={viewOf(s)}
+          onView={setView(s)}
+          found={files.filter((a) => matchesSearch(a, words)).length}
+          total={files.length}
+        />
+      )
     );
+  };
 
   return (
     <>

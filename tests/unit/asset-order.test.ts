@@ -265,18 +265,22 @@ describe('the Z–A, size and type orders (#4638)', () => {
     sized('a_3', '', 900, 'image/svg+xml'),
     sized('a_4', 'Swatch 2', 100, 'image/jpeg', at(5)),
     sized('a_5', 'Swatch 2', 500, 'image/webp'),
+    // Level with a_1 and a_5 on name, size and type: added before them, so ahead of them despite its ID.
+    sized('a_7', 'Swatch 2', 500, 'image/webp', at(-5)),
+    // The same name with no date comes after the dated ones.
+    sized('a_0', 'Swatch 2', 500, 'image/webp', ''),
     { ...sized('a_6', 'Aster', 0), bytes: undefined as unknown as number }
   ];
   const ids = (sort: Parameters<typeof sortAssets>[1], from = list) => sortAssets(from, sort).map((a) => a.id);
 
   it.each([
     // Unnamed last even backwards; the same name by date, then ID.
-    ['name-desc', ['a_2', 'a_1', 'a_5', 'a_4', 'a_6', 'a_3']],
+    ['name-desc', ['a_2', 'a_7', 'a_1', 'a_5', 'a_4', 'a_0', 'a_6', 'a_3']],
     // The same size by name, then date and ID; a file with no size last either way.
-    ['largest', ['a_3', 'a_1', 'a_5', 'a_2', 'a_4', 'a_6']],
-    ['smallest', ['a_4', 'a_1', 'a_5', 'a_2', 'a_3', 'a_6']],
+    ['largest', ['a_3', 'a_7', 'a_1', 'a_5', 'a_0', 'a_2', 'a_4', 'a_6']],
+    ['smallest', ['a_4', 'a_7', 'a_1', 'a_5', 'a_0', 'a_2', 'a_3', 'a_6']],
     // jpeg, png, svg, webp, each by name.
-    ['type', ['a_4', 'a_2', 'a_6', 'a_3', 'a_1', 'a_5']]
+    ['type', ['a_4', 'a_2', 'a_6', 'a_3', 'a_7', 'a_1', 'a_5', 'a_0']]
   ] as const)('%s comes out one way however the images are stored', (sort, expected) => {
     expect(ids(sort)).toEqual(expected);
     expect(ids(sort, [...list].reverse())).toEqual(expected);

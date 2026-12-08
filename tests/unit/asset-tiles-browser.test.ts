@@ -214,6 +214,24 @@ describe.skipIf(!browserInstalled)(
       await settle();
       expect(await scrollTop()).toBe(900);
       expect(await inView()).toEqual(before);
+      // Tab into the grid stays there: its stop is an image that was in view, not the first of the library.
+      const stop = await page.locator('[data-asset][tabindex="0"]').getAttribute('data-asset');
+      expect(before).toContain(stop);
+    });
+
+    it('keeps the rows measured without a search apart from a search’s (#4638)', async () => {
+      // Long names make some rows taller than the first, which the rows not yet measured are taken to be like.
+      for (const [i, id] of order().entries())
+        if (i > 30 && i < 90) state.assets.assets[id] = { ...state.assets.assets[id], name: `A much longer name for a picture ${id}` };
+      await receive(state);
+      for (let top = 0; top <= 4000; top += 400) await scrollTo(top);
+      await scrollTo('end');
+      const top = await scrollTop();
+      await search().fill('picture 001');
+      await expect.poll(() => page.locator('[data-asset]').count()).toBe(1);
+      await search().fill('');
+      await settle();
+      expect(Math.abs((await scrollTop()) - top)).toBeLessThan(2);
     });
 
     it('starts from the top after a clear once the order changed during the search (#4638)', async () => {
@@ -228,9 +246,14 @@ describe.skipIf(!browserInstalled)(
     it('narrows to a format, and says when the library has none of it (#4638)', async () => {
       const ids = order();
       state.assets.assets[ids[0]] = { ...state.assets.assets[ids[0]], mime: 'image/svg+xml' };
+      state.assets.assets[ids[1]] = { ...state.assets.assets[ids[1]], animated: true };
       await receive(state);
+      await page.getByLabel('Format').selectOption('animated');
+      await expect.poll(inPage).toEqual([ids[1]]);
       await page.getByLabel('Format').selectOption('vectors');
       await expect.poll(inPage).toEqual([ids[0]]);
+      delete state.assets.assets[ids[1]].animated;
+      await receive(state);
       await page.getByLabel('Format').selectOption('animated');
       await page.getByText('There are no animated images in this project.').waitFor();
       await page.getByRole('button', { name: 'Show every format' }).click();
@@ -314,7 +337,7 @@ describe.skipIf(!browserInstalled)(
       expect(await focused()).toBe(ids[1]);
       // Tab from the search (past the controls between) comes back to it.
       await page.locator('.asset-tools input[type="search"]').focus();
-      for (let i = 0; i < 10 && !(await focused()); i++) await page.keyboard.press('Tab');
+      for (let i = 0; i < 9 && !(await focused()); i++) await page.keyboard.press('Tab');
       expect(await focused()).toBe(ids[1]);
     });
 

@@ -390,7 +390,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     const { page, close } = await open(320, false);
     try {
       const state = library();
-      const doc = (id: string, name: string, bytes: number, originalName: string): AssetRecord => ({
+      const doc = (id: string, name: string, bytes: number, originalName: string, day = 1): AssetRecord => ({
         id,
         name,
         file: `static/assets/${id}.pdf`,
@@ -399,9 +399,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         bytes,
         hash: id,
         kind: 'document',
-        createdAt: '2026-01-01T00:00:00.000Z'
+        createdAt: `2026-01-0${day}T00:00:00.000Z`
       });
-      for (const a of [doc('d-1', 'Alpha menu', 10, 'spring.pdf'), doc('d-2', 'Béta terms', 3000, 'legal.pdf')])
+      for (const a of [doc('d-1', 'Alpha menu', 10, 'spring.pdf', 2), doc('d-2', 'Béta terms', 3000, 'legal.pdf')])
         state.assets.assets[a.id] = a;
       await page.evaluate((x) => (globalThis as unknown as { so: { receive(s: unknown): void } }).so.receive(x), state as unknown);
       await page.locator('#asset-section-tab-documents').click();
@@ -412,6 +412,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
             els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('data-document'))
           );
       await expect.poll(rows).toEqual(['d-1', 'd-2']);
+      await page.getByLabel('Sort', { exact: true }).selectOption('newest');
+      await expect.poll(rows).toEqual(['d-1', 'd-2']);
       await page.getByLabel('Sort', { exact: true }).selectOption('largest');
       await expect.poll(rows).toEqual(['d-2', 'd-1']);
       const find = page.getByRole('searchbox', { name: 'Search documents by name or file name' });
@@ -421,6 +423,18 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await page.getByText('No documents match “nowhere”.').waitFor();
       await page.evaluate("so.show('d-1')");
       await expect.poll(rows).toEqual(['d-2', 'd-1']);
+      expect(await find.inputValue()).toBe('');
+      // Emptied, the tab forgets its search, so the next file added shows.
+      await find.fill('alpha');
+      const none = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets } } };
+      delete none.assets.assets['d-1'];
+      delete none.assets.assets['d-2'];
+      const receive = (s: unknown) =>
+        page.evaluate((x) => (globalThis as unknown as { so: { receive(s: unknown): void } }).so.receive(x), s);
+      await receive(none);
+      await find.waitFor({ state: 'detached' });
+      await receive(state);
+      await expect.poll(async () => (await rows()).length).toBe(2);
       expect(await find.inputValue()).toBe('');
     } finally {
       await close();
