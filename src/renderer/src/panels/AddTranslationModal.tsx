@@ -89,8 +89,10 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     if (!id) return;
     close();
     selectPage(id);
-    // Ready to translate: the page opens for editing, and its row shows in Pages (pageReveal clears a find that hides it).
+    // Ready to translate: the page opens for editing, and its row shows in Pages, clearing a find that would hide it.
     if (getState().mode !== 'edit') setMode('edit');
+    const reveal = getState().pageReveal;
+    if (reveal?.pageId === id) setState({ pageReveal: { ...reveal, find: true } });
     toast(
       draft
         ? `Added the ${name} version of ${page.title} as a draft. Translate it, then publish it.`

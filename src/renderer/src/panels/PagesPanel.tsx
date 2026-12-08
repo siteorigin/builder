@@ -689,15 +689,16 @@ export function PagesPanel() {
     const now = { opening: snap.workspaceKey, pageId, above };
     seen.current = now;
     const asked = !!reveal && reveal.opening === now.opening && reveal.pageId === pageId;
+    const clearFind = asked && !!reveal.find;
     if (reveal) setState({ pageReveal: null });
     const wasHidden = !!was && was.above.split(' ').some((a) => folded.has(a));
     const changed =
       !!was && was.pageId !== null && was.opening === now.opening && (was.pageId !== pageId || (was.above !== above && !wasHidden));
     if (!pageId || !(asked || changed)) return;
     const foldedAway = ancestorsOf(place, pageId).some((a) => folded.has(a));
-    // A find that leaves the page out would hide it again, or (a page gone to, such as a new translation) hide it already.
+    // A find that leaves the page out would hide it again, or (a page just made, such as a new translation) hide it already.
     const found = !query || pageMatches(snap.state.pages[pageId], query, marks?.get(pageId));
-    if (!foldedAway && (found || !asked)) return;
+    if (!foldedAway && (found || !clearFind)) return;
     if (foldedAway) unfoldTo(pageId);
     if (!found) setQuery('');
     setRevealed((n) => n + 1);

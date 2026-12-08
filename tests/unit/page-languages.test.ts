@@ -513,6 +513,11 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     // Its pages go under it: an address outside is refused.
     expect(() => translate(moved.s, about, { language: 'es', route: '/sobre/' })).toThrow(/go under “Home” at \/espanol\//);
     expect(translate(moved.s, about, { language: 'es', route: '/espanol/sobre/' }).page.route).toBe('/espanol/sobre/');
+    // A draft Home heads no part of the website yet, and one four levels down has no room under it: neither holds pages in.
+    const draftHome = translate(s, home, { language: 'es', route: '/espanol/' }, { draft: true });
+    expect(translate(draftHome.s, about, { language: 'es', route: '/sobre/' }).page.route).toBe('/sobre/');
+    const deep = translate(s, home, { language: 'es', route: '/regions/europe/spain/es/' });
+    expect(translate(deep.s, about, { language: 'es', route: '/sobre/' }).page.route).toBe('/sobre/');
     // Of two versions of Home a page is under, the deeper one is its language's part.
     const nested = translate(moved.s, home, { language: 'ca', route: '/espanol/ca/' });
     const caPage = create(nested.s, 'Qui som');
@@ -528,7 +533,23 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     // No Spanish Services yet: the page keeps its place.
     expect(translationAddress(design.state, design.state.pages[designId], 'es')).toBe('/es/services/design/');
     const servicios = translate(design.state, services.id, { language: 'es', route: '/es/servicios/' }, { title: 'Servicios' });
-    expect(translate(servicios.s, designId, { language: 'es' }).page.route).toBe('/es/servicios/design/');
+    const made = applyOperations(servicios.s, [{ type: 'page.duplicate', pageId: designId, translation: { language: 'es' } }]);
+    expect(made.results[0]).toMatchObject({ route: '/es/servicios/design/' });
+    expect(made.state.pages[(made.results[0] as { pageId: string }).pageId].route).toBe('/es/servicios/design/');
+    // Two folders up too: a page inside a page with no version of its own goes inside the nearest one that has one.
+    const deeper = applyOperations(servicios.s, [{ type: 'page.create', title: 'Logos', route: '/services/design/logos/' }]);
+    const logos = (deeper.results[0] as { pageId: string }).pageId;
+    expect(translationAddress(deeper.state, deeper.state.pages[logos], 'es')).toBe('/es/servicios/design/logos/');
+    // A parent's version outside the language's version of Home is passed over.
+    const home = translate(servicios.s, s.site.homePageId, { language: 'es', route: '/espanol/' });
+    expect(translationAddress(home.s, home.s.pages[designId], 'es')).toBe('/espanol/services/design/');
+    // Above a version of Home the walk stops: a page in that part of the site keeps its place there.
+    const ca = translate(s, s.site.homePageId, { language: 'ca', route: '/guides/ca/' });
+    const guides = create(ca.s, 'Guides');
+    const ratgeber = translate(guides.s, guides.id, { language: 'de', route: '/de/ratgeber/' });
+    const quiSom = create(ratgeber.s, 'Qui som');
+    const inCa = apply(quiSom.s, { type: 'page.update', pageId: quiSom.id, route: '/guides/ca/qui-som/', language: 'ca' });
+    expect(translationAddress(inCa, inCa.pages[quiSom.id], 'de')).toBe('/de/qui-som/');
   });
 
   it('keeps a page’s place inside its language’s folder, and joins the set it is in', () => {
@@ -576,6 +597,9 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     const kept = apply(s, { type: 'redirect.add', from: '/es/about/', pageId: byTitle(s, 'Contact').id } as never);
     expect(newPageAddressProblem(kept, '/ES/about')).toMatch(/old address kept working/);
     expect(() => translate(kept, about, { language: 'es' })).toThrow(/old address kept working/);
+    // One that leads nowhere yet is left out of the website: the address is free.
+    const nowhere = apply(s, { type: 'redirect.add', from: '/es/about/', to: '/coming-soon/' } as never);
+    expect(translate(nowhere, about, { language: 'es' }).page.route).toBe('/es/about/');
     // A collection's address is never a page's.
     const blog = apply(s, { type: 'collection.create', collectionId: 'posts' });
     expect(newPageAddressProblem(blog, '/blog/')).toMatch(/is the address of/);
@@ -597,7 +621,10 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     const pageId = byTitle(state, 'About').id;
     const r = await executeTool(
       'apply_operations',
-      JSON.stringify({ expectedRevision: 0, operations: [{ type: 'page.duplicate', pageId, translation: { language: 'es' } }] }),
+      JSON.stringify({
+        expectedRevision: 0,
+        operations: [{ type: 'page.duplicate', pageId, translation: { language: 'es', route: '/es/about/' } }]
+      }),
       host,
       'c1'
     );
