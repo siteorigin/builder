@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { between, dialAngle, gradientCss, parseGradient, sortedStops, startGradient, wrapAngle } from '@shared/gradient';
+import { between, dialAngle, gradientCss, paintsGradient, parseGradient, sortedStops, startGradient, wrapAngle } from '@shared/gradient';
 import { isValidGradient } from '@shared/styles';
 
 describe('parseGradient', () => {
   it('reads a linear gradient with its angle and stops', () => {
     const g = parseGradient('linear-gradient(45deg, #ff0000 10%, rgb(0 0 255 / 0.5) 90%)')!;
     expect(g).toMatchObject({ kind: 'linear', repeating: false, angle: 45, corner: null });
-    expect(g.stops).toEqual([
+    expect(g.stops.map(({ color, at }) => ({ color, at }))).toEqual([
       { color: '#ff0000', at: 10 },
       { color: 'rgb(0 0 255 / 0.5)', at: 90 }
     ]);
@@ -27,15 +27,19 @@ describe('parseGradient', () => {
     const corner = parseGradient('linear-gradient(to top right, red, blue)')!;
     expect(corner.corner).toBe('to top right');
     expect(corner.angle).toBe(45);
-    expect(gradientCss(corner)).toBe('linear-gradient(to top right, red 0%, blue 100%)');
+    expect(gradientCss(corner)).toBe('linear-gradient(to top right, red, blue)');
     // Changing the angle lets the corner go.
-    expect(gradientCss({ ...corner, corner: null, angle: 30 })).toBe('linear-gradient(30deg, red 0%, blue 100%)');
+    expect(gradientCss({ ...corner, corner: null, angle: 30 })).toBe('linear-gradient(30deg, red, blue)');
   });
 
   it('reads a radial gradient with its shape, size and centre', () => {
     const g = parseGradient('repeating-radial-gradient(circle closest-side at 20% top, #000 0%, #fff 25%)')!;
     expect(g).toMatchObject({ kind: 'radial', repeating: true, shape: 'circle', size: 'closest-side', at: { x: 20, y: 0 } });
-    expect(gradientCss(g)).toBe('repeating-radial-gradient(circle closest-side at 20% 0%, #000 0%, #fff 25%)');
+    expect(gradientCss(g)).toBe('repeating-radial-gradient(circle closest-side at 20% top, #000 0%, #fff 25%)');
+    // A centre changed is written as percentages.
+    expect(gradientCss({ ...g, at: { x: 0, y: 100 } })).toBe(
+      'repeating-radial-gradient(circle closest-side at 0% 100%, #000 0%, #fff 25%)'
+    );
     expect(parseGradient('radial-gradient(farthest-side ellipse, red, blue)')!.size).toBe('farthest-side');
     expect(parseGradient('radial-gradient(at bottom left, red, blue)')!.at).toEqual({ x: 0, y: 100 });
   });
@@ -44,11 +48,15 @@ describe('parseGradient', () => {
     const g = parseGradient('conic-gradient(from 90deg at 25% 75%, red 0deg, blue 0.5turn, red 100%)')!;
     expect(g).toMatchObject({ kind: 'conic', from: 90, at: { x: 25, y: 75 } });
     expect(g.stops.map((s) => s.at)).toEqual([0, 50, 100]);
-    expect(gradientCss(g)).toBe('conic-gradient(from 90deg at 25% 75%, red 0%, blue 50%, red 100%)');
+    expect(gradientCss(g)).toBe('conic-gradient(from 90deg at 25% 75%, red 0deg, blue 0.5turn, red 100%)');
+    // A stop moved is placed as a percentage of the turn.
+    expect(gradientCss({ ...g, stops: g.stops.map((s, i) => (i === 1 ? { ...s, at: 40 } : s)) })).toBe(
+      'conic-gradient(from 90deg at 25% 75%, red 0deg, blue 40%, red 100%)'
+    );
   });
 
   it('splits a stop at two places into two stops', () => {
-    expect(parseGradient('linear-gradient(red 0% 40%, blue 40% 100%)')!.stops).toEqual([
+    expect(parseGradient('linear-gradient(red 0% 40%, blue 40% 100%)')!.stops.map(({ color, at }) => ({ color, at }))).toEqual([
       { color: 'red', at: 0 },
       { color: 'red', at: 40 },
       { color: 'blue', at: 40 },
@@ -88,21 +96,37 @@ describe('parseGradient', () => {
 });
 
 describe('gradientCss', () => {
-  it('writes every stop in order, and only the lead that differs from the defaults', () => {
+  it('writes what an edit did not touch as it was written', () => {
     const g = parseGradient('linear-gradient(red, blue)')!;
-    expect(gradientCss(g)).toBe('linear-gradient(red 0%, blue 100%)');
-    expect(gradientCss({ ...g, kind: 'radial' })).toBe('radial-gradient(red 0%, blue 100%)');
-    expect(gradientCss({ ...g, kind: 'conic', repeating: true })).toBe('repeating-conic-gradient(red 0%, blue 100%)');
-    expect(
-      gradientCss({
-        ...g,
-        stops: [
-          { color: 'blue', at: 70 },
-          { color: 'red', at: 20 }
-        ]
-      })
-    ).toBe('linear-gradient(red 20%, blue 70%)');
-    expect(gradientCss({ ...g, angle: 33.3333 })).toBe('linear-gradient(33.33deg, red 0%, blue 100%)');
+    expect(gradientCss(g)).toBe('linear-gradient(red, blue)');
+    expect(gradientCss({ ...g, kind: 'radial' })).toBe('radial-gradient(red, blue)');
+    expect(gradientCss({ ...g, kind: 'conic', repeating: true })).toBe('repeating-conic-gradient(red, blue)');
+    expect(gradientCss({ ...g, angle: 33.3333 })).toBe('linear-gradient(33.33deg, red, blue)');
+    // A recoloured stop keeps every place as it was: a long gradient written without places stays as long.
+    const stripes = `linear-gradient(${Array.from({ length: 40 }, (_, i) => (i % 2 ? '#fff' : '#000')).join(', ')})`;
+    const recoloured = parseGradient(stripes)!;
+    recoloured.stops[0] = { ...recoloured.stops[0], color: '#f00' };
+    expect(gradientCss(recoloured)).toBe(stripes.replace('#000', '#f00'));
+    // A place is kept exactly as written, never rounded: a repeat stays its length.
+    const fine = parseGradient('repeating-linear-gradient(90deg, red 0%, blue 0.104%)')!;
+    fine.stops[0] = { ...fine.stops[0], color: 'green' };
+    expect(gradientCss(fine)).toBe('repeating-linear-gradient(90deg, green 0%, blue 0.104%)');
+    // The lead too: an angle in turns, a side, a colour space.
+    expect(gradientCss(parseGradient('linear-gradient(0.123turn in oklch, red, blue)')!)).toBe(
+      'linear-gradient(0.123turn in oklch, red, blue)'
+    );
+  });
+
+  it('places stops a browser would place elsewhere once one moves, and keeps them in order', () => {
+    const g = parseGradient('linear-gradient(red, white, blue)')!;
+    expect(gradientCss({ ...g, stops: [...g.stops, { color: 'green', at: 25 }] })).toBe(
+      'linear-gradient(red 0%, green 25%, white 50%, blue 100%)'
+    );
+    // Moving the last stop past the middle one reorders them; the untouched first keeps no place.
+    const moved = { ...g, stops: g.stops.map((s, i) => (i === 2 ? { ...s, at: 30 } : s)) };
+    expect(gradientCss(moved)).toBe('linear-gradient(red 0%, blue 30%, white 50%)');
+    // A stop moved back to where it was is written as it was.
+    expect(gradientCss({ ...g, stops: g.stops.map((s) => ({ ...s, at: s.at })) })).toBe('linear-gradient(red, white, blue)');
   });
 
   it('writes what the style validator takes, for every kind', () => {
@@ -144,5 +168,18 @@ describe('gradient geometry', () => {
     expect(between(stops, 20)).toMatchObject({ before: { color: 'a' }, after: { color: 'b' }, t: 0.5 });
     expect(between(stops, 70)).toMatchObject({ before: { color: 'b' }, after: { color: 'c' }, t: 0.5 });
     expect(sortedStops(stops).map((s) => s.color)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('paintsGradient', () => {
+  it('knows a gradient background or overlay, each saved as its own Undo step', () => {
+    expect(paintsGradient('background', 'linear-gradient(red, blue)')).toBe(true);
+    expect(paintsGradient('background', 'repeating-conic-gradient(red 0% 25%, blue 25% 50%)')).toBe(true);
+    expect(paintsGradient('background', '#ff0000')).toBe(false);
+    expect(paintsGradient('background', { token: 'color.brand' })).toBe(false);
+    expect(paintsGradient('backgroundImage', { assetId: 'a', scrim: 'radial-gradient(#0000, #000)' })).toBe(true);
+    expect(paintsGradient('backgroundImage', { assetId: 'a', scrim: '#0008' })).toBe(false);
+    expect(paintsGradient('backgroundImage', { assetId: 'a' })).toBe(false);
+    expect(paintsGradient('color', 'linear-gradient(red, blue)')).toBe(false);
   });
 });

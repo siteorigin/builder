@@ -748,7 +748,7 @@ export function PartInspector({
                       }
                     ],
                     styleLabel(state, property, refTo(instOwner, instNodeId), thisItem, value, inState),
-                    styleKey(property, JSON.stringify([keyAt, partId, itemId, styleScopeKey(scope, inState), property])),
+                    styleKey(property, JSON.stringify([keyAt, partId, itemId, styleScopeKey(scope, inState), property]), value),
                     expectedRevision
                   )
                 }
@@ -839,7 +839,7 @@ export function PartInspector({
                         { type: 'node.setStyle', owner: instOwner, nodeId: instNodeId, partId, ...styleAt(scope, inState), property, value }
                       ],
                       styleLabel(state, property, refTo(instOwner, instNodeId), part.label, value, inState),
-                      styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
+                      styleKey(property, `${keyAt}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value),
                       expectedRevision
                     )
                 )}

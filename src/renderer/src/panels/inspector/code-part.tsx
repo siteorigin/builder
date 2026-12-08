@@ -424,7 +424,7 @@ export function CodePartInspector({
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, itemId, ...styleAt(scope, inState), property, value }],
                     styleLabel(state, property, here, thisItem, value, inState),
-                    styleKey(property, JSON.stringify([inst.id, partId, itemId, styleScopeKey(scope, inState), property])),
+                    styleKey(property, JSON.stringify([inst.id, partId, itemId, styleScopeKey(scope, inState), property]), value),
                     expectedRevision
                   )
                 }
@@ -467,7 +467,7 @@ export function CodePartInspector({
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
                     styleLabel(state, property, here, part.label, value, inState),
-                    styleKey(property, `${inst.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
+                    styleKey(property, `${inst.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value),
                     expectedRevision
                   )
                 )}

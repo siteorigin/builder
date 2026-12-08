@@ -5,10 +5,13 @@
  *
  * Reading is lossless in what a browser paints: a gradient the model can't hold exactly (several layers, a stop placed
  * in pixels or with calc(), a colour hint, a radial size in lengths, a stop past either end) reads as null, and the
- * editor offers its CSS instead of rewriting it. Writing spells every stop's position out, so a stop moved never
- * shifts the ones the browser would have placed for themselves.
+ * editor offers its CSS instead of rewriting it. Writing keeps what an edit didn't touch as it was written: a stop's
+ * place (`0.104%`, `90deg`, or none at all) until the stop is moved, and the direction, shape or centre until one of
+ * them is changed. Places are spelled out only where leaving them out would put a stop somewhere else.
  */
-import { isColorText, splitTop } from './styles';
+import type { StyleValue } from './types';
+import { isBackgroundImageValue } from './background-image';
+import { isColorText, isGradient, splitTop } from './styles';
 
 export type GradientKind = 'linear' | 'radial' | 'conic';
 export const GRADIENT_KINDS: ReadonlyArray<{ value: GradientKind; label: string }> = [
@@ -33,6 +36,8 @@ export const MIN_STOPS = 2;
 export interface GradientStop {
   color: string;
   at: number;
+  /** As read: where it was (`at` then), and its place as written there (null: none, the browser placed it). */
+  read?: { at: number; written: string | null };
 }
 
 export interface Gradient {
@@ -53,6 +58,8 @@ export interface Gradient {
   /** A colour space it is mixed in (`in oklch`), kept as written. */
   interpolation: string | null;
   stops: GradientStop[];
+  /** As read: its lead as written, kept while its kind and the geometry it states are unchanged. */
+  lead?: { text: string; key: string };
 }
 
 const NUM = '[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
@@ -126,7 +133,7 @@ function fixUp(places: Array<number | null>): number[] {
     const to = out[j]!;
     for (let k = i; k < j; k++) out[k] = from + ((to - from) * (k - i + 1)) / (j - i + 1);
   }
-  return out.map((n) => round2(n!));
+  return out as number[];
 }
 
 /** Read one gradient into the editor's model, or null when the model can't hold it exactly. */
@@ -151,8 +158,9 @@ export function parseGradient(raw: string): Gradient | null {
     stops: []
   };
   // The lead, when the first argument is not a stop: its colour space, then (or before) its direction or shape.
+  let leadText: string | null = null;
   if (!isStopColor(words(parts[0])[0] ?? '')) {
-    let lead = words(parts.shift()!).join(' ');
+    let lead = (leadText = words(parts.shift()!).join(' '));
     const space = /(?:^|\s)(in \S+(?: \S+ hue)?)$/i.exec(lead) ?? /^(in \S+(?: \S+ hue)?)(?:\s|$)/i.exec(lead);
     if (space && INTERPOLATION_RE.test(space[1])) {
       g.interpolation = space[1];
@@ -169,16 +177,17 @@ export function parseGradient(raw: string): Gradient | null {
     if (read.some((n) => n === null || n < 0 || n > 100)) return null;
     // A stop at two places is two stops of one colour.
     if (!read.length) read.push(null);
-    for (const n of read) {
-      g.stops.push({ color, at: 0 });
-      places.push(n);
+    for (let i = 0; i < read.length; i++) {
+      g.stops.push({ color, at: 0, read: { at: 0, written: at[i] ?? null } });
+      places.push(read[i]);
     }
   }
   if (g.stops.length < MIN_STOPS) return null;
   const fixed = fixUp(places);
   // A last stop the browser would place past the end (`red 120%` before it) is past what the bar shows.
   if (fixed.some((n) => n > 100)) return null;
-  g.stops.forEach((s, i) => (s.at = fixed[i]));
+  g.stops.forEach((s, i) => (s.at = s.read!.at = fixed[i]));
+  if (leadText !== null) g.lead = { text: leadText, key: leadKey(g) };
   return g;
 }
 
@@ -190,7 +199,7 @@ function readLead(g: Gradient, lead: string): boolean {
     if (w.length === 1) {
       const deg = degrees(lower);
       if (deg === null) return false;
-      g.angle = round2(deg);
+      g.angle = deg;
       return true;
     }
     if (w.length === 2 && w[0] === 'to' && w[1] in SIDES) {
@@ -217,7 +226,7 @@ function readLead(g: Gradient, lead: string): boolean {
     if (before.length !== 2 || before[0] !== 'from') return false;
     const deg = degrees(before[1]);
     if (deg === null) return false;
-    g.from = round2(deg);
+    g.from = deg;
     return true;
   }
   // Radial: a shape and a size keyword, each at most once and in either order.
@@ -245,8 +254,36 @@ function cornerAngle(corner: string): number {
 
 const pct = (n: number) => `${round2(n)}%`;
 
-/** The gradient as CSS: every stop at its place, in order, and only what differs from the defaults in its lead. */
+/** The geometry a lead states, for telling whether an edit changed it. */
+const leadKey = (g: Gradient) =>
+  JSON.stringify([
+    g.kind,
+    g.interpolation,
+    ...(g.kind === 'linear' ? [g.angle, g.corner] : g.kind === 'radial' ? [g.shape, g.size, g.at] : [g.from, g.at])
+  ]);
+
+/**
+ * The gradient as CSS: its stops in order, each at its place as written while it hasn't moved, and its lead as written
+ * while its geometry is unchanged, or else only what differs from the defaults.
+ */
 export function gradientCss(g: Gradient): string {
+  const kind = `${g.repeating ? 'repeating-' : ''}${g.kind}-gradient`;
+  const lead = g.lead && g.lead.key === leadKey(g) ? g.lead.text : newLead(g);
+  return `${kind}(${[lead, ...stopTexts(g)].filter(Boolean).join(', ')})`;
+}
+
+function stopTexts(g: Gradient): string[] {
+  const sorted = sortedStops(g.stops);
+  const kept = (s: GradientStop) => !!s.read && s.read.at === s.at;
+  let places = sorted.map((s) => (kept(s) ? s.read!.written : pct(s.at)));
+  // Places left out are where the browser puts them: spelled out once that is somewhere else, after a stop moved.
+  const conic = g.kind === 'conic';
+  const drawn = fixUp(places.map((t) => (t === null ? null : place(t, conic))));
+  if (drawn.some((n, i) => Math.abs(n - sorted[i].at) > 1e-6)) places = places.map((t, i) => t ?? pct(sorted[i].at));
+  return sorted.map((s, i) => (places[i] === null ? s.color : `${s.color} ${places[i]}`));
+}
+
+function newLead(g: Gradient): string {
   const lead: string[] = [];
   if (g.kind === 'linear') {
     if (g.corner) lead.push(g.corner);
@@ -257,8 +294,7 @@ export function gradientCss(g: Gradient): string {
   } else if (round2(g.from) !== 0) lead.push(`from ${round2(g.from)}deg`);
   if (g.kind !== 'linear' && (round2(g.at.x) !== 50 || round2(g.at.y) !== 50)) lead.push(`at ${pct(g.at.x)} ${pct(g.at.y)}`);
   if (g.interpolation) lead.push(g.interpolation);
-  const stops = sortedStops(g.stops).map((s) => `${s.color} ${pct(s.at)}`);
-  return `${g.repeating ? 'repeating-' : ''}${g.kind}-gradient(${[lead.join(' '), ...stops].filter(Boolean).join(', ')})`;
+  return lead.join(' ');
 }
 
 /** The stops in the order they are drawn: by place, and in the order given where two share one. */
@@ -310,4 +346,10 @@ export function between(stops: readonly GradientStop[], at: number): { before: G
   }
   const span = after.at - before.at;
   return { before, after, t: span > 0 ? Math.min(1, Math.max(0, (at - before.at) / span)) : 0 };
+}
+
+/** Whether a style value is one the gradient editor saves: a background, or a background image's overlay, that is a gradient. */
+export function paintsGradient(property: string, value: StyleValue | null | undefined): boolean {
+  if (property === 'background') return typeof value === 'string' && isGradient(value);
+  return property === 'backgroundImage' && isBackgroundImageValue(value) && !!value.scrim && isGradient(value.scrim);
 }

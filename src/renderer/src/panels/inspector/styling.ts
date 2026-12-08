@@ -15,6 +15,7 @@ import type {
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { cascadeStyles } from '@shared/styles';
+import { paintsGradient } from '@shared/gradient';
 import { codePartImage } from '@generator/checks';
 import type { EditOperation } from '@shared/ops';
 import { enclosingRepeatProp, getTree } from '@engine/tree';
@@ -30,10 +31,12 @@ import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
 import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
 
 /**
- * A style edit's history key: changes to one property in a row merge into one Undo step. A focal point is the
- * exception: each drag, typed value or Center is its own step, so Undo goes back one drag at a time.
+ * A style edit's history key: changes to one property in a row merge into one Undo step. A focal point and a gradient
+ * are the exceptions: each drag, typed value or Center is its own step, so Undo goes back one drag at a time. A
+ * gradient's editor saves once as a stop, angle or centre is let go (#4520), on a background or an image's overlay.
  */
-export const styleKey = (property: string, key: string) => (property === 'objectPosition' ? undefined : key);
+export const styleKey = (property: string, key: string, value?: StyleValue | null) =>
+  property === 'objectPosition' || paintsGradient(property, value) ? undefined : key;
 
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
 export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });

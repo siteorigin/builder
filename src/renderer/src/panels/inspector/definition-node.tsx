@@ -470,7 +470,7 @@ export function DefinitionNodeInspector({
             commitOps(
               [{ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property, value }],
               styleLabel(state, property, refTo(owner, node.id), placedDef?.parts[partId]?.label, value),
-              styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`),
+              styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`, value),
               expectedRevision
             )
           }
@@ -548,7 +548,11 @@ export function DefinitionNodeInspector({
                       }
                     ],
                     `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} for the ${lookOption!.label} look of ${subjectWords(state, refTo(owner, node.id))}`,
-                    styleKey(property, `${def.id}:${node.id}:${look.axis}:${look.variant}:${styleScopeKey(scope, inState)}:${property}`),
+                    styleKey(
+                      property,
+                      `${def.id}:${node.id}:${look.axis}:${look.variant}:${styleScopeKey(scope, inState)}:${property}`,
+                      value
+                    ),
                     expectedRevision
                   )
                 }
@@ -612,7 +616,7 @@ export function DefinitionNodeInspector({
                 commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                  styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`),
+                  styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value),
                   expectedRevision
                 )
               }
@@ -662,7 +666,7 @@ export function DefinitionNodeInspector({
                 return commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
-                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`),
+                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, value),
                   expectedRevision
                 );
               }}
