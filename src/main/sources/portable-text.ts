@@ -587,6 +587,18 @@ const MAX_TOKEN_CELLS = 4_000_000;
 
 /** A letter, digit or underscore: within one word. */
 const WORD = /[\p{L}\p{N}_]/u;
+/** How many more places mapChars tries for a marked stretch whose first find is not where its word edges are. */
+const MAX_TRIES = 8;
+
+const isHigh = (u: number) => u >= 0xd800 && u <= 0xdbff;
+const isLow = (u: number) => u >= 0xdc00 && u <= 0xdfff;
+/** Whether `i` falls between the two code units of one character. */
+const splits = (t: string, i: number) => i > 0 && i < t.length && isHigh(t.charCodeAt(i - 1)) && isLow(t.charCodeAt(i));
+/** The whole character before `i`, and the one at it (empty at either end). */
+const charBefore = (t: string, i: number) => (i <= 0 ? '' : i >= 2 && splits(t, i - 1) ? t.slice(i - 2, i) : t[i - 1]);
+const charAt = (t: string, i: number) => (i >= t.length ? '' : String.fromCodePoint(t.codePointAt(i)!));
+/** Whether `i` is inside a word, between two of its letters, read by whole characters. */
+const inWord = (t: string, i: number) => i > 0 && i < t.length && WORD.test(charBefore(t, i)) && WORD.test(charAt(t, i));
 
 /**
  * Where each of the original block's characters is in the edited words, or -1 where it is not. The whole words both
@@ -602,17 +614,14 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
   const map = new Int32Array(n).fill(-1);
   let p = 0;
   while (p < n && p < m && a[p] === to[p]) p++;
+  // Never half of a character written as two code units: one changed shares its first unit with the one before it.
+  if (splits(a, p) || splits(to, p)) p--;
   // Back to the start of a word cut in two: `cat` is not the start of `catalog`.
-  const inWord = (t: string, i: number) => i > 0 && i < t.length && WORD.test(t[i - 1]) && WORD.test(t[i]);
   while (p > 0 && (inWord(a, p) || inWord(to, p))) p--;
   let s = 0;
   while (s < n - p && s < m - p && a[n - 1 - s] === to[m - 1 - s]) s++;
+  if (s > 0 && (splits(a, n - s) || splits(to, m - s))) s--;
   while (s > 0 && (inWord(a, n - s) || inWord(to, m - s))) s--;
-  // Never half of a character written as two code units: one changed shares its first unit with the one before it.
-  const high = (t: string, i: number) => i > 0 && i <= t.length && t.charCodeAt(i - 1) >= 0xd800 && t.charCodeAt(i - 1) <= 0xdbff;
-  const low = (t: string, i: number) => i >= 0 && i < t.length && t.charCodeAt(i) >= 0xdc00 && t.charCodeAt(i) <= 0xdfff;
-  if (p > 0 && high(a, p)) p--;
-  if (s > 0 && low(a, n - s)) s--;
   for (let i = 0; i < p; i++) map[i] = i;
   for (let i = n - s; i < n; i++) map[i] = i - n + m;
   const x = a.slice(p, n - s).match(TOKEN) ?? [];
@@ -663,12 +672,19 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
     const hi = next[j];
     if (words.trim() && hi - lo >= words.length && hi - lo <= keys.budget) {
       keys.budget -= hi - lo;
-      // Where the marked words were whole words (or ended one), they still are: `cat` is not the start of `catalog`.
-      const edge = (t: string, at: number) => at <= 0 || at >= t.length || !WORD.test(t[at - 1]) || !WORD.test(t[at]);
-      const whole = (q: number) => (!edge(a, i) || edge(to, lo + q)) && (!edge(a, j) || edge(to, lo + q + words.length));
+      // Where the marked words were whole words (or ended one), they still are: `cat` is not the start of `catalog`. A
+      // few places are tried, each charged, never a character cut in two.
+      const fits = (q: number) => {
+        const at = lo + q;
+        const end = at + words.length;
+        return !splits(to, at) && !splits(to, end) && (inWord(a, i) || !inWord(to, at)) && (inWord(a, j) || !inWord(to, end));
+      };
       const within = to.slice(lo, hi);
       let q = within.indexOf(words);
-      while (q >= 0 && !whole(q)) q = within.indexOf(words, q + 1);
+      for (let tries = 0; q >= 0 && !fits(q); tries++) {
+        keys.budget -= hi - lo;
+        q = tries < MAX_TRIES && keys.budget > 0 ? within.indexOf(words, q + 1) : -1;
+      }
       if (q >= 0) {
         for (let k = i; k < j; k++) map[k] = lo + q + (k - i);
         lo += q + words.length;
@@ -758,12 +774,15 @@ function writeBlock(u: Unit, keys: Keys, orig?: Pt, was?: Unit): Pt {
         if (keep && !marks.includes(k)) marks.push(k);
       }
       for (const d of ['strong', 'em', 'code'] as const) if (span[d] && !marks.includes(d)) marks.push(d);
-      // The link shown goes last: an entry's text shows the last link a span has.
+      // The link shown goes last, as an entry's text shows the last link a span has; moved only when another follows it.
       const last = sameLink(c) ? shown : linkMark;
       if (last) {
         const at = marks.indexOf(last);
-        if (at >= 0) marks.splice(at, 1);
-        marks.push(last);
+        if (at < 0) marks.push(last);
+        else if (marks.slice(at + 1).some((k) => carried?.links.has(k))) {
+          marks.splice(at, 1);
+          marks.push(last);
+        }
       }
       return marks;
     };

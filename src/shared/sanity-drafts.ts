@@ -14,7 +14,7 @@
 import type { CollectionDoc, LinkValue, RichBlock, RichSpan, RichText, SourceDoc } from './types';
 import { effectiveMapping } from './sources';
 import { isCalendarDate } from './dates';
-import { cleanBlocks, cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
+import { cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
 
 // ---------------------------------------------------------------------------
 // Which of a document's paths the source's query reads as they are
@@ -594,20 +594,21 @@ export function draftTextOf(text: string): RichText {
     articles: true,
     link: (target) => {
       const l = linkFromTarget(target, {});
-      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel') ? { type: l.type, target: l.target } : null;
+      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel') && l.target.length <= MAX_LINK_TEXT
+        ? { type: l.type, target: l.target }
+        : null;
     }
   });
   // Where a link goes only: Portable Text's link holds an address, so a new tab, a rel or a count is not written, nor
-  // kept here; words then linked alike are one span.
-  const bare = (spans: RichSpan[]) => spans.map((s) => (s.link ? { ...s, link: { type: s.link.type, target: s.link.target } } : s));
-  return cleanBlocks(
-    rich.map((b) =>
-      b.type === 'ul' || b.type === 'ol' || b.type === 'check'
-        ? { ...b, items: b.items.map(bare) }
-        : 'spans' in b && Array.isArray(b.spans)
-          ? { ...b, spans: bare(b.spans) }
-          : b
-    )
+  // kept here; words then linked alike are one span. The blocks are as the parser left them.
+  const bare = (spans: RichSpan[]) =>
+    cleanSpans(spans.map((s) => (s.link ? { ...s, link: { type: s.link.type, target: s.link.target } } : s)));
+  return rich.map((b) =>
+    b.type === 'ul' || b.type === 'ol' || b.type === 'check'
+      ? { ...b, items: b.items.map(bare) }
+      : 'spans' in b && Array.isArray(b.spans)
+        ? { ...b, spans: bare(b.spans) }
+        : b
   );
 }
 

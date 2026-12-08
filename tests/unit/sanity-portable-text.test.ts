@@ -429,6 +429,41 @@ describe('writing an edited text back', () => {
     expect((out[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([['catalog naps', []]]);
   });
 
+  it('keeps a mark on part of a word beside a letter written as two code units', () => {
+    const orig = [block('a', [span('a1', '\u{10400}'), span('a2', 'cat', ['u']), span('a3', ' naps')])];
+    const out = roundTrip(orig, () => ['scat naps'])!;
+    expect((out[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([
+      ['s', []],
+      ['cat', ['u']],
+      [' naps', []]
+    ]);
+  });
+
+  it('looks for a long marked stretch in only a few places', () => {
+    const orig = [block('a', [span('a1', 'a'.repeat(50_000), ['u'])])];
+    const started = performance.now();
+    roundTrip(orig, () => [`b${'a'.repeat(100_000)}b`]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('leaves a span whose link is already shown as it is, key and all', () => {
+    const orig = [
+      block('a', [span('a1', 'here', ['x', 'strong']), span('a2', ' now')], {
+        markDefs: [{ _type: 'link', _key: 'x', href: 'https://example.com/x' }]
+      })
+    ];
+    const out = roundTrip(orig, ([box]) => [`${box}!`])!;
+    expect((out[0].children as Pt[])[0]).toEqual({ _key: 'a1', _type: 'span', marks: ['x', 'strong'], text: 'here' });
+  });
+
+  it('keeps as it is only the block with a link too long to edit here', () => {
+    const long = `https://example.com/${'a'.repeat(9000)}`;
+    const orig = [para('a', 'Editable'), block('l', [span('l1', 'far', ['f'])], { markDefs: [{ _type: 'link', _key: 'f', href: long }] })];
+    const read = readPortableText(orig);
+    expect(read?.kept.map((k) => k.key)).toEqual(['l']);
+    expect(read?.runs[0]).toEqual([{ type: 'p', spans: [{ text: 'Editable' }] }]);
+  });
+
   it('keeps the link a span shows last when it holds one link twice', () => {
     const orig = [
       block('a', [span('a1', 'here', ['x', 'y', 'x'])], {
