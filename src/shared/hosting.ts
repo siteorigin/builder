@@ -1043,6 +1043,8 @@ export type HostingErrorCode =
   | 'permission-required'
   | 'closed'
   | 'read-only'
+  /** A named destination (#4559) would publish where Production, or another destination, does: nothing was sent. */
+  | 'conflict'
   | 'failed';
 
 export interface HostingFailure {

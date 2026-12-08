@@ -47,6 +47,7 @@ import {
 import {
   HostingError,
   HostingPermissionRequired,
+  type DeployAlias,
   type DeployFile,
   type DeployOutcome,
   type HostingProviderAdapter,
@@ -734,6 +735,8 @@ export interface DeployBuiltOptions {
   force?: boolean;
   /** Published as a preview (DeployRequest.preview, #3882): a deployment of its own that leaves the live site as it is. */
   preview?: boolean;
+  /** Published at a named destination's alias (DeployRequest.alias, #4559), as a preview is, at an address that stays. */
+  alias?: DeployAlias;
   /**
    * The digest the website must build to (#3882): a preview's, being published live. One that builds to another stops
    * before anything is compared with the host or sent.
@@ -889,7 +892,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     siteId: opts.siteId,
     signal: opts.signal,
     ...(opts.force ? { force: true as const } : {}),
-    ...(opts.preview ? { preview: true as const } : {}),
+    ...(opts.preview || opts.alias ? { preview: true as const } : {}),
+    ...(opts.alias ? { alias: opts.alias } : {}),
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     ...(opts.passwordGate ? { passwordGate: true as const } : {}),
     ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),

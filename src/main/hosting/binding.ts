@@ -47,6 +47,17 @@ import {
   type WebServerFolder
 } from '@shared/hosting';
 import { webServerAppAddress, webServerNodeAppOk, type WebServerNodeApp } from '@shared/web-server-app';
+import {
+  HOSTING_DESTINATION_ID_RE,
+  HOSTING_DESTINATIONS_MAX,
+  destinationAliasProblem,
+  destinationNameOf,
+  destinationNameProblem,
+  hostingAliasable,
+  type HostingDestination,
+  type HostingDestinationReceipt,
+  type HostingDestinationTarget
+} from '@shared/hosting-destinations';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -62,13 +73,20 @@ export interface DeployOwner {
   dir: string;
 }
 
-/** The file as stored: the target of each way of publishing that has one, and who they are for. */
+/**
+ * The file as stored: the target of each way of publishing that has one, the named destinations (#4559), and who they
+ * are for.
+ */
 interface Stored {
   owner: DeployOwner;
   bindings: Partial<Record<HostingPublishMode, HostingBinding>>;
+  destinations: HostingDestination[];
 }
 
 const DAMAGED = 'Where this project publishes to could not be read. Choose its site again.';
+/** The destinations (#4559) as the file has them, when they are not what the app writes. */
+export const DESTINATIONS_DAMAGED =
+  'This project’s destinations could not be read, so nothing is published to any of them. Remove the file .siteorigin/deploy.json’s destinations, or add them again.';
 
 /** No target for either way of publishing. */
 const NONE: HostingBindings = { static: null, full: null };
@@ -382,6 +400,99 @@ const plain = (b: HostingBinding): HostingBinding => ({
   }
 });
 
+/** Whether `v` is a destination's receipt (#4559) as the app writes it. */
+function destinationReceiptOk(v: unknown): v is HostingDestinationReceipt {
+  return (
+    isRecord(v) &&
+    publicHttpsUrl(v.url) &&
+    opaqueOk(v.deployId) &&
+    typeof v.digest === 'string' &&
+    /^[0-9a-f]{64}$/.test(v.digest) &&
+    Number.isSafeInteger(v.revision) &&
+    (v.revision as number) >= 0 &&
+    isTime(v.publishedAt)
+  );
+}
+
+/** Whether `v` is where a destination publishes (#4559), as the app writes it, for a site published `mode`. */
+function destinationTargetOk(v: unknown, mode: HostingPublishMode): v is HostingDestinationTarget {
+  if (
+    !isRecord(v) ||
+    typeof v.connectionId !== 'string' ||
+    !HOSTING_CONNECTION_ID_RE.test(v.connectionId) ||
+    !isHostingProvider(v.provider) ||
+    v.provider === 'web-server' ||
+    !opaqueOk(v.accountId) ||
+    (v.accountName !== undefined && !opaqueOk(v.accountName)) ||
+    !isHostingTargetKind(v.kind) ||
+    !opaqueOk(v.siteId) ||
+    !opaqueOk(v.siteName) ||
+    !hostingKindTakes(v.provider, v.kind, mode)
+  )
+    return false;
+  if (v.via === 'alias')
+    return (
+      typeof v.bindingId === 'string' &&
+      DEPLOY_BINDING_ID_RE.test(v.bindingId) &&
+      typeof v.alias === 'string' &&
+      hostingAliasable(v.provider, v.kind, mode) &&
+      destinationAliasProblem(v.alias, v.provider, v.siteName) === null
+    );
+  return v.via === 'site' && (v.replaces === null || opaqueOk(v.replaces));
+}
+
+/** Whether `v` is a destination (#4559) as the app writes it. */
+export function destinationOk(v: unknown): v is HostingDestination {
+  return (
+    isRecord(v) &&
+    typeof v.id === 'string' &&
+    HOSTING_DESTINATION_ID_RE.test(v.id) &&
+    typeof v.name === 'string' &&
+    destinationNameOf(v.name) === v.name &&
+    destinationNameProblem(v.name, []) === null &&
+    isHostingPublishMode(v.mode) &&
+    destinationTargetOk(v.target, v.mode) &&
+    (v.receipt === null || destinationReceiptOk(v.receipt))
+  );
+}
+
+/** Whether `v` is the destinations as the app writes them: at most ten, none sharing an ID or a name. */
+export function destinationsOk(v: unknown): v is HostingDestination[] {
+  if (!Array.isArray(v) || v.length > HOSTING_DESTINATIONS_MAX || !v.every(destinationOk)) return false;
+  const names = v.map((d) => d.name);
+  return new Set(v.map((d) => d.id)).size === v.length && names.every((n, i) => destinationNameProblem(n, names.slice(0, i)) === null);
+}
+
+/** Only the fields a destination has. */
+const plainDestination = (d: HostingDestination): HostingDestination => {
+  const t = d.target;
+  const base = {
+    connectionId: t.connectionId,
+    provider: t.provider,
+    accountId: t.accountId,
+    ...(t.accountName ? { accountName: t.accountName } : {}),
+    kind: t.kind,
+    siteId: t.siteId,
+    siteName: t.siteName
+  };
+  return {
+    id: d.id,
+    name: d.name,
+    mode: d.mode,
+    target:
+      t.via === 'alias'
+        ? { via: 'alias', ...base, bindingId: t.bindingId, alias: t.alias }
+        : { via: 'site', ...base, replaces: t.replaces },
+    receipt: d.receipt && {
+      url: d.receipt.url,
+      deployId: d.receipt.deployId,
+      digest: d.receipt.digest,
+      revision: d.receipt.revision,
+      publishedAt: d.receipt.publishedAt
+    }
+  };
+};
+
 /** Whether `v` is the targets as the app writes them: each under the way of publishing it is for, and none sharing an ID. */
 function bindingsOk(v: unknown): v is Stored['bindings'] {
   if (!isRecord(v)) return false;
@@ -400,7 +511,12 @@ type Slot = HostingBinding | null | 'damaged';
  * edited into something the app would not write is damaged without spoiling the other's. A file that is not the app's
  * at all (not JSON, no owner, a way of publishing that is none) stops the read.
  */
-async function readStoredSlots(dir: string): Promise<{ owner: DeployOwner; slots: Record<HostingPublishMode, Slot> } | null> {
+/** The destinations (#4559) as the file has them: none, the list, or a list that is not one the app writes, kept as it was read. */
+type DestinationsSlot = HostingDestination[] | { damaged: unknown };
+
+async function readStoredSlots(
+  dir: string
+): Promise<{ owner: DeployOwner; slots: Record<HostingPublishMode, Slot>; destinations: DestinationsSlot } | null> {
   // Never through a link out of the project: `.siteorigin` made a link elsewhere is refused.
   const path = deployPath(dir);
   const st = await fs
@@ -425,7 +541,15 @@ async function readStoredSlots(dir: string): Promise<{ owner: DeployOwner; slots
     !Object.keys(parsed.bindings).every((k) => isHostingPublishMode(k))
   )
     throw damaged();
-  const stored = parsed as unknown as { owner: DeployOwner; bindings: Record<string, unknown> };
+  const stored = parsed as unknown as { owner: DeployOwner; bindings: Record<string, unknown>; destinations?: unknown };
+  // Read on their own: damaged, they stop only a publish to a destination, and are written back as they were read, so
+  // a change to Production never drops one that still names a target it must not publish over.
+  const destinations: DestinationsSlot =
+    stored.destinations === undefined
+      ? []
+      : destinationsOk(stored.destinations)
+        ? stored.destinations.map(plainDestination)
+        : { damaged: stored.destinations };
   const slot = (m: HostingPublishMode): Slot => {
     const b = stored.bindings[m];
     if (b === undefined) return null;
@@ -434,8 +558,8 @@ async function readStoredSlots(dir: string): Promise<{ owner: DeployOwner; slots
   const out = { static: slot('static'), full: slot('full') };
   // Two targets under one ID: neither can be told apart from the other, so neither is used.
   if (out.static && out.full && out.static !== 'damaged' && out.full !== 'damaged' && out.static.id === out.full.id)
-    return { owner: stored.owner, slots: { static: 'damaged', full: 'damaged' } };
-  return { owner: stored.owner, slots: out };
+    return { owner: stored.owner, slots: { static: 'damaged', full: 'damaged' }, destinations };
+  return { owner: stored.owner, slots: out, destinations };
 }
 
 /**
@@ -509,13 +633,54 @@ export async function readDeployBindingsToReplace(dir: string, owner: DeployOwne
   }
 }
 
-/** Keep `bindings` as the project's targets, for `owner`: the file is removed when there are none. */
+/**
+ * Keep `bindings` as the project's targets, for `owner`, with its destinations (#4559) as they are kept: the file is
+ * removed when there are none of either.
+ */
 export async function writeDeployBindings(dir: string, owner: DeployOwner, bindings: HostingBindings): Promise<void> {
-  const text = deployBindingsText(owner, bindings);
+  await writeDeployFile(dir, owner, bindings, await keptDestinations(dir, owner));
+}
+
+/**
+ * The destinations kept for `owner`, as a change to Production starts from: as they were read, a damaged list
+ * included, so it is written back untouched; none when the file is not the app's or was kept for another project or folder.
+ */
+async function keptDestinations(dir: string, owner: DeployOwner): Promise<DestinationsSlot> {
+  const stored = await readStoredSlots(dir).catch((e: unknown) => {
+    if (e instanceof DeployBindingError && e.message === DAMAGED) return null;
+    throw e;
+  });
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return [];
+  return stored.destinations;
+}
+
+async function writeDeployFile(dir: string, owner: DeployOwner, bindings: HostingBindings, destinations: DestinationsSlot): Promise<void> {
+  const text = deployBindingsText(owner, bindings, destinations);
   if (text === null) return fs.rm(deployPath(dir), { force: true });
   const path = deployPath(dir);
   await fs.mkdir(dirname(path), { recursive: true });
   await atomicWrite(path, text);
+}
+
+/**
+ * The project's destinations (#4559), for `owner`: none when the file was kept for another project or folder (a copy,
+ * whose destinations are added again). A file, or a list, that is not one the app writes stops the read.
+ */
+export async function readDeployDestinations(dir: string, owner: DeployOwner): Promise<HostingDestination[]> {
+  const stored = await readStoredSlots(dir);
+  if (!stored || stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return [];
+  if (!Array.isArray(stored.destinations)) throw new DeployBindingError(DESTINATIONS_DAMAGED);
+  return stored.destinations;
+}
+
+/**
+ * Keep `destinations` as the project's, for `owner`, with Production's targets as they are. Production's must be read
+ * whole: a damaged target is never dropped by a change to the destinations, which the guard compares with it.
+ */
+export async function writeDeployDestinations(dir: string, owner: DeployOwner, destinations: HostingDestination[]): Promise<void> {
+  if (!destinationsOk(destinations)) throw new DeployBindingError('Those are not destinations the app writes.');
+  const bindings = await readDeployBindings(dir, owner);
+  await writeDeployFile(dir, owner, bindings, destinations.map(plainDestination));
 }
 
 /**
@@ -524,15 +689,15 @@ export async function writeDeployBindings(dir: string, owner: DeployOwner, bindi
  */
 export function deployBindingsFit(owner: DeployOwner, bindings: HostingBindings): boolean {
   try {
-    deployBindingsText(owner, bindings);
+    deployBindingsText(owner, bindings, []);
     return true;
   } catch {
     return false;
   }
 }
 
-/** The file `writeDeployBindings` writes, or null for none (no target); throws when it is not one the app writes. */
-function deployBindingsText(owner: DeployOwner, bindings: HostingBindings): string | null {
+/** The file `writeDeployBindings` writes, or null for none (no target, no destination); throws when it is not one the app writes. */
+function deployBindingsText(owner: DeployOwner, bindings: HostingBindings, destinations: DestinationsSlot): string | null {
   const kept: Stored['bindings'] = {};
   for (const m of HOSTING_PUBLISH_MODES) {
     const b = bindings[m];
@@ -540,9 +705,15 @@ function deployBindingsText(owner: DeployOwner, bindings: HostingBindings): stri
     if (!bindingOk(b)) throw new DeployBindingError('That is not a deployment target the app writes.');
     kept[m] = plain(b);
   }
-  if (!Object.keys(kept).length) return null;
+  const listed = Array.isArray(destinations) ? destinations : destinations.damaged;
+  const none = Array.isArray(destinations) && destinations.length === 0;
+  if (!Object.keys(kept).length && none) return null;
   if (!bindingsOk(kept) || !ownerOk(owner)) throw new DeployBindingError('That is not a deployment target the app writes.');
-  const stored: Stored = { owner: { projectId: owner.projectId, dir: owner.dir }, bindings: kept };
+  const stored: Omit<Stored, 'destinations'> & { destinations?: unknown } = {
+    owner: { projectId: owner.projectId, dir: owner.dir },
+    bindings: kept,
+    ...(none ? {} : { destinations: listed })
+  };
   const text = `${JSON.stringify(stored, null, 2)}\n`;
   // Never one larger than is read back: the targets would be lost with it.
   if (Buffer.byteLength(text) > MAX_BYTES) throw new DeployBindingError('Where this project publishes to holds too much to keep.');
@@ -559,15 +730,20 @@ function deployPath(dir: string): string {
 }
 
 /**
- * Whether the project in `dir` (canonical) publishes, either way, with the connection `connectionId` at `provider`
+ * Whether the project in `dir` (canonical) publishes, either way or to a destination, with the connection `connectionId` at `provider`
  * (#3080): read as the project itself reads its targets, so a copy made in another folder, or a file chosen for another
  * project (when `projectId` is known), says no. A file that can't be read says no rather than stopping the caller.
  */
 export async function publishesWith(dir: string, provider: HostingProviderId, connectionId: string, projectId?: string): Promise<boolean> {
   const stored = await readStoredSlots(dir).catch(() => null);
   if (!stored || stored.owner.dir !== dir || (projectId !== undefined && stored.owner.projectId !== projectId)) return false;
-  return HOSTING_PUBLISH_MODES.some((m) => {
-    const slot = stored.slots[m];
-    return !!slot && slot !== 'damaged' && slot.provider === provider && slot.connectionId === connectionId;
-  });
+  return (
+    HOSTING_PUBLISH_MODES.some((m) => {
+      const slot = stored.slots[m];
+      return !!slot && slot !== 'damaged' && slot.provider === provider && slot.connectionId === connectionId;
+    }) ||
+    // A destination (#4559) publishes with its connection too.
+    (Array.isArray(stored.destinations) &&
+      stored.destinations.some((d) => d.target.provider === provider && d.target.connectionId === connectionId))
+  );
 }
