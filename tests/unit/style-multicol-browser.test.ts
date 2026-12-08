@@ -174,7 +174,7 @@ describe.skipIf(!browserInstalled)('Multi-column text (#4526)', { timeout: 60_00
     home.rootIds.push('n_box');
     const css = generateSiteCss(s);
     const classOf = (decl: string) => {
-      const m = new RegExp(`\\.([\\w-]+)[^{}]*\\{[^{}]*${decl}`).exec(css);
+      const m = new RegExp(`\\.(so-[\\w-]+)[^{}]*\\{[^{}]*${decl}`).exec(css);
       if (!m) throw new Error(`No rule writes ${decl}`);
       return m[1];
     };

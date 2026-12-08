@@ -30,9 +30,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * blend mode and outline properties (#4522, #4800, #4806), to 3997 with the four corner radii (#4521), to 4043 with a grid's named areas and an item's area (#4599),
  * to 4068 with a font's OpenType features and variable axes in the style tools (#4845), and to 4096 with the clip shape
  * among the style properties (#4523), and to 4112 (4104 measured) with the four offsets, float and clear in place of one
- * offset (#4869), and to 4120 with a grid's Row sizes and Extra column widths (#4598).
+ * offset (#4869) to 4120 with a grid's Row sizes and Extra column widths (#4598), and to 4194 with
+ * the text column properties and their guidance (#4526).
  */
-export const SMALL_OVERHEAD_TOKENS = 4120;
+export const SMALL_OVERHEAD_TOKENS = 4194;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 

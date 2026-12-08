@@ -1172,6 +1172,11 @@ describe('what a constrained local run sends first (#364)', () => {
    * 68 bytes measured on the section run and 69 on the part run. Made room for the same way.
    */
   const TRACK_BYTES = 70;
+  /**
+   * Text columns (#4526): the five box properties and the spanning one in the style tool's grammar and property list,
+   * 180 bytes measured on the section run and 181 on the part run. Made room for the same way.
+   */
+  const MULTICOL_BYTES = 190;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1287,7 +1292,8 @@ describe('what a constrained local run sends first (#364)', () => {
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
         POSITION_BYTES +
-        TRACK_BYTES,
+        TRACK_BYTES +
+        MULTICOL_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1318,7 +1324,8 @@ describe('what a constrained local run sends first (#364)', () => {
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
         POSITION_BYTES +
-        TRACK_BYTES
+        TRACK_BYTES +
+        MULTICOL_BYTES
     },
     part: {
       code: false,
@@ -1340,7 +1347,8 @@ describe('what a constrained local run sends first (#364)', () => {
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
         POSITION_BYTES +
-        TRACK_BYTES,
+        TRACK_BYTES +
+        MULTICOL_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1371,7 +1379,8 @@ describe('what a constrained local run sends first (#364)', () => {
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
         POSITION_BYTES +
-        TRACK_BYTES
+        TRACK_BYTES +
+        MULTICOL_BYTES
     },
     ask: {
       code: false,
