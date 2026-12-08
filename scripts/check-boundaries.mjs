@@ -9,7 +9,7 @@
  * - `src/renderer/` imports nothing from `src/main/`, no Node built-ins and no Electron: it runs in the browser. Nor
  *   does any module it loads at run time, through whatever folder: an engine module the editor calls that took up
  *   `node:fs` is reported with the chain of imports from the editor to it. Type-only imports and assets Vite loads as
- *   text or an address (`?raw`, `?url`, `?inline`) load no code and are not followed.
+ *   text or an address (`?raw`, `?url`) load no code and are not followed.
  *
  * Every import, export, `require`, dynamic `import()`, `import.meta.glob` match and worker URL counts, type-only ones
  * included, whether it is written relative or through a path alias (tsconfig.base.json). Imports are read with TypeScript's parser, so an import
@@ -33,15 +33,15 @@ import { listFiles, readAliases } from './check-policy.mjs';
 
 const CODE = /\.(?:[cm]?[jt]sx?|svelte)$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
-/** The extensions a path that leaves its own out may name, also after `/index` for a folder. */
-const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte'];
+/** The extensions a path that leaves its own out may name, also after `/index` for a folder, in Vite's order. */
+const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.svelte'];
 /** The TypeScript source a `.js`-style specifier names (TypeScript's and Vite's own rule). */
 const JS_TO_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 /**
  * Whether a query has Vite load the module as text or an address rather than as code, so nothing it imports runs. A
- * worker's address (`?worker&url`) is code all the same: Vite bundles the worker.
+ * worker's address (`?worker&url`) is code all the same, since Vite bundles the worker, and so is a script `?inline`.
  */
-const loadsNoCode = (query) => /[?&](?:raw|url|inline)(?:&|$)/.test(query) && !/[?&](?:shared)?worker(?:&|$)/.test(query);
+const loadsNoCode = (query) => /[?&](?:raw|url)(?:&|$)/.test(query) && !/[?&](?:shared)?worker(?:&|$)/.test(query);
 
 /**
  * The layers the rule covers, each with what it may not import. `only`: the one folder repository modules may come
@@ -122,27 +122,6 @@ const within = (path, folder) => path === folder || path.startsWith(`${folder}/`
 const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
 const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
-const escape = (text) => text.replace(/[.+?^${}()|[\]\\*]/g, '\\$&');
-
-/** An `import.meta.glob` pattern (already a repository path) as a test on repository paths. */
-const globMatch = (pattern) =>
-  new RegExp(
-    `^${pattern
-      .split(/(\*\*\/|\*|\?|\{[^{}]*\})/)
-      .map((part) =>
-        part === '**/'
-          ? '(?:.*/)?'
-          : part === '*'
-            ? '[^/]*'
-            : part === '?'
-              ? '[^/]'
-              : part.startsWith('{') && part.endsWith('}')
-                ? `(?:${part.slice(1, -1).split(',').map(escape).join('|')})`
-                : escape(part)
-      )
-      .join('')}$`
-  );
-
 /** The repository path a specifier names, before its extension is found, or undefined when it names none. */
 function repositoryPath(from, bare, aliases) {
   if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
@@ -160,7 +139,10 @@ function classify(from, { specifier, glob }, aliases, files) {
   if (glob) {
     // A glob's `?` matches a character; Vite takes its query from the options instead.
     const tests = (patterns) =>
-      patterns.map((p) => repositoryPath(from, p, aliases)).flatMap((p) => (p === undefined ? [] : [globMatch(p)]));
+      patterns.flatMap((p) => {
+        const path = repositoryPath(from, p, aliases);
+        return path === undefined ? [] : [{ test: (file) => posix.matchesGlob(file, path) }];
+      });
     const include = tests(glob.include);
     const exclude = tests(glob.exclude);
     return [...files]
@@ -255,7 +237,16 @@ export function importsOf(path, text) {
         /^(?:Shared)?Worker$/.test(node.expression.text) &&
         node.arguments?.length
       ) {
-        const url = node.arguments[0];
+        let url = node.arguments[0];
+        // Vite reads the address through parentheses and type assertions (`new URL(…) as URL`).
+        while (
+          ts.isParenthesizedExpression(url) ||
+          ts.isAsExpression(url) ||
+          ts.isSatisfiesExpression(url) ||
+          ts.isTypeAssertionExpression(url) ||
+          ts.isNonNullExpression(url)
+        )
+          url = url.expression;
         if (
           ts.isNewExpression(url) &&
           ts.isIdentifier(url.expression) &&
@@ -356,7 +347,7 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
               line,
               `forbidden import edge ${hit.edge}, reached at run time through ${chain.join(' -> ')}: '${specifier}' ${target.kind === 'path' ? `resolves to ${hit.what}` : `is ${hit.what}`} (an import whose types alone are used is followed too: write it \`import type\`)`
             );
-          } else if (target.kind === 'path' && !DECLARATION.test(target.path) && !from.has(target.path) && importsFor(target.path)) {
+          } else if (target.kind === 'path' && !from.has(target.path) && importsFor(target.path)) {
             from.set(target.path, path);
             queue.push(target.path);
           }

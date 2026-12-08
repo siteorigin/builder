@@ -204,6 +204,11 @@ describe('import boundaries', () => {
           "import type { Kit } from '../../agent/kit';",
           "import sql from '@engine/sql?raw';",
           "import jobUrl from '@engine/job?worker&url';",
+          "import Inline from '@engine/inline-job?worker&inline';",
+          "const scripts = import.meta.glob('../../engine/s-*.ts', { query: '?inline' });",
+          "const shared = new SharedWorker(new URL('../../engine/shared-job.ts', import.meta.url) as URL);",
+          "const types = import.meta.glob('../../engine/*.d.ts', { eager: true });",
+          "import { pick } from '../../engine/pick';",
           "const queries = import.meta.glob('../../engine/q-*.ts', { query: '?raw', import: 'default' });",
           "import { adapt } from '../../../lib/adapter.js';",
           "import { dir } from '@engine/dir';",
@@ -222,6 +227,14 @@ describe('import boundaries', () => {
       { path: 'src/engine/job.ts', content: "import { parentPort } from 'node:worker_threads';\n" },
       // A module outside src/ is walked too.
       { path: 'lib/adapter.ts', content: "import { spawn } from 'node:child_process';\nexport const adapt = 1;\n" },
+      { path: 'src/engine/inline-job.ts', content: "import os from 'node:os';\n" },
+      { path: 'src/engine/s-one.ts', content: "import os from 'node:os';\n" },
+      { path: 'src/engine/shared-job.ts', content: "import os from 'node:os';\n" },
+      // Named by a glob, a declaration file is loaded like any other.
+      { path: 'src/engine/build.d.ts', content: "import os from 'node:os';\n" },
+      // Vite takes pick.js before pick.cts.
+      { path: 'src/engine/pick.cts', content: 'export const pick = 1;\n' },
+      { path: 'src/engine/pick.js', content: "import os from 'node:os';\nexport const pick = 1;\n" },
       { path: 'src/engine/dir/index.mts', content: "import os from 'node:os';\nexport const dir = 1;\n" },
       // Loaded only as a type or as text: never run in the editor.
       { path: 'src/agent/kit.ts', content: "import { app } from 'electron';\n" },
@@ -237,7 +250,12 @@ describe('import boundaries', () => {
         ['src/pipeline/x.ts', 2, 'src/renderer -> src/main'],
         ['src/engine/job.ts', 1, 'src/renderer -> node'],
         ['lib/adapter.ts', 1, 'src/renderer -> node'],
-        ['src/engine/dir/index.mts', 1, 'src/renderer -> node']
+        ['src/engine/dir/index.mts', 1, 'src/renderer -> node'],
+        ['src/engine/inline-job.ts', 1, 'src/renderer -> node'],
+        ['src/engine/s-one.ts', 1, 'src/renderer -> node'],
+        ['src/engine/shared-job.ts', 1, 'src/renderer -> node'],
+        ['src/engine/build.d.ts', 1, 'src/renderer -> node'],
+        ['src/engine/pick.js', 1, 'src/renderer -> node']
       ].sort()
     );
     expect(violations.find((v) => v.file === 'src/engine/walk.ts')?.message).toContain(
@@ -257,6 +275,8 @@ describe('import boundaries', () => {
           "const pages = import.meta.glob('../../../ma?n/*.{tsx,ts}');",
           "const worker = new Worker(new URL('../../../main/job.ts', import.meta.url), { type: 'module' });",
           "const file = new URL('../../../main/page.ts', import.meta.url);",
+          // A brace with one alternative is literal text, so this excludes nothing.
+          "const one = import.meta.glob(['../../../main/index.ts', '!../../../main/index.{ts}']);",
           ''
         ].join('\n')
       }
@@ -264,7 +284,8 @@ describe('import boundaries', () => {
     expect(edges(violations)).toEqual([
       ['src/renderer/src/lib/load.ts', 2, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main']
+      ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 6, 'src/renderer -> src/main']
     ]);
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
     expect(violations[1].message).toContain('resolves to src/main/index.ts');
