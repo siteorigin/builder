@@ -410,8 +410,10 @@ function shiftsOf(el, desc) {
       // ratio's automatic minimum), its min height, padding and border, or its container keep it. Down to there it must
       // show just the height a shape asks (not where its container shares out the height it gives up, as a column of
       // boxes that grow or rows that stretch do), tried at three heights between; and a box it sits in must leave room
-      // to try it so. Otherwise, as tall as it is.
-      if (!deep) return { rise, least: r0.height };
+      // to try it so. A box that grows down a column can share out height below the last of those tries: it only grows.
+      // Otherwise, as tall as it is.
+      const grows = !!ps && /(^|\s|-)flex$/.test(ps.display) && /^column/.test(ps.flexDirection) && pxOf(cs.flexGrow) > 0;
+      if (!deep || grows) return { rise, least: r0.height };
       const edges = r0.height - h;
       const tall = (hh) => {
         trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${hh}!important}`);
