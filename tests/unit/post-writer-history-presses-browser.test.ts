@@ -222,6 +222,17 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await expect.poll(async () => (await so<string[]>('sent')).at(-1)).toBe('The first post. x');
   });
 
+  it('keeps words composed after a result that ends in code out of it', async () => {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' **`x`**');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: '日本' });
+    await expect.poll(async () => (await so<string[]>('sent')).at(-1)).toBe('The first post. {x}日本');
+  });
+
   it('drops the Undo pressed in the writer when a change starts elsewhere while its typing is saved', async () => {
     await typed(' More.');
     await so('hold', true);

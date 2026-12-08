@@ -3,7 +3,10 @@
  * `*italic*`, `_italic_` and `[text](address)`. Read from the line's words alone; the writer makes the change.
  */
 
-/** The most characters a shortcut spans, its markers and a link's address included. */
+/**
+ * The most characters a shortcut spans, its markers and a link's address included: no opener is looked for further back,
+ * so a keystroke never waits on a very long line.
+ */
 const MAX_SHORTCUT = 2000;
 
 /** Stands for each character of code within a line: a word like any other, and never a marker. */
@@ -27,7 +30,7 @@ function escaped(text: string, i: number): boolean {
 /** The words since the last space. Read from the end: a pattern anchored there would try every place in a long line. */
 function lastToken(before: string): string {
   let i = before.length;
-  while (i && !/\s/.test(before[i - 1])) i--;
+  while (i > Math.max(0, before.length - MAX_SHORTCUT) && !/\s/.test(before[i - 1])) i--;
   return before.slice(i);
 }
 
@@ -53,31 +56,34 @@ function inOpenCode(line: string, at: number): boolean {
   return open;
 }
 
+const marksOne = (c: string, size: number) => c === '*' && size === 1;
+
 /** `**words**`, `*words*` or `_words_` ending the line. */
 function emphasis(line: string, next: string): InlineMatch | null {
   const c = line.at(-1)!;
   const size = c === '*' && line.at(-2) === '*' ? 2 : 1;
   const close = line.length - size;
-  // The closer ends words, on its own: not part of a longer run, escaped, or in the middle of a word. Nor does a marker
-  // beside a slash open or close: that is a path or a pattern of file names (`src/*`).
-  if (space(line[close - 1]) || line[close - 1] === c || line[close - 1] === '/' || escaped(line, close) || next === c || word(next))
-    return null;
+  // The closer ends words, on its own: not part of a longer run, escaped, or in the middle of a word.
+  if (space(line[close - 1]) || line[close - 1] === c || escaped(line, close) || next === c || word(next)) return null;
   if (inLinkAddress(line.slice(0, close)) || (c === '_' && inBareAddress(line.slice(0, close)))) return null;
   // Back through the runs of the marker, each taken whole, to the nearest that opens as many as the closer closes.
-  for (let end = close - 1; end > 0; end--) {
+  for (let end = close - 1; end > Math.max(0, line.length - MAX_SHORTCUT); end--) {
     if (line[end - 1] !== c) continue;
     let open = end - 1;
     while (line[open - 1] === c) open--;
     const length = end - open;
     const from = end;
     end = open + 1;
-    if (space(line[from]) || word(line[open - 1]) || line[open - 1] === '/') continue;
+    // A marker after a slash, or a lone star before one, is part of a path or a pattern of file names (`src/*`).
+    if (space(line[from]) || word(line[open - 1]) || line[open - 1] === '/' || (marksOne(c, size) && line[from] === '/')) continue;
     // `*one **two*` is bold being typed: the lone star never reaches back past it.
     if (length !== size) {
       if (size === 1) return null;
       continue;
     }
     if (escaped(line, open) || inLinkAddress(line.slice(0, open)) || inBareAddress(line.slice(0, open))) continue;
+    // So is one that ends at a slash, from an opener written as a pattern is (`*.log or tmp/*`).
+    if (line[close - 1] === '/' && /[./]/.test(line[from])) return null;
     return inOpenCode(line, open) || inOpenCode(line, close) ? null : { mark: size === 2 ? 'strong' : 'em', start: open, from, to: close };
   }
   return null;
@@ -86,8 +92,9 @@ function emphasis(line: string, next: string): InlineMatch | null {
 /** `[text](address)` ending the line. A picture's `![…](…)` is left as typed: pictures come from the library. */
 function link(line: string): InlineMatch | null {
   const end = line.length - 1;
+  const floor = Math.max(0, line.length - MAX_SHORTCUT);
   const mid = line.lastIndexOf('](');
-  if (mid < 0 || escaped(line, end) || escaped(line, mid)) return null;
+  if (mid < floor || escaped(line, end) || escaped(line, mid)) return null;
   const address = line.slice(mid + 2, end);
   if (!address || /[\s]/.test(address)) return null;
   // Brackets within the address pair up, as in an encyclopedia's; the one just typed closes the link only then.
@@ -98,15 +105,15 @@ function link(line: string): InlineMatch | null {
   }
   if (depth) return null;
   let open = mid - 1;
-  for (let nested = 0; open >= 0; open--) {
-    if (escaped(line, open)) continue;
+  for (let nested = 0; open >= floor; open--) {
+    if ((line[open] !== '[' && line[open] !== ']') || escaped(line, open)) continue;
     if (line[open] === ']') nested++;
     else if (line[open] === '[') {
       if (!nested) break;
       nested--;
     }
   }
-  if (open < 0 || !line.slice(open + 1, mid).trim() || (line[open - 1] === '!' && !escaped(line, open - 1))) return null;
+  if (open < floor || !line.slice(open + 1, mid).trim() || (line[open - 1] === '!' && !escaped(line, open - 1))) return null;
   if (inOpenCode(line, open) || inOpenCode(line, mid)) return null;
   // An address may be written in angle brackets, as pasted Markdown has it.
   return { mark: 'link', start: open, from: open + 1, to: mid, address: address.replace(/^<(.*)>$/, '$1') };
@@ -117,12 +124,7 @@ function link(line: string): InlineMatch | null {
  * CODE_CHAR for code, and `next` the character after the caret. Null when they stay as typed.
  */
 export function inlineMarkdown(line: string, next = ''): InlineMatch | null {
-  // Only the end of a very long line is read, so a keystroke never waits on it.
-  const cut = Math.max(0, line.length - MAX_SHORTCUT);
-  const end = line.slice(cut);
-  const last = end.at(-1);
-  const m = last === '*' || last === '_' ? emphasis(end, next) : last === ')' ? link(end) : null;
-  // A marker at the very start of what was read may have more of its run, or a backslash, before it.
-  if (!m || (cut && !m.start)) return null;
-  return { ...m, start: m.start + cut, from: m.from + cut, to: m.to + cut };
+  const last = line.at(-1);
+  if (last === '*' || last === '_') return emphasis(line, next);
+  return last === ')' ? link(line) : null;
 }

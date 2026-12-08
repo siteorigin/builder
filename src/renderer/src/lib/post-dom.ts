@@ -2220,31 +2220,34 @@ export function backtickShortcut(root: HTMLElement, e: Pick<InputEvent, 'inputTy
   return e.inputType === 'insertText' && e.data === '`' && !e.isComposing ? backtickCode(root) : null;
 }
 
-/** The words of the line up to the caret in `holder`, with where each character is, code masked. */
+/** The words of the line up to the caret in `holder`, code masked, and where in the text each of them is. */
 function lineToCaret(
   root: HTMLElement,
   holder: Element,
   caret: Text,
   offset: number
-): { line: string; at: Array<{ node: Text; offset: number }> } {
+): { line: string; at: (i: number) => { node: Text; offset: number } } {
   let line = '';
-  let at: Array<{ node: Text; offset: number }> = [];
+  // Each text node's words by where they start in the line, rather than a record for every character of a long one.
+  let runs: Array<{ node: Text; start: number }> = [];
   const walker = root.ownerDocument.createTreeWalker(holder, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     // A line break, or a list inside the item, starts the words afresh.
     if (n.nodeName === 'BR' || n.nodeName === 'UL' || n.nodeName === 'OL') {
       line = '';
-      at = [];
+      runs = [];
     }
     if (n.nodeType !== Node.TEXT_NODE) continue;
     const node = n as Text;
-    const code = !!codeOf(root, node);
-    for (let i = 0; i < (node === caret ? offset : node.length); i++) {
-      line += code ? CODE_CHAR : node.data[i];
-      at.push({ node, offset: i });
-    }
+    const length = node === caret ? offset : node.length;
+    runs.push({ node, start: line.length });
+    line += codeOf(root, node) ? CODE_CHAR.repeat(length) : node.data.slice(0, length);
     if (node === caret) break;
   }
+  const at = (i: number) => {
+    const run = runs.findLast((r) => r.start <= i)!;
+    return { node: run.node, offset: i - run.start };
+  };
   return { line, at };
 }
 
@@ -2301,17 +2304,19 @@ export function inlineShortcut(
   const m = inlineMarkdown(line, next);
   if (!m) return null;
   // The markers are words of the same element: formatting wholly between them goes with the words, never half of it.
-  if ([m.start, m.from - 1, m.to, line.length - 1].some((i) => at[i].node.parentNode !== text.parentNode)) return null;
+  if ([m.start, m.from - 1, m.to, line.length - 1].some((i) => at(i).node.parentNode !== text.parentNode)) return null;
   const range = (from: number, to: number) => {
     const r = doc.createRange();
-    r.setStart(at[from].node, at[from].offset);
-    r.setEnd(at[to - 1].node, at[to - 1].offset + 1);
+    const last = at(to - 1);
+    r.setStart(at(from).node, at(from).offset);
+    r.setEnd(last.node, last.offset + 1);
     return r;
   };
   // From the end of the opening marker to the start of the closing one: an element at either edge goes in whole.
   const words = doc.createRange();
-  words.setStart(at[m.from - 1].node, at[m.from - 1].offset + 1);
-  words.setEnd(at[m.to].node, at[m.to].offset);
+  const opened = at(m.from - 1);
+  words.setStart(opened.node, opened.offset + 1);
+  words.setEnd(at(m.to).node, at(m.to).offset);
   let link: LinkValue | null = null;
   if (m.mark === 'link') {
     const held = text.parentElement?.closest('a');

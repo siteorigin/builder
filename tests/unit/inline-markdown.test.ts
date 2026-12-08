@@ -21,6 +21,9 @@ describe('inline Markdown', () => {
     ['这是**重要**', 'strong:重要'],
     ['**https://example.com**', 'strong:https://example.com'],
     ['![a](b.png)_tail_', 'em:tail'],
+    ['**Visit https://example.com/**', 'strong:Visit https://example.com/'],
+    ['*see /docs/*', 'em:see /docs/'],
+    ['Say `a` then *words*', 'em:words'],
     ['[a](<https://example.com>)', 'link:a > https://example.com'],
     [`**run ${CODE_CHAR}${CODE_CHAR} now**`, `strong:run ${CODE_CHAR}${CODE_CHAR} now`],
     ['\\\\*words*', 'em:words'],
@@ -64,6 +67,8 @@ describe('inline Markdown', () => {
     './*.js or ./*',
     '/home/_cache_',
     'a/**/b/**',
+    '*/foo*',
+    '*.log or tmp/*',
     '*.txt or https://example.com/*',
     '*Use `npm*',
     '[Use `npm](example.com)',
@@ -82,11 +87,14 @@ describe('inline Markdown', () => {
     `${CODE_CHAR}${CODE_CHAR}`
   ])('leaves %s as typed', (line) => expect(read(line)).toBeNull());
 
-  it('says where the markers are, and reads only the end of a very long line', () => {
+  it('says where the markers are, and looks no further back than a shortcut spans', () => {
     expect(inlineMarkdown('Say **two**')).toEqual({ mark: 'strong', start: 4, from: 6, to: 9 });
     const long = `${'a'.repeat(100_000)} *words*`;
     expect(inlineMarkdown(long)).toEqual({ mark: 'em', start: 100_001, from: 100_002, to: 100_007 });
     expect(read(`*${'a'.repeat(3000)}*`)).toBeNull();
+    expect(read(`[${'a'.repeat(3000)}](example.com)`)).toBeNull();
+    // What came before still counts: code still open, and an escaped marker.
+    expect(read(`\`${'a '.repeat(2000)}*words*`)).toBeNull();
   });
 
   it('waits when the closer is typed in the middle of a word, or before more of its run', () => {
