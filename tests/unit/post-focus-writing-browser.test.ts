@@ -407,6 +407,20 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     expect(await inPage<boolean>(`return document.querySelector('.workspace').classList.contains('focus-writing');`)).toBe(false);
   });
 
+  it('keeps a seam’s tooltip under the writer’s bar where a Back row lowers it (#4950)', async () => {
+    await open();
+    await set({ aiOpen: false });
+    await inPage<void>(`
+      const s = window.__store.getState();
+      window.__set({ contentReturn: { opening: 'w1', view: { kind: 'page', pageId: s.pageId }, section: { owner: { kind: 'page', id: s.pageId }, instancePath: [], nodeId: 'n' } } });`);
+    await page!.locator('.post-writer-holder .post-back').waitFor();
+    // Focus given by a script in a page nothing has been pressed in counts as the keyboard's.
+    await page!.locator('.seam.right .resizer').focus();
+    const bar = (await page!.locator('.post-writer-holder .post-bar').boundingBox())!;
+    const tip = page!.locator('.tip');
+    await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+
   it('is not offered in a record’s form', async () => {
     await open();
     await set({ post: { collectionId: 'team', entryId: 'en_ana' } });
