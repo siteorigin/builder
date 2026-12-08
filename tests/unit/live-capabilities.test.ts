@@ -186,6 +186,8 @@ const HOST_ONLY_METHODS = [
   'project.hostingCreateSite',
   'project.hostingBinding',
   'project.hostingSetBinding',
+  // The provider link files in the project's folder, checked against the host's own connections (#4561).
+  'project.hostingDetectLinks',
   'project.hostingPublish',
   'project.hostingCancel',
   'project.hostingCheckLive',

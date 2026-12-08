@@ -7147,3 +7147,101 @@ describe('a preview before the live site (#3882)', () => {
     expect(host.deploys).toEqual([]);
   });
 });
+
+describe('a hosting link already in the project (#4561)', () => {
+  /** A link file at `rel` in the project folder `dir`. */
+  const link = (dir: string, rel: string, text: string) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  };
+
+  it('offers the site a Netlify link names once its account is connected, chooses it, and never offers one for a way that has a target', async () => {
+    const { c, dir, host } = await site();
+    link(dir, '.netlify/state.json', JSON.stringify({ siteId: 'site-1' }));
+    // A Pages project's Wrangler file, with no Cloudflare account connected here.
+    link(dir, 'wrangler.toml', 'name = "bookshop-pages"\npages_build_output_dir = "./build"\n');
+
+    // Not connected: said, never guessed at.
+    expect(await c.hostingDetectLinks('static')).toEqual({
+      ok: true,
+      links: [
+        { hint: { provider: 'netlify', file: '.netlify/state.json', kind: 'site', siteId: 'site-1' }, state: 'not-connected', targets: [] },
+        {
+          hint: { provider: 'cloudflare', file: 'wrangler.toml', kind: 'pages', siteId: 'bookshop-pages', siteName: 'bookshop-pages' },
+          state: 'not-connected',
+          targets: []
+        }
+      ]
+    });
+    expect(await c.hostingDetectLinks('sideways')).toMatchObject({ ok: false, code: 'invalid' });
+
+    const connected = await c.hostingConnect('netlify', TOKEN);
+    if (!connected.ok || !connected.connectionId) throw new Error('not connected');
+    // Connected, but the account has no such site yet.
+    expect(await c.hostingDetectLinks('static')).toMatchObject({ ok: true, links: [{ state: 'not-found', targets: [] }, {}] });
+    expect(await c.hostingCreateSite('netlify', 'team_books', 'bookshop')).toMatchObject({ ok: true, site: { id: 'site-1' } });
+
+    const found = await c.hostingDetectLinks('static');
+    if (!found.ok) throw new Error(found.message);
+    const target = {
+      provider: 'netlify',
+      accountId: 'team_books',
+      accountName: 'Bookshop team',
+      kind: 'site',
+      siteId: 'site-1',
+      siteName: 'bookshop',
+      mode: 'static',
+      connectionId: connected.connectionId
+    };
+    expect(found.links[0]).toEqual({ hint: expect.objectContaining({ siteId: 'site-1' }), state: 'ready', targets: [target] });
+    // Offered, not chosen: nothing is saved until the author chooses it.
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
+    // A Pages project takes a static site alone: for a full site it is said, never offered.
+    expect((await c.hostingDetectLinks('full')).ok && (await c.hostingDetectLinks('full'))).toMatchObject({
+      links: [
+        { state: 'ready', targets: [{ mode: 'full' }] },
+        { state: 'other-mode', targets: [] }
+      ]
+    });
+
+    const chosen = await c.hostingSetBinding(found.links[0]!.targets[0]!, { onlyUnbound: true });
+    expect(chosen).toMatchObject({ ok: true, binding: { provider: 'netlify', siteId: 'site-1', mode: 'static', replaces: null } });
+    // The saved target comes first: no link is offered for that way, while the other way's still is.
+    expect(await c.hostingDetectLinks('static')).toEqual({ ok: true, links: [] });
+    expect(await c.hostingDetectLinks('full')).toMatchObject({ ok: true, links: [{ state: 'ready' }, { state: 'other-mode' }] });
+
+    // A link file's site is chosen only while its way has no target: the saved one is kept.
+    host.sites.push({ id: 'site-2', name: 'other', accountId: 'team_books', kind: 'site', url: null });
+    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnbound: true })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: 'site-1' } });
+    // Only ever true, and only with a target.
+    expect(await c.hostingSetBinding(null, { onlyUnbound: true })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnbound: 'yes' })).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('keeps a target chosen while the author was asked about what the linked site serves, rather than replacing it', async () => {
+    const { c, dir, host } = await site();
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    host.sites.push({
+      id: 'site-theirs',
+      name: 'old-bookshop',
+      accountId: 'team_books',
+      kind: 'site',
+      url: 'https://old-bookshop.netlify.app/'
+    });
+    const live = host.deployElsewhere('site-theirs', 'dpl_theirs', '2026-11-20T09:30:00.000Z');
+    link(dir, '.netlify/state.json', JSON.stringify({ siteId: 'site-theirs' }));
+    const found = await c.hostingDetectLinks('static');
+    if (!found.ok) throw new Error(found.message);
+    const target = found.links[0]!.targets[0]!;
+    // Serving what this project did not put there: asked about, as any site chosen is.
+    expect(await c.hostingSetBinding(target, { onlyUnbound: true })).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // Another site chosen meanwhile, from the host's own list.
+    const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    expect(await c.hostingSetBinding(netlifySite(made.site.id, 'bookshop'))).toMatchObject({ ok: true });
+    // The author then agrees to replace what the linked site serves: the target chosen meanwhile stays.
+    expect(await c.hostingSetBinding(target, { replaceLive: live, onlyUnbound: true })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: made.site.id } });
+  });
+});

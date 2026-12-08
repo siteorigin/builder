@@ -28,6 +28,7 @@ describe('the hosting IPC', () => {
     'hostingCreateSite',
     'hostingBinding',
     'hostingSetBinding',
+    'hostingDetectLinks',
     'hostingSetWebServer',
     'hostingBrowseWebServer',
     'hostingTrustServer',
@@ -100,6 +101,8 @@ describe('the hosting IPC', () => {
     expect(body('hostingDisconnect')).toContain('controller.hostingDisconnect(provider, connectionId)');
     expect(body('hostingConnect')).toContain('controller.hostingConnect(provider, token, replace)');
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
+    // The way of publishing whose link files are offered (#4561).
+    expect(body('hostingDetectLinks')).toContain('(mode: unknown) => controller.hostingDetectLinks(mode)');
     expect(body('hostingBrowseWebServer')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingBrowseWebServer\(request\)/);
     // The app the author's word is for, and the values it was shown with (#3343), in that order.
     expect(body('hostingConfirmWebServerApp')).toMatch(
