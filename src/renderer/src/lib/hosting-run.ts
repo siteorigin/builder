@@ -5,6 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
+import { targetChanges } from './target-changes';
 import {
   connectedAccount,
   HOSTING_CANCELLED,
@@ -237,8 +238,7 @@ export function settleHeldGone(report: string, deleted: boolean, bindingId: stri
 /** The target `bindingId` names, chosen again (re-created under the same name, say): no longer held. */
 export const releaseHeldGone = (bindingId: string): boolean => goneTargets.delete(bindingId);
 
-/** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
-export const targetChanges = new Set<Promise<void>>();
+export { targetChanges };
 
 let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */

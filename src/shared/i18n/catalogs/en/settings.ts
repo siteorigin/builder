@@ -7,6 +7,7 @@ export default {
   'tabs.general': 'General',
   'tabs.themes': 'Themes',
   'tabs.ai': 'AI assistant',
+  'tabs.hosting': 'Hosting',
   'foot.note': 'Changes apply as you make them.',
   'foot.close': 'Close',
   'foot.closeWaits': 'Available once the key check finishes.',

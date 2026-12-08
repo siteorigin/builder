@@ -6177,6 +6177,18 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'settings.hosting-accounts',
+    area: 'settings',
+    intent: 'See which hosting accounts are saved on this computer, and sign out of one, without opening a project (#4186)',
+    start: 'Settings › Hosting, with accounts connected or none',
+    routes: ['dialog:Settings › Hosting'],
+    outcome:
+      'Every Cloudflare, Netlify and Vercel account is listed by host; Disconnect asks as Publish does, forgets only that connection, and Publish no longer offers it; with none, it says to connect one from a project’s Publish',
+    scenario: 'any project or none',
+    proof: [{ test: 'tests/unit/settings-hosting-accounts-browser.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e disconnects here and then opens a project’s Publish dialog', owner: 'settings' }]
+  },
+  {
     id: 'settings.menu',
     area: 'settings',
     intent: 'Open Settings from the application menu or its shortcut',

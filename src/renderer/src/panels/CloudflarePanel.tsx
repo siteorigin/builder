@@ -38,7 +38,7 @@ import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
-import { cancelAdding, confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { cancelAdding, confirmDisconnect, disconnectNames, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { disconnectLabel, HostAllowMore, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
 import {
@@ -627,13 +627,10 @@ export function CloudflarePanel({
     // one forgotten, whatever is shown by the answer.
     const gone = connectionNow.current;
     // Every account the token reaches goes with it: all of them are named.
-    const goneReach = gone ? reachOf(gone) : undefined;
-    const several = Array.isArray(goneReach) && goneReach.length > 1;
-    const goneName = several
-      ? namesInWords(goneReach.map((a) => a.name))
-      : who.account
-        ? accountLabels(who.accounts).get(who.account.id)
-        : undefined;
+    const { name: goneName, several } = disconnectNames(
+      gone ? reachOf(gone) : undefined,
+      who.account ? accountLabels(who.accounts).get(who.account.id) : undefined
+    );
     // Anything done meanwhile (a sign-in landing, the panel going) is newer than the question: it is not acted on.
     const asked = acts.current;
     if (!(await confirmDisconnect('cloudflare', gone, goneName, method, several)) || acts.current !== asked) return;
