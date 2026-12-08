@@ -326,13 +326,18 @@ describe('teacher mode on a frontier model (#4919)', () => {
   it("fits a teacher's request without the provider data its earlier turns are replayed with", () => {
     const replayed = (): CanonicalItem[] => [
       { kind: 'user', text: 'Hi' },
-      { kind: 'assistant', text: 'Hello', toolCalls: [], providerData: [{ type: 'reasoning', encrypted_content: 'x'.repeat(60_000) }] },
+      {
+        kind: 'assistant',
+        text: 'Hello',
+        toolCalls: [{ id: 'c1', name: 'get_page', arguments: '{"pageId":"p_home"}' }],
+        providerData: [{ type: 'reasoning', encrypted_content: 'x'.repeat(60_000) }]
+      },
       { kind: 'user', text: 'And now?' }
     ];
     const items = replayed();
     expect(estimateRequestTokens('', [], items)).toBeGreaterThan(15_000);
     expect(estimateRequestTokens('', [], items, false, false, false)).toBe(
-      estimateRequestTokens('', [], [items[0], { kind: 'assistant', text: 'Hello', toolCalls: [] }, items[2]])
+      estimateRequestTokens('', [], [items[0], { ...items[1], providerData: undefined } as CanonicalItem, items[2]])
     );
     // In a 12,000-token window (11,000 for the request) the replayed reasoning overflows; counted as its target's adapter
     // sends the turn, it fits.
@@ -457,11 +462,12 @@ describe('teacher mode at launch (#4919)', () => {
   it("refuses the person's own profile's folder while a test launch names another profile", () => {
     const own = join(scratch('so-teacher-own-profile'), 'learning');
     const test = join(scratch('so-teacher-test-profile'), 'learning');
-    for (const dir of [own, join(own, 'teacher')]) {
-      const { recorder, said } = launch({ ...on, SITEORIGIN_LEARNING_DIR: dir }, [SWITCH], true, test, [own]);
-      expect(recorder).toBeNull();
-      expect(said).toEqual([['warn', expect.stringContaining(`ordinary recordings go to, ${own}`)]]);
-    }
+    for (const dir of [own, join(own, 'teacher')])
+      for (const automated of [true, false]) {
+        const { recorder, said } = launch({ ...on, SITEORIGIN_LEARNING_DIR: dir }, [SWITCH], automated, test, [own]);
+        expect(recorder).toBeNull();
+        expect(said).toEqual([['warn', expect.stringContaining(`ordinary recordings go to, ${own}`)]]);
+      }
     expect(
       launch({ ...on, SITEORIGIN_LEARNING_DIR: join(scratch('so-teacher-elsewhere'), 'records') }, [SWITCH], true, test, [own]).recorder
     ).toMatchObject({
@@ -471,10 +477,11 @@ describe('teacher mode at launch (#4919)', () => {
 
   it('refuses the default folder spelled in other case where the file system ignores case, before either exists', () => {
     const parent = scratch('so-teacher-case');
-    const upper = join(parent, 'Learning');
-    const { recorder } = launch({ ...on, SITEORIGIN_LEARNING_DIR: upper }, [SWITCH], true, join(parent, 'learning'));
-    // Linux tells the two apart; macOS and Windows, by default, would make them one folder.
-    if (process.platform === 'linux') expect(recorder).toMatchObject({ teacher: 'siteorigin' });
-    else expect(recorder).toBeNull();
+    for (const upper of [join(parent, 'Learning'), join(parent, 'LEARNING', 'teacher')]) {
+      const { recorder } = launch({ ...on, SITEORIGIN_LEARNING_DIR: upper }, [SWITCH], true, join(parent, 'learning'));
+      // Linux tells the two apart; macOS and Windows, by default, would make them one folder.
+      if (process.platform === 'linux') expect(recorder, upper).toMatchObject({ teacher: 'siteorigin' });
+      else expect(recorder, upper).toBeNull();
+    }
   });
 });
