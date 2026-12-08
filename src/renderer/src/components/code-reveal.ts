@@ -77,10 +77,15 @@ export const spotsLost = (u: ViewUpdate): boolean => !!u.startState.field(spotsF
 
 export const codeReveal: Extension = [flashField, flashTimer, spotsField];
 
-/** The places a view holds, and putting them in the view built to replace it over the same text. */
+/** The places a view holds, for the view built to replace it. */
 export const heldSpots = (state: EditorState) => ({ held: state.field(spotsField), text: state.doc });
-export function restoreSpots(view: EditorView, kept: ReturnType<typeof heldSpots> | null) {
-  if (kept?.held && view.state.doc.eq(kept.text)) view.dispatch({ effects: trackSpots.of(kept.held) });
+
+/** Put them in the new view; false when it holds other text, where they are not known. */
+export function restoreSpots(view: EditorView, kept: ReturnType<typeof heldSpots> | null): boolean {
+  if (!kept?.held?.at) return true;
+  if (!view.state.doc.eq(kept.text)) return false;
+  view.dispatch({ effects: trackSpots.of(kept.held) });
+  return true;
 }
 
 /** The position of a 1-based line and a 0-based column, kept inside the text. */

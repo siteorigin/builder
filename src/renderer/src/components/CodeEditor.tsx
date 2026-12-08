@@ -785,7 +785,7 @@ export function CodeEditor({
       ]
     });
     view.current = new EditorView({ state, parent: host.current! });
-    restoreSpots(view.current, keptSpots.current);
+    if (!restoreSpots(view.current, keptSpots.current)) callbacks.current.onSpotsLost?.();
     // When the frame shrinks (the problems panel opens, the window gets smaller) a caret that was in view stays in
     // view with its margin of context, wherever focus is: the line being fixed never slides under the strip.
     let lastHeight = host.current!.clientHeight;

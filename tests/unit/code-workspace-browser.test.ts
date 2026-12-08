@@ -75,7 +75,7 @@ const BRIDGE = `
     readCodeFile: async (opening, path) => {
       window.__calls.push(['read', path, opening]);
       const f = window.__files[path];
-      return f ? { ok: true, path, text: f.text, hash: f.hash, readOnly: null } : { ok: false, reason: 'gone', message: path + ' is no longer in the project.' };
+      return f ? { ok: true, path, text: f.text, hash: f.hash, readOnly: f.readOnly ?? null } : { ok: false, reason: 'gone', message: path + ' is no longer in the project.' };
     },
     saveCodeFile: async (opening, path, text, hash) => {
       window.__calls.push(['save', path, text, hash]);
@@ -1449,6 +1449,26 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(code).toBe('> $foo x$xfoo\n> bar\n');
   });
 
+  it('replaces what is selected after a replacement, and a lone match of no width only once (#4630)', async () => {
+    await openText('ABCD');
+    await page.keyboard.press(`${mod}+h`);
+    await bar().getByRole('button', { name: 'Use regular expression' }).click();
+    const field = bar().getByRole('textbox', { name: 'Find' });
+    const replacement = bar().getByRole('textbox', { name: 'Replace with' });
+    await field.fill('(.)(.)');
+    await replacement.fill('$1');
+    await replacement.press('Enter');
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('AC');
+    await field.fill('^');
+    await replacement.fill('>');
+    // The first press only finds it, where the caret is not on it already.
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('>AC');
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('>AC');
+  });
+
   it('finds but never replaces in code that cannot be edited (#4630)', async () => {
     await openText('alpha alpha\n');
     await page.evaluate("window.__readOnly('Open in another window.')");
@@ -1566,6 +1586,13 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.code-frame.readonly').waitFor();
     await page.getByRole('button', { name: 'Next place' }).click();
     await expect.poll(caretLine).toBe('Ln 81, Col 1');
+    // Read again as other text that cannot be edited, in one go: the places are not known there.
+    await open(USES);
+    await expect.poll(caretLine).toBe('Ln 40, Col 1');
+    await page.evaluate(
+      "window.__files['src/lib/util.js'] = { text: '// new', hash: 'h-new', readOnly: 'Locked.' }; window.dispatchEvent(new Event('focus'))"
+    );
+    await page.locator('.cw-spots').waitFor({ state: 'detached' });
   });
 
   it('adds a package the code imports and the project lacks from the problem, keeping the code open (#4633)', async () => {
