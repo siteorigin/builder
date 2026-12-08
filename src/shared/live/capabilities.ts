@@ -188,6 +188,8 @@ function beyondGuestGrant(op: EditOperation): string | null {
   if (op.type === 'page.create' && op.draft !== undefined) return 'Only the host can set a new page’s draft.';
   // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.
   if (op.type === 'page.duplicate' && op.draft !== undefined) return 'Only the host can set a copy’s draft.';
+  // A version in another language links pages as translations and sets a page's language, which stay the host's.
+  if (op.type === 'page.duplicate' && op.translation !== undefined) return 'Only the host can add a page’s version in another language.';
   if (op.type === 'entry.create' || op.type === 'entry.update') {
     const create = op.type === 'entry.create';
     // A new entry is a draft already: saying so changes nothing.

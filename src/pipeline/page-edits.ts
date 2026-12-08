@@ -1,35 +1,50 @@
 import { type ProjectState, type PageDoc, SCHEMA_VERSION, type LinkValue } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { routeFolder } from '@shared/page-tree';
-import { translationGroup } from '@shared/languages';
+import { newPageAt, routeFolder } from '@shared/page-tree';
+import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
+import { normalizeRoute } from '@shared/routes';
+import { translationAddress, translationCopyProblem } from '@shared/translation-copy';
+import { isDraftPage } from '@engine/published-state';
 import { newId } from '@shared/ids';
 import { keptPublishedAddresses } from '@shared/collections';
 import { refuseSyncedHolders } from '@engine/collections';
 import { pageIds, NO_SHELL_IDS } from '@generator/checks';
-import { copySubtree, leaveTranslations } from '@engine/apply-pages';
+import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
 import { type PageLinkUse, pageLinkUses } from '@engine/page-links';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
 import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
-import { autoRoute, dropAddress, own } from '@engine/apply-helpers';
+import { autoRoute, claimRoute, dropAddress, own } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
   const src = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
-  const title = op.title?.trim() || `${src.title} copy`;
+  // A version in another language (#4164) keeps the page's title until it is translated, and goes where that
+  // language's pages are; it is checked before anything is copied.
+  const tr = op.translation;
+  const language = tr?.language.trim();
+  const trRoute = tr ? (tr.route ?? translationAddress(state, src, language!)) : undefined;
+  if (tr) {
+    const problem = translationCopyProblem(state, src, language!, trRoute!);
+    if (problem) fail(problem.message);
+  }
+  const title = op.title?.trim() || (tr ? src.title : `${src.title} copy`);
   const id = newId('pg');
   // A copy sits beside its original, in the same folder.
   const page: PageDoc = {
     ...clone(src),
     id,
     title,
-    route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'),
+    route: trRoute !== undefined ? normalizeRoute(trRoute) : autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'),
     rootIds: [],
     nodes: {}
   };
-  // A copy is in the same language until it is translated: it is nobody's translation yet.
+  // A copy is in the same language until it is translated: it is nobody's translation yet. Nor is it behind any
+  // version's changes: joining a set starts afresh (#2127).
   delete page.translationGroup;
+  delete page.translationReview;
+  if (language) page.language = language;
   // Nor is it the page a WordPress import filled: a later import updates the original.
   delete page.importedFrom;
   // Nor was it ever live at the original's old address.
@@ -47,8 +62,20 @@ export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): Op
   for (const rid of src.rootIds) page.rootIds.push(copySubtree(src, page, rid, state, groups));
   state.pages[id] = page;
   keepSectionLinksOnCopy(state, src.id, page);
-  // After the original's whole section: a copy spliced between it and its first child would break the children out of it.
   const order = state.site.pageOrder;
+  if (tr) {
+    // A published version at an old address kept working takes it over, as a new page does there (#1363).
+    if (!isDraftPage(state, page)) claimRoute(state, page.route);
+    // Listed where its address puts it, in its language's part of the site.
+    const at = newPageAt(Object.values(state.pages), order, page.route);
+    if (at >= 0) order.splice(at, 0, id);
+    else order.push(id);
+    linkTranslation(state, page, src.id);
+    const clash = translationClash(state, translationGroup(page));
+    if (clash) fail(translationClashMessage(clash));
+    return { pageId: id, route: page.route };
+  }
+  // After the original's whole section: a copy spliced between it and its first child would break the children out of it.
   let at = order.indexOf(src.id) + 1;
   while (src.route !== '/' && at < order.length && state.pages[order[at]]?.route.startsWith(src.route) && order[at] !== src.id) at++;
   order.splice(at, 0, id);

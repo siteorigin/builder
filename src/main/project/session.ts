@@ -379,9 +379,11 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
   switch (o.type) {
     // A page's new address must be free of every entry's too, once the project has any.
     case 'page.create':
-    case 'page.duplicate':
     case 'page.setHome':
       return Object.keys(state.collections).length > 0;
+    // A version in another language (#4164) is checked against every page's address and language, and Home's versions.
+    case 'page.duplicate':
+      return o.translation !== undefined || Object.keys(state.collections).length > 0;
     case 'page.update':
       return o.route !== undefined && Object.keys(state.collections).length > 0;
     case 'collection.create':

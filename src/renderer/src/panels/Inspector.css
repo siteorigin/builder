@@ -788,6 +788,12 @@
   .insp-fill {
     align-self: flex-start;
   }
+  /* A page's Translations: adding a version in another language, and linking one that exists (#4164). */
+  .insp-translation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   /* Removing the whole element, after every field of it and set apart by a rule, so it isn't read as one field's action. */
   .insp-remove-element {
     display: flex;

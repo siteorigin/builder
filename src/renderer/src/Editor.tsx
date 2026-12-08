@@ -133,6 +133,7 @@ import {
   SwapComponentModal,
   SwitchPlacementsModal
 } from './panels/Dialogs';
+import { AddTranslationModal } from './panels/AddTranslationModal';
 import { ColumnGridDialog } from './panels/ColumnGridDialog';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { AltRunDialog } from './panels/AltRunDialog';
@@ -1918,6 +1919,7 @@ export function Editor() {
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
       {modal?.kind === 'delete-pages' && <DeletePagesModal pageIds={modal.pageIds} opening={modal.opening} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
+      {modal?.kind === 'add-translation' && <AddTranslationModal pageId={modal.pageId} />}
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}

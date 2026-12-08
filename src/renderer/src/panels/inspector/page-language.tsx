@@ -1,8 +1,9 @@
 import { useRef, useEffect, useState } from 'react';
-import { Link as LinkIcon, CheckCheck } from 'lucide-react';
+import { Link as LinkIcon, CheckCheck, Languages } from 'lucide-react';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { isDraftPage } from '@engine/published-state';
-import { applyOps, useStore } from '../../store';
+import { applyOps, setState, useStore } from '../../store';
+import { isRemoteShell } from '../../lib/remote-session';
 import { useMenu, type MenuItem, Field, DraftInput } from '../../components/ui';
 import { selectPage } from '../../lib/actions';
 import {
@@ -30,6 +31,8 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
   const group = linkedGroup(state, page);
   const own = typeof page.language === 'string' ? page.language : '';
   const menu = useMenu();
+  // Setting a page's language and linking its translations are the host's (shared/live/capabilities.ts).
+  const guest = useStore(isRemoteShell);
   const linkButton = useRef<HTMLButtonElement>(null);
   // Set by Unlink (true) or by linking a page (its ID): once the rows have changed, focus moves on to the button for
   // linking another version, or, when that has gone with the last page it could link, to the page just linked.
@@ -142,7 +145,7 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
                 : 'No page in another language yet'
               : undefined
         }
-        info={`The same page in another language, so search engines show each visitor theirs. ${!candidates.length && !peers.length ? 'Duplicate this page, give the copy its language, then link it here.' : (sameAll ?? 'To let visitors switch, link to the other version from the page.')}`}
+        info={`The same page in another language, so search engines show each visitor theirs. ${!candidates.length && !peers.length ? 'Add a translation to copy this page into another language, linked here.' : (sameAll ?? 'To let visitors switch, link to the other version from the page.')}`}
       >
         {peers.length > 0 && (
           <ul className="insp-translations" aria-label="Translations of this page">
@@ -177,17 +180,31 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
             ))}
           </ul>
         )}
-        {candidates.length > 0 && !sameAll ? (
-          <button
-            ref={linkButton}
-            className="btn btn-sm insp-inline-btn"
-            data-link-translation
-            {...menu.triggerProps()}
-            onClick={(e) => menu.openAt(e.currentTarget, items, 'Link a translation')}
-          >
-            <LinkIcon aria-hidden="true" /> Link a translation
-          </button>
-        ) : null}
+        {(!guest || (candidates.length > 0 && !sameAll)) && (
+          <div className="insp-translation-actions">
+            {/* A copy of this page in another language, linked here, in one step (#4164). */}
+            {!guest && (
+              <button
+                className="btn btn-sm"
+                data-add-translation
+                onClick={() => setState({ modal: { kind: 'add-translation', pageId: page.id } })}
+              >
+                <Languages aria-hidden="true" /> Add translation
+              </button>
+            )}
+            {candidates.length > 0 && !sameAll ? (
+              <button
+                ref={linkButton}
+                className="btn btn-sm"
+                data-link-translation
+                {...menu.triggerProps()}
+                onClick={(e) => menu.openAt(e.currentTarget, items, 'Link a translation')}
+              >
+                <LinkIcon aria-hidden="true" /> Link a translation
+              </button>
+            ) : null}
+          </div>
+        )}
         {menu.node}
       </Field>
     </Section>

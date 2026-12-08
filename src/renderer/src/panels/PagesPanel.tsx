@@ -1227,6 +1227,17 @@ export function PagesPanel() {
           ? []
           : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
         ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
+        // The page's version in another language, copied, linked and given its address in one step (#4164). Setting a
+        // page's language and linking translations are the host's.
+        ...(hostOnly
+          ? [
+              {
+                label: 'Add translation…',
+                icon: <Languages />,
+                onSelect: () => setState({ modal: { kind: 'add-translation', pageId: id } })
+              }
+            ]
+          : []),
         // A working copy of a published page stays out of the website until it is published.
         ...(!hostOnly || draft
           ? []

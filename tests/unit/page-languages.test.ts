@@ -28,6 +28,7 @@ import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
 import { GenerationCache } from '@generator/cache';
 import { declaredLanguage, languageKey, linkClash, lookAlikePages, pageLanguage, translationPeers } from '@shared/languages';
+import { newPageAddressProblem, setLanguageKeys, translationAddress, translationLanguageProblem } from '@shared/translation-copy';
 import { pageLanguageWarning, projectReadme, settleServerHook } from '../../src/main/export';
 import { ownServerHook } from '../../src/main/project/server-hook';
 import { ProjectSession } from '../../src/main/project/session';
@@ -453,6 +454,123 @@ describe('page languages in the project', () => {
     const mixed = validateState(draft.s).filter((d) => d.code === 'TRANSLATION_LANGUAGE');
     expect(mixed).toHaveLength(1);
     expect(mixed[0].message).toMatch(/the website lists none of their translations/);
+  });
+});
+
+describe('a page’s version in another language, in one step (#4164)', () => {
+  /** The page `pageId`'s version in `language`, made by page.duplicate: the state and the new page. */
+  const translate = (
+    s: ProjectState,
+    pageId: string,
+    translation: { language: string; route?: string },
+    extra: { title?: string; draft?: boolean } = {}
+  ) => {
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId, ...extra, translation }]);
+    const id = (res.results[0] as { pageId: string }).pageId;
+    return { s: res.state, id, page: res.state.pages[id] };
+  };
+
+  it('copies the page in that language, linked to it, at its place in that language’s part of the site', () => {
+    const s = fresh();
+    const about = byTitle(s, 'About');
+    const es = translate(s, about.id, { language: 'es' });
+    expect(es.page.language).toBe('es');
+    // The title stays the original's until it is translated; the address is the language's own.
+    expect(es.page.title).toBe('About');
+    expect(es.page.route).toBe('/es/about/');
+    expect(peerIds(es.s, about.id)).toEqual([es.id]);
+    expect(peerIds(es.s, es.id)).toEqual([about.id]);
+    // The content is copied, under nodes of its own; the original stays where it was.
+    expect(es.page.rootIds).toHaveLength(about.rootIds.length);
+    expect(es.page.rootIds.some((id) => about.rootIds.includes(id))).toBe(false);
+    expect(es.s.pages[about.id].route).toBe(about.route);
+    expect(es.s.site.pageOrder).toContain(es.id);
+    expect(validateState(es.s).filter((d) => d.severity === 'error')).toEqual([]);
+    // The title and the address can be the author's own, and the copy can wait as a draft.
+    const own = translate(s, about.id, { language: 'fr-CA', route: '/Quebec/A Propos' }, { title: ' À propos ', draft: true });
+    expect([own.page.title, own.page.route, own.page.language, own.page.draft]).toEqual(['À propos', '/quebec/a-propos/', 'fr-CA', true]);
+    expect(own.s.pages[about.id].draft).toBeUndefined();
+  });
+
+  it('goes under the version of Home in that language, and a version of Home is that part’s start', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const about = byTitle(s, 'About').id;
+    // Home's Spanish version starts the Spanish part of the site, at an address of the author's choosing.
+    const esHome = translate(s, home, { language: 'es' });
+    expect(esHome.page.route).toBe('/es/');
+    const moved = translate(s, home, { language: 'es', route: '/espanol/' });
+    expect(translationAddress(moved.s, moved.s.pages[about], 'es')).toBe('/espanol/about/');
+    expect(translate(moved.s, about, { language: 'es' }).page.route).toBe('/espanol/about/');
+    // A page in that part keeps its place there in a third language; Home in the site's language is at "/".
+    const esAbout = translate(moved.s, about, { language: 'es' });
+    expect(translationAddress(esAbout.s, esAbout.page, 'de')).toBe('/de/about/');
+    expect(translationAddress(esAbout.s, esAbout.s.pages[moved.id], 'de')).toBe('/de/');
+    expect(translationAddress(esAbout.s, esAbout.s.pages[moved.id], 'en')).toBe('/');
+  });
+
+  it('keeps a page’s place inside its language’s folder, and joins the set it is in', () => {
+    const { s, en, fr } = bilingual();
+    // "/fr/a-propos/" is in a folder named for French: its Spanish version is "/es/a-propos/".
+    const es = translate(s, fr, { language: 'es' });
+    expect(es.page.route).toBe('/es/a-propos/');
+    expect(peerIds(es.s, en).sort()).toEqual([fr, es.id].sort());
+    // A copy that joins a set starts with nothing to review.
+    expect(es.page.translationReview).toBeUndefined();
+  });
+
+  it('refuses a language the page or its versions already have, before anything is made', () => {
+    const { s, en, fr } = bilingual();
+    // About follows the site language, English, however it is written.
+    expect(translationLanguageProblem(s, s.pages[en], 'EN')).toMatch(/“About” is in English already/);
+    expect(() => translate(s, en, { language: 'EN' })).toThrow(/is in English already/);
+    expect(() => translate(s, en, { language: 'fr' })).toThrow(/“À propos” is already the French version/);
+    expect(() => translate(s, fr, { language: 'en' })).toThrow(/“About” is already the English version/);
+    // A deprecated code is the language that replaced it; a regional variant is a language of its own.
+    const he = translate(s, en, { language: 'iw' });
+    expect(() => translate(he.s, en, { language: 'he' })).toThrow(/already the Hebrew version/);
+    expect(translate(s, en, { language: 'fr-CA' }).page.language).toBe('fr-CA');
+    expect(() => translate(s, en, { language: 'Spanish!' })).toThrow(/Type a language/);
+    expect(() => translate(s, en, { language: ' ' })).toThrow(/Choose the language/);
+    expect(setLanguageKeys(s, s.pages[en])).toEqual(new Set(['en', 'fr']));
+  });
+
+  it('refuses an address already in use, before anything is made', () => {
+    const s = fresh();
+    const about = byTitle(s, 'About').id;
+    const before = structuredClone(s);
+    expect(() => translate(s, about, { language: 'es', route: '/ABOUT/' })).toThrow(/“About” already uses \/about\//);
+    expect(() => translate(s, about, { language: 'es', route: '/' })).toThrow(/Only the Home page/);
+    expect(newPageAddressProblem(s, '')).toMatch(/needs an address/);
+    // The suggested address taken by another page is refused too, so the author gives one of their own.
+    const es = translate(s, about, { language: 'es' });
+    expect(() => translate(es.s, byTitle(s, 'Contact').id, { language: 'es', route: '/es/about/' })).toThrow(/already uses \/es\/about\//);
+    // A collection's address is never a page's.
+    const blog = apply(s, { type: 'collection.create', collectionId: 'posts' });
+    expect(newPageAddressProblem(blog, '/blog/')).toMatch(/is the address of/);
+    expect(() => translate(blog, about, { language: 'es', route: '/blog/' })).toThrow(/is the address of/);
+    expect(s).toEqual(before);
+  });
+
+  it('is one step to undo', async () => {
+    const dir = tempDir();
+    const session = await ProjectSession.create(dir, fresh());
+    try {
+      const about = byTitle(session.state, 'About').id;
+      const pages = Object.keys(session.state.pages).length;
+      const r = await session.apply(
+        { operations: [{ type: 'page.duplicate', pageId: about, translation: { language: 'es' } }] },
+        { label: 'Add Spanish version of About' }
+      );
+      expect(r.ok).toBe(true);
+      expect(Object.keys(session.state.pages)).toHaveLength(pages + 1);
+      expect(peerIds(session.state, about)).toHaveLength(1);
+      expect((await session.undo()).ok).toBe(true);
+      expect(Object.keys(session.state.pages)).toHaveLength(pages);
+      expect(session.state.pages[about].translationGroup).toBeUndefined();
+    } finally {
+      await session.close();
+    }
   });
 });
 

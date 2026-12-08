@@ -257,6 +257,7 @@ export type Modal =
   // Pages chosen together in Pages' Select mode (#4654), in the opening they were chosen in.
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
   | { kind: 'set-home'; pageId: string }
+  | { kind: 'add-translation'; pageId: string }
   | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string }
   | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
   | {

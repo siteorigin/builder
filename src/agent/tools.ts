@@ -1445,12 +1445,15 @@ function offeredOperations(
                                 liveAddress: true,
                                 ...(only ? { route: true, linkTranslationTo: true } : {})
                               })
-                            : t === 'node.setBinding'
-                              ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
-                              : t === 'component.setPropDefault'
-                                ? // A table default's grid steps are the editor's; the model sends the new default whole.
-                                  OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
-                                : OPERATION_SCHEMAS[t]
+                            : t === 'page.duplicate'
+                              ? // A version in another language is made from the editor (#4164); the model copies, then sets language and link.
+                                OPERATION_SCHEMAS[t].omit({ translation: true })
+                              : t === 'node.setBinding'
+                                ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
+                                : t === 'component.setPropDefault'
+                                  ? // A table default's grid steps are the editor's; the model sends the new default whole.
+                                    OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
+                                  : OPERATION_SCHEMAS[t]
     )
     // The layout tool names its layout once, for every operation it sends.
     .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));
@@ -4702,6 +4705,11 @@ async function runTool(
         return toolError('INVALID_ARGUMENT', 'page.create does not take a liveAddress.');
       if (ops.some((o) => o.type === 'page.update' && o.liveAddress !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.update does not take a liveAddress.');
+      if (ops.some((o) => o.type === 'page.duplicate' && o.translation !== undefined))
+        return toolError(
+          'INVALID_ARGUMENT',
+          'page.duplicate does not take a translation: copy the page, then give the copy its language, address and linkTranslationTo with page.update.'
+        );
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
         return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');

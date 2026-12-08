@@ -455,7 +455,7 @@ function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[
 }
 
 /** Make two pages versions of each other: one joins the other's translations, or the two start a set of their own. */
-function linkTranslation(state: ProjectState, page: PageDoc, otherId: string) {
+export function linkTranslation(state: ProjectState, page: PageDoc, otherId: string) {
   if (otherId === page.id) fail('Choose another page as its translation.');
   const other = own(state.pages, otherId) ?? fail('The page to link as a translation does not exist.');
   // A key left on one page alone (in a document written by hand) is no set: the page joins as if it had none.
