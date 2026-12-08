@@ -87,6 +87,9 @@ describe('csvLink (#4556)', () => {
     expect(url(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv#gid=7`)).toBe(
       `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&gid=7`
     );
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&gid=#gid=7`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&gid=7`
+    );
   });
 
   it('reads any other https address as given, without its # part', () => {

@@ -206,6 +206,12 @@ function textsOf(records: unknown): Set<string> {
   return out;
 }
 
+/** A row of a sheet's cells without its blank ones: a cell left empty is a value not given (#4556). */
+function withoutBlankCells(item: unknown): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  return Object.fromEntries(Object.entries(item).filter(([, v]) => !(typeof v === 'string' && !v.trim())));
+}
+
 export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncReply> {
   const secrets = Object.values(req.secrets ?? {});
   /**
@@ -318,7 +324,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       if (typeof req.converter === 'string') {
         // A kind that reads its own records gives a converter every row it read: one that reads some of its own instead
         // (fetchAll) could give none, and every entry would read as removed.
-        if (adapter.ownFetch && readsItsOwnWay(req.converter))
+        if (adapter.ownFetch && /\bfetchAll\b/.test(req.converter) && readsItsOwnWay(req.converter))
           return failed('converter', 'a converter of this kind of source converts the records it is given: take out its fetchAll');
         // What a converter reads as text is no record's own page, so its relative links have nowhere to be read from.
         const links: LinkRead = { dropped: 0 };
@@ -402,7 +408,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             // any way it can be spelled, is never read from: its query would ride along into the entry's links.
             const page = adapter.pageOf?.(item);
             const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-            const r = mapRecord(item, mapping, fields, i, links, req.taxonomies ?? {});
+            const r = mapRecord(adapter.blankCells ? withoutBlankCells(item) : item, mapping, fields, i, links, req.taxonomies ?? {});
             if (links.dropped) {
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);

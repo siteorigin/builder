@@ -114,7 +114,13 @@ export function csvLink(input: string): CsvLink {
   if (steps[3] === 'gviz') {
     // A tab named only after the `#` is put where the query reads it.
     // Added to the query as written, so the rest of it is sent as it was.
-    if (gid !== null && !u.searchParams.has('gid')) u.search = `${u.search ? `${u.search}&` : '?'}gid=${gid}`;
+    if (gid !== null && !u.searchParams.get('gid')) {
+      const rest = u.search
+        .slice(1)
+        .split('&')
+        .filter((p) => p && p !== 'gid' && p !== 'gid=');
+      u.search = `?${[...rest, `gid=${gid}`].join('&')}`;
+    }
     u.hash = '';
     return { ok: true, url: u.href, google: true };
   }
@@ -176,8 +182,10 @@ export interface SourceTable {
 
 /** The most columns a sheet's records have, as a collection's import takes. */
 export const MAX_TABLE_COLUMNS = 128;
-/** The longest a column's name is: its path, every character written out, within the longest a path may be. */
+/** The longest a column's name is. */
 const MAX_COLUMN_NAME = 100;
+/** The longest a column's path is, its characters written out: what a mapping the assistant writes may hold. */
+const MAX_COLUMN_PATH = 200;
 
 /** Why a table can't be read as records, in words for the author; `tooLarge` when it is only too big. */
 export class TableError extends Error {
@@ -198,7 +206,8 @@ export class TableError extends Error {
  */
 export function columnPath(label: string): string {
   if (/^\d+$/.test(label)) return `%${label}`;
-  return label.replace(/[%.[\]]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  // A line break in a name (a header wrapped onto two lines) is written out too, so a path is typed on one line.
+  return label.replace(/[%.[\]\x00-\x1f\x7f]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 }
 
 const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
@@ -252,8 +261,9 @@ export function readSourceTable(
   const places = new Map<string, number>();
   const columns = labels.map((label, i) => {
     if (!label) throw new TableError(`column ${i + 1} has no name in row ${at[0]}: name every column`);
-    if (label.length > MAX_COLUMN_NAME) throw new TableError(`the name of column ${i + 1} is longer than ${MAX_COLUMN_NAME} characters`);
     const path = columnPath(label);
+    if (label.length > MAX_COLUMN_NAME || path.length > MAX_COLUMN_PATH)
+      throw new TableError(`the name of column ${i + 1} is longer than ${MAX_COLUMN_NAME} characters`);
     const other = places.get(path);
     if (other !== undefined)
       throw new TableError(`two columns are named alike, columns ${other + 1} and ${i + 1}: give each column its own name`);
@@ -299,6 +309,7 @@ export function isSourceTable(v: unknown, maxRows: number): v is SourceTable {
         !!(c as SourceTableColumn).label.trim() &&
         (c as SourceTableColumn).label.length <= MAX_COLUMN_NAME &&
         isPath((c as SourceTableColumn).path) &&
+        (c as SourceTableColumn).path.length <= MAX_COLUMN_PATH &&
         (c as SourceTableColumn).path === columnPath((c as SourceTableColumn).label) &&
         typeof (c as SourceTableColumn).type === 'string' &&
         Object.hasOwn(COLUMN_TYPE_WORDS, (c as SourceTableColumn).type)

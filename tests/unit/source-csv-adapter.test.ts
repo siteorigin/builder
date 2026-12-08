@@ -121,6 +121,15 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     expect(tabs.ok && [tabs.table?.delimiter, tabs.table?.columns.length]).toEqual(['\t', 3]);
     const commas = await run(request(EXPORT, { mapping }), said.fetch);
     expect(commas.ok && [commas.table?.delimiter, commas.records[0].title]).toEqual([',', 'Soup']);
+    await closeCannedWebs();
+    // Where a link led says so too.
+    const short = 'https://data.example.org/menu';
+    const led = await cannedWeb({
+      [short]: () => new Response(null, { status: 302, headers: { location: 'https://files.example.org/menu.tsv' } }),
+      'https://files.example.org/menu.tsv': () => text('id\ttitle\tnotes, and more, and more, and more\na\tSoup\tx\n', 200, 'text/plain')
+    });
+    const followed = await run(request(short, { mapping }), led.fetch);
+    expect(followed.ok && [followed.table?.delimiter, followed.records[0].title]).toEqual(['\t', 'Soup']);
   });
 
   it('reads a file in the encoding it says, or by its byte order mark, and never guesses at one it can’t read', async () => {
@@ -179,8 +188,14 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
 
   it('says a page or a refusal from any other address in words of its own', async () => {
     const file = 'https://data.example.org/stores.csv';
-    const page = await cannedWeb({ [file]: () => text('<html><body>Stores</body></html>', 200, 'text/html') });
-    expect(failure(await run(request(file), page.fetch))).toMatchObject({ code: 'failed', detail: expect.stringContaining('a web page') });
+    for (const type of ['text/html', 'text/plain']) {
+      await closeCannedWebs();
+      const page = await cannedWeb({ [file]: () => text('<html><body>Stores</body></html>', 200, type) });
+      expect(failure(await run(request(file), page.fetch)), type).toMatchObject({
+        code: 'failed',
+        detail: expect.stringContaining('a web page')
+      });
+    }
     for (const status of [401, 403]) {
       await closeCannedWebs();
       const refused = await cannedWeb({ [file]: () => text('', status) });
@@ -321,6 +336,12 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       web.fetch
     );
     expect(failure(none)).toMatchObject({ code: 'converter', detail: expect.stringContaining('take out its fetchAll') });
+    // A script that can't be read is said as one, not as one reading its own way.
+    const broken = await run(
+      request(EXPORT, { mapping: undefined, converter: 'export function convert(items) { return items' }),
+      web.fetch
+    );
+    expect(failure(broken)?.detail).not.toContain('fetchAll');
     expect(web.asked).toEqual([EXPORT]);
   });
 });

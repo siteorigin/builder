@@ -62,6 +62,8 @@ export interface SourceAdapter {
    * records may convert them, but never asks its server for more.
    */
   ownFetch?: boolean;
+  /** Its records are rows of text cells (a sheet's): a blank cell is a value not given, never one of the wrong type. */
+  blankCells?: boolean;
   /** The headers every request carries: its credentials, filled in. */
   headers?(config: SourceConfig, secrets: Readonly<Record<string, string>>): Record<string, string>;
   /**

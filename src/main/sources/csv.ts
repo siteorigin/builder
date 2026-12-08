@@ -60,11 +60,14 @@ function decode(bytes: Buffer, contentType: string): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
   const charset = /;\s*charset\s*=\s*"?([\w.:-]+)"?/i.exec(contentType)?.[1];
-  let decoder: TextDecoder;
+  let decoder: InstanceType<typeof TextDecoder>;
   try {
     decoder = new TextDecoder(charset ?? 'utf-8', { fatal: true });
   } catch {
-    throw new AdapterError('invalid', `its file is in an encoding that can’t be read (${charset!.slice(0, 40)}): save it as CSV UTF-8`);
+    throw new AdapterError(
+      'invalid',
+      `its file is in an encoding that can’t be read (${(charset ?? '').slice(0, 40)}): save it as CSV UTF-8`
+    );
   }
   try {
     return decoder.decode(bytes);
@@ -75,8 +78,11 @@ function decode(bytes: Buffer, contentType: string): string {
 
 /** Whether a reply's type says it is a web page, which a CSV or TSV file never is. */
 const pageType = (contentType: string) => /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType);
-/** Whether a reply's type says it is delimited text, whatever its first bytes look like (`<Name>,id`). */
-const delimitedType = (contentType: string) => /^\s*(?:text\/(?:csv|tab-separated-values|plain)|application\/csv)\b/i.test(contentType);
+/**
+ * Whether a reply's type says it is a CSV or TSV file, whatever its first bytes look like (`<Name>,id`). Plain text
+ * is not enough: a server's error page is often sent as that.
+ */
+const delimitedType = (contentType: string) => /^\s*(?:text\/(?:csv|tab-separated-values)|application\/csv)\b/i.test(contentType);
 
 /** Why a sheet's file did not arrive, as a reader's error. */
 function fetchError(f: SafeFetchFailure, link: boolean): AdapterError {
@@ -142,6 +148,7 @@ export const csv: SourceAdapter = {
     }
   },
   ownFetch: true,
+  blankCells: true,
   async items({ config, signal, safeFetch, table }) {
     // Read as it is saved; a link saved any other way (written by hand) is read as the dialog would save it.
     const link = csvLink(config.url ?? '');
@@ -175,7 +182,8 @@ export const csv: SourceAdapter = {
     let read;
     try {
       read = readSourceTable(decode(got.bytes ?? Buffer.alloc(0), typed), {
-        separator: fileSeparator(link.url, google, typed),
+        // Said by the link, else by where it led (a short link to a Google export or a `.tsv` file).
+        separator: fileSeparator(link.url, google, typed) ?? fileSeparator(got.url, isGoogleHost(new URL(got.url).hostname), ''),
         maxRows: MAX_RECORDS
       });
     } catch (e) {

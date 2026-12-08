@@ -48,8 +48,12 @@ describe('a sheet’s table (#4556)', () => {
     const moved = readSourceTable('007,Store.ID\r\na,S1\r\n', { maxRows: 10 });
     expect([readPath(moved.records[0], 'Store%2EID'), readPath(moved.records[0], '%007')]).toEqual(['S1', 'a']);
     // No two names make one path: a column renamed is never read in place of another.
-    const names = ['Store.ID', 'Store_ID', 'Store%2EID', '007', '_007', '%007', '7'];
+    const names = ['Store.ID', 'Store_ID', 'Store%2EID', '007', '_007', '%007', '7', 'Stock\nCount', 'Stock%0ACount'];
     expect(new Set(names.map(columnPath)).size).toBe(names.length);
+    // A header wrapped onto two lines is typed on one.
+    expect(columnPath('Stock\nCount')).toBe('Stock%0ACount');
+    // A path stays within what a mapping may hold, its characters written out.
+    expect(() => readSourceTable(`${'%'.repeat(67)}\r\n1\r\n`, { maxRows: 10 })).toThrow(/longer than 100/);
   });
 
   it('leaves out the empty columns a spreadsheet leaves at the end, and refuses any other it can’t name', () => {
