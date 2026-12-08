@@ -167,7 +167,7 @@ export const TYPE_SCALES: TypeScale[] = [
     label: 'Bold display',
     description: 'Big headlines over steady text',
     roles: {
-      'text.display': [42, 108, '1.02', '-0.035em'],
+      'text.display': [42, 105, '1.02', '-0.035em'],
       'text.h1': [34, 72, '1.06', '-0.03em'],
       'text.h2': [27, 48, '1.12', '-0.02em'],
       'text.h3': [20, 24, '1.22', '-0.012em'],

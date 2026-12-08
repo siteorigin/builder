@@ -142,7 +142,7 @@ describe('type scale presets', () => {
     // The approved ends of a few styles, pinned apart from the table they are written from.
     expect(scaleMetrics('balanced')['text.h3'].size).toBe(fluidSize(19, 22));
     expect(scaleMetrics('editorial')['text.h2'].size).toBe(fluidSize(26, 40));
-    expect(scaleMetrics('bold-display')['text.display'].size).toBe('clamp(2.625rem, 1.0109rem + 7.1739vw, 6.75rem)');
+    expect(scaleMetrics('bold-display')['text.display'].size).toBe('clamp(2.625rem, 1.0842rem + 6.8478vw, 6.5625rem)');
     expect(scaleMetrics('compact')['text.body'].size).toBe('1rem');
     expect(TYPE_SCALE_IDS.map((id) => typeScale(id).roles['text.h4'])).toEqual([
       [17, 18, '1.4', '0em'],

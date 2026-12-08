@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fluidSize } from '../../src/shared/type-scale';
+import { TYPE_SCALES, fluidSize, scaleMetrics } from '../../src/shared/type-scale';
 import { fluidZoomIssues, fluidZoomIssuesFor } from '../../src/shared/fluid-zoom';
 import type { TokenDef } from '../../src/shared/types';
 
@@ -36,5 +36,10 @@ describe('fluid zoom check (WCAG 1.4.4)', () => {
     expect(fluidZoomIssuesFor(tokens, 'clamp(var(--so-size-lo), 1rem + 2vw, var(--so-size-hi))').map((i) => i.level)).toEqual(['error']);
     expect(fluidZoomIssuesFor(tokens, 'clamp(var(--so-size-lo), 1rem + 2vw, var(--so-missing))')).toEqual([]);
     expect(fluidZoomIssuesFor(tokens, 'clamp(var(--so-size-lo), 1rem + 2vw, var(--so-missing, 2rem))')).toEqual([]);
+  });
+  it('finds nothing wrong with the bundled type scales', () => {
+    for (const scale of TYPE_SCALES)
+      for (const [role, m] of Object.entries(scaleMetrics(scale.id)))
+        expect([scale.id, role, fluidZoomIssues(m.size)]).toEqual([scale.id, role, []]);
   });
 });
