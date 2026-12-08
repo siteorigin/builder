@@ -2565,6 +2565,8 @@ describe('first-party releases (#4981)', () => {
       const c = m.components.find((x) => x.kind === 'code')!;
       changed = c.componentId!;
       own = c.source = `<!-- Signed release -->\n${c.source}`;
+      // Its plain-HTML check names the code it shipped with (#4980), which this edit changes.
+      if (m.staticHtml) delete m.staticHtml[changed];
     });
     sign(foundation);
     // An unsigned release that reuses it, read before it.
