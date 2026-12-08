@@ -683,9 +683,10 @@ async function chosenFolder(
     () => false
   );
   if (!folder) {
-    // A file dropped on the window (a picture, a PDF) is said to be what it looks like, with where it goes instead.
+    // A file dropped on the window that goes somewhere else (a picture, a PDF) is said to be what it looks like, with
+    // where it goes instead.
     const kind = dropped ? await identifyImport(path).catch(() => null) : null;
-    if (kind?.kind === 'other') return { message: kind.instead ? `${kind.looks} ${kind.instead}` : kind.looks };
+    if (kind?.kind === 'other' && kind.instead) return { message: `${kind.looks} ${kind.instead}` };
     return notAProject(path);
   }
   let sites: SiteDiscovery;

@@ -784,6 +784,40 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(said).not.toContain('No code of its own');
   });
 
+  it('offers the projects and websites a dropped folder holds, and opens the one chosen as a drop of its own folder (#4563)', async () => {
+    await so('packsReady');
+    await drag('dragenter', ['clients']);
+    await drag('drop', ['clients'], '.welcome-drop');
+    await expect.poll(opens).toEqual([['open', '/drops/clients', { dropped: true }]]);
+    await answerOpen({
+      ok: false,
+      sites: {
+        folder: '/drops/clients',
+        found: [
+          { kind: 'project', dir: '/drops/clients/cafe', name: 'Cafe' },
+          { kind: 'website', dir: '/drops/clients/old/bakery', name: 'Riverside Bakery' }
+        ],
+        partial: true
+      }
+    });
+    const dialog = page.getByRole('dialog').first();
+    await expect.poll(() => dialog.isVisible()).toBe(true);
+    const said = (await dialog.textContent()) ?? '';
+    expect(said).toContain('Choose a site to open');
+    expect(said).toContain('This folder holds at least 1 project and 1 website.');
+    expect(said).toContain('old/bakery');
+    expect(said).toContain('Only part of this folder was looked through');
+    // The first is chosen to start with, and opens as it is.
+    expect(await page.getByRole('button', { name: 'Open', exact: true }).isEnabled()).toBe(true);
+    await page.getByRole('radio', { name: /Riverside Bakery/ }).check();
+    await page.getByRole('button', { name: 'Start a project from it' }).click();
+    await expect.poll(() => dialog.isVisible()).toBe(false);
+    await expect.poll(opens).toEqual([
+      ['open', '/drops/clients', { dropped: true }],
+      ['open', '/drops/clients/old/bakery', { dropped: true }]
+    ]);
+  });
+
   it('opens nothing for several things dropped at once, a file with no path, or a drag of text, and says why', async () => {
     await so('packsReady');
     await drag('dragenter', null);

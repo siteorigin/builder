@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMenuCommands, type MenuCommand } from '../../src/main/menu-commands';
+import { createRoutedCommands, type RoutedCommand } from '../../src/main/menu-commands';
 
 type Win = { id: number };
 
@@ -10,8 +10,8 @@ type Win = { id: number };
  */
 function setup({ window = null as Win | null, opening = null as string | null } = {}) {
   const state = { window, opening, opens: 0, live: new Set<number>() };
-  const sent: [number, MenuCommand][] = [];
-  const router = createMenuCommands<Win>({
+  const sent: [number, RoutedCommand][] = [];
+  const router = createRoutedCommands<Win>({
     window: () => state.window,
     openWindow: () => void state.opens++,
     opening: () => state.opening,
@@ -32,9 +32,9 @@ function setup({ window = null as Win | null, opening = null as string | null } 
 
 describe('File menu commands', () => {
   it('carries Open Recent’s project to the editor, through a window brought up for it and past an older choice (#4146)', () => {
-    const sent: { cmd: MenuCommand; id: number; dir?: string }[] = [];
+    const sent: { cmd: RoutedCommand; id: number; dir?: string }[] = [];
     const state = { window: null as Win | null, opens: 0 };
-    const router = createMenuCommands<Win>({
+    const router = createRoutedCommands<Win>({
       window: () => state.window,
       openWindow: () => void state.opens++,
       opening: () => null,
@@ -58,6 +58,27 @@ describe('File menu commands', () => {
     router.run('open-project');
     // Any other command carries no project.
     expect(sent[2]).toEqual({ cmd: 'open-project', id: 3 });
+  });
+
+  it('carries a folder the system handed to the app to the screen on show, through a window brought up for it (#4563)', () => {
+    const sent: { cmd: RoutedCommand; id: number; dir?: string }[] = [];
+    const state = { window: null as Win | null, opens: 0 };
+    const router = createMenuCommands<Win>({
+      window: () => state.window,
+      openWindow: () => void state.opens++,
+      // A project is open: the folder is no command on it, and is kept whatever opens meanwhile.
+      opening: () => 'cafe#1',
+      send: (_w, command) => void sent.push(command)
+    });
+    router.run('open-path', '/sites/clients');
+    expect(state.opens).toBe(1);
+    const w = { id: 1 };
+    state.window = w;
+    router.ready(w);
+    expect(sent).toEqual([{ cmd: 'open-path', id: 1, dir: '/sites/clients' }]);
+    router.received(1);
+    router.ready(w);
+    expect(sent).toHaveLength(1);
   });
 
   it('sends at once to a window whose editor is ready', () => {

@@ -75,7 +75,7 @@ import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { canvasKeyRoute, commandMenuKeyCopy, forwardsKey, historyExpectation, isCommandMenuKey, menuKeyCopy } from './history-keys';
-import { createMenuCommands, type MenuCommand } from './menu-commands';
+import { createMenuCommands, type RoutedCommand } from './menu-commands';
 import {
   appMenuTemplate,
   menuCommandsOffered,
@@ -4008,7 +4008,7 @@ function registerLinkScheme() {
 }
 
 /** A File menu command (chosen in the menu bar or by its shortcut), for the editor window; `dir`: Open Recent's project. */
-function chooseCommand(cmd: MenuCommand, dir?: string) {
+function chooseCommand(cmd: RoutedCommand, dir?: string) {
   const w = win && !win.isDestroyed() ? win : null;
   // A crashed editor, or the recovery screen, cannot act on it: the editor is loaded again, as the person asking for it
   // (window-health.ts: the allowance starts afresh), and the command waits until the new page is ready.
