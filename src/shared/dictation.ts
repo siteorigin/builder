@@ -193,15 +193,15 @@ export const spokenKey = (text: string): string =>
     .trim();
 
 /**
- * A vocabulary word as told apart from another: lower case, without its spaces, hyphens and dots, its other symbols and
- * apostrophes kept ("C#" and "C++" are two words, and "She'll" is not "Shell"; "Site Origin" and "siteorigin" are one,
- * and so are "Next.js" and "next js").
+ * A vocabulary word as told apart from another: lower case, without its spaces, hyphens and the dots between letters,
+ * its other symbols and apostrophes kept ("C#" and "C++" are two words, "She'll" is not "Shell", and "v1.2" is not
+ * "v12"; "Site Origin" and "siteorigin" are one, and so are "Next.js" and "next js").
  */
 export const dictationWordKey = (word: string): string =>
   word
     .normalize('NFC')
     .toLocaleLowerCase()
-    .replace(/[\s\-–.]+/gu, '');
+    .replace(/[\s\-–]+|(?<=\p{L})\.(?=\p{L})/gu, '');
 
 /** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
 const phrase = (v: unknown): string | null => {

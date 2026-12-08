@@ -15,6 +15,7 @@
  */
 import { DICTATION_HEARD_AS_MAX, dictationWordKey, spokenKey, type DictationSnippet, type DictationTerm } from '@shared/dictation';
 import type { Correction } from './learning';
+import { isSpokenCommand } from './commands';
 
 export interface DictationWords {
   vocabulary: readonly DictationTerm[];
@@ -66,6 +67,16 @@ const compiled = new WeakMap<DictationWords, Compiled>();
 /** Words with symbols in them, as they are matched: only as written, whatever their capitals and spacing. */
 const symbolKey = (text: string) => `\u0000${text.normalize('NFC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()}`;
 
+/** A mishearing as the matcher looks it up: by its spoken words, or with symbols in it, as written. */
+export const heardKey = (text: string): string => (PLAIN.test(text) ? spokenKey(text) : symbolKey(text));
+
+/**
+ * Whether dictation hears `a` and `b` as the same: the same words said, or plain words the same but for capitals,
+ * spaces, hyphens or dots between letters. Settings refuses a mishearing that is so the same as another word.
+ */
+export const sameSpoken = (a: string, b: string): boolean =>
+  heardKey(a) === heardKey(b) || (PLAIN.test(a) && PLAIN.test(b) && dictationWordKey(a) === dictationWordKey(b));
+
 function compile(v: DictationWords): Compiled {
   const known = compiled.get(v);
   if (known) return known;
@@ -87,7 +98,7 @@ function compile(v: DictationWords): Compiled {
       fit(wordCount(key) + 3);
     }
     for (const h of t.heardAs) {
-      const hk = PLAIN.test(h) ? spokenKey(h) : symbolKey(h);
+      const hk = heardKey(h);
       if (hk && !c.heard.has(hk)) {
         c.heard.set(hk, t.word);
         fit(wordCount(hk));
@@ -211,6 +222,8 @@ export function addCorrection(vocabulary: readonly DictationTerm[], heard: strin
  * vocabulary word, or words of a snippet's text that the corrected phrase was written with.
  */
 export function correctionKnown(c: Correction, now: DictationWords): boolean {
+  // A spoken command ("send") is acted on before any vocabulary in the chat: never offered as a mishearing.
+  if (isSpokenCommand(c.heard)) return true;
   if (applyVocabulary(c.heard, now).text === c.word) return true;
   if (now.vocabulary.some((t) => t.word === c.heard)) return true;
   const heard = ` ${spokenKey(c.heard)} `;

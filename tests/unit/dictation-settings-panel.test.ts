@@ -119,6 +119,11 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
   it('keeps mishearings added to the word since the form opened, and drops only those the form took out', () => {
     expect(mergedHeardAs(['site oregon'], [], ['sight origin'])).toEqual(['site oregon', 'sight origin']);
     expect(mergedHeardAs(['b'], ['a', 'b'], ['a', 'b', 'c'])).toEqual(['b', 'c']);
+    // At the most a word keeps, the form's own come first, then the newest added meanwhile as room allows.
+    const full = Array.from({ length: 20 }, (_, i) => `h${i}`);
+    const edited = ['new', ...full.slice(1)];
+    expect(mergedHeardAs(edited, full, [...full.slice(1), 'learned'])).toEqual(edited);
+    expect(mergedHeardAs(full.slice(2), full, [...full, 'learned', 'later'])).toEqual([...full.slice(2), 'learned', 'later']);
   });
 
   it('refuses a spoken command as a trigger, and more mishearings than a word keeps', () => {
@@ -127,6 +132,8 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
     expect(snippetProblem([], "'Send'", 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], 'scratch that', 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], 'Summary. Send', 'x', null)).toMatch(/punctuation/);
+    expect(snippetProblem([], 'Send\u0323', 'x', null)).toMatch(/spoken command/);
+    expect(snippetProblem([], 'Node.js', 'x', null)).toBeNull();
     const many = Array.from({ length: 21 }, (_, i) => `h${i}`);
     expect(termProblem([], 'SiteOrigin', null, many)).toMatch(/at most 20/);
   });
@@ -145,6 +152,10 @@ describe('a mishearing Settings refuses, and a correction already known (#4537)'
     expect(termProblem(vocabulary, 'SiteOrigin', 1, ['sight origin', 'site oregon'])).toBeNull();
     // Told apart as dictation tells them: "o neil" is how O'Neil is heard.
     expect(termProblem([{ word: "O'Neil", heardAs: [] }], "O'Neal", null, ['o neil'])).toMatch(/is a word in your vocabulary/);
+    // A spoken command is acted on before any word: never a mishearing.
+    expect(termProblem([], 'Zend', null, ['send'])).toBe('“send” is a spoken command in the chat, so it can’t be a mishearing.');
+    // Symbols tell words apart as the matcher does: "C++" is not "C#".
+    expect(termProblem([{ word: 'C#', heardAs: [] }], 'Cpp', null, ['C++'])).toBeNull();
     // A word that is already another's mishearing.
     expect(termProblem(vocabulary, 'Sight Origin', null)).toBe('“Sight Origin” is a mishearing of “SiteOrigin”. Take it from there first.');
   });
@@ -156,6 +167,7 @@ describe('a mishearing Settings refuses, and a correction already known (#4537)'
       snippets: [{ trigger: 'office', text: 'Jasonville office' }]
     };
     expect(correctionKnown({ heard: 'jason', word: 'JSON', written: 'Add jason.' }, now)).toBe(true);
+    expect(correctionKnown({ heard: 'send', word: 'Zend', written: 'Use send.' }, { vocabulary: [], snippets: [] })).toBe(true);
     const none = { vocabulary: [], snippets: now.snippets };
     // An unrelated snippet holding the same letters says nothing about this phrase.
     expect(correctionKnown({ heard: 'jason', word: 'JSON', written: 'Add jason.' }, none)).toBe(false);

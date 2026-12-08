@@ -35,7 +35,8 @@ const normal = (text: string) =>
     .trim();
 
 /** Whether `text` said on its own is a spoken command ("new line", "send"): a snippet can't be triggered by it (#4537). */
-export const isSpokenCommand = (text: string): boolean => COMMANDS.has(normal(text));
+export const isSpokenCommand = (text: string): boolean =>
+  COMMANDS.has(normal(text)) || COMMANDS.has(normal(text.normalize('NFD').replace(/\p{M}/gu, '')));
 
 /**
  * A clause ends at these: what a pause becomes in Whisper's text. Only before a space or the end, so a decimal ("0.5")

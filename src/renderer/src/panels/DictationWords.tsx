@@ -20,6 +20,7 @@ import {
 import { toast, useStore } from '../store';
 import { changeDictationWords } from '../lib/dictation/words';
 import { isSpokenCommand } from '../lib/dictation/commands';
+import { heardKey, sameSpoken } from '../lib/dictation/vocabulary';
 import { isImeComposing } from '../lib/ime';
 
 const quoted = (list: readonly string[]) => list.map((h) => `“${h}”`).join(', ');
@@ -48,15 +49,15 @@ export function termProblem(
   const other = list.findIndex((t, i) => i !== at && dictationWordKey(t.word) === dictationWordKey(w));
   if (other >= 0) return `“${list[other]!.word}” is already in your vocabulary.`;
   // A mishearing that is another word, or another word's mishearing, would change that word wherever it is said: told
-  // apart as dictation tells them apart (by their spoken words, and by their letters without spaces).
-  const same = (a: string, b: string) => spokenKey(a) === spokenKey(b) || dictationWordKey(a) === dictationWordKey(b);
+  // apart as dictation tells them apart (vocabulary.ts). One that is a spoken command is acted on before any word is.
   for (const h of heardAs) {
-    const word = list.find((t, i) => i !== at && same(t.word, h));
+    if (isSpokenCommand(h)) return `“${h}” is a spoken command in the chat, so it can’t be a mishearing.`;
+    const word = list.find((t, i) => i !== at && sameSpoken(t.word, h));
     if (word) return `“${h}” is a word in your vocabulary, so it can’t be a mishearing too.`;
-    const owner = list.find((t, i) => i !== at && t.heardAs.some((x) => spokenKey(x) === spokenKey(h)));
+    const owner = list.find((t, i) => i !== at && t.heardAs.some((x) => heardKey(x) === heardKey(h)));
     if (owner) return `“${h}” is already a mishearing of “${owner.word}”.`;
   }
-  const heardOf = list.find((t, i) => i !== at && t.heardAs.some((x) => same(x, w)));
+  const heardOf = list.find((t, i) => i !== at && t.heardAs.some((x) => sameSpoken(x, w)));
   if (heardOf) return `“${w}” is a mishearing of “${heardOf.word}”. Take it from there first.`;
   return at === null && list.length >= DICTATION_TERMS_MAX ? `Your vocabulary can hold at most ${DICTATION_TERMS_MAX} words.` : null;
 }
@@ -68,9 +69,9 @@ export function snippetProblem(list: readonly DictationSnippet[], trigger: strin
   if (t.length > DICTATION_PHRASE_MAX) return `A trigger can be at most ${DICTATION_PHRASE_MAX} characters.`;
   if (!spokenKey(t)) return 'A trigger needs a letter or a digit.';
   // Said on its own it would be the command, in the chat's hands-free dictation, however it is written.
-  if (isSpokenCommand(spokenKey(t))) return `“${t}” is a spoken command in the chat. Choose other words.`;
-  // A pause's punctuation ends a trigger: one can only be words said together.
-  if (/[.!?;:,…。！？]/u.test(t)) return 'A trigger can’t have punctuation in it: say it as words said together.';
+  if (isSpokenCommand(t) || isSpokenCommand(spokenKey(t))) return `“${t}” is a spoken command in the chat. Choose other words.`;
+  // A pause's punctuation ends a trigger: one can only be words said together ("Node.js" is one word).
+  if (/[.!?;:,…](?=\s|$)|[。！？]/u.test(t)) return 'A trigger can’t have punctuation in it: say it as words said together.';
   if (!text.trim()) return 'Type the text to write.';
   if (text.length > DICTATION_SNIPPET_TEXT_MAX) return `A snippet’s text can be at most ${DICTATION_SNIPPET_TEXT_MAX} characters.`;
   const other = list.findIndex((s, i) => i !== at && spokenKey(s.trigger) === spokenKey(t));
@@ -95,8 +96,11 @@ const snippetKey = (s: DictationSnippet) => spokenKey(s.trigger);
  * saved from the chat meanwhile), which the form never showed and so never meant to remove.
  */
 export function mergedHeardAs(formed: readonly string[], opened: readonly string[], now: readonly string[]): string[] {
-  const known = new Set([...formed, ...opened].map(spokenKey));
-  return [...formed, ...now.filter((h) => !known.has(spokenKey(h)))];
+  const known = new Set([...formed, ...opened].map(heardKey));
+  const added = now.filter((h) => !known.has(heardKey(h)));
+  // The form's own first, all of them; then as many of the newest added meanwhile as there is room for.
+  const room = Math.max(0, DICTATION_HEARD_AS_MAX - formed.length);
+  return [...formed, ...(room ? added.slice(-room) : [])];
 }
 
 /** One list's rows, with the row being edited (or added, at the end) as its form. */
@@ -227,9 +231,8 @@ function TermForm({ list, opened, done }: { list: readonly DictationTerm[]; open
     void save((now) => {
       const list = now.vocabulary;
       const i = placeOf(list, termKey, was);
-      // The newest kept, as a correction saved to a word heard as the most it can be keeps them.
-      const heardAs =
-        i < 0 ? formed.heardAs : mergedHeardAs(formed.heardAs, was?.heardAs ?? [], list[i]!.heardAs).slice(-DICTATION_HEARD_AS_MAX);
+      // Mishearings learned meanwhile kept, as many as there is room for beside the form's own.
+      const heardAs = i < 0 ? formed.heardAs : mergedHeardAs(formed.heardAs, was?.heardAs ?? [], list[i]!.heardAs);
       const term = { ...formed, heardAs };
       return (
         termProblem(list, term.word, i < 0 ? null : i, term.heardAs) ?? {

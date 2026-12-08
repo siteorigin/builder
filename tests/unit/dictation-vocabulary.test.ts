@@ -97,10 +97,12 @@ describe('dictation’s vocabulary, at its edges', () => {
     ).toBe('Use Next.js and Node.js.');
     const v = [{ word: 'Next.js', heardAs: ['next_jes'] }];
     expect(apply('Use NEXT_JES now', v)).toBe('Use Next.js now');
+    // Dots between digits are kept apart: a version is not another number.
+    expect(apply('Deploy v12.', [{ word: 'v1.2', heardAs: [] }])).toBe('Deploy v12.');
     expect(apply('Use next_jest now', v)).toBe('Use next_jest now');
   });
 
-  it('keeps a curly possessive, and never joins words a comma or an en dash comes between as one', () => {
+  it('keeps a curly possessive, joins words a hyphen or an en dash comes between, and never across a comma', () => {
     const v = [{ word: 'SiteOrigin', heardAs: ['sight origin'] }];
     expect(apply('Sight Origin’s page', v)).toBe('SiteOrigin’s page');
     expect(apply('The site, origin and all', v)).toBe('The site, origin and all');
