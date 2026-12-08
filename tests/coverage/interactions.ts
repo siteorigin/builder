@@ -3461,6 +3461,72 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assets.sources',
+    area: 'assets',
+    intent: 'Show the files on a media host the project is connected to in Assets, connect one, or remove one',
+    start: 'A project with an R2 bucket connected',
+    routes: [
+      'item:SourceSwitcher:Project',
+      'item:SourceSwitcher:<data>',
+      'item:SourceSwitcher:List media hosts again',
+      'item:SourceSwitcher:Add connector…',
+      'item:HostedMedia:Remove connector…'
+    ],
+    outcome:
+      'The Assets heading lists Project, each host and Add connector; the host chosen is shown and kept for the project; a host no longer connected falls back to Project; a bucket found with a token, or an S3 bucket given by its keys, is sent as a connector',
+    scenario: 'fixture · none',
+    proof: [
+      {
+        test: 'tests/unit/asset-sources-browser.test.ts',
+        kind: 'unit',
+        step: 'lists Project, each host and Add connector, shows the host chosen, and keeps it for the project'
+      },
+      {
+        test: 'tests/unit/asset-sources-browser.test.ts',
+        kind: 'unit',
+        step: 'shows Project when the host kept for the project is no longer connected, and forgets it'
+      },
+      {
+        test: 'tests/unit/asset-sources-browser.test.ts',
+        kind: 'unit',
+        step: 'connects a bucket found with a token, and an S3 bucket by its keys'
+      },
+      { test: 'tests/unit/media-host-service.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'assets.hosted-files',
+    area: 'assets',
+    intent: 'Manage the files on a connected media host: upload, preview, copy or open an address, rename, replace and delete',
+    start: 'A project with an R2 bucket connected, shown in Assets',
+    routes: [
+      'item:HostedMedia:Preview',
+      'item:HostedMedia:Copy public address',
+      'item:HostedMedia:Open in browser',
+      'item:HostedMedia:Rename',
+      'item:HostedMedia:Replace…',
+      'item:HostedMedia:Delete…',
+      'item:HostedMedia:Refresh'
+    ],
+    outcome:
+      'A drop of up to 100 files uploads into the folder shown and lists it again; more are refused whole; a rename is typed in place; a host without a public address refuses Copy; a preview streams the file from loopback with its type and range, never autoplaying',
+    scenario: 'fixture · none',
+    proof: [
+      {
+        test: 'tests/unit/asset-sources-browser.test.ts',
+        kind: 'unit',
+        step: 'uploads a drop of up to 100 files into the folder shown, refuses more, and takes none dropped on a preview'
+      },
+      {
+        test: 'tests/unit/asset-sources-browser.test.ts',
+        kind: 'unit',
+        step: 'renames a file in place, and refuses Copy public address for a host without one'
+      },
+      { test: 'tests/unit/media-host-preview.test.ts', kind: 'unit' },
+      { test: 'tests/unit/media-host-service.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'assets.drag',
     area: 'assets',
     intent: 'Drag an image from Assets onto the page',

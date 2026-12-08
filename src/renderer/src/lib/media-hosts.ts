@@ -33,8 +33,9 @@ export function loadMediaHosts(opening: string): void {
   if (isRemoteShell(getState())) return;
   const mine = ++asked;
   set({ opening, connections: listed?.opening === opening ? listed.connections : null, error: null, loading: true });
-  void api.project
-    .mediaHosts(opening)
+  // Asked inside a promise, so a bridge that throws, or answers with no promise, is a failure said like any other.
+  void Promise.resolve()
+    .then(() => api.project.mediaHosts(opening))
     .catch((e: Error) => ({ ok: false as const, message: e.message }))
     .then((r) => {
       if (mine !== asked || listed?.opening !== opening) return;
