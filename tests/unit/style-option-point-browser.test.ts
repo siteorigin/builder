@@ -124,7 +124,7 @@ describe.skipIf(!browserInstalled)('A style’s options pointed at before one is
   const sets = async () => (await log()).filter((e) => e[0] === 'set');
   const weight = () => page.getByLabel('Weight', { exact: true });
   const option = (label: string) => weight().locator('option', { hasText: new RegExp(`^${label}$`) });
-  const isOpen = () => weight().evaluate((s) => s.matches(':open'));
+  const isOpen = () => page.evaluate<boolean>(`document.querySelector('select[aria-label="Weight"]').matches(':open')`);
 
   it('opens its options on the page, each one the pointer is on told before it is chosen, and none saved', async () => {
     await weight().click();

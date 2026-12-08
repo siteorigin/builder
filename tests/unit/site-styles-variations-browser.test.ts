@@ -183,8 +183,8 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
 
   describe('pointed at or chosen, shown on the canvas before its save (#4594)', () => {
     type Told = [string, string, number, ...unknown[]];
-    const told = () => page.evaluate(() => (window as unknown as { told: Told[] }).told);
-    const applied = () => page.evaluate(() => (window as unknown as { applied: unknown[] }).applied.length);
+    const told = () => page.evaluate<Told[]>('window.told');
+    const applied = () => page.evaluate<number>('window.applied.length');
     /** The look the canvas shows now, by the brand colour of the last message of each kind. */
     const showing = async () => {
       const shown = new Map<string, Told>();
@@ -222,7 +222,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await expect.poll(pressed).toEqual(['Foundation default']);
       await tile('Foundation default').focus();
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Night/);
+      await expect.poll(() => page.evaluate<string | null>('document.activeElement?.textContent ?? null')).toMatch(/^Night/);
       await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
       // The first Escape is the one that puts it back, a tooltip open over the tile or not.
       await page.keyboard.press('Escape');
@@ -238,7 +238,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     it('keeps the look chosen on the canvas, shown before the one pointed at comes off, and hands it to its save', async () => {
       await call('mount', created());
       await expect.poll(pressed).toEqual(['Foundation default']);
-      await page.evaluate(() => ((window as unknown as { answer: unknown }).answer = { ok: true, revision: 41, workspaceKey: 'w1' }));
+      await page.evaluate(`window.answer = ${JSON.stringify({ ok: true, revision: 41, workspaceKey: 'w1' })}`);
       await tile('Night').hover();
       await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
       await tile('Night').click();
@@ -260,7 +260,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     it('takes a look chosen off when its save is refused', async () => {
       await call('mount', created());
       await expect.poll(pressed).toEqual(['Foundation default']);
-      await page.evaluate(() => ((window as unknown as { answer: unknown }).answer = { ok: false, revision: 1, errors: ['Refused'] }));
+      await page.evaluate(`window.answer = ${JSON.stringify({ ok: false, revision: 1, errors: ['Refused'] })}`);
       await tile('Night').click();
       await expect.poll(applied).toBe(1);
       await expect.poll(async () => (await told()).at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:chosen']);
