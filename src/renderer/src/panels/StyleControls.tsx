@@ -749,7 +749,6 @@ export function StyleControls({
       inherited: from.inherited,
       designSizesWin
     });
-<<<<<<< HEAD
   // The same sources with Corner radius given to each corner (see cornerRules). A set of rules read twice stays one
   // object, which is how the edited one is told among the layers.
   const cornerSources = () => {
@@ -766,7 +765,6 @@ export function StyleControls({
       list.map((l) => ({ ...l, styles: give(l.styles, designSizesWin ? inherited : undefined) }));
     return { styles: mine, inherited: theirs, layers: layers && layered(layers), cascadeLayers: layered(cascadeLayers) };
   };
-=======
   // The layer these controls edit among cascadeLayers.
   const ownLayer = ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1;
   // The layers the provenance popover traces (#4605). A resolved design given without its layers repeats its value for
@@ -839,7 +837,6 @@ export function StyleControls({
       el.scrollIntoView?.({ block: 'nearest' });
     } else if (def && props.some((x) => x.id === def.id) && !open.has(def.group)) setOpen((was) => new Set(was).add(def.group));
   });
->>>>>>> 7cd6e17aa (feat(style): trace every rule behind a Style property in a provenance popover)
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
   // container width applies at every screen size too, so what the element shows there at each of them counts.
   const reached = (id: string): StyleValue[] => {
