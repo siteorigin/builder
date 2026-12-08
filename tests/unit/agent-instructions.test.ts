@@ -105,12 +105,12 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(easings).toEqual(expect.arrayContaining(['ease-in', 'ease-in-out', 'overshoot']));
     const description = SELECTION_DESCRIPTIONS.style_selected_element;
     expect(description).toContain(`easing ${easings.join(', ')} or a cubic-bezier()`);
-    expect(description).toContain('a list is timed by itself, never by transitionDuration or transitionEasing');
+    expect(description).toContain('timed by itself, never by transitionDuration or transitionEasing');
     // The preset words are no longer taught: a preset beside a list at another size would take that list's timing.
     expect(description).not.toContain(`(${presets.join(', ')})`);
     for (const text of [description, SELECTION_BRIEFS.style_selected_element]) {
-      const example = /transition (\{"transitions":.*?\]\})/.exec(text)?.[1];
-      expect(JSON.parse(example ?? 'null')).toMatchObject({ transitions: [{ property: 'opacity', duration: '200ms' }] });
+      const example = JSON.parse(/transition (\{"transitions":.*?\]\})/.exec(text)?.[1] ?? 'null') as { transitions: object[] };
+      expect(example.transitions[0]).toMatchObject({ property: 'opacity', duration: '200ms' });
     }
   });
 

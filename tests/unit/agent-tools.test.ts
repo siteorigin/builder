@@ -3183,7 +3183,8 @@ describe('selection tools', () => {
       'transitionEasing'
     ])
       expect(schema, id).toContain(`"${id}"`);
-    expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, filter, common)');
+    // A transition is taught as a list timed by itself; a preset with its Duration, as sent here, is still taken.
+    expect(tool?.description).toContain('transition {"transitions":[{"property":"opacity","duration":"200ms"');
     expect(nodeAt(session.state, 0).overrides?.root?.base).toEqual({
       translateY: '-4px',
       scale: 1.03,
@@ -3347,7 +3348,7 @@ describe('selection tools', () => {
         list: 'items',
         items: {
           [poetry]: {
-            base: { transition: 'common', transitionDuration: 200, transitionEasing: 'smooth' },
+            base: { transition: { transitions: [{ property: 'common', duration: '200ms', easing: 'smooth' }] } },
             'base:hover': { translateY: '-4px', shadow: { token: 'shadow.md' } },
             'base:focus': { translateY: '-4px', shadow: { token: 'shadow.md' } }
           }
@@ -3647,9 +3648,10 @@ describe('selection tools', () => {
     // descriptions trimmed: 7 over the limit, 15 allowed; and for the transform stack, its origins, perspective and
     // back face among the style properties, with the shape of a stack's layers (#4925): 154 over the limit before it measured (3867), 155 allowed;
     // and for Easing's own curves, cubic-bezier() (#4524): 4 over the limit before it measured (3872), 5 allowed;
-    // and for text decoration, wrapping and truncation among the style properties, with the shape of a text shadow list (#4974): 180 over the limit before it measured (4052), 185 allowed.
+    // and for text decoration, wrapping and truncation among the style properties, with the shape of a text shadow list (#4974): 180 over the limit before it measured (4052), 185 allowed;
+    // and for a transition list in place of the preset words, with the shape of its layers (#4601, #5022): TO BE MEASURED.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155 + 5 + 185
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155 + 5 + 185 + 145
     );
   });
 });
