@@ -172,7 +172,7 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await expect.poll(() => size.getAttribute('aria-invalid')).toBe('true');
     expect(await popover('Column 2').textContent()).toContain('is not one size');
     // Refused, the text keeps focus: Escape puts the saved size back rather than closing the popover over it.
-    await expect.poll(() => size.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => size.evaluate<boolean>('(el) => el === el.ownerDocument.activeElement')).toBe(true);
     await page.keyboard.press('Escape');
     await expect.poll(() => size.inputValue()).toBe('4fr');
     expect(await popover('Column 2').count()).toBe(1);
@@ -223,6 +223,32 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await page.evaluate('window.refuseNow()');
     await popover('Column 1').waitFor({ state: 'detached' });
     await expect.poll(() => chip(/^Column 1:/).getAttribute('aria-label')).toBe('Column 1: 1fr');
+  });
+
+  it('closes a popover opened after a refused Duplicate, even on an equal track', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 1fr 2fr' } });
+    await page.evaluate('window.late = true');
+    await chip(/^Column 1:/).click();
+    await popover('Column 1').getByRole('button', { name: 'Duplicate' }).click();
+    await popover('Column 2').waitFor();
+    await page.evaluate('window.refuseNow()');
+    await popover('Column 2').waitFor({ state: 'detached' });
+    await expect.poll(() => columns().textContent()).toContain('3 columns');
+  });
+
+  it('leaves a newer popover open when a size typed before it is refused', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 2fr' } });
+    await page.evaluate('window.late = true');
+    await chip(/^Column 1:/).click();
+    const size = popover('Column 1').getByLabel('Size', { exact: true });
+    await size.fill('5fr');
+    await size.press('Enter');
+    await page.keyboard.press('Escape');
+    await popover('Column 1').waitFor({ state: 'detached' });
+    await chip(/^Column 1: 5fr/).click();
+    await page.evaluate('window.refuseNow()');
+    await expect.poll(() => chip(/^Column 1:/).getAttribute('aria-label')).toBe('Column 1: 1fr');
+    expect(await popover('Column 1').count()).toBe(1);
   });
 
   it('keeps open the popover a refused size was typed in', async () => {

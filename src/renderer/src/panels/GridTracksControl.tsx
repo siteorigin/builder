@@ -70,7 +70,7 @@ export function GridTracksControl({
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the tracks
   // show the newest, and the next change is made to it, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : tidy(String(value));
-  const sent = useRef<Array<{ text: string; opens: number }>>([]);
+  const sent = useRef<Array<{ text: string; opens: number; reshapes: boolean }>>([]);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
     const at = sent.current.findIndex((e) => e.text === saved);
@@ -99,7 +99,7 @@ export function GridTracksControl({
   useEffect(() => {
     if (open !== null) opens.current++;
   }, [open]);
-  const recheck = useRef<{ at: number; track: string | null } | null>(null);
+  const recheck = useRef<{ at: number; track: string | null; count: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -110,7 +110,7 @@ export function GridTracksControl({
     recheck.current = null;
     if (open === null) return;
     if (!list || open >= list.tracks.length) return setOpen(null);
-    if (was && was.at === open && was.track !== trackText(list.tracks[open])) setOpen(null);
+    if (was && was.at === open && (was.count !== list.tracks.length || was.track !== trackText(list.tracks[open]))) setOpen(null);
   }, [open, list]);
 
   // The fields here all write this one property: they count as one control, so a save from one is no change another's
@@ -120,13 +120,13 @@ export function GridTracksControl({
    * Send a value (null removes the rule), shown at once and kept until it lands or is refused. Row heights or Extra
    * column widths set to auto, however they are set, take the rule away where nothing else shows through.
    */
-  const send = (raw: string | null) => {
+  const send = (raw: string | null, reshapes = true) => {
     const text = raw === null ? null : tidy(raw);
     const written = kind === 'auto' && text?.toLowerCase() === 'auto' && clears ? null : text;
     // The same as what shows is no change, once nothing is in flight: while a save is, this one may be what is left
     // if that one is refused.
     if (!sent.current.length && written === (here === undefined ? null : tidy(String(here)))) return;
-    const mark = { text: written ?? '', opens: opens.current };
+    const mark = { text: written ?? '', opens: opens.current, reshapes };
     sent.current.push(mark);
     setPending(mark.text);
     const refused = () => {
@@ -134,11 +134,13 @@ export function GridTracksControl({
       if (at < 0) return;
       sent.current.splice(at, 1);
       setPending(sent.current.at(-1)?.text ?? null);
-      // The tracks go back to what was saved. A popover opened since this save (on where a track was added or moved
-      // to, or on its new size) is checked once they have: on another track there now, it closes.
+      // The tracks go back to what was saved. A popover opened since a save that added, removed or moved tracks (on
+      // where one went) is checked once they have: on another track there now, it closes. One size changing back
+      // leaves every popover on the track it was opened on.
       const at2 = openRef.current;
-      if (at2 !== null && opens.current !== mark.opens)
-        recheck.current = { at: at2, track: latest.current?.tracks[at2] ? trackText(latest.current.tracks[at2]) : null };
+      const now = latest.current;
+      if (at2 !== null && mark.reshapes && opens.current !== mark.opens)
+        recheck.current = { at: at2, track: now?.tracks[at2] ? trackText(now.tracks[at2]) : null, count: now?.tracks.length ?? 0 };
     };
     // A save that lands makes every older one moot: only it stays, until the saved value moves on.
     const landed = () => {
@@ -165,7 +167,13 @@ export function GridTracksControl({
       const now = latest.current;
       if (!sent.current.length && now && now.autoFit === next.autoFit && writeTrackList(now) === written) return null;
     }
-    send(written);
+    const now = latest.current;
+    // Tracks added, removed or moved, rather than one size changed in its place.
+    const reshapes =
+      !now ||
+      now.tracks.length !== next.tracks.length ||
+      now.tracks.filter((t, i) => trackText(t) !== trackText(next.tracks[i])).length > 1;
+    send(written, reshapes);
     return null;
   };
   const change = (next: TrackList) => setProblem(save(next));
