@@ -161,9 +161,20 @@ describe.runIf(ready)('the sticky storytelling recipe in Chromium', { timeout: 3
   for (const [label, options] of still) {
     it(`reads in document order at full strength, none clipped or hidden, ${label}`, async () => {
       const unsupported = 'unsupported' in options;
-      const sheet = unsupported ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())') : css;
-      const { reducedMotion, print, javaScriptEnabled } = options as { reducedMotion?: 'reduce'; print?: boolean; javaScriptEnabled?: boolean };
-      const { page, close } = await open({ sheet, ...(reducedMotion ? { reducedMotion } : {}), ...(print ? { print } : {}), ...(javaScriptEnabled === false ? { javaScriptEnabled } : {}) });
+      const sheet = unsupported
+        ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())')
+        : css;
+      const { reducedMotion, print, javaScriptEnabled } = options as {
+        reducedMotion?: 'reduce';
+        print?: boolean;
+        javaScriptEnabled?: boolean;
+      };
+      const { page, close } = await open({
+        sheet,
+        ...(reducedMotion ? { reducedMotion } : {}),
+        ...(print ? { print } : {}),
+        ...(javaScriptEnabled === false ? { javaScriptEnabled } : {})
+      });
       try {
         for (const y of [0, 800]) {
           await page.evaluate(`window.scrollTo(0, ${y})`);
