@@ -305,7 +305,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // None of the pieces reads the reply from its start, and each reads only those two paragraphs.
     expect((await counted('chat.textParses')) - parses).toBe(0);
     expect((await counted('chat.textParsedChars')) - chars).toBeLessThan(pieces * 120);
-    // Settling moved past the last paragraph once the line after it was whole: one more piece reads only the last one.
+    // Settling moved past the paragraph before once the line after it was whole: one more piece reads only the last two.
     const charsBefore = await counted('chat.textParsedChars');
     await stream('.', at);
     expect((await counted('chat.textParsedChars')) - charsBefore).toBe(

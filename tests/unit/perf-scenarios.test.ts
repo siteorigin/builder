@@ -2213,18 +2213,21 @@ describe('chat metrics', () => {
     expect(got.metrics['chat.at6.streamTaskMs'].unit).toBe('ms');
   });
 
-  it('leave the streamed text’s parsed characters and block renders missing on a build that never counted them (#4306)', () => {
+  it('go without the streamed text’s parsed characters and block renders on a build that never counted them (#4306)', () => {
     const records = both().map((x) =>
       x.name === 'chat.streamEnd' && x.proc === 'renderer' && x.attrs?.at === 'at6'
-        ? { ...x, c: Object.fromEntries(Object.entries(x.c ?? {}).filter(([k]) => !k.startsWith('chat.text'))) }
+        ? {
+            ...x,
+            c: Object.fromEntries(Object.entries(x.c ?? {}).filter(([k]) => k !== 'chat.textParsedChars' && k !== 'chat.textBlockRenders'))
+          }
         : x
     );
     const got = chat.measure(new Trace(records), facts);
-    expect(got.missing).toEqual([
-      'chat.at6.streamTextParsedChars (the editor never counted chat.textParsedChars)',
-      'chat.at6.streamTextBlockRenders (the editor never counted chat.textBlockRenders)'
-    ]);
+    // The case keeps its other metrics: a build from before the counters still measures.
+    expect(got.missing).toEqual([]);
     expect(got.metrics['chat.at6.streamTextParsedChars']).toBeUndefined();
+    expect(got.metrics['chat.at6.streamTextBlockRenders']).toBeUndefined();
+    expect(got.metrics['chat.at6.streamTextParses'].value).toBe(Math.floor(20 / 2) - Math.floor(4 / 2));
     expect(got.metrics['chat.at100.streamTextParsedChars'].value).toBe((200 - 98) * 10);
   });
 
