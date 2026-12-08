@@ -240,7 +240,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     expect(await sent()).toEqual([]);
   });
 
-  it('keeps a number that fits only a rise changed meanwhile in its field, unsaved, never sent on that rise', async () => {
+  it('says why a number that fits only a rise changed meanwhile is not saved, and never sends it on that rise', async () => {
     const short = withMotion(s, { ...TUNED, start: 10, end: 30 });
     await show(short, box, at(short, 1));
     await reset();
@@ -249,9 +249,10 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     const moved = withMotion(s, { ...TUNED, start: 10, end: 60 });
     await show(moved, box, at(moved, 2));
     await number('Start (%)').press('Enter');
-    await page.waitForTimeout(300);
+    await page.getByText(/The rise changed while you typed, so this no longer fits it/).waitFor();
+    await page.waitForTimeout(600);
+    await page.getByText(/The rise changed while you typed, so this no longer fits it/).waitFor();
     expect(await sent()).toEqual([]);
-    expect(await number('Start (%)').inputValue()).toBe('40');
   });
 
   it('lets a refused number go: the next builds on the rise as saved', async () => {

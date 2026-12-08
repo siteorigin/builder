@@ -235,6 +235,8 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   );
 }
 
+const CHANGED = 'The rise changed while you typed, so this no longer fits it. Check its numbers and type it again.';
+
 /** One whole number of a scroll motion, typed with or without its unit, refused with a reason when it can't be saved. */
 function WholeField({
   label,
@@ -290,7 +292,10 @@ function WholeField({
         onCommit={(t, edit) => {
           const n = read(t);
           if (n === null || why(t)) return false;
-          return onCommit(n, edit);
+          const r = onCommit(n, edit);
+          // Refused against the rise as typing began, which changed meanwhile: said, never put back without a word.
+          if (r === false) setProblem(CHANGED);
+          return r;
         }}
       />
     </Field>
