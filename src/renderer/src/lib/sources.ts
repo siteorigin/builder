@@ -16,6 +16,7 @@ import type {
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { collectionHasBody } from '@shared/collections';
+import { csvLink, type SourceTable } from '@shared/csv-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
@@ -349,7 +350,8 @@ export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>
   rest: 'https://api.example.com/team',
   graphql: 'https://api.example.com/graphql',
   strapi: 'https://cms.example.com',
-  wordpress: 'https://blog.example.com'
+  wordpress: 'https://blog.example.com',
+  csv: 'https://docs.google.com/spreadsheets/d/…/edit'
 };
 
 /**
@@ -357,9 +359,41 @@ export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>
  * address left empty is a setting still to give, not this.
  */
 export function addressProblem(f: SourceForm): string | null {
+  // A sheet's link is any of the ways Google writes one, or a file's own address (#4556).
+  if (f.adapter === 'csv') {
+    const link = f.url.trim() ? csvLink(f.url) : null;
+    return link && !link.ok ? link.problem : null;
+  }
   const example = ADDRESS_EXAMPLES[f.adapter];
   const problem = example && f.url.trim() ? sourceUrlProblem(f.url.trim()) : null;
   return problem && `${problem.replace(/^its address/, 'This address')} A usable one is a full web address, such as ${example}.`;
+}
+
+/** The names a sheet's column may have for each detail a Google Sheet or CSV link reads by default (#4556), by preference. */
+const COLUMN_NAMES: ReadonlyArray<[key: 'externalId' | 'title' | 'slug', names: readonly string[]]> = [
+  ['externalId', ['id']],
+  ['title', ['title', 'name']],
+  ['slug', ['slug']]
+];
+
+/**
+ * The columns a sheet's ID, title and address are read from, where the mapping gives none and the sheet has no column
+ * named as the default is (`id`, `title`, `slug`), but exactly one named so in another case (`ID`), or by the next name
+ * (a `Name` column for the title). Nothing for a detail two columns could be.
+ */
+export function sheetColumnSuggestions(table: SourceTable, mapping: Readonly<Record<string, string>>): Record<string, string> {
+  const defaults = SOURCE_ADAPTERS.csv.defaults;
+  const paths = new Set(table.columns.map((c) => c.path));
+  const out: Record<string, string> = {};
+  for (const [key, names] of COLUMN_NAMES) {
+    if ((mapping[key] ?? '').trim() || (defaults[key] && paths.has(defaults[key]))) continue;
+    for (const name of names) {
+      const named = table.columns.filter((c) => c.label.trim().toLowerCase() === name);
+      if (named.length === 1) out[key] = named[0].path;
+      if (named.length) break;
+    }
+  }
+  return out;
 }
 
 /** Each format a source's text can be written in, by the name the dialog gives it. */
@@ -512,6 +546,14 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       set('url', f.url);
       set('resource', f.resource);
       break;
+    case 'csv': {
+      // Saved as the address it is read at: a Google Sheet's link as its CSV export, keeping its tab.
+      if (!f.url.trim()) break;
+      const link = csvLink(f.url);
+      if (!link.ok) return link.problem;
+      config.url = link.url;
+      break;
+    }
   }
   // Built together, so a source whose drafts are edited keeps both its secrets.
   const credentials: Record<string, { $secret: string }> = {};

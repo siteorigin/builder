@@ -37,6 +37,7 @@ import { holdsSecret, inspectSource, sampleSource, signInApproved, sourceDraftSt
 import type { SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
+import { csvLink } from '@shared/csv-source';
 
 /** The open project as the tools read it. */
 export interface AgentSourceProject {
@@ -333,6 +334,12 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
     // An empty operation name clears the one kept: the query has a single operation now.
     if (config.operationName === '') delete config.operationName;
+    // A sheet's link is saved as the address it is read at (#4556), as Connect external source saves it.
+    if (adapter === 'csv' && typeof config.url === 'string') {
+      const link = csvLink(config.url);
+      if (!link.ok) return { message: link.problem };
+      config.url = link.url;
+    }
     if (change.mapping && existing?.converter)
       return {
         message: `“${existing.name}” puts its records in shape with its converter.mjs: change it with write_source_converter, not a mapping.`

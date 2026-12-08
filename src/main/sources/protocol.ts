@@ -5,6 +5,7 @@
  * nothing else.
  */
 import type { SourceReply } from '@shared/api';
+import type { SourceTable } from '@shared/csv-source';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
 import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
@@ -82,7 +83,17 @@ export const spoolFile = (index: number) => `${index}.picture`;
  * Why a sync failed, as the worker reports it: fixed reasons, chosen by the main process's words (see client.ts), and
  * never what the source's server said, which may echo the credential it was sent.
  */
-export type SyncFailure = 'adapter-unavailable' | 'auth' | 'network' | 'invalid' | 'too-large' | 'image' | 'converter' | 'failed';
+export type SyncFailure =
+  | 'adapter-unavailable'
+  | 'auth'
+  | 'network'
+  | 'invalid'
+  | 'too-large'
+  | 'image'
+  | 'converter'
+  | 'failed'
+  /** A Google Sheet that isn't shared with whoever has its link (#4556). */
+  | 'sheet-private';
 
 /** What a list field's rows hold: each cell's kind, by cell name, and the most rows an entry's list takes. */
 export interface ListKind {
@@ -199,12 +210,15 @@ export type SyncReply =
       notModified?: true;
       /** The validators of a sync read with one request (#4558), to send on the next. */
       validators?: Validators;
+      /** A sample's: the table a sheet's records were read from (#4556). */
+      table?: SourceTable;
     }
   /**
    * A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. Its
-   * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts).
+   * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts). Its
+   * `table`: the table a sheet's records were read from, when they were (#4556), so its columns can be chosen.
    */
-  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[]; reply?: SourceReply };
+  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable };
 
 /**
  * Whether a worker's report of dropped links is one, for a reply of `total` records read by a converter or not: a

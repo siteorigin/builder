@@ -1,7 +1,8 @@
 /**
  * The kinds of source the app reads itself (#678): a REST or GraphQL API of any make, Contentful's Delivery API,
- * Sanity's Query API, Strapi (4 and 5) and WordPress's REST API. Each asks only its own server, through the transport,
- * with the secrets its settings name filled in where they say, and reads every record before the sync goes on.
+ * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, and a Google Sheet or CSV link (#4556, csv.ts). Each API
+ * asks only its own server, through the transport, with the secrets its settings name filled in where they say, and
+ * reads every record before the sync goes on.
  */
 import type { SourceConfig, SourcePagination } from '@shared/types';
 import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
@@ -10,6 +11,7 @@ import { MAX_DETAIL, MAX_RECORDS } from './protocol';
 import type { JsonReply } from './transport';
 import { linkBase } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
+import { csv } from './csv';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
 function filled(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -706,6 +708,14 @@ const wordpress: SourceAdapter = {
   }
 };
 
-export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({ rest, graphql, contentful, sanity, strapi, wordpress });
+export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
+  rest,
+  graphql,
+  contentful,
+  sanity,
+  strapi,
+  wordpress,
+  csv
+});
 
 export type { ReadContext };

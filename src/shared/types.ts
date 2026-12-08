@@ -2522,7 +2522,7 @@ export interface SecretRef {
 }
 
 /** The kinds of source the app reads, each with no package to install. */
-export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress';
+export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv';
 
 /**
  * How a REST source's records come in pages: all at once (`none`); by page number or by offset, until a page brings

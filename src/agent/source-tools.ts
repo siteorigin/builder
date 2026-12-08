@@ -225,7 +225,7 @@ export const WRITE_SOURCE_ARGS = z
   .strict();
 
 /** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
-const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi'] as const;
+const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi', 'csv'] as const;
 const pairs = (what: string) =>
   z
     .array(
@@ -261,14 +261,21 @@ export const CONNECT_SOURCE_ARGS = z
       .enum(KINDS)
       .optional()
       .describe(
-        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity or strapi. Needed for a new source; a different kind starts its settings afresh."
+        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity, strapi, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name). Needed for a new source; a different kind starts its settings afresh."
       ),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
     // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
     // source: nothing here sets its method or body, and a source that has them keeps them.
     settings: z
       .object({
-        url: z.string().min(1).max(2048).optional().describe("rest, graphql: the address read. wordpress, strapi: the site's own address."),
+        url: z
+          .string()
+          .min(1)
+          .max(2048)
+          .optional()
+          .describe(
+            "rest, graphql: the address read. wordpress, strapi: the site's own address. csv: the Google Sheet's link as copied from Share (its tab kept), or the CSV file's https:// address."
+          ),
         headers: pairs('rest, graphql: headers'),
         query: pairs('rest: query parameters'),
         itemsPath: short

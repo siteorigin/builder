@@ -15,6 +15,7 @@ import {
   type SourceRemoval
 } from './types';
 import type { SourceDroppedLinks } from './api';
+import { csvLink } from './csv-source';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
@@ -258,6 +259,15 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       body: 'content',
       bodyFormat: 'html'
     }
+  },
+  // A sheet's records are its rows, each cell under its column's name (#4556): an ID, title and slug column are read
+  // where they are named so, and the author chooses others from the columns a Test shows.
+  csv: {
+    label: 'Google Sheet or CSV link',
+    keys: ['url'],
+    required: ['url'],
+    credentials: {},
+    defaults: { externalId: 'id', title: 'title', slug: 'slug' }
   }
 });
 
@@ -571,6 +581,12 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const p = sourceUrlProblem(config.url);
     if (p) return p;
   }
+  // A sheet is read at the address its link is: the one the dialog saves (csvLink), never a page that only shows it.
+  if (adapter === 'csv' && typeof config.url === 'string') {
+    const link = csvLink(config.url);
+    if (!link.ok) return `${link.problem.charAt(0).toLowerCase()}${link.problem.slice(1)}`;
+    if (link.url !== config.url) return `its address is not the one its link is read at (${link.url.slice(0, 200)}).`;
+  }
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
     return 'it is asked with neither GET nor POST. A source only reads.';
   if (config.body !== undefined) {
@@ -879,6 +895,13 @@ export const sourceConversionKey = (d: { converter?: unknown; mapping?: unknown 
  * Why a sync failed, in a sentence the collection's note keeps after the toast is gone (#1859), by the failure's code.
  * Only these codes are kept on disk; any other is kept as `failed`.
  */
+/**
+ * Why a Google Sheet could not be read (#4556), and what to do: it isn't shared with whoever has its link, so Google
+ * asked for a sign-in, refused, or sent a page in place of the sheet.
+ */
+export const SHEET_PRIVATE_REASON =
+  'the Google Sheet isn’t shared with everyone who has its link. In Google Sheets, choose Share, set General access to “Anyone with the link” with the Viewer role, then try again';
+
 export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   network: 'The source could not be reached, or did not send its records.',
   auth: 'The source refused its credentials.',
@@ -894,6 +917,7 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   'adapter-unavailable': 'This kind of source cannot be read by this version of the app.',
   crashed: 'The sync stopped unexpectedly.',
   'not-started': 'The sync could not start.',
+  'sheet-private': `${SHEET_PRIVATE_REASON.charAt(0).toUpperCase()}${SHEET_PRIVATE_REASON.slice(1)}.`,
   failed: 'The source could not be read.'
 };
 
@@ -994,6 +1018,8 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       // A GraphQL query is always sent with POST.
       return { host: hostOf(url), where: shown(`${doc.adapter === 'graphql' || c.method === 'POST' ? 'POST ' : ''}${where}`) };
     }
+    case 'csv':
+      return { host: hostOf(String(c.url ?? '')), where: shown(String(c.url ?? '')) };
     case 'wordpress':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `wp-json/wp/v2/${c.resource ?? 'posts'}`)) };
     case 'strapi':

@@ -39,6 +39,7 @@ import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
 import { pngTextValues } from '../project/photo-metadata';
+import type { SourceTable } from '@shared/csv-source';
 
 /** The project session as a sync uses it. */
 export interface SyncSession {
@@ -415,7 +416,8 @@ export async function sampleSource(
       ...(e instanceof SyncError ? { code: e.code } : {}),
       message: message.replace('was not synced', 'could not be tested'),
       ...raw,
-      ...reply
+      ...reply,
+      ...shownTable(e instanceof SyncError ? e.table : undefined, values)
     };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))
@@ -433,7 +435,8 @@ export async function sampleSource(
       ok: false,
       code: 'invalid',
       message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}`,
-      ...(result.raw ? { raw: result.raw } : {})
+      ...(result.raw ? { raw: result.raw } : {}),
+      ...shownTable(result.table, values)
     };
   const plan = planSourceSync(state, source, result.records, now);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
@@ -448,8 +451,14 @@ export async function sampleSource(
     unpublished: c.unpublished,
     removed: c.removed,
     kept: c.kept,
-    ...droppedLinksOf(result, values)
+    ...droppedLinksOf(result, values),
+    ...shownTable(result.table, values)
   };
+}
+
+/** A sheet's table as a Test shows it (#4556): unless one of its columns' names is one of the user's secrets. */
+function shownTable(table: SourceTable | undefined, values: readonly string[]): { table?: SourceTable } {
+  return table && !holdsSecret(textOf(table.columns.map((c) => [c.label, c.path])), values) ? { table } : {};
 }
 
 /**

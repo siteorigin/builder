@@ -9,6 +9,8 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
+import type { SourceTable } from '@shared/csv-source';
+import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
@@ -78,6 +80,8 @@ export interface RunDeps {
   signal?: AbortSignal;
   /** How a source's server is asked: the platform's fetch, or a test's. */
   fetch?: Fetch;
+  /** How a kind that signs in with nothing reads the web (a sheet's file, #4556): safe-fetch, or a test's. */
+  safeFetch?: SafeFetch;
   env?: AdapterEnv;
 }
 
@@ -217,6 +221,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       return {};
     }
   };
+  /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
+  let table: SourceTable | undefined;
+  const tableView = (): { table?: SourceTable } => (req.mode === 'sample' && table ? { table } : {});
   const failed = (code: SyncFailure, detail?: string, more: { reply?: SourceReply } = {}): SyncReply => ({
     id: req.id,
     ok: false,
@@ -224,6 +231,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     // Taken out before it is cut short, so no part of a secret is left at the cut.
     ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
     ...fetchedView(),
+    ...tableView(),
     ...more
   });
   /**
@@ -275,19 +283,28 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       own = loopbackOrigin(origin) ?? undefined;
       const transport = createTransport(origin, signal, deps.fetch, conditional ? req.conditional : undefined);
       const headers = () => adapter.headers?.(req.config, given) ?? {};
+      const context = () => ({
+        config: req.config,
+        secrets: given,
+        signal,
+        transport,
+        env: deps.env ?? {},
+        ...(deps.safeFetch ? { safeFetch: deps.safeFetch } : {}),
+        table: (t: SourceTable) => void (table = t)
+      });
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.
       const echoed = (v: unknown) => holdsSecretValue(JSON.stringify(v ?? null), secrets);
       const ECHO = 'the source sent back one of the secrets it was sent, which a converter is never given';
       const items = async () => {
-        const read = await adapter.items!({ config: req.config, secrets: given, signal, transport, env: deps.env ?? {} });
+        const read = await adapter.items!(context());
         if (typeof req.converter === 'string' && echoed(read)) throw new AdapterError('invalid', ECHO);
         return read;
       };
       // The records as the kind of source reads them, put in no shape: its mapping and converter are what is being
       // written, so neither may stand between the source and what the assistant reads.
       if (req.mode === 'inspect') {
-        const read = await adapter.items({ config: req.config, secrets: given, signal, transport, env: deps.env ?? {} });
+        const read = await adapter.items(context());
         if (!Array.isArray(read)) return failed('invalid', 'the reader gave no list of records');
         if (read.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
         try {
@@ -315,6 +332,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
                       ? htmlRichText(text, links)
                       : markdownRichText(text, links),
             fetchJson: async (url, init) => {
+              // A kind that reads its records itself has no server a converter may ask.
+              if (adapter.ownFetch)
+                throw new ConverterError('a converter of this kind of source converts the records it is given and asks for no more');
               const r = converterRequest(init as Record<string, unknown>, given, req.adapter);
               let u: URL;
               try {
@@ -443,7 +463,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         records,
         images: [],
         raw: (raw ?? []).map(sampleView),
-        ...(dropped.count ? { droppedLinks: dropped } : {})
+        ...(dropped.count ? { droppedLinks: dropped } : {}),
+        ...tableView()
       };
     } catch {
       return failed('invalid', 'a record cannot be read');
