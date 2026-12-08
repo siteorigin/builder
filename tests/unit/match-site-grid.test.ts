@@ -17,6 +17,7 @@ import {
   VIEWPORT_PRESETS,
   gridTemplateShares,
   gridCapCss,
+  gridItemsSelector,
   parseGridTemplate,
   styleToCss,
   validateStyleValue,
@@ -43,11 +44,19 @@ describe('the Match site grid preset', () => {
     expect(parseGridTemplate('site')).toEqual({ css: TRACKS, fr: [] });
   });
 
-  it('writes the site’s columns and its grid gutter between them, narrowed as the column grid narrows it', () => {
+  it('writes the site’s columns and its grid gutter between them', () => {
     expect(styleToCss('gridTemplate', 'site')).toEqual([
       `grid-template-columns: ${TRACKS}`,
-      `column-gap: min(var(--so-grid-gutter, var(--so-space-lg)), calc((100% - ${COUNT} * 1px) / max(${COUNT} - 1, 1)))`
+      'column-gap: var(--so-grid-gutter, var(--so-space-lg))'
     ]);
+  });
+
+  it('names a grid’s items through the boxes that lay out as none', () => {
+    expect(gridItemsSelector('.g')).toBe('.g > *, .g > [data-so-code] > *, .g > picture > img');
+    // A converted component's stylesheet takes each one whole as global.
+    expect(gridItemsSelector('.g', (s) => `:global(${s})`)).toBe(
+      ':global(.g > *), :global(.g > [data-so-code] > *), :global(.g > picture > img)'
+    );
   });
 
   it('holds the grid’s items to the site’s count, and any other columns to none', () => {
@@ -217,18 +226,6 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     expect(desktop).toMatchObject({ columns: 16, gap: 20 });
   });
 
-  it('narrows a gutter too wide for the site’s columns, as the column grid does, so each keeps a pixel', async () => {
-    const html = pageOf(apply(withColumns('24'), [{ type: 'token.set', tokenId: GRID_GUTTER, value: '80px' }]), {
-      id: 'grid',
-      styles: { base: { layout: 'grid', gridTemplate: 'site' } },
-      children: [{ id: 'a', styles: {} }]
-    });
-    const desktop = (await laidOut(html, ['grid']))[2].grid;
-    expect(desktop.columns).toBe(24);
-    // (1000 - 24) / 23
-    expect(desktop.gap).toBeCloseTo(976 / 23, 1);
-  });
-
   it('keeps an item’s start and span inside a site with fewer columns than it asks for', async () => {
     const html = pageOf(withColumns('4'), {
       id: 'grid',
@@ -287,6 +284,24 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     // Desktop's own six columns take the site's count away: the item spans the five it asks for.
     expect(desktop.a.at).toBe('2-7');
     expect(tablet.a.at).toBe('2-5');
+  });
+
+  it('holds the items to the site’s columns where a container width matches them, and lets them go where it sets its own', async () => {
+    const html = pageOf(withColumns('4'), {
+      id: 'outer',
+      styles: { base: { containerType: 'inline-size' } },
+      children: [
+        {
+          id: 'grid',
+          styles: { base: { layout: 'grid', columns: 6 }, 'cq-wide': { gridTemplate: 'site' } },
+          children: [{ id: 'a', styles: { base: { columnStart: '3', columnSpan: '4' } } }]
+        }
+      ]
+    });
+    // The outer box is 1000px wide: the container's wide range, at every screen size.
+    const desktop = (await laidOut(html, ['grid', 'a']))[2];
+    expect(desktop.grid.columns).toBe(4);
+    expect(desktop.a.at).toBe('3-5');
   });
 
   it('lets an item span as it asks in a grid with columns of its own', async () => {

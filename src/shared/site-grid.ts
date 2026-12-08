@@ -67,8 +67,5 @@ export const GRID_COLUMNS_AT_WIDTH = '--so-grid-columns-at-width';
 export const SITE_GRID_COUNT = `var(${GRID_COLUMNS_AT_WIDTH}, var(--so-grid-columns, 12))`;
 /** The column tracks Match site grid writes: as many equal columns as that count. */
 export const SITE_GRID_TRACKS = `repeat(${SITE_GRID_COUNT}, minmax(0, 1fr))`;
-/**
- * The space between those columns: the site's grid gutter, or its large spacing size, narrowed as the canvas's column
- * grid narrows it when the columns would otherwise have no width left (columnGridLayout): each keeps a pixel.
- */
-export const SITE_GRID_GAP = `min(var(--so-grid-gutter, var(--so-space-lg)), calc((100% - ${SITE_GRID_COUNT} * 1px) / max(${SITE_GRID_COUNT} - 1, 1)))`;
+/** The space between those columns: the site's grid gutter, or its large spacing size. */
+export const SITE_GRID_GAP = 'var(--so-grid-gutter, var(--so-space-lg))';

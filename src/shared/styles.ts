@@ -3040,10 +3040,12 @@ export function gridCapCss(propId: string, raw: StyleValue): string | null {
 }
 
 /**
- * The items of the element `selector` names: its children, and in the editor the root inside each code component's
- * `display: contents` wrapper, which a property that is not inherited would otherwise stop at.
+ * The items of the element `raw` names, each selector made whole by `wrap` (a converted component's `:global()`): its
+ * children, and the boxes inside the `display: contents` ones a property that is not inherited would otherwise stop
+ * at, the root inside a code component's wrapper in the editor and a responsive picture's image.
  */
-export const gridItemsSelector = (selector: string): string => `:is(${selector}) > *, :is(${selector}) > [data-so-code] > *`;
+export const gridItemsSelector = (raw: string, wrap: (sel: string) => string = (sel) => sel): string =>
+  [`${raw} > *`, `${raw} > [data-so-code] > *`, `${raw} > picture > img`].map(wrap).join(', ');
 /** The number an item's start line clamps to, for its span to end by the grid's last line: unset for no number. */
 const COLUMN_FROM_VAR = '--_so-column-from';
 /** A start line `n` no further than the matched grid's last column. Unclamped in any other grid. */
