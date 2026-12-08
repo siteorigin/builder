@@ -139,7 +139,7 @@ export interface CrawlerRoute {
 export function crawlerPathMatchesRoutes(
   pattern: string | readonly string[],
   routes: readonly CrawlerRoute[]
-): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[]; someCatalogue: string[] } {
+): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[]; someCatalogue: string[]; query: boolean } {
   const patterns = typeof pattern === 'string' ? [pattern] : pattern;
   const matched: CrawlerRoute[] = [];
   const catalogue: string[] = [];
@@ -172,7 +172,9 @@ export function crawlerPathMatchesRoutes(
     if (patterns.some((p) => SAMPLE_HANDLES.every((h) => crawlerPathMatches(p, `${folder}${h}/`)))) catalogue.push(r.title);
     else if (patterns.some(inside)) someCatalogue.push(r.title);
   }
-  return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue };
+  // A rule with a query closes addresses no page is counted by, such as a search's results.
+  const query = patterns.some((p) => p.includes('?'));
+  return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue, query };
 }
 
 /** Handles no rule picks out by chance: a rule closing both closes every page of the kind. */

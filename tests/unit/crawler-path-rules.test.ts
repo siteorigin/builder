@@ -126,6 +126,9 @@ describe('crawlerPathMatchesRoutes', () => {
     expect(both.matched.map((r) => r.route)).toEqual(['/about/', '/files/menu.pdf/', '/archive/']);
     expect(both.noindex.map((r) => r.route)).toEqual(['/about/', '/archive/']);
     expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).matched).toEqual([]);
+    // A query's addresses are no page's: such a rule is told as closing them, never as matching nothing.
+    expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).query).toBe(false);
+    expect(crawlerPathMatchesRoutes('/search/?q=', ROUTES)).toMatchObject({ matched: [], query: true });
     expect(crawlerPathMatchesRoutes('/$', ROUTES).matched.map((r) => r.route)).toEqual(['/']);
   });
 
