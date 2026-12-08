@@ -663,6 +663,7 @@
     padding: 4px 8px;
     border-radius: var(--r-sm);
     color: var(--text);
+    font-size: 12px;
     font-weight: 400;
     cursor: pointer;
   }
@@ -681,22 +682,22 @@
   .style-select.style-pick option::checkmark {
     color: var(--accent-text);
   }
+  /* A group's name, as OptionSelect's: muted and small over its options, a rule between groups. */
   .style-select.style-pick optgroup {
     margin-top: 2px;
-    padding-top: 4px;
+    padding: 4px 0 0 8px;
     border-top: 1px solid var(--border);
-    font-weight: 400;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
   }
   .style-select.style-pick optgroup:first-child {
     margin-top: 0;
     padding-top: 0;
     border-top: 0;
   }
-  .style-select.style-pick legend {
-    padding: 4px 8px 2px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--text-3);
+  .style-select.style-pick optgroup option {
+    margin-inline-start: -8px;
   }
   @media (forced-colors: active) {
     .style-select.style-pick option:is(:hover, :focus-visible) {

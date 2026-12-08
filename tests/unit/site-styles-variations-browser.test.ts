@@ -260,6 +260,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     it('takes a look chosen off when its save is refused', async () => {
       await call('mount', created());
       await expect.poll(pressed).toEqual(['Foundation default']);
+      await page.evaluate(() => ((window as unknown as { answer: unknown }).answer = { ok: false, revision: 1, errors: ['Refused'] }));
       await tile('Night').click();
       await expect.poll(applied).toBe(1);
       await expect.poll(async () => (await told()).at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:chosen']);

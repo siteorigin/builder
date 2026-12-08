@@ -2,7 +2,7 @@ import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { describeClipPath } from '@shared/clip-path';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -1834,6 +1834,36 @@ function Control({
     },
     [here]
   );
+  /**
+   * A list's options pointed at (see onPoint): a customizable select's open list is on the page, so the option the
+   * pointer is on, or the keys moved to, is told as it changes; the list closing hands focus back to the select, which
+   * takes it off. `sets` says what an option sets (undefined: nothing shows early). `end` takes it off once a choice is
+   * saved, so the save's own pick shows before the option pointed at goes.
+   */
+  const pointing = (sets: (v: string) => StyleValue | undefined) => {
+    const point = (v: string | null) => {
+      const to = v === null ? undefined : sets(v);
+      const key = to === undefined ? null : (v as string);
+      if (key === pointedAt.current) return;
+      pointedAt.current = key;
+      onPointRef.current?.(to ?? null);
+    };
+    const at = (list: HTMLSelectElement, el: EventTarget) => {
+      if (el instanceof HTMLOptionElement && list.matches(':open')) point(el.disabled ? null : el.value);
+    };
+    return {
+      end: () => point(null),
+      events: {
+        onPointerOver: (e: PointerEvent<HTMLSelectElement>) => at(e.currentTarget, e.target),
+        onPointerOut: (e: PointerEvent<HTMLSelectElement>) => {
+          const to = e.relatedTarget;
+          if (e.target instanceof HTMLOptionElement && !(to instanceof HTMLOptionElement && e.currentTarget.contains(to))) point(null);
+        },
+        onFocus: (e: FocusEvent<HTMLSelectElement>) => (e.target === e.currentTarget ? point(null) : at(e.currentTarget, e.target)),
+        onBlur: (e: FocusEvent<HTMLSelectElement>) => !e.currentTarget.contains(e.relatedTarget as Node | null) && point(null)
+      }
+    };
+  };
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
   const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides);
   const set = value !== undefined;
@@ -1931,11 +1961,17 @@ function Control({
       />
     );
   if (def.kind === 'enum' || def.kind === 'focus') {
+    // Its presets, pointed at, show before one is chosen.
+    const presets = pointing((v) => (def.options!.some((o) => o.value === v) ? v : undefined));
     return (
       <select
-        className={`select sm grow style-select${state}`}
+        className={`select sm grow style-select style-pick${state}`}
         value={set ? String(value) : ''}
-        onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
+        onChange={(e) => {
+          onSet(e.target.value === '' ? null : e.target.value);
+          presets.end();
+        }}
+        {...presets.events}
         aria-label={label}
         aria-describedby={describedBy}
       >
@@ -2122,17 +2158,7 @@ function Control({
       : v && v !== 'custom' && v !== 'newprop' && !v.startsWith('prop:') && def.options?.some((o) => o.value === v)
         ? v
         : undefined;
-  // One option pointed at, at most: told only as it changes.
-  const point = (v: string | null) => {
-    const value = v === null ? undefined : listed(v);
-    const key = value === undefined ? null : (v as string);
-    if (key === pointedAt.current) return;
-    pointedAt.current = key;
-    onPointRef.current?.(value ?? null);
-  };
-  const pointAt = (el: EventTarget) => {
-    if (el instanceof HTMLOptionElement && picker.current?.matches(':open')) point(el.disabled ? null : el.value);
-  };
+  const options = pointing(listed);
   // The field that takes the custom value as it is written.
   const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) => (
     <CustomValueInput
@@ -2181,17 +2207,9 @@ function Control({
                 if (carried) onNewProperty?.(value);
               } else onSet(v);
               // The choice shows as its own pick now (its save's), so the option pointed at comes off with nothing between.
-              point(null);
+              options.end();
             }}
-            // The open list's options (a customizable select's are on the page): the one the pointer is on, or the keys
-            // moved to, shows on the canvas before it is chosen. The list closing hands focus back to the select.
-            onPointerOver={(e) => pointAt(e.target)}
-            onPointerOut={(e) => {
-              const to = e.relatedTarget;
-              if (e.target instanceof HTMLOptionElement && !(to instanceof HTMLOptionElement && e.currentTarget.contains(to))) point(null);
-            }}
-            onFocus={(e) => (e.target === e.currentTarget ? point(null) : pointAt(e.target))}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && point(null)}
+            {...options.events}
           >
             {ghost}
             {def.options?.map((o) => (
