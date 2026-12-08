@@ -71,7 +71,7 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     expect(coverFile('business', 'about', 'phone')).toBe('covers/phone.business.about.webp');
     expect(coverFile('business', 'about', 'desktop')).toBe('covers/desktop.business.about.webp');
     // A kit named as a computer reserves a name (CON on Windows) still makes a file a theme can be installed with.
-    expect(() => safeEntryPath(`con/${coverFile('con', 'nul', 'phone')}`, false, true)).not.toThrow();
+    expect(() => safeEntryPath(coverFile('con', 'nul', 'phone'), false, true)).not.toThrow();
     // IDs as long as they may be are shortened, and kept apart.
     const long = 'k'.repeat(80);
     const files = ['a', 'b'].map((p) => coverFile(long, p.repeat(80), 'desktop'));

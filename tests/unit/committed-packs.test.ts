@@ -209,9 +209,16 @@ describe('the committed theme releases', () => {
     const read = (r: (typeof LOCKED_RELEASES)[number]) =>
       JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
     const [foundation, alt] = ['foundation', 'foundation-alt'].map((id) => read(LOCKED_RELEASES.find((r) => r.id === id)!));
-    // The thumbnails are drawn in each pack's own tokens, so only their file contents differ: the paths and the fonts are the same.
+    // The thumbnails and kit covers are drawn in each pack's own tokens, so only their file contents differ: the paths and
+    // the fonts are the same, and a cover's alt text differs only in the pack's name.
     const OWN = new Set(['id', 'name', 'description', 'devOnly', 'tokens', 'components', 'files']);
-    const shared = (m: PackManifest) => Object.fromEntries(Object.entries(m).filter(([k]) => !OWN.has(k)));
+    const shared = (m: PackManifest) =>
+      Object.fromEntries(
+        Object.entries({
+          ...m,
+          siteKits: m.siteKits?.map((k) => ({ ...k, covers: k.covers?.map((c) => ({ ...c, alt: c.alt.replace(m.name, '<pack>') })) }))
+        }).filter(([k]) => !OWN.has(k))
+      );
     expect(shared(alt)).toEqual(shared(foundation));
     // The same tokens in the same order, differing in value at most.
     const valueless = (m: PackManifest) => m.tokens.map(({ value: _value, ...t }) => t);
