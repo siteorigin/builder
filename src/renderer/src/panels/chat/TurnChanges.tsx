@@ -146,6 +146,7 @@ export function TurnChanges({
     // Taking back the last of the turn: the card reads as undone, without this list, so focus goes to the card.
     const last = !items || left.every((r) => items.includes(r));
     const card = head.current?.closest<HTMLElement>('.result-card');
+    const list = head.current?.closest<HTMLElement>('.turn-changes');
     setBusy(true);
     try {
       const r = await revertAiTurn(entryId, reviewedAt(snap), snap, keys);
@@ -153,7 +154,7 @@ export function TurnChanges({
       setSaid(items?.length === 1 ? `Undone: ${items[0].name}. The turn’s other changes stay.` : 'The turn’s changes were undone.');
       // Its buttons have gone: focus stays on the row, or the list, or the card once the list goes with them.
       // Only while focus has not gone elsewhere meanwhile.
-      const lost = () => !document.activeElement || document.activeElement === document.body || !!card?.contains(document.activeElement);
+      const lost = () => !document.activeElement || document.activeElement === document.body || !!list?.contains(document.activeElement);
       if (last)
         requestAnimationFrame(() => card?.isConnected && lost() && card.querySelector<HTMLElement>('button:not(:disabled)')?.focus());
       else if (items?.length === 1) toggles.current.get(items[0].key)?.focus();

@@ -29,7 +29,7 @@ const row = (over: Partial<AiTurnRow>): AiTurnRow => ({
 
 describe('a turn’s changes on its card (#4549)', () => {
   it('says where each change stands: undone on its own, kept, waiting to be kept when asked to be asked, or applied', () => {
-    const at = { undone: new Set(['a']), kept: ['a', 'b'], ask: true };
+    const at = { undone: new Set(['a', 'd']), kept: ['a', 'b'], ask: true };
     expect(rowStanding('a', at)).toBe('undone');
     expect(rowStanding('b', at)).toBe('kept');
     expect(rowStanding('c', at)).toBe('pending');
@@ -37,6 +37,9 @@ describe('a turn’s changes on its card (#4549)', () => {
     // Kept stays kept, and undone undone, once the author is no longer asked.
     expect(rowStanding('b', { ...at, ask: false })).toBe('kept');
     expect(rowStanding('a', { ...at, ask: false })).toBe('undone');
+    // Undone without having been kept first, whether asked or not.
+    expect(rowStanding('d', at)).toBe('undone');
+    expect(rowStanding('d', { ...at, ask: false })).toBe('undone');
   });
 
   it('counts the lines of code, else of each text changed from one value to another, and none of a change without either', () => {
@@ -148,6 +151,9 @@ describe('a turn’s changes on its card (#4549)', () => {
       target: { label: '/api/lead', view: { kind: 'siteSettings', group: 'deployment', section: 'site-endpoints' } }
     });
     expect(rowTarget(endpoint, [{ label: 'Renamed the site', view: { kind: 'siteSettings', group: 'details', field: 'name' } }])).toEqual(
+      endpoint.target
+    );
+    expect(rowTarget(endpoint, [{ label: 'Set the region', view: { kind: 'siteSettings', group: 'deployment' } }])).toEqual(
       endpoint.target
     );
   });
