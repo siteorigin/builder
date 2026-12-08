@@ -5108,6 +5108,103 @@ describe('page scope (#513)', () => {
     }
   );
 
+  it.each([true, false])(
+    'lets a small site run write, place, read and patch a new code component once it opens components, Developer mode %s (#4920)',
+    async (codeEnabled) => {
+      const createsCode = (req: CanonicalModelRequest) =>
+        JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {}).includes('"component.createCode"');
+      const names = (req: CanonicalModelRequest) => req.tools.map((t) => t.name);
+      const resultOf = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+      const source = '<script>\n  let { label = \'Soon\' } = $props();\n</script>\n\n<p class="countdown">{label}</p>\n';
+      const patched = source.replace('<p class="countdown">', '<p class="countdown" aria-live="polite">');
+      let id = '';
+      let read = { hash: '', revision: -1 };
+      const results: Array<{ ok?: boolean; error?: unknown }> = [];
+      const env = await setup(
+        [
+          (req) => {
+            // Nothing in the words opens the group: the model asks for it.
+            expect(createsCode(req)).toBe(false);
+            return [call('t1', 'request_tools', { groups: ['components'] })];
+          },
+          ...(codeEnabled
+            ? [
+                (req: CanonicalModelRequest) => {
+                  expect(createsCode(req)).toBe(true);
+                  expect(names(req)).toEqual(expect.arrayContaining(['upsert_managed_component', 'read_source', 'apply_source_patch']));
+                  expect(req.system).toContain('component.createCode');
+                  expect(req.system).toContain('Svelte 5 runes mode');
+                  return [
+                    call('c1', 'apply_operations', {
+                      expectedRevision: env.session.revision,
+                      operations: [
+                        {
+                          type: 'component.createCode',
+                          name: 'Countdown',
+                          source,
+                          properties: { label: { type: 'string', label: 'Label', default: 'Soon' } }
+                        }
+                      ]
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  id = Object.values(env.session.state.components).find((d) => d.name === 'Countdown')?.id ?? '';
+                  return [call('p1', 'upsert_page_with_sections', { slug: '/', sections: [{ componentId: id }] })];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  return [call('r1', 'read_source', { definitionId: id })];
+                },
+                (req: CanonicalModelRequest) => {
+                  read = resultOf(req);
+                  return [
+                    call('s1', 'apply_source_patch', {
+                      definitionId: id,
+                      scope: { kind: 'site' },
+                      expectedRevision: read.revision,
+                      expectedHash: read.hash,
+                      source: patched
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  return finish('Added the countdown.');
+                }
+              ]
+            : [
+                (req: CanonicalModelRequest) => {
+                  // Without Developer mode the group brings the managed component tool alone: no code is written or read.
+                  expect(createsCode(req)).toBe(false);
+                  expect(names(req)).toContain('upsert_managed_component');
+                  expect(names(req)).not.toContain('read_source');
+                  expect(names(req)).not.toContain('apply_source_patch');
+                  return finish('Code needs Developer mode.');
+                }
+              ])
+        ],
+        { codeEnabled, capabilities: { toolCalling: 'constrained-json' } }
+      );
+      // A whole-site run from the start, in words that name neither a component nor Svelte.
+      const { result } = await env.run('Ajoute un compte à rebours sur mesure à l’accueil.', { scope: 'site' });
+      expect(env.adapter.requests).toHaveLength(codeEnabled ? 6 : 2);
+      if (!codeEnabled) {
+        expect(result, JSON.stringify(result)).toMatchObject({ status: 'no-changes', needs: 'developer-mode' });
+        expect(Object.values(env.session.state.components).some((d) => d.kind === 'code' && d.owner === 'project')).toBe(false);
+        return;
+      }
+      expect(result?.status, JSON.stringify(result)).toBe('completed');
+      for (const r of results) expect(r.error, JSON.stringify(r)).toBeUndefined();
+      const def = env.session.state.components[id];
+      expect(def).toMatchObject({ kind: 'code', owner: 'project', name: 'Countdown' });
+      expect(def.source).toBe(patched);
+      const home = env.session.state.pages[env.session.state.site.homePageId];
+      expect(Object.values(home.nodes).some((n) => n.kind === 'instance' && n.definitionId === id)).toBe(true);
+    }
+  );
+
   it('keeps Shopify sections available to a small model when the author asks for them', async () => {
     const pageTool = (request: CanonicalModelRequest) =>
       JSON.stringify(request.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);

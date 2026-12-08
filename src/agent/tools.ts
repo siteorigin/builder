@@ -2494,8 +2494,6 @@ function runTools(opts: {
   focused?: boolean;
   /** The selection a run started from, once the user has let it change more. */
   widened?: SelectionTarget | null;
-  /** The run started limited to one page and the user has since let it change the whole site. */
-  widenedFromPage?: boolean;
   /** Several layers selected together in this page's or design's tree (#2064), which the run is limited to: the
    *  operations address each by its ID, where the one-element tools would reach only the selection among them. */
   group?: OwnerRef | null;
@@ -2790,10 +2788,11 @@ function runTools(opts: {
       ? (selectionTools(state, opts.widened, { widened: true }) ?? []).filter((t) => t.name === 'style_selected_element')
       : [];
   // A small model's page tool changes top-level sections alone: it may update only what it can then change.
-  // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
-  // in code: that one operation, and the page tool places what it made.
+  // A whole-site run asked for a component (its components group open) or for Svelte can also write it in code, in
+  // Developer mode (#4920): that one operation, and the page tool places what it made. A page run reaches this only once
+  // the author let it widen.
   const code =
-    focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest)
+    focused && codeEnabled && (opts.componentRequest || opts.svelteRequest)
       ? toolDefinitions({
           codeEnabled,
           definitionOps: false,

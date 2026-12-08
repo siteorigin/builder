@@ -105,7 +105,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   ],
   preview: ['set_preview'],
   undo_redo: ['step_history'],
-  // The managed component tool, and the one code operation a small run widened from a page writes one with.
+  // The managed component tool, and the one code operation a small site run writes one with in Developer mode (#4920).
   components: ['upsert_managed_component', 'apply_operations'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],

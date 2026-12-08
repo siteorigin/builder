@@ -1693,7 +1693,6 @@ export class Orchestrator extends ConversationStore {
     let authority: Authority = await withCodePartTexts(session, requestAuthority(userMsg.context, session.state));
     /** What the selected part of a code component shows, read as the request started: the tools and the context say it too. */
     const partTexts = authority.kind === 'selection' ? authority.part?.texts : undefined;
-    const startedOnPage = authority.kind === 'page';
     const startedSite = authority.kind === 'site';
     /** The collection layout open on the canvas as the request was sent: what it is about, even once it may change more (#1961). */
     const shownLayout: { owner: LayoutOwner; label: string } | null =
@@ -2164,7 +2163,6 @@ export class Orchestrator extends ConversationStore {
               // A part of a placement (as the run's authority reads it) never changes its component's design.
               ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
               widened: authority.kind === 'site' ? selected : null,
-              widenedFromPage: startedOnPage && authority.kind === 'site',
               capabilities: toolCaps,
               codeEnabled,
               // Contract edits are visual changes to managed components: offered whenever the run may change a component's
