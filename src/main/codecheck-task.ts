@@ -67,9 +67,18 @@ export interface CodecheckValues {
 export type CodecheckAnswer = { ok: true; value: CodecheckValues[keyof CodecheckValues] } | { ok: false; why: 'incomplete' | 'failed' };
 
 /**
+ * Comments, which import nothing, so their text is never asked about: an HTML one in the markup, a block or line one in
+ * the code (a `//` after a colon, a URL's, starts none). One cut wrongly hides an import, which the check then asks
+ * about unanswered: it is made in the main process.
+ */
+const COMMENTS = /<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(^|[^:])\/\/[^\n]*/g;
+const withoutComments = (code: string): string => code.replace(COMMENTS, (_, before?: string) => before ?? ' ');
+
+/**
  * The check's options for a worker (see the module's comment): `resolve`, `modules` and `generated` asked here about
  * every path the code's imports name, as check() asks them, and those of each project component a strict check follows
- * the imports into, and theirs in turn. Each is asked once.
+ * the imports into, and theirs in turn. Each is asked once, and the component itself (`filename`) is never followed
+ * into, as check() never follows it.
  */
 export function checkSnapshot(source: string, opts: CheckOptions): CheckSnapshot {
   const { resolve, modules, generated, tokens, packages, ...plain } = opts;
@@ -77,7 +86,7 @@ export function checkSnapshot(source: string, opts: CheckOptions): CheckSnapshot
   const found = new Map<string, boolean>();
   const made = new Map<string, boolean>();
   const read = (code: string, strict: boolean) => {
-    for (const spec of importTextSpecs(code)) {
+    for (const spec of importTextSpecs(withoutComments(code))) {
       const at = resolveSpec(spec);
       if (at === null) continue;
       // check(): a strict import of a project file the app generates (`generated`).
@@ -91,7 +100,14 @@ export function checkSnapshot(source: string, opts: CheckOptions): CheckSnapshot
           if (there) break;
         }
       // checkSibling(): a project component strict code imports, checked under the strict policy in its turn.
-      if (strict && resolve && importAllowed(spec, true) && at.startsWith(`${COMPONENT_DIR}/`) && !sources.has(at)) {
+      if (
+        strict &&
+        resolve &&
+        importAllowed(spec, true) &&
+        at.startsWith(`${COMPONENT_DIR}/`) &&
+        at !== opts.filename &&
+        !sources.has(at)
+      ) {
         const sibling = resolve(at) ?? null;
         sources.set(at, sibling);
         if (sibling !== null) read(sibling, true);
@@ -132,6 +148,24 @@ export function checkOptionsFrom(snapshot: CheckSnapshot): { opts: CheckOptions;
     },
     missed: () => missed
   };
+}
+
+/** Whether `value` has the shape a task of `kind` comes to: a worker's answer of any other is no answer. */
+export function fitsTask(kind: CodecheckTask['kind'], value: unknown): boolean {
+  const list = Array.isArray(value);
+  switch (kind) {
+    case 'check':
+    case 'packManifest':
+      return list;
+    case 'manifestProblems':
+    case 'axisProblems':
+      return value === null || list;
+    case 'propsTaken':
+    case 'contractNames':
+      return value === null || (typeof value === 'object' && !list);
+    default:
+      return false;
+  }
 }
 
 /** Run one task as the main process would have (a worker's side). Never rejects. */

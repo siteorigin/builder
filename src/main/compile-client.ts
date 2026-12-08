@@ -48,12 +48,28 @@ export interface CompilePool {
  */
 export const FILES_PER_WORKER = 8;
 /**
- * Checks of authored code are shared out the same way, a worker for each this many checks of one component's code
- * (taskCost): each compiles it both ways, as two or three files of a build check do, and parses it besides.
+ * Checks of authored code are shared out the same way, a worker for each this many checks of a component's code of
+ * ordinary size (taskCost): each compiles it both ways, as two or three files of a build check do, and parses it
+ * besides. A few such checks take less than starting another worker; large components spread sooner.
  */
 export const CHECKS_PER_WORKER = 4;
-/** What a task takes of a worker, against a check of one component's code: the others parse it and walk it once. */
-const taskCost = (task: CodecheckTask): number => (task.kind === 'check' || task.kind === 'packManifest' ? 1 : 0.25);
+/** The characters of code a check takes about as long for as any smaller component's. */
+export const CHECK_SIZE = 4000;
+/**
+ * What a task takes of a worker, against a check of a component's code of ordinary size: more for larger code, and a
+ * quarter for a task that only parses it and walks it once.
+ */
+function taskCost(task: CodecheckTask): number {
+  const size = (source: string | undefined) => Math.max(1, (source?.length ?? 0) / CHECK_SIZE);
+  switch (task.kind) {
+    case 'check':
+      return size(task.source);
+    case 'packManifest':
+      return task.components.reduce((sum, c) => sum + size(c.source), 0);
+    default:
+      return size(task.source) / 4;
+  }
+}
 
 interface Slot {
   worker: CompileWorkerHandle | null;
@@ -156,6 +172,8 @@ export function createCompilePool(
   ): Promise<Array<R | undefined>> => {
     const out: Array<R | undefined> = new Array(items.length).fill(undefined);
     if (stopped || !items.length) return out;
+    // Never more workers than items: one with no share would start for nothing.
+    n = Math.min(n, items.length);
     // The first workers, already running, before any other is started; the items dealt out in turn so they get alike
     // shares of a site's pages, entries and components.
     const parts = Array.from({ length: n }, () => [] as T[]);

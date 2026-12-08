@@ -39,11 +39,16 @@ function collect() {
 port.on('message', async ({ data: m }) => {
   try {
     if ('checks' in m) {
-      // A load that failed is tried again with the next batch, rather than failing every batch after it.
-      const { runCodecheckTask } = await (checks ??= import('./codecheck-task').catch((e: unknown) => {
-        checks = null;
-        throw e;
-      }));
+      let runCodecheckTask: (typeof import('./codecheck-task'))['runCodecheckTask'];
+      try {
+        ({ runCodecheckTask } = await (checks ??= import('./codecheck-task')));
+      } catch (e) {
+        // A module that failed to load stays failed in this process, so it ends once it has said so: the next batch of
+        // checks gets a fresh worker, and this one's go to the main process.
+        port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+        setImmediate(() => process.exit(1));
+        return;
+      }
       const answers = [];
       for (const task of m.checks) answers.push(await runCodecheckTask(task));
       port.postMessage({ id: m.id, ok: true, answers });

@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { CORE_TOKEN_VARS } from '@catalogue/token-reads';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
 import * as here from '../../src/main/codecheck';
-import { checkSnapshot, runCodecheckTask, type CodecheckTask } from '../../src/main/codecheck-task';
+import { checkSnapshot, runCodecheckTask, type CodecheckAnswer, type CodecheckTask } from '../../src/main/codecheck-task';
 import {
   checkSvelteSource,
   codeAxisPropProblems,
@@ -24,7 +24,7 @@ import {
   packManifestProblems,
   useCompileWorkers
 } from '../../src/main/codecheck-offload';
-import { CHECKS_PER_WORKER, createCompilePool, type CompilePool } from '../../src/main/compile-client';
+import { CHECK_SIZE, CHECKS_PER_WORKER, createCompilePool, type CompilePool } from '../../src/main/compile-client';
 import { compileFile, type CompileReply, type CompileRequest } from '../../src/main/compile-file';
 import { svelteCompiler } from '../../src/main/lazy-packages';
 import { ProjectSession } from '../../src/main/project/session';
@@ -45,11 +45,11 @@ type How = 'answer' | 'crash' | 'hang' | 'refuse';
 class Worker {
   static all: Worker[] = [];
   requests: CompileRequest[] = [];
-  private listeners: Record<string, Array<(m?: unknown) => void>> = {};
+  private listeners: Record<string, Array<(m?: any) => void>> = {};
   constructor(private how: How) {
     Worker.all.push(this);
   }
-  on(event: string, fn: (m?: unknown) => void) {
+  on(event: string, fn: (m?: any) => void) {
     (this.listeners[event] ??= []).push(fn);
     return this;
   }
@@ -183,6 +183,44 @@ describe('a check made in a worker (#4280)', () => {
     expect(checksSent()).toHaveLength(1);
   });
 
+  it('is no answer when only a file the import may be goes unasked', async () => {
+    // Not strict: no component is followed, so only `modules` is asked, about a path the text never names.
+    const source = `<script>\n\timport { a } from '\\u002e/gone.js';\n</script>\n\n<p>{a}</p>\n`;
+    const opts = { modules };
+    expect((await here.checkSvelteSource(source, opts)).map((p) => p.message)).toEqual([
+      expect.stringContaining('not a file in this project')
+    ]);
+    expect(await runCodecheckTask({ kind: 'check', source, opts: checkSnapshot(source, opts) })).toEqual({ ok: false, why: 'incomplete' });
+  });
+
+  it('asks nothing about imports in comments, nor follows a strict import back into the component itself', () => {
+    const files = vi.fn((p: string) => p in SIBLINGS);
+    const source = `<script>\n\t// import Old from './Old.svelte';\n\t/* import { x } from './x.js'; */\n\tconst site = 'https://example.com'; import Card from './Card.svelte';\n</script>\n\n<!-- import './gone.js' -->\n<Card />\n`;
+    checkSnapshot(source, { modules: files });
+    expect(files.mock.calls.map(([p]) => p)).toEqual([`${CUSTOM}/Card.svelte`]);
+    // Card imports the component checked, which check() never follows back into.
+    const asked = vi.fn((p: string) =>
+      p === `${CUSTOM}/Card.svelte` ? `<script>\n\timport Self from './Self.svelte';\n</script>\n<Self />\n` : 'x'
+    );
+    const self = `<script>\n\timport Card from './Card.svelte';\n</script>\n\n<Card />\n`;
+    checkSnapshot(self, { strict: true, filename: `${CUSTOM}/Self.svelte`, resolve: asked });
+    expect(asked.mock.calls).toEqual([[`${CUSTOM}/Card.svelte`]]);
+  });
+
+  it('uses what a worker answers, and checks here an answer of the wrong shape', async () => {
+    const [, source, opts] = CASES[0];
+    const told: CodecheckAnswer[] = [{ ok: true, value: [{ severity: 'warning', message: 'From the worker.' }] }];
+    const pool = { check: vi.fn(async () => told), compile: vi.fn(async () => ({ outcomes: [{ message: 'From the worker.' }], runs: 2 })) };
+    useCompileWorkers(pool);
+    expect(await checkSvelteSource(source, opts)).toEqual([{ severity: 'warning', message: 'From the worker.' }]);
+    expect((await compileFiles([['a.svelte', '<p>x</p>\n']])).map((read) => read())).toEqual([{ message: 'From the worker.' }]);
+    for (const wrong of [{ ok: true, value: '' }, { ok: true, value: null }, { ok: true }, null, 'yes']) {
+      told[0] = wrong as unknown as CodecheckAnswer;
+      expect(await checkSvelteSource(source, opts)).toEqual(await here.checkSvelteSource(source, opts));
+    }
+    expect(pool.check).toHaveBeenCalledTimes(6);
+  });
+
   it('gives each other check what the main process gives', async () => {
     workers();
     const source = CASES[3][1];
@@ -229,6 +267,7 @@ describe('checks no worker answers for (#4280)', () => {
     const [, source, opts] = CASES[0];
     const expected = await here.checkSvelteSource(source, opts);
     expect(await checkSvelteSource(source, opts)).toEqual(expected);
+    workers();
     useCompileWorkers(null);
     expect(await checkSvelteSource(source, opts)).toEqual(expected);
     expect(checksSent()).toEqual([]);
@@ -243,7 +282,7 @@ describe('checks no worker answers for (#4280)', () => {
     expect(expected[1]).not.toBeNull();
     for (const how of ['answer', 'crash'] as const) {
       workers(how);
-      expect(await compileFiles(files)).toEqual(expected);
+      expect((await compileFiles(files)).map((read) => read())).toEqual(expected);
       expect(Worker.all.flatMap((w) => w.requests).filter((r) => 'files' in r)).toHaveLength(1);
     }
   });
@@ -260,6 +299,18 @@ describe('a batch of checks (#4280)', () => {
     // Two workers, each with half the checks, in one batch each.
     expect(Worker.all.map((w) => w.requests.length)).toEqual([1, 1]);
     expect(Worker.all.map((w) => (w.requests[0] as { checks: unknown[] }).checks.length)).toEqual([CHECKS_PER_WORKER, CHECKS_PER_WORKER]);
+  });
+
+  it('keeps a few checks of ordinary code to one worker, and spreads two of large code', async () => {
+    const small = (n: number) => `<p>${n}</p>\n`;
+    const large = (n: number) => `<p>${n}</p>\n<!-- ${'x'.repeat(CHECK_SIZE * CHECKS_PER_WORKER)} -->\n`;
+    workers('answer', { size: 3 });
+    await Promise.all([small(1), small(2)].map((s) => checkSvelteSource(s)));
+    expect(Worker.all).toHaveLength(1);
+    workers('answer', { size: 3 });
+    const got = await Promise.all([large(1), large(2)].map((s) => checkSvelteSource(s)));
+    expect(got).toEqual(await Promise.all([large(1), large(2)].map((s) => here.checkSvelteSource(s))));
+    expect(Worker.all.map((w) => w.requests.length)).toEqual([1, 1]);
   });
 
   it('read in order asks for them all at once with workers, and one at a time without', async () => {
@@ -280,6 +331,21 @@ describe('a batch of checks (#4280)', () => {
     });
     expect(await failing[0]()).toBe(1);
     await new Promise((r) => setTimeout(r, 5));
+    // One that is read fails when it is read.
+    await expect(failing[1]()).rejects.toThrow('later');
+  });
+
+  it('makes here only the checks of the items read, when the workers answer none', async () => {
+    workers('crash');
+    const asked = vi.fn((p: string) => SIBLINGS[p]);
+    const sources = [1, 2, 3].map((n) => `<script>\n\timport Card from './Card.svelte';\n</script>\n\n<Card title="${n}" />\n`);
+    const reads = inOrder(sources, (s) => checkSvelteSource(s, { strict: true, resolve: asked }));
+    // Each asked about its import as it went to the workers.
+    expect(asked).toHaveBeenCalledTimes(3);
+    expect(await reads[0]()).toEqual(await here.checkSvelteSource(sources[0], { strict: true, resolve }));
+    await new Promise((r) => setTimeout(r, 30));
+    // The first was then checked here, asking again; the two never read were not.
+    expect(asked).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -309,11 +375,13 @@ describe('a change of several code components checked in the workers (#4280)', (
   }
 
   it('refuses at the first component with a problem, as the main process does, with every check sent at once', async () => {
-    const ops = [create('First', OK(1)), create('Second', FETCHES(2)), create('Third', OK(3)), create('Fourth', FETCHES(4))];
-    for (let i = 5; i <= CHECKS_PER_WORKER * 2; i++) ops.push(create(`More${i}`, OK(i)));
+    // Twelve checks go to three workers in turn: Fourth's to the first (which answers last), Sixth's to the third.
+    const ops = Array.from({ length: CHECKS_PER_WORKER * 3 }, (_, i) =>
+      i === 3 ? create('Fourth', FETCHES(4)) : i === 5 ? create('Sixth', FETCHES(6)) : create(`C${i + 1}`, OK(i + 1))
+    );
     const alone = await apply(ops);
     expect(alone.r.ok).toBe(false);
-    expect(alone.r.error?.message).toMatch(/^The code for "Second" has problems: .*network requests/);
+    expect(alone.r.error?.message).toMatch(/^The code for "Fourth" has problems: .*network requests/);
     expect(alone.saved).toBe(false);
 
     workers('answer', { size: 3 });
@@ -323,13 +391,14 @@ describe('a change of several code components checked in the workers (#4280)', (
     // Contract names for each source, then every component's check, each batch shared between the workers.
     const checks = shared.sent.filter((t) => t.kind === 'check');
     expect(checks).toHaveLength(ops.length);
-    expect(
-      Worker.all.filter((w) => w.requests.some((r) => 'checks' in r && r.checks.some((t) => t.kind === 'check'))).length
-    ).toBeGreaterThan(1);
+    expect(Worker.all.filter((w) => w.requests.some((r) => 'checks' in r && r.checks.some((t) => t.kind === 'check')))).toHaveLength(3);
 
     // One worker crashing, another refusing: the same refusal, from the checks the main process made in their place.
     workers(['answer', 'crash', 'refuse'], { size: 3 });
-    expect((await apply(ops)).r).toEqual(alone.r);
+    const mixed = await apply(ops);
+    expect(Worker.all).toHaveLength(3);
+    expect(mixed.r).toEqual(alone.r);
+    expect(mixed.saved).toBe(false);
   });
 
   it('saves a batch whose code all passes, and tells the assistant of its motion, as the main process does', async () => {
@@ -345,6 +414,7 @@ describe('a change of several code components checked in the workers (#4280)', (
     workers();
     const shared = await apply(ops);
     expect(shared.r.ok).toBe(true);
+    expect(shared.saved).toBe(true);
     expect(shared.r.codeWarnings).toEqual(alone.r.codeWarnings?.map((w) => ({ ...w, definitionId: expect.any(String) })));
     expect(shared.sent.filter((t) => t.kind === 'check')).toHaveLength(3);
   });

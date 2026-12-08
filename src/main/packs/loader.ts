@@ -36,7 +36,7 @@ import {
   stateRefProblem,
   uiStateProblem
 } from '@engine/schema';
-import { packManifestProblems } from '../codecheck-offload';
+import { inOrder, packManifestProblems } from '../codecheck-offload';
 import type { PackFileSource } from './files';
 import { plainPath, type ListedFile, type PackProblem } from './verify';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../thread-pool';
@@ -295,6 +295,9 @@ function checkTree(def: ComponentDefinition) {
 
 async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>, signed = false) {
   const ids = new Set<string>();
+  // Its code held to its manifests (below), asked for together so the compile workers share them (#4280), read in turn.
+  const code = source === 'bundled' ? [] : m.components.filter((d) => d.kind === 'code' && typeof d.source === 'string');
+  const manifestChecks = new Map(inOrder(code, (d) => packManifestProblems([d])).map((read, i) => [code[i], read]));
   for (const def of m.components) {
     const where = `Component ${def.componentId}`;
     if (def.schemaVersion !== SCHEMA_VERSION)
@@ -417,7 +420,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       // Reused code under a manifest of the pack's own must take exactly what that manifest declares (a bundled pack's
       // code is held to its manifest when the pack is built; a development build may not have been, so it is here).
       if (source !== 'bundled') {
-        const disagree = await packManifestProblems([def]);
+        const disagree = await (manifestChecks.get(def) ?? (() => packManifestProblems([def])))();
         if (disagree.length) refuse(disagree[0]);
       }
     }

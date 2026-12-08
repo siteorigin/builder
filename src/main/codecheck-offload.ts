@@ -6,15 +6,17 @@
  * - **Batches.** Checks asked for in the same turn of the event loop go to the workers as one batch, shared between
  *   them: a change that checks many components (a theme switch, a package of components) checks them at the same time.
  *   `inOrder` asks for a list's checks together and reads them back in the list's order.
- * - **Nothing skipped.** A check no worker answered for (none was started, or it failed, crashed, took too long, or
- *   asked of the project something it was not told: codecheck-task.ts) is made here, as it always was. Without workers
- *   (tests, scripts, the app quitting) every check is made here.
+ * - **Nothing skipped.** A check no worker answered for (none was started, or it failed, crashed, took too long, gave an
+ *   answer of the wrong shape, or asked of the project something it was not told: codecheck-task.ts) is made here, as
+ *   it always was; for an item of an `inOrder` list, only once that item is read, so a list read up to its first
+ *   problem makes none here past it. Without workers (tests, scripts, the app quitting) every check is made here.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { MAX_COMPONENT_SOURCE } from '@shared/code-workspace';
 import type { ComponentDefinition } from '@shared/types';
 import * as here from './codecheck';
 import type { CheckOptions, CodeManifest, CodeProblem } from './codecheck';
-import { checkSnapshot, type CodecheckAnswer, type CodecheckTask, type CodecheckValues } from './codecheck-task';
+import { checkSnapshot, fitsTask, type CodecheckAnswer, type CodecheckTask, type CodecheckValues } from './codecheck-task';
 import type { CompilePool } from './compile-client';
 import { compileFile, type CompileFailure } from './compile-file';
 import { svelteCompiler } from './lazy-packages';
@@ -30,6 +32,15 @@ export function useCompileWorkers(pool: Pick<CompilePool, 'check' | 'compile'> |
 
 /** Whether checks go to the workers, so a list of them is best asked for at once (inOrder). */
 export const checksInWorkers = (): boolean => workers !== null;
+
+/** The turn of the `inOrder` item a check is made for, which opens when that item is read. */
+const turns = new AsyncLocalStorage<Promise<void>>();
+
+/** `local`, made here once the turn of the item it is for (if any) has come. */
+async function onTurn<T>(local: () => Promise<T>): Promise<T> {
+  await turns.getStore();
+  return local();
+}
 
 /** The checks asked for in this turn of the event loop, sent together once it ends. */
 let waiting: Array<{ task: CodecheckTask; settle: (answer: CodecheckAnswer | undefined) => void }> = [];
@@ -56,18 +67,18 @@ async function inWorker<K extends keyof CodecheckValues>(
     asked = task();
   } catch {
     // Asking the project about the code's imports failed: here, the check says so as it always did.
-    return local();
+    return onTurn(local);
   }
   const answer = await new Promise<CodecheckAnswer | undefined>((settle) => {
     if (!waiting.length) setImmediate(send);
     waiting.push({ task: asked, settle });
   });
-  if (answer?.ok === true && 'value' in answer) {
+  if (answer && typeof answer === 'object' && answer.ok === true && fitsTask(asked.kind, answer.value)) {
     perf.count('codecheck.worker');
     return answer.value as CodecheckValues[K];
   }
   perf.count('codecheck.here');
-  return local();
+  return onTurn(local);
 }
 
 export function checkSvelteSource(source: string, opts: CheckOptions = {}): Promise<CodeProblem[]> {
@@ -120,13 +131,14 @@ export function packManifestProblems(components: readonly ComponentDefinition[])
 
 /**
  * Each of `files` (`[path, source]`) compiled both ways, as the website is built (compile-file.ts compileFile), in the
- * workers: its first failure, or null. A file no worker answered for is compiled here.
+ * workers: for each, what reads its first failure, or null. A file no worker answered for is compiled here when it is
+ * read, so files read only up to the first failure compile none here past it.
  */
-export async function compileFiles(files: Array<[string, string]>): Promise<Array<CompileFailure | null>> {
+export async function compileFiles(files: Array<[string, string]>): Promise<Array<() => CompileFailure | null>> {
   const pool = workers;
   const batch = pool && files.length ? await pool.compile(files) : null;
   const outcomes = batch?.outcomes.length === files.length ? batch.outcomes : [];
-  return files.map(([path, source], i) => {
+  return files.map(([path, source], i) => () => {
     const outcome = outcomes[i];
     return outcome !== undefined ? outcome : compileFile(svelteCompiler().compile, path, source);
   });
@@ -134,16 +146,21 @@ export async function compileFiles(files: Array<[string, string]>): Promise<Arra
 
 /**
  * `each` of `items`, read in their order: when the checks go to the workers, all asked for at once (so they go as one
- * batch, shared between them); otherwise each only once the one before it has been read, so a list read only up to its
- * first problem checks nothing past it. One that fails fails when it is read, and a failure past the one a caller stops
- * at goes unreported, as it would have gone unasked.
+ * batch, shared between them), with any of an item's checks that must be made here waiting until that item is read;
+ * otherwise each only once the one before it has been read. So a list read only up to its first problem makes no check
+ * here past it. One that fails fails when it is read, and a failure past the one a caller stops at goes unreported, as
+ * it would have gone unasked.
  */
 export function inOrder<T, R>(items: readonly T[], each: (item: T) => Promise<R>): Array<() => Promise<R>> {
   if (!checksInWorkers()) return items.map((item) => () => each(item));
-  const asked = items.map((item) => {
-    const p = each(item);
+  return items.map((item) => {
+    let open!: () => void;
+    const turn = new Promise<void>((resolve) => (open = resolve));
+    const p = turns.run(turn, () => each(item));
     p.catch(() => {});
-    return p;
+    return () => {
+      open();
+      return p;
+    };
   });
-  return asked.map((p) => () => p);
 }

@@ -201,7 +201,9 @@ class FakeWorker {
   private emit(event: string, m?: unknown) {
     for (const fn of this.listeners[event] ?? []) fn(m);
   }
-  postMessage(m: CompileRequest) {
+  postMessage(sent: CompileRequest) {
+    // Only build checks' batches of files come here.
+    const m = sent as Extract<CompileRequest, { files: unknown }>;
     this.batches.push(m.files);
     setTimeout(() => {
       if (this.how === 'crash') return this.emit('exit', 1);

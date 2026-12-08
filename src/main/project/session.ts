@@ -32,7 +32,7 @@ import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
-import { listThemes, themePinProblem } from '@catalogue/index';
+import { listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
 import { EngineError, instancesOf } from '@engine/tree';
 import { madeRequiredBy } from '@engine/required';
 import { type SourceSyncGrant, sourceSyncRefusal } from '@engine/sources';
@@ -462,7 +462,7 @@ async function compileDesigns(defs: ComponentDefinition[], files: Map<string, st
   const outcomes = new Map((await compileFiles(generated)).map((outcome, i) => [generated[i][0], outcome]));
   for (const def of defs) {
     if (files.get(defFile(def)) === undefined) return `“${def.name}” ${what}: its design could not be generated.`;
-    const failure = outcomes.get(defFile(def));
+    const failure = outcomes.get(defFile(def))?.();
     if (failure) return `“${def.name}” ${what}: its design doesn't compile (${failure.message.split('\n')[0]}).`;
   }
   return null;
@@ -2031,27 +2031,35 @@ export class ProjectSession extends EventEmitter {
           // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
           // so its own later operations can fill a slot or style a part the code just gained.
           const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
-          const reading = new Set<string>();
-          for (const op of ops)
-            if ((op.type === 'component.createCode' || op.type === 'component.updateSource') && typeof op.source === 'string')
-              reading.add(op.source);
-          // A theme switch asks which slots each code component of both themes shows, so content a placement holds in a
-          // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
-          // an earlier operation of the batch may install or refresh one.
-          if (ops.some((o) => o.type === 'theme.apply')) {
-            const targets = new Set([this.state.site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
-            const switching = [
-              ...Object.values(this.state.components).filter((d) => d.owner === 'theme'),
-              ...listThemes()
-                .filter((t) => targets.has(t.id))
-                .flatMap((t) => t.components)
-            ];
-            for (const d of switching)
-              if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string') reading.add(d.source);
+          /** The code sources whose names the batch reads, as the themes loaded now have them. */
+          const reading = () => {
+            const sources = new Set<string>();
+            for (const op of ops)
+              if ((op.type === 'component.createCode' || op.type === 'component.updateSource') && typeof op.source === 'string')
+                sources.add(op.source);
+            // A theme switch asks which slots each code component of both themes shows, so content a placement holds in a
+            // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
+            // an earlier operation of the batch may install or refresh one.
+            if (ops.some((o) => o.type === 'theme.apply')) {
+              const targets = new Set([this.state.site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
+              const switching = [
+                ...Object.values(this.state.components).filter((d) => d.owner === 'theme'),
+                ...listThemes()
+                  .filter((t) => targets.has(t.id))
+                  .flatMap((t) => t.components)
+              ];
+              for (const d of switching)
+                if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string') sources.add(d.source);
+            }
+            return [...sources].filter((source) => !names.has(source));
+          };
+          // Read together, so the compile workers share them (#4280); again for a theme updated while they were read, so the
+          // switch applies the themes it read.
+          for (let pass = 0, generation = -1; generation !== packsGeneration() && pass < 3; pass++) {
+            generation = packsGeneration();
+            const read = reading();
+            (await Promise.all(read.map((source) => codeContractNames(source)))).forEach((n, i) => names.set(read[i], n));
           }
-          // Read together, so the compile workers share them (#4280).
-          const read = [...reading];
-          (await Promise.all(read.map((source) => codeContractNames(source)))).forEach((n, i) => names.set(read[i], n));
           // A sync of an external source writes its collection's entries, and nothing else: only the main process's sync
           // gives the grant, never an AI run's own batch. The main process syncs for a run (#1964) as the system, under its ID.
           if (opts.sourceSync && opts.source === 'ai')
