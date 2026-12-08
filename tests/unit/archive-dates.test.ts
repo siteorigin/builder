@@ -26,6 +26,7 @@ import { DEFINE_COLLECTION_ARGS } from '@agent/collection-tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { leaveOutDrafts } from '../../src/main/export';
 import { exportDay, onExportDay } from '../../src/main/export-day';
+import { changedParts, websitePrint } from '../../src/main/later-edits';
 import { eachStateDay } from '@generator/collection-query';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -449,6 +450,18 @@ describe('archive dates (#4227)', () => {
     expect(kept(s, () => ++made)).toBe(2);
     // An export's day is the day it is listed on while the export runs, and today's again after.
     return onExportDay('2026-03-10', async () => expect(kept(s, () => ++made)).toBe(3)).then(() => expect(kept(s, () => ++made)).toBe(4));
+  });
+
+  it('leaves the website’s print, which the publish status compares, to the documents whatever the day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = dated(events(), 'upcoming');
+    onDay(10);
+    const [published, routes] = [websitePrint(s), archivePages(s).map((p) => p.route)];
+    // The day after, the index lists fewer pages, yet nothing the author edited has changed: the published lists stay
+    // as they are until the next publish, as the Show info tip says.
+    onDay(11);
+    expect(archivePages(s).map((p) => p.route)).not.toEqual(routes);
+    expect(changedParts(published, websitePrint({ ...s }))).toEqual([]);
   });
 
   it('shows the choice to the AI in read_project, and define_collection takes it', () => {
