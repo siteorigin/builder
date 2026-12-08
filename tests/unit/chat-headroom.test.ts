@@ -338,11 +338,13 @@ describe('composer headroom for a local model', () => {
 
 describe("the context ring's estimate (#4543)", () => {
   it("charges a hosted model's request what its instructions, full tools and editor context take, and not much more", async () => {
-    for (const route of ['/', '/about/']) {
-      const used = await overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, route);
-      expect(used, route).toBeLessThanOrEqual(FULL_OVERHEAD_TOKENS);
-      expect(FULL_OVERHEAD_TOKENS - used, route).toBeLessThan(2048);
-    }
+    const used = await Promise.all(
+      ['/', '/about/'].map((route) => overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, route))
+    );
+    // Home has the most sections of the starter's pages, so the most editor context: the estimate holds it, and is not
+    // far over it.
+    expect(Math.max(...used), used.join(', ')).toBeLessThanOrEqual(FULL_OVERHEAD_TOKENS);
+    expect(FULL_OVERHEAD_TOKENS - Math.max(...used), used.join(', ')).toBeLessThan(2048);
   }, 60000);
 
   it('charges each request the tools it would get, as the length warning does', () => {

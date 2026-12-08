@@ -1096,7 +1096,7 @@ describe('runLabel', () => {
 });
 
 describe('compacting a conversation (#4543)', () => {
-  const pasted = (i: number) => `Rewrite section ${i} with this copy: ${'lorem ipsum dolor sit amet '.repeat(60)}`;
+  const pasted = (i: number) => `Rewrite section ${i} with this copy: ${'lorem ipsum dolor sit amet '.repeat(60)}end`;
   const said = (r: CanonicalModelRequest) => r.items.flatMap((i) => (i.kind === 'user' ? [i.text] : []));
 
   it('summarizes the older exchanges for the next request, keeps the newest in full, and saves where', async () => {

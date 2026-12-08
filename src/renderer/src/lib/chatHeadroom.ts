@@ -152,7 +152,7 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
  * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest).
  */
-export const FULL_OVERHEAD_TOKENS = 18_432;
+export const FULL_OVERHEAD_TOKENS = 34_816;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(windowTokens: number, toolMode: 'native' | 'constrained-json', pageTools = true, pageOnly = false): number {
