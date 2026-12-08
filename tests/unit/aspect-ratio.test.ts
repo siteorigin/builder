@@ -133,7 +133,7 @@ describe('a picture shown at its own size', () => {
   it('follows a fit set on a design that places a design with the picture at its root', () => {
     const { state, photo } = project();
     let r = applyOperations(state, [
-      { type: 'component.upsert', name: 'Frame', parts: {}, nodes: [{ kind: 'instance', id: 'inner', definitionId: photo }] }
+      { type: 'component.upsert', name: 'Frame', parts: {}, nodes: [{ kind: 'instance', id: 'inner', definitionId: photo }] } as never
     ]);
     const frame = r.results[0].definitionId as string;
     expect(markup(r.state)).not.toContain(natural);
@@ -143,7 +143,7 @@ describe('a picture shown at its own size', () => {
         name: 'Wall',
         parts: {},
         nodes: [{ kind: 'instance', id: 'framed', definitionId: frame, overrides: { root: { base: { objectFit: 'none' } } } }]
-      }
+      } as never
     ]);
     expect(markup(r.state)).toContain(natural);
   });
