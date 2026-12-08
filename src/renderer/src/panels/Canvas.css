@@ -675,6 +675,18 @@
       0 0 0 2px #101828;
     outline: none;
   }
+  /* The column grid line a dragged width or divider snapped to (#4901): a 2px selection-colour line the height of the
+     page, between the same keylines as a moving edge. */
+  .ov-grid-guide {
+    position: absolute;
+    top: 0;
+    width: 2px;
+    pointer-events: none;
+    background: var(--select);
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
   /* A Style panel spacing row's size on each side it sets (#4512): the readout's ink, small, on what is visible of the
      band, kept on the page. */
   .ov-space-tag {

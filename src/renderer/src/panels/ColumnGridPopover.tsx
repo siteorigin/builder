@@ -258,7 +258,7 @@ export function ColumnGridPopover() {
         checked={saved.snap}
         onChange={(snap) => setColumnGrid({ snap })}
         label="Snap to grid"
-        hint="Kept with the grid, for the page’s resize and split handles to snap to its columns."
+        hint="The page’s width and column handles snap to its columns while the grid shows."
       />
       <div className="column-grid-foot">
         <button type="button" className="link-btn" onClick={reset}>

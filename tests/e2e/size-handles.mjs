@@ -73,6 +73,7 @@ async function dragBy(testId, dx, dy = 0, { shift = false } = {}) {
   if (shift) await win.keyboard.down('Shift');
   await win.mouse.move(x + (dx * z) / 2, y + (dy * z) / 2, { steps: 6 });
   await win.mouse.move(x + dx * z, y + dy * z, { steps: 6 });
+  return { x: x + dx * z, y: y + dy * z };
 }
 const node = (id) => frame.locator(`[data-so-node="${id}"]`).first();
 const size = (id) =>
@@ -88,6 +89,18 @@ async function selectLayer(name) {
   if (!(await row.isVisible())) await tree.locator('.list-item', { hasText: 'Size box' }).first().locator('.tree-toggle').click();
   await row.click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), new RegExp(name)));
+}
+/** Run a Command Menu entry by its label. */
+async function command(label) {
+  await win.keyboard.press('ControlOrMeta+k');
+  const menu = win.getByRole('dialog', { name: 'Command menu' });
+  await menu.waitFor();
+  await win.keyboard.type(label);
+  await menu
+    .getByRole('option', { name: new RegExp(label) })
+    .first()
+    .click();
+  await menu.waitFor({ state: 'detached' });
 }
 /** Every handle on the selection, and the move grip, each covers none of the others; a size handle no Add button. */
 async function apart() {
@@ -141,8 +154,75 @@ try {
   assert.match(measured.history.undoLabel, /^Set max width/);
   await eventually(async () => assert.equal(await previews(), 0, 'the preview is handed over to the saved style'), 15000);
   await undo();
-  const unmeasured = await landed(measured, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
+  await landed(measured, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
+
+  step('with the column grid shown and Snap to grid on, the right edge snaps to a column’s edge and lights it (#4901)');
+  await command('Show the column grid');
+  await win.getByTestId('column-grid').waitFor();
+  await command('Turn on snap to grid');
+  await selectLayer('Lead heading');
+  await win.getByTestId('layout-size-width-right').waitFor();
+  // The column edges on screen, and the heading's right edge, in window pixels.
+  const colEdges = (
+    await Promise.all((await win.locator('[data-testid="column-grid"] .ov-grid-col').all()).map((el) => el.boundingBox()))
+  ).flatMap((b) => [b.x, b.x + b.width]);
+  const frameX = (await win.locator('.frame-box iframe').boundingBox()).x;
+  const z = await zoom();
+  const rightEdge = async () => frameX + (await node(ids.heading).evaluate((el) => el.getBoundingClientRect().right)) * z;
+  const startRight = await rightEdge();
+  // A column edge well inside the heading: the edge is dragged to 5 page pixels short of it, inside the magnet.
+  const target = colEdges.filter((x) => x < startRight - 150 * z).at(-1);
+  assert.ok(target !== undefined, 'a column edge to snap to');
+  const held = await dragBy('layout-size-width-right', (target - startRight) / z - 5);
+  await eventually(async () => assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'the edge is on the column’s edge'));
+  const guide = win.getByTestId('grid-guide');
+  await eventually(async () => {
+    const g = await guide.boundingBox();
+    assert.ok(g && Math.abs(g.x + g.width / 2 - target) <= 1.5, 'the guide lights that edge');
+  });
+  assert.match(await hud.innerText(), /Max width\s*(\d+ cols? \(\d+ px\)|\d+px)/);
+  await win.screenshot({ path: join(OUT, 'heading-grid-snap.png') });
+
+  step('Alt or Option during the same drag lets it go off the grid to the pixel; let go, it snaps back, and a release saves it');
+  await win.keyboard.down('Alt');
+  // The pointer from 5 page pixels short of the column's edge to 2 past it: exact, the edge follows it there.
+  await win.mouse.move(held.x + 7 * z, held.y, { steps: 2 });
+  await eventually(async () => assert.equal(await guide.count(), 0, 'no guide while exact'));
+  await eventually(async () => assert.match(await hud.innerText(), /Exact pixels/));
+  await eventually(async () => {
+    const off = ((await rightEdge()) - target) / z;
+    assert.ok(Math.abs(off - 2) <= 1, `the edge is 2px past the column’s edge (${off})`);
+  });
+  await win.keyboard.up('Alt');
+  await eventually(async () => assert.equal(await guide.count(), 1, 'the guide is back without Alt'));
+  await eventually(async () => assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'back on the column’s edge'));
+  const unsnapped = await snap();
+  await win.mouse.up();
+  const snapped = await landed(unsnapped, (s) => assert.match(String(stylesOf(s, ids.heading).maxWidth), /^\d+px$/));
+  assert.equal(applied(snapped).length, applied(unsnapped).length + 1, 'one history entry');
+  await eventually(async () => assert.equal(await previews(), 0), 15000);
+  assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'saved on the column’s edge');
+  await undo();
+  await landed(snapped, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
+  await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading, 'the heading is back as it was'));
+
+  step('with the grid hidden, the same drag snaps as it did without it');
+  await command('Hide the column grid');
+  const hidden = await snap();
+  await win.getByTestId('column-grid').waitFor({ state: 'detached' });
+  await selectLayer('Lead heading');
+  await win.getByTestId('layout-size-width-right').waitFor();
+  await dragBy('layout-size-width-right', (target - startRight) / z - 5);
+  await eventually(async () => assert.match(await hud.innerText(), /was /));
+  assert.doesNotMatch(await hud.innerText(), /\bcols?\b/, 'no columns named without the grid');
+  assert.equal(await guide.count(), 0, 'no guide without the grid');
+  await win.keyboard.press('Escape');
+  await win.mouse.up();
+  await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
+  await win.waitForTimeout(300);
+  const unmeasured = await snap();
+  assert.equal(unmeasured.revision, hidden.revision, 'nothing is saved');
 
   step('select the image: a corner, a right edge and a bottom edge, none over another handle');
   await selectLayer('Photo');

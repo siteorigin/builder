@@ -11,6 +11,7 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { styleSelection, type ReachChoice } from './style-copy';
 import { treeFor } from '@shared/model';
 import { GRID_GUTTER, isGroupValue } from '@shared/site-grid';
+import type { GridSnap } from './grid-snap';
 
 export type SpacingSide = 'top' | 'bottom' | 'left' | 'right';
 export type SpacingBox = 'padding' | 'margin';
@@ -101,6 +102,8 @@ export interface DragValue {
   height?: number;
   also?: Array<{ property: string; value: StyleValue }>;
   shape?: string;
+  /** Snapped to the column grid (#4901): the grid lines it is on, in frame pixels, and the columns it spans. */
+  grid?: GridSnap;
 }
 
 const finite = (n: number) => typeof n === 'number' && Number.isFinite(n);

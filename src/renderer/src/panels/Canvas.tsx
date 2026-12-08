@@ -5620,6 +5620,8 @@ export function Canvas() {
                   pageBehind={pageBehind}
                   applied={applied}
                   avoid={placedAdds.filter((a) => a.own).map(({ at }) => ({ x: at.left, y: at.top }))}
+                  // Widths and dividers snap to the column grid only while it is drawn and Snap to grid is on (#4901).
+                  snapGrid={gridSettings.snap ? gridLayout : null}
                 />
               )}
               {reorder?.refused &&
