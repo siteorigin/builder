@@ -226,7 +226,8 @@ class Reader {
     if (!isBinding(tag)) return [typeof tag === 'string' && allowed.has(tag) ? tag : plain];
     // As the generator renders it (`tagChoices`): the choice's options that are tags of this kind, and its fallback.
     const schema = ctx.def ? boundSchema(ctx.def, n.id, tag) : undefined;
-    const options = schema?.type === 'enum' ? schema.options.map((x) => x.value).filter((x) => allowed.has(x)) : [];
+    const options =
+      schema?.type === 'enum' && Array.isArray(schema.options) ? schema.options.map((x) => x?.value).filter((x) => allowed.has(x)) : [];
     const fallback = schema?.type === 'enum' && options.includes(schema.default) ? schema.default : (options[0] ?? plain);
     return [...new Set([...options, fallback])];
   }

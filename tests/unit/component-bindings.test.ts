@@ -1421,17 +1421,20 @@ describe('gallery items that open a full image or a link (#75)', () => {
     ).toEqual([expect.stringMatching(/passes a string property to “Picture” of “Inner photo”, which takes a image/)]);
   });
 
-  it('checks a hand-edited choice without its options, bound to plain text, without failing to load (#4312)', () => {
+  it('checks and generates a hand-edited choice without its options, bound to text or a tag, without failing (#4312)', () => {
     const s = fresh();
     const def = addDef(s, {
       componentId: 'test.optionless',
       name: 'Optionless',
-      properties: { tone: P.choice('Tone', 'calm', [['calm', 'Calm']]) },
+      properties: { tone: P.choice('Tone', 'calm', [['calm', 'Calm']]), level: P.choice('Level', 'h2', [['h2', 'Heading']]) },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'p', prop('tone'))])
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', prop('level'), prop('tone'))])
     });
     delete (s.components[def.id].properties.tone as { options?: unknown }).options;
+    delete (s.components[def.id].properties.level as { options?: unknown }).options;
+    place(s, def);
     expect(() => validateState(s)).not.toThrow();
+    expect(compileErrors(s)).toEqual([]);
   });
 
   it('lets a component’s own design unbind, set and bind what a click does', () => {

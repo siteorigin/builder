@@ -25,7 +25,7 @@ import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
-import { acceptedTypes, bindingSlots, boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
+import { bindingProblem, bindingSites, boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
 import { hasStylePropRef, styleBindingProblem, tokenVarNames } from '@shared/styles';
 import { designHasMedia } from '@engine/design-styles';
 import { slotIdent } from '@shared/component-names';
@@ -229,16 +229,6 @@ function checkTree(def: ComponentDefinition) {
         refuse(
           `${where}: node "${id}" uses the item field "${String(v.$item).slice(0, 40)}", which the list it repeats over does not have.`
         );
-    }
-    // A field shows only a property of a type it takes, as project validation checks it: a theme binding an image
-    // to text is refused here, not once its section is placed (#4312). What passes on to a nested component, and the
-    // conditions, are checked with the project, where the nested component is known.
-    for (const slot of bindingSlots(n as GraphNode)) {
-      if (slot.field === 'prop' || slot.field === 'when' || slot.field === 'unless' || !isBinding(slot.value)) continue;
-      const schema = isStateRef(slot.value) ? null : boundSchema(def, id, slot.value);
-      const ok = acceptedTypes(n as GraphNode, slot.field);
-      if (schema && ok && !ok.includes(schema.type))
-        refuse(`${where}: node "${id}" shows a ${schema.type} property as its ${slot.field}, which needs a ${ok.join(' or ')} property.`);
     }
     // A slot's content is elements of the same design.
     if (inst)
@@ -477,6 +467,15 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     const deps = new Set(def.dependencies ?? []);
     for (const dep of deps)
       if (!Object.hasOwn(pack.components, dep)) refuse(`Component ${def.componentId} depends on "${dep}", which the pack does not have.`);
+    // Every binding fits what it is bound to, as project validation checks it, so a theme's section never brings a
+    // binding the project then refuses (#4312): a property of a type the field cannot show, one passed to a nested
+    // component that takes another, a compared value it never holds, a choice whose options the field cannot take.
+    for (const site of bindingSites(def)) {
+      if (isStateRef(site.binding) || '$entry' in site.binding) continue;
+      const schema = boundSchema(def, site.node.id, site.binding);
+      const problem = schema ? bindingProblem(pack, site, schema) : null;
+      if (problem) refuse(`Component ${def.componentId}: node "${site.node.id}" ${problem}`);
+    }
     for (const [id, n] of Object.entries(def.tree.nodes)) {
       if (n.kind !== 'instance') continue;
       // Placing a component installs it with what it names as dependencies, and nothing else.
