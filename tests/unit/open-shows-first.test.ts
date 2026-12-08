@@ -581,6 +581,7 @@ describe('what saved versions take, measured once the editor has the project (#4
     const dir = await makeProject(name);
     const s = await ProjectSession.open(dir, 'me');
     expect((await s.saveVersion('First')).ok).toBe(true);
+    expect(await s.measureVersionSizes()).toBe(true);
     const bytes = s.versionsInfo().bytes;
     await s.close();
     expect(bytes).toBeGreaterThan(0);

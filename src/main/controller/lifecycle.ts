@@ -2680,9 +2680,15 @@ export class ProjectLifecycle {
     return opening;
   }
 
-  /** The opening's measurement of what its saved versions take, sent to the editor while that opening is still the one open. */
+  /**
+   * The opening's measurement of what its saved versions take, sent to the editor while that opening is still the one
+   * open. Begun once the opening's publication is done (one shown before it), so the two never share the disk.
+   */
   private async firstVersionSizes(session: ProjectSession, opening: string): Promise<void> {
     const current = () => this.context.session === session && this.workspaceKey === opening;
+    await this.publications.get(session);
+    // A close that failed gives the session its opening back (close): measured meanwhile, its sizes go out with that.
+    if (this.context.session !== session) return;
     const measured = await session.measureVersionSizes();
     if (measured && current()) this.peers.snapshots.broadcast();
   }
