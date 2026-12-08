@@ -194,6 +194,43 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(await page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-styles-panel-tok-custom');
   });
 
+  it('list in Yours the elements that keep style values of their own, telling custom values from site styles (#4083)', async () => {
+    const state = createStarterState('business', 'Test Studio', false);
+    const home = state.pages[state.site.homePageId];
+    const id = home.rootIds[0];
+    const section = home.nodes[id];
+    if (section.kind !== 'instance') throw new Error('Home opens with a placed section');
+    section.overrides = { root: { base: { background: '#e8f0ec' }, phone: { color: { token: 'color.primary' } } } };
+    await page.evaluate(`window.mount(${JSON.stringify(state).replace(/</g, '\\u003c')}, ${PANEL_DEFAULTS.right})`);
+    await page
+      .locator('.ss-head [role="tab"]')
+      .filter({ hasText: /^Yours$/ })
+      .click();
+    const own = page.locator('#site-styles-panel-tok-custom .ss-own');
+    await expect.poll(() => own.isVisible()).toBe(true);
+    const row = own.locator(`.ss-own-row[data-own-node="${id}"]`);
+    expect(await row.count()).toBe(1);
+    expect(await own.locator('.ss-own-row').count()).toBe(1);
+    // Grouped under the page it is on, with what it keeps and which of those a change to Site styles passes by.
+    expect(await own.locator('.ss-own-place').allTextContents()).toEqual([home.title]);
+    expect(await row.locator('.ss-own-sum').textContent()).toBe('1 custom value and 1 site style');
+    expect(await row.locator('.ss-own-rule.custom .ss-own-source').textContent()).toBe('Custom value');
+    expect(await row.locator('.ss-own-rule.token .ss-own-source').textContent()).toMatch(/^Follows /);
+    expect(await row.locator('button.ss-own-open').isVisible()).toBe(true);
+  });
+
+  it('say in Yours that nothing keeps style values of its own in a new project (#4083)', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page
+      .locator('.ss-head [role="tab"]')
+      .filter({ hasText: /^Yours$/ })
+      .click();
+    const own = page.locator('#site-styles-panel-tok-custom .ss-own');
+    await expect.poll(() => own.isVisible()).toBe(true);
+    expect(await own.locator('.ss-own-row').count()).toBe(0);
+    expect(await own.locator('.ss-custom-intro').textContent()).toMatch(/^No element sets style values of its own/);
+  });
+
   it('let Buttons set the secondary button’s colours and edge, drawn in its sample (#4184)', async () => {
     const pane = page.locator('#site-styles-panel-tok-buttons');
     const sample = () =>
