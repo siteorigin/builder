@@ -345,6 +345,20 @@ function replaceProblem(
  * mode or every operation is content. Each operation is checked against the project as the ones before it leave it,
  * as the engine applies them: an image added to a post earlier in the batch is a second use of it.
  */
+/**
+ * Content mode's answer for single operations on `state` as it is, each checked as the first of a batch: what a list of
+ * rows asks before it offers an edit, with the site's form routing read once rather than for every row. The edit's
+ * own save is still checked by `contentModeRefusal`.
+ */
+export function contentModeChecker(state: ProjectState): (op: EditOperation) => string | null {
+  if (!contentModeOn(state)) return () => null;
+  let formDestination: ReturnType<typeof formDestinationLookup> | undefined;
+  return (op) => {
+    const problem = operationProblem(state, op, (formDestination ??= formDestinationLookup(state)));
+    return problem ? `${problem} ${CONTENT_MODE_UNLOCK}` : null;
+  };
+}
+
 export function contentModeRefusal(
   state: ProjectState,
   operations: readonly EditOperation[]

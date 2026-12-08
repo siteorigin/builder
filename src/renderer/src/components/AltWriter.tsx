@@ -101,6 +101,8 @@ const toldBefore = () => {
 type Phase =
   | { kind: 'idle' }
   | { kind: 'working'; requestId: string }
+  /** A description being saved where the field is not open (#4270). */
+  | { kind: 'saving' }
   /** A description for a field that has text already: the author chooses. */
   | { kind: 'offer'; text: string; assetId: string; hash?: string }
   | { kind: 'decorative'; assetId: string; hash?: string }
@@ -127,9 +129,10 @@ export function useAltWriter({
   now: () => AltNow;
   /**
    * Write the text as the field's description, as one edit of its own, onto the value the field last sent (a change
-   * of picture still on its way included: `now` reads the same).
+   * of picture still on its way included: `now` reads the same). A write that saves elsewhere (a Project health row,
+   * #4270) answers once it is saved: with why it wasn't, when it wasn't.
    */
-  write: (alt: string) => void;
+  write: (alt: string) => void | Promise<string | void>;
   /** Mark the picture decorative, when the field can. */
   decorate?: () => void;
   request: () => PlacementRequest | null;
@@ -235,9 +238,29 @@ export function useAltWriter({
       say('A description was written. Choose whether to use it.');
       return setPhase({ kind: 'offer', text, assetId: at.assetId, hash: at.hash });
     }
-    latest.current.write(text);
-    say('Description written.');
-    setPhase({ kind: 'idle' });
+    finish(text, 'Description written.');
+  };
+  /** Write `text`, then say `done`; a write that answers late keeps the progress showing until it is saved, or says why not. */
+  const finish = (text: string, done: string) => {
+    const saving = latest.current.write(text);
+    if (!saving) {
+      say(done);
+      return setPhase({ kind: 'idle' });
+    }
+    const field = identity;
+    setPhase({ kind: 'saving' });
+    void saving.then(
+      (problem) => settle(field, problem || null, done),
+      (e: unknown) => settle(field, e instanceof Error ? e.message : String(e), done)
+    );
+  };
+  const shownField = useRef(identity);
+  shownField.current = identity;
+  const settle = (field: string, problem: string | null, done: string) => {
+    // Another field or picture since, or the editor gone: the outcome was about something no longer shown.
+    if (!alive.current || shownField.current !== field) return;
+    say(problem ?? done);
+    setPhase((p) => (p.kind !== 'saving' ? p : problem ? { kind: 'problem', message: problem, settings: false } : { kind: 'idle' }));
   };
   const cancel = () => {
     stop();
@@ -256,7 +279,7 @@ export function useAltWriter({
     </span>
   );
   if (off) return { action: null, panel: null, drop };
-  const working = phase.kind === 'working';
+  const working = phase.kind === 'working' || phase.kind === 'saving';
   const action = (
     <button
       type="button"
@@ -294,6 +317,12 @@ export function useAltWriter({
           </button>
         </div>
       )}
+      {phase.kind === 'saving' && (
+        <div className="alt-ai-note" data-alt-ai="saving">
+          <span className="alt-ai-progress" role="progressbar" aria-label="Saving the description" />
+          <span>Saving the description…</span>
+        </div>
+      )}
       {phase.kind === 'offer' && (
         <div className="alt-ai-note alt-ai-offer" data-alt-ai="offer" role="group" aria-label="Written with AI">
           <span className="alt-ai-label">Written with AI</span>
@@ -308,9 +337,7 @@ export function useAltWriter({
                   setPhase({ kind: 'idle' });
                   return say('The picture changed meanwhile, so the description wasn’t used.');
                 }
-                latest.current.write(phase.text);
-                setPhase({ kind: 'idle' });
-                say('Description replaced.');
+                finish(phase.text, 'Description replaced.');
               }}
             >
               {latest.current.now().alt.trim() || latest.current.now().typing ? 'Replace' : 'Use it'}

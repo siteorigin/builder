@@ -1371,7 +1371,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
             code: 'ALT_MISSING',
             message: `${label}: the “${title}” card shows its page’s sharing image, which has no alt text. Add suggested alt text to the image in the library, or choose an image for the card.`,
             owner,
-            nodeId: n.id
+            nodeId: n.id,
+            assetId: image.assetId
           });
         }
       }

@@ -445,6 +445,8 @@ export interface Diagnostic {
   prop?: string;
   /** The content field holding what it is about (an image, a button's link, a link to a draft): see the engine's Diagnostic. */
   at?: { prop: string; itemId?: string; field?: string };
+  /** For a picture with no description that no field holds: the library image to open (see the engine's Diagnostic). */
+  assetId?: string;
   /** The severity its check reported, when the project's Project health rules show it as another (shared/health-rules.ts). */
   ruled?: 'warning' | 'info';
 }
