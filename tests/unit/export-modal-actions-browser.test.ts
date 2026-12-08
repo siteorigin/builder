@@ -3531,31 +3531,41 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await expect.poll(async () => (await calls('poll')).length).toBe(4);
       expect(await said()).toContain('Pushed to “gh-pages”');
 
+      // Push had the focus, and a check finds history of its own: Push goes, and the choice offered in its place has it.
+      await section().getByRole('button', { name: 'Push to branch', exact: true }).focus();
+      await page.evaluate(`window.__check = ${DIVERGED}`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByRole('button', { name: 'Choose another branch' }).count()).toBe(1);
+      await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Choose another branch');
+      await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByRole('button', { name: 'Push to branch', exact: true }).count()).toBe(1);
+
       // Another destination shown while one is held: its answer is let go, and nothing more is asked meanwhile.
       await page.evaluate('window.__holdPoll = true');
-      await held(5);
+      await held(7);
       await showAnotherDestination();
       await page.evaluate(`window.__releasePoll(${DIVERGED})`);
       await page.clock.runFor(180_000);
       await focusWindow();
-      expect(await calls('poll')).toHaveLength(5);
+      expect(await calls('poll')).toHaveLength(7);
       expect(await section().textContent()).not.toContain('holds history this project didn’t push');
 
       // Hidden and shown again while one is held: its answer is of the showing before, so it is let go and asked again.
       await page.evaluate('window.__holdPoll = true');
       await chooseGit();
-      await held(6);
+      await held(8);
       await showAnotherDestination();
       await chooseGit();
-      expect(await calls('poll')).toHaveLength(6);
+      expect(await calls('poll')).toHaveLength(8);
       await page.evaluate(`window.__holdPoll = false; window.__releasePoll(${DIVERGED})`);
-      await expect.poll(async () => (await calls('poll')).length).toBe(7);
+      await expect.poll(async () => (await calls('poll')).length).toBe(9);
       await page.clock.runFor(1_000);
       expect(await section().textContent()).not.toContain('holds history this project didn’t push');
 
       // Another project opened while one is held: its answer is never shown for this one.
       await page.evaluate('window.__holdPoll = true');
-      await held(8);
+      await held(10);
       // (The new opening's own check is answered at once, as the branch is now: only the held one finds it diverged.)
       await page.evaluate(`window.__stale = window.__releasePoll; window.__holdPoll = false; window.__setOpening('w2')`);
       await page.evaluate(`window.__stale(${DIVERGED})`);

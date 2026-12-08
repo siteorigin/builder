@@ -568,6 +568,7 @@ export function GitPublish({
       return (
         polling.current === id &&
         live.current &&
+        now.panelShown &&
         showing.current === shownAs &&
         key.current === opening &&
         started.current === before &&
@@ -625,18 +626,25 @@ export function GitPublish({
   pollNow.current = poll;
   // What had the focus when a check in the background changed what is said: when it went with what was there before
   // (Check, moved into a choice's block), it goes to the control drawn in its place, and never from where the author is.
-  const refocus = useRef<string | null>(null);
+  // When that control went too (Push, once the branch has history of its own), the next action there has it, as after
+  // the author's own work. Kept for a moment only: one that never changed what is said is let go.
+  const refocus = useRef<{ id: string; at: number } | null>(null);
   const keepFocus = () => {
     const at = document.activeElement;
-    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? at.id : null;
+    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? { id: at.id, at: Date.now() } : null;
   };
   useEffect(() => {
-    const id = refocus.current;
-    if (!id) return;
+    const kept = refocus.current;
     refocus.current = null;
+    if (!kept || Date.now() - kept.at > 1_000) return;
+    const next = [kept.id, ...['push', 'choose-branch', 'pull', 'replace', 'check'].map((n) => `${formId}-${n}`)];
     requestAnimationFrame(() => {
       const at = document.activeElement;
-      if (!at || at === document.body) document.getElementById(id)?.focus();
+      if (at && at !== document.body) return;
+      next
+        .map((n) => document.getElementById(n))
+        .find(Boolean)
+        ?.focus();
     });
   }, [outcome, refusedSaved]);
   // While on show: again every BRANCH_POLL_MS, on the window's focus, and as the window is seen again. Gone with the
