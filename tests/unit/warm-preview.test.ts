@@ -1043,6 +1043,53 @@ describe('the preview started while a project opens (#4396)', () => {
     expect(readFileSync(cleanRecord(dir), 'utf8')).not.toBe('{}');
   });
 
+  it('forks nothing when its record of the generated files is reached through a link, which its server would not read', async () => {
+    const c = controller();
+    const dir = await makeProject('early-record-link');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // The same bytes the publication writes, kept outside the project.
+    const outside = join(temp('outside'), 'record.json');
+    writeFileSync(outside, readFileSync(cleanRecord(dir)));
+    rmSync(cleanRecord(dir));
+    symlinkSync(outside, cleanRecord(dir));
+    const said = traced();
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(early).toBe(0);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(said()).toContain('early start skipped: its output folder or its record of generated files is missing');
+  });
+
+  it('is not taken over when the opening’s publication fails part way, with nothing landed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-failed');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // A generated file gone: the publication writes it, after its record of the app's own files and the manifest.
+    const route = Object.keys(
+      (JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }).files
+    ).find((f) => f.startsWith('src/routes/') && f.endsWith('.svelte'))!;
+    rmSync(join(dir, route));
+    // It fails claiming that file in the manifest (a full disk, say): the record is written as it was, nothing has landed.
+    const target = ProjectSession.prototype as unknown as { writeManifest(this: Opening, ...args: unknown[]): Promise<void> };
+    const real = target.writeManifest;
+    let failed = -1;
+    vi.spyOn(target, 'writeManifest').mockImplementation(async function (this: Opening, ...args: unknown[]) {
+      if (failed < 0 && this.dir === dir) {
+        failed = forkedIn(dir).length;
+        throw new Error('There is no space left on the disk.');
+      }
+      return real.apply(this, args);
+    });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir).length === 2, 'the preview');
+    expect(failed).toBe(1);
+    expect(c.session?.saveUnfinished).toBe(true);
+    expect(forkedIn(dir)[0].exited).toBe(true);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+  });
+
   it('forks nothing when the window closes while it is checked, and starts once a window shows the project', async () => {
     const c = controller();
     const dir = await makeProject('early-window');
@@ -1192,6 +1239,32 @@ describe('the preview started while a project opens (#4396)', () => {
       expect(checks.found).toBe(true);
       expect(events).toEqual(['marked', 'fork', 'publish']);
       expect(forkedIn(dir)).toHaveLength(1);
+    });
+
+    it('forks nothing for a project closed while its last look is made', async () => {
+      const waitMs = EARLY_FORK_LIMITS.waitMs;
+      EARLY_FORK_LIMITS.waitMs = 5000;
+      try {
+        const c = controller();
+        const dir = await makeProject('early-closed');
+        mkdirSync(join(dir, '.svelte-kit'));
+        void markMadeFolder(dir, '.svelte-kit');
+        const checks = onceChecked(c, dir, () => undefined);
+        const opened = c.trustAndOpen(dir);
+        // Shown before its publication, which waits on the fork, which waits on the mark.
+        await until(() => c.session?.dir === dir, 'the project to be shown');
+        const closed = c.closeProject();
+        await until(() => c.isClosing, 'the close to begin');
+        letMark();
+        expect((await closed).ok).toBe(true);
+        await opened;
+        await sleep(100);
+        expect(checks.found).toBe(true);
+        expect(forkedIn(dir)).toHaveLength(0);
+        expect(existsSync(lockPath(dir))).toBe(false);
+      } finally {
+        EARLY_FORK_LIMITS.waitMs = waitMs;
+      }
     });
 
     it('holds the publication up no longer than its wait when its last look is slow, and is forked and taken over after', async () => {
