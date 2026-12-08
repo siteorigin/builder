@@ -108,7 +108,8 @@ export function ColumnGridPopover() {
       clearTimeout(timer);
       timer = window.setTimeout(() => document.activeElement instanceof HTMLIFrameElement && close(false));
     };
-    // Escape puts it away wherever focus is: in it, or on the grid's controls in the toolbar, which leave it open.
+    // Escape puts it away wherever focus is: in it, or on the grid's controls in the toolbar, which leave it open. Taken
+    // before the toggle's tooltip, which would otherwise spend the key on putting itself away.
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target instanceof Node ? e.target : null;
@@ -118,12 +119,12 @@ export function ColumnGridPopover() {
       close(true);
     };
     document.addEventListener('pointerdown', away, true);
-    document.addEventListener('keydown', escape);
+    document.addEventListener('keydown', escape, true);
     window.addEventListener('blur', intoFrame);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('pointerdown', away, true);
-      document.removeEventListener('keydown', escape);
+      document.removeEventListener('keydown', escape, true);
       window.removeEventListener('blur', intoFrame);
     };
   }, []);
