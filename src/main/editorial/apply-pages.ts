@@ -103,6 +103,8 @@ export async function applyPageProposal(
      * it is, its revision for the owner to look at again.
      */
     draftOnly?: boolean;
+    /** Only a new page made already (an owner's plain approval of one shown as public): one gone is not made again. */
+    made?: boolean;
   } = {}
 ): Promise<PageApplyResult> {
   const staging = createEditorialStaging(host.dir);
@@ -119,6 +121,8 @@ export async function applyPageProposal(
   const pageId = brief.target === 'document-page' ? (brief.pageId ?? acceptedPageId(ref)) : brief.pageId;
   const create = brief.target === 'document-page' && brief.mode === 'create' ? { ...overrides, pageId } : undefined;
   if (!host.open()) return { status: 'refused', reason: 'The project was closed.' };
+  const gone: PageApplyResult = { status: 'refused', reason: 'The page is no longer in the project. Look at it again.' };
+  if (create && opts.made && !Object.hasOwn(host.state().pages, pageId)) return gone;
   if (create && Object.hasOwn(host.state().pages, pageId))
     return unattended
       ? { status: 'refused', reason: 'A page from this submission is in the project already.' }
@@ -188,6 +192,7 @@ export async function applyPageProposal(
       return { status: 'refused', reason: 'The page changed since the brief was issued.' };
     const compiled = await compilePageProposal(before, proposal, promoted, create, choices);
     if (!compiled.ok) return answer(compiled);
+    if (create && opts.made && !own(before.pages, pageId)) return gone;
     if (opts.draftOnly && !create && !own(before.pages, compiled.pageId)?.draft)
       return {
         status: 'refused',

@@ -81,7 +81,7 @@ export interface DecisionHost {
   landPage(
     ref: ReviewRef,
     overrides: NewPageOverrides,
-    opts: { choices: readonly PlaceChoice[]; publish: boolean; draftOnly: boolean }
+    opts: { choices: readonly PlaceChoice[]; publish: boolean; draftOnly: boolean; made?: boolean }
   ): Promise<PageApplyResult>;
   /** Make the draft page `pageId` public as it stands, as one History step. */
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
@@ -265,9 +265,11 @@ function threadOf(state: ProjectState, rounds: readonly Kept[]): Omit<ReviewThre
   };
 }
 
-/** Whether the owner has something to decide in a thread: its latest round, or a round accepted as a draft. */
-const waits = (rounds: readonly Kept[]) =>
-  rounds.some((r) => r.state === 'accepted-draft') || rounds[rounds.length - 1].state === 'waiting';
+/**
+ * Whether the owner has something to decide in a thread: a round waiting (its latest, or an earlier one a try may have
+ * landed, which is never passed over), or a round accepted as a draft.
+ */
+const waits = (rounds: readonly Kept[]) => rounds.some((r) => r.state === 'accepted-draft' || r.state === 'waiting');
 
 /** The Review Inbox's list: every thread, the newest work first. */
 export async function reviewInbox(src: ReviewSource): Promise<ReviewInbox> {
@@ -564,16 +566,18 @@ function madeBefore(state: ProjectState, all: readonly Kept[], k: Kept): string 
   if (brief.target === 'page-copy' || brief.mode !== 'create' || k.state === 'accepted-draft') return null;
   const of = (r: Kept) => r.proposal.context;
   for (const r of all) {
-    if (r === k || r.ref.mailboxId !== k.ref.mailboxId) continue;
+    // Never the round itself: its own target, made by a try whose record was lost, is its to settle.
+    if (r.ref.mailboxId !== k.ref.mailboxId || r.ref.submissionId === k.ref.submissionId) continue;
     if (of(r).grantId !== of(k).grantId || of(r).assignmentId !== of(k).assignmentId) continue;
     const made =
       brief.target === 'entry'
         ? own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(r.ref))
         : own(state.pages, acceptedPageId(r.ref));
     if (!made) continue;
+    const as = `${made.draft ? 'the draft ' : ''}“${made.title}”`;
     return r.state === 'approved'
-      ? `An earlier version of this is in the project already, as “${made.title}”. Reject this one, or ask the writer for changes.`
-      : `An earlier version of this is in the project already, as the draft “${made.title}”. Approve that version, or reject this one.`;
+      ? `An earlier version of this is in the project already, as ${as}. Reject this one, or ask the writer for changes.`
+      : `An earlier version of this is in the project already, as ${as}. Approve that version, or reject this one.`;
   }
   return null;
 }
@@ -768,7 +772,9 @@ async function land(
     const r = await src.landPage(k.ref, action === 'approve' && opts.publish ? { publish: true } : {}, {
       choices: [],
       publish: false,
-      draftOnly: false
+      draftOnly: false,
+      // Plain, of a page shown as public: one gone since, even while this lands, is not made again.
+      made: action === 'approve' && !opts.publish
     });
     const stopped = pageAnswer(r);
     if (stopped || r.status !== 'applied')
@@ -777,7 +783,7 @@ async function land(
     const page = own(src.state().pages, r.pageId);
     if (action === 'approve' && r.already && page?.draft && opts.publish) {
       const published = await src.publishPage(r.pageId, page.title);
-      if (!published.ok) return refused(published.reason);
+      if (!published.ok) return stop(refused(published.reason), published.unsure === true);
     }
     await landed(r.already ? 'unchanged' : 'created');
     return { message: action === 'approve' ? 'Approved.' : 'Added as a draft page.' };

@@ -367,8 +367,9 @@ function firstOf(inbox: ReviewInbox, pages?: boolean, collectionId?: string): Re
   return inbox.threads.find((t) => t.waiting && of(t)) ?? inbox.threads.find((t) => t.waiting) ?? inbox.threads[0] ?? null;
 }
 
-/** The round of a thread the owner decides: an accepted one still to be approved, else the latest. */
-const roundOf = (t: ReviewThread) => (t.rounds.find((r) => r.state === 'accepted-draft') ?? t.rounds[0]).ref;
+/** The round of a thread the owner decides: an accepted one still to be approved, else the latest waiting, else the latest. */
+const roundOf = (t: ReviewThread) =>
+  (t.rounds.find((r) => r.state === 'accepted-draft') ?? t.rounds.find((r) => r.state === 'waiting') ?? t.rounds[0]).ref;
 
 export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: string; pages?: boolean; collectionId?: string }) {
   const inbox = useReviewInbox(opening);
@@ -409,17 +410,19 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     if (first) choose(roundOf(first));
   }, [inbox, ref, pages, collectionId, choose]);
 
+  /** The round at `at` read again and shown: what was read, or null once another was asked for or it could not be. */
   const load = useCallback(
-    async (at: ReviewRef) => {
+    async (at: ReviewRef): Promise<ReviewDetail | null> => {
       const n = ++asked.current;
       setLoading(true);
       setFailed(false);
       const d = await ask(api.project.editorialReviewDetail(opening, at));
-      if (!shown.current || n !== asked.current) return;
+      if (!shown.current || n !== asked.current) return null;
       setLoading(false);
       // A round that could not be read keeps whatever was shown of another away from the actions.
       setDetail(d);
       setFailed(!d);
+      return d;
     },
     [opening]
   );
@@ -483,13 +486,6 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     if (!shown.current) return;
     setBusy(false);
     if (!r) return;
-    // Asked again: a choice the round no longer asks for, made before its place changed, has had its say.
-    if (r.status === 'conflict')
-      setChoices((c) =>
-        Object.fromEntries(
-          Object.entries(c).filter(([place, x]) => detail.places.some((p) => p.place === place && p.current === x.current))
-        )
-      );
     if (r.status === 'interrupted') {
       const ok = await confirmDialog(
         action === 'reject' || action === 'request-changes'
@@ -507,7 +503,17 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     if (r.status === 'done') setFeedback('');
     refreshInbox(opening);
     // Looked at again only while it is still the round shown.
-    if (sameRef(selected.current, at)) await load(at);
+    if (!sameRef(selected.current, at)) return;
+    const fresh = await load(at);
+    // Asked again: a choice the round, as it is now, no longer asks for as it was made has had its say.
+    if (r.status === 'conflict' && fresh && sameRef(selected.current, at))
+      setChoices((c) =>
+        Object.fromEntries(
+          Object.entries(c).filter(([place, x]) =>
+            fresh.places.some((p) => p.place === place && p.state === 'conflict' && p.current === x.current)
+          )
+        )
+      );
   };
 
   const threads = inbox?.threads ?? [];

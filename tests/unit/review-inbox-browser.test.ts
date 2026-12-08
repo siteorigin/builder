@@ -378,6 +378,40 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
       .toEqual({ args: ['w1', { ref: ref('su_about2'), action: 'approve', choices: [gone], publishes: false }] });
   });
 
+  it('asks only once about a place changed after the round was shown', async () => {
+    const p = await open();
+    await p.getByRole('button', { name: '1 to review' }).click();
+    const dialog = p.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Rewrite the About page' }).waitFor();
+    await dialog.getByText('Keep yours').click();
+    // The heading put back as the brief had it, with the round as shown not yet read again.
+    await p.evaluate(`(() => {
+      const d = window.__details.su_about2;
+      window.__details.su_about2 = { ...d, places: d.places.filter((x) => x.place !== 'prop:n_hero:heading') };
+    })()`);
+    await p.evaluate(`window.__decided = { status: 'conflict', message: 'Heading changed since you chose. Look at it again.' }`);
+    const approve = dialog.getByRole('button', { name: 'Approve', exact: true });
+    await approve.click();
+    await expect.poll(async () => (await calls(p, 'editorialReviewDecide')).length).toBe(1);
+    await expect.poll(() => dialog.getByRole('radio', { name: 'Keep yours' }).count()).toBe(0);
+    await p.evaluate('window.__decided = undefined');
+    await expect.poll(() => approve.isEnabled()).toBe(true);
+    await approve.click();
+    await expect
+      .poll(async () => (await calls(p, 'editorialReviewDecide')).at(-1))
+      .toEqual({
+        args: [
+          'w1',
+          {
+            ref: ref('su_about2'),
+            action: 'approve',
+            choices: [{ place: 'prop:n_hero:tagline', take: 'mine', current: '9.gone' }],
+            publishes: false
+          }
+        ]
+      });
+  });
+
   it('shows nothing of one round to decide while another is being read', async () => {
     const p = await open();
     await p.getByRole('button', { name: '1 to review' }).click();
@@ -386,8 +420,9 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await dialog.getByLabel('Note to the writer').waitFor();
     await p.evaluate(`window.__held = 'su_about1'`);
     await dialog.getByRole('button', { name: 'Version 1' }).click();
-    // Neither its note nor its choices, nor its actions, while the round chosen is read.
+    // Neither its note nor its choices, nor its actions or versions, while the round chosen is read.
     await expect.poll(() => dialog.getByLabel('Note to the writer').count()).toBe(0);
+    expect(await dialog.getByRole('button', { name: 'Version 2' }).count()).toBe(0);
     expect(await dialog.getByRole('radio', { name: 'Keep yours' }).count()).toBe(0);
     expect(await dialog.getByRole('button', { name: 'Reject' }).count()).toBe(0);
     await p.evaluate('window.__release()');

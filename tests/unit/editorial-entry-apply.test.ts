@@ -201,6 +201,9 @@ describe('deciding a new entry', () => {
     expect(await decideEntryProposal(deps, ref, 'approve', { publish: false })).toMatchObject({ status: 'refused' });
     expect(stories(s)[editorialEntryId(ref)]).toBeUndefined();
     expect(records(dir, 'decisions')).toHaveLength(0);
+    // Accepting it as a draft makes it all the same: a draft is never public.
+    expect(await decideEntryProposal(deps, ref, 'accept-draft', { publish: false })).toMatchObject({ status: 'created' });
+    expect(stories(s)[editorialEntryId(ref)]).toMatchObject({ draft: true });
   });
 
   it('accepts it as a draft entry, promoting only the picture it places, and records the decision once', async () => {

@@ -769,6 +769,7 @@ export class EditorialService {
       staging: createEditorialStaging(s.dir),
       fence: this.fence,
       holding: () => running.sync.period,
+      state: () => s.state,
       approveEntry: (ref, proposal, still) =>
         host.serialImport(() =>
           decideEntryProposal(
