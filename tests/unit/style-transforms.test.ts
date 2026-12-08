@@ -24,6 +24,7 @@ import { validateState } from '@pipeline/validate';
 import { literalTokenUses } from '@engine/tokens';
 import { generateSiteCss } from '@generator/index';
 import { appearCss } from '@generator/appear';
+import { motionCss } from '@generator/motion';
 import { SELECTION_ARGS } from '../../src/agent/selection';
 import { DEFINITION_ARGS } from '../../src/agent/definition';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
@@ -118,9 +119,24 @@ describe('transform, origin, perspective and backface styles', () => {
     expect(isExpression('calc(1px) rotate(3deg)')).toBe(false);
     expect(isExpression('var(x)')).toBe(false);
     expect(isExpression('calc((1px)')).toBe(false);
+    // An expression's units are its axis's: one the function cannot take makes the browser drop the whole stack.
+    const move = (z: string, x = '0px') => transformError({ transforms: [{ kind: 'move', x, y: '0px', z }] });
+    expect(move('calc(10%)')).toBeTruthy();
+    expect(move('calc(2rem + 10px)')).toBeNull();
+    expect(move('0px', 'calc(1px /* a note */)')).toBeTruthy();
+    expect(move('0px', 'calc(1px + wide)')).toBeTruthy();
+    expect(move('0px', 'calc(var(--so-space-lg) * -1)')).toBeNull();
+    expect(transformError({ transforms: [{ kind: 'scale', x: 'calc(10px)', y: '1', z: '1' }] })).toBeTruthy();
+    expect(transformError({ transforms: [{ kind: 'scale', x: 'calc(1.1 * var(--grow, 1))', y: '1', z: '1' }] })).toBeNull();
+    const turn = (z: string) =>
+      transformError({ transforms: [{ kind: 'rotate', x: 'max(1deg, 0.1turn)', y: 'clamp(1deg, 2deg, 3deg)', z }] });
+    expect(turn('0deg')).toBeNull();
+    expect(turn('calc(1px)')).toBeTruthy();
   });
 
   it('keep a transform stack and a filter list apart, whatever their shape', () => {
+    expect(isTransformValue({ transforms: [] })).toBe(true);
+    expect(isFilterValue({ layers: [] })).toBe(true);
     expect(isFilterValue({ transforms: [] })).toBe(false);
     expect(isTransformValue({ layers: [] })).toBe(false);
     expect(isTransformValue({ transforms: [], layers: [] })).toBe(false);
@@ -232,7 +248,25 @@ describe('transform, origin, perspective and backface styles', () => {
       kind: 'design',
       parts: { card: { nodeId: 'n_card', styleControls: ['background', 'translateY', 'scale', 'hidden'] } }
     } as unknown as Parameters<typeof partStyleControls>[0];
-    expect(partStyleControls(def, 'card')).toEqual(['background', 'translateY', 'scale', 'transform', 'hidden']);
+    expect(partStyleControls(def, 'card')).toEqual([
+      'background',
+      'translateY',
+      'scale',
+      'transform',
+      'transformOrigin',
+      'backfaceVisibility',
+      'hidden'
+    ]);
+    // A turn alone brings the stack too; an origin the part already offers stays where it is.
+    const turned = {
+      kind: 'design',
+      parts: { card: { nodeId: 'n_card', styleControls: ['rotate', 'transformOrigin'] } }
+    } as unknown as Parameters<typeof partStyleControls>[0];
+    expect(partStyleControls(turned, 'card')).toEqual(['rotate', 'transform', 'backfaceVisibility', 'transformOrigin']);
+    const still = { kind: 'design', parts: { card: { nodeId: 'n_card', styleControls: ['background'] } } } as unknown as Parameters<
+      typeof partStyleControls
+    >[0];
+    expect(partStyleControls(still, 'card')).toEqual(['background']);
   });
 
   it('show an origin row once something turns, scales or transforms it, and a perspective origin once there is a perspective', () => {
@@ -253,6 +287,21 @@ describe('transform, origin, perspective and backface styles', () => {
     expect(css).toMatch(
       /\[data-appear="scale-subtle"\][^{]*\{ animation-name: so-appear-fade, so-appear-scale; animation-composition: replace, add; \}/
     );
+    // As does a code component's reveal, which may arm a box slotted into it.
+    const motion = motionCss();
+    expect(motion).toContain('@keyframes so-motion-lift { from { transform: translateY(0.75rem); } to { transform: translateY(0); } }');
+    expect(motion).toContain('@keyframes so-motion-scale { from { transform: scale(0.96); } to { transform: scale(1); } }');
+    expect(motion).toMatch(
+      /\[data-so-reveal-effect="lift"\]:not\(:focus-within\) \{ animation-name: so-motion-fade, so-motion-lift; animation-composition: replace, add; \}/
+    );
+    expect(motion).toMatch(
+      /\[data-so-reveal-effect="scale"\]:not\(:focus-within\) \{ animation-name: so-motion-fade, so-motion-scale; animation-composition: replace, add; \}/
+    );
+    // Nothing later sets the composition back for an entrance from above.
+    expect(css.match(/animation-composition: [^;]+;/g)).toEqual([
+      'animation-composition: replace, add;',
+      'animation-composition: replace, add;'
+    ]);
   });
 });
 
@@ -287,5 +336,8 @@ describe('transform and origin fields', () => {
     expect(originToSave({ x: 0, y: 100 }, undefined)).toBe('0% 100%');
     expect(readPercent('12.5 %')).toBe(12.5);
     expect(readPercent('101')).toBeNull();
+    expect(readPercent('100.1')).toBeNull();
+    expect(validateStyleValue('transformOrigin', '100.1% 0%')).toBeTruthy();
+    expect(validateStyleValue('transformOrigin', '12.25% 0%')).toBeTruthy();
   });
 });

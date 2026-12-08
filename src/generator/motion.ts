@@ -63,7 +63,8 @@ const MARQUEE_PACE = 40;
  * nothing here matches. Waiting holds an element transparent with a paused animation (so no rule of the component's own
  * can show it early) without moving the box the observer watches; coming in fades it in, lifted (up from below, or down
  * from above) or scaled as asked, after its place in a staggered list and its own delay, the entrances' own steps
- * (appear.ts). Keyboard focus inside shows it at once. The marquee's row and its copy move by
+ * (appear.ts). The lift and the scale are added to the element's own transform (a slotted box's stack, #4600) and end
+ * on nothing added, so a turned or flipped box keeps its turn while it comes in. Keyboard focus inside shows it at once. The marquee's row and its copy move by
  * exactly one row and its gap, and hold still while pointed at or paused.
  */
 export function motionCss(speed: MotionSpeed = 'standard'): string {
@@ -72,17 +73,17 @@ export function motionCss(speed: MotionSpeed = 'standard'): string {
 ${appearTimingCss(speed)}
 @keyframes so-motion-wait { from, to { opacity: 0; } }
 @keyframes so-motion-fade { from { opacity: 0; } }
-@keyframes so-motion-lift { from { transform: translateY(0.75rem); } }
-@keyframes so-motion-drop { from { transform: translateY(-0.75rem); } }
-@keyframes so-motion-scale { from { transform: scale(0.96); } }
+@keyframes so-motion-lift { from { transform: translateY(0.75rem); } to { transform: translateY(0); } }
+@keyframes so-motion-drop { from { transform: translateY(-0.75rem); } to { transform: translateY(0); } }
+@keyframes so-motion-scale { from { transform: scale(0.96); } to { transform: scale(1); } }
 @keyframes so-motion-word { from { opacity: 0; transform: translateY(0.75rem); } }
 @keyframes so-motion-marquee { to { transform: translateX(var(--so-marquee-shift, 0px)); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-so-reveal="waiting"]:not(:focus-within) { animation: so-motion-wait 1s paused both; }
   [data-so-reveal="running"]:not(:focus-within) { animation: so-motion-fade var(--so-appear-duration, ${APPEAR_TIMING.standard.duration}ms) ${ease} backwards; }
-  [data-so-reveal="running"][data-so-reveal-effect="lift"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-lift; }
+  [data-so-reveal="running"][data-so-reveal-effect="lift"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-lift; animation-composition: replace, add; }
   [data-so-reveal="running"][data-so-reveal-effect="lift"][data-so-reveal-from="above"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-drop; }
-  [data-so-reveal="running"][data-so-reveal-effect="scale"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-scale; }
+  [data-so-reveal="running"][data-so-reveal-effect="scale"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-scale; animation-composition: replace, add; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-so-reveal="running"][data-so-reveal-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step, ${APPEAR_TIMING.standard.step}ms) * ${i + 1}); }`).join('\n')}
   [data-so-reveal-words][data-so-reveal] [data-so-word] { display: inline-block; }
   [data-so-reveal-words][data-so-reveal="running"]:not(:focus-within) { animation: none; }

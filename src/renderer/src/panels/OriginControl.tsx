@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { StyleValue } from '@shared/types';
 import { ORIGIN_CENTER, originName, parseOrigin, type OriginPoint } from '@shared/transforms';
 import { DraftInput } from '../components/ui';
@@ -28,8 +28,14 @@ export function OriginControl({
 }) {
   const point = parseOrigin(value) ?? parseOrigin(under) ?? CENTER;
   const inherited = value === undefined;
+  // The point last chosen here, until the value changes: Left and Top typed one after the other, before the first
+  // save comes back, both hold.
+  const chosen = useRef<{ from: StyleValue | undefined; point: OriginPoint } | null>(null);
+  if (chosen.current && chosen.current.from !== value) chosen.current = null;
+  const latest = chosen.current?.point ?? point;
   const choose = (p: OriginPoint) => {
     const next = originToSave(p, under);
+    chosen.current = { from: value, point: p };
     if (next === (value === undefined ? null : String(value).trim())) return;
     onSet(next);
   };
@@ -55,8 +61,20 @@ export function OriginControl({
         })}
       </div>
       <div className="style-origin-fields">
-        <Percent label={label} name="Left" value={point.x} inherited={inherited} onCommit={(x) => choose({ x, y: point.y })} />
-        <Percent label={label} name="Top" value={point.y} inherited={inherited} onCommit={(y) => choose({ x: point.x, y })} />
+        <Percent
+          label={label}
+          name="Left"
+          value={point.x}
+          inherited={inherited}
+          onCommit={(x) => choose({ x, y: (chosen.current?.point ?? latest).y })}
+        />
+        <Percent
+          label={label}
+          name="Top"
+          value={point.y}
+          inherited={inherited}
+          onCommit={(y) => choose({ x: (chosen.current?.point ?? latest).x, y })}
+        />
       </div>
     </div>
   );

@@ -78,9 +78,12 @@ export function TransformControl({
   // new, so nothing typed in one is saved on another.
   const source = saved || JSON.stringify(under ?? null);
   const seen = useRef(source);
+  // Whether the stack that arrived last is one sent from here.
+  const own = useRef(false);
   if (seen.current !== source) {
     seen.current = source;
-    if (!sent.current.includes(saved)) keys.current = [];
+    own.current = sent.current.includes(saved);
+    if (!own.current) keys.current = [];
   }
   useEffect(() => {
     const at = sent.current.indexOf(saved);
@@ -99,15 +102,26 @@ export function TransformControl({
   keys.current.length = layers.length;
 
   // The drag under way: its field's value, shown and previewed until it is saved or called off, and the project's
-  // revision when it began, which its save is made against.
-  const [drag, setDrag] = useState<(DragTarget & { revision: number }) | null>(null);
+  // revision when it began, which its save is made against (none while a save of this control's is still on its way:
+  // the project it would be made against is not known yet, and the drag starts from that save).
+  const [drag, setDrag] = useState<(DragTarget & { revision: number | undefined }) | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
   const preview = useRef(onPreview);
   preview.current = onPreview;
-  // A save (or an undo, or another editor's change) arriving ends a drag: it is not saved over it, and its preview goes.
+  // Each gesture's number: a save coming back refused takes its preview off only while no later gesture has begun.
+  const gesture = useRef(0);
+  // A drag ended by a value arriving stays ended until its slider is let go: moving on does not start it again.
+  const called = useRef(false);
+  // A stack from elsewhere (an undo, another editor's change) arriving ends a drag: it is not saved over it, and its
+  // preview goes. This control's own save coming back does not: a nudge begun on top of it goes on from it.
   useEffect(() => {
-    if (dragRef.current) preview.current?.(null);
+    if (own.current) return;
+    if (dragRef.current) {
+      preview.current?.(null);
+      called.current = true;
+    }
+    dragRef.current = null;
     setDrag(null);
   }, [source]);
   // Nor does a drag outlive the control.
@@ -192,7 +206,9 @@ export function TransformControl({
     return withLayers(latest.current.transforms.map((l, i) => (i === at ? ({ ...l, ...d.patch } as TransformLayer) : l)));
   };
   const dragTo = (d: DragTarget) => {
-    const revision = dragRef.current?.revision ?? useStore.getState().snapshot?.revision ?? 0;
+    if (called.current) return;
+    if (!dragRef.current) gesture.current++;
+    const revision = dragRef.current ? dragRef.current.revision : sent.current.length ? undefined : useStore.getState().snapshot?.revision;
     const next = { ...d, revision };
     dragRef.current = next;
     setDrag(next);
@@ -200,11 +216,15 @@ export function TransformControl({
     if (!transformError(stack)) preview.current?.(canonicalTransform(stack));
   };
   const endDrag = (commit: boolean) => {
+    called.current = false;
     const d = dragRef.current;
     if (!d) return;
     dragRef.current = null;
     setDrag(null);
-    const off = () => preview.current?.(null);
+    const mine = gesture.current;
+    const off = () => {
+      if (gesture.current === mine && !dragRef.current) preview.current?.(null);
+    };
     // Called off, let go where it began, or its layer gone meanwhile: the page shows what is saved.
     const gone = d.key !== 'perspective' && !keys.current.includes(d.key);
     if (!commit || gone || JSON.stringify(dragged(d)) === JSON.stringify(latest.current)) return off();
@@ -411,6 +431,10 @@ function AxisField({
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
   const sliding = useRef(false);
+  // The pointer holding the slider: its release is heard wherever it is let go, and the window losing focus calls the
+  // drag off (a release in another app never comes back here).
+  const held = useRef<(() => void) | null>(null);
+  useEffect(() => () => held.current?.(), []);
   const read = value === '' && blank !== undefined ? NEUTRAL[grammar] : value;
   const reading = sliderReading(read, grammar);
   const range = reading ? (SLIDER[grammar][reading.unit] ?? null) : null;
@@ -418,6 +442,29 @@ function AxisField({
     if (!sliding.current) return;
     sliding.current = false;
     onDragEnd(commit);
+  };
+  const ending = useRef(end);
+  ending.current = end;
+  const hold = () => {
+    held.current?.();
+    const up = (e: PointerEvent) => {
+      held.current?.();
+      ending.current(e.type === 'pointerup');
+    };
+    const lost = () => {
+      held.current?.();
+      ending.current(false);
+    };
+    const go = () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', lost);
+      held.current = null;
+    };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', lost);
+    held.current = go;
   };
   return (
     <div className="style-transform-axis">
@@ -457,16 +504,17 @@ function AxisField({
           sliding.current = true;
           onDrag(next);
         }}
-        onPointerUp={() => end(true)}
-        onPointerCancel={() => end(false)}
-        onKeyUp={(e) => end(e.key !== 'Escape')}
+        onPointerDown={hold}
+        // A key let go during a pointer's drag (a modifier) does not end it.
+        onKeyUp={(e) => held.current || end(e.key !== 'Escape')}
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || !sliding.current) return;
           // Escape calls the drag off, and goes no further (not closing the panel around it).
           e.stopPropagation();
           end(false);
         }}
-        onBlur={() => end(true)}
+        // Leaving the slider saves where it is, unless the window is what lost focus.
+        onBlur={() => end(document.hasFocus())}
       />
       {problem && (
         <div className="field-error style-custom-error" id={problemId} role="alert">

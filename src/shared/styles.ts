@@ -1456,12 +1456,14 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
 
 /**
  * A part that offers a shift, scale or turn offers the transform stack after them too (#4600): it moves the part as
- * drawn the same way, in 3D as well.
+ * drawn the same way, in 3D as well, with the origin it turns about and whether its back shows, so a flip can be made.
  */
 function withTransforms(list: string[]): string[] {
-  if (list.includes('transform')) return list;
-  const at = Math.max(...['translateX', 'translateY', 'scale', 'rotate'].map((p) => list.lastIndexOf(p)));
-  return at < 0 ? list : [...list.slice(0, at + 1), 'transform', ...list.slice(at + 1)];
+  const at = Math.max(...['translateX', 'translateY', 'scale', 'rotate', 'transform'].map((p) => list.lastIndexOf(p)));
+  if (at < 0) return list;
+  // With what a turn in 3D needs to read as one: where it turns about, and whether its back shows.
+  const extra = ['transform', 'transformOrigin', 'backfaceVisibility'].filter((p) => !list.includes(p));
+  return [...list.slice(0, at + 1), ...extra, ...list.slice(at + 1)];
 }
 
 /**

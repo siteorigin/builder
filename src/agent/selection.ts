@@ -374,7 +374,7 @@ export const STYLE_VALUE: JsonSchema = {
         transforms: {
           type: 'array',
           maxItems: MAX_TRANSFORM_LAYERS,
-          description: 'transform only, in order; skew has no z.',
+          description: 'transform only, in order; z on all but skew.',
           items: {
             type: 'object',
             properties: {

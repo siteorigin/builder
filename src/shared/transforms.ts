@@ -84,14 +84,33 @@ export function isExpression(text: unknown): boolean {
     if (depth < 0) return false;
   }
   if (depth !== 0) return false;
+  // No comment: the stylesheet's own check drops a declaration that holds one, and every layer with it.
+  if (s.includes('/*') || s.includes('*/')) return false;
   // Every var() names a custom property.
   return !/var\((?!\s*--[A-Za-z0-9_-]+\s*[,)])/i.test(s);
 }
 
-/** Whether an axis is one the grammar takes: a literal, or one expression. */
+const QUANTITY = /(\d*\.?\d+)([a-z%]*)/gi;
+
+/**
+ * Whether an expression's numbers are in units the grammar takes (a bare number may scale one), and it names nothing
+ * else but its functions and variables. A unit the function cannot take (a percentage towards the viewer, a length in
+ * a scale) makes the browser drop the whole declaration, every other layer with it.
+ */
+function expressionFits(text: string, grammar: AxisGrammar): boolean {
+  const s = text.replace(/var\(\s*--[A-Za-z0-9_-]+/gi, '(').replace(/\b(calc|min|max|clamp)\(/gi, '(');
+  for (const [, , unit] of s.matchAll(QUANTITY)) {
+    if (unit && !AXIS_UNITS[grammar].includes(unit.toLowerCase())) return false;
+  }
+  return !/[a-z]/i.test(s.replace(QUANTITY, '0'));
+}
+
+/** Whether an axis is one the grammar takes: a literal, or one expression in its units. */
 export function isOperand(text: unknown, grammar: AxisGrammar): boolean {
   return (
-    typeof text === 'string' && text.trim().length <= MAX_OPERAND_LENGTH && (parseLiteral(text, grammar) !== null || isExpression(text))
+    typeof text === 'string' &&
+    text.trim().length <= MAX_OPERAND_LENGTH &&
+    (parseLiteral(text, grammar) !== null || (isExpression(text) && expressionFits(text, grammar)))
   );
 }
 
