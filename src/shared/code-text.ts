@@ -213,8 +213,7 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
   const out: string[] = [];
   for (const tag of tags) {
     if (tag.closing || !ranges.some(([from, to]) => tag.at >= from && tag.at < to)) continue;
-    for (const id of partIds)
-      if (id !== partId && id !== 'root' && !out.includes(id) && isPartTag(tag, id)) out.push(id);
+    for (const id of partIds) if (id !== partId && id !== 'root' && !out.includes(id) && isPartTag(tag, id)) out.push(id);
   }
   return out;
 }

@@ -327,9 +327,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
   });
 
   it('offers a button left out while its label is empty from the Actions around it (#4934)', async () => {
-    const without = applyOperations(state, [
-      { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLabel', value: '' }
-    ]).state;
+    const without = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLabel', value: '' }]).state;
     await show(part('actions'), without);
     const label = page.locator('[data-section="part-content"]').getByLabel('Secondary button label', { exact: true });
     expect(await label.inputValue()).toBe('');
