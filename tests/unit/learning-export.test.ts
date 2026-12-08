@@ -571,6 +571,28 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     const r = exported(rec);
     expect(r.examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([[2, ['app_nudge']]]);
     expect(findings(r, 'run_locate').map((f) => f.code)).toEqual(['nudged_reply']);
+
+    // When the follow-up found nothing to link, the run keeps the first answer: the follow-up goes too.
+    const fallback = new Recording('c_fallback');
+    const fb = fallback.run('run_fallback', 'Where do I change the logo?');
+    fb.turn({ step: 1, items: [user('Where do I change the logo?')], reply: { text: 'Open Site settings → Logo.' } });
+    fb.turn({
+      step: 2,
+      items: [user('Where do I change the logo?'), assistant('Open Site settings → Logo.', []), user(ASK_LOCATE_NUDGE)],
+      reply: { text: 'Open Site → Identity → Logo.' }
+    });
+    fb.add({
+      type: 'outcome',
+      status: 'no-changes',
+      message: {
+        role: 'assistant',
+        text: 'Open Site settings → Logo.',
+        result: { status: 'no-changes', summary: '', changes: [], validation: [] }
+      }
+    });
+    const f = exported(fallback);
+    expect(f.examples).toEqual([]);
+    expect(findings(f, 'run_fallback').map((x) => x.code)).toEqual(['nudged_reply', 'replaced_reply']);
   });
 
   it('keeps a run whose only landed write was a to-do list batch that changed nothing', () => {
@@ -598,6 +620,36 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     sync.lines[sync.lines.length - 1] = JSON.stringify({ ...JSON.parse(sync.lines.at(-1)!), mutated: true, ops: [] });
     synced.end('no-changes');
     expect(exported(sync).report.rejectedBy).toEqual({ rolled_back: 1 });
+
+    // A batch that edits the site as well as the to-do list landed an edit.
+    const mixed = new Recording('c_mixed');
+    const m = mixed.run('run_mixed', 'Tidy up.');
+    m.turn({
+      step: 1,
+      items: [user('Tidy up.')],
+      reply: { calls: [{ id: 'x1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'x1', ok: true, content: { ok: true } }]
+    });
+    mixed.lines[mixed.lines.length - 1] = JSON.stringify({
+      ...JSON.parse(mixed.lines.at(-1)!),
+      mutated: true,
+      ops: [{ type: 'task.update' }, { type: 'node.update' }]
+    });
+    m.end('no-changes');
+    expect(exported(mixed).report.rejectedBy).toEqual({ rolled_back: 1 });
+
+    // A run that ended completed kept its edits, whatever its change list says (a sync lists none).
+    const kept = new Recording('c_synced');
+    const k = kept.run('run_synced', 'Sync.');
+    k.turn({
+      step: 1,
+      items: [user('Sync.')],
+      reply: { calls: [{ id: 'k1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'k1', ok: true, content: { ok: true } }]
+    });
+    kept.lines[kept.lines.length - 1] = JSON.stringify({ ...JSON.parse(kept.lines.at(-1)!), mutated: true, ops: [] });
+    k.end('completed');
+    expect(exported(kept).report.rejectedBy).toEqual({});
   });
 
   it('reports a run it cannot read and goes on with the rest', () => {
@@ -827,8 +879,10 @@ describe('learning:export files', () => {
     expect(readdirSync(dir).sort()).toHaveLength(6);
     expect(readdirSync(out).sort()).toEqual(['examples.jsonl', 'summary.json', 'summary.txt']);
     // As private as the recordings: the examples hold whole chats.
-    expect(statSync(out).mode & 0o777).toBe(0o700);
-    for (const name of readdirSync(out)) expect(statSync(join(out, name)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(out).mode & 0o777).toBe(0o700);
+      for (const name of readdirSync(out)) expect(statSync(join(out, name)).mode & 0o777).toBe(0o600);
+    }
     const examples = readFileSync(join(out, 'examples.jsonl'), 'utf8')
       .trim()
       .split('\n')

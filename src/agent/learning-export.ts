@@ -53,6 +53,8 @@ export interface LearningInput {
  * - `tool_error`: a call the app refused or that failed.
  * - `nudged_reply`: the app sent the reply back with a message of its own (it claimed a change it never made, stopped
  *   with work left, missed alt text and so on), so the run did not take it as it was.
+ * - `replaced_reply`: the run's last answer, given after a message from the app, is not the answer the run kept (an
+ *   Ask answer that found no places to link gives way to the one before it).
  * - `compile_error`: a source patch applied, but components did not all build afterwards: any error counts, since the
  *   recording does not say which were there before the run.
  * - `compile_unverified`: a source patch's result was cut short, so whether it built cannot be read.
@@ -84,6 +86,7 @@ export type RejectReason =
   | 'missing_tool_result'
   | 'tool_error'
   | 'nudged_reply'
+  | 'replaced_reply'
   | 'compile_error'
   | 'compile_unverified'
   | 'missing_outcome'
@@ -508,7 +511,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         l.record.ops.every((o) => isObj(o) && typeof o.type === 'string' && o.type.startsWith('task.'))
       )
   );
-  if (outcomes.length && landed && Array.isArray(result.changes) && !result.changes.length)
+  if (outcome === 'no-changes' && landed && Array.isArray(result.changes) && !result.changes.length)
     runFinding('rolled_back', outcomes[0].no, 'Edits the run made landed, but its end lists no change: they were taken back.');
   if (Array.isArray(result.sourceDrafts) && result.sourceDrafts.some((d) => isObj(d) && d.reason === 'reverted'))
     runFinding('rolled_back', outcomes[0].no, 'A source draft the run made was reverted.');
@@ -572,6 +575,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     return false;
   };
 
+  const lastTaught = requests.findLastIndex(taught);
   for (const [n, req] of requests.entries()) {
     const r = req.record;
     if (!taught(req)) {
@@ -727,6 +731,17 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           response.no,
           'The app sent this reply back with a message of its own, so the run did not take it as it was.'
         );
+      // The run's last answer, after the app sent one back: the run may have kept the earlier one instead.
+      const kept = outcomes.length === 1 && isObj(outcomes[0].record.message) ? str(outcomes[0].record.message.text) : undefined;
+      if (
+        n === lastTaught &&
+        !calls.length &&
+        items &&
+        nudgesIn(items, req.no).length &&
+        kept !== undefined &&
+        kept.trim() !== replyText.trim()
+      )
+        reject('replaced_reply', response.no, 'The run kept another answer than this one, which it gave after a message from the app.');
     }
 
     // A rolled-back attempt: everything before the run's last handoff.

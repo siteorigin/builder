@@ -7,7 +7,7 @@
  * reads one.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
 
@@ -98,7 +98,13 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   if (real(out) !== out) throw new Error(`${out} changed while the export was being made.`);
   // `wx`: never overwrite, should something else have written there meanwhile.
   const write = (name: string, text: string) => writeFile(join(out, name), text, { flag: 'wx', mode: 0o600 });
-  await write(EXPORT_FILES.examples, examples.map((e) => JSON.stringify(e) + '\n').join(''));
+  // One example at a time: a large export is more than one string can hold.
+  const file = await open(join(out, EXPORT_FILES.examples), 'wx', 0o600);
+  try {
+    for (const e of examples) await file.write(JSON.stringify(e) + '\n');
+  } finally {
+    await file.close();
+  }
   await write(EXPORT_FILES.report, JSON.stringify(report, null, 2) + '\n');
   await write(EXPORT_FILES.summary, formatExportReport(report));
   return { report, files: unique, out };
