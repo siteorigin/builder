@@ -138,10 +138,11 @@ export interface CrawlerRoute {
 export function crawlerPathMatchesRoutes(
   pattern: string | readonly string[],
   routes: readonly CrawlerRoute[]
-): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[] } {
+): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[]; someCatalogue: string[] } {
   const patterns = typeof pattern === 'string' ? [pattern] : pattern;
   const matched: CrawlerRoute[] = [];
   const catalogue: string[] = [];
+  const someCatalogue: string[] = [];
   for (const r of routes) {
     const address = routeUrl(r.route);
     const at = r.route.indexOf(`/${CATALOGUE_STAND_IN}/`);
@@ -149,19 +150,20 @@ export function crawlerPathMatchesRoutes(
       if (patterns.some((p) => crawlerPathMatches(p, address))) matched.push(r);
       continue;
     }
-    // A stand-in for a store's catalogue, whose pages only the store knows, is reached by a rule closing its folder or
-    // more, or one that would close some address inside the folder: tried on the address the rule itself spells there.
+    // A stand-in for a store's catalogue, whose pages only the store knows, is closed whole by a rule closing its folder
+    // or more, and in part by one that would close a page inside the folder: tried on the address the rule itself
+    // spells there, as a canonical page (one handle, ending in "/", with no query).
     const folder = r.route.slice(0, at + 1);
-    // The page it is tried on is a canonical one: a handle's folder, ending in "/", with no query.
     const inside = (p: string) =>
       [p, `${folder}${p.replace(/^\/\*\/?/, '')}`]
         .map((c) => c.replace(/\*/g, '').replace(/\$$/, ''))
         .filter((c) => !c.includes('?'))
         .map((c) => (c.endsWith('/') ? c : `${c}/`))
-        .some((c) => c.startsWith(folder) && c.length > folder.length && crawlerPathMatches(p, c));
-    if (patterns.some((p) => crawlerPathMatches(p, address) || inside(p))) catalogue.push(r.title);
+        .some((c) => c.startsWith(folder) && /^[^/]+\/$/.test(c.slice(folder.length)) && crawlerPathMatches(p, c));
+    if (patterns.some((p) => crawlerPathMatches(p, address))) catalogue.push(r.title);
+    else if (patterns.some(inside)) someCatalogue.push(r.title);
   }
-  return { matched, noindex: matched.filter((r) => r.noindex), catalogue };
+  return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue };
 }
 
 /** The part of a route standing for every product or collection of a store, whose handles only the store knows. */

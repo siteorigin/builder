@@ -182,18 +182,19 @@ describe('crawlerRoutes', () => {
     expect(at('/shop/')).toMatchObject({ noindex: false });
     expect(at('/cart/')).toMatchObject({ noindex: true });
     expect(at('/search/')).toMatchObject({ noindex: true });
-    // The catalogue is reached by kind, never counted as a page, and a rule for one product reaches it too.
-    expect(crawlerPathMatchesRoutes('/products/', routes)).toMatchObject({ matched: [], catalogue: ['products'] });
-    expect(crawlerPathMatchesRoutes('/products/red-shirt/$', routes).catalogue).toEqual(['products']);
+    // The catalogue is reached by kind, never counted as a page: whole by its folder, in part by a rule for products.
+    expect(crawlerPathMatchesRoutes('/products/', routes)).toMatchObject({ matched: [], catalogue: ['products'], someCatalogue: [] });
+    expect(crawlerPathMatchesRoutes('/products/red-shirt/$', routes)).toMatchObject({ catalogue: [], someCatalogue: ['products'] });
+    // A product's address has one handle, never two.
+    expect(crawlerPathMatchesRoutes('/products/sale/red-shirt/$', routes).someCatalogue).toEqual([]);
     expect(crawlerPathMatchesRoutes('/', routes).catalogue).toEqual(['collections', 'products']);
     expect(crawlerPathMatchesRoutes('/shop/', routes).catalogue).toEqual([]);
-    expect(crawlerPathMatchesRoutes('/*/red-shirt/', routes).catalogue).toEqual(['collections', 'products']);
-    expect(crawlerPathMatchesRoutes('/products/$', routes).catalogue).toEqual([]);
-    expect(crawlerPathMatchesRoutes('/products$', routes).catalogue).toEqual([]);
+    expect(crawlerPathMatchesRoutes('/*/red-shirt/', routes).someCatalogue).toEqual(['collections', 'products']);
+    for (const p of ['/products/$', '/products$'])
+      expect(crawlerPathMatchesRoutes(p, routes)).toMatchObject({ catalogue: [], someCatalogue: [] });
     // A product's page ends in "/" and has no query: a rule for files or queries never closes one.
-    expect(crawlerPathMatchesRoutes('/*.json$', routes).catalogue).toEqual([]);
-    expect(crawlerPathMatchesRoutes('/*?q=', routes).catalogue).toEqual([]);
-    expect(crawlerPathMatchesRoutes('/*red', routes).catalogue).toEqual(['collections', 'products']);
+    for (const p of ['/*.json$', '/*?q=']) expect(crawlerPathMatchesRoutes(p, routes)).toMatchObject({ catalogue: [], someCatalogue: [] });
+    expect(crawlerPathMatchesRoutes('/*red', routes).someCatalogue).toEqual(['collections', 'products']);
     const choices = crawlerRouteChoices(routes);
     expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
     expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);

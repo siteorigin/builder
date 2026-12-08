@@ -156,9 +156,11 @@ const pages = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
 
 /** What a closed path does to the website's pages: how many it closes, named in a tooltip, and what to look out for. */
 function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesRoutes>; id: string }) {
-  const { matched, noindex, catalogue } = reach;
-  // The store's products and collections are counted by kind: their pages are known only to the store.
-  const store = catalogue.length ? `the store’s ${catalogue.join(' and ')}` : '';
+  const { matched, noindex, catalogue, someCatalogue } = reach;
+  // The store's products and collections are told by kind, all or some: their pages are known only to the store.
+  const store = [...catalogue.map((kind) => `the store’s ${kind}`), ...someCatalogue.map((kind) => `some of the store’s ${kind}`)].join(
+    ' and '
+  );
   return (
     <div className="crawler-path-reach" id={id}>
       {matched.length ? (
