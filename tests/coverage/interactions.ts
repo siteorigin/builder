@@ -2227,6 +2227,34 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.scroll-motion',
+    area: 'inspector',
+    intent: 'Make a section rise into place as the page scrolls',
+    start: 'Business site, a container on a page selected',
+    routes: ['inspector:Advanced › Scroll motion', 'inspector:Advanced › Entrance'],
+    outcome:
+      'Rise saves the default rise on the container in one edit, and Distance, Start and End each change it in one edit that Undo takes back; Preview plays the saved rise as the page scrolls, both ways; None removes it; a container with an entrance of its own is offered no rise until the entrance is cleared',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'a container at the foot of Home, picked in Layers' },
+      {
+        test: 'tests/e2e/scroll-motion.mjs',
+        kind: 'e2e',
+        step: 'Rise sets the default rise in one edit, which Undo and Redo take back and put back'
+      },
+      { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Distance is one edit, taken back and put back the same way' },
+      { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Preview plays the saved rise as the page scrolls' },
+      { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'None removes the rise in one edit, which Undo takes back' },
+      {
+        test: 'tests/e2e/scroll-motion.mjs',
+        kind: 'e2e',
+        step: 'a container with an entrance of its own is offered no rise until the entrance is cleared'
+      },
+      { test: 'tests/unit/inspector-scroll-motion-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/scroll-motion.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.style-provenance',
     area: 'inspector',
     intent: 'See every rule behind a Style property and go to the one that sets it',
