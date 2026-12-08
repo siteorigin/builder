@@ -222,7 +222,7 @@ import {
 import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
-import { ConversationsModal, type ConversationListing } from './Conversations';
+import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
 import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
@@ -552,9 +552,11 @@ export function Chat() {
       });
       if (!listed || moved() || getState().snapshot?.workspaceKey !== key) return;
       const order = arrange(listed.list, listed.organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
-      const shown = getState().conversation?.id;
-      const to = cycleFrom(order, shown, delta);
-      if (!to || to === shown) return;
+      // From the conversation main has open: a switch asked for before this press has opened there by the time the
+      // list is read (both wait their turn in main), even while it is still being shown here.
+      const from = listed.active?.id ?? getState().conversation?.id;
+      const to = cycleFrom(order, from, delta);
+      if (!to || to === from) return;
       const opening = openThread(api.ai.openConversation(to), key);
       ownMove.current = navigationMark();
       await opening.then(
@@ -3053,6 +3055,8 @@ export function Chat() {
       );
   };
   const openHistory = async (el: HTMLElement) => {
+    // After any save of the organization a manager closed with: the list says how it ended.
+    await afterOrganizing();
     const listed = await api.ai.conversations().catch((e: Error) => {
       if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
       return null;
@@ -3211,14 +3215,16 @@ export function Chat() {
       if (msgs.length === 0) return void focusComposer();
       return show(api.ai.newConversation());
     }
-    void api.ai.conversations().then(
-      (listing) => {
-        if (!stillOpen()) return;
-        if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
-        setManaging({ opening, listing });
-      },
-      (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
-    );
+    void afterOrganizing()
+      .then(() => api.ai.conversations())
+      .then(
+        (listing) => {
+          if (!stillOpen()) return;
+          if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+          setManaging({ opening, listing });
+        },
+        (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
+      );
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -3233,6 +3239,8 @@ export function Chat() {
         (c) => {
           if (!stillOpen()) return;
           retargetDrops(null, null);
+          // A manager the Command Menu opened meanwhile listed what has gone.
+          setManaging(null);
           // A queued follow-up goes with the messages it followed (#1998).
           replaceThread(c, {
             chatDrafts: {},

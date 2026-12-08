@@ -77,6 +77,14 @@ export interface ConversationListing {
  */
 type Col = 'open' | 'pin' | 'archive' | 'rename' | 'delete' | 'fold' | 'rename-section' | 'section-up' | 'section-down' | 'remove-section';
 
+/**
+ * Saves of the organization, one after another, across every opening of the manager: one closed with a save still
+ * under way saves it, and the next is read once it has (afterOrganizing), so it never starts from an older revision.
+ */
+let organizing: Promise<void> = Promise.resolve();
+/** Settles once every save of the organization already asked for has. */
+export const afterOrganizing = (): Promise<void> => organizing;
+
 /** Where a dragged conversation would land: in group `group` (null: no section), before conversation `before` (null: at its end). */
 interface Drop {
   group: string | null;
@@ -188,7 +196,6 @@ export function ConversationsModal({
    * Changes to the organization are saved one after another, each at the revision the last one left; one that fails
    * reads the list again, and every change queued behind it is dropped with it.
    */
-  const writes = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   // The organization as main last said it was saved: what a failed save goes back to.
   const savedOrg = useRef(listing.organization);
@@ -209,7 +216,7 @@ export function ConversationsModal({
     // Read-only here, a section is still folded or unfolded for a look; nothing is saved.
     if (readOnly) return true;
     const mine = generation.current;
-    writes.current = writes.current.then(async () => {
+    organizing = organizing.then(async () => {
       if (mine !== generation.current || !stillOpen()) return;
       try {
         const r = await api.ai.organizeConversations(saved, revision.current, opening);

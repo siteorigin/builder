@@ -332,6 +332,9 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     await page.keyboard.press('Control+Tab');
     const opened = () => page.evaluate<string[]>("window.calls.filter(([p]) => p === 'ai.openConversation').map(([, a]) => a[0])");
     await expect.poll(opened).toEqual(['c_h']);
+    // Each press steps on from the one before: past the end it wraps to the pinned one at the top.
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(opened).toEqual(['c_h', 'c_p']);
   });
 
   it('still offers the copy when the earlier conversations cannot be listed', async () => {
