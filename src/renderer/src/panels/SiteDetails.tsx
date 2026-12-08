@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNo
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
-import { applyOps, useStore } from '../store';
+import { applyOps, commitOps, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
@@ -644,12 +644,27 @@ function BrandingLinks() {
   );
 }
 
+/** Once the editor's copy of the project is at `revision`, or another project is shown. A save is answered first. */
+function shownRevision(revision: number | undefined): Promise<void> {
+  const opening = useStore.getState().snapshot?.workspaceKey;
+  const shown = ({ snapshot }: ReturnType<typeof useStore.getState>) =>
+    revision === undefined || !snapshot || snapshot.workspaceKey !== opening || snapshot.revision >= revision;
+  return new Promise((resolve) => {
+    if (shown(useStore.getState())) return resolve();
+    const off = useStore.subscribe((s) => {
+      if (!shown(s)) return;
+      off();
+      resolve();
+    });
+  });
+}
+
 /**
  * The site's language (#4943), chosen by its name from the languages the editor knows. A code that is not on the list is
  * typed instead, in a checked field that takes a name too; a saved value that is no code at all shows there, with what is
  * wrong with it.
  */
-function LanguageField({ state, onChange }: { state: ProjectState; onChange: (language: string) => void }) {
+function LanguageField({ state, onChange }: { state: ProjectState; onChange: (language: string) => Promise<void> }) {
   const saved: unknown = state.site.language;
   const readable = typeof saved === 'string' && isLanguageCode(saved);
   const [typing, setTyping] = useState(!readable);
@@ -658,6 +673,19 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
   // A choice the site couldn't take, said while the language it was made over is still saved and it still can't.
   const [refused, setRefused] = useState<{ code: string; over: unknown } | null>(null);
   const handle = useRef<DraftHandle | null>(null);
+  // The newest typed code on its way to the project. The list waits for it: until then it would show the language being
+  // replaced, and choosing that one would send nothing.
+  const sending = useRef<Promise<void>>(Promise.resolve());
+  const backToList = async () => {
+    // Going back to the list gives up text the field couldn't save.
+    handle.current?.discard();
+    let waited;
+    do {
+      waited = sending.current;
+      await waited;
+    } while (waited !== sending.current);
+    swap(false);
+  };
   // The person switched between the list and the field: focus follows to the one now shown.
   const follow = useRef(false);
   useEffect(() => {
@@ -686,20 +714,14 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
           handle={handle}
           action={
             readable && (
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  // Going back to the list gives up text the field couldn't save.
-                  handle.current?.discard();
-                  swap(false);
-                }}
-              >
+              <button type="button" className="link-btn" onClick={() => void backToList()}>
                 Choose from the list
               </button>
             )
           }
-          onCommit={(v) => onChange(languageTyped(v))}
+          onCommit={(v) => {
+            sending.current = onChange(languageTyped(v));
+          }}
         />
         <LanguageSuggestions id="site-language-suggestions" />
       </>
@@ -744,7 +766,7 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
           const now = useStore.getState().snapshot?.state ?? state;
           if (siteLanguageProblem(now, next)) return setRefused({ code: next, over: current });
           setRefused(null);
-          onChange(next);
+          void onChange(next);
         }}
       />
     </Field>
@@ -812,6 +834,9 @@ export function SiteDetailsFields() {
   const urlSinceExport =
     !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
+  // Sent at once, as a typed edit must be, and done when the editor shows the project it made.
+  const saveLanguage = (language: string) =>
+    commitOps([{ type: 'site.update', language }], 'Update site settings').then((r) => (r ? shownRevision(r.revision) : undefined));
   return (
     <>
       <section className="ssv-card" aria-labelledby="site-details-website">
@@ -858,7 +883,7 @@ export function SiteDetailsFields() {
         <h3 className="ssv-card-title" id="site-details-language">
           Language and direction
         </h3>
-        <LanguageField key={`lang-${snap.workspaceKey}`} state={st} onChange={(language) => updSite({ language })} />
+        <LanguageField key={`lang-${snap.workspaceKey}`} state={st} onChange={saveLanguage} />
         <div id="site-direction">
           <ChoiceField
             label="Text direction"
