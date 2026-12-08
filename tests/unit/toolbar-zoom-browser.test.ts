@@ -501,6 +501,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await expect.poll(() => popover.isVisible()).toBe(true);
     await toggle.focus();
     expect(await popover.count()).toBe(1);
+    // The toggle's tooltip takes the first Escape, as every tooltip does; the next one is the popover's.
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate("window.get('columnGridOpen')")).toBe(true);
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
     // A right-click on the toggle opens it too, and leaves the grid as it was; a press elsewhere puts it away.
