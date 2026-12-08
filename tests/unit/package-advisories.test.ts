@@ -74,44 +74,43 @@ describe('what the security check sends (#4632)', () => {
     const scoped = registryOverrides([null, '@sveltejs:registry=https://mirror.acme.test/\n//npm.acme.test/:_authToken=x\n']);
     expect(scoped).toEqual({ all: false, scopes: new Set(['@sveltejs']) });
     expect(Object.keys(advisoryQuery(MIXED, scoped).packages)).toEqual(['actual-formatter', 'lodash']);
-    // The public registry named as such is no other registry.
-    expect(registryOverrides(['registry=https://registry.npmjs.org/\n@a:registry = "https://registry.npmjs.org/"\n'])).toEqual({
-      all: false,
-      scopes: new Set()
-    });
-    // Read as npm reads its settings: quoted keys and values, spaces, comments passed over.
-    expect(registryOverrides(['"registry" = "https://npm.acme.test/"\n']).all).toBe(true);
+    // The public registry named as such is no other registry, spaces, case and comments as npm reads them.
+    expect(
+      registryOverrides(['registry=https://registry.npmjs.org/ # the public one\n@A:Registry = https://registry.npmjs.org/\n'])
+    ).toEqual({ all: false, scopes: new Set() });
     expect(registryOverrides(['; registry=https://npm.acme.test/\n# registry=https://npm.acme.test/\n']).all).toBe(false);
-    expect(registryOverrides(["'@Acme:registry' = https://npm.acme.test/\n"]).scopes).toEqual(new Set(['@acme']));
-    // An unquoted value ends at a comment, as npm reads it.
-    expect(registryOverrides(['registry=https://registry.npmjs.org/ # the public one\n']).all).toBe(false);
+    expect(registryOverrides(['@Acme:registry = https://npm.acme.test/ ; ours\n'])).toEqual({ all: false, scopes: new Set(['@acme']) });
     expect(registryOverrides(['registry=https://npm.acme.test/ ; ours\n']).all).toBe(true);
-    // A setting naming a variable npm fills in, or another settings file, may send packages anywhere.
-    expect(registryOverrides(['${KEY}=x\n'], { KEY: 'color' }).all).toBe(true);
-    expect(registryOverrides(['@acme:registry=${REG}\n'], { REG: 'https://registry.npmjs.org/' }).scopes).toEqual(new Set(['@acme']));
-    expect(registryOverrides(['scope=${SCOPE}\n']).all).toBe(true);
-    expect(registryOverrides(['userconfig=~/company.npmrc\n']).all).toBe(true);
-    expect(registryOverrides(['globalconfig=/etc/npmrc\n']).all).toBe(true);
-    expect(registryOverrides(['color=false\n']).all).toBe(false);
+    expect(registryOverrides(['color=false\rregistry=https://npm.acme.test/']).all).toBe(true);
+    expect(registryOverrides(['color=false\nsave-exact\n']).all).toBe(false);
+    // A line npm could read another way (quoted, escaped, naming a variable) may send packages anywhere; never guessed.
+    for (const line of [
+      '"registry" = "https://npm.acme.test/"',
+      '@a:registry = "https://registry.npmjs.org/"',
+      "'@Acme:registry' = https://npm.acme.test/",
+      '"\\u0072egistry"=https://npm.acme.test/',
+      'registry=https://registry.npmjs.org\\;@private.example/../',
+      'scope="\'acme\'"',
+      '${KEY}=x',
+      'color=${COLOR}',
+      '@acme:registry=${REG}',
+      '"//${PRIVATE_HOST}/:_authToken"=${NPM_TOKEN}'
+    ])
+      expect(registryOverrides([`${line}\n`], { KEY: 'color', REG: 'https://registry.npmjs.org/' }).all, line).toBe(true);
+    // So may one loading settings from another file.
+    for (const line of ['userconfig=~/company.npmrc', 'globalconfig=/etc/npmrc', 'prefix=/opt/company'])
+      expect(registryOverrides([`${line}\n`]).all, line).toBe(true);
+    // A registry's own settings choose none.
+    expect(registryOverrides(['//npm.acme.test/:_authToken=${NPM_TOKEN}\n']).all).toBe(false);
     // `scope=` makes its registry every unscoped package's too, wherever either is set.
     expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n', 'scope=other # theirs\n']).all).toBe(true);
-    // Lines end as npm ends them, a double-quoted key is read as JSON, and a registry's own settings choose none.
-    expect(registryOverrides(['color=false\rregistry=https://npm.acme.test/']).all).toBe(true);
-    expect(registryOverrides(['"\\u0072egistry"=https://npm.acme.test/\n']).all).toBe(true);
-    expect(registryOverrides(['\'"registry"\'=https://npm.acme.test/\n']).all).toBe(true);
-    expect(registryOverrides(['//${PRIVATE_HOST}/:_authToken=${NPM_TOKEN}\n']).all).toBe(false);
-    // A variable's `_` is npm's `-`, and its value's variables are filled in.
+    expect(registryOverrides(['scope=acme\n']).all).toBe(false);
+    // So do npm's variables, `_` read as `-`.
+    expect(registryOverrides([], { npm_config_registry: 'https://npm.acme.test/' }).all).toBe(true);
     expect(registryOverrides([], { 'npm_config_@acme_team:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme-team']));
     expect(registryOverrides([], { npm_config_registry: '${REG}', REG: 'https://registry.npmjs.org/' }).all).toBe(true);
     expect(registryOverrides([], { npm_config_userconfig: '/elsewhere/.npmrc' }).all).toBe(true);
-    expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
-    expect(registryOverrides(['scope=acme\n']).all).toBe(false);
-    // So do npm's variables.
-    expect(registryOverrides([], { npm_config_registry: 'https://npm.acme.test/' }).all).toBe(true);
-    expect(registryOverrides([], { 'npm_config_@acme:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme']));
     expect(registryOverrides([], { NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/', HOME: '/x' }).all).toBe(false);
-    // One npm fills in from the environment may be anywhere.
-    expect(registryOverrides(['registry=${NPM_REGISTRY}\n']).all).toBe(true);
     expect(provenance({ resolved: tarball('zod', '4.0.0') }, 'zod', { all: false, scopes: new Set(['@x']) })).toBe('public');
   });
 

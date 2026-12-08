@@ -1374,8 +1374,14 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       for (const r of [await c.checkPackageAdvisories(opening), await c.checkPackageUpdates(opening)])
         expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/can’t be read/) });
       expect(fetches).toEqual([]);
-      // Settings sending every package to another registry keep every one from npm.
+      // Settings that send nothing elsewhere let both ask npm, from this home folder alone.
       rmSync(join(home, '.npmrc'), { recursive: true });
+      writeFileSync(join(home, '.npmrc'), 'save-exact=true\n');
+      expect(await c.checkPackageUpdates(opening)).toMatchObject({ ok: true });
+      expect(fetches).toEqual(['https://registry.npmjs.org/zod/latest']);
+      fetches.length = 0;
+      // Settings sending every package to another registry keep every one from npm.
+      rmSync(join(home, '.npmrc'));
       writeFileSync(join(home, '.npmrc'), '"registry" = "https://npm.acme.test/"\n');
       const r = await c.checkPackageAdvisories(opening);
       expect(r).toMatchObject({ ok: true, value: { checked: 0, advisories: [] } });
