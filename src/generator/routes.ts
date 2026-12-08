@@ -13,7 +13,7 @@ import type { ImageValue, InstanceNode, NodeTree, PageDoc, ProjectState } from '
 import { tellsPageChanges } from '@shared/integrations';
 import { isBinding } from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
-import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE } from './runtime-files';
+import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE, STATIC_PAGE_TRANSITION_CSS } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
 import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
@@ -789,6 +789,11 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const menuScript = menuRoutes.length
     ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}`
     : '';
+  // A page served as plain HTML cross-fades into the next with the browser's own cross-document transition, without a
+  // script (STATIC_PAGE_TRANSITION_CSS): both pages opt in, so it plays only from one such page to another.
+  const staticFade = crossFade
+    ? `\n\t{#if page.data?.${STATIC_HTML_DATA}}{@html ${js(`<style>${STATIC_PAGE_TRANSITION_CSS}</style>`)}}{/if}`
+    : '';
   const menuRoutesDecl = menuRoutes.length
     ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});`
     : '';
@@ -865,7 +870,7 @@ ${imports}${languages}${devBridge}
 	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${selectorDecl}${toggleStart}${cartStart}
 ${editing}</script>
 
-<svelte:head>${bootstrap}${scriptsMark}${menuScript}
+<svelte:head>${bootstrap}${scriptsMark}${menuScript}${staticFade}
 	<link rel="icon" href={${HEAD_ASSET}(${js(iconHref)})} type=${js(iconType)} />
 	${siteIconLinks()}
 	${themeColorMeta(state, toggle ? 'chosenScheme' : undefined)}
