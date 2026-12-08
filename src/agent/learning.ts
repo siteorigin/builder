@@ -24,16 +24,21 @@ export interface ChatRecorder {
 export type LearnSink = (record: ChatRecord) => void;
 
 /**
- * Which model call a request is. `call`: `turn` for a run's own turns, `fixer` for the code fixer's. `requestIndex`:
- * the run's requests counted from 1, one for each sent. `step`: the run's turn it was asked for (a turn asked again after
- * the provider found it too long keeps its step); `attempt`: from 0, each retry of that request after a provider error.
+ * Which model call a request is. `call`: `turn` for a run's own turns, `fixer` for the code fixer's, `frontier_code`
+ * for the frontier model writing a component's code a hosted run handed it (#4923, code-writer.ts). `requestIndex`:
+ * the run's requests counted from 1, one for each sent, the frontier model's among them. `step`: the run's turn it was
+ * asked for (a turn asked again after the provider found it too long keeps its step); `attempt`: from 0, each retry of
+ * that request after a provider error. A `frontier_code` request names the hosted request whose tool call asked for it
+ * (`parentRequestIndex`) and that call (`toolCallId`), whose `tool_result` follows it.
  */
 export interface CallContext {
-  call: 'turn' | 'fixer';
+  call: 'turn' | 'fixer' | 'frontier_code';
   provider: ProviderId;
   requestIndex?: number;
   step?: number;
   attempt?: number;
+  parentRequestIndex?: number;
+  toolCallId?: string;
 }
 
 /**

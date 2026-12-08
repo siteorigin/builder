@@ -43,6 +43,7 @@ import type { SiteMapRead } from '@agent/site-map-tool';
 import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 import type { WebsitePageResult } from '@shared/website-design';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 
 /**
  * Tools a test adds to those a run is offered, so a guard behind them (a write in a question) can be reached, and every
@@ -203,6 +204,11 @@ interface Case {
   request?: string;
   /** What the request carries beside its words: a text file it attached, for the tool that reads one (#1925). */
   context?: Partial<ChatContext>;
+  /**
+   * A tool offered only to the free tier's run in a chat that routes automatically, with a frontier model routing may use
+   * (write_component_code, #4923): the run starts on Home, widens to the whole site, and the frontier model answers.
+   */
+  routed?: { reply: string };
 }
 
 /**
@@ -423,6 +429,14 @@ const CASES = {
       edits: [{ find: '<p', replace: '<div' }]
     }),
     code: 'STALE_REVISION'
+  },
+  write_component_code: {
+    where: 'site',
+    routed: { reply: 'Done.\n```svelte\n<p class="note">x</p>\n```' },
+    ok: (_s, revision, ids) => ({ task: 'Give the paragraph the class note.', definitionId: ids.note, expectedRevision: revision }),
+    // A managed component is no project code component: refused before anything is sent.
+    fail: (_s, revision, ids) => ({ task: 'Rewrite it.', definitionId: ids.design, expectedRevision: revision }),
+    code: 'PATH_DENIED'
   },
   inspect_layout: {
     where: 'site',
@@ -1378,6 +1392,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
       Object.hasOwn(session.state.assets.assets, a.assetId)
         ? { ok: true, description: { kind: 'alt', text: 'A kiln glowing orange' }, by: { provider: 'openai', model: 'gpt-6-luna' } }
         : { ok: false, reason: 'image', message: 'That image is no longer in the library.' },
+    // As a hosted run beside a frontier model writes code with it (#4923).
+    writeComponentCode: async () => ({ ok: true, source: '<p class="note">x</p>\n', note: '', by: 'GPT-6.2 Sol (OpenAI)' }),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>
       session.apply(
@@ -1521,6 +1537,8 @@ describe('one result envelope for every tool (#744)', () => {
     const seen = (req: CanonicalModelRequest) => req.items.forEach((i) => i.kind === 'tool_result' && results.set(i.callId, i));
     const offered: string[][] = [];
     const turns: Array<(req: CanonicalModelRequest) => ModelEvent[]> = [
+      // The free tier's page run asks to change the whole site first, and the author lets it.
+      ...(c.routed ? [() => [call('widen', 'request_clarification', { question: 'Change the whole site?', widenScope: true })]] : []),
       (req) => {
         offered.push(req.tools.map((t) => t.name));
         const good: [string, string, unknown] = ['call_ok', name, c.ok(session.state, session.revision, ids)];
@@ -1539,10 +1557,22 @@ describe('one result envelope for every tool (#744)', () => {
         return finish('Done.');
       }
     ];
-    const caps: Partial<ModelCapabilities> = c.where === 'design' || c.small ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
-    const { run } = runner(session, turns, caps, { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) });
+    const caps: Partial<ModelCapabilities> = c.routed
+      ? HOSTED_CAPS
+      : c.where === 'design' || c.small
+        ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
+        : {};
+    const frontier = c.routed ? new FakeAdapter([() => finish(c.routed!.reply)]) : undefined;
+    const { run } = runner(
+      session,
+      turns,
+      caps,
+      { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) },
+      frontier
+    );
     const sel = selectionAt(session.state, c.where);
     await run(c.request ?? 'Go on', {
+      ...(c.routed ? { scope: 'page' as const } : {}),
       selection: sel,
       selectionLabel: sel ? 'the selection' : null,
       ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}),
@@ -1550,6 +1580,8 @@ describe('one result envelope for every tool (#744)', () => {
       ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}),
       ...c.context
     });
+    // The frontier model wrote once, for the call that works: the one that fails is refused before anything is sent.
+    if (frontier) expect(frontier.requests, `${name} asks the frontier model once`).toHaveLength(1);
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.
     for (const tools of offered)
       expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
@@ -1622,18 +1654,39 @@ const finish = (text: string): ModelEvent[] => [
   { type: 'done', stopReason: 'end', text, toolCalls: [] }
 ];
 
-/** A run over `session` with scripted turns; every question is answered with its first choice. */
+/** The free tier's capabilities as its adapter reports them: a known window, the short system message. */
+const HOSTED_CAPS: Partial<ModelCapabilities> = {
+  contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
+  maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
+  contextWindowKnown: true,
+  prompt: 'minimal',
+  toolSelection: 'intelligent'
+};
+const FRONTIER = { provider: 'openai' as const, model: 'gpt-6.2-sol' };
+
+/**
+ * A run over `session` with scripted turns; every question is answered with its first choice. With `frontier`, the
+ * turns are the free tier's in a chat that routes automatically, and `frontier` is the frontier model routing may use.
+ */
 function runner(
   session: ProjectSession,
   turns: Array<(req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>>,
   caps: Partial<ModelCapabilities> = {},
-  extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}
+  extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {},
+  frontier?: FakeAdapter
 ) {
   const adapter = new FakeAdapter(turns, caps);
   const events: AiEvent[] = [];
+  const hosted = { provider: 'siteorigin' as const, model: SITEORIGIN_AI_MODEL.id };
   const orch: Orchestrator = new Orchestrator({
     session: () => session,
-    adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+    adapter: async (_signal, want) =>
+      !frontier
+        ? { adapter, model: 'fake', provider: 'openai' }
+        : want?.provider === 'openai'
+          ? { adapter: frontier, ...FRONTIER }
+          : { adapter, ...hosted },
+    ...(frontier ? { routes: async () => ({ local: null, hosted, frontier: FRONTIER }) } : {}),
     emit: (e) => {
       events.push(e);
       const waiting = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
@@ -1662,14 +1715,19 @@ function runner(
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {
-    const r = await orch.send(text, {
-      pageId: session.state.site.homePageId,
-      pageTitle: 'Home',
-      selection: null,
-      selectionLabel: null,
-      viewport: 1280,
-      ...ctx
-    });
+    const r = await orch.send(
+      text,
+      {
+        pageId: session.state.site.homePageId,
+        pageTitle: 'Home',
+        selection: null,
+        selectionLabel: null,
+        viewport: 1280,
+        ...ctx
+      },
+      undefined,
+      frontier ? { ...hosted, routed: true } : undefined
+    );
     expect(r.ok).toBe(true);
     while (orch.busy) await new Promise((res) => setTimeout(res, 5));
     return { runId: r.runId!, result: [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };

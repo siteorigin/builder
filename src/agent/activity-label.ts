@@ -193,6 +193,11 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const name = asset?.kind === 'image' ? text(asset.name, 60) : '';
     return name ? `Describing “${name}”` : 'Describing a picture';
   },
+  // The frontier model writing a component's code for a hosted run (#4923): the component by its name.
+  write_component_code: (a, { state }) => {
+    const name = typeof a.definitionId === 'string' ? componentName(state, a.definitionId) : text(a.name, 60);
+    return name ? `Having a frontier model write the ${name} code` : 'Having a frontier model write component code';
+  },
   import_remote_image: (a) => {
     // Its site alone: an address can be long, and can hold more than its name.
     const host = typeof a.url === 'string' && URL.canParse(a.url) ? text(new URL(a.url).hostname, 60) : '';

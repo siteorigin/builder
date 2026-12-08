@@ -64,7 +64,16 @@ import {
 import { asksForDownload } from './downloads';
 import { canCarryOn, summaryNow, turnState } from '@shared/turns';
 import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@pipeline/validate';
-import type { AdapterNote, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
+import type {
+  AdapterNote,
+  AgentModelAdapter,
+  CanonicalItem,
+  CanonicalModelRequest,
+  ContextOverflow,
+  ModelEvent,
+  ToolCall,
+  ToolDefinition
+} from './types';
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
@@ -241,7 +250,8 @@ import {
 } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
-import { recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
+import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
+import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
 import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal } from './teacher';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
@@ -350,6 +360,7 @@ import {
   batchChecks,
   claimsEdit,
   codeDesignIn,
+  codeWriterInstructions,
   editingComponent,
   hasPrivateContext,
   mutatingCall,
@@ -2000,6 +2011,27 @@ export class Orchestrator extends ConversationStore {
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
         : null;
+    /**
+     * The frontier model a hosted attempt may hand one component's code to (#4923, code-writer.ts): the one its route
+     * would hand the request on to, as routing chose it when the request was sent, in a chat that routes automatically
+     * (a chat sent to one model sends every request there), with Developer mode on as Settings say it (never taken as on
+     * when the app cannot say). Never a collaborator's (whose chat never routes), a teacher's (#4919), a question's, or
+     * an attempt handed on. Each call asks Settings again before anything is sent (writeCode).
+     */
+    const codeWriterTarget: RouteTarget | null =
+      run.routed &&
+      ctl.target?.tier === 'hosted' &&
+      !ctl.carried &&
+      ctl.next?.tier === 'frontier' &&
+      ad.provider === 'siteorigin' &&
+      !delegation &&
+      !teacher &&
+      !ask &&
+      codeEnabled &&
+      !!this.deps.codeEnabled
+        ? ctl.next
+        : null;
+    const codeWriter = codeWriterTarget ? codeWriterName(codeWriterTarget.recipient) : null;
     /** What the describer made of each library picture this run had described, for the result card. */
     const described = new Map<string, Described>();
     /** The author asked for a picture to be decorative, in their request or an answer to the run's question. */
@@ -2277,6 +2309,7 @@ export class Orchestrator extends ConversationStore {
               ...(open('download') ? { downloadRequest: true } : {}),
               ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
               ...(describer ? { describer } : {}),
+              ...(codeWriter ? { codeWriter } : {}),
               ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
               attachedImages: !!userMsg.images?.length,
               attachedFiles: attachedFiles.size > 0,
@@ -2804,6 +2837,89 @@ export class Orchestrator extends ConversationStore {
     let repairs = 0;
     let activeMs = 0;
     let lastResume = Date.now();
+    /**
+     * The frontier model writes one component's code (#4923): checked as still offered by automatic routing, with
+     * Developer mode still on, when a call needs it and again once its client is open, just before anything is sent;
+     * sent one request with no tools; ended at once by Stop and by the run's time limit, whatever it is waiting on; and
+     * recorded by learning mode in the run's conversation as a call of its own (`frontier_code`) beside the hosted
+     * request whose tool call asked for it. It writes nothing to the project: the tool lands what comes back.
+     */
+    const writeCode = async (
+      target: RouteTarget,
+      request: { items: CanonicalItem[]; rewritten?: string },
+      callId: string
+    ): Promise<CodeWriterAnswer & { by?: string }> => {
+      const by = codeWriterName(target.recipient);
+      const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled', by };
+      const timedOut = (message = 'The request ran out of time.') => ({ ok: false as const, reason: 'failed' as const, message, by });
+      const withdrawn = (message: string) => ({ ok: false as const, reason: 'unavailable' as const, message, by });
+      const left = limitMs - (activeMs + Date.now() - lastResume);
+      if (signal.aborted) return cancelled;
+      if (left <= 0) return timedOut();
+      const child = new AbortController();
+      let expired = false;
+      const stop = () => child.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      const deadline = setTimeout(() => {
+        expired = true;
+        child.abort();
+      }, left);
+      // Stop and the time limit end the call while Settings are read or the model's client opens, and outrank what
+      // either then says.
+      let halt: () => void = () => undefined;
+      const halted = new Promise<null>((res) => {
+        halt = () => res(null);
+        child.signal.addEventListener('abort', halt, { once: true });
+      });
+      const ended = () => (expired && !signal.aborted ? timedOut() : cancelled);
+      // A key removed, another model chosen or Developer mode turned off in Settings meanwhile sends nothing.
+      const allowed = async () => (await this.offeredNow(target)) && (await this.deps.codeEnabled?.().catch(() => false)) === true;
+      const notAllowed = 'automatic routing no longer offers it, or Developer mode is off, so nothing was sent.';
+      try {
+        const offered = await Promise.race([allowed(), halted]);
+        if (child.signal.aborted) return ended();
+        if (!offered) return withdrawn(notAllowed);
+        const opened = await Promise.race([
+          this.deps.adapter(child.signal, target.recipient).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+          halted
+        ]);
+        if (child.signal.aborted || !opened) return ended();
+        if ('error' in opened) return withdrawn(opened.error);
+        if (opened.provider !== target.recipient.provider || opened.model !== target.recipient.model)
+          return withdrawn('Settings would now send it to another model, so nothing was sent.');
+        const still = await Promise.race([allowed(), halted]);
+        if (child.signal.aborted) return ended();
+        if (!still) return withdrawn(notAllowed);
+        // Its own request index, taken only when the request is sent (one too long to send takes none), after the
+        // hosted request that asked for it, so no two requests of a turn share one.
+        const parentRequestIndex = requests;
+        const learn = run.learn;
+        let recorded: AgentModelAdapter | null = null;
+        const adapter: AgentModelAdapter = learn
+          ? {
+              capabilities: () => opened.adapter.capabilities(),
+              streamTurn: (req, s, note) =>
+                (recorded ??= recordedAdapter(opened.adapter, learn, {
+                  call: 'frontier_code',
+                  provider: opened.provider,
+                  requestIndex: ++requests,
+                  step: turns,
+                  parentRequestIndex,
+                  toolCallId: callId
+                })).streamTurn(req, s, note)
+            }
+          : opened.adapter;
+        const answer = await askCodeWriter(adapter, opened.model, codeWriterInstructions(), request.items, child.signal, request.rewritten);
+        // The time limit, not Stop, ended it: the run's own clock ends the run at its next step.
+        if (!answer.ok && answer.reason === 'cancelled' && expired && !signal.aborted)
+          return timedOut('The request ran out of time while the code was being written.');
+        return { ...answer, by };
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener('abort', stop);
+        child.signal.removeEventListener('abort', halt);
+      }
+    };
     const failures = new Map<string, number>();
     /**
      * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
@@ -3949,6 +4065,7 @@ export class Orchestrator extends ConversationStore {
             }
           }
         : {}),
+      ...(codeWriterTarget ? { writeComponentCode: (request, callId) => writeCode(codeWriterTarget, request, callId) } : {}),
       ...(describer
         ? {
             describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
@@ -5951,7 +6068,13 @@ export class Orchestrator extends ConversationStore {
                         tools.find((t) => t.name === call.name),
                         args
                       )
-                    : null;
+                    : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
+                      offered && call.name === 'write_component_code'
+                      ? codeWriterOutside(
+                          tools.find((t) => t.name === call.name),
+                          args
+                        )
+                      : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
