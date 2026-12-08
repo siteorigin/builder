@@ -7,7 +7,7 @@ import type { WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { HISTORY_LIMIT, type ProjectSnapshot } from '@shared/api';
+import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { AdviceValidation, Diagnostic } from '@pipeline/validate';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -24,12 +24,11 @@ import {
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
 import { guestEditProblem } from '@engine/guest-edits';
-import type { EditOperation } from '@shared/ops';
-import { narrower } from '@shared/live/limits';
-import { NO_LIVE_HISTORY, type LiveHistoryState } from '@shared/live/messages';
+import { narrower, type GuestRole } from '@shared/live/limits';
+import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
 import type { LiveHistoryStep } from '@shared/live/capabilities';
-import { guestStepLabel } from '../project/session-guest-history';
-import type { HistoryEntry } from '../project/session-types';
+import { guestStepLabel, type GuestHistoryOffer } from '../project/session-guest-history';
+import type { GuestAccess, HistoryEntry } from '../project/session-types';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { shippedHashes } from '@engine/shipped-copy';
 import type { LiveGuestEdit } from '../live/host';
@@ -128,13 +127,6 @@ export class SnapshotFeed {
    * entry goes with its project once it is closed, and never keeps it (#1039).
    */
   settled = new WeakMap<ProjectSession, { state: ProjectState; revision: number }>();
-
-  /**
-   * Each copy editor's edit (#4648) as the host checked it, by its History step: its Undo or Redo is asked again as that
-   * edit, made over the project as it is by then (copyEditorBatchProblem), so a field the host has since kept from copy
-   * editors stays the host's to change back. Kept with the project it was made in, which no admission outlives.
-   */
-  private copyEdits = new WeakMap<ProjectSession, Map<string, readonly EditOperation[]>>();
 
   /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
   private feed = new ProjectFeed();
@@ -457,13 +449,22 @@ export class SnapshotFeed {
         source: 'user',
         guest: true,
         guestName: guest.displayName,
-        ...(guest.grantId ? { guestGrant: guest.grantId, guestAccess: { role: guest.role, generation: guest.generation } } : {}),
+        ...(guest.grantId
+          ? {
+              guestGrant: guest.grantId,
+              // A copy editor's edit itself too, for its Undo and Redo to be asked again as that edit (#4648).
+              guestAccess: {
+                role: guest.role,
+                generation: guest.generation,
+                ...(guest.role === 'copy-editor' ? { operations: batch.operations } : {})
+              }
+            }
+          : {}),
         codeAllowed: false,
         guard
       }
     );
     if (refusal) return shared(refusal);
-    if (r.ok && r.entryId && guest.role === 'copy-editor') this.keepCopyEdit(session, r.entryId, batch.operations);
     if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
     if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
     // A save of the host's that did not finish is the host's to retry, in their Project health (#3840): never the guest's.
@@ -475,20 +476,21 @@ export class SnapshotFeed {
     return shared({ code, message: error.message, recoverable: error.recoverable });
   }
 
-  /** Keep a copy editor's checked edit for its History step (copyEdits), letting go of those History no longer holds. */
-  private keepCopyEdit(session: ProjectSession, entryId: string, operations: readonly EditOperation[]): void {
-    let kept = this.copyEdits.get(session);
-    if (!kept) this.copyEdits.set(session, (kept = new Map()));
-    kept.set(entryId, operations);
-    // Each is a History step of its own, and History holds no more than HISTORY_LIMIT: the oldest past that are gone.
-    for (const id of kept.keys()) if (kept.size > HISTORY_LIMIT) kept.delete(id);
-  }
-
-  /** What the guest of admission `grantId` would undo and redo of its own now (#4648), in the opening named. */
-  guestHistory(opening: string, grantId: string): LiveHistoryState {
+  /**
+   * What the guest of admission `grantId`, holding `now`, would undo and redo of its own (#4648), in the opening named:
+   * each with why it can't now when its access has narrowed since it made that edit (accessProblem), so its editor says
+   * so at once rather than when it is pressed.
+   */
+  guestHistory(opening: string, grantId: string, now: { role: GuestRole; generation: number }): LiveHistoryState {
     const session = this.context.session;
     if (!session || this.peers.lifecycle.workspaceKey !== opening || this.peers.lifecycle.closing) return NO_LIVE_HISTORY;
-    return session.guestHistory(grantId);
+    const offers = session.guestHistory(grantId);
+    const offer = (o: GuestHistoryOffer | null, direction: 'undo' | 'redo'): LiveHistoryOffer | null => {
+      if (!o) return null;
+      const blocked = accessProblem(o.access, now, o.label, direction);
+      return { entryId: o.entryId, label: o.label, ...(blocked ? { blocked: blocked[0].toUpperCase() + blocked.slice(1) } : {}) };
+    };
+    return { undo: offer(offers.undo, 'undo'), redo: offer(offers.redo, 'redo') };
   }
 
   /**
@@ -537,7 +539,7 @@ export class SnapshotFeed {
       direction,
       entryId: step.entryId,
       refusal: (entry, edit) => {
-        denied = this.guestStepRefusal(session, guest, direction, entry, edit);
+        denied = this.guestStepRefusal(guest, direction, entry, edit);
         return denied && { code: 'CANCELLED', message: denied.message, recoverable: false };
       },
       guard
@@ -559,7 +561,6 @@ export class SnapshotFeed {
    * (guestEditProblem), and for a copy editor, what it may change of the words and pictures (copyEditorBatchProblem).
    */
   private guestStepRefusal(
-    session: ProjectSession,
     guest: LiveGuestEdit,
     direction: 'undo' | 'redo',
     entry: HistoryEntry,
@@ -568,15 +569,29 @@ export class SnapshotFeed {
     const label = guestStepLabel(entry);
     const verb = direction === 'undo' ? 'undone' : 'redone';
     const denied = (message: string): RpcError => ({ code: 'PERMISSION_DENIED', message, recoverable: false });
-    const access = entry.guestAccess;
-    if (!access || access.generation !== guest.generation || narrower(guest.role, access.role))
-      return denied(`Nothing was ${verb}: the host changed your access after “${label}”, so only the host can ${direction} it now.`);
+    const access = accessProblem(entry.guestAccess, guest, label, direction);
+    if (access) return denied(`Nothing was ${verb}: ${access}`);
     const problem = guestEditProblem(edit.before, edit.after);
     if (problem) return denied(`Nothing was ${verb}: ${problem}`);
     if (guest.role !== 'copy-editor') return null;
-    const operations = this.copyEdits.get(session)?.get(entry.id);
-    if (!operations) return denied(`Only the host can ${direction} “${label}”.`);
-    const copy = copyEditorBatchProblem(edit.before, edit.after, operations);
+    const copy = copyEditorBatchProblem(edit.before, edit.after, entry.guestAccess!.operations!);
     return copy ? denied(`Nothing was ${verb}: ${copy.message}`) : null;
   }
+}
+
+/**
+ * Why a guest holding `now` may not undo or redo its edit `label` itself, made with `access`, or null (#4648): the
+ * host has narrowed its role since (made it a copy editor or a viewer, even one given its role back since), or, for a
+ * copy editor, the edit as the host checked it is not known (GuestAccess.operations).
+ */
+function accessProblem(
+  access: GuestAccess | undefined,
+  now: { role: GuestRole; generation: number },
+  label: string,
+  direction: 'undo' | 'redo'
+): string | null {
+  if (!access || access.generation !== now.generation || narrower(now.role, access.role))
+    return `the host changed your access after “${label}”, so only the host can ${direction} it now.`;
+  if (now.role === 'copy-editor' && !access.operations) return `only the host can ${direction} “${label}”.`;
+  return null;
 }

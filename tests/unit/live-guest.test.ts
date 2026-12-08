@@ -855,12 +855,51 @@ describe('a guest’s own Undo and Redo (#4648)', () => {
     });
     expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-4', label: 'Edit' }, redo: { entryId: 'h-3', label: 'x'.repeat(200) } });
 
+    // Held back by the host: said as the host said it, and held back even when that can't be shown.
+    const blocked = 'The host changed your access after “Rename Home”, so only the host can undo it now.';
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: {
+        undo: { entryId: 'h-4', label: 'Rename Home', blocked: `  ${blocked}  ` },
+        redo: { entryId: 'h-3', label: 'x', blocked: '\u202e' }
+      }
+    });
+    expect(admittedState(g).history).toEqual({
+      undo: { entryId: 'h-4', label: 'Rename Home', blocked },
+      redo: { entryId: 'h-3', label: 'x', blocked: 'Only the host can take this step now.' }
+    });
+    // An ID that is blank, padded or too long, or a reason that is not text, is no offer; a label that would reorder or
+    // hide text reads as an edit.
+    const was = admittedState(g).history;
+    for (const undo of [
+      { entryId: '   ', label: 'x' },
+      { entryId: ' h-5', label: 'x' },
+      { entryId: 'h'.repeat(5000), label: 'x' },
+      { entryId: 'h-5', label: 'x', blocked: 7 }
+    ])
+      g.socket().receive({ type: 'rpc:event', event: 'history:state', payload: { undo, redo: null } });
+    expect(admittedState(g).history).toEqual(was);
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'history:state',
+      payload: { undo: { entryId: 'h-5', label: 'Rename\u202eemaN' }, redo: null }
+    });
+    expect(admittedState(g).history).toEqual({ undo: { entryId: 'h-5', label: 'Edit' }, redo: null });
+
     const viewer = guest();
     await inRoom(viewer, 'viewer');
     viewer
       .socket()
       .receive({ type: 'rpc:event', event: 'history:state', payload: { undo: { entryId: 'h-3', label: 'Rename' }, redo: null } });
     expect(admittedState(viewer).history).toEqual({ undo: null, redo: null });
+    // Nor does a viewer ask the host for anything.
+    const asked = viewer.socket().sent.length;
+    expect(await viewer.manager.stepHistory(admittedState(viewer).joinId, 'undo', 'h-3')).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
+    expect(viewer.socket().sent.length).toBe(asked);
   });
 
   it('sends the host the step it was offered, and answers with the revision that has it', async () => {

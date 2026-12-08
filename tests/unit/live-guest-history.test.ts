@@ -20,7 +20,10 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 type Who = 'Ann' | 'Bob';
 
-/** A Blank site whose Home holds a section of three lines of text, `a`, `b` and `c`, each its own element. */
+/**
+ * A Blank site whose Home holds a section of three lines of text, `a` (anchored “hours”), `b` and `c`, each its own
+ * element, then two boxes: `n_p`, holding the box `n_x`, and the empty `n_q`.
+ */
 async function project() {
   const dir = mkdtempSync(join(tmpdir(), 'so-guest-history-'));
   dirs.push(dir);
@@ -30,8 +33,11 @@ async function project() {
   const placed = applyOperations(start, [{ type: 'node.insert', owner, componentId: 'layout.section' }]);
   const page = placed.state.pages[home];
   const [a, b, c] = ['n_a', 'n_b', 'n_c'];
-  for (const id of [a, b, c]) page.nodes[id] = { id, kind: 'text', tag: 'p', text: `Line ${id}` };
-  (page.nodes[placed.results[0].nodeId as string] as InstanceNode).slots = { content: [a, b, c] };
+  for (const id of [a, b, c]) page.nodes[id] = { id, kind: 'text', tag: 'p', text: `Line ${id}`, ...(id === a ? { anchor: 'hours' } : {}) };
+  page.nodes.n_p = { id: 'n_p', kind: 'element', tag: 'div', children: ['n_x'] };
+  page.nodes.n_x = { id: 'n_x', kind: 'element', tag: 'div', children: [] };
+  page.nodes.n_q = { id: 'n_q', kind: 'element', tag: 'div', children: [] };
+  (page.nodes[placed.results[0].nodeId as string] as InstanceNode).slots = { content: [a, b, c, 'n_p', 'n_q'] };
   const s = await ProjectSession.create(dir, placed.state);
   /** A guest's edit, as the live host makes it: a History step of its own, naming the guest and its admission. */
   const guest = async (who: Who, operations: EditOperation[], label: string) => {
@@ -60,7 +66,12 @@ async function project() {
       guard: () => null,
       ...more
     });
-  const offers = (who: Who) => s.guestHistory(`grant-${who}`);
+  /** What the guest is offered, as the host names it to the guest: the access each was made with is the host's own. */
+  const offers = (who: Who) => {
+    const { undo, redo } = s.guestHistory(`grant-${who}`);
+    const named = (o: typeof undo) => o && { entryId: o.entryId, label: o.label };
+    return { undo: named(undo), redo: named(redo) };
+  };
   return { s, home, a, b, c, guest, host, words, text, step, offers };
 }
 
@@ -121,6 +132,48 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
       error: { code: 'CONFLICT', message: 'Nothing was redone: someone else has changed what “Reword heading” changed since you undid it.' }
     });
     expect(unchanged(s)).toEqual(before);
+    // Even once Bob has put it back as Ann's Undo left it: his steps still stand on it.
+    await guest('Bob', [words(a, 'Line n_a')], 'Reword heading');
+    const again = unchanged(s);
+    expect(await step('Ann', 'redo')).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(unchanged(s)).toEqual(again);
+  });
+
+  it('refuses to move an element back where someone else’s move since would leave two inside each other', async () => {
+    const { s, home, guest, host, step } = await project();
+    const owner = { kind: 'page' as const, id: home };
+    // Ann moves the box out of n_p into n_q; the host then puts n_p inside that box.
+    await guest('Ann', [{ type: 'node.move', owner, nodeId: 'n_x', parentId: 'n_q', index: 0 }], 'Move box');
+    await host([{ type: 'node.move', owner, nodeId: 'n_p', parentId: 'n_x', index: 0 }]);
+    // Each part on its own is as Ann left it, but taking hers back would leave n_p and the box each inside the other,
+    // reached from nowhere.
+    const before = unchanged(s);
+    expect(await step('Ann', 'undo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'Nothing was undone: someone else has changed what “Move box” changed since.' }
+    });
+    expect(unchanged(s)).toEqual(before);
+  });
+
+  it('refuses to bring back an anchor another element has taken since', async () => {
+    const { s, a, b, home, guest, host, step } = await project();
+    const owner = { kind: 'page' as const, id: home };
+    const anchor = (nodeId: string, value: string): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'anchor', value });
+    await guest('Ann', [anchor(a, 'opening')], 'Rename anchor');
+    await host([anchor(b, 'hours')]);
+    const before = unchanged(s);
+    expect(await step('Ann', 'undo')).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CONFLICT',
+        message: 'Nothing was undone: something else now uses the anchor “#hours” that “Rename anchor” would bring back.'
+      }
+    });
+    expect(unchanged(s)).toEqual(before);
+    // Free again, it comes back.
+    await host([anchor(b, 'times')]);
+    expect(await step('Ann', 'undo')).toMatchObject({ ok: true });
+    expect(s.state.pages[home].nodes[a].anchor).toBe('hours');
   });
 
   it('undoes two edits of its own to one element in turn, and redoes them in order, past another guest’s edit', async () => {
@@ -220,10 +273,24 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     const dir = s.dir;
     await s.close();
     const reopened = await ProjectSession.open(dir, 'test');
+    let entryId: string;
     try {
       expect(reopened.guestHistory('grant-Ann')).toMatchObject({ undo: null, redo: { label: 'First' } });
+      entryId = reopened.guestHistory('grant-Ann').redo!.entryId;
+      const redo = { grant: 'grant-Ann', name: 'Ann', direction: 'redo' as const, entryId, refusal: () => null, guard: () => null };
+      expect(await reopened.stepGuestHistory(redo)).toMatchObject({ ok: true });
     } finally {
       await reopened.close();
+    }
+    // Its Redo too, and the access it was made with, which its Undo is asked again by.
+    const again = await ProjectSession.open(dir, 'test');
+    try {
+      expect(again.guestHistory('grant-Ann')).toMatchObject({
+        undo: { entryId, label: 'First', access: { role: 'collaborator', generation: 0 } },
+        redo: null
+      });
+    } finally {
+      await again.close();
     }
   });
 });

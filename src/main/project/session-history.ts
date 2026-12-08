@@ -338,7 +338,7 @@ export function recordStep(
       ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
       ...(opts.guestName ? { guestName: opts.guestName } : {}),
       ...(opts.guestName && opts.guestGrant ? { guestGrant: opts.guestGrant } : {}),
-      ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: { ...opts.guestAccess } } : {}),
+      ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: structuredClone(opts.guestAccess) } : {}),
       ...(opts.guestName && opts.guestGrant && opts.guestStep ? { guestStep: { ...opts.guestStep } } : {}),
       ...(opts.restore ? { restore: true as const } : {}),
       ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),

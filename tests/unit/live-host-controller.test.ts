@@ -1129,6 +1129,9 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
         ),
       'the role confirmed'
     );
+    // Said at once, on her Undo itself.
+    const blocked = 'The host changed your access after “Reword A”, so only the host can undo it now.';
+    expect(await offered(ann, (s) => !!s.undo?.blocked)).toEqual({ undo: { ...edit, blocked }, redo: null });
     const revision = c.session!.revision;
     expect(await rpc(ann, 'project.undo', [{ entryId: edit.entryId }])).toMatchObject({
       ok: false,
@@ -1139,6 +1142,17 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     });
     expect(c.session!.revision).toBe(revision);
     expect(text('n_a')).toBe('Ann’s line');
+    // Given her role back, the edit is still the host's alone: her access narrowed after she made it.
+    expect(c.live.setRole(run, ann.guestId, 'collaborator')).toEqual({ ok: true });
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; role?: string }> }).participants?.some(
+          (p) => p.guestId === ann.guestId && p.role === 'collaborator'
+        ),
+      'the role given back'
+    );
+    expect(await rpc(ann, 'project.undo', [{ entryId: edit.entryId }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(c.session!.revision).toBe(revision);
     // Made a viewer: offered nothing, and refused.
     expect(c.live.setRole(run, ann.guestId, 'viewer')).toEqual({ ok: true });
     expect(await offered(ann, (s) => !s.undo)).toEqual({ undo: null, redo: null });

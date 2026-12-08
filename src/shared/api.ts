@@ -495,6 +495,12 @@ export interface HistoryInfo {
   canRedo: boolean;
   undoLabel?: string;
   redoLabel?: string;
+  /**
+   * Why Undo, or Redo, can't take the step its label names now (#4648): a live-session guest's own edit the host has
+   * narrowed its access since, or a guest's editing that waits. Said on the control in place of "Nothing to undo".
+   */
+  undoBlocked?: string;
+  redoBlocked?: string;
   entries: Array<{
     id: string;
     label: string;

@@ -1293,7 +1293,7 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-end">
-        <Tooltip label={undoName} shortcut="undo" state={canUndo ? undefined : 'Nothing to undo'}>
+        <Tooltip label={undoName} shortcut="undo" state={canUndo ? undefined : (snap.history.undoBlocked ?? 'Nothing to undo')}>
           {/* Kept in the Tab order while there is nothing to undo, so its tooltip can say so. */}
           <button
             className="icon-btn"
@@ -1305,7 +1305,7 @@ export function Toolbar() {
             <Undo2 />
           </button>
         </Tooltip>
-        <Tooltip label={redoName} shortcut="redo" state={canRedo ? undefined : 'Nothing to redo'}>
+        <Tooltip label={redoName} shortcut="redo" state={canRedo ? undefined : (snap.history.redoBlocked ?? 'Nothing to redo')}>
           <button
             className="icon-btn"
             aria-disabled={!canRedo || undefined}

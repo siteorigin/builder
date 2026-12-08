@@ -186,10 +186,11 @@ export interface LiveHostContext {
   /** Make a collaborator's checked edit in the opening named, through the editor's own pipeline. */
   applyGuest?(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult>;
   /**
-   * What the guest of admission `grantId` would undo and redo of its own now in the opening named (#4648): nothing
-   * when that is not the project open. Absent: guests have no Undo and Redo.
+   * What the guest of admission `grantId`, holding `now` (its role, and how many times the host has narrowed it), would
+   * undo and redo of its own in the opening named (#4648), each with why it can't when its access has narrowed since:
+   * nothing when that is not the project open. Absent: guests have no Undo and Redo.
    */
-  guestHistory?(opening: string, grantId: string): LiveHistoryState;
+  guestHistory?(opening: string, grantId: string, now: { role: GuestRole; generation: number }): LiveHistoryState;
   /** A guest's own Undo or Redo of the step it was offered (#4648), in the opening named, through the host's History. */
   stepGuestHistory?(opening: string, guest: LiveGuestEdit, direction: 'undo' | 'redo', step: LiveHistoryStep): Promise<LiveApplyResult>;
   /** This computer's paths (the project folder, the home folder), taken out of what a guest is sent of the host's AI. */
@@ -959,8 +960,12 @@ export class LiveHostManager {
         this.roomFacts(run, frame);
         if (run.phase === 'stopping') return;
         this.armExpiry(run);
-        // A room given more time may let a viewer in that the last roster found out of time (#4324).
-        if (conn.stage === 'host') this.tellViewers(run, conn);
+        // A room given more time may let a viewer in that the last roster found out of time (#4324), and gives a guest
+        // whose access it had found ended its Undo and Redo back (#4648).
+        if (conn.stage === 'host') {
+          this.tellViewers(run, conn);
+          this.sendHistory(run, run.grants.keys());
+        }
         return this.publish();
       }
       case 'preview:request':
@@ -1772,14 +1777,19 @@ export class LiveHostManager {
   private sendHistory(run: Run, guestIds: Iterable<string>, force = false): void {
     const conn = run.conn;
     if (this.run !== run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return;
-    const offer = (o: LiveHistoryOffer | null): LiveHistoryOffer | null => o && { entryId: o.entryId, label: this.stepLabel(o.label) };
+    const offer = (o: LiveHistoryOffer | null): LiveHistoryOffer | null =>
+      o && {
+        entryId: o.entryId,
+        label: this.stepLabel(o.label),
+        ...(o.blocked ? { blocked: this.reply(o.blocked, true).slice(0, MAX_MESSAGE_LENGTH) } : {})
+      };
     for (const guestId of [...guestIds]) {
       const grant = run.grants.get(guestId);
       if (!grant) continue;
       const held = this.grantOf(run, guestId);
       const now =
         !('code' in held) && readsProject(held.role)
-          ? (this.ctx.guestHistory?.(run.workspaceKey, grant.id) ?? NO_LIVE_HISTORY)
+          ? (this.ctx.guestHistory?.(run.workspaceKey, grant.id, { role: held.role, generation: held.generation }) ?? NO_LIVE_HISTORY)
           : NO_LIVE_HISTORY;
       const payload: LiveHistoryState = { undo: offer(now.undo), redo: offer(now.redo) };
       const key = JSON.stringify(payload);

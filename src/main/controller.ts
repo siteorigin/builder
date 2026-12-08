@@ -382,7 +382,7 @@ export class Controller {
     guestSnapshot: (opening) => this.snapshots.guestSnapshot(opening),
     guestPageTitle: (opening, pageId) => this.snapshots.guestPageTitle(opening, pageId),
     applyGuest: (opening, guest, batch) => this.snapshots.applyGuest(opening, guest, batch),
-    guestHistory: (opening, grantId) => this.snapshots.guestHistory(opening, grantId),
+    guestHistory: (opening, grantId, now) => this.snapshots.guestHistory(opening, grantId, now),
     stepGuestHistory: (opening, guest, direction, step) => this.snapshots.stepGuestHistory(opening, guest, direction, step),
     hostPaths: () => (this.session ? [this.session.dir, homedir()] : [homedir()]),
     notes: {

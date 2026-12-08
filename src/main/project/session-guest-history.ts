@@ -15,10 +15,11 @@
  * on the same page never stands in the way. A step that made or deleted a whole document is checked as that document.
  */
 import type { ApplyResult, ToolError } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { NodeTree, ProjectState } from '@shared/types';
 import { sameValue } from '@shared/same';
 import { themePinProblem } from '@catalogue/index';
 import { lockedChange } from '@engine/locks';
+import { allTrees, anchorsInUse, childLists } from '@engine/tree';
 import { syncedEntryChange, foreignSyncedEntry, strandedSyncedEntry } from '@engine/collections';
 import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
 import { newAuthorReferencesProblem } from '@shared/authors';
@@ -28,7 +29,7 @@ import { DOC_DIR, collectionPathOf, collectionsFromDocs, shareUnchanged } from '
 import { sha, toJson } from './fsutil';
 import { DiskConflictError, FATAL_CODES, GuardRefusal } from './session-shared';
 import { docsToState, type SavedVersionsHost } from './session-saved-versions';
-import type { HistoryEntry, HistoryFile } from './session-types';
+import type { GuestAccess, HistoryEntry, HistoryFile } from './session-types';
 
 export type GuestStepDirection = 'undo' | 'redo';
 
@@ -36,6 +37,8 @@ export type GuestStepDirection = 'undo' | 'redo';
 export interface GuestHistoryOffer {
   entryId: string;
   label: string;
+  /** What the guest's admission let it do when it made that edit (HistoryEntry.guestAccess): the host's to weigh, never sent. */
+  access?: GuestAccess;
 }
 /** What a guest's Undo and Redo would take now: each null when there is nothing of its own to take. */
 export interface GuestHistoryOffers {
@@ -82,7 +85,8 @@ export function guestStepLabel(entry: HistoryEntry): string {
 /** What the guest of admission `grant` would undo and redo now. */
 export function guestHistoryOffers(h: HistoryFile, grant: string): GuestHistoryOffers {
   const { undo, redo } = guestStacks(h, grant);
-  const offer = (s: Stacked | undefined): GuestHistoryOffer | null => (s ? { entryId: s.entry.id, label: guestStepLabel(s.entry) } : null);
+  const offer = (s: Stacked | undefined): GuestHistoryOffer | null =>
+    s ? { entryId: s.entry.id, label: guestStepLabel(s.entry), ...(s.entry.guestAccess ? { access: s.entry.guestAccess } : {}) } : null;
   return { undo: offer(undo.at(-1)), redo: offer(redo.at(-1)) };
 }
 
@@ -150,6 +154,61 @@ function withPart(doc: Record<string, unknown>, at: string[], value: unknown): v
   const last = at[at.length - 1];
   if (value === undefined) delete obj[last];
   else obj[last] = structuredClone(value);
+}
+
+/**
+ * The elements of `tree` no root reaches exactly once: held by nothing (or only by each other), held twice, or named
+ * by a list and missing. The editor and the generator read a tree from its roots, so an element outside that is lost.
+ */
+function strayElements(tree: NodeTree): Set<string> {
+  const reached = new Map<string, number>();
+  const stray = new Set<string>();
+  const visit = (ids: readonly string[]) => {
+    for (const id of ids) {
+      const times = (reached.get(id) ?? 0) + 1;
+      reached.set(id, times);
+      const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+      if (!node) stray.add(id);
+      else if (times === 1) for (const list of childLists(node)) visit(list.ids);
+    }
+  };
+  visit(Array.isArray(tree.rootIds) ? tree.rootIds : []);
+  for (const id of Object.keys(tree.nodes)) if (reached.get(id) !== 1) stray.add(id);
+  return stray;
+}
+
+/**
+ * Whether `next` leaves an element out of its tree, or in it twice, that `state` did not (strayElements). Each part is
+ * taken back on its own, so another's move since can meet this step's: an element this step moves back, which the host
+ * has since put inside the one it held, would leave the two inside each other and reached from nowhere.
+ */
+function strandsElements(state: ProjectState, next: ProjectState): boolean {
+  const was = new Map(allTrees(state).map((t) => [`${t.owner.kind}:${t.owner.id}`, t.tree]));
+  for (const { owner, tree } of allTrees(next)) {
+    const before = was.get(`${owner.kind}:${owner.id}`);
+    if (before === tree) continue;
+    const already = before ? strayElements(before) : new Set<string>();
+    for (const id of strayElements(tree)) if (!already.has(id)) return true;
+  }
+  return false;
+}
+
+/**
+ * An anchor `next` gives an element that something sharing its document already has (anchorsInUse), or null: one this
+ * step brings back that another element has taken since would be on the page twice, and links would go to either.
+ */
+function anchorTaken(state: ProjectState, next: ProjectState): string | null {
+  const was = new Map(allTrees(state).map((t) => [`${t.owner.kind}:${t.owner.id}`, t.tree]));
+  for (const { owner, tree } of allTrees(next)) {
+    const before = was.get(`${owner.kind}:${owner.id}`);
+    if (before === tree) continue;
+    for (const n of Object.values(tree.nodes)) {
+      const anchor = n.anchor;
+      if (!anchor || (before && Object.hasOwn(before.nodes, n.id) && before.nodes[n.id].anchor === anchor)) continue;
+      if (anchorsInUse(next, owner, n.id).has(anchor)) return anchor;
+    }
+  }
+  return null;
 }
 
 /**
@@ -244,6 +303,10 @@ export function stepGuestHistory(session: SavedVersionsHost, ask: GuestHistoryAs
     if (restored.orphans.length || restored.duplicates.length) return conflict();
     const next = { ...shareUnchanged(session.state, session.docs, docsToState(docs, session.state), docs) };
     const state = session.state;
+    if (strandsElements(state, next)) return conflict();
+    const anchor = anchorTaken(state, next);
+    if (anchor)
+      return refuse('CONFLICT', `Nothing was ${verb}: something else now uses the anchor “#${anchor}” that “${label}” would bring back.`);
     // The guest's edit itself, made again over what the project holds now: without it (as this Undo leaves the project,
     // or as it stands before this Redo) and with it.
     const refused = ask.refusal(entry, undoing ? { before: next, after: state } : { before: state, after: next }, next);

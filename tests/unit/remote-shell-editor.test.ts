@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BuilderApi, ProjectSnapshot, RemoteState } from '@shared/api';
@@ -777,16 +777,59 @@ describe('following the session', () => {
     };
     remoteApplyAnswer = { ok: false, error: { ...refusal, recoverable: false } };
     expect(await store.api.project.redo()).toMatchObject({ ok: false, error: refusal });
-    // While editing waits, or for a viewer, nothing is offered.
+    // A viewer is offered nothing; while editing waits, the step is named with why it can't be taken now.
     const both = { history: { undo: offer, redo: offer } };
-    const none = { canUndo: false, canRedo: false, entries: [] };
-    expect(snapshots.remoteSnapshot(admitted({ ...both, role: 'viewer' }), live(9)).history).toEqual(none);
-    expect(snapshots.remoteSnapshot(admitted({ ...both, hostConnected: false }), live(9)).history).toEqual(none);
-    expect(snapshots.remoteSnapshot(admitted(both), live(9, { aiBusy: true })).history).toEqual(none);
+    expect(snapshots.remoteSnapshot(admitted({ ...both, role: 'viewer' }), live(9)).history).toEqual({
+      canUndo: false,
+      canRedo: false,
+      entries: []
+    });
+    const waiting = (reason: string) => ({
+      canUndo: false,
+      canRedo: false,
+      undoLabel: 'Rename page',
+      redoLabel: 'Rename page',
+      undoBlocked: reason,
+      redoBlocked: reason,
+      entries: []
+    });
+    expect(snapshots.remoteSnapshot(admitted({ ...both, hostConnected: false }), live(9)).history).toEqual(
+      waiting('The host is reconnecting to the live session. Editing resumes when they are back.')
+    );
+    expect(snapshots.remoteSnapshot(admitted(both), live(9, { aiBusy: true })).history).toEqual(waiting(snapshots.HOST_AI_BUSY_REASON));
     expect(snapshots.remoteSnapshot(admitted({ ...both, role: 'copy-editor' }), live(9)).history).toMatchObject({
       canUndo: true,
       canRedo: true
     });
+    // One the host has held back (its access narrowed since that edit) is named with the host's reason, and a press says it.
+    const blocked = 'The host changed your access after “Rename page”, so only the host can undo it now.';
+    emit('remote:state', admitted({ history: { undo: { ...offer, blocked }, redo: null } }));
+    await flush();
+    expect(events.changed.at(-1)!.history).toEqual({
+      canUndo: false,
+      canRedo: false,
+      undoLabel: 'Rename page',
+      undoBlocked: blocked,
+      entries: []
+    });
+    expect(await store.api.project.undo()).toMatchObject({ ok: false, error: { message: blocked } });
+    expect(calls.steps).toHaveLength(3);
+  });
+
+  it('answers a guest’s Undo the host took at the project the editor has when the one that has it never comes (#4648)', async () => {
+    const offer = { entryId: 'h-3', label: 'Rename page' };
+    await shown({ history: { undo: offer, redo: null } });
+    offs.push(...session.followRemote());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Taken at revision 8, but the host's project never reaches this editor past 7 (grown too large to share, say).
+      remoteSnapshot = live(7);
+      const undoing = store.api.project.undo();
+      await vi.advanceTimersByTimeAsync(4 * session.REMOTE_EDIT_ARRIVAL_MS);
+      expect(await undoing).toMatchObject({ ok: true, revision: 7 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('follows the host’s changes, never an older one or another join’s, and lets the project go at once when made a viewer', async () => {

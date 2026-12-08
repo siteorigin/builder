@@ -356,6 +356,8 @@ export function readHistoryUndone(payload: unknown): LiveHistoryUndone | null {
 export interface LiveHistoryOffer {
   entryId: string;
   label: string;
+  /** Why the guest can't take it itself now, when it can't: the host has narrowed its access since it made that edit. */
+  blocked?: string;
 }
 /**
  * The `history:state` payload: what one guest's Undo and Redo would take now, each null when there is nothing of its
@@ -367,11 +369,18 @@ export interface LiveHistoryState {
 }
 /** Nothing of a guest's own to undo or redo. */
 export const NO_LIVE_HISTORY: LiveHistoryState = Object.freeze({ undo: null, redo: null });
+/** Text the host sent to show, as a name is shown (normalizeDisplayName): cut to `max`, or null when nothing safe is left. */
+const shownText = (raw: string, max: number) => normalizeDisplayName([...raw.trim()].slice(0, max).join(''), max);
 const readOffer = (value: unknown): LiveHistoryOffer | null | undefined => {
   if (value === null) return null;
-  const { entryId, label } = (value ?? {}) as { entryId?: unknown; label?: unknown };
-  if (typeof entryId !== 'string' || !entryId || entryId.length > MAX_ID_LENGTH || typeof label !== 'string') return undefined;
-  return { entryId, label: label.trim().slice(0, LIVE_UNDONE_LABEL_MAX) || 'Edit' };
+  const { entryId, label, blocked } = (value ?? {}) as { entryId?: unknown; label?: unknown; blocked?: unknown };
+  if (typeof entryId !== 'string' || !/^\S+$/u.test(entryId) || entryId.length > MAX_ID_LENGTH || typeof label !== 'string')
+    return undefined;
+  if (blocked !== undefined && typeof blocked !== 'string') return undefined;
+  const offer: LiveHistoryOffer = { entryId, label: shownText(label, LIVE_UNDONE_LABEL_MAX) ?? 'Edit' };
+  // Held back by the host, though its reason can't be shown: still held back.
+  if (blocked !== undefined) offer.blocked = shownText(blocked, MAX_MESSAGE_LENGTH) ?? 'Only the host can take this step now.';
+  return offer;
 };
 /** A `history:state` payload as the guest reads it, or null when it is not one. */
 export function readHistoryState(payload: unknown): LiveHistoryState | null {

@@ -4,7 +4,7 @@
  */
 import type { NoteChange } from '@shared/live/notes';
 import type { ProjectState } from '@shared/types';
-import type { ToolError } from '@shared/ops';
+import type { EditOperation, ToolError } from '@shared/ops';
 import type { GuestRole } from '@shared/live/limits';
 
 export interface ReadOnlyInfo {
@@ -22,6 +22,12 @@ export interface GuestAccess {
   role: GuestRole;
   /** How many times the host had narrowed the admission's role (the live host's grant generation). */
   generation: number;
+  /**
+   * A copy editor's edit as the host checked it (#4648): its Undo or Redo is asked again as that edit, made over the
+   * project as it is by then (copyEditorBatchProblem), so a field the host has since kept from copy editors stays the
+   * host's to change back. Kept with the step, so a save the host finished later, or History read again, still has it.
+   */
+  operations?: EditOperation[];
 }
 
 export interface HistoryEntry {

@@ -1008,17 +1008,17 @@ export function remoteApi(joinId: string): RemoteApi {
   const stepHistory = (direction: 'undo' | 'redo') => async (): Promise<ApplyResult> => {
     const entry = mine();
     const remote = admittedRemote(getState());
-    const offer = remote?.joinId === joinId && entry?.snapshot ? entry.snapshot.history : null;
-    const step = offer && (direction === 'undo' ? offer.canUndo : offer.canRedo) ? remote!.history[direction] : null;
+    const offered = remote?.joinId === joinId ? entry?.snapshot?.history : undefined;
+    const step = (direction === 'undo' ? offered?.canUndo : offered?.canRedo) ? remote!.history[direction] : null;
     if (!entry || !entry.reads || !entry.snapshot || !step) {
-      const paused = entry?.snapshot?.readOnly;
+      // Said as the control says it (remoteHistory): editing waits, or the host has narrowed this guest's access.
+      const blocked = direction === 'undo' ? offered?.undoBlocked : offered?.redoBlocked;
       return {
         ok: false,
         revision: revision(),
-        error:
-          paused && (!paused.copyOnly || paused.copyOnly.paused)
-            ? { code: 'CANCELLED', message: paused.reason, recoverable: true }
-            : { code: 'INVALID_ARGUMENT', message: `Nothing of yours to ${direction}.`, recoverable: true }
+        error: blocked
+          ? { code: 'CANCELLED', message: blocked, recoverable: true }
+          : { code: 'INVALID_ARGUMENT', message: `Nothing of yours to ${direction}.`, recoverable: true }
       };
     }
     const period = entry.period;
@@ -1036,6 +1036,9 @@ export function remoteApi(joinId: string): RemoteApi {
         if (await refreshFrom(entry)) break;
     if (!result.ok && result.error.code === 'STALE_REVISION' && !gone()) await refreshFrom(entry);
     if (gone()) return ended();
+    // Taken, but the project that has it never came (grown too large to share, say): answered at the project the editor
+    // has, so Undo and Redo (stepShown) never wait on what will not come.
+    if (result.ok && revision() < result.revision) return remoteApplyResult({ ...result, revision: revision() }, revision());
     return remoteApplyResult(result, revision());
   };
   return {
