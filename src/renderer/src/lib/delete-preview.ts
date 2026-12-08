@@ -10,6 +10,7 @@
 import { isCarouselTrack } from '@engine/card-links';
 import { elementKind, findParent, isEmptyLayout } from '@engine/tree';
 import { descOf, treeFor } from '@shared/model';
+import { partsShown } from '@shared/page-shell';
 import type { ApplyResult } from '@shared/ops';
 import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 
@@ -31,6 +32,30 @@ export interface DeletionShow {
 export function deletionAddress(state: ProjectState, ref: ElementRef): DeletionDesc[] {
   const d = descOf(state, ref);
   return d.part === undefined && d.slot === undefined ? [{ ctx: d.ctx, node: d.node }] : [];
+}
+
+/**
+ * Every placement of the design `definitionId` the page `pageId` shows: in the page's own tree and the shared header
+ * and footer it shows, and inside the designs placed there (a card placed in a section's design), each with the path
+ * of placements it is reached through, as the page names it.
+ */
+export function placementsShown(state: ProjectState, definitionId: string, pageId: string): ElementRef[] {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!page) return [];
+  const out: ElementRef[] = [];
+  const walk = (owner: OwnerRef, tree: NodeTree | undefined, path: string[], through: ReadonlySet<string>) => {
+    for (const n of Object.values(tree?.nodes ?? {})) {
+      if (n.kind !== 'instance' || out.length >= 200) continue;
+      if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
+      else if (!through.has(n.definitionId) && path.length < 10) {
+        const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+        if (def?.kind === 'managed') walk(owner, def.tree, [...path, n.id], new Set([...through, n.definitionId]));
+      }
+    }
+  };
+  for (const owner of [{ kind: 'page', id: pageId }, ...partsShown(page).map((id) => ({ kind: 'shell', id }))] as OwnerRef[])
+    walk(owner, treeFor(state, owner), [], new Set([definitionId]));
+  return out;
 }
 
 /** The nodes the page shows elements for: a list's own elements for a list (a Repeat renders none of its own). */

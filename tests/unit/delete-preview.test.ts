@@ -4,7 +4,15 @@
  * save takes.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deletionAddress, deletionShow, setDeletionSink, showDeletion, type DeletionShow } from '../../src/renderer/src/lib/delete-preview';
+import {
+  deletionAddress,
+  deletionShow,
+  placementsShown,
+  setDeletionSink,
+  showDeletion,
+  type DeletionShow
+} from '../../src/renderer/src/lib/delete-preview';
+import { throughPlacement } from '@shared/model';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 
 const page: OwnerRef = { kind: 'page', id: 'p' };
@@ -106,6 +114,55 @@ describe('what the page takes off for a deletion', () => {
     // Every element of it going together empties it; one that goes itself is not framed.
     expect(deletionShow(state(), page, ['w1', 'w2'])?.empty).toEqual([{ ctx: 'page:p', node: 'two', label: 'Stack' }]);
     expect(deletionShow(state(), page, ['two', 'w1', 'w2'])?.empty).toEqual([]);
+  });
+});
+
+describe('where a design edited everywhere shows on a page', () => {
+  it('finds each placement, those inside other designs placed on the page and in its header included', () => {
+    const el = (id: string, children: string[] = []) => ({ id, kind: 'element', tag: 'div', children });
+    const place = (id: string, definitionId: string) => ({ id, kind: 'instance', definitionId, props: {} });
+    const st = {
+      site: {
+        shell: { header: { rootIds: ['hc'], nodes: { hc: place('hc', 'card') } }, footer: { rootIds: [], nodes: {} } }
+      },
+      pages: {
+        p: {
+          id: 'p',
+          rootIds: ['c1', 's1', 'self'],
+          nodes: { c1: place('c1', 'card'), s1: place('s1', 'section'), self: place('self', 'loop') }
+        }
+      },
+      components: {
+        card: { id: 'card', kind: 'managed', tree: { rootIds: ['cr'], nodes: { cr: el('cr', ['ci']), ci: el('ci') } } },
+        // A section's design that places the card twice, once inside a row.
+        section: {
+          id: 'section',
+          kind: 'managed',
+          tree: {
+            rootIds: ['sr'],
+            nodes: { sr: el('sr', ['in', 'row']), in: place('in', 'card'), row: el('row', ['in2']), in2: place('in2', 'card') }
+          }
+        },
+        // A design that places itself (refused by validation) is walked once.
+        loop: { id: 'loop', kind: 'managed', tree: { rootIds: ['lr'], nodes: { lr: place('lr', 'loop') } } }
+      }
+    } as unknown as ProjectState;
+    const found = placementsShown(st, 'card', 'p');
+    expect(found.map((r) => `${r.owner.kind}:${[...r.instancePath, r.nodeId].join('|')}`).sort()).toEqual([
+      'page:c1',
+      'page:s1|in',
+      'page:s1|in2',
+      'shell:hc'
+    ]);
+    // The design's element through each, as the page names it.
+    const ci: ElementRef = { owner: { kind: 'component', id: 'card' }, instancePath: [], nodeId: 'ci' };
+    expect(
+      found
+        .flatMap((pl) => deletionAddress(st, throughPlacement(ci, pl)))
+        .map((d) => d.ctx)
+        .sort()
+    ).toEqual(['page:p|c1', 'page:p|s1|in', 'page:p|s1|in2', 'shell:header|hc']);
+    expect(placementsShown(st, 'card', 'nope')).toEqual([]);
   });
 });
 
