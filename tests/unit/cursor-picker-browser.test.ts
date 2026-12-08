@@ -26,7 +26,8 @@ const ENTRY = [
   '  window.setValue = setValue;',
   '  return h("div", { style: { width: "220px", padding: "40px" } },',
   '    h("button", { id: "before" }, "Before"),',
-  '    h(CursorPicker, { label: "Cursor", value, ghost: "Default", state: value === undefined ? " is-inherited" : " is-set", onSet: (v) => { window.sets.push(v); setValue(v === null ? undefined : v); } }));',
+  '    h(CursorPicker, { label: "Cursor", value, ghost: "Default", state: value === undefined ? " is-inherited" : " is-set", onSet: (v) => { window.sets.push(v); setValue(v === null ? undefined : v); } }),',
+  '    h("button", { id: "after" }, "After"));',
   '}',
   'createRoot(document.getElementById("root")).render(h(Fixture));'
 ].join('\n');
@@ -117,6 +118,7 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
       .evaluateAll((svgs: unknown[]) =>
         (svgs as Drawn[]).map((svg) => ({
           cursor: svg.getAttribute('data-cursor'),
+          stroke: svg.getAttribute('stroke'),
           html: svg.innerHTML,
           w: svg.getBoundingClientRect().width
         }))
@@ -124,7 +126,10 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     // After the Default choice, one per keyword, each drawn differently, at 16px.
     expect(glyphs.slice(1).map((g) => g.cursor)).toEqual(CURSORS.map((c) => c.value));
     expect(new Set(glyphs.slice(1).map((g) => g.html)).size).toBe(CURSORS.length);
-    for (const g of glyphs) expect(g.w, g.cursor ?? '').toBe(16);
+    for (const g of glyphs) {
+      expect(g.w, g.cursor ?? '').toBe(16);
+      expect(g.stroke, g.cursor ?? '').toBe('currentColor');
+    }
     // Focus is in the search field as the list opens.
     expect(await focusedName()).toBe('Search cursors for Cursor');
   });
@@ -141,8 +146,11 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await expect.poll(shown).toEqual(['Resize diagonally, falling']);
     await field().fill('hand');
     await expect.poll(shown).toEqual(['Pointing hand']);
+    // A new search starts again at its first match, wherever the keys had moved to.
+    await page.keyboard.press('ArrowDown');
     await field().fill('zoom');
     await expect.poll(shown).toEqual(['Zoom in', 'Zoom out']);
+    expect(await field().getAttribute('aria-activedescendant')).toBe(await list().locator('[role="option"]').nth(0).getAttribute('id'));
     await page.keyboard.press('ArrowDown');
     expect(await field().getAttribute('aria-activedescendant')).toBe(await list().locator('[role="option"]').nth(1).getAttribute('id'));
     await page.keyboard.press('Enter');
@@ -158,7 +166,9 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await field().fill('qqq');
     await expect.poll(shown).toEqual([]);
     expect(await list().getByText('No cursor matches.').isVisible()).toBe(true);
+    // Enter with nothing to choose keeps the list open.
     await page.keyboard.press('Enter');
+    expect(await list().isVisible()).toBe(true);
     await page.keyboard.press('Escape');
     await expect.poll(() => list().isVisible()).toBe(false);
     expect(await sets()).toEqual([]);
@@ -177,12 +187,35 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await picker().click();
     await list().getByRole('option', { name: 'Default' }).click();
     await expect.poll(sets).toEqual(['grabbing', null]);
+    expect(await focusedRole()).toBe('combobox');
+  });
+
+  it('moves on with Tab, choosing only what the arrow keys reached, never what a search alone found', async () => {
+    await picker().click();
+    await page.keyboard.type('zoom');
+    await expect.poll(shown).toEqual(['Zoom in', 'Zoom out']);
+    await page.keyboard.press('Tab');
+    await expect.poll(focusedName).toBe('after');
+    expect(await list().isVisible()).toBe(false);
+    expect(await sets()).toEqual([]);
+    // From Default, one step down is Auto, which Shift+Tab takes on its way back.
+    await picker().click();
+    await expect.poll(focusedName).toBe('Search cursors for Cursor');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(focusedName).toBe('before');
+    expect(await sets()).toEqual(['auto']);
   });
 
   it('closes when focus leaves it', async () => {
     await picker().click();
     await expect.poll(focusedName).toBe('Search cursors for Cursor');
     await page.locator('#before').click();
+    await expect.poll(() => list().isVisible()).toBe(false);
+    // A press on nothing that takes focus, too.
+    await picker().click();
+    await expect.poll(focusedName).toBe('Search cursors for Cursor');
+    await page.mouse.click(700, 850);
     await expect.poll(() => list().isVisible()).toBe(false);
   });
 });

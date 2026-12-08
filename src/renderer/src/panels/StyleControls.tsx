@@ -1652,13 +1652,16 @@ function Control({
     );
   }
   if (def.id === 'pointerEvents') {
-    // Two choices, both always in view; unset chooses neither, and the row's reset takes a choice away.
+    // Two choices, both always in view; unset chooses neither, and the row's reset takes a choice away. What shows
+    // through (None at rest, seen from Hover) is said under them, since neither is chosen.
+    // The row's source line under it says where that comes from.
+    const showing = !set && under !== undefined ? `Shows ${ghostText}` : '';
     return (
       <span className={`style-pointer${state}`}>
         <Segmented<string>
           full
           label={label}
-          describedBy={describedBy}
+          describedBy={[describedBy, showing ? `${linkId}-shows` : ''].filter(Boolean).join(' ') || undefined}
           value={set ? String(value) : null}
           onChange={(v) => onSet(v)}
           options={[
@@ -1666,6 +1669,11 @@ function Control({
             { value: 'none', label: 'None', title: 'None: lets them through to whatever is behind' }
           ]}
         />
+        {showing && (
+          <span className="style-pointer-shows" id={`${linkId}-shows`}>
+            {showing}
+          </span>
+        )}
       </span>
     );
   }

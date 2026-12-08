@@ -1374,6 +1374,15 @@
   .style-pointer {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
+    gap: 4px;
     min-width: 0;
+  }
+  .style-pointer > .segmented {
+    flex: 1 0 100%;
+  }
+  .style-pointer-shows {
+    font-size: 12px;
+    color: var(--text-2);
   }
 }

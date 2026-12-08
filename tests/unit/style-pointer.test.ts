@@ -80,8 +80,11 @@ describe('cursor and pointer events styles', () => {
     ])
       expect(values).toContain(keyword);
     expect(STYLE_PROPS.find((p) => p.id === 'cursor')?.options?.map((o) => o.value)).toEqual(values);
-    // Every group is used, and a group's cursors are listed together.
+    // Every group is used, in order, and a group's cursors are listed together.
     expect([...new Set(CURSORS.map((c) => c.group))]).toEqual([...CURSOR_GROUPS]);
+    const order = (g: string) => CURSOR_GROUPS.indexOf(g as (typeof CURSOR_GROUPS)[number]);
+    expect(CURSORS.map((c) => order(c.group))).toEqual(CURSORS.map((c) => order(c.group)).sort((a, b) => a - b));
+    expect(STYLE_PROPS.find((p) => p.id === 'pointerEvents')?.kind).toBe('enum');
   });
 
   it('write plain CSS for the website', () => {
@@ -104,8 +107,10 @@ describe('cursor and pointer events styles', () => {
   it('let Edit keep an element pickable on the canvas, through a variable only the editor sets', () => {
     let s = set(withBoxes(), 'pointerEvents', 'none');
     s = set(s, 'pointerEvents', 'none', 'focus');
+    home(s).nodes.n_box.styles!['cq-narrow'] = { pointerEvents: 'none' };
     const dev = generateSiteCss(s, true);
-    expect(dev.split(EDITOR_NONE).length - 1).toBe(2);
+    // At rest, on focus, in a narrow container: each written through the variable.
+    expect(dev.split(EDITOR_NONE).length - 1).toBe(3);
     expect(dev).not.toMatch(/pointer-events: none\b/);
     // Auto is written as it is: it already keeps the element pickable.
     expect(generateSiteCss(set(withBoxes(), 'pointerEvents', 'auto'), true)).toContain('pointer-events: auto');
@@ -118,6 +123,7 @@ describe('cursor and pointer events styles', () => {
     expect(site[1]).not.toContain(EDITOR_POINTER_VAR);
     expect(canvas.get(site[0])).toContain(EDITOR_NONE);
     expect(generateProject(s, {}, cache).get(site[0])).toBe(site[1]);
+    expect(generateProject(s, { instrument: true }, cache).get(site[0])).toBe(canvas.get(site[0]));
   });
 
   it("write a design's own pointer-events through the editor's variable only on the canvas", () => {
@@ -130,12 +136,19 @@ describe('cursor and pointer events styles', () => {
     expect(generateComponentsCss(made)).toContain('pointer-events: none');
     expect(generateComponentsCss(made)).not.toContain(EDITOR_POINTER_VAR);
     expect(generateComponentsCss(made, true)).toContain(EDITOR_NONE);
+    // As the canvas and the website are generated.
+    const file = (files: Map<string, string>) => [...files].find(([path]) => path.endsWith('/components.css'))![1];
+    expect(file(generateProject(made, { instrument: true }))).toContain(EDITOR_NONE);
+    expect(file(generateProject(made))).not.toContain(EDITOR_POINTER_VAR);
   });
 
   it.each<[string, unknown]>([
     ['cursor', 'hand'],
     ['cursor', 'url(x.png), auto'],
     ['cursor', 'pointer; color: red'],
+    ['cursor', 'pointer !important'],
+    ['cursor', 'var(--cursor)'],
+    ['pointerEvents', 'visible'],
     ['pointerEvents', 'visiblePainted'],
     ['pointerEvents', 'all']
   ])('refuse %s %j and write nothing for it', (property, value) => {
@@ -143,7 +156,7 @@ describe('cursor and pointer events styles', () => {
     expect(styleToCss(property, value as StyleValue)).toEqual([]);
     expect(() => set(withBoxes(), property, value)).toThrow();
     const s = withBoxes();
-    for (const key of ['base', 'base:hover'] as const) {
+    for (const key of ['base', 'base:hover', 'phone'] as const) {
       home(s).nodes.n_box.styles = { [key]: { [property]: value as StyleValue } };
       expect(
         validateState(s).some((d) => d.code === 'STYLE_VALUE_INVALID' && d.nodeId === 'n_box'),

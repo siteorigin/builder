@@ -7,6 +7,11 @@ import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { styleToCss } from '@shared/styles';
+import { validateOperation, type EditOperation } from '@shared/ops';
+import type { ElementNode, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { generateSiteCss } from '@generator/index';
 import { EDITOR_POINTER_VAR } from '@generator/style-rules';
 import { inputReachesFrame } from './frame-input';
 import { bridge } from './bridge-script';
@@ -15,21 +20,46 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
-/** The declaration the canvas's stylesheet writes for Pointer events: None (style-pointer.test.ts ties it to the generator). */
-const NONE = `pointer-events: var(${EDITOR_POINTER_VAR}, none)`;
+
+/** The canvas's stylesheet for a layer set to None and one set to None only on hover, as the generator writes it. */
+function canvasCss(): string {
+  let s: ProjectState = createStarterState('business', 'Test Studio', false);
+  const page = s.pages[s.site.homePageId];
+  for (const id of ['n_layer', 'n_hover']) {
+    page.nodes[id] = { id, kind: 'element', tag: 'div', children: [] } as ElementNode;
+    page.rootIds.push(id);
+  }
+  for (const [nodeId, state] of [
+    ['n_layer', undefined],
+    ['n_hover', 'hover']
+  ] as const) {
+    const op = validateOperation({
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId,
+      scope: 'base',
+      ...(state ? { state } : {}),
+      property: 'pointerEvents',
+      value: 'none'
+    });
+    if (!op.ok) throw new Error(op.message);
+    s = applyOperations(s, [op.op as EditOperation]).state;
+  }
+  return generateSiteCss(s, true);
+}
+const CSS = canvasCss();
 const FRAME = `<!doctype html><html><head><style>
 body { margin: 0 }
 section { position: relative; height: 200px; padding: 0 }
 .behind { position: absolute; inset: 0; background: #def }
-.layer { position: absolute; inset: 0 0 100px 0; ${NONE} }
-.hover-layer:hover { ${NONE} }
+.layer { position: absolute; inset: 0 0 100px 0 }
 .hover-layer { position: absolute; inset: 100px 0 0 0 }
-</style></head><body>
+</style><style>${CSS}</style></head><body>
 <main data-so-node="m" data-so-ctx="page:p">
   <section data-so-node="s" data-so-ctx="page:p">
     <button class="behind" data-so-node="b" data-so-ctx="page:p">Behind</button>
-    <div class="layer" data-so-node="l" data-so-ctx="page:p"><p data-so-node="t" data-so-ctx="page:p" style="margin:0;padding:20px">Over the button</p></div>
-    <div class="hover-layer" data-so-node="h" data-so-ctx="page:p"></div>
+    <div class="layer so-n-n_layer" data-so-node="l" data-so-ctx="page:p"><p data-so-node="t" data-so-ctx="page:p" style="margin:0;padding:20px">Over the button</p></div>
+    <div class="hover-layer so-n-n_hover" data-so-node="h" data-so-ctx="page:p"></div>
   </section>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -84,6 +114,7 @@ const setMode = async (mode: 'edit' | 'preview') => {
 describe('the declaration the canvas writes', () => {
   it('is the one the generator writes for the canvas', () => {
     expect(styleToCss('pointerEvents', 'none')).toEqual(['pointer-events: none']);
+    expect(CSS.split(`pointer-events: var(${EDITOR_POINTER_VAR}, none)`).length - 1).toBe(2);
     expect(EDITOR_POINTER_VAR).toBe('--_so-editor-pointer-events');
     // The bridge sets the same variable (runtime/bridge.client.js).
     expect(bridge).toContain(`html[data-so-editing] { ${EDITOR_POINTER_VAR}: auto; }`);

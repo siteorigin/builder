@@ -221,10 +221,10 @@ export function OptionSelect<T extends string>({
       else if (e.key === 'Home') (show(0), (keyed.current = true));
       else if (e.key === 'End') (show(last), (keyed.current = true));
       else if (printable && search) {
+        // A search typed is not a choice: only the arrow keys make one that Tab takes.
         show();
         setQuery(e.key);
         setActive(0);
-        keyed.current = true;
       } else if (printable) {
         const at = typeAhead(e.key, chosen);
         show(at < 0 ? chosen : at);
@@ -264,22 +264,26 @@ export function OptionSelect<T extends string>({
     e.preventDefault();
   };
 
+  // The highlighted option, kept on the list when it changes under it (a value saved meanwhile narrows it).
+  const shownActive = Math.min(active, Math.max(0, options.length - 1));
   // The search field's keys: those that move and choose, as on the button; the rest type.
   const fieldKeys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     const last = options.length - 1;
-    if (e.key === 'ArrowDown') setActive(Math.min(last, active + 1));
-    else if (e.key === 'ArrowUp') setActive(Math.max(0, active - 1));
-    else if (e.key === 'PageDown') setActive(Math.min(last, active + 10));
-    else if (e.key === 'PageUp') setActive(Math.max(0, active - 10));
+    if (e.key === 'ArrowDown') setActive(Math.min(last, shownActive + 1));
+    else if (e.key === 'ArrowUp') setActive(Math.max(0, shownActive - 1));
+    else if (e.key === 'PageDown') setActive(Math.min(last, shownActive + 10));
+    else if (e.key === 'PageUp') setActive(Math.max(0, shownActive - 10));
     else if (e.key === 'Enter') {
-      if (choose(active)) close();
+      if (choose(shownActive)) close();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       close();
     } else if (e.key === 'Tab') {
-      if (keyed.current) choose(active);
+      // Focus goes back to the button before the browser moves it, so Tab and Shift+Tab go on from the select.
+      if (keyed.current) choose(shownActive);
       close();
+      return;
     } else return;
     if (e.key !== 'Enter' && e.key !== 'Escape' && e.key !== 'Tab') keyed.current = true;
     e.preventDefault();
@@ -297,7 +301,7 @@ export function OptionSelect<T extends string>({
         aria-disabled={o.disabled || undefined}
         aria-labelledby={`${optionId(i)}-name`}
         aria-describedby={o.detail || o.status ? `${optionId(i)}-about` : undefined}
-        className={`option-select-option${i === active ? ' is-active' : ''}${i === chosen ? ' is-chosen' : ''}`}
+        className={`option-select-option${i === shownActive ? ' is-active' : ''}${i === chosen ? ' is-chosen' : ''}`}
         // The button keeps focus: a press chooses without the list closing on blur first.
         onMouseDown={(e) => e.preventDefault()}
         onMouseMove={() => i !== active && ((keyed.current = false), setActive(i))}
@@ -412,13 +416,13 @@ export function OptionSelect<T extends string>({
                 aria-expanded={open}
                 aria-controls={listId}
                 aria-autocomplete="list"
-                aria-activedescendant={open && options.length ? optionId(active) : undefined}
+                aria-activedescendant={open && options.length ? optionId(shownActive) : undefined}
                 autoComplete="off"
                 spellCheck={false}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setActive(0);
-                  keyed.current = true;
+                  keyed.current = false;
                 }}
                 onKeyDown={fieldKeys}
               />
