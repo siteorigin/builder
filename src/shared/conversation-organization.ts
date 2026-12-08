@@ -6,7 +6,7 @@
 import type { ConversationSummary } from './api';
 import { matchConversation, type ConversationMatch } from './conversations';
 
-export interface ConversationSection {
+interface ConversationSection {
   id: string;
   name: string;
   /** Folded away: its header shows, its conversations don't, unless a search or filter is narrowing the list. */

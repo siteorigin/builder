@@ -32,7 +32,7 @@ export async function privateFolder(local: string, id: string, parts = ['session
 /** The file beside the conversations that holds how the author organized them (#4546). */
 const ORGANIZATION_FILE = 'organization.json';
 /** Why an organization written from an older list is refused: the list is read again. */
-export const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
+const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
 
 export abstract class ConversationStore {
   protected run: ActiveRun | null = null;

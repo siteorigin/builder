@@ -39,7 +39,8 @@ import {
   withPinned,
   type ArrangedGroup,
   type ArrangedRow,
-  type ConversationOrganization
+  type ConversationOrganization,
+  UNSECTIONED
 } from '@shared/conversation-organization';
 import { newId } from '@shared/ids';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
@@ -489,7 +490,7 @@ export function ConversationsModal({
     else focusRow(index);
   };
 
-  const groupName = (id: string | null) => (id === null ? 'Other conversations' : (org.sections.find((s) => s.id === id)?.name ?? ''));
+  const groupName = (id: string | null) => (id === null ? UNSECTIONED : (org.sections.find((s) => s.id === id)?.name ?? ''));
   /** Say where a conversation went, and keep focus on the action it was moved from. */
   const placed = (next: ConversationOrganization, c: ConversationSummary, to: string | null, col: Col) => {
     // One moved into a folded section unfolds it, so it stays in sight.
