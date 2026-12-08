@@ -154,11 +154,20 @@ export function installEditMode() {
       // `pointer`: a press of the mouse, a pen or a finger, which hands the keyboard back to the editor. Not Enter or Space
       // on a control reached with Tab (a click with no pointer type) or a click the page's own code made: those keep the
       // keyboard where it is on the page.
+      const target = eventTarget(e);
+      const pointer = e.isTrusted && !!e.pointerType;
+      // A press on text: where it landed, so an edit the editor begins for it (a new site's main heading, #4994) puts the
+      // caret there, and the marked text under it, as a double-click names it.
+      const at = pointer ? textAt(e.clientX, e.clientY) : null;
+      if (at) bridge.clickHit = { id: String(++hitCount), target: new WeakRef(target), at, click: true };
+      const bind = pointer ? textBindAt(target) : null;
       send('select', {
-        chain: chainFrom(eventTarget(e), true),
+        chain: chainFrom(target, true),
         alt: e.altKey,
         meta: e.metaKey || e.ctrlKey,
-        pointer: e.isTrusted && !!e.pointerType
+        pointer,
+        ...(at ? { hit: bridge.clickHit.id } : {}),
+        ...(bind ? { bind } : {})
       });
     },
     true

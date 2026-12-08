@@ -89,6 +89,7 @@ import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
+import { unwrittenHeading } from '../../lib/first-heading';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
@@ -420,6 +421,28 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setRetrying(false);
       buildIssue.current = message;
       buildRecovery.current!.start();
+    };
+    /**
+     * The text a pick on the page lets the author type into, as a double-click there begins its edit: text a code
+     * placement's author marked as showing one of its properties, or a list item's field, typed over where it shows with
+     * what the pick selects (the placement, or its part) selected; else the element's own text. Null for anything else.
+     */
+    const inlineTextAt = (
+      chain: BridgeDesc[],
+      bind: unknown,
+      ref = pick(chain, true)
+    ): { ref: ElementRef; desc: BridgeDesc; code?: CodeTextTarget } | null => {
+      const s = getState();
+      const st = s.snapshot?.state;
+      if (!st || !ref) return null;
+      const bound = bindDescOf(bind);
+      const code = bound && !s.definitionMode ? codeTextTarget(st, bound) : null;
+      if (bound && canInlineEditCode(code)) return { ref, desc: bound, code };
+      // In Component Studio the element double-clicked is the one edited, as the preview names it: a list's item
+      // the selection leaves out (one only a sample has, or one inside another list's item) is still that item.
+      const clicked = s.definitionMode?.studio ? studioClicked(chain, ref) : null;
+      const desc = canInlineEdit(ref) ? (clicked ?? descFor(ref)) : null;
+      return desc ? { ref, desc } : null;
     };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -933,6 +956,20 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           perfMark('canvas.select');
           pagePick();
           const chain = chainOf(p.chain);
+          // The text a press of the pointer landed on, when a double-click there would type into it.
+          const text = p.pointer === true ? inlineTextAt(chain, p.bind) : null;
+          // A new site's main heading, not yet rewritten (#4994): the press puts the caret where it landed, as the
+          // Welcome screen promises, with the heading selected as a double-click selects it. Not for a press held for the
+          // page to catch up, whose place in the text may have moved, nor one that adds to the selection. A second press
+          // before the page began the edit asks again: the page answers only the latest press (or double-click).
+          const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
+          if (text && hit && !held && !p.alt && !p.meta && unwrittenHeading(st, s.firstSteps, text)) {
+            selectOnPage(text.ref);
+            const panel = canvasPickPanel(getState());
+            if (panel) setState(panel);
+            beginTextEdit(text.ref, text.desc, hit, text.code);
+            break;
+          }
           const next = pick(chain, !!p.alt || !!p.meta);
           const before = JSON.stringify(s.selection ?? null);
           // A click inside one item of a section's list that selects the whole section opens that item's row in the
@@ -949,7 +986,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // so focus is still the page's and stays with the selection.
           const now = getState();
           // A right panel the project opened without in a narrow window comes forward for the first pick (#3765).
-          const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now) : null;
+          // Not for a press on text the author can type into (#4994): the page keeps its room while they read and edit it.
+          const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now, !!text) : null;
           if (panel) setState(panel);
           // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
           // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
@@ -960,26 +998,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
           const chain = chainOf(p.chain);
           const ref = pick(chain, true);
-          // Text a code placement's author marked as showing one of its properties, or a list item's field: typed
-          // over where it shows, with what the double-click selects (the placement, or its part) selected.
-          const bound = bindDescOf(p.bind);
-          const marked = bound;
-          const code = bound && ref && !s.definitionMode ? codeTextTarget(st, bound) : null;
-          if (ref && bound && canInlineEditCode(code)) {
-            selectOnPage(ref);
-            const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
-            beginTextEdit(ref, bound, hit, code);
-            break;
-          }
-          // In Component Studio the element double-clicked is the one edited, as the preview names it: a list's item
-          // the selection leaves out (one only a sample has, or one inside another list's item) is still that item.
-          const clicked = ref && s.definitionMode?.studio ? studioClicked(chain, ref) : null;
-          const desc = ref && canInlineEdit(ref) ? (clicked ?? descFor(ref)) : null;
-          if (ref && desc) {
-            selectOnPage(ref);
+          // Text a code placement's author marked, for what the double-click says when it cannot be typed over here.
+          const marked = bindDescOf(p.bind);
+          const code = marked && ref && !s.definitionMode ? codeTextTarget(st, marked) : null;
+          const text = ref ? inlineTextAt(chain, p.bind, ref) : null;
+          if (text) {
+            selectOnPage(text.ref);
             // The double-click it answers, so the edit starts at the word clicked (and not after a newer one).
             const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
-            beginTextEdit(ref, desc, hit);
+            beginTextEdit(text.ref, text.desc, hit, text.code);
           } else if (ref) {
             // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
             selectOnPage(ref, doubleClickPanel(s));
@@ -1195,6 +1222,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const edit = pendingEdits.current.get(String(p.editId));
           if (!edit) break;
           endInlineEdit(String(p.editId));
+          // The page found nothing to edit where it was asked to begin: the edit goes where it was asked to instead.
+          if (!edit.started) edit.fallback?.();
           // Ended with nothing to save (Escape, or the text as it was): what was kept of it goes. Kept text put back
           // whose element the page could not find stays on offer.
           if (edit.restored && !edit.started)

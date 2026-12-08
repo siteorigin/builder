@@ -116,6 +116,7 @@ export function installCommands() {
         }
         // A double-click from before the change starts nothing after it.
         bridge.pendingHit = null;
+        bridge.clickHit = null;
         if (bridge.editing) commitEdit();
         if (bridge.mode !== 'edit') dropGhost();
         document.documentElement.toggleAttribute('data-so-editing', bridge.mode === 'edit');
@@ -336,7 +337,8 @@ export function installCommands() {
           m.payload.copyOnly,
           m.payload.within,
           m.payload.keep,
-          m.payload.seed
+          m.payload.seed,
+          m.payload.all
         );
         break;
       case 'chromeScale':

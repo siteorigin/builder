@@ -14,7 +14,7 @@ type Rail = {
   aiShown: (s: unknown) => boolean;
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
   pickOpensDock: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => boolean;
-  clickPickPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean; rightTab: string }) => unknown;
+  clickPickPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean; rightTab: string }, onText?: boolean) => unknown;
   placedPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => unknown;
   inspectUnlessAi: (s: unknown) => unknown;
   doubleClickPanel: (s: unknown) => unknown;
@@ -138,6 +138,12 @@ describe('pressing a right rail button', () => {
     // Not waiting, it is canvasPickPanel's answer (#3357).
     expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false, rightTab: 'inspect' })).toBeNull();
     expect(rail.clickPickPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({
+      rightTab: 'inspect'
+    });
+    // #4994: a click on text the author can type into leaves it waiting, the page keeping its scale while they edit the
+    // words; Site styles still gives way to the Inspector as the view it comes back on.
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'inspect' }, true)).toBeNull();
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' }, true)).toEqual({
       rightTab: 'inspect'
     });
     // What the author places (an insert, a paste) is the first pick too; otherwise it only asks for the Inspector.

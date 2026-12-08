@@ -215,6 +215,11 @@ export const bridge = {
    * pointer, and the text position there. The edit it starts begins where the author clicked.
    */
   pendingHit: null,
+  /**
+   * The last press on text, kept as pendingHit is, apart from it so a double-click's second press never takes the place
+   * of the double-click: an edit the editor begins for the press puts a caret where it landed (#4994).
+   */
+  clickHit: null,
 
   // colors.js
   /**

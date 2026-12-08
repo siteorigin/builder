@@ -115,6 +115,42 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('features.title#b'), editId: 'e2', text: 'Building things' });
   });
 
+  // #4994: a new site's main heading takes the caret from a single press, and Get started's step selects its words.
+  it('puts the caret where a press on marked text landed, and selects the whole text for an edit begun to type over', async () => {
+    const b = await boxOf('h');
+    await page.mouse.click(b.x + 4, b.y + b.height / 2);
+    await page.mouse.click(b.x + 40, b.y + b.height / 2);
+    await expect.poll(() => messages().then((all) => all.filter((m) => m.type === 'select').length)).toBe(2);
+    const [first, second] = (await messages()).filter((m) => m.type === 'select').map((m) => m.payload);
+    expect(second.bind).toEqual(desc('heading'));
+    expect(first.hit).toEqual(expect.any(String));
+    expect(second.hit).toEqual(expect.any(String));
+    // The answer to an older press begins nothing: the author has pressed again since.
+    await post('beginTextEdit', { desc: desc('heading'), editId: 'p1', hit: first.hit, rich: false });
+    await expect.poll(() => lastOf('textCancel')).toEqual({ desc: desc('heading'), editId: 'p1' });
+    expect(await editable('h')).toBeNull();
+    // The latest press's begins with a caret where it landed, inside the words, with nothing selected.
+    await post('beginTextEdit', { desc: desc('heading'), editId: 'p2', hit: second.hit, rich: false });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    const caret = await frame.evaluate<{ collapsed: boolean; offset: number }>(
+      `(() => { const s = getSelection(); return { collapsed: s.isCollapsed, offset: s.anchorOffset }; })()`
+    );
+    expect(caret.collapsed).toBe(true);
+    expect(caret.offset).toBeGreaterThan(0);
+    expect(caret.offset).toBeLessThan('Our services'.length);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => editable('h')).toBeNull();
+
+    // Begun to type over (`all`): the whole text is selected, and what is typed replaces it.
+    await post('beginTextEdit', { desc: desc('heading'), editId: 'p3', rich: false, all: true });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    expect(await frame.evaluate(`getSelection().toString()`)).toBe('Our services');
+    await page.keyboard.type('Fresh words');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('heading'), editId: 'p3', text: 'Fresh words' });
+    await frame.evaluate(`document.getElementById('h').textContent = 'Our services'`);
+  });
+
   it('ends a plain text edit on Shift+Enter, as Enter does, putting no line break in it', async () => {
     await post('beginTextEdit', { desc: desc('tagline'), editId: 's1', rich: false });
     await expect.poll(() => editable('dup1')).toBe('plaintext-only');

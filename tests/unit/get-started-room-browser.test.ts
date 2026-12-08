@@ -33,6 +33,8 @@ const ENTRY = [
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { openEditorDestination } from ${renderer('lib/open-destination')};`,
   `import { followSmallWindowEdits } from ${renderer('lib/small-window-pages')};`,
+  `import { takeHeadingEdits } from ${renderer('lib/first-heading')};`,
+  'window.takeHeadingEdits = takeHeadingEdits;',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const state = window.__project;',
@@ -250,6 +252,46 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       }
     });
   }
+
+  // #4994: with a canvas to take it, the step selects the heading on the page to type over, and the right panel a
+  // narrow window opened without stays closed, so the page keeps its scale. The field in the Inspector is where it goes
+  // should the canvas not begin the edit, unless the author has moved on.
+  it('hands the heading to the canvas, keeping the right panel closed and the Pages view, and opens its field should the canvas not begin it', async () => {
+    const page = await open(business, 280, 820, false, 1440);
+    try {
+      const heading = firstStepsStart(business, colorIds(business)).heading!;
+      await page.evaluate(
+          `window.store.setState({ dockOpen: false, dockAwaitsPick: true, mode: 'preview' }); window.requests = []; window.takeHeadingEdits((r) => window.requests.push(r)); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+      );
+      await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
+      const asked = await page.evaluate<{ opening: string; ref: unknown; code: { prop: string; nodeId: string } | null }>(
+        `(() => { const r = window.requests[0]; return { opening: r.opening, ref: r.ref, code: r.code }; })()`
+      );
+      expect(await page.evaluate(`window.requests.length`)).toBe(1);
+      const ref = { owner: { kind: 'page', id: business.site.homePageId }, instancePath: [], nodeId: heading.nodeId };
+      expect(asked).toMatchObject({ opening: 'w1', ref, code: { nodeId: heading.nodeId, prop: 'heading' } });
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection, s.dockOpen, s.dockAwaitsPick]; })()`)).toEqual([
+        'edit',
+        ref,
+        false,
+        true
+      ]);
+      expect(await page.evaluate(`window.sidebars`)).toEqual([]);
+      // Picked something else meanwhile: the canvas giving up opens nothing over it.
+      await page.evaluate(`window.store.setState({ selection: null }); window.requests[0].fallback()`);
+      expect(await page.evaluate(`window.store.getState().dockOpen`)).toBe(false);
+      // Still on the heading: its field opens in the Inspector, ready to type.
+      await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
+      await page.evaluate(`window.requests[1].fallback()`);
+      await expect
+        .poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`))
+        .toBe(heading.value);
+      expect(await page.evaluate(`window.store.getState().dockOpen`)).toBe(true);
+      expect(await page.evaluate(`window.sidebars`)).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
 
   // A step taken from Preview goes back to Edit, which selects again what was selected before.
   it('keeps the Pages view when a step leaves Preview in a small window', async () => {
