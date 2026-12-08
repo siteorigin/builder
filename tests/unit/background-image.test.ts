@@ -1079,6 +1079,8 @@ describe('a background picture in modern formats (#4221)', () => {
     return s;
   };
   const band = `.${pageNodeClass('n_band')}`;
+  /** The variable a rule offers the picture's modern formats in, for a screen at most `span` wide. */
+  const m = (span?: number, id = 'a_kitchen') => fileVar(id, span).replace(/^--so-bgf-/, '--so-bgm-');
   const at = (w: number | null, ext: string) => `url("/assets/kitchen-f6676ed6${w ? `-${w}w` : ''}.${ext}")`;
   /** Each width's AVIF, then WebP, each tagged, then its own JPEG, at its density. */
   const offer = (entries: [number | null, string][], formats = ['avif', 'webp']) =>
@@ -1095,31 +1097,31 @@ describe('a background picture in modern formats (#4221)', () => {
     );
     // A wide screen takes the whole picture, in the best format the browser shows, at its own size.
     expect(css).toContain(
-      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, ${at(null, 'jpg')});`
+      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-scrim), var(${m()}, ${at(null, 'jpg')});`
     );
     // Phones and tablets: the same copies and densities as the original format's list, each in every format.
     expect(css).toContain(
-      `@media (max-width: 767.98px) {\n\t${band} {\n\t\t--so-bg-modern: var(--so-img-types) ${offer([
+      `@media (max-width: 767.98px) {\n\t${band} {\n\t\t${m(768)}: var(--so-img-types) ${offer([
         [960, '1.25x'],
         [1440, '1.875x'],
         [null, '3.125x']
-      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, image-set(${at(960, 'jpg')} 1.25x, ${at(1440, 'jpg')} 1.875x, ${at(null, 'jpg')} 3.125x));`
+      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(${m(768)}, image-set(${at(960, 'jpg')} 1.25x, ${at(1440, 'jpg')} 1.875x, ${at(null, 'jpg')} 3.125x));`
     );
     expect(css).toContain(
-      `\t\t--so-bg-modern: var(--so-img-types) ${offer([
+      `\t\t${m(1024)}: var(--so-img-types) ${offer([
         [1440, '1.406x'],
         [null, '2.344x']
-      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(--so-bg-modern, image-set(${at(1440, 'jpg')} 1.406x, ${at(null, 'jpg')} 2.344x));`
+      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(${m(1024)}, image-set(${at(1440, 'jpg')} 1.406x, ${at(null, 'jpg')} 2.344x));`
     );
   });
 
-  it('offers only the formats every chosen width has, and only those better than the original’s', () => {
+  it('offers only the formats every chosen width has, in the order a <picture> offers them', () => {
     // No WebP at 1440: a phone is offered AVIF alone, so it picks the same width whatever it can show.
     const gap = kitchen({ variants: KITCHEN.variants!.filter((v) => v.file !== 'static/assets/kitchen-f6676ed6-1440w.webp') });
     const css = generateSiteCss(setBg(gap, { assetId: 'a_kitchen' }));
-    expect(css).toContain(`--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};`);
+    expect(css).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};`);
     expect(css).toContain(
-      `--so-bg-modern: var(--so-img-types) ${offer(
+      `${m(768)}: var(--so-img-types) ${offer(
         [
           [960, '1.25x'],
           [1440, '1.875x'],
@@ -1128,20 +1130,32 @@ describe('a background picture in modern formats (#4221)', () => {
         ['avif']
       )};`
     );
-    // A WebP original is offered as AVIF first; an AVIF one has nothing better, and is written as before.
+    // A WebP original is offered as AVIF first; an AVIF one as itself, then as WebP, as a <picture> offers it.
     const webp = generateSiteCss(
       setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.webp', mime: 'image/webp' }), { assetId: 'a_kitchen' })
     );
-    expect(webp).toContain(
-      `--so-bg-modern: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} 1x);`
-    );
+    expect(webp).toContain(`${m()}: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} 1x);`);
     expect(webp).not.toContain('type("image/webp")');
     const avif = generateSiteCss(
       setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.avif', mime: 'image/avif' }), { assetId: 'a_kitchen' })
     );
-    expect(avif).not.toContain('--so-bg-modern');
-    expect(avif).not.toContain('--so-img-types');
-    expect(avif).toContain(`--so-bg-image: ${at(null, 'avif')};`);
+    expect(avif).toContain(
+      `${m()}: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} type("image/webp") 1x, ${at(null, 'avif')} 1x);`
+    );
+    // With no WebP copies, an AVIF picture has nothing to offer but itself, and is written as before.
+    const lone = generateSiteCss(
+      setBg(
+        kitchen({
+          file: 'static/assets/kitchen-f6676ed6.avif',
+          mime: 'image/avif',
+          variants: KITCHEN.variants!.filter((v) => !v.file.endsWith('.webp'))
+        }),
+        { assetId: 'a_kitchen' }
+      )
+    );
+    expect(lone).not.toContain('--so-bgm-');
+    expect(lone).not.toContain('--so-img-types');
+    expect(lone).toContain(`--so-bg-image: ${at(null, 'avif')};`);
     // A picture with copies in its own format alone is written as it always was, with no switch.
     const plain = generateSiteCss(setBg(studio(), { assetId: 'a_hero' }));
     expect(plain).not.toContain('--so-img-types');
@@ -1152,9 +1166,7 @@ describe('a background picture in modern formats (#4221)', () => {
     const tiled = generateSiteCss(setBg(kitchen(), { assetId: 'a_kitchen', size: 'tile' }));
     expect(tiled).not.toContain('-960w');
     expect(tiled).not.toContain('1.25x');
-    expect(tiled).toContain(
-      `--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-modern, ${at(null, 'jpg')});`
-    );
+    expect(tiled).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(${m()}, ${at(null, 'jpg')});`);
     let s = setBg(kitchen(), { assetId: 'a_kitchen', scrim: '#0008' });
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'parallax', value: 'subtle' }
@@ -1162,8 +1174,38 @@ describe('a background picture in modern formats (#4221)', () => {
     const moving = generateSiteCss(s);
     // The box and its moving layer read the same offer, made once in the rule.
     expect(moving).toContain(
-      `\t--so-bg-modern: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), var(--so-bg-modern, ${at(null, 'jpg')}));\n\t--so-px-image: var(--so-bg-modern, ${at(null, 'jpg')});`
+      `\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), var(${m()}, ${at(null, 'jpg')}));\n\t--so-px-image: var(${m()}, ${at(null, 'jpg')});`
     );
+  });
+
+  it('keeps each picture’s offer to itself, so a rule painting another never changes what a moving layer reads', () => {
+    let s = kitchen();
+    s.assets.assets.a_pantry = {
+      ...structuredClone(KITCHEN),
+      id: 'a_pantry',
+      file: 'static/assets/pantry-0a0b0c0d.jpg',
+      hash: 'h-pantry',
+      variants: KITCHEN.variants!.map((v) => ({ ...v, file: v.file.replace('kitchen-f6676ed6', 'pantry-0a0b0c0d') }))
+    };
+    s = setBg(s, { assetId: 'a_kitchen' });
+    s = apply(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'parallax', value: 'subtle' },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: 'n_band',
+        scope: 'base',
+        state: 'hover',
+        property: 'backgroundImage',
+        value: { assetId: 'a_pantry', size: 'tile' }
+      }
+    ]).state;
+    const css = generateSiteCss(s);
+    // The resting rule's moving layer reads the kitchen's own offer; the hover rule offers the pantry in a variable of its own.
+    expect(css).toContain(`\t--so-px-image: var(${m()}, ${at(null, 'jpg')});`);
+    const hover = css.slice(css.indexOf('@media (hover: hover)'));
+    expect(hover).toContain(`${m(undefined, 'a_pantry')}: var(--so-img-types) image-set(url("/assets/pantry-0a0b0c0d.avif")`);
+    expect(hover).not.toContain(`${m()}:`);
   });
 
   it('offers a design’s picture in its own file, with the switch beside it, which Svelte keeps as written', () => {

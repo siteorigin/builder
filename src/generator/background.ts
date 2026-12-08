@@ -78,7 +78,7 @@ export function fileVar(assetId: string, span?: number): string {
   return `--so-bgf-${assetId.replace(/[^A-Za-z0-9_-]/g, '-')}-${stableHash(assetId)}${span ? `-${span}` : ''}`;
 }
 
-/** One image the picture can be drawn from, at its width in pixels, with the same width in each better format it has. */
+/** One image the picture can be drawn from, at its width in pixels, with the same width in each other modern format it has. */
 interface Candidate {
   url: string;
   width: number;
@@ -98,23 +98,25 @@ export const typesCss = (global = false): string =>
   `@supports (background-image: image-set(url("x.avif") type("image/avif") 1x)) {\n\t${global ? ':global(:root)' : ':root'} {\n\t\t${TYPES_VAR}: ;\n\t}\n}\n`;
 /** Whether CSS names TYPES_VAR, and so needs typesCss beside it. */
 export const offersTypes = (css: string): boolean => css.includes(`var(${TYPES_VAR})`);
-/** A rule's picture offered in its modern formats (see TYPES_VAR), read by the layer that paints it. */
-const MODERN_VAR = '--so-bg-modern';
+/**
+ * The variable a rule offers one picture's modern formats in (see TYPES_VAR), for a screen at most `span` wide, read
+ * by the layers that paint it. Named for the picture and span, as a design's file variable is (see fileVar), so a rule
+ * that offers another picture on the same element never changes what a layer another rule wrote reads.
+ */
+const modernVar = (assetId: string, span?: number) => fileVar(assetId, span).replace(/^--so-bgf-/, '--so-bgm-');
 
 /** The usable width of a copy or the original: a whole number of pixels above zero. */
 const isWidth = (w: unknown): w is number => typeof w === 'number' && Number.isInteger(w) && w > 0;
 
 /**
  * A library image's files in its own format as candidates, narrowest first, each width once, with its copies in the
- * formats better than its own at that width; none when the original's file or width is unknown.
+ * other modern formats at that width; none when the original's file or width is unknown.
  */
 function candidates(asset: AssetRecord): Candidate[] {
   const original = fileUrl(asset.file);
   const width = asset.width;
   if (!original || !isWidth(width)) return [];
   const out = new Map<number, string>([[width, original]]);
-  const own = MODERN_FORMATS.indexOf(asset.mime as (typeof MODERN_FORMATS)[number]);
-  const better = new Set<CopyMime>(own < 0 ? MODERN_FORMATS : MODERN_FORMATS.slice(0, own));
   const modern = new Map<number, Map<CopyMime, string>>();
   for (const v of Array.isArray(asset.variants) ? asset.variants : []) {
     const mime = copyMime(v?.file);
@@ -123,7 +125,7 @@ function candidates(asset: AssetRecord): Candidate[] {
     if (!mime || !url || !isWidth(v.width) || v.width > width) continue;
     if (mime === asset.mime) {
       if (v.width < width && !out.has(v.width)) out.set(v.width, url);
-    } else if (better.has(mime)) {
+    } else if ((MODERN_FORMATS as readonly string[]).includes(mime)) {
       const at = modern.get(v.width) ?? modern.set(v.width, new Map()).get(v.width)!;
       if (!at.has(mime)) at.set(mime, url);
     }
@@ -138,17 +140,20 @@ interface Picture {
 }
 
 /**
- * The same choice offered in the formats every chosen copy has, best first, each tagged with its format, then in its
- * own: a browser drops the formats it can't show, then takes the first left at the density it needs. A format some
- * chosen width lacks is left out, so a browser picks the same width whatever it can show. `density` is null for a
- * single picture, offered at 1x so it keeps its own size (a tile's size is the picture's).
+ * The same choice offered in the modern formats every chosen copy has, best first, each tagged with its format, then
+ * in its own untagged: a browser drops the formats it can't show, then takes the first left at the density it needs.
+ * A format some chosen width lacks is left out, so a browser picks the same width whatever it can show. An AVIF
+ * picture is offered as itself first, then as WebP, as a <picture> offers it (see pictureSets); one that is the last
+ * of the formats it would offer needs no offer. `density` is null for a single picture, offered at 1x so it keeps its
+ * own size (a tile's size is the picture's).
  */
-function offer(used: Candidate[], density: (c: Candidate) => number | null): Picture['typed'] {
-  const formats = MODERN_FORMATS.filter((m) => used.every((c) => c.modern.has(m)));
+function offer(own: string, used: Candidate[], density: (c: Candidate) => number | null): Picture['typed'] {
+  const formats: CopyMime[] = MODERN_FORMATS.filter((m) => m === own || used.every((c) => c.modern.has(m)));
+  while (formats.at(-1) === own) formats.pop();
   if (!formats.length) return undefined;
   const options = used.flatMap((c) => {
     const d = `${density(c) ?? 1}x`;
-    return [...formats.map((m) => `${c.modern.get(m)} type("${m}") ${d}`), `${c.url} ${d}`];
+    return [...formats.map((m) => `${m === own ? c.url : c.modern.get(m)} type("${m}") ${d}`), `${c.url} ${d}`];
   });
   return `image-set(${options.join(', ')})`;
 }
@@ -162,7 +167,10 @@ function offer(used: Candidate[], density: (c: Candidate) => number | null): Pic
 function imageFor(asset: AssetRecord, original: string, span?: number): Picture {
   const all = candidates(asset);
   const whole = all.find((c) => c.url === original);
-  const alone = (c: Candidate | undefined, url: string): Picture => ({ plain: url, ...(c ? { typed: offer([c], () => null) } : {}) });
+  const alone = (c: Candidate | undefined, url: string): Picture => ({
+    plain: url,
+    ...(c ? { typed: offer(asset.mime, [c], () => null) } : {})
+  });
   if (span === undefined || all.length < 2) return clean(alone(whole, original));
   const first = all.findIndex((c) => c.width >= span);
   if (first < 0) return clean(alone(whole, original));
@@ -170,7 +178,7 @@ function imageFor(asset: AssetRecord, original: string, span?: number): Picture 
   // Two copies the same density apart would be the same choice: the narrower one is enough.
   const used = all.slice(first).filter((c, i, list) => i === 0 || density(c) !== density(list[i - 1]));
   if (used.length === 1) return clean(alone(used[0], used[0].url));
-  return clean({ plain: `image-set(${used.map((c) => `${c.url} ${density(c)}x`).join(', ')})`, typed: offer(used, density) });
+  return clean({ plain: `image-set(${used.map((c) => `${c.url} ${density(c)}x`).join(', ')})`, typed: offer(asset.mime, used, density) });
 }
 
 /** A picture without an empty offer. */
@@ -236,7 +244,7 @@ function layers(r: NonNullable<ReturnType<typeof resolve>>, image: string): stri
 /**
  * The picture's own layer for a screen at most `span` wide, without its scrim. With `files` (a design's rules), the
  * file is named by its variable, defined in `files` for the design's own file to write, its modern formats offered
- * there; else the rule offers them itself, through MODERN_VAR, and the layer falls back to the original format.
+ * there; else the rule offers them itself, in its modernVar, and the layer falls back to the original format.
  */
 function pictureLayer(r: NonNullable<ReturnType<typeof resolve>>, screen: number | undefined, files?: Map<string, string>): Layer {
   // The file and the variable naming it go by the same span, so a tiled use and a cropped one never share a variable.
@@ -244,7 +252,10 @@ function pictureLayer(r: NonNullable<ReturnType<typeof resolve>>, screen: number
   const { plain, typed } = imageFor(r.asset, r.original, span);
   if (!files)
     return typed
-      ? { image: `var(${MODERN_VAR}, ${plain})`, decls: [`${MODERN_VAR}: var(${TYPES_VAR}) ${typed}`] }
+      ? {
+          image: `var(${modernVar(r.value.assetId, span)}, ${plain})`,
+          decls: [`${modernVar(r.value.assetId, span)}: var(${TYPES_VAR}) ${typed}`]
+        }
       : { image: plain, decls: [] };
   const name = fileVar(r.value.assetId, span);
   if (typed) {
