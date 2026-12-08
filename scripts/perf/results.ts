@@ -222,7 +222,8 @@ export function median(values: number[]): number {
 export function percentile(values: number[], p: number): number {
   if (!values.length) return NaN;
   const s = [...values].sort((a, b) => a - b);
-  return s[Math.min(s.length, Math.max(1, Math.ceil((p / 100) * s.length))) - 1];
+  // p × n before dividing: (7 / 100) × 100 is a hair over 7 in floating point, and would round up to the 8th.
+  return s[Math.min(s.length, Math.max(1, Math.ceil((p * s.length) / 100))) - 1];
 }
 
 export function summarize(unit: Unit, values: number[]): Summary {

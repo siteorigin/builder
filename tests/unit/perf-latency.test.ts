@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { PerfRecord } from '../../src/shared/perf';
 import { percentile, Trace } from '../../scripts/perf/results';
 import {
@@ -41,6 +41,12 @@ describe('percentile', () => {
     expect(percentile([1, 2, 3, 4, 5], 50)).toBe(3);
     expect(percentile([1, 2, 3, 4, 5], 0)).toBe(1);
     expect(percentile([], 50)).toBeNaN();
+    // A rank that is a whole number is that value, not the next.
+    const hundred = Array.from({ length: 100 }, (_, i) => i + 1);
+    expect(percentile(hundred, 7)).toBe(7);
+    expect(percentile(hundred, 95)).toBe(95);
+    // The values are left as they were.
+    expect(twenty[0]).toBe(20);
   });
 });
 
@@ -60,6 +66,8 @@ describe('frameLatency', () => {
       f(216, 'new')
     ];
     expect(frameLatency(frames, 100, 140)).toEqual({ firstVisual: 166, clean: 199, stale: 1 });
+    // A frame drawn at the commit itself counts, as one drawn at the input does.
+    expect(frameLatency([f(100, 'new'), f(140, 'old'), f(150, 'new')], 100, 140)).toEqual({ firstVisual: 100, clean: 150, stale: 1 });
   });
 
   it('counts a frame that stepped back after showing the edit, and takes the clean run that lasted', () => {
@@ -71,12 +79,17 @@ describe('frameLatency', () => {
     expect(frameLatency([f(10, 'new'), f(20, 'new', false)], 0, 0).clean).toBeNull();
     expect(frameLatency([f(10, 'new'), f(20, 'missing', false)], 0, 0)).toEqual({ firstVisual: 10, clean: null, stale: 1 });
     expect(frameLatency([f(10, 'old'), f(20, 'old')], 0, 0)).toEqual({ firstVisual: null, clean: null, stale: 2 });
+    // A frame read as clean but not the saved result ends no clean run.
+    expect(frameLatency([f(10, 'new'), f(20, 'other', true)], 0, 0).clean).toBeNull();
+    expect(frameLatency([], 0, 0)).toEqual({ firstVisual: null, clean: null, stale: 0 });
   });
 
   it('takes a scrub’s colours on the way as its first change, and counts them as stale after the commit', () => {
     const frames = [f(10, 'old'), f(20, 'other', false), f(30, 'other', false), f(40, 'new', false), f(50, 'other', false), f(60, 'new')];
     expect(frameLatency(frames, 15, 35)).toEqual({ firstVisual: 40, clean: 60, stale: 1 });
     expect(frameLatency(frames, 15, 35, true)).toEqual({ firstVisual: 20, clean: 60, stale: 1 });
+    // Nothing on the page is no change, even for a scrub.
+    expect(frameLatency([f(10, 'old'), f(20, 'missing', false), f(30, 'other', false)], 15, 35, true).firstVisual).toBe(30);
   });
 
   it('never counts a frame drawn before the input as the change', () => {
@@ -97,7 +110,11 @@ describe('dev stylesheet rewrites', () => {
     writeFileSync(join(styles(), 'parts', 'x.css'), '.x{}');
     writeFileSync(join(styles(), 'notes.txt'), 'not a stylesheet');
     const before = devStylesheets(dir);
-    expect([...before.keys()].map((p) => p.slice(styles().length + 1)).sort()).toEqual(['parts/x.css', 'site.css', 'tokens.css']);
+    expect([...before.keys()].map((p) => relative(styles(), p).split(sep).join('/')).sort()).toEqual([
+      'parts/x.css',
+      'site.css',
+      'tokens.css'
+    ]);
     expect(stylesheetRewrites(before, devStylesheets(dir))).toBe(0);
     // Replaced as the app writes them: a temporary file renamed into place, here with the very same bytes.
     writeFileSync(join(styles(), '.tmp'), ':root{--a:1}');
@@ -164,16 +181,23 @@ describe('latency metrics', () => {
   it('take the page drawing the saved result after the preview said it showed it as the completion', () => {
     const late = new Trace(
       latencyTrace('insertLatency', ['delete']).records.map((x) =>
-        x.name === 'latency.sample' ? { ...x, attrs: { ...x.attrs, clean: (x.attrs!.input as number) + 500 } } : x
+        x.name === 'latency.sample'
+          ? {
+              ...x,
+              t: (x.attrs!.input as number) + 500 + (x.attrs!.i as number),
+              attrs: { ...x.attrs, clean: (x.attrs!.input as number) + 500 + (x.attrs!.i as number) }
+            }
+          : x
       )
     );
     const got = measureLatency(late, 'insertLatency', ['delete']);
-    expect(got.metrics['insertLatency.delete.reconciledHmr.p95']).toEqual({ unit: 'ms', value: 500 });
+    expect(got.metrics['insertLatency.delete.reconciledHmr.p50']).toEqual({ unit: 'ms', value: 509 });
+    expect(got.metrics['insertLatency.delete.reconciledHmr.p95']).toEqual({ unit: 'ms', value: 518 });
   });
 
   it('name a kind with too few samples, or a revision the preview never said it showed, instead of timing less', () => {
     expect(measureLatency(latencyTrace('insertLatency', ['insert'], 19), 'insertLatency', ['insert']).missing).toEqual([
-      `latency.sample insert (19 of ${LATENCY_SAMPLES})`
+      `latency.sample insert (19 of ${LATENCY_SAMPLES}, each once)`
     ]);
     const unshown = new Trace(
       latencyTrace('insertLatency', ['reorder']).records.filter((x) => !(x.name === 'canvas.revisionApplied' && x.attrs?.revision === 13))
@@ -181,7 +205,33 @@ describe('latency metrics', () => {
     const got = measureLatency(unshown, 'insertLatency', ['reorder']);
     expect(got.missing).toEqual(['canvas.revisionApplied (reorder 3)']);
     expect(got.metrics['insertLatency.reorder.firstVisual.p50']).toBeUndefined();
-    // Samples of another scenario are never counted as this one's.
+    // A sample done twice, or one too many, is not the same measurement.
+    const twice = new Trace(
+      latencyTrace('insertLatency', ['insert']).records.map((x) =>
+        x.name === 'latency.sample' && x.attrs?.i === 3 ? { ...x, attrs: { ...x.attrs, i: 4 } } : x
+      )
+    );
+    expect(measureLatency(twice, 'insertLatency', ['insert']).missing).toEqual([
+      `latency.sample insert (${LATENCY_SAMPLES} of ${LATENCY_SAMPLES}, each once)`
+    ]);
+    expect(measureLatency(latencyTrace('insertLatency', ['insert'], 21), 'insertLatency', ['insert']).missing).toEqual([
+      `latency.sample insert (21 of ${LATENCY_SAMPLES}, each once)`
+    ]);
+    // A sample without its first change is named, never taken as a time of 0.
+    const blind = new Trace(
+      latencyTrace('insertLatency', ['insert']).records.map((x) =>
+        x.name === 'latency.sample' && x.attrs?.i === 0 ? { ...x, attrs: { ...x.attrs, firstVisual: null } } : x
+      )
+    );
+    expect(measureLatency(blind, 'insertLatency', ['insert']).missing).toEqual([
+      'latency.sample insert 1 (with its times and stale frames)'
+    ]);
+    // Samples of another scenario are never counted as this one's, inside its window or not.
+    const own = latencyTrace('insertLatency', ['insert']);
+    const foreign = latencyTrace('styleLatency', ['insert']).records.filter((x) => x.name === 'latency.sample');
+    expect(measureLatency(new Trace([...own.records, ...foreign].sort((a, b) => a.t - b.t)), 'insertLatency', ['insert']).missing).toEqual(
+      []
+    );
     expect(measureLatency(latencyTrace('styleLatency', ['insert']), 'insertLatency', ['insert']).missing).toContain(
       'scenario.start (renderer)'
     );

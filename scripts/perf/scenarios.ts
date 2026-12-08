@@ -70,6 +70,7 @@ import { atRevision, Collector, counter, delta, forScenario, inProc, median, per
 import { WP_DRAFTS, WP_MENU_ITEMS, WP_PAGES, WP_PICTURES, WP_POSTS, wordpressExport, wpPost } from './wordpress';
 import { ATTACHED_PX, readFrame, summarizeOffsets, type FrameReading, type Pixels, type ReadingGeometry } from './outline';
 import { displayName } from '../../src/engine/tree';
+import { tokenVar } from '../../src/shared/styles';
 
 /** The feature did not do its job: the iteration fails, whatever its timings. */
 export class PredicateError extends Error {}
@@ -9673,14 +9674,16 @@ const WATCH_LATENCY_INPUT = `(() => {
 
 /**
  * In the editor's page: the preview frame's clock against the editor's. Each ping posts a port to the frame, which
- * answers with its `performance.now()` (see ANSWER_CLOCK); the frame's time lies between the editor's times of sending and
- * hearing back, so the best of the pings gives the offset to add to the frame's times, to within half its round trip.
+ * answers with its `performance.now()` and the page it is (see ANSWER_CLOCK); the frame's time lies between the editor's
+ * times of sending and hearing back, so the best of the pings gives the offset to add to the frame's times, to within
+ * half its round trip. `pages` says how many pages answered: each has a clock of its own, so it must be one.
  */
 const CLOCK_PINGS = 20;
 const PING_CLOCK = `(async () => {
   const frame = document.querySelector('.frame-box iframe');
   if (!frame || !frame.contentWindow) return null;
   let best = null;
+  const pages = new Set();
   for (let i = 0; i < ${CLOCK_PINGS}; i++) {
     const ch = new MessageChannel();
     const heard = new Promise((resolve) => {
@@ -9692,26 +9695,32 @@ const PING_CLOCK = `(async () => {
     const at = await heard;
     const back = performance.timeOrigin + performance.now();
     ch.port1.close();
-    if (typeof at !== 'number') continue;
-    if (!best || back - sent < best.rtt) best = { rtt: back - sent, offset: (sent + back) / 2 - at };
+    if (!at || typeof at.now !== 'number') continue;
+    pages.add(at.doc);
+    if (!best || back - sent < best.rtt) best = { rtt: back - sent, offset: (sent + back) / 2 - at.now, doc: at.doc };
   }
-  return best;
+  return best && { ...best, pages: pages.size };
 })()`;
-/** In the preview frame, once for each page it loads: answer the editor's clock pings (see PING_CLOCK). */
+/** In the preview frame, once for each page it loads: name the page, and answer the editor's clock pings (see PING_CLOCK). */
 const ANSWER_CLOCK = `(() => {
-  if (globalThis.__soLatencyClock) return;
-  globalThis.__soLatencyClock = true;
+  if (globalThis.__soLatencyDoc) return;
+  const doc = Math.random().toString(36).slice(2);
+  globalThis.__soLatencyDoc = doc;
   addEventListener('message', (e) => {
-    if (e.data && e.data.soLatencyClock === 1 && e.ports[0]) e.ports[0].postMessage(performance.now());
+    if (e.data && e.data.soLatencyClock === 1 && e.ports[0]) e.ports[0].postMessage({ now: performance.now(), doc });
   });
 })()`;
 
 /**
  * In the preview frame: read what `read` (a function's source, returning a string or null) says the page shows once a
- * frame, and note it with the end of the frame drawn with it (a message posted from the animation callback runs once the
- * frame is drawn), on the frame's own clock. Every frame is noted, not only changes, as an index into the distinct
- * readings. `stop()` ends the watch and hands back what it saw; `last()` is the latest reading. It resolves once its
- * first frame is noted, so an edit made after it always has a frame from before it.
+ * frame, in the frame's animation callback, and note it with the end of the frame drawn with it, on the frame's own clock:
+ * the time a message posted from the callback is taken, which is once the frame's rendering has run, or the start of
+ * the next frame if that comes first (each reading keeps its own time, never another's). This is the state the page's
+ * document had as each frame was rendered, not the compositor's presentation of it. Every frame is noted, not only
+ * changes, as an index into the distinct readings. `keys()` are the readings so far, `held(good)` how long the readings
+ * at the indices `good` have been all the frames noted (-1 when the last is none of them), `stop()` ends the watch and
+ * hands back what it saw with the page it watched (see ANSWER_CLOCK). It resolves once its first frame is noted, so an
+ * edit made after it always has a frame from before it.
  */
 const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   globalThis.__soLatencyWatch?.stop();
@@ -9724,16 +9733,18 @@ const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   const ch = new MessageChannel();
   let first;
   const started = new Promise((resolve) => (first = resolve));
-  ch.port1.onmessage = () => {
-    const t = performance.now();
+  const note = (t) => {
     for (const k of pending) frames.push([t, k]);
     pending = [];
-    first();
+    if (frames.length) first();
   };
+  ch.port1.onmessage = () => note(performance.now());
   let on = true;
   let id = 0;
-  const tick = () => {
+  const tick = (ts) => {
     if (!on) return;
+    // A reading whose message has not been taken by the next frame's start was drawn before it.
+    note(ts);
     let key;
     try { key = read(); } catch { key = null; }
     latest = key;
@@ -9747,30 +9758,40 @@ const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   id = requestAnimationFrame(tick);
   globalThis.__soLatencyWatch = {
     last: () => latest,
+    keys: () => keys.slice(),
+    held: (good) => {
+      let i = frames.length - 1;
+      if (i < 0 || !good.includes(frames[i][1])) return -1;
+      while (i > 0 && good.includes(frames[i - 1][1])) i--;
+      return frames[frames.length - 1][0] - frames[i][0];
+    },
     stop: () => {
       on = false;
       cancelAnimationFrame(id);
       ch.port1.close();
       ch.port2.close();
-      return { keys, frames };
+      return { keys, frames, doc: globalThis.__soLatencyDoc ?? null };
     }
   };
   return started;
 })()`;
 
-/** The page's sections, in the order the page shows them (a move's copy where it lands, its original not), and whether
- *  anything of the editor's stands in on the page: `busy|id,id,…`. */
+/** The page's sections, in the order the page shows them (a move's copy where it lands, its original not; an address
+ *  wrapping an element of the same address once, but one the page shows in two places twice), and whether anything of the editor's stands in on the
+ *  page (a stand-in or its bar, a move's copy, or an element taken off for a delete, whose place a `so-deleted` comment
+ *  keeps): `busy|id,id,…`. */
 const READ_SECTIONS = `() => {
   const ids = [];
-  const seen = new Set();
   for (const el of document.querySelectorAll('[data-so-node]')) {
     if (el.closest('[data-so-move-hidden]')) continue;
     const id = el.getAttribute('data-so-node');
-    if (seen.has(id)) continue;
-    seen.add(id);
+    // Inside an element of its own address it is that one, wrapped; anywhere else the page shows it again.
+    if (el.parentElement && el.parentElement.closest('[data-so-node="' + CSS.escape(id) + '"]')) continue;
     ids.push(id);
   }
-  const busy = document.querySelector('[data-so-stand-in], [data-so-move-copy], [data-so-move-hidden]') ? 1 : 0;
+  let busy = document.querySelector('[data-so-stand-in], [data-so-stand-in-bar], [data-so-move-copy], [data-so-move-hidden]') ? 1 : 0;
+  const walk = document.createNodeIterator(document.body, NodeFilter.SHOW_COMMENT);
+  for (let c = walk.nextNode(); c && !busy; c = walk.nextNode()) if (c.data === 'so-deleted') busy = 1;
   return busy + '|' + ids.join(',');
 }`;
 /** An element's computed property, and whether a style or a site style shown before its save is on the page. */
@@ -9799,16 +9820,19 @@ interface LatencySpec {
   act(): Promise<void>;
   /** Once acted: the revision that holds the edit, once the project has it. */
   revision(): Promise<number>;
-  /** Once the page shows that revision: how to read the frame's readings (the part before `|` is the overlay flag). */
-  classify(): Promise<(value: string) => FrameState>;
+  /** Once the page shows that revision, with `left()` the time the edit has left: how to read the frame's readings (the
+   *  part before `|` is the overlay flag). */
+  classify(left: () => number): Promise<(value: string) => FrameState>;
   /** A scrub's colours on the way count as the first change. */
   anyChange?: boolean;
 }
 
-/** Until `cond` holds, every 50 ms, for `ms` at most; whether it did. */
+/** Until `cond` holds, every 50 ms, for `ms` at most; whether it did within them. */
 async function until(cond: () => Promise<boolean>, ms: number): Promise<boolean> {
   for (const end = Date.now() + ms; ; await sleep(50)) {
-    if (await cond()) return true;
+    const ok = await cond();
+    if (Date.now() > end + 50) return false;
+    if (ok) return true;
     if (Date.now() >= end) return false;
   }
 }
@@ -9825,8 +9849,9 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
   const frame = preview(win);
   const what = `${spec.kind} ${spec.i + 1}`;
   await frame.locator('html').evaluate(ANSWER_CLOCK);
-  const clock = (await win.evaluate(PING_CLOCK)) as { rtt: number; offset: number } | null;
+  const clock = (await win.evaluate(PING_CLOCK)) as { rtt: number; offset: number; doc: string; pages: number } | null;
   expect(clock, `the preview frame did not answer the clock's pings before ${what}`);
+  expect(clock.pages === 1, `the preview loaded its page again while its clock was read before ${what}`);
   const clockErr = clock.rtt / 2 + 0.5;
   expect(
     clockErr <= LATENCY_CLOCK_MS,
@@ -9846,34 +9871,47 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
     return (await frame
       .locator('html')
       .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { stop(): unknown } }).__soLatencyWatch?.stop() ?? null)
-      .catch(() => null)) as { keys: string[]; frames: Array<[number, number]> } | null;
+      .catch(() => null)) as { keys: string[]; frames: Array<[number, number]>; doc: string | null } | null;
   };
+  // One deadline for the edit, from the moment it is made to the page showing it saved.
+  const deadline = Date.now() + LATENCY_SETTLE_MS;
+  const left = () => Math.max(0, deadline - Date.now());
+  const late = `${what} was not shown saved within ${LATENCY_SETTLE_MS / 1000}s of its input`;
   try {
     await spec.act();
     const input = (await win.evaluate(() => (globalThis as unknown as { __soLatencyInput?: number | null }).__soLatencyInput ?? null)) as
       number | null;
     expect(typeof input === 'number', `the editor saw no ${spec.arm.type} for ${what}`);
     const revision = await spec.revision();
+    // The editor's marks of the edit's revision, on the editor's clock, from its input on.
     const t = await ctx.waitTrace(
-      (t) => !!t.first('canvas.revisionApplied', atRevision(revision), from) && !!t.first('renderer.commit', atRevision(revision), from),
-      LATENCY_SETTLE_MS
+      (t) => !!t.first('canvas.revisionApplied', atRevision(revision), input) && !!t.first('renderer.commit', atRevision(revision), input),
+      left()
     );
-    const applied = t.first('canvas.revisionApplied', atRevision(revision), from);
-    const commit = t.first('renderer.commit', atRevision(revision), from);
-    expect(applied && commit, `${what} (revision ${revision}) did not reach the page within ${LATENCY_SETTLE_MS / 1000}s`);
+    const applied = t.first('canvas.revisionApplied', atRevision(revision), input);
+    const commit = t.first('renderer.commit', atRevision(revision), input);
+    expect(applied && commit, `${late} (revision ${revision} never reached the page)`);
     expect(!t.first('canvas.ready', inProc('renderer'), from), `the preview loaded its page again during ${what}`);
-    const classify = await spec.classify();
-    const settled = async () => {
-      const last = (await frame
-        .locator('html')
-        .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { last(): string | null } }).__soLatencyWatch?.last() ?? null)
-        .catch(() => null)) as string | null;
-      return last !== null && last.startsWith('0|') && classify(last) === 'new';
+    const classify = await spec.classify(left);
+    // Until the saved result, clean, has been every frame for LATENCY_HOLD_MS: a step back starts the hold again.
+    const watch = frame.locator('html');
+    const held = async () => {
+      const keys = (await watch
+        .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { keys(): string[] } }).__soLatencyWatch?.keys() ?? [])
+        .catch(() => [])) as string[];
+      const good = keys.flatMap((k, i) => (k && k.slice(1).startsWith('0|') && classify(k.slice(1)) === 'new' ? [i] : []));
+      const ms = (await watch
+        .evaluate(
+          (_html, g) => (globalThis as unknown as { __soLatencyWatch?: { held(g: number[]): number } }).__soLatencyWatch?.held(g) ?? -1,
+          good
+        )
+        .catch(() => -1)) as number;
+      return ms >= LATENCY_HOLD_MS;
     };
-    expect(await until(settled, LATENCY_SETTLE_MS), `the page did not show ${what} as saved within ${LATENCY_SETTLE_MS / 1000}s`);
-    await sleep(LATENCY_HOLD_MS);
+    expect(await until(held, left() + LATENCY_HOLD_MS), `${late} (and held for ${LATENCY_HOLD_MS} ms)`);
     const seen = await stop();
     expect(seen, `the preview loaded its page again during ${what} (its frame watch is gone)`);
+    expect(seen.doc === clock.doc, `the preview loaded its page again during ${what} (the watch is on another page than the clock)`);
     const frames: LatencyFrame[] = seen.frames.map(([tf, k]) => {
       const key = seen.keys[k];
       if (!key) return { t: tf + clock.offset, state: 'missing', clean: false };
@@ -9887,9 +9925,10 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
     const got = frameLatency(frames, input, commit.t, spec.anyChange);
     expect(got.firstVisual !== null && got.clean !== null, `the page never showed ${what}`);
     expect(
-      frames[frames.length - 1].t - got.clean >= LATENCY_HOLD_MS * 0.8,
+      frames[frames.length - 1].t - got.clean >= LATENCY_HOLD_MS,
       `the page did not keep showing ${what} as saved for ${LATENCY_HOLD_MS} ms`
     );
+    expect(Math.max(got.clean, applied.t) - input <= LATENCY_SETTLE_MS, late);
     await markAt(
       win,
       'latency.sample',
@@ -9917,19 +9956,30 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
  * The p50 and p95 of each kind's first visual change and reconciled completion (`<scenario>.<kind>.firstVisual.p50` …
  * `.reconciledHmr.p95`), each from its input; the stale frames, added up; and how many samples there were. The reconciled
  * completion is the later of the preview saying it shows the edit's revision and the page first drawing the saved result
- * clean (the last such run, which held). A kind with fewer than LATENCY_SAMPLES samples, or a sample whose revision the
- * preview never said it showed, is missing.
+ * clean (the last such run, which held). A kind without exactly one sample of each of LATENCY_SAMPLES, a sample missing a
+ * time, or one whose revision the preview never said it showed after its input, is missing.
  */
 export function measureLatency(trace: Trace, scenario: string, kinds: readonly string[]): Collector {
   const m = new Collector();
   const start = m.need('scenario.start (renderer)', trace.first('scenario.start', forScenario(scenario, 'renderer')));
-  m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
+  const end = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
   if (!start) return m;
   const num = (r: PerfRecord, k: string) => (typeof r.attrs?.[k] === 'number' ? (r.attrs[k] as number) : NaN);
   for (const kind of kinds) {
-    const samples = latencySamples(trace, scenario, kind).filter((r) => r.t >= start.t);
-    if (samples.length < LATENCY_SAMPLES) {
-      m.need(`latency.sample ${kind} (${samples.length} of ${LATENCY_SAMPLES})`, undefined);
+    const samples = latencySamples(trace, scenario, kind).filter((r) => r.t >= start.t && (!end || r.t <= end.t));
+    // Exactly one of each: a sample left out, or one done twice, is not the same measurement.
+    const indexes = new Set(samples.map((s) => num(s, 'i')));
+    if (
+      samples.length !== LATENCY_SAMPLES ||
+      indexes.size !== LATENCY_SAMPLES ||
+      [...indexes].some((i) => !(i >= 0 && i < LATENCY_SAMPLES))
+    ) {
+      m.need(`latency.sample ${kind} (${samples.length} of ${LATENCY_SAMPLES}, each once)`, undefined);
+      continue;
+    }
+    const bad = samples.find((s) => ['input', 'revision', 'firstVisual', 'clean', 'stale'].some((k) => !Number.isFinite(num(s, k))));
+    if (bad) {
+      m.need(`latency.sample ${kind} ${num(bad, 'i') + 1} (with its times and stale frames)`, undefined);
       continue;
     }
     const first: number[] = [];
@@ -9952,8 +10002,7 @@ export function measureLatency(trace: Trace, scenario: string, kinds: readonly s
     m.ms(name('firstVisual.p95'), percentile(first, 95));
     m.ms(name('reconciledHmr.p50'), percentile(reconciled, 50));
     m.ms(name('reconciledHmr.p95'), percentile(reconciled, 95));
-    if (Number.isFinite(stale)) m.count(name('staleFrames'), stale);
-    else m.need(`latency.sample ${kind} (its stale frames)`, undefined);
+    m.count(name('staleFrames'), stale);
     m.count(name('samples'), samples.length);
   }
   return m;
@@ -10054,7 +10103,9 @@ export const styleLatency: Scenario = {
     await ctx.mark('latency.stylesheets', { scenario, kind: 'text', edits: TEXT_EDITS, rewrites });
     expect(rewrites === 0, `${TEXT_EDITS} text-only edits wrote the preview’s stylesheets ${rewrites} times, not none`);
 
-    // Style: the Heading part's Color, to each of two site colours in turn.
+    // Style: the Heading part's Color, to each of two site colours in turn. Untimed first, the heading is given one, so
+    // every timed pick changes an override the heading already has (the first one also adds its class to the page);
+    // and untimed last, it is left on the one that is not Brand, so the scrubs after change the button alone.
     const control = await heroHeadingPart(ctx);
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     const paint = (s: string) =>
@@ -10062,6 +10113,28 @@ export const styleLatency: Scenario = {
         .locator(s)
         .first()
         .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { color: string } }).getComputedStyle(el).color);
+    /** The colour a site colour paints on the page, as the page's own stylesheet defines it. */
+    const tokenPaint = (token: string) =>
+      frame.locator('body').evaluate((body, v) => {
+        type El = { style: { color: string }; remove(): void };
+        const doc = (globalThis as unknown as { document: { createElement(t: string): El } }).document;
+        const probe = doc.createElement('span');
+        probe.style.color = `var(${v})`;
+        (body as unknown as { append(e: El): void }).append(probe);
+        const c = (globalThis as unknown as { getComputedStyle(e: unknown): { color: string } }).getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+      }, tokenVar(token));
+    const pickUntimed = async (option: string) => {
+      const was = await snapshotOf(win);
+      expect(was, 'no project is open');
+      await control.selectOption(option);
+      const r = await nextRevision(win, was.revision, `setting the heading’s color to ${option}`);
+      const t = await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(r)), LATENCY_SETTLE_MS);
+      expect(t.first('canvas.revisionApplied', atRevision(r)), `setting the heading’s color to ${option} did not reach the page`);
+      await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    };
+    await pickUntimed(LATENCY_STYLE_TOKENS[1]);
     for (let i = 0; i < LATENCY_SAMPLES; i++) {
       const was = await snapshotOf(win);
       expect(was, 'no project is open');
@@ -10085,11 +10158,11 @@ export const styleLatency: Scenario = {
           );
           return r;
         },
-        classify: async () => {
-          const overlay = () => frame.locator(STYLE_OVERLAY).count();
-          expect(await until(async () => (await overlay()) === 0, LATENCY_SETTLE_MS), 'the style shown before its save stayed on the page');
-          const newColor = await paint(sel);
-          expect(newColor !== oldColor, `the hero’s heading still shows ${oldColor} once ${token} is saved`);
+        classify: async (left) => {
+          const newColor = await tokenPaint(token);
+          expect(newColor !== oldColor, `${token} paints ${newColor}, which the hero’s heading already shows`);
+          const shown = async () => (await frame.locator(STYLE_OVERLAY).count()) === 0 && (await paint(sel)) === newColor;
+          expect(await until(shown, left()), `the hero’s heading did not show ${token} (${newColor}) saved, with nothing laid over it`);
           return (v) => {
             const c = v.slice(2);
             return c === newColor ? 'new' : c === oldColor ? 'old' : 'other';
@@ -10097,6 +10170,8 @@ export const styleLatency: Scenario = {
         }
       });
     }
+
+    await pickUntimed(LATENCY_STYLE_TOKENS[0]);
 
     // Site styles: the Brand colour's hue scrubbed in its picker, four steps a scrub.
     if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true')
@@ -10130,8 +10205,9 @@ export const styleLatency: Scenario = {
       const wasValue = String(was.state.tokens.overrides[BRAND] ?? '');
       const oldColor = await ctaPaint();
       const before = i === 0 ? devStylesheets(projectDir) : null;
-      // Four steps across a fifth of the slider, from a place that moves along each scrub, so each ends on a new hue.
-      const at = (k: number) => ({ x: box.x + box.width * (0.1 + ((i * 0.13) % 0.6) + k * 0.05), y: box.y + box.height / 2 });
+      // Four steps across 15% of the slider, one way and then back the other at the far side, so every scrub jumps as
+      // far from where the last ended and ends on a hue of its own.
+      const at = (k: number) => ({ x: box.x + box.width * (i % 2 ? 0.8 - k * 0.05 : 0.2 + k * 0.05), y: box.y + box.height / 2 });
       let finalHex = '';
       await latencySample(ctx, {
         scenario,
@@ -10158,10 +10234,10 @@ export const styleLatency: Scenario = {
         },
         revision: () =>
           settledRevision(win, (s) => String(s.state.tokens.overrides[BRAND] ?? '').toLowerCase() === finalHex, `the Brand scrub ${i + 1}`),
-        classify: async () => {
+        classify: async (left) => {
           const want = rgbOf(finalHex);
           expect(
-            await until(async () => (await frame.locator(TOKEN_OVERLAY).count()) === 0 && (await ctaPaint()) === want, LATENCY_SETTLE_MS),
+            await until(async () => (await frame.locator(TOKEN_OVERLAY).count()) === 0 && (await ctaPaint()) === want, left()),
             `the page did not show the Brand color saved as ${finalHex}`
           );
           return (v) => {
@@ -10396,6 +10472,10 @@ export const insertLatency: Scenario = {
               // Long enough for the lists measured where the pointer is to land: the release then drops by them.
               await sleep(400);
               said = ((await label.textContent({ timeout: 2_000 }).catch(() => null)) ?? '').trim();
+              if (!said.endsWith(` after ${nextName}`)) continue;
+              // The canvas keeps its last label while it measures again: the label must still say so a beat later.
+              await sleep(200);
+              said = ((await label.textContent({ timeout: 2_000 }).catch(() => null)) ?? '').trim();
               if (said.endsWith(` after ${nextName}`)) break;
             }
             expect(said.endsWith(` after ${nextName}`), `the drop line said “${said}”, never that the copy goes after ${nextName}`);
@@ -10430,7 +10510,8 @@ export const insertLatency: Scenario = {
       await layersRow(section).focus();
       await win.keyboard.press('Backspace');
       const r = await nextRevision(win, was.revision, 'deleting the inserted section');
-      await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(r)), LATENCY_SETTLE_MS);
+      const t = await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(r)), LATENCY_SETTLE_MS);
+      expect(t.first('canvas.revisionApplied', atRevision(r)), `deleting the section inserted in round ${i + 1} did not reach the page`);
       const now = await pageRoots(win, pageId);
       expect(now.roots.join() === baseline.roots.join(), `round ${i + 1} left the home page’s sections other than they were`);
       await win.keyboard.press('Escape').catch(() => undefined);
