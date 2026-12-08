@@ -76,7 +76,7 @@ function stripJsonc(source) {
 }
 
 /** The path aliases the compiler resolves, from tsconfig.base.json, as `{ '@shared': 'src/shared' }`. */
-function readAliases(root) {
+export function readAliases(root) {
   let source;
   try {
     source = readFileSync(join(root, 'tsconfig.base.json'), 'utf8');
