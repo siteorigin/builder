@@ -201,3 +201,78 @@ describe('filling alt text written with AI into an image and its blank uses (#42
     expect(() => applyOperations(state, [{ type: 'asset.fillAlt', assetId: 'a_wheel', alt: '   ' }])).toThrow();
   });
 });
+
+/**
+ * Issue #4269: alt text written automatically for a picture still waiting for it (AssetRecord.altPending) stays
+ * unchecked, fills the blank uses but never a component's starting picture, and is left out once the author has edited
+ * the suggestion, even back to none.
+ */
+describe('alt text written automatically for a waiting picture (#4269)', () => {
+  const waiting = (state: ProjectState) => {
+    const next = structuredClone(state);
+    next.assets.assets.a_wheel.altPending = true;
+    return next;
+  };
+  const AUTO: EditOperation = { type: 'asset.fillAlt', assetId: 'a_wheel', alt: TEXT, hash: 'hash-a_wheel', pending: true };
+
+  it('writes the words unchecked into the image and its blank uses, and the picture stops waiting', () => {
+    const { state } = studio();
+    const r = applyOperations(waiting(state), [AUTO]);
+    expect(r.results[0]).toEqual({ filled: 2 });
+    const a = r.state.assets.assets.a_wheel;
+    expect(a).toMatchObject({ altSuggestion: TEXT, altSuggestionUnchecked: true });
+    expect(a.altPending).toBeUndefined();
+    const nodes = r.state.pages[r.state.site.homePageId].nodes as Record<string, { image?: unknown }>;
+    expect(nodes.n_blank.image).toEqual({ assetId: 'a_wheel', alt: TEXT });
+    expect(nodes.n_kept.image).toEqual({ assetId: 'a_wheel', alt: '' });
+    expect(r.state.collections.journal.entries.en_one.body[1]).toEqual({ type: 'image', assetId: 'a_wheel', alt: TEXT });
+    // A component's starting picture is its design: left to the author.
+    expect((r.state.components['proj.card-a1b2c'].properties.photo as { default: unknown }).default).toEqual({ assetId: 'a_wheel', alt: '' });
+    // So it is content in Content mode, whatever the picture is the start of.
+    const content = (s: ProjectState) => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' as const } });
+    expect(contentModeRefusal(content(waiting(state)), [AUTO])).toBeNull();
+  });
+
+  it('leaves a picture no longer waiting as it is: its suggestion written, changed or removed meanwhile', () => {
+    const { state } = studio();
+    for (const words of ['The author’s words', '']) {
+      const edited = applyOperations(waiting(state), [{ type: 'asset.update', assetId: 'a_wheel', altSuggestion: words }]).state;
+      expect(edited.assets.assets.a_wheel.altPending).toBeUndefined();
+      const r = applyOperations(edited, [AUTO]);
+      expect(r.results[0]).toEqual({ skipped: 'described' });
+      expect(r.state.assets.assets.a_wheel.altSuggestion).toBe(words);
+      expect(r.state.assets.assets.a_wheel.altSuggestionUnchecked).toBeUndefined();
+    }
+    // Another edit of the picture (its name) keeps it waiting.
+    const renamed = applyOperations(waiting(state), [{ type: 'asset.update', assetId: 'a_wheel', name: 'Wheel' }]).state;
+    expect(renamed.assets.assets.a_wheel.altPending).toBe(true);
+    // Its file replaced meanwhile: the words describe another picture.
+    expect(applyOperations(waiting(state), [{ ...AUTO, hash: 'hash-other' }]).results[0]).toEqual({ skipped: 'changed' });
+  });
+
+  it('with no words (a decorative verdict, or a picture the assistant described) only ends the wait', () => {
+    const { state } = studio();
+    const r = applyOperations(waiting(state), [{ ...AUTO, alt: '' }]);
+    expect(r.results[0]).toEqual({ filled: 0 });
+    expect(r.state.assets.assets.a_wheel.altPending).toBeUndefined();
+    expect(r.state.assets.assets.a_wheel.altSuggestion).toBeUndefined();
+    const nodes = r.state.pages[r.state.site.homePageId].nodes as Record<string, { image?: unknown }>;
+    expect(nodes.n_blank.image).toEqual({ assetId: 'a_wheel', alt: '' });
+  });
+
+  it('names the file it describes, and a bulk run’s accepted words end the wait too', () => {
+    const { state } = studio();
+    expect(() => applyOperations(waiting(state), [{ ...AUTO, hash: undefined }])).toThrow(/names the file/);
+    const bulk = applyOperations(waiting(state), [{ type: 'asset.fillAlt', assetId: 'a_wheel', alt: TEXT }]).state.assets.assets.a_wheel;
+    expect(bulk.altPending).toBeUndefined();
+    expect(bulk.altSuggestionUnchecked).toBeUndefined();
+  });
+
+  it('only a picture with no words of its own can be added waiting for them', () => {
+    const { state } = studio();
+    const add = (asset: AssetRecord) => () => applyOperations(state, [{ type: 'asset.add', asset }]);
+    expect(add({ ...image('a_new'), altPending: true })).not.toThrow();
+    expect(add({ ...image('a_new', 'Words'), altPending: true })).toThrow(/no alt text to wait for/);
+    expect(add({ ...image('a_doc'), kind: 'document', mime: 'application/pdf', file: 'static/assets/a-1a2b3c4d.pdf', altPending: true })).toThrow();
+  });
+});

@@ -56,3 +56,16 @@ describe('applying alt text written in Assets (#4266)', () => {
     expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();
   });
 });
+
+describe('alt text written automatically (#4269)', () => {
+  it('is the main process’s own: neither the editor nor an AI run can write it', async () => {
+    const s = await make();
+    const auto: EditOperation = { ...FILL, pending: true };
+    for (const source of ['user', 'ai'] as const) {
+      const r = await s.apply({ operations: [auto] }, { label: 'Describe', source });
+      expect(r).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    }
+    expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();
+  });
+});
+
