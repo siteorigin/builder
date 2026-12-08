@@ -363,8 +363,8 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     await del([d('box')]);
     const outer = `d${n}`;
     expect(await hidden()).toEqual(['box']);
-    // Through another place as well (another placement of the same design), where it is taken off at once.
-    await del([{ ...d('only'), edge: true }, d('after')]);
+    // Every copy of it inside the hidden box: kept, to be taken off once the box shows again.
+    await del([{ ...d('only'), edge: true }]);
     await send('deletePreview', { id: outer, clear: true });
     await inFrame(`await new Promise((r) => requestAnimationFrame(r));`);
     expect(await hidden()).toEqual(['only']);
@@ -385,6 +385,16 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
         `return [getComputedStyle(doc.querySelector('#list li')).display, doc.querySelector('#list li').getAttribute('style')];`
       )
     ).toEqual(['list-item', 'color: red;']);
+    // One the page gives its own display meanwhile keeps it; an empty style of the page's own stays.
+    await inFrame(`doc.querySelector('#list li').setAttribute('style', '');`);
+    await del([{ ...d('a'), edge: true }]);
+    await inFrame(`doc.querySelector('#list li').style.setProperty('display', 'flex');`);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await inFrame(`return doc.querySelector('#list li').getAttribute('style');`)).toBe('display: flex;');
+    await inFrame(`doc.querySelector('#list li').setAttribute('style', '');`);
+    await del([{ ...d('a'), edge: true }]);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await inFrame(`return doc.querySelector('#list li').getAttribute('style');`)).toBe('');
     await inFrame(`doc.getElementById('loud').remove();`);
   });
 

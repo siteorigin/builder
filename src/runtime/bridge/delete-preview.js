@@ -93,7 +93,11 @@ function park(d, again = false) {
     let display = null;
     if (u.desc.edge || besideBlock(u.unit)) {
       // Inline as well: a rule of the page's own marked important outranks the bridge's stylesheet.
-      display = [u.unit.style?.getPropertyValue('display') ?? '', u.unit.style?.getPropertyPriority('display') ?? ''];
+      display = [
+        u.unit.style?.getPropertyValue('display') ?? '',
+        u.unit.style?.getPropertyPriority('display') ?? '',
+        HAS.call(u.unit, 'style')
+      ];
       SET.call(u.unit, DELETE_HIDDEN, '');
       u.unit.style?.setProperty('display', 'none', 'important');
     } else {
@@ -113,10 +117,11 @@ function drop(p) {
   }
   REMOVE.call(p.unit, DELETE_HIDDEN);
   const style = p.unit.style;
-  if (!style || !p.display) return;
+  // Its own display given back, unless the page has set one since.
+  if (!style || !p.display || style.getPropertyValue('display') !== 'none' || style.getPropertyPriority('display') !== 'important') return;
   if (p.display[0]) style.setProperty('display', p.display[0], p.display[1]);
   else style.removeProperty('display');
-  if (!GET.call(p.unit, 'style')) REMOVE.call(p.unit, 'style');
+  if (!p.display[2] && !GET.call(p.unit, 'style')) REMOVE.call(p.unit, 'style');
 }
 
 /** Frame each container the deletion leaves empty, as the page will once it renders the change (see emptyFrameAttr). */
@@ -286,7 +291,9 @@ export function deletePreviewMessage(p, current) {
     tries: 0,
     timer: 0
   };
-  if (!park(made)) return;
+  // Kept even when the page shows none of them now (every copy inside another deletion's elements): they are taken off
+  // as soon as the page shows them, until the save answers.
+  park(made);
   shown.set(id, made);
   frame(made);
   made.timer = setTimeout(() => end(made, true), DELETE_SHOW_MS);
