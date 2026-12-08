@@ -89,7 +89,7 @@ export async function runGate(config: GateConfig, run: typeof simulate = simulat
   return { runs: config.seeds, totals, missing: REQUIRED_OUTCOMES.filter((o) => !totals[o]) };
 }
 
-/** How long a batch may take: the gate's ten minutes, and a minute a seed beyond it, so an endurance run isn't cut off. */
+/** How long a batch may take: the gate's ten minutes, and half a minute a seed beyond it, so an endurance run isn't cut off. */
 export function gateTimeout(config: GateConfig): number {
-  return Math.max(600_000, config.seeds * 60_000);
+  return Math.max(600_000, config.seeds * 30_000);
 }

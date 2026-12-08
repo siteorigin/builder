@@ -32,8 +32,8 @@ describe('the gate configuration', () => {
     expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '0.99999999999999999' })).toThrow(/whole number/);
     expect(() => gateConfig({ SITEORIGIN_SIMULATOR_FROM: '4294967295', SITEORIGIN_SIMULATOR_SEEDS: '2' })).toThrow(/past the largest seed/);
     expect(() => gateConfig({ SITEORIGIN_SIMULATOR_SEED: '4294967296' })).toThrow(/past the largest seed/);
-    expect(gateTimeout(gateConfig({}))).toBe(600_000);
-    expect(gateTimeout(gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '2000' }))).toBe(120_000_000);
+    expect(gateTimeout(gateConfig({}))).toBe(720_000);
+    expect(gateTimeout(gateConfig({ SITEORIGIN_SIMULATOR_SEEDS: '2000' }))).toBe(60_000_000);
   });
 });
 
