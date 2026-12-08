@@ -612,7 +612,8 @@ describe('style registry', () => {
       underlineReveal: 'shown',
       parallax: 'subtle',
       fontFeatureSettings: '"tnum" 1',
-      fontVariationSettings: '"opsz" 32'
+      fontVariationSettings: '"opsz" 32',
+      clipPath: 'circle(40% at 50% 50%)'
     };
     for (const p of STYLE_PROPS) {
       // A background image names a library image, which only the generator writes (background-image.test.ts).

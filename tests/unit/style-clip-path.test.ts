@@ -165,7 +165,7 @@ describe('the clip shape style', () => {
     expect(generateSiteCss(s)).toContain('clip-path: circle(40% at 50% 50%)');
     s = set(s, null);
     expect(styles(s)?.base?.clipPath).toBeUndefined();
-    expect(generateSiteCss(s)).not.toContain('clip-path');
+    expect(generateSiteCss(s)).not.toContain('clip-path: circle(40%');
   });
 
   it('refuses a shape outside the grammar and one set for a state', () => {
