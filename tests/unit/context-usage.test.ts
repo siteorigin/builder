@@ -9,6 +9,7 @@ describe('the context ring', () => {
     expect(usageLevel(0.7)).toBe('warn');
     expect(usageLevel(0.899)).toBe('warn');
     expect(usageLevel(0.8999)).toBe('warn');
+    expect(usageLevel(0.6995)).toBe('ok');
     expect(usageLevel(0.9)).toBe('full');
     expect(usageLevel(1.4)).toBe('full');
   });
@@ -18,6 +19,7 @@ describe('the context ring', () => {
     expect(usagePercent(0.001)).toBe(1);
     expect(usagePercent(0.412)).toBe(41);
     expect(usagePercent(0.416)).toBe(42);
+    expect(usagePercent(0.995)).toBe(99);
     expect(usagePercent(0.996)).toBe(99);
     expect(usagePercent(1)).toBe(100);
     expect(usagePercent(1.25)).toBe(125);
@@ -42,6 +44,6 @@ describe('the context ring', () => {
 
   it('takes only the shares Settings offers as an automatic threshold', () => {
     expect([70, 80, 90].every(isAutoCompactThreshold)).toBe(true);
-    for (const v of [null, 0, 50, 60, 75, 100, '80', undefined]) expect(isAutoCompactThreshold(v)).toBe(false);
+    for (const v of [null, 0, 50, 60, 75, 85, 100, '80', undefined]) expect(isAutoCompactThreshold(v)).toBe(false);
   });
 });

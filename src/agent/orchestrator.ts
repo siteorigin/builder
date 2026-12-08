@@ -275,7 +275,7 @@ import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
 import {
-  compactionPoint,
+  compactionBoundary,
   planReplay,
   readCompactions,
   replayStart,
@@ -1112,6 +1112,10 @@ export class Orchestrator extends ConversationStore {
     requestTask?: 'component'
   ) {
     const run = this.run!;
+    // The share of the window past which the author's request compacts its conversation first (#4543), read before the
+    // first attempt so that it waits on nothing once it has started. A collaborator's request never compacts the
+    // author's conversation, nor does one in a project open read-only, which keeps no conversation changes.
+    run.compactAt = run.delegation || this.deps.session()?.readOnly ? null : ((await this.deps.autoCompact?.().catch(() => null)) ?? null);
     // Routed (#3866): the tier that suits the request, and where a failing attempt may hand it on.
     const route = run.routed ? await this.planRoute(run, userMsg, earlier) : null;
     if (route)
@@ -4575,14 +4579,14 @@ export class Orchestrator extends ConversationStore {
       const conv = run.transcript.conv;
       const before = measure();
       if ((before / windowTokens) * 100 < threshold) return;
-      const point = compactionPoint(earlier, conv.compactions, summary);
-      const at = point ? earlier.findIndex((m) => m.id === point.throughId) + 1 : 0;
-      if (!point || at <= replayFrom) return;
+      const through = compactionBoundary(earlier, conv.compactions, summary);
+      const at = through ? earlier.indexOf(through) + 1 : 0;
+      if (!through || at <= replayFrom) return;
       const was = { replayFrom, summary };
       restoreHistory({ replayFrom: at, summary: summarizeEarlier(earlier, at, summary) });
       // Measured as it goes out: a summary longer than the messages it stands for gains nothing.
       if (measure() >= before) return restoreHistory(was);
-      conv.compactions = [...readCompactions(conv.compactions), { throughId: point.throughId, time: new Date().toISOString() }];
+      conv.compactions = [...readCompactions(conv.compactions), { throughId: through.id, time: new Date().toISOString() }];
       if (summary) conv.earlierSummary = summary;
       run.replay = { summary, start: replayFrom };
       this.deps.emit({ runId, conversationId: run.conversationId, kind: 'compacted', compactions: structuredClone(conv.compactions) });
@@ -4678,9 +4682,9 @@ export class Orchestrator extends ConversationStore {
         const caps = ad.adapter.capabilities();
         // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
         // weighed once a run, on the first request as it would go out, against this model's window.
-        if (!run.compactWeighed && !run.delegation) {
-          run.compactWeighed = true;
-          const threshold = await this.deps.autoCompact?.().catch(() => null);
+        const threshold = run.compactAt;
+        if (threshold !== undefined) {
+          run.compactAt = undefined;
           if (threshold && caps.contextWindowTokens > 0)
             compactFirst(threshold, caps.contextWindowTokens, () =>
               estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas)

@@ -1,6 +1,6 @@
 /** The share of the context window at which a message compacts the conversation first (#4543): off until chosen. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,5 +28,17 @@ describe('automatic compaction settings', () => {
     expect(s.ai.autoCompact).toBe(80);
     s = await updateSettings({ ai: { autoCompact: null } });
     expect(s.ai.autoCompact).toBeNull();
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the share on disk when saving a new one fails', async () => {
+    await updateSettings({ ai: { autoCompact: 90 } });
+    chmodSync(env.userData, 0o500);
+    try {
+      await expect(updateSettings({ ai: { autoCompact: 70 } })).rejects.toThrow();
+    } finally {
+      chmodSync(env.userData, 0o700);
+    }
+    // A request compacts at the share Settings still shows.
+    expect((await loadSettings()).settings.ai.autoCompact).toBe(90);
   });
 });

@@ -179,14 +179,11 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     const marker = page.locator('.chat-compacted');
     expect(await marker.textContent()).toContain('Conversation compacted');
     // Right after the reply it took in last, before the next request.
-    // Written as text: the unit tests' types have no DOM.
-    const around = (side: 'previousElementSibling' | 'nextElementSibling') =>
-      marker.evaluate(
-        `(el, side) => { const row = el[side]; return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? null; }`,
-        side
-      );
-    expect(await around('previousElementSibling')).toBe('a1');
-    expect(await around('nextElementSibling')).toBe('u2');
+    /** The message id of the row just before or after the marker, by its place among its siblings. */
+    const around = (side: 'preceding' | 'following') =>
+      marker.locator(`xpath=${side}-sibling::*[1]/descendant-or-self::*[@data-message-id][1]`).getAttribute('data-message-id');
+    expect(await around('preceding')).toBe('a1');
+    expect(await around('following')).toBe('u2');
   });
 
   it('turns amber from 70% and red from 90% of a small window', async () => {
@@ -252,10 +249,14 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
       ]
     });
     await expect.poll(() => page.locator('.chat-compacted').count()).toBe(2);
-    const after = await page
-      .locator('.chat-compacted')
-      .evaluateAll(
-        `(els) => els.map((el) => { const row = el.previousElementSibling; return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? ''; })`
+    const markers = page.locator('.chat-compacted');
+    const after = [];
+    for (let i = 0; i < (await markers.count()); i++)
+      after.push(
+        await markers
+          .nth(i)
+          .locator('xpath=preceding-sibling::*[1]/descendant-or-self::*[@data-message-id][1]')
+          .getAttribute('data-message-id')
       );
     expect(after).toEqual(['a0', 'a1']);
   });

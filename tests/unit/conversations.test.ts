@@ -1192,6 +1192,22 @@ describe('compacting a conversation (#4543)', () => {
     expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
   });
 
+  it('a question in a project open read-only, which keeps no change to its conversations, compacts nothing', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    env.settings.autoCompact = 10;
+    env.session.readOnly = { reason: 'Another app is editing this project.', canUnlock: true } as typeof env.session.readOnly;
+    env.adapter.seen = [];
+    env.events.length = 0;
+    expect(await env.orch.send('Read-only question', { ...env.ctx, mode: 'ask' }, id)).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the question to finish');
+    expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
+    expect((await env.orch.loadConversations()).active.compactions).toBeUndefined();
+    for (const i of [0, 1, 2, 3]) expect(said(env.adapter.seen[0])).toContain(pasted(i));
+  });
+
   it('no request starts while a compaction is being saved, and one whose save is skipped is put back', async () => {
     const env = await setup();
     await env.orch.newConversation();

@@ -332,16 +332,25 @@ export function compactionPoint(
   compactions?: unknown,
   stored?: unknown
 ): { throughId: string; before: number; after: number } | null {
-  const last = messages.findLastIndex((m) => !!m && typeof m === 'object' && m.role === 'user');
-  if (last < 1) return null;
-  const through = messages[last - 1];
-  if (!through || typeof through.id !== 'string' || !through.id) return null;
+  const through = compactionBoundary(messages, compactions, stored);
+  if (!through) return null;
   const now = planReplay(messages, stored, compactions);
-  if (last <= now.start) return null;
   const next = readCompactions(compactions).concat({ throughId: through.id, time: '' });
   const before = replayTokens(replayedWords(messages, compactions, now));
   const after = replayTokens(replayedWords(messages, next, planReplay(messages, stored, next)));
   return after < before ? { throughId: through.id, before, after } : null;
+}
+
+/**
+ * The message a compaction would take in last, before the newest exchange, whatever it saves: a request measures
+ * that itself, as it would go out (#4543). Null while the newest exchange is all there is to replay.
+ */
+export function compactionBoundary(messages: readonly ChatMessage[], compactions?: unknown, stored?: unknown): ChatMessage | null {
+  const last = messages.findLastIndex((m) => !!m && typeof m === 'object' && m.role === 'user');
+  if (last < 1) return null;
+  const through = messages[last - 1];
+  if (!through || typeof through.id !== 'string' || !through.id) return null;
+  return last > planReplay(messages, stored, compactions).start ? through : null;
 }
 
 /** Where an earlier turn's change stands, in words, read from History now. */

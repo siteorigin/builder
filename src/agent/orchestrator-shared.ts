@@ -503,10 +503,11 @@ export interface ActiveRun {
   id: string;
   /**
    * Where the run left the conversation's replay once it compacted it (#4543): a later attempt (a routed handoff) starts
-   * from there. Whether it has weighed compacting yet: once a run.
+   * from there.
    */
   replay?: { summary: EarlierSummary | null; start: number };
-  compactWeighed?: boolean;
+  /** The share of the window, in percent, past which its first request compacts the conversation; undefined once weighed. */
+  compactAt?: number | null;
   /** The collaborator the run is for (RunDelegation), or null for the author's own. */
   delegation: RunDelegation | null;
   /** ask: a read-only question, which never holds the project; edit: a request that may change it. */

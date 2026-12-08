@@ -178,6 +178,8 @@ let savedShortcuts: ShortcutSettings = DEFAULT_SHORTCUTS;
 let savedLanguage: EditorLanguage = 'system';
 /** Counts the changes that set a language, so a failed save goes back only when no later one has set it since. */
 let languageChanges = 0;
+/** Counts changes of the auto-compact share (#4543), so a failed save puts back only the latest. */
+let autoCompactChanges = 0;
 
 /** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
 export const committedLanguage = (): EditorLanguage => savedLanguage;
@@ -440,6 +442,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   s.settings.ai.local.contextWindow = localContextWindow(s.settings.ai.local.contextWindow);
   if (developerModeLocked()) s.settings.developerMode = false;
   const languageChange = patch.language !== undefined ? ++languageChanges : null;
+  const autoCompactChange = patch.ai?.autoCompact !== undefined ? { n: ++autoCompactChanges, was: prev.autoCompact } : null;
   try {
     await saveSettings();
   } catch (e) {
@@ -448,6 +451,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     if (s.settings.shortcuts === shortcuts) s.settings.shortcuts = savedShortcuts;
     // Nor is a language: the editor, its menus and Settings stay in the one on disk.
     if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
+    // Nor is the auto-compact share: a request compacts at the one Settings still shows.
+    if (autoCompactChange && autoCompactChange.n === autoCompactChanges) s.settings.ai.autoCompact = autoCompactChange.was;
     throw e;
   }
   return replied(s.settings);
