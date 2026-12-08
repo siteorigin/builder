@@ -32,7 +32,15 @@ import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
 import { newId } from '@shared/ids';
 import { projectDefinitionId } from '@shared/component-ids';
 import { normalizeRoute } from '@shared/routes';
-import { BACKGROUND_IMAGE, FILTER_VALUE, DIVIDER_SHAPE_TEXT, STYLE_PROP_REF, STYLE_TOKEN_REF, validateOperation } from '@shared/ops';
+import {
+  BACKGROUND_IMAGE,
+  FILTER_VALUE,
+  TRANSFORM_VALUE,
+  DIVIDER_SHAPE_TEXT,
+  STYLE_PROP_REF,
+  STYLE_TOKEN_REF,
+  validateOperation
+} from '@shared/ops';
 import { sha256Hex } from '@shared/sha256';
 import { applyOperations, dependsOn } from '@pipeline/apply';
 import { findVariant } from '@shared/variants';
@@ -144,7 +152,7 @@ const FOCUSED_SCOPE_HELP =
   'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
 const STYLE_FIELDS = {
   property: z.string().describe('A style property such as layout, gap, columns, paddingBlock, background, color, textStyle, radius.'),
-  value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, FILTER_VALUE, STYLE_PROP_REF]),
+  value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, FILTER_VALUE, TRANSFORM_VALUE, STYLE_PROP_REF]),
   scope: z.enum(SCOPES).optional().describe(SCOPE_HELP),
   state: z.enum(STATES).optional()
 };
