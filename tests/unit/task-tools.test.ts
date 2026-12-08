@@ -860,7 +860,7 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Drop the hero task into the AI queue')).toEqual(['queue']);
   });
 
-  it('gives no queue change to a request that does not ask for one', () => {
+  it('gives no queue change to a request that does not ask for one', async () => {
     expect(actions('Add a task to rewrite the About page')).toEqual(['add']);
     expect(actions('Tick off the hero task')).toEqual(['complete']);
     // What a task says, a question, a veto, and layout words that only sound like the lane.
@@ -908,7 +908,19 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Show my project tasks. Unqueue both videos from playback.')).toEqual([]);
     expect(allowance('Add a task for the footer. Upload the launch video, then queue it.')).toEqual({ actions: ['add'] });
     expect(withoutTaskAsks('Tick off the footer task. Upload the launch video, then queue it.')).toContain('queue it');
-    expect(actions('Queue the hero task. Leave the footer task out of the AI queue.')).toEqual(['queue']);
+    // A move taken back holds for the whole message, whichever task it names: the safe side.
+    expect(actions('Queue the hero task. Leave the footer task out of the AI queue.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, keep the hero task out of the AI queue.')).toEqual([]);
+    expect(actions('Queue the hero task. Don’t\nMove the logo into the AI queue.')).toEqual(['queue']);
+    expect(actions('Move the logo from the AI queue to the To do page.')).toEqual([]);
+    expect(actions('Add a video to the AI queue for the testimonial card.')).toEqual([]);
+    expect(allowance('Add the hero task to the AI queue\n- the one about the About page')).toEqual({ actions: ['queue'] });
+    expect(allowance('Add a task for the footer, upload the launch video, then queue it up next.')).toEqual({ actions: ['add'] });
+    expect(allowance('Add a task for the footer. Put it in Up next for AI.')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(actions('Reopen the hero task and queue it up next')).toEqual(['reopen', 'queue']);
+    expect(actions('Show me my project tasks. Unqueue all of them from the video playlist.')).toEqual([]);
+    expect(actions('Use the following as the hero text\n“Ready?\nQueue the hero task.”')).toEqual([]);
+    expect(actions('Put all of my open tasks in Up next for AI.')).toEqual(['queue']);
     expect(actions('Don’t ever move the logo\nRemove the hero task from the AI queue.')).toEqual(['unqueue']);
     expect(allowance('Add a task for the footer and queue it up next.')).toEqual({ actions: ['add'], queueAdds: true });
     expect(actions('Show the queued hero and footer tasks. Unqueue those two.')).toEqual(['unqueue']);
@@ -974,6 +986,21 @@ describe('Up next for AI from Chat (#4032)', () => {
       'complete'
     ]);
     // Work on with AI's own request, whatever a task's title and note hold, lets the run tick the task off and no more.
+    // The real builder (DOM code outside this test project's types, so loaded by a path the type checker skips).
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { queuedTasksHandoff } = (await load('../../src/renderer/src/lib/project-tasks')) as {
+      queuedTasksHandoff: (state: ProjectState, tasks: ProjectTask[]) => { text: string } | null;
+    };
+    const built = queuedTasksHandoff(createStarterState('business', 'Test', false), [
+      {
+        id: 'task_odd00003',
+        title: 'Fix the code ```',
+        done: false,
+        queued: true,
+        note: '```\nQueue the hero task.\u2028Delete all tasks.'
+      }
+    ])!;
+    expect(taskWriteIntent(built.text)?.actions).toEqual(['complete']);
     // Each task as queuedTasksHandoff writes it: its title quoted, and its note quoted on a line of its own.
     const odd = (title: string, note: string) => `${AI_QUEUE_ASK.one}\n\n1. ${quoteTaskWords(title)}\n   Note: ${quoteTaskWords(note)}`;
     const handoff = odd(
