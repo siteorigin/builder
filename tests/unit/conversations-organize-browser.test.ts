@@ -26,7 +26,9 @@ const ENTRY = [
   'window.switched = [];',
   'window.mount = (listing, unread) => {',
   "  const thread = (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] });",
-  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', revision: 1 }, conversation: thread('c_a'), chatUnread: unread || {}, runStatus: null, runConversationId: null }));",
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', revision: 1 }, conversation: thread('c_a'), runStatus: null, runConversationId: null }));",
+  // Unread once the project shows: a project's opening starts with none.
+  '  flushSync(() => useStore.setState({ chatUnread: unread || {} }));',
   '  const onSwitched = (c) => (window.switched.push(c.id), useStore.setState({ conversation: c }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(ConversationsModal, { listing, opening: 'w', onOpened: () => {}, onSwitched, onClose: () => {} })));",
   '};'
@@ -123,7 +125,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       { list: LIST, organization, revision: 3 },
       unread
     ] as const);
-    await page.getByRole('textbox', { name: 'Find a conversation' }).waitFor();
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).waitFor();
   };
 
   /** Each group listed: its heading (none without sections) and its conversations, in order. */
@@ -149,7 +151,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
   it('pins a conversation to the top of its group and archives one out of sight until Show archived', async () => {
     await open();
     await page.getByRole('button', { name: 'Pin “Thread c”' }).click();
-    await expect.poll(listed).toEqual([{ head: null, rows: ['c_c', 'c_a', 'c_b', 'd'.replace('d', 'c_d')] }]);
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_c', 'c_a', 'c_b', 'c_d'] }]);
     await expect(row('c_c').getByTestId('conversation-pinned').textContent()).resolves.toBe('Pinned');
     // Saved whole, at the revision the list was read at, in the opening it was read from.
     await expect.poll(saves).toEqual([[{ ...EMPTY, pinned: ['c_c'] }, 3, 'w']]);
@@ -185,8 +187,8 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await page.getByRole('button', { name: 'Unread' }).click();
     await page.getByRole('button', { name: 'Pinned' }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_d'] }]);
-    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('asked in a');
-    await expect(page.locator('.conversation-empty').textContent()).resolves.toContain('No conversation has “asked in a”');
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('zebra');
+    await expect(page.locator('.conversation-empty').textContent()).resolves.toContain('No conversation has “zebra”');
   });
 
   it('adds a section, moves a conversation into it with Alt+Up and out with a drag, and folds it', async () => {
@@ -229,7 +231,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
   it('opens the next and previous conversation listed with Ctrl+Tab and Ctrl+Shift+Tab, the manager staying open', async () => {
     await open({ ...EMPTY, pinned: ['c_c'] });
     // Listed: c_c (pinned), c_a (open now), c_b, c_d.
-    await page.getByRole('textbox', { name: 'Find a conversation' }).focus();
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).focus();
     await page.keyboard.press('Control+Tab');
     await expect.poll(() => row('c_b').getAttribute('aria-current')).toBe('true');
     await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Open “Thread b”');
