@@ -121,7 +121,7 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
   const toggle = () => page.getByTestId('style-clip-toggle');
   const handle = (name: RegExp) => page.getByRole('group', { name: /handles$/ }).getByRole('button', { name });
   const pad = () => page.locator('.style-clip-pad');
-  const sample = () => page.locator('.style-clip-sample').evaluate((el) => (el as HTMLElement).style.clipPath);
+  const sample = () => page.locator('.style-clip-sample').getAttribute('style');
 
   it('names the shape, and opens to presets that save their shape', async () => {
     await open({ base: { clipPath: 'ellipse(30% 20% at 50% 50%)' } });

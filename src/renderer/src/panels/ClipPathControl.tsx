@@ -78,7 +78,8 @@ export function ClipPathControl({
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next change
   // is made to the newest, so two made before the first save lands both hold.
   const savedKey = JSON.stringify(value ?? null);
-  const sent = useRef<string[]>([]);
+  const sent = useRef<Array<{ text: string }>>([]);
+  const savedText = value === undefined ? '' : typeof value === 'string' ? value : null;
   const [pending, setPending] = useState<string | null>(null);
 
   // The shape being dragged, before it is saved.
@@ -93,21 +94,40 @@ export function ClipPathControl({
   const set = own !== undefined;
   const unreadable = set && !ownShape;
 
-  /** Save a shape (null takes the rule away), made only to the project as it was at `expectedRevision` when given. */
-  const commit = (next: string | null, expectedRevision?: number) => {
+  /**
+   * Retire what was sent up to the last send of `text`, now saved. Whether one was: a value saved elsewhere retires
+   * everything, as nothing sent here is still on its way to it.
+   */
+  const retire = (text: string | null): boolean => {
+    let at = -1;
+    for (let i = sent.current.length - 1; i >= 0 && at < 0; i--) if (sent.current[i].text === text) at = i;
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1)?.text ?? null);
+    return at >= 0;
+  };
+  /**
+   * Save a shape (null takes the rule away), made only to the project as it was at `expectedRevision` when given.
+   * `onRefused` runs when the project refuses it.
+   */
+  const commit = (next: string | null, expectedRevision?: number, onRefused?: () => void) => {
     // An unreadable value is compared as it is written, so choosing to remove it still saves.
     const current = own === undefined ? null : typeof own === 'string' ? (canonicalClipPath(own) ?? own) : undefined;
     if (next === current) return;
-    const text = next ?? '';
-    sent.current.push(text);
-    setPending(text);
+    const entry = { text: next ?? '' };
+    sent.current.push(entry);
+    setPending(entry.text);
     const refused = () => {
-      const at = sent.current.indexOf(text);
+      onRefused?.();
+      const at = sent.current.indexOf(entry);
       if (at < 0) return;
       sent.current.splice(at, 1);
-      setPending(sent.current.at(-1) ?? null);
+      setPending(sent.current.at(-1)?.text ?? null);
     };
-    void Promise.resolve(onSet(next, expectedRevision)).then((r) => r === null && refused(), refused);
+    void Promise.resolve(onSet(next, expectedRevision)).then((r) => {
+      if (r === null) return refused();
+      // Saved, though the value shown may not change (sent back to what it already was): retired here then.
+      if (sent.current.includes(entry) && latest.current.savedText === entry.text) retire(entry.text);
+    }, refused);
   };
 
   // The drag under way: which pointer and handle, the sample's box, where the pointer took the handle, and the saved
@@ -128,8 +148,8 @@ export function ClipPathControl({
   } | null>(null);
   const frame = useRef(0);
   const unlisten = useRef<(() => void) | null>(null);
-  const latest = useRef({ savedKey, onPreview });
-  latest.current = { savedKey, onPreview };
+  const latest = useRef({ savedKey, savedText, onPreview });
+  latest.current = { savedKey, savedText, onPreview };
 
   /** End the drag's listeners and frame; what it showed is the caller's to keep or take away. */
   const finish = () => {
@@ -152,14 +172,15 @@ export function ClipPathControl({
   // A save coming back retires what was sent up to it. Another value saved under a drag (an undo, another window)
   // calls the drag off; one of this control's own saves landing does not.
   useEffect(() => {
-    const at = sent.current.indexOf(value === undefined ? '' : typeof value === 'string' ? value : '\0');
-    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
-    setPending(sent.current.at(-1) ?? null);
+    const ours = retire(savedText);
     const g = gesture.current;
-    if (g && g.savedKey !== savedKey) {
-      if (at < 0) cancel();
-      else g.savedKey = savedKey;
+    if (!g) return;
+    if (g.savedKey !== savedKey) {
+      if (!ours) return cancel();
+      g.savedKey = savedKey;
     }
+    // Every save this control had on its way has landed: the drag's own save is guarded from here, as one begun now is.
+    if (g.revision === undefined && !sent.current.length) g.revision = revision;
   }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const at = (g: { rect: DOMRect; offset: { x: number; y: number } }, e: { clientX: number; clientY: number }) => ({
@@ -236,8 +257,11 @@ export function ClipPathControl({
       if (g.shown) onPreview?.(null);
       return;
     }
-    // Made only to the project as it was when the drag began (another window's change meanwhile refuses it).
-    commit(css, g.revision);
+    // Made only to the project as it was when the drag began (another window's change meanwhile refuses it). A refused
+    // save takes the step the drag showed off the canvas, unless a newer drag is showing its own.
+    commit(css, g.revision, () => {
+      if (g.shown && !gesture.current) latest.current.onPreview?.(null);
+    });
   };
   const onHandleLost = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (gesture.current?.pointer === e.pointerId) cancel();

@@ -146,6 +146,7 @@ describe('copy style', () => {
       'parallax',
       'color',
       'minHeight',
+      'clipPath',
       'hidden'
     ]);
     expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual([
@@ -217,6 +218,7 @@ describe('copy style', () => {
       'parallax',
       'color',
       'minHeight',
+      'clipPath',
       'hidden'
     ]);
     expect(placementStyleControls(band, 'heading', false)).toEqual(['textStyle', 'color']);

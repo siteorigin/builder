@@ -133,7 +133,7 @@ describe('the parallax style', () => {
           b.image('thumb', prop('photo'), { name: 'Thumb' })
         ])
     });
-    expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS]);
+    expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS, 'clipPath']);
     expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax']);
     // An image its design does not let authors crop is not offered it.
     expect(partStyleControls(def, 'thumb')).toEqual(['radius', ...RADIUS_CORNERS]);

@@ -282,7 +282,7 @@ describe('the backgroundImage value', () => {
     for (const kind of ['text', 'link', 'image', 'icon']) expect(styleSetFor({ kind })).not.toContain('backgroundImage');
     const s = studio();
     const def = toned(s);
-    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color']);
+    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'clipPath']);
     // A text part keeps its own list, and so does a box that does not let its background change.
     expect(partStyleControls(def, 'lead')).toEqual(['color', 'background']);
     def.parts.root.styleControls = ['paddingBlock', 'color'];

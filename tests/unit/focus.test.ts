@@ -337,7 +337,8 @@ describe('where Image focus is offered', () => {
       'parallax',
       'radius',
       ...RADIUS_CORNERS,
-      'shadow'
+      'shadow',
+      'clipPath'
     ]);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     // The repeated pictures are image parts inside a list, and offer focus as a single picture does.
