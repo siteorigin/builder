@@ -88,8 +88,8 @@ const ELSEWHERE = new Set(['userconfig', 'globalconfig', 'prefix']);
  * The registries npm settings send packages to instead of the public one (#4632): from each .npmrc's text (`npmrcs`:
  * the project's, the author's own) and the `npm_config_*` variables of `env`, the environment npm runs in.
  *
- * Only a plain `key=value` line is read; one npm could read some other way (quoted, escaped, or naming a variable npm
- * fills in) is taken as sending every package elsewhere, and so is a setting that loads settings from another file. A
+ * Only a plain `key=value` setting is read; one npm could read some other way (a quoted, escaped key, or a registry
+ * setting's value naming a variable npm fills in) is taken as sending every package elsewhere, and so is a setting that loads settings from another file. A
  * registry's own settings (`//host/:_authToken=…`) choose none and are passed over. `scope=` makes a scope's registry
  * every unscoped package's too; which source's `scope` npm takes is never guessed, so a scope set anywhere to a
  * registry of its own counts for every package.
@@ -111,20 +111,26 @@ export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: Nod
               .slice(eq + 1)
               .replace(/[;#].*$/, '')
               .trim();
-      if (!/^[a-z0-9@._:/-]+$/.test(key) || /['"\\`]|\$\{/.test(value)) out.all = true;
-      else settings.push([key, value]);
+      settings.push([key, value]);
     }
   // npm reads `_` in a variable's name as `-`.
   for (const [k, v] of Object.entries(env)) {
     if (typeof v !== 'string' || !/^npm_config_/i.test(k) || /^npm_config__*\/\//i.test(k)) continue;
-    if (/['"\\`]|\$\{/.test(v)) out.all = true;
-    else settings.push([k.slice('npm_config_'.length).toLowerCase().replace(/_/g, '-'), v.trim()]);
+    settings.push([k.slice('npm_config_'.length).toLowerCase().replace(/_/g, '-'), v.trim()]);
   }
   const scopes = new Set<string>();
   for (const [key, value] of settings) {
+    // A key npm could read another way may be a registry's; a registry setting's value too.
+    const routing = key === 'scope' || key.endsWith('registry') || ELSEWHERE.has(key);
+    if (!/^[a-z0-9@._:/-]+$/.test(key) || (routing && /['"\\`]|\$\{/.test(value))) {
+      out.all = true;
+      continue;
+    }
     if (ELSEWHERE.has(key)) out.all = true;
     if (key === 'scope' && value) scopes.add((value.startsWith('@') ? value : `@${value}`).toLowerCase());
     const m = /^(@[^:\s]+:)?registry$/.exec(key);
+    // One npm reads as some scope's registry, in a shape not read here, may be any scope's.
+    if (!m && key.endsWith(':registry') && !isPublicRegistry(value)) out.all = true;
     if (!m || isPublicRegistry(value)) continue;
     if (m[1]) out.scopes.add(m[1].slice(0, -1));
     else out.all = true;

@@ -1382,7 +1382,8 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       fetches.length = 0;
       // Settings sending every package to another registry keep every one from npm.
       rmSync(join(home, '.npmrc'));
-      writeFileSync(join(home, '.npmrc'), '"registry" = "https://npm.acme.test/"\n');
+      // A scope's registry npm reads from a quoted key may be any package's, so none is sent.
+      writeFileSync(join(home, '.npmrc'), '"@acme:registry" = https://npm.acme.test/\n');
       const r = await c.checkPackageAdvisories(opening);
       expect(r).toMatchObject({ ok: true, value: { checked: 0, advisories: [] } });
       expect(await c.checkPackageUpdates(opening)).toMatchObject({ ok: true, value: { updates: [], failed: [] } });

@@ -83,6 +83,12 @@ describe('what the security check sends (#4632)', () => {
     expect(registryOverrides(['registry=https://npm.acme.test/ ; ours\n']).all).toBe(true);
     expect(registryOverrides(['color=false\rregistry=https://npm.acme.test/']).all).toBe(true);
     expect(registryOverrides(['color=false\nsave-exact\n']).all).toBe(false);
+    // Settings that choose no registry are read whatever they hold, a Windows path included.
+    expect(registryOverrides(['cafile=C:\\certs\\company.pem\nsave-exact=true\n//npm.pkg.github.com/:_authToken=${NPM_TOKEN}\n']).all).toBe(
+      false
+    );
+    // A scope's registry in a shape npm reads but this doesn't may be any scope's.
+    expect(registryOverrides(['scope=acme:team\n@acme:team:registry=https://mirror.example/\n']).all).toBe(true);
     // A line npm could read another way (quoted, escaped, naming a variable) may send packages anywhere; never guessed.
     for (const line of [
       '"registry" = "https://npm.acme.test/"',
@@ -92,7 +98,6 @@ describe('what the security check sends (#4632)', () => {
       'registry=https://registry.npmjs.org\\;@private.example/../',
       'scope="\'acme\'"',
       '${KEY}=x',
-      'color=${COLOR}',
       '@acme:registry=${REG}',
       '"//${PRIVATE_HOST}/:_authToken"=${NPM_TOKEN}'
     ])
@@ -110,6 +115,8 @@ describe('what the security check sends (#4632)', () => {
     expect(registryOverrides([], { 'npm_config_@acme_team:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme-team']));
     expect(registryOverrides([], { npm_config_registry: '${REG}', REG: 'https://registry.npmjs.org/' }).all).toBe(true);
     expect(registryOverrides([], { npm_config_userconfig: '/elsewhere/.npmrc' }).all).toBe(true);
+    expect(registryOverrides([], { 'npm_config_${KEY}': 'https://npm.acme.test/' }).all).toBe(true);
+    expect(registryOverrides([], { npm_config_cafile: 'C:\\certs\\company.pem' }).all).toBe(false);
     expect(registryOverrides([], { NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/', HOME: '/x' }).all).toBe(false);
     expect(provenance({ resolved: tarball('zod', '4.0.0') }, 'zod', { all: false, scopes: new Set(['@x']) })).toBe('public');
   });
