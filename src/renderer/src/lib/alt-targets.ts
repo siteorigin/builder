@@ -14,6 +14,7 @@ import { displayName } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { THEME_HELD } from './alt-text-list';
+import { rowWords } from './image-placement';
 
 /** Every image's alt text field, once per revision of the project. */
 const listed = new WeakMap<ProjectState, ContentField[]>();
@@ -173,26 +174,28 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
     if (lock) return `It is in “${displayName(state, lock)}”, which is locked. Unlock it to change its alt text.`;
   }
   const held = rowPicture(f) ? undefined : fieldHeld(state, f);
-  // Content mode keeps the site's layouts and designs as they are: only a page's, a shared part's and an entry's own
-  // content is changed. The edit itself is checked as the project would check it when it is saved.
-  if (held || !contentModeOn(state) || f.entry || f.owner.kind === 'page' || f.owner.kind === 'shell') return held;
-  return contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
+  if (held || !contentModeOn(state)) return held;
+  // Content mode lets through only the site's content: the edit is checked as the project would check it, once for
+  // each image of each revision.
+  let checked = contentChecked.get(state);
+  if (!checked) contentChecked.set(state, (checked = new Map()));
+  if (!checked.has(f.key)) checked.set(f.key, contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message);
+  return checked.get(f.key);
 }
 
+/** What Content mode said of each image's edit, by revision of the project. */
+const contentChecked = new WeakMap<ProjectState, Map<string, string | undefined>>();
+
 /** The words of the row an entry's gallery photo or list row picture is in (a caption), to describe it with. */
-export function rowWords(state: ProjectState, f: ContentField): string | undefined {
+export function rowPictureWords(state: ProjectState, f: ContentField): string | undefined {
   if (f.alt?.item === undefined || !f.entry?.valueName) return undefined;
   const c = Object.hasOwn(state.collections ?? {}, f.entry.collectionId) ? state.collections[f.entry.collectionId] : undefined;
   const entry = c?.entries && Object.hasOwn(c.entries, f.entry.entryId) ? c.entries[f.entry.entryId] : undefined;
   const name = f.entry.valueName;
   const stored: unknown = entry && Object.hasOwn(entry.values ?? {}, name) ? entry.values[name] : c?.settings.fields?.[name]?.default;
-  const rowId = f.alt.item.split('|')[0];
+  const [rowId, cell = 'image'] = f.alt.item.split('|');
   const row = Array.isArray(stored) ? (stored as Array<Record<string, unknown>>).find((r) => !!r && r.id === rowId) : undefined;
-  if (!row) return undefined;
-  const words = Object.entries(row)
-    .filter(([k, v]) => k !== 'id' && typeof v === 'string' && v.trim())
-    .map(([, v]) => v as string);
-  return words.length ? words.join('\n') : undefined;
+  return (row && rowWords(row, cell)) || undefined;
 }
 
 /**

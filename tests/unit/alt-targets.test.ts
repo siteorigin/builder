@@ -17,7 +17,7 @@ import {
   planRowAlt,
   reviewAltField,
   reviewAltHeld,
-  rowWords
+  rowPictureWords
 } from '../../src/renderer/src/lib/alt-targets';
 
 const image = (id: string, altSuggestion?: string): AssetRecord => ({
@@ -149,7 +149,7 @@ describe('the image a row about missing alt text is about (#4270)', () => {
     expect(f.alt).toMatchObject({ item: 'g2', image: { assetId: 'a_mussels' } });
     expect(altFieldHeld(s, f)).toBeUndefined();
     // Described with its own caption, not its neighbour's.
-    expect(rowWords(s, f)).toBe('Mussels by the steps');
+    expect(rowPictureWords(s, f)).toBe('Mussels by the steps');
     const plan = planRowAlt(s, f, 'Mussels packed on a dark rock');
     expect(plan.error).toBeUndefined();
     const after = applyOperations(s, plan.operations).state;
@@ -157,6 +157,52 @@ describe('the image a row about missing alt text is about (#4270)', () => {
       { id: 'g1', image: { assetId: 'a_tide', alt: '' }, caption: 'The shelf at dawn' },
       { id: 'g2', image: { assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' }, caption: 'Mussels by the steps' }
     ]);
+  });
+
+  it('finds a list row’s picture by its row and cell, and describes it with the row’s words but not its links', () => {
+    const { state } = site();
+    const s = applyOperations(state, [
+      {
+        type: 'collection.create',
+        collectionId: 'walks',
+        name: 'Walks',
+        fields: {
+          stops: {
+            type: 'list',
+            label: 'Stops',
+            itemLabel: 'Stop',
+            fields: {
+              photo: { type: 'image', label: 'Photo' },
+              note: { type: 'string', label: 'Note' },
+              more: { type: 'string', label: 'More' }
+            },
+            default: []
+          }
+        }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'walks',
+        entryId: 'en_coast',
+        title: 'Coast path',
+        values: {
+          stops: [
+            { id: 's1', photo: { assetId: 'a_tide', alt: '' }, note: 'The shelf', more: '' },
+            { id: 's2', photo: { assetId: 'a_mussels', alt: '' }, note: 'The harbour steps', more: 'https://example.com/steps' }
+          ]
+        }
+      }
+    ]).state;
+    const d = missing(s).find((x) => x.site === 'values|stops|s2|photo|alt')!;
+    const f = diagnosticAltField(s, d)!;
+    expect(f.alt).toMatchObject({ item: 's2|photo', image: { assetId: 'a_mussels' } });
+    expect(rowPictureWords(s, f)).toBe('The harbour steps');
+    const after = applyOperations(s, planRowAlt(s, f, 'Steps down to the harbour').operations).state;
+    expect(after.collections.walks.entries.en_coast.values.stops).toMatchObject([
+      { id: 's1', photo: { alt: '' } },
+      { id: 's2', photo: { assetId: 'a_mussels', alt: 'Steps down to the harbour' }, note: 'The harbour steps' }
+    ]);
+    expect(missing(after).some((x) => x.site === 'values|stops|s2|photo|alt')).toBe(false);
   });
 
   it('finds no field for a warning that names none, which names its image instead', () => {

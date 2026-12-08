@@ -4,7 +4,7 @@ import { pageShowing } from '@shared/page-shell';
 import type { ProjectState } from '@shared/types';
 import { commitOps, getState, useStore } from '../store';
 import { useAltWriter, type AltNow } from './AltWriter';
-import { altFieldHeld, planRowAlt, rowWords } from '../lib/alt-targets';
+import { altFieldHeld, planRowAlt, rowPictureWords } from '../lib/alt-targets';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { entryRequest, placementRequest, type PlacementRequest } from '../lib/image-placement';
 import { savePostIfOpen } from '../lib/post-draft';
@@ -92,7 +92,7 @@ export function useRowAltWriter(find: (state: ProjectState) => ContentField | nu
         : undefined;
       const entry = c?.entries && Object.hasOwn(c.entries, fl.entry.entryId) ? c.entries[fl.entry.entryId] : undefined;
       // A gallery's photo or a list row's picture: its row's own words (a caption) first.
-      return entry ? entryRequest(fl.entry.collectionId, entry, rowWords(snap.state, fl)) : null;
+      return entry ? entryRequest(fl.entry.collectionId, entry, rowPictureWords(snap.state, fl)) : null;
     }
     const d = fl.destination;
     if (d?.kind !== 'prop') return null;

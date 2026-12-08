@@ -100,6 +100,19 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
   return upTo(ranked.map((y) => y.x.line));
 }
 
+/**
+ * The words a list row shows beside its field `key` (a Gallery photo's caption), for a description of its picture: a
+ * destination (a web or mail address, a path, an anchor) says nothing of it, and never leaves the computer as words.
+ */
+export const rowWords = (it: Record<string, unknown>, key: string): string =>
+  Object.entries(it)
+    .filter(
+      ([k, v]) =>
+        k !== 'id' && k !== key && typeof v === 'string' && v.trim() && !/^(https?:|mailto:|tel:|\/\S*$|#[a-z][\w-]*$)/i.test(v.trim())
+    )
+    .map(([, v]) => (v as string).replace(/\s+/g, ' ').trim())
+    .join('\n');
+
 /** The words of an entry around its pictures: its excerpt, then the opening of its text. */
 export function entryNearbyText(entry: Pick<EntryDoc, 'excerpt' | 'body'>): string {
   const body = Array.isArray(entry.body) ? richTextToPlain(entry.body) : '';
