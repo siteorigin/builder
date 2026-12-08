@@ -18,7 +18,7 @@ import { STYLES_DIR, generateProject, generateTokensCss } from '@generator/index
 import { TYPE_SCALE_ROLES } from '@shared/type-scale';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
 import { menuTokens } from '@shared/styles';
-import { evaluatePairs } from '@shared/contrast';
+import { evaluatePairs, pairsOf } from '@shared/contrast';
 import { findTokenCycle } from '@engine/tokens';
 
 const THEMES = ['foundation', 'foundation-alt'];
@@ -57,14 +57,26 @@ describe.each(THEMES)('the %s theme', (themeId) => {
     // A border width is never offered as a gap, padding or margin.
     expect(menuTokens(theme.tokens, 'space').map((t) => t.id)).not.toContain('space.button-secondary-edge');
     expect(menuTokens(theme.tokens, 'space').length).toBeGreaterThan(0);
+    // A colour that follows the text has none of its own to link to, until it is given one.
+    const colors = (tokens: TokenDef[]) => menuTokens(tokens, 'color').map((t) => t.id);
+    expect(colors(theme.tokens)).toContain('color.brand');
+    expect(colors(theme.tokens)).not.toContain('color.button-secondary');
+    expect(colors(theme.tokens)).not.toContain('color.button-secondary-edge');
+    expect(colors(theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: '#1f5a4c' } : t)))).toContain(
+      'color.button-secondary'
+    );
   });
 
   it('checks the secondary button’s own colours, once it has them, as it checks the primary button’s', () => {
     const pairs = theme.contrastPairs ?? [];
     const ids = (r: ReturnType<typeof evaluatePairs>) => r.map((x) => x.pair.id);
-    // Its text is the text around it, which that text's own pairs check; its edge, a shade of it, is measured, and reads.
+    // At rest its text is the text around it, which that text's own pairs check. Over its hover tint, and its edge (a
+    // shade of it), are measured as drawn, and read.
     const untouched = evaluatePairs(theme.tokens, pairs);
     expect(ids(untouched).filter((id) => id.startsWith('secondary-button'))).toEqual([
+      'secondary-button-hover-background',
+      'secondary-button-hover-surface',
+      'secondary-button-hover-surface-alt',
       'secondary-button-edge-background',
       'secondary-button-edge-surface',
       'secondary-button-edge-surface-alt'
@@ -75,6 +87,17 @@ describe.each(THEMES)('the %s theme', (themeId) => {
     const grey = evaluatePairs(theme.tokens, pairs, undefined, { 'color.text': '#5f5f5f' });
     expect(result(grey, 'text-background')).toMatchObject({ status: 'pass' });
     expect(result(grey, 'secondary-button-edge-background')).toMatchObject({ status: 'fail' });
+    // Primary text's own fix takes in the edges that follow it.
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toEqual(
+      expect.arrayContaining(['secondary-button-edge-surface', 'secondary-button-hover-surface'])
+    );
+    expect(
+      pairsOf(
+        pairs,
+        'color.text',
+        theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: '#000000' } : t))
+      ).map((p) => p.id)
+    ).not.toContain('secondary-button-edge-surface');
     // A text colour of its own takes the untouched edge with it.
     const own = evaluatePairs(theme.tokens, pairs, undefined, { 'color.button-secondary': '#000000' });
     expect(result(own, 'secondary-button-edge-background')).toMatchObject({ status: 'pass' });

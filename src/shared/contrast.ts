@@ -98,8 +98,8 @@ const BACKDROP = 'color.background';
 /**
  * What `currentColor` stands for in a theme's secondary button styles (shared/button-styles.ts, #4184), as its contrast
  * pairs measure them on the theme's light grounds: the button's text is the text around it (Primary text there), and
- * its edge a shade of the button's text. So an untouched edge is measured as it is drawn (an untouched label is the
- * text, which its own pairs check), and keeps being measured once the site colours the button's text.
+ * its edge a shade of the button's text. So an untouched button is measured as it is drawn (its label at rest only
+ * repeats the text's own pairs, and is left out), and its edge keeps being measured once the site colours its text.
  */
 const CURRENT_COLOR_INK: Record<string, string> = {
   'color.button-secondary': 'color.text',
@@ -128,6 +128,8 @@ function mixParts(css: string): { a: string; b: string; pa: number; pb: number }
     return p ? { color: p[1], p: parseFloat(p[2]) } : { color: t.trim(), p: null };
   };
   const [a, b] = [side(m[1].slice(0, at)), side(m[1].slice(at + 1))];
+  // A share outside 0-100% is one the browser refuses, so the colour is not one it draws.
+  if ([a.p, b.p].some((p) => p !== null && p > 100)) return null;
   const pa = a.p ?? (b.p === null ? 50 : 100 - b.p);
   const pb = b.p ?? 100 - pa;
   return pa < 0 || pb < 0 || pa + pb <= 0 ? null : { a: a.color, b: b.color, pa, pb };
@@ -186,8 +188,16 @@ function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) 
  * (CURRENT_COLOR_INK): it has no colour of its own to measure, and the pairs of the text it follows check that text.
  */
 const followsText = (css: string | null) => !!css && /\bcurrentcolor\b/i.test(css);
-/** Exactly the text around it: its pairs would only repeat that text's, so they are left out too. A shade of it is measured. */
-const isText = (css: string | null) => !!css && /^currentcolor$/i.test(css.trim());
+/**
+ * A pair that only repeats one of Primary text's: a colour that is exactly the text around it, at rest on a plain ground.
+ * Over a hover tint, or as an edge (3:1, not 4.5:1), it says something of its own and is measured.
+ */
+const repeatsText = (pair: ContrastPair, own: string | null) =>
+  pair.state === 'rest' &&
+  typeof pair.bg === 'string' &&
+  CURRENT_COLOR_INK[pair.fg] === 'color.text' &&
+  !!own &&
+  /^currentcolor$/i.test(own.trim());
 
 /**
  * The pairs' results for these tokens. `overrides` evaluates the pairs as if those tokens had those values. A pair whose
@@ -213,7 +223,7 @@ export function evaluatePairs(
     return !c ? null : c.a >= 1 ? c : under ? compositeOver(c, under) : null;
   };
   return pairs
-    .filter((pair) => !isText(graph.own(pair.fg)) && !followsText(graph.css(pair.fg)))
+    .filter((pair) => !repeatsText(pair, graph.own(pair.fg)) && !followsText(graph.css(pair.fg)))
     .map((pair): PairResult => {
       const under = pair.varyingGround ? null : page;
       const colorOf = (c: PairColor): Rgba | null => {
@@ -304,7 +314,11 @@ export function pairsOf(pairs: readonly ContrastPair[], tokenId: string, tokens:
     for (const t of tokens) {
       const v = t.value;
       const ref = v && typeof v === 'object' && 'token' in v ? String((v as { token: unknown }).token) : null;
-      if (ref && affects.has(ref) && !affects.has(t.id)) (affects.add(t.id), (grew = true));
+      // A secondary button's colour that follows the text around it follows what that text is (CURRENT_COLOR_INK).
+      const ink =
+        typeof v === 'string' && /\bcurrentcolor\b/i.test(v) && Object.hasOwn(CURRENT_COLOR_INK, t.id) ? CURRENT_COLOR_INK[t.id] : null;
+      const from = ref ?? ink;
+      if (from && affects.has(from) && !affects.has(t.id)) (affects.add(t.id), (grew = true));
     }
   }
   const ends = (p: ContrastPair) => [p.fg, ...(typeof p.bg === 'string' ? [p.bg] : [p.bg.mix[0], p.bg.mix[2]])];

@@ -449,6 +449,10 @@ describe('values that cannot be known', () => {
     expect(ratioOf(fg('color-mix(in srgb, #000000 50%, transparent)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.5)')), 1);
     expect(ratioOf(fg('color-mix(in srgb, #000000 25%, transparent 25%)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.25)')), 1);
     expect(ratioOf(fg('color-mix(in srgb, color-mix(in srgb, #000 50%, #fff), #000 0%)'))).toBeCloseTo(ratioOf(fg('#808080')), 1);
+    // Premultiplied: a see-through colour gives less of its hue than its share.
+    expect(ratioOf(fg('color-mix(in srgb, rgb(0 0 0 / 0.2) 50%, #ffffff)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.1)')), 1);
+    // A share the browser refuses is no colour it draws.
+    expect(fg('color-mix(in srgb, #000 120%, #fff 1%)').status).toBe('unknown');
   });
 
   it('reads colors through the reader it is given, and keeps a bare keyword and padded values', () => {

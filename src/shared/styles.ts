@@ -1692,6 +1692,12 @@ export function menuTokens(
     // edge: never a gap, padding or margin to offer.
     if (t.id === 'space.button-secondary-edge') return false;
     if (t.group === 'container' && containerTokens && !containerTokens.includes(t.id)) return false;
+    // A colour that follows the text around it (a theme's secondary button, until it is coloured) has none of its own to
+    // follow: linked, it would draw whatever text it sat in. A saved link to one is still listed by its menu.
+    if (t.group === 'color') {
+      const v = followToken(tokens, t.id);
+      return !(typeof v === 'string' && /\bcurrentcolor\b/i.test(v));
+    }
     if (t.group !== 'shadow') return true;
     const v = followToken(tokens, t.id);
     return !(typeof v === 'string' && v.trim().toLowerCase() === 'none');

@@ -153,13 +153,16 @@ describe('the Brand shortcut in Basics', () => {
 
 describe('the notes under a colour’s row', () => {
   it('flags the worst case in plain words and points a background’s row to the colour that has the fix', () => {
-    // The secondary button's edge, a shade of the text until it has a colour of its own, given one: only the text fails.
-    const m = model({ 'color.text': '#8d8d8d', 'color.button-secondary-edge': '#000000' });
+    // The secondary button, the text until it has colours of its own, given them: only the text fails.
+    const m = model({ 'color.text': '#8d8d8d', 'color.button-secondary': '#000000', 'color.button-secondary-edge': '#000000' });
     // The page, cards and panels, alternate sections and callout boxes.
     // One summary line with the worst case, then the one fix, on the row of the colour it sets.
     expect(text(flags(m, 'color.text'))).toContain('Hard to read in 4 places. Worst: text on alternate sections, 2.89:1.');
     expect(text(flags(m, 'color.text'))).toContain('A darker shade of Primary text makes all of them readable.Darken Primary text#6d6d6d');
     expect(text(flags(m, 'color.surface-alt'))).toContain('Text on alternate sections is hard to read. The fix is on Primary text.');
+    // Untouched, the secondary button follows Primary text: its edges and hover count on its row, and its fix covers them.
+    const following = text(flags(model({ 'color.text': '#8d8d8d' }), 'color.text'));
+    expect(following).toContain('Hard to read or see in 10 places. Worst: secondary button edges on alternate sections, 1.65:1.');
   });
 
   it('makes "Show all" a disclosure while the details are closed, and only a jump once they are open', () => {
@@ -172,7 +175,13 @@ describe('the notes under a colour’s row', () => {
   });
 
   it('says only what the checker established when a background cannot be measured', () => {
-    const m = model({ 'color.text': '#8d8d8d', 'color.surface': 'currentColor' });
+    // The secondary button given colours of its own, so it does not follow Primary text into the count.
+    const m = model({
+      'color.text': '#8d8d8d',
+      'color.surface': 'currentColor',
+      'color.button-secondary': '#000000',
+      'color.button-secondary-edge': '#000000'
+    });
     const t = text(flags(m, 'color.text'));
     // Only the places that could be measured are counted, and the fix promises only those.
     expect(t).toContain('Hard to read in 2 places.');

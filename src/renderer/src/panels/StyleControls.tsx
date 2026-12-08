@@ -1964,9 +1964,7 @@ function Control({
               onPreview={onPreview}
               presets={tokOpts
                 .filter((t) => t.group === 'color')
-                .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))
-                // One that follows the text around it (a theme's secondary button) has no colour of its own to copy.
-                .filter((p) => !/\bcurrentcolor\b/i.test(p.value))}
+                .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}
               propId={def.id}
               label={label}
             />

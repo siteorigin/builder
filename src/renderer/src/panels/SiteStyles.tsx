@@ -2001,7 +2001,9 @@ export function SiteStyles() {
                     )}
                     {colorIds
                       // The colour it follows stays listed, and chosen, even where it is no longer one to link to anew.
-                      .filter((id) => id === ref || (id !== t.id && !loops.has(id) && !!shownHex(id) && !followsText(shownHex(id))))
+                      .filter(
+                        (id) => (id === ref && !lost) || (id !== t.id && !loops.has(id) && !!shownHex(id) && !followsText(shownHex(id)))
+                      )
                       .map((id) => (
                         <option key={id} value={id}>
                           {byId(id)?.label}
