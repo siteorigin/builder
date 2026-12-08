@@ -245,7 +245,9 @@ export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isT
 /** Column sizes where none are set: the equal columns Columns makes, as tracks. */
 function columnsFallback(columns: StyleValue | undefined): { text: string; from: string } | undefined {
   const n = typeof columns === 'number' || typeof columns === 'string' ? Number(columns) : NaN;
-  return Number.isInteger(n) && n >= 1 && n <= 12 ? { text: Array(n).fill('1fr').join(' '), from: 'the equal columns Columns makes' } : undefined;
+  return Number.isInteger(n) && n >= 1 && n <= 12
+    ? { text: Array(n).fill('1fr').join(' '), from: 'the equal columns Columns makes' }
+    : undefined;
 }
 
 const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 'scale' ? '×' : def.unit ? ` ${def.unit}` : '');

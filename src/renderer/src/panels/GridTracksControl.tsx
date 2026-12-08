@@ -81,7 +81,8 @@ export function GridTracksControl({
   const text = fromFallback ? fallback!.text : shownText;
   const read = text ? readTrackList(text, kind) : null;
   // Row heights and Extra column widths are auto where nothing sets them.
-  const list: TrackList | null = read ?? (text ? null : { tracks: kind === 'auto' ? [{ kind: 'size', size: 'auto' }] : [], autoFit: false });
+  const list: TrackList | null =
+    read ?? (text ? null : { tracks: kind === 'auto' ? [{ kind: 'size', size: 'auto' }] : [], autoFit: false });
   const custom = list === null;
   const latest = useRef(list);
   latest.current = list;
@@ -256,8 +257,7 @@ export function GridTracksControl({
       </div>
       {inherited && (
         <p className="style-custom-hint">
-          {fromFallback ? `Showing ${fallback!.from}.` : `Showing the ${many} from elsewhere.`} A change here saves {many} of its
-          own.
+          {fromFallback ? `Showing ${fallback!.from}.` : `Showing the ${many} from elsewhere.`} A change here saves {many} of its own.
         </p>
       )}
       {textMode ? (
@@ -513,7 +513,15 @@ function TrackPopover({
     const shown = track.kind === 'size' ? track.size : which === 'min' ? track.min : track.max;
     const make = (text: string): GridTrack =>
       track.kind === 'size' ? { kind: 'size', size: text } : which === 'min' ? { ...track, min: text } : { ...track, max: text };
-    return <TrackSizeField key={`${track.kind}:${which}`} name={name} value={shown} check={(t) => check(make(t))} onSet={(t) => onChange(make(t))} />;
+    return (
+      <TrackSizeField
+        key={`${track.kind}:${which}`}
+        name={name}
+        value={shown}
+        check={(t) => check(make(t))}
+        onSet={(t) => onChange(make(t))}
+      />
+    );
   };
 
   return createPortal(
@@ -581,7 +589,13 @@ function TrackPopover({
       )}
       <div className="style-track-pop-actions">
         <Tooltip label="Move earlier">
-          <button type="button" className="icon-btn sm" aria-label="Move earlier" aria-disabled={index === 0 || undefined} onClick={() => index > 0 && onMove(-1)}>
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Move earlier"
+            aria-disabled={index === 0 || undefined}
+            onClick={() => index > 0 && onMove(-1)}
+          >
             <ArrowLeft aria-hidden="true" />
           </button>
         </Tooltip>
@@ -597,7 +611,13 @@ function TrackPopover({
           </button>
         </Tooltip>
         <Tooltip label="Duplicate" state={addBlocked ?? undefined}>
-          <button type="button" className="icon-btn sm" aria-label="Duplicate" aria-disabled={!!addBlocked || undefined} onClick={() => !addBlocked && onDuplicate()}>
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Duplicate"
+            aria-disabled={!!addBlocked || undefined}
+            onClick={() => !addBlocked && onDuplicate()}
+          >
             <Copy aria-hidden="true" />
           </button>
         </Tooltip>

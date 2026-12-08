@@ -583,7 +583,7 @@ describe('where Image focus is offered', () => {
     const style = tools?.find((t) => t.name === 'style_selected_element');
     for (const part of [
       'gridAutoFlow "dense"',
-      'gridAutoRows takes one row height',
+      'gridAutoRows takes row heights used in turn',
       'repeat(auto-fit, minmax(18rem, 1fr))',
       'rowSpan (1 to 6)',
       'apply from tablet up, so phones keep their own columns unless scope "phone" sets them'

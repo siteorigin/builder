@@ -2852,8 +2852,10 @@ function startStylesShape(n: GraphNode): boolean {
 const GRAMMAR_PROPS = new Set([
   'aspectRatio',
   'backdropBlur',
+  'gridTemplateRows',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridAutoColumns',
   'gridTemplateAreas',
   'gridArea',
   'mixBlendMode',

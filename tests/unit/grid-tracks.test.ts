@@ -74,7 +74,8 @@ describe('reading a stored value as tracks', () => {
     expect(trackListKind('gridTemplateRows')).toBe('rows');
     expect(trackListKind('gridAutoRows')).toBe('auto');
     expect(trackListKind('gridAutoColumns')).toBe('auto');
-    for (const id of ['gridTemplate', 'gridTemplateRows', 'gridAutoRows', 'gridAutoColumns']) expect(STYLE_PROP_MAP[id].kind).toBe('tracks');
+    for (const id of ['gridTemplate', 'gridTemplateRows', 'gridAutoRows', 'gridAutoColumns'])
+      expect(STYLE_PROP_MAP[id].kind).toBe('tracks');
   });
 });
 
