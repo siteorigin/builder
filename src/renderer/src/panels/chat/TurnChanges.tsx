@@ -1,6 +1,7 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import { Check, ChevronRight, RotateCcw, SquareArrowOutUpRight } from 'lucide-react';
-import type { AiTurnChanges, AiTurnRow, ApplyResult, ChatChange, ProjectSnapshot } from '@shared/api';
+import type { AiTurnChanges, AiTurnRow, ChatChange, ProjectSnapshot } from '@shared/api';
+import type { ApplyResult } from '@shared/ops';
 import { itemsUndone } from '@shared/turns';
 import { api, getState, revertAiTurn, toast, useStore } from '../../store';
 import { appliedCount } from '../../lib/history-steps';
@@ -112,7 +113,7 @@ export function TurnChanges({
   const counts = rows ? turnCounts(rows) : null;
   // Each row's toggle, which keeps focus once the row's own buttons go.
   const toggles = useRef(new Map<string, HTMLButtonElement>());
-  const head = useRef<HTMLElement>(null);
+  const head = useRef<HTMLSpanElement>(null);
 
   /** What went wrong, said; a change that can't go back on its own opens its review, which says why. */
   const refused = (r: ApplyResult, items?: string[]) => {
@@ -168,11 +169,11 @@ export function TurnChanges({
   const off = locked || busy;
   const label = conflicted ? 'Changes kept' : 'Changes';
   return (
-    <section className="turn-changes" aria-labelledby={headId}>
+    <div className="turn-changes" role="group" aria-labelledby={headId}>
       <div className="turn-changes-head">
-        <h4 id={headId} ref={head} tabIndex={-1} className="result-label">
+        <span id={headId} ref={head} tabIndex={-1} className="result-label">
           {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted ? ' kept' : ''}` : label}
-        </h4>
+        </span>
         {counts && <Counts counts={counts} />}
         {(!rows || left.length > 0) && (
           <span className="turn-changes-actions">
@@ -210,7 +211,7 @@ export function TurnChanges({
       <span className="sr-only" role="status">
         {said}
       </span>
-    </section>
+    </div>
   );
 }
 

@@ -488,7 +488,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('lists each change of a turn with its diff and counts, undoes one on its own, and asks to keep them when asked to (#4549)', async () => {
     await page.evaluate('so.changed()');
     const live = page.locator('[data-message-id="m_live"]');
-    const list = live.getByRole('region', { name: '2 changes' });
+    const list = live.getByRole('group', { name: '2 changes' });
     await list.waitFor();
     // The header counts the lines: one title changed, and one line of code changed and one added.
     const counts = list.locator('.turn-changes-head .turn-counts');
@@ -527,7 +527,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate(
       `so.history({ id: 'h_undo', label: 'Undo AI change: Home', source: 'manual', revertsItems: { runId: 'run_live', keys: [window.homeKey] } })`
     );
-    const homeRow = list.getByRole('listitem').filter({ has: home });
+    const homeRow = list.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Home Page changed/ }) });
     await homeRow.getByText('Undone').waitFor();
     expect(await homeRow.getByRole('button', { name: 'Undo Home' }).count()).toBe(0);
     expect(await list.getByRole('button', { name: 'Undo Banner' }).count()).toBe(1);
