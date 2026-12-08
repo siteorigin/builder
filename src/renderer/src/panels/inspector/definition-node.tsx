@@ -68,9 +68,9 @@ import { SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actio
 import { focusName, revealContentField, selectAndFocus } from './reveal';
 import { EverywhereScope, PlacementRoleSection, styleLook } from './definition-parts';
 import { ColumnLayout, PartsButton } from './scopes';
-import { DesignContentSection } from './design-content';
+import { DesignContentSection, DesignTagField, folded } from './design-content';
 import { NestedDesign, NestedInputs } from './nested-placement';
-import { GroupSwitch, UnstyledStructure } from './element-controls';
+import { GroupSwitch, tagName, UnstyledStructure } from './element-controls';
 
 export function DefinitionNodeInspector({
   state,
@@ -418,12 +418,17 @@ export function DefinitionNodeInspector({
       <ConditionControls def={def} node={node} level={LEVEL} />
       {node.kind === 'element' && (
         <Section
-          title="Interaction group"
-          id="def-group"
+          title="Advanced"
+          id="def-advanced"
           defaultOpen={false}
           level={LEVEL}
-          scope={node.interactionGroup ? 'On' : undefined}
+          scope={
+            [folded(node) && node.tag !== 'div' && tagName(node.tag), node.interactionGroup === true && 'Interaction group']
+              .filter(Boolean)
+              .join(', ') || undefined
+          }
         >
+          {folded(node) && <DesignTagField state={state} def={def} node={node} />}
           <GroupSwitch owner={owner} node={node} />
         </Section>
       )}

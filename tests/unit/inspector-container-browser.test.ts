@@ -14,6 +14,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { insertOps, insertSelection } from '@shared/insert-at';
+import { projectDesign } from './fixtures/packs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-container.test';
@@ -90,7 +91,20 @@ function project() {
   nodes.n_broken = { id: 'n_broken', kind: 'element', tag: 'blink', children: [] } as unknown as ElementNode;
   nodes.n_untagged = { id: 'n_untagged', kind: 'element', children: [] } as unknown as ElementNode;
   s.pages[home].rootIds.push('n_list', 'n_broken', 'n_untagged');
-  return { s, home, column };
+  // A design of two empty columns, as Component Studio edits it.
+  const design = projectDesign(s, {
+    componentId: 'project.two-columns',
+    name: 'Two columns',
+    category: 'layout',
+    properties: {},
+    parts: { root: { nodeId: 'root', label: 'Columns' } },
+    build: (b) =>
+      b.el('root', 'div', { name: 'Columns', styles: { layout: 'grid' } }, [
+        b.el('col1', 'div', { name: 'Column 1', styles: { layout: 'stack' } }, []),
+        b.el('col2', 'section', { name: 'Column 2', styles: { layout: 'stack' } }, [])
+      ])
+  });
+  return { s, home, column, design: design.id };
 }
 
 describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { timeout: 30_000 }, () => {
@@ -99,7 +113,7 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, home, column } = project();
+  const { s, home, column, design } = project();
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -195,6 +209,41 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
     const summary = await advancedSummary();
     expect(summary).toContain('Bulleted list (ul)');
     expect(summary).toContain('Interaction group');
+  });
+
+  describe('in Component Studio', () => {
+    const inDesign = async (nodeId: string) => {
+      await page.evaluate(([st, p]) => (globalThis as unknown as Win).show(st, p, {}), [
+        s,
+        {
+          leftTab: null,
+          definitionMode: { definitionId: design },
+          selection: { owner: { kind: 'component', id: design }, instancePath: [], nodeId }
+        }
+      ] as const);
+      await page.locator('#dock-panel-inspect .panel-body.insp').waitFor();
+    };
+
+    it('leads a column of the design with Add element, its tag and Interaction group under Advanced', async () => {
+      await inDesign('col1');
+      const content = section('def-content');
+      await content.getByRole('button', { name: 'Add element', exact: true }).waitFor();
+      expect(await content.locator('.tag-field select').count()).toBe(0);
+      expect(await tag().count()).toBe(0);
+      await section('def-advanced').locator('.section-head').click();
+      expect(await section('def-advanced').locator('.tag-field select').inputValue()).toBe('div');
+      expect(await section('def-advanced').getByRole('switch', { name: 'Interaction group', exact: true }).count()).toBe(1);
+      await section('def-advanced').locator('.tag-field select').selectOption('section');
+      await expect
+        .poll(() => page.evaluate(() => (globalThis as unknown as { sent: string[] }).sent.map((a) => JSON.parse(a)[0].operations)))
+        .toEqual([[{ type: 'node.setContent', owner: { kind: 'component', id: design }, nodeId: 'col1', field: 'tag', value: 'section' }]]);
+    });
+
+    it('names a column’s tag other than a plain container’s in the Advanced summary', async () => {
+      await inDesign('col2');
+      expect(await section('def-content').getByRole('button', { name: 'Add element', exact: true }).count()).toBe(0);
+      expect(await section('def-advanced').locator('.section-head').innerText()).toContain('(section)');
+    });
   });
 
   it('keeps a tag that needs putting right in Content, where it can be seen', async () => {
