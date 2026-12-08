@@ -468,6 +468,18 @@ export class VersionStore {
     return buf;
   }
 
+  /** The bytes of blob `oid` of `v`, a version in Git (an entry gitFiles names), for its review's diff (#4620). */
+  async readGitBlob(v: SavedVersion, oid: string): Promise<Buffer> {
+    if (!v.git) throw new Error(VERSION_DAMAGED);
+    try {
+      const repo = this.repository();
+      if (!(await repo.exists())) throw new Error(VERSION_DAMAGED);
+      return Buffer.from(await repo.readBlob(oid));
+    } catch {
+      throw new Error(VERSION_DAMAGED);
+    }
+  }
+
   /** Whether `v`, a version in Git, reads back as holding `tree`: its commit there, whole, and naming that tree. */
   async holdsTree(v: SavedVersion, tree: string): Promise<boolean> {
     if (!v.git) return false;

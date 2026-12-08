@@ -41,6 +41,7 @@ import type {
   RestoreVersionResult,
   RetrySaveResult,
   StorageInfo,
+  VersionDiff,
   VersionReview,
   SavedVersionPage,
   WebCopyPlan,
@@ -1306,6 +1307,12 @@ export class Controller {
 
   reviewVersion(id: string, key: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
     return this.editing.reviewVersion(id, key);
+  }
+  versionDiff(id: string, path: string, key: string): Promise<VersionDiff> {
+    return this.editing.versionDiff(id, path, key);
+  }
+  cancelVersionDiffs(key: string): void {
+    return this.editing.cancelVersionDiffs(key);
   }
 
   restoreVersion(

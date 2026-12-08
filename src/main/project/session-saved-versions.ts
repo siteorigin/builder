@@ -3,7 +3,7 @@
  * moving through History (Undo, Redo, steps and AI turns). ProjectSession delegates each of these to the function of
  * the same name here, handing itself over as the host: the write queue, the lock and every commit stay the session's.
  */
-import { type Stats, existsSync, promises as fs } from 'node:fs';
+import { type Stats, existsSync, constants as fsConstants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { type PageDoc, type ProjectState, SCHEMA_VERSION, type SiteDoc } from '@shared/types';
 import { BRIEF_FILE } from '@shared/brief';
@@ -17,8 +17,11 @@ import type {
   CloudCopy,
   RestoreVersionResult,
   TurnLaterChange,
+  FileText,
   UnversionedWork,
+  VersionDiff,
   VersionReview,
+  VersionReviewItem,
   VersionsInfo
 } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -81,7 +84,7 @@ import {
 } from './documents';
 import { countMediaRead, perf } from '../perf';
 import { sameValue } from '@shared/held';
-import { hashFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { OPEN_READ, hashFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import {
   type PendingOutcome,
   type SavedVersion,
@@ -117,8 +120,10 @@ import {
   PAGE_DOC,
   historyManifest,
   notesOf,
+  TEXT_LIMIT,
   sameContent,
-  sameDocument
+  sameDocument,
+  textOf
 } from './session-shared';
 
 /** Does `text` name `file` as a whole file name, so that `a-logo.svg` is not found inside `ba-logo.svg`? */
@@ -1225,7 +1230,8 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       left: [],
       others: [],
       missing: Object.keys(v.media).filter((p) => v.media[p] === null),
-      unchanged: false
+      unchanged: false,
+      items: []
     };
     const plan = await session.restorePlan(v);
     if (!plan.ok) return { ok: true, review: { ...review, problem: plan.message } };
@@ -1242,39 +1248,67 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
     // A source is its settings and its converter: named once however many of its files change.
     const sources = new Set<string>();
     let differs = false;
-    for (const p of new Set([...plan.docs.keys(), ...session.docs.keys()])) {
+    const sourceName = (s: ProjectState, id: string) => s.sources?.[id]?.name?.trim() || id;
+    // Each differing document is a row of its own to expand (#4620), named by what it is in the state it comes from.
+    const docItems: VersionReviewItem[] = [];
+    for (const p of [...new Set([...plan.docs.keys(), ...session.docs.keys()])].sort()) {
       if (plan.docs.get(p) === session.docs.get(p)) continue;
       differs = true;
+      const change = !session.docs.has(p) ? 'back' : !plan.docs.has(p) ? 'gone' : 'changed';
+      // The state that has it: the version's, unless restoring removes it.
+      const from = change === 'gone' ? session.state : plan.state;
+      let label = p;
       const component = componentPaths.get(p);
       const source = sourcePathOf(p) ?? converterPathOf(p);
       const pageId = p.match(PAGE_DOC)?.[1];
-      if (component !== undefined) components.add(component);
-      else if (source !== null) sources.add(source);
-      else if (pageId) {
-        if (!session.docs.has(p)) review.pages.back.push(title(plan.state, pageId));
-        else if (!plan.docs.has(p)) review.pages.gone.push(title(session.state, pageId));
+      if (component !== undefined) {
+        components.add(component);
+        const def = from.components[component] ?? plan.state.components[component] ?? session.state.components[component];
+        label = `Component “${def?.name?.trim() || component}”`;
+      } else if (source !== null) {
+        sources.add(source);
+        label = `External data source “${sourceName(from, source)}”`;
+      } else if (pageId) {
+        if (change === 'back') review.pages.back.push(title(plan.state, pageId));
+        else if (change === 'gone') review.pages.gone.push(title(session.state, pageId));
         else review.pages.changed.push(title(plan.state, pageId));
+        label = `Page “${title(from, pageId)}”`;
       } else if (collectionPathOf(p)) {
         const at = collectionPathOf(p)!;
         const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
         const name = (s: ProjectState) => text(s.collections[at.collectionId]?.settings.name, at.collectionId);
         const entry = (s: ProjectState) => text(s.collections[at.collectionId]?.entries[at.entryId!]?.title, 'Untitled entry');
         if (at.entryId === undefined) {
-          if (!session.docs.has(p)) review.collections.back.push(name(plan.state));
-          else if (!plan.docs.has(p)) review.collections.gone.push(name(session.state));
+          if (change === 'back') review.collections.back.push(name(plan.state));
+          else if (change === 'gone') review.collections.gone.push(name(session.state));
           else review.collections.changed.push(name(plan.state));
-        } else if (!session.docs.has(p)) review.entries.back.push(entry(plan.state));
-        else if (!plan.docs.has(p)) review.entries.gone.push(entry(session.state));
-        else review.entries.changed.push(entry(plan.state));
-      } else if (p === `${DOC_DIR}/site.json`) review.site = true;
-      else if (p === `${DOC_DIR}/tokens.json` || p === `${DOC_DIR}/theme-lock.json`) review.styles = true;
-      else if (p === ASSETS_DOC) review.library = true;
-      else if (p === TASKS_FILE) review.tasks = true;
-      else if (p === AUTHORS_FILE) review.authors = true;
+          label = `Settings of collection “${name(from)}”`;
+        } else {
+          if (change === 'back') review.entries.back.push(entry(plan.state));
+          else if (change === 'gone') review.entries.gone.push(entry(session.state));
+          else review.entries.changed.push(entry(plan.state));
+          label = `Entry “${entry(from)}” of “${name(from)}”`;
+        }
+      } else if (p === `${DOC_DIR}/site.json`) {
+        review.site = true;
+        label = 'Site settings';
+      } else if (p === `${DOC_DIR}/tokens.json` || p === `${DOC_DIR}/theme-lock.json`) {
+        review.styles = true;
+        label = 'Site styles';
+      } else if (p === ASSETS_DOC) {
+        review.library = true;
+        label = 'Image and font library';
+      } else if (p === TASKS_FILE) {
+        review.tasks = true;
+        label = 'To-do list';
+      } else if (p === AUTHORS_FILE) {
+        review.authors = true;
+        label = 'Author profiles';
+      }
       // Any other document still changes, and the review says so rather than list nothing (#2281).
       else review.other = true;
+      docItems.push({ path: p, label, change });
     }
-    const sourceName = (s: ProjectState, id: string) => s.sources?.[id]?.name?.trim() || id;
     for (const id of [...sources].sort()) {
       const doc = sourceDocPath(id);
       if (!session.docs.has(doc)) review.sources.back.push(sourceName(plan.state, id));
@@ -1288,7 +1322,121 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
     review.others = plan.others;
     review.documents = differs;
     review.unchanged = !differs && !plan.files.length;
+    review.items = [
+      ...docItems,
+      ...plan.files.map((f): VersionReviewItem => ({ path: f.path, label: f.path, change: f.replaces ? 'changed' : 'back' })),
+      ...plan.others.map((path): VersionReviewItem => ({ path, label: path, change: 'kept' }))
+    ];
     return { ok: true, review };
+  }, false);
+}
+
+/** How many times the diffs asked for have been dropped (cancelVersionDiffs): a read asked for before then never starts. */
+const diffEpochs = new WeakMap<SavedVersionsHost, number>();
+
+/** Drop the versionDiff reads not yet under way: the review that asked for them is no longer shown (#4620). */
+export function cancelVersionDiffs(session: SavedVersionsHost): void {
+  diffEpochs.set(session, (diffEpochs.get(session) ?? 0) + 1);
+}
+
+/** What a diff read dropped before it started says. */
+const DIFF_DROPPED = 'That review is no longer shown.';
+
+/** Saved documents as restoring writes them, for a version's diffs (#4620), kept for the last version and revision asked. */
+const savedDocsMemo = new WeakMap<SavedVersionsHost, { id: string; revision: number; docs: Map<string, string> }>();
+
+/** A file's bytes as a diff shows them: text, or why not, with the size of a file that isn't shown as text. */
+function diffSide(bytes: Buffer | string | null): FileText {
+  if (bytes === null) return { state: 'missing' };
+  const shown = textOf(bytes);
+  if (shown.state !== 'binary' && shown.state !== 'too-large') return shown;
+  return { ...shown, size: typeof bytes === 'string' ? Buffer.byteLength(bytes) : bytes.length };
+}
+
+/** A file in the project folder now, for a diff: never through a link, and one too large to show is never read whole. */
+async function diskSide(session: SavedVersionsHost, path: string): Promise<FileText> {
+  let abs: string;
+  try {
+    abs = safeJoin(session.dir, path);
+  } catch {
+    return { state: 'unreadable' };
+  }
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st) return { state: 'missing' };
+  if (!st.isFile() || (await linkOnTheWay(session.dir, path))) return { state: 'unreadable' };
+  // Read through the one handle opened, never following a link put there since, and only a regular file (a pipe could
+  // block the queue), at most one byte past what is shown, however much it has grown since it was looked at.
+  const handle = await fs.open(abs, OPEN_READ | (fsConstants.O_NOFOLLOW ?? 0)).catch(() => null);
+  if (!handle) return { state: 'unreadable' };
+  try {
+    const at = await handle.stat();
+    // The file the checks above looked at, not one a folder on the way swapped for a link since led to.
+    if (!at.isFile() || at.dev !== st.dev || at.ino !== st.ino) return { state: 'unreadable' };
+    if (at.size > TEXT_LIMIT) return { state: 'too-large', size: at.size };
+    const buf = Buffer.alloc(TEXT_LIMIT + 1);
+    let read = 0;
+    for (let n = -1; n && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
+    if (read > TEXT_LIMIT) return { state: 'too-large', size: Math.max(read, (await handle.stat()).size) };
+    return diffSide(buf.subarray(0, read));
+  } catch {
+    return { state: 'unreadable' };
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/**
+ * File `path` of saved version `id`'s review (VersionReviewItem.path) as the site has it now and as the version holds
+ * it, for the review's line-by-line diff (#4620): a document as restoring would write it, a media file the version holds,
+ * or, for a version in Git, another file of its snapshot. Only those: any other path is refused. Queued behind any save,
+ * and never writes.
+ */
+export function versionDiff(session: SavedVersionsHost, id: string, path: string): Promise<VersionDiff> {
+  const epoch = diffEpochs.get(session) ?? 0;
+  return session.serialize(async (): Promise<VersionDiff> => {
+    // Dropped while it waited its turn: nothing is read for a review no longer shown.
+    if ((diffEpochs.get(session) ?? 0) !== epoch) return { ok: false, message: DIFF_DROPPED };
+    const v = session.versions.versions.find((x) => x.id === id);
+    if (!v) return { ok: false, message: 'That saved version is no longer there.' };
+    try {
+      // Dropped between its two reads: the saved one, which may be a large file, isn't started.
+      const dropped = () => (diffEpochs.get(session) ?? 0) !== epoch;
+      if (Object.hasOwn(v.media, path) && heldAsMedia(path)) {
+        const h = v.media[path];
+        const now = await diskSide(session, path);
+        if (dropped()) return { ok: false, message: DIFF_DROPPED };
+        return { ok: true, now, saved: h ? diffSide(await session.versions.readFile(v, path, h)) : { state: 'missing' } };
+      }
+      // A document, or a component's code, on either side: read as restoring would write it.
+      let memo = savedDocsMemo.get(session);
+      if (!memo || memo.id !== id || memo.revision !== session.revision) {
+        const read = await savedSite(session, v, 'shown');
+        if (!read.ok) return read;
+        memo = { id, revision: session.revision, docs: stateToDocs(read.state) };
+        savedDocsMemo.set(session, memo);
+      }
+      if (memo.docs.has(path) || session.docs.has(path))
+        return { ok: true, now: diffSide(session.docs.get(path) ?? null), saved: diffSide(memo.docs.get(path) ?? null) };
+      if (v.git && path !== MANIFEST_FILE && !path.startsWith('siteorigin/')) {
+        const was = (await session.versions.gitFiles(v)).files.get(path);
+        if (was) {
+          const now = await diskSide(session, path);
+          if (dropped()) return { ok: false, message: DIFF_DROPPED };
+          return { ok: true, now, saved: diffSide(await session.versions.readGitBlob(v, was.oid)) };
+        }
+        if ((await listSnapshotFiles(session.dir)).some((f) => f.path === path))
+          return { ok: true, now: await diskSide(session, path), saved: { state: 'missing' } };
+        // A file only the site had when it was reviewed, gone since: neither side has it now, which the row says.
+        const gone = await fs.lstat(safeJoin(session.dir, path)).then(
+          () => false,
+          (e: NodeJS.ErrnoException) => e.code === 'ENOENT'
+        );
+        if (gone) return { ok: true, now: { state: 'missing' }, saved: { state: 'missing' } };
+      }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+    return { ok: false, message: 'That file is not part of this saved version’s review.' };
   }, false);
 }
 
