@@ -37,5 +37,9 @@ describe('quitting with website tools set up ahead of Create (#4393)', () => {
       /self\.webContents\.on\('render-process-gone', \(_e, details\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/
     );
     expect(index).toMatch(/self\.on\('closed', \(\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/);
+    // A reload (Developer Mode) replaces the form without closing it.
+    expect(index).toMatch(/self\.webContents\.on\('did-navigate', \(\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/);
+    // The quit waits a while for them, never not at all.
+    expect(Number(/const TOOLS_SEED_QUIT_MS = ([\d_]+);/.exec(index)?.[1].replace(/_/g, ''))).toBeGreaterThanOrEqual(1000);
   });
 });

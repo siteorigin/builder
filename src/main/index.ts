@@ -3695,6 +3695,8 @@ async function createWindow() {
   self.webContents.on('did-navigate', () => {
     // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
     dictationService?.release();
+    // And its New project form, which never closed as such (#4393): the website tools set up for it stop.
+    controller.releaseWebsiteTools();
     // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.
     const page = self.webContents.getURL();
     const editorPage = isEditorUrl(page);
