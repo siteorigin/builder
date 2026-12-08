@@ -1,0 +1,245 @@
+import { useRef, useState } from 'react';
+import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
+import { isAppearPreset } from '@shared/types';
+import { treeFor } from '@shared/model';
+import {
+  DEFAULT_SCROLL_MOTION,
+  SCROLL_MOTION_DISTANCE,
+  SCROLL_MOTION_PRESETS,
+  isScrollMotion,
+  pageContainerReached,
+  type ScrollMotion,
+  type ScrollMotionPreset
+} from '@shared/scroll-motion';
+import { applyOps, getState } from '../store';
+import { DraftInput, Field } from '../components/ui';
+import { forLabel, refTo } from '../lib/edit-label';
+import { APPEAR_LABELS } from './EntranceControls';
+
+/** Each scroll motion as the editor names it. */
+export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = { rise: 'Rise' };
+
+/** A page's container's scroll motion in words ("Rise on scroll"), for a section's summary line, or nothing. */
+export function scrollMotionSummary(state: ProjectState, owner: OwnerRef, node: ElementNode): string | undefined {
+  if (!scrollMotionPlace(state, owner, node) || isAppearPreset(node.appear) || !isScrollMotion(node.scrollMotion)) return undefined;
+  return `${SCROLL_MOTION_LABELS[node.scrollMotion.preset]} on scroll`;
+}
+
+/** Whether `node` is one of a page's ordinary containers, the only place scroll motion plays (shared/scroll-motion.ts). */
+export function scrollMotionPlace(state: ProjectState, owner: OwnerRef, node: ElementNode): boolean {
+  if (owner.kind !== 'page') return false;
+  const tree = treeFor(state, owner);
+  return !!tree && pageContainerReached(tree, node.id);
+}
+
+const HINT =
+  'Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
+const DISTANCE_HINT = `How far below its place it starts, from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max} pixels.`;
+const RANGE_HINT =
+  'Where in its entry into view it starts and finishes rising: 0% as its top edge first shows at the bottom of the screen, 100% once all of it has come into view.';
+
+/** `what` was done to the scroll motion of `nodeId`, named for History from the project as it is now. */
+function named(what: string, owner: OwnerRef, nodeId: string): string {
+  const st = getState().snapshot?.state;
+  return st ? forLabel(st, what, refTo(owner, nodeId)) : what;
+}
+
+/** A whole number typed in a field, with or without its unit, or null. */
+function readWhole(text: string, unit: string): number | null {
+  const m = new RegExp(`^\\s*(\\d{1,3})\\s*(?:${unit})?\\s*$`).exec(text);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * How one of a page's containers moves with the page's scroll (#5054): Rise, or none, and a rise's distance and the
+ * part of its entry it rises over. Each change is one edit. A container takes an entrance or scroll motion, never
+ * both, so while it has an entrance of its own Rise is off and says why, with the entrance a click away from clearing.
+ * Anywhere scroll motion can't play (a container in a list, a slot or a design) shows nothing, unless a value was
+ * left there, which can only be removed.
+ */
+export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  // The motion last sent, until the saved value changes: Distance, Start and End typed one after another, before the
+  // first save comes back, all hold.
+  const sent = useRef<{ from: unknown; motion: ScrollMotion } | null>(null);
+  // The three fields write one value, so the store takes them as one control.
+  const [oneValue] = useState(() => ({}));
+  if (sent.current && sent.current.from !== node.scrollMotion) sent.current = null;
+  if (owner.kind !== 'page') return null;
+  const place = scrollMotionPlace(state, owner, node);
+  const saved = isScrollMotion(node.scrollMotion) ? node.scrollMotion : undefined;
+  if (!place) {
+    if (node.scrollMotion === undefined) return null;
+    return (
+      <Field
+        label="Scroll motion"
+        hint="Kept, but it doesn’t play here: only a container reached from the page’s top level through other containers moves with the scroll, never one inside a list, a slot or a section’s content."
+        action={
+          <button type="button" className="link-btn" onClick={() => send(null)}>
+            Remove
+          </button>
+        }
+      >
+        <select className="select" value="" disabled aria-label="Scroll motion">
+          <option value="">Doesn’t play here</option>
+        </select>
+      </Field>
+    );
+  }
+  const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
+
+  function send(motion: ScrollMotion | null, what = motion ? 'Set scroll motion' : 'Remove scroll motion') {
+    sent.current = motion ? { from: node.scrollMotion, motion } : null;
+    void applyOps([{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }], named(what, owner, node.id));
+  }
+  const change = (patch: Partial<ScrollMotion>) => {
+    const base = sent.current?.motion ?? saved;
+    if (!base) return;
+    const next = { ...base, ...patch };
+    if (next.distance === base.distance && next.start === base.start && next.end === base.end) return;
+    send(next);
+  };
+  const clearEntrance = () =>
+    void applyOps(
+      [{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: null }],
+      named('Clear entrance', owner, node.id)
+    );
+
+  return (
+    <div className="insp-scroll-motion" data-testid="scroll-motion">
+      <Field
+        label="Scroll motion"
+        hint={
+          entrance ? (
+            <>
+              This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here. A container enters once or
+              rises with the scroll, not both: clear its entrance to give it scroll motion.
+            </>
+          ) : (
+            HINT
+          )
+        }
+        action={
+          entrance && !saved ? (
+            <button type="button" className="link-btn" onClick={clearEntrance}>
+              Clear entrance
+            </button>
+          ) : undefined
+        }
+      >
+        <select
+          className="select"
+          value={saved && !entrance ? saved.preset : ''}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) send(null);
+            else if (!saved) send({ ...DEFAULT_SCROLL_MOTION, preset: v as ScrollMotionPreset });
+          }}
+        >
+          <option value="">None</option>
+          {SCROLL_MOTION_PRESETS.map((p) => (
+            <option key={p} value={p} disabled={!!entrance}>
+              {SCROLL_MOTION_LABELS[p]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {saved && !entrance && (
+        <>
+          <WholeField
+            label="Distance"
+            unit="px"
+            hint={DISTANCE_HINT}
+            value={saved.distance}
+            shares={oneValue}
+            check={(n) =>
+              n >= SCROLL_MOTION_DISTANCE.min && n <= SCROLL_MOTION_DISTANCE.max
+                ? null
+                : `Use a whole number of pixels from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}.`
+            }
+            onCommit={(distance) => change({ distance })}
+          />
+          <WholeField
+            label="Start"
+            unit="%"
+            hint={RANGE_HINT}
+            value={saved.start}
+            shares={oneValue}
+            check={(n) => {
+              const end = (sent.current?.motion ?? saved).end;
+              return n > 100 ? 'Use a whole percentage from 0 to 100.' : n >= end ? `Start before it ends, below ${end}%.` : null;
+            }}
+            onCommit={(start) => change({ start })}
+          />
+          <WholeField
+            label="End"
+            unit="%"
+            value={saved.end}
+            shares={oneValue}
+            check={(n) => {
+              const start = (sent.current?.motion ?? saved).start;
+              return n > 100 ? 'Use a whole percentage from 0 to 100.' : n <= start ? `End after it starts, above ${start}%.` : null;
+            }}
+            onCommit={(end) => change({ end })}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One whole number of a scroll motion, typed with or without its unit, refused with a reason when it can't be saved. */
+function WholeField({
+  label,
+  unit,
+  hint,
+  value,
+  shares,
+  check,
+  onCommit
+}: {
+  label: string;
+  unit: 'px' | '%';
+  hint?: string;
+  value: number;
+  /** The object every field of one scroll motion hands its DraftInput: they write one value. */
+  shares: object;
+  /** Why a whole number can't be saved, or null. */
+  check: (n: number) => string | null;
+  onCommit: (n: number) => void;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const read = (t: string) => readWhole(t, unit);
+  const why = (t: string) => {
+    const n = read(t);
+    return n === null ? (unit === 'px' ? 'Use a whole number of pixels.' : 'Use a whole percentage from 0 to 100.') : check(n);
+  };
+  return (
+    <Field
+      label={`${label} (${unit})`}
+      hint={hint}
+      error={
+        problem ? (
+          <>
+            {problem} <span className="field-saved">Not saved.</span>
+          </>
+        ) : undefined
+      }
+    >
+      <DraftInput
+        className="input sm"
+        value={String(value)}
+        shares={shares}
+        check={(t) => {
+          const message = why(t);
+          return message ? { message } : null;
+        }}
+        onProblem={(p) => setProblem(p?.message ?? null)}
+        onCommit={(t) => {
+          const n = read(t);
+          if (n === null || why(t)) return false;
+          onCommit(n);
+        }}
+      />
+    </Field>
+  );
+}

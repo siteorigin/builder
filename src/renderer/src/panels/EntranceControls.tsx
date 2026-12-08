@@ -29,6 +29,8 @@ import {
 import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { wordsCapable } from '@engine/schema';
+import { treeFor } from '@shared/model';
+import { activeScrollMotion } from '@shared/scroll-motion';
 import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -205,6 +207,9 @@ const HINT =
 const WORDS_HINT =
   'Words: its words rise in one after another the first time it scrolls into view. Lines: its lines rise one after another, each out of its own line. A heading whose lines can’t be set apart without changing how it wraps brings its words in instead, and one that can’t be split at all fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
+const SCROLL_HINT =
+  'This container rises with the scroll. A container enters once or rises with the scroll, not both: remove its scroll motion to give it an entrance.';
+
 /** Why Replay is off while the canvas shows reduced motion. */
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
 
@@ -299,6 +304,9 @@ export function EntranceField({
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   const resolved = resolveEntrance(state, owner, node.id);
   const playable = !!replayable(state, owner, node.id);
+  // A page's container that rises with the scroll (#5051) takes no entrance until its scroll motion is removed.
+  const tree = node.kind === 'element' ? treeFor(state, owner) : undefined;
+  const rising = !!tree && !!activeScrollMotion(owner.kind, tree, node, isAppearPreset(node.appear));
   return (
     <>
       <Field
@@ -306,10 +314,29 @@ export function EntranceField({
         hint={
           <>
             {entranceWords(resolved)}
-            <span className="field-hint-note">{playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
+            <span className="field-hint-note">
+              {rising ? SCROLL_HINT : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}
+            </span>
           </>
         }
-        action={<ReplayButton owner={owner} node={node} />}
+        action={
+          rising ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() =>
+                void applyOps(
+                  [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion: null }],
+                  named('Remove scroll motion', owner, node.id)
+                )
+              }
+            >
+              Remove scroll motion
+            </button>
+          ) : (
+            <ReplayButton owner={owner} node={node} />
+          )
+        }
       >
         <select className="select" value={value} onChange={(e) => set(e.target.value)}>
           <option value="">Follow ({inherited.source ? entranceWords(inherited) : 'no entrance'})</option>
@@ -317,7 +344,7 @@ export function EntranceField({
             None
           </option>
           {APPEAR_PRESETS.map((p) => (
-            <option key={p} value={p} disabled={leftover}>
+            <option key={p} value={p} disabled={leftover || rising}>
               {APPEAR_LABELS[p]}
             </option>
           ))}

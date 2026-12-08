@@ -17,6 +17,7 @@ import { TagField } from '../TagField';
 import { ImageEditor, LinkEditor, IconPicker } from '../PropEditors';
 import { StyleControls } from '../StyleControls';
 import { appearSummary, EntranceField, ImageEntranceField } from '../EntranceControls';
+import { scrollMotionSummary, ScrollMotionField } from '../ScrollMotionControls';
 import { useStyleCopyItems, useGroupStyleItems } from '../StylePaste';
 import { layerRef } from '../../lib/layer-set';
 import { useCopyPasteItems } from '../CopyPaste';
@@ -410,8 +411,9 @@ export function PrimitiveInspector({
             node.kind === 'element' && !isBinding(node.tag) && !tagNeedsFixing(node) && node.tag !== 'div' && tagName(node.tag),
             node.kind === 'element' && node.interactionGroup === true && 'Interaction group',
             node.anchor && `#${node.anchor}`,
-            (node.kind === 'element' || node.kind === 'image' || headingEntrance) &&
-              appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)
+            (node.kind === 'element' && scrollMotionSummary(state, owner, node)) ||
+              ((node.kind === 'element' || node.kind === 'image' || headingEntrance) &&
+                appearSummary(state, owner, node as ElementNode | ImageNode | TextNode))
           ]
             .filter(Boolean)
             .join(', ') || undefined
@@ -425,6 +427,7 @@ export function PrimitiveInspector({
         {(node.kind === 'element' || headingEntrance) && (
           <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />
         )}
+        {node.kind === 'element' && <ScrollMotionField state={state} owner={owner} node={node} />}
         {node.kind === 'image' && <ImageEntranceField state={state} owner={owner} node={node} />}
       </Section>
     </>
