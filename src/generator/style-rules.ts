@@ -532,7 +532,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const itemsRule = (decls: string[]) =>
-    `${gridItemsSelector(raw, wrap)} {\n${lastCopies(decls)
+    `${gridItemsSelector(raw, wrap, rules.editor)} {\n${lastCopies(decls)
       .map((d) => `\t${opts.important ? important(d) : d};`)
       .join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
@@ -680,7 +680,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       );
     if (items.length)
       list.push(
-        `${gridItemsSelector(raw, wrap)} {\n${lastCopies(items)
+        `${gridItemsSelector(raw, wrap, rules.editor)} {\n${lastCopies(items)
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );

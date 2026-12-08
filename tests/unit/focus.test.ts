@@ -615,7 +615,7 @@ describe('where Image focus is offered', () => {
       .styleProperties;
     const template = listed.find((p) => p.startsWith('gridTemplate '))!;
     // The presets are still listed, then the grammar beyond them.
-    expect(template).toContain('[1fr 1fr|1fr 2fr|');
+    expect(template).toContain('[site|1fr 1fr|1fr 2fr|');
     for (const part of ['up to 12 column sizes', '"16rem 1fr 14rem"', '"repeat(auto-fit, minmax(18rem, 1fr))"', 'auto-fill', 'scope phone'])
       expect(template).toContain(part);
     expect(listed.find((p) => p.startsWith('rowSpan '))).toBe(

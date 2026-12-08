@@ -52,11 +52,13 @@ describe('the Match site grid preset', () => {
   });
 
   it('names a grid’s items through the boxes that lay out as none', () => {
-    expect(gridItemsSelector('.g')).toBe('.g > *, .g > [data-so-code] > *, .g > picture > img');
-    // A converted component's stylesheet takes each one whole as global.
-    expect(gridItemsSelector('.g', (s) => `:global(${s})`)).toBe(
-      ':global(.g > *), :global(.g > [data-so-code] > *), :global(.g > picture > img)'
+    expect(gridItemsSelector('.g')).toBe('.g > *, .g > picture > img');
+    // The editor's canvas wraps a code component in a box of its own; the website has none.
+    expect(gridItemsSelector('.g', undefined, true)).toBe(
+      '.g > *, .g > picture > img, .g > [data-so-code] > *, .g > [data-so-code] > picture > img'
     );
+    // A converted component's stylesheet takes each one whole as global.
+    expect(gridItemsSelector('.g', (s) => `:global(${s})`)).toBe(':global(.g > *), :global(.g > picture > img)');
   });
 
   it('holds the grid’s items to the site’s count, and any other columns to none', () => {
@@ -107,10 +109,10 @@ describe('tokens.css', () => {
   it('uses each narrow size’s count under that size’s media query, and the site’s own on a desktop', () => {
     const { css } = tokens(site());
     expect(css).toContain(
-      '@media (min-width: 768px) and (max-width: 1023.98px) {\n\t:root {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-tablet);\n\t}\n}'
+      '@media (min-width: 768px) and (max-width: 1023.98px) {\n\t:where(:root) {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-tablet);\n\t}\n}'
     );
     expect(css).toContain(
-      '@media (max-width: 767.98px) {\n\t:root {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-phone);\n\t}\n}'
+      '@media (max-width: 767.98px) {\n\t:where(:root) {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-phone);\n\t}\n}'
     );
     expect(css).not.toMatch(/min-width: 1024px[^}]*grid-columns-at-width/);
   });
