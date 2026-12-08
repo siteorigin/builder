@@ -373,11 +373,14 @@ describe('pointing at a recent project on Welcome', () => {
       c.warm(dir);
       await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
       expect(scans).toHaveLength(1);
-      expect(scans[0].size).toBeGreaterThan(4);
+      const kept = scans[0].size;
+      expect(kept).toBeGreaterThan(4);
       expect((await c.open(dir)).ok).toBe(true);
       // The open had its scan's texts, every page among them.
       expect(opened).toHaveLength(1);
       const handed = opened[0]!;
+      // Every one of them, the pages among them.
+      expect(handed).toHaveLength(kept);
       expect(handed.some((rel) => rel.startsWith('siteorigin/pages/'))).toBe(true);
       expect(scans[0].size).toBe(0);
       expect(scans[0].take()).toBeNull();

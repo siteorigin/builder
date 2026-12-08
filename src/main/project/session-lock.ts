@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { eachAtMost, ensureDir, FolderPass, inBatches, safeJoinLooking, syncDir, toJson } from './fsutil';
 import { type DocReader, MANIFEST_FILE } from './documents';
 import { perf } from '../perf';
-import { lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { handleStamp, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { makeLocalFolder } from '../runtime/cloud-files';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
@@ -159,8 +159,8 @@ export class KeptScan {
 
 /**
  * A format scan's reader: each document read through one handle, its text passed to `keep` when its stat can stand for
- * it (statTrusted, `settleMs`). A document in `held` (an earlier scan's, KeptScan) whose file still has the stat its text
- * was read under is not read again: that text stands for the file still, and is kept again with that stat.
+ * it (statTrusted, `settleMs`). A document in `held` (an earlier scan's, KeptScan) whose file a new handle still finds
+ * with the stat its text was read under is not read again: that text stands for the file still, and is kept again.
  */
 export function settledReader(
   settleMs: number,
@@ -171,10 +171,11 @@ export function settledReader(
     const was = held?.get(rel);
     if (was) {
       held!.delete(rel);
-      const st = await lookAt(abs);
-      if (typeof st === 'object' && st.isFile() && stampOf(st) === was.stamp) {
+      // Through a handle, as the read was: opening it is what makes a network drive look at the file again (NFS's
+      // close-to-open), where a stat by path may answer from what it cached, and its stat has the read's form.
+      if ((await handleStamp(abs)) === was.stamp) {
         perf.count('docs.reused');
-        keep(rel, was, Number(st.size));
+        keep(rel, was, was.text.length);
         return was.text;
       }
     }

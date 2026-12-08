@@ -181,7 +181,7 @@ describe('opening a project pointed at on Welcome, its format scanned then (#440
     expect(s.state.pages['p_added']?.title).toBe('Added');
     expect(s.state.pages[gone.id]).toBeUndefined();
     expect(s.state.site.pageOrder).toEqual(order);
-    // Read once each, by the open's own scan (written just now, none of them stands for its file after it).
+    // Read once each, by the open's own scan, whose texts the read then takes (the clock is set well past the writes).
     const read = [...reads].filter(([, n]) => n > 0).map(([rel]) => rel);
     expect(read.sort()).toEqual([`siteorigin/pages/${first}`, 'siteorigin/pages/p_added.json', 'siteorigin/site.json'].sort());
   });

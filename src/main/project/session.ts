@@ -787,7 +787,9 @@ export class ProjectSession extends EventEmitter {
     // A project from a newer version is never written to, not even its local folders. The scan of a warm start whose
     // lease this is stands for the files it read that are unchanged since (#4400).
     await assertKnownFormat(dir, s.scanReader(lease ? opts.scanned : null)).catch(async (e: unknown) => {
+      // Nothing it read is held while the lease and its preview go.
       opts.scanned?.clear();
+      s.scanned = null;
       // One found newer since it was leased lets the lease go, once its preview has.
       if (lease) {
         await opts.preview?.stop(s).catch(() => undefined);

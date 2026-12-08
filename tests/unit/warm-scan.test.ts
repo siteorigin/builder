@@ -5,18 +5,20 @@
  * at all once the texts passed their cap or the warm start ended.
  */
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { SCHEMA_VERSION } from '@shared/types';
+import { sha, toJson } from '../../src/main/project/fsutil';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   utilityProcess: { fork: () => new EventEmitter() }
 }));
 const { ProjectSession } = await import('../../src/main/project/session');
-const { KeptScan, settledReader } = await import('../../src/main/project/session-lock');
+const { KEPT_SCAN_BYTES, KeptScan, settledReader } = await import('../../src/main/project/session-lock');
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -92,6 +94,44 @@ describe('the format scan a warm start made, given to the open that takes its le
     expect(titles(s)).not.toContain('From the scan');
   });
 
+  it('refuses a document of a newer format written between the scan and the open, before anything is recovered', async () => {
+    const dir = await project();
+    const keep = await warmScan(dir);
+    const page = pageFile(dir);
+    writeFileSync(
+      join(dir, page),
+      JSON.stringify({ ...(JSON.parse(readFileSync(join(dir, page), 'utf8')) as object), schemaVersion: 999 })
+    );
+    const proto = ProjectSession.prototype as unknown as { recoverJournal: () => Promise<void> };
+    const recovered = vi.spyOn(proto, 'recoverJournal');
+    const lease = await ProjectSession.lease(dir, 'warm-scan');
+    await expect(ProjectSession.open(dir, 'warm-scan', { lease: lease!, scanned: keep.take() })).rejects.toThrow(/version|format/i);
+    expect(recovered).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
+  });
+
+  it('reads a document an interrupted save restores after the scan as restored, never as scanned', async () => {
+    const dir = await project();
+    const keep = await warmScan(dir);
+    const SITE = 'siteorigin/site.json';
+    const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+    const held = keep.take()!;
+    expect(held.has(SITE)).toBe(true);
+    const siteAfter = toJson({ ...(JSON.parse(siteBefore) as object), description: 'From the interrupted save' });
+    // The save began after the pointer came to rest: its journal is there when the card is clicked.
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(siteAfter)}.json`), siteAfter);
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }],
+        deletes: []
+      })
+    );
+    const s = await openAdopting(dir, held);
+    expect(s.state.site.description).toBe('From the interrupted save');
+  });
+
   it('keeps nothing once the texts pass their cap, and the open reads every document', async () => {
     const dir = await project();
     const keep = await warmScan(dir, 64);
@@ -113,6 +153,37 @@ describe('the format scan a warm start made, given to the open that takes its le
     keep.settleMs = 0;
     expect(await ProjectSession.previewBeforeOpen(dir, keep)).toMatch(/another project format/);
     expect(keep.size).toBe(0);
+  });
+
+  it('keeps the texts up to their cap in all, then none, the default cap being 16 MiB', () => {
+    expect(KEPT_SCAN_BYTES).toBe(16 * 1024 * 1024);
+    const keep = new KeptScan(10);
+    keep.keep('a', { text: 'aaaa', stamp: '1' }, 4);
+    keep.keep('b', { text: 'bbbb', stamp: '2' }, 4);
+    expect(keep.size).toBe(2);
+    // Each text is small; together they pass the cap.
+    keep.keep('c', { text: 'cccc', stamp: '3' }, 4);
+    expect(keep.size).toBe(0);
+    keep.keep('d', { text: 'd', stamp: '4' }, 1);
+    expect(keep.take()).toBeNull();
+  });
+
+  it('keeps nothing read after it was dropped part way through its scan', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-warm-drop-')));
+    dirs.push(dir);
+    writeFileSync(join(dir, 'a.json'), '{}');
+    writeFileSync(join(dir, 'b.json'), '{}');
+    await new Promise((r) => setTimeout(r, 20));
+    const keep = new KeptScan();
+    keep.settleMs = 0;
+    const read = keep.reader();
+    await read(join(dir, 'a.json'), 'a.json');
+    expect(keep.size).toBe(1);
+    keep.drop();
+    expect(keep.size).toBe(0);
+    await read(join(dir, 'b.json'), 'b.json');
+    expect(keep.size).toBe(0);
+    expect(keep.take()).toBeNull();
   });
 
   it('keeps no text dropped meanwhile, nor anything read after', async () => {
