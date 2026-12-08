@@ -941,7 +941,9 @@ describe('an exported project with sources', () => {
   it("carries no theme of its own: the export gives it the project's, without its files (#5059)", async () => {
     const shipped = getTheme('foundation');
     const cli = await buildSyncCli();
-    expect(cli).not.toContain(shipped.digest!);
+    // (The generator's record of the committed releases' digests is in it, as in the app, but no release's text is.)
+    expect(cli).not.toContain(shipped.description!);
+    expect(cli).not.toContain(shipped.components.find((c) => c.componentId === 'site.header')!.description!);
     // The script is the size of its code, with no theme's text in it.
     expect(cli.length).toBeLessThan(4_000_000);
     const dest = temp('so-sync-shipped-');

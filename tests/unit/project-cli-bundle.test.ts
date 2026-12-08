@@ -66,7 +66,9 @@ describe('siteorigin.mjs', () => {
     expect(text.startsWith(PROJECT_CLI_BANNER)).toBe(true);
     expect(text).not.toMatch(/from\s*["']electron["']/);
     // No theme of its own (#5059): the app's Foundation release is read from its resources, not carried.
-    expect(text).not.toContain(getTheme('foundation').digest!);
+    // (The generator's record of the committed releases' digests is in it, as in the app, but no release's text is.)
+    expect(text).not.toContain(getTheme('foundation').description!);
+    expect(text).not.toContain(getTheme('foundation').components.find((c) => c.componentId === 'site.header')!.description!);
     // The Svelte compiler it checks a release's code with is in it, with its licence.
     expect(text).toMatch(/\nsvelte \d+\.\d+\.\d+\n/);
   });
