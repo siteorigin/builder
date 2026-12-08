@@ -3,11 +3,13 @@
  * refusal for anything else. Pastes in a text field stay the field's.
  */
 import { describe, expect, it } from 'vitest';
-import { editsText, MAX_ASSETS_PASTE, readAssetsPaste } from '../../src/renderer/src/lib/assets-paste';
+import { MAX_PASTED_BYTES } from '../../src/main/pasted-images';
+import { editsText, MAX_ASSETS_PASTE, MAX_PASTE_BYTES, readAssetsPaste } from '../../src/renderer/src/lib/assets-paste';
 
 interface F {
   type: string;
   path?: string;
+  size?: number;
 }
 const clip = (o: { files?: F[]; items?: F[]; text?: string }) => ({
   files: o.files ?? [],
@@ -24,12 +26,12 @@ describe('a paste into Assets (#4641)', () => {
     expect(read({ files: [shot], text: 'https://example.com/page' })).toMatchObject({ kind: 'files' });
     // Some pictures come only as clipboard items.
     expect(read({ items: [shot] })).toEqual({ kind: 'files', files: [{ file: shot, path: '' }] });
-    // A file copied in the file manager goes to the importer where it is, whatever its kind, as a dropped one does.
-    const pdf = { type: 'application/pdf', path: '/Users/a/menu.pdf' };
-    expect(read({ files: [pdf, shot] })).toEqual({
+    // A picture copied in the file manager goes to the importer where it is, as a dropped one does.
+    const heic = { type: 'image/heic', path: '/Users/a/photo.heic' };
+    expect(read({ files: [heic, shot] })).toEqual({
       kind: 'files',
       files: [
-        { file: pdf, path: '/Users/a/menu.pdf' },
+        { file: heic, path: '/Users/a/photo.heic' },
         { file: shot, path: '' }
       ]
     });
@@ -39,17 +41,32 @@ describe('a paste into Assets (#4641)', () => {
     expect(read({ files: [{ type: 'image/tiff' }] })).toEqual({ kind: 'problem', message: expect.stringMatching(/Only PNG, JPEG/) });
     expect(read({ items: [{ type: 'application/octet-stream' }] })).toEqual({
       kind: 'problem',
-      message: expect.stringMatching(/can’t be pasted into Assets/)
+      message: expect.stringMatching(/Only images can be pasted into Assets/)
     });
+    // A copied document is no picture either, even with a file of its own, and nothing else in the paste is taken.
+    expect(read({ files: [{ type: 'application/pdf', path: '/Users/a/menu.pdf' }, { type: 'image/png' }] })).toEqual({
+      kind: 'problem',
+      message: expect.stringMatching(/Only images can be pasted into Assets/)
+    });
+    // Larger than the importer reads, it is refused before its bytes are; a copied file is the importer's to judge.
+    expect(read({ files: [{ type: 'image/png', size: MAX_PASTE_BYTES + 1 }] })).toEqual({
+      kind: 'problem',
+      message: expect.stringMatching(/larger than 64 MB/)
+    });
+    expect(read({ files: [{ type: 'image/png', size: MAX_PASTE_BYTES + 1, path: '/a/big.png' }] })).toMatchObject({ kind: 'files' });
     expect(read({})).toEqual({ kind: 'problem', message: expect.stringMatching(/no image to paste/) });
     expect(read({ text: '   \n' })).toMatchObject({ kind: 'problem' });
+  });
+
+  it('refuses no picture the main process would write', () => {
+    expect(MAX_PASTE_BYTES).toBe(MAX_PASTED_BYTES);
   });
 
   it('takes up to twenty at once', () => {
     const files = (n: number) => Array.from({ length: n }, () => ({ type: 'image/png' }));
     expect(MAX_ASSETS_PASTE).toBe(20);
     expect(read({ files: files(20) })).toMatchObject({ kind: 'files' });
-    expect(read({ files: files(21) })).toEqual({ kind: 'problem', message: expect.stringMatching(/Paste up to 20 files at a time\. 21 were/) });
+    expect(read({ files: files(21) })).toEqual({ kind: 'problem', message: expect.stringMatching(/Paste up to 20 images at a time\. 21 were/) });
     const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://example.com/${i}.png`).join('\n');
     expect(read({ text: urls(20) })).toMatchObject({ kind: 'urls' });
     expect(read({ text: urls(21) })).toEqual({ kind: 'problem', message: expect.stringMatching(/Paste up to 20 addresses/) });

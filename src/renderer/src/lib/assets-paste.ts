@@ -1,12 +1,15 @@
 /**
- * What a paste into Assets brings (#4641): pictures on the clipboard (a screenshot, an image copied from a browser),
- * files copied in the system's file manager, or the web addresses of pictures, one a line. The panel imports them as
+ * What a paste into Assets brings (#4641): pictures on the clipboard (a screenshot, an image copied from a browser, a
+ * picture file copied in the system's file manager), or the web addresses of pictures, one a line. The panel imports them as
  * it imports a drop or an import from URL; anything else is said, and nothing is added.
  */
 import { MAX_URL_IMAGES } from '@shared/api';
 
 /** The most a paste into Assets brings at once: as many as one import from the web takes. */
 export const MAX_ASSETS_PASTE = MAX_URL_IMAGES;
+
+/** The largest picture with no file of its own that is written for the importer (MAX_PASTED_BYTES, pasted-images.ts). */
+export const MAX_PASTE_BYTES = 64 * 1024 * 1024;
 
 /** The pictures with no file of their own the staging in the main process writes (pasted-images.ts). */
 const STAGED_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -19,8 +22,8 @@ export interface AssetsPasteData<F> {
 }
 
 /**
- * The paste as Assets takes it: files (each copied file, by its path, and each picture with none) or web addresses,
- * or why there is nothing to import. `pathOf` gives a copied file's path, or '' for a picture with no file.
+ * The paste as Assets takes it: pictures (each copied one by its path, and each with no file of its own) or web
+ * addresses, or why there is nothing to import. `pathOf` gives a copied file's path, or '' for a picture with no file.
  */
 export type AssetsPaste<F> =
   | { kind: 'files'; files: Array<{ file: F; path: string }> }
@@ -29,7 +32,7 @@ export type AssetsPaste<F> =
 
 const NOTHING = 'There’s no image to paste. Copy an image, or the web address of one, and paste it here.';
 
-export function readAssetsPaste<F extends { type: string }>(data: AssetsPasteData<F>, pathOf: (f: F) => string): AssetsPaste<F> {
+export function readAssetsPaste<F extends { type: string; size?: number }>(data: AssetsPasteData<F>, pathOf: (f: F) => string): AssetsPaste<F> {
   let files = Array.from(data.files);
   // Some pictures come only as clipboard items, never in the file list.
   if (!files.length)
@@ -41,17 +44,21 @@ export function readAssetsPaste<F extends { type: string }>(data: AssetsPasteDat
     if (files.length > MAX_ASSETS_PASTE)
       return {
         kind: 'problem',
-        message: `Paste up to ${MAX_ASSETS_PASTE} files at a time. ${files.length} were pasted, so none were added.`
+        message: `Paste up to ${MAX_ASSETS_PASTE} images at a time. ${files.length} were pasted, so none were added.`
       };
     const found = files.map((file) => ({ file, path: pathOf(file) || '' }));
-    // A copied file is imported as a dropped one is; a picture with no file is written for the importer first.
+    // A copied picture is imported where it is; one with no file is written for the importer first. Assets takes only
+    // pictures by paste: a copied document or font is added with its own tab's Add, or dropped.
+    if (found.some((f) => !f.file.type.startsWith('image/')))
+      return { kind: 'problem', message: 'Only images can be pasted into Assets. Add other files with Add, or drop them here.' };
     if (found.some((f) => !f.path && !STAGED_TYPES.has(f.file.type)))
       return {
         kind: 'problem',
-        message: found.some((f) => !f.path && f.file.type.startsWith('image/'))
-          ? 'Only PNG, JPEG, GIF, WebP and AVIF images can be pasted. Save the image as a file, then add it.'
-          : 'This can’t be pasted into Assets. Copy an image, or the web address of one.'
+        message: 'Only PNG, JPEG, GIF, WebP and AVIF images can be pasted. Save the image as a file, then add it.'
       };
+    // Refused before a byte of it is read: the main process would refuse it anyway.
+    if (found.some((f) => !f.path && (f.file.size ?? 0) > MAX_PASTE_BYTES))
+      return { kind: 'problem', message: `The pasted image is larger than ${MAX_PASTE_BYTES / 1024 / 1024} MB. Save it as a file, then add it.` };
     return { kind: 'files', files: found };
   }
   const text = data.getData('text/plain').trim();

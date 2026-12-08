@@ -1,5 +1,6 @@
 /**
- * Images pasted into the AI Chat composer with no file of their own, such as a screenshot on the clipboard (#1410).
+ * Images pasted into the AI Chat composer (#1410), or straight into Assets (#4641), with no file of their own, such as a
+ * screenshot on the clipboard.
  * Each paste's pictures are written to a private folder of their own in the system's temporary folder, so the verified
  * importer reads them as it reads dropped files (review included). Pictures downloaded by address (url-images.ts) are kept the same way. The folder goes once the import is done with it,
  * and every one left goes when the editor's page is replaced or gone (it can release none) and when the app quits.

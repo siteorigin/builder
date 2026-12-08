@@ -70,6 +70,8 @@ import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
 import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
+import { editsText, readAssetsPaste } from '../lib/assets-paste';
+import { newId } from '@shared/ids';
 import { inSeries, sortAssets } from '@shared/asset-order';
 import { imageFormatWords, inImageFormat, matchesSearch, searchTerms, type ImageFormat } from '@shared/asset-search';
 import { FILE_VIEW, FileFind, NoFiles, type FileView } from '../components/FileFind';
@@ -1603,6 +1605,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     decorativeNote:
       'This picture looks decorative. Nothing here changes: if it says nothing a visitor needs, mark it decorative where you place it.'
   });
+  /** The download or staging under way for a paste (#4641), released if the project goes meanwhile. */
+  const pasting = useRef<{ batch: string | null; opening: string } | null>(null);
+  // A paste still downloading for a project that is no longer open is called off.
+  useEffect(
+    () => () => {
+      const job = pasting.current;
+      if (job?.batch) void api.project.releasePastedImages(job.batch).catch(() => undefined);
+      pasting.current = null;
+    },
+    [snap?.workspaceKey]
+  );
+  /** This render's addImages, for a paste whose download began renders ago. */
+  const addImagesNow = useRef<typeof addImages>(async () => false);
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -1862,8 +1877,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * converted or made web-sized), the first image that arrived opens, so the author sees what was made. False when
    * nothing was to be imported (the chooser or the review was closed).
    */
-  const addImages = async (paths?: string[]): Promise<boolean> => {
-    if (importing) return false;
+  const addImages = async (paths?: string[], only?: AssetRecord['kind'], pasted = false): Promise<boolean> => {
+    // A paste still downloading holds the panel's import, as one running does (#4641).
+    if (importing || (pasting.current && !pasted)) return false;
     const wasEmpty = assets.length === 0;
     const session = replaceSession.current;
     const run = ++importRun.current;
@@ -1871,7 +1887,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const opening = getState().snapshot?.workspaceKey;
     // The chooser offers pictures, as every kind's Add offers its own kind (and only pictures come in while choosing a
     // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
-    const { ids, added, reviewed, chosen } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
+    const { ids, added, reviewed, chosen } = await importFiles(paths, only ?? (replacing || !paths ? 'image' : undefined));
     if (replacing && replaceSession.current === session) {
       // A file that was already here is a candidate too: the search, series and group make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
@@ -2365,6 +2381,85 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     }
   };
 
+  addImagesNow.current = addImages;
+  /**
+   * ⌘V on the library (#4641): pictures on the clipboard, or the web addresses of pictures, go through the ordinary
+   * import as a drop and Import from URL do (the review, and the matching of a picture already here). A picture with no
+   * file of its own, and each one downloaded, is written to a private folder for the importer, released once the import
+   * is done with it. A paste in a text field (the search, a name, alt text) is the field's, and one in a dialog is the
+   * dialog's.
+   */
+  const onPaste = (e: React.ClipboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || !(e.target instanceof Node) || !e.currentTarget.contains(e.target) || editsText(e.target)) return;
+    e.preventDefault();
+    const snapNow = getState().snapshot;
+    if (!snapNow || getState().leaving) return;
+    if (snapNow.readOnly) return toast(`Images can’t be added: ${snapNow.readOnly.reason.replace(/\.$/, '')}.`, 'error');
+    if (importing || pasting.current) return toast('Images are still being added. Paste again once they’re in Assets.', 'info');
+    const read = readAssetsPaste(e.clipboardData, (f: File) => api.pathForFile(f));
+    if (read.kind === 'problem') return toast(read.message, 'error');
+    void pasteIn(read, snapNow.workspaceKey);
+  };
+  const pasteIn = async (read: Exclude<ReturnType<typeof readAssetsPaste<File>>, { kind: 'problem' }>, opening: string) => {
+    const job: { batch: string | null; opening: string } = { batch: null, opening };
+    pasting.current = job;
+    const here = () => pasting.current === job && getState().snapshot?.workspaceKey === opening && !getState().leaving;
+    let handedOff = false;
+    setAdding(true);
+    try {
+      let paths: string[];
+      let failed: Array<{ url: string; problem: string }> = [];
+      if (read.kind === 'urls') {
+        job.batch = newId('download');
+        const got = await api.project.downloadImages(job.batch, read.urls).catch((err: Error) => {
+          if (here()) toast(`The images couldn’t be downloaded: ${err.message}`, 'error');
+          return undefined;
+        });
+        if (got === undefined || !here()) return;
+        if (got === null) return toast('Another import is still running. Paste again once it’s done.', 'info');
+        paths = got.flatMap((g) => ('path' in g ? [g.path] : []));
+        failed = got.flatMap((g) => ('problem' in g ? [g] : []));
+      } else {
+        const pathless = read.files.filter((f) => !f.path);
+        let staged: string[] = [];
+        if (pathless.length) {
+          // Each is at most MAX_PASTE_BYTES: readAssetsPaste refused a larger one before its bytes were read.
+          const pictures = await Promise.all(pathless.map(async ({ file }) => ({ type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) })));
+          if (!here()) return;
+          const r = await api.project
+            .stagePastedImages(pictures, 'assets')
+            .catch((err: Error) => ({ ok: false as const, message: `The pasted image couldn’t be added: ${err.message}` }));
+          if (r.ok) job.batch = r.batch;
+          if (!here()) return;
+          if (!r.ok) return toast(r.message, 'error');
+          staged = r.paths;
+        }
+        // In the order pasted: each copied picture where it is, each written one where it was written.
+        let next = 0;
+        paths = read.files.map((f) => f.path || staged[next++]).filter(Boolean);
+      }
+      if (failed.length) {
+        // Without what may be private in an address (a sign-in, a query).
+        const plain = (url: string) => (URL.canParse(url) ? new URL(url).host + new URL(url).pathname : 'an address');
+        toast(
+          failed.length === 1 && !paths.length
+            ? `The image couldn’t be imported. ${failed[0].problem}`
+            : `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.`,
+          'error'
+        );
+      }
+      if (!paths.length) return;
+      // The import says from here on what it is doing.
+      handedOff = true;
+      setAdding(false);
+      // This render's, which knows what the panel shows now (a replacement chosen meanwhile, say).
+      await addImagesNow.current(paths, 'image', true);
+    } finally {
+      if (job.batch) void api.project.releasePastedImages(job.batch).catch(() => undefined);
+      if (pasting.current === job) pasting.current = null;
+      if (!handedOff && !pasting.current) setAdding(false);
+    }
+  };
   const roving = shown.some((a) => a.id === activeTile) ? activeTile : (shown[0]?.id ?? null);
   shownNow.current = shown;
   /** Arrow keys, Home and End move between tiles by row and column, to tiles out of view too. The grid is one Tab stop:
@@ -3812,6 +3907,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // images for a group picks from the library alone, so the switcher and its hosts step aside then.
   const switchable = !remoteShell && browsing && !choosing && !picking;
   const hosted = switchable && shownSource !== PROJECT_SOURCE ? (mediaHosts.connections?.find((c) => c.id === shownSource) ?? null) : null;
+  /** What takes a paste: the library's head and body, never a hosted source's. */
+  const pasteProps = hosted ? {} : { 'data-assets-paste': '', onPaste };
   const imagesView = (
     <>
       {tools}
@@ -3868,7 +3965,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         />
       )}
       {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
-      <div className="panel-head asset-head" {...(hosted ? {} : dropProps)}>
+      <div className="panel-head asset-head" {...(hosted ? {} : dropProps)} {...pasteProps}>
         {switchable ? (
           <SourceSwitcher
             source={hosted ? hosted.id : PROJECT_SOURCE}
@@ -3945,6 +4042,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           className="asset-host"
           ref={hostRef}
           {...dropProps}
+          {...pasteProps}
           onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : picking && !replacing ? onEscape(leavePicking) : undefined}
         >
           {adding && (

@@ -58,6 +58,8 @@ const ENTRY = [
   '  receive: (state, missing) => { revision++; flushSync(() => useStore.setState({ snapshot: { ...snapshot(state), missingAssets: missing ?? [] } })); },',
   // "Open in Assets", from Project health or an export, on a panel already built.
   "  show: (id) => flushSync(() => showAsset('w', id)),",
+  // What the panel has said, newest last.
+  '  toasts: () => useStore.getState().toasts.map((t) => [t.kind, t.text]),',
   '};'
 ].join('\n');
 
@@ -71,6 +73,8 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'on') return () => {};
+      // A pasted picture with no file of its own has no path (webUtils answers at once).
+      if (path === 'pathForFile') return '';
       (window.calls[path] ??= []).push(args);
       return Promise.resolve(window.answers[path]?.(...args));
     }
@@ -282,6 +286,72 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       ).toBe(true);
       const title = (await head.locator('h3').boundingBox())!;
       expect(title.x + title.width, 'the title runs under the buttons').toBeLessThanOrEqual(url.x + 0.5);
+    } finally {
+      await close();
+    }
+  });
+
+  it('imports pictures and image addresses pasted on the library, and leaves a field’s paste to it (#4641)', async () => {
+    const { page, close } = await open(260, false);
+    const calls = <T>(path: string) => page.evaluate<T>(`window.calls[${JSON.stringify(path)}] ?? []`);
+    const toasts = () => page.evaluate<Array<[string, string]>>('so.toasts()');
+    /** Paste on `selector` what a clipboard holding `files` (types) and `text` gives. */
+    const paste = (selector: string, files: string[], text = '') =>
+      page.evaluate(
+        ([selector, files, text]) => {
+          const w = globalThis as unknown as {
+            document: { querySelector(s: string): { focus(): void; dispatchEvent(e: unknown): boolean } };
+            DataTransfer: new () => { items: { add(f: unknown): void }; setData(t: string, v: string): void };
+            File: new (b: string[], n: string, o: { type: string }) => unknown;
+            ClipboardEvent: new (t: string, o: unknown) => { defaultPrevented: boolean };
+          };
+          const target = w.document.querySelector(selector);
+          target.focus();
+          const clipboardData = new w.DataTransfer();
+          files.forEach((type, i) => clipboardData.items.add(new w.File(['x'], `p${i}`, { type })));
+          if (text) clipboardData.setData('text/plain', text);
+          const e = new w.ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+          target.dispatchEvent(e);
+          return e.defaultPrevented;
+        },
+        [selector, files, text] as const
+      );
+    try {
+      await page.evaluate(`Object.assign(window.answers, {
+        'project.stagePastedImages': (files) => ({ ok: true, batch: 'b' + (window.calls['project.stagePastedImages'].length), paths: files.map((f, i) => '/tmp/p/Pasted image ' + (i + 1) + '.png') }),
+        'project.downloadImages': (batch, urls) => urls.map((url) => (url.includes('page') ? { url, problem: 'This address is a web page, not an image.' } : { url, path: '/tmp/d/' + url.split('/').pop() })),
+        'project.reviewImport': (paths) => ({ paths, rows: paths.map((path) => ({ path, name: 'x', bytes: 1, action: 'import' })) }),
+        'project.importAssets': () => ({ ok: true, assetIds: ['img-1'] }),
+        'project.releasePastedImages': () => undefined
+      })`);
+      // A screenshot pasted on a tile: written for the importer as Assets' paste, imported as an image, then released.
+      expect(await paste('[data-asset="img-1"]', ['image/png', 'image/png'], 'https://example.com/page')).toBe(true);
+      await page.waitForFunction('(window.calls["project.releasePastedImages"] ?? []).length === 1');
+      const staged = await calls<Array<[Array<{ type: string }>, string]>>('project.stagePastedImages');
+      expect(staged.map((c) => [c[0].map((f) => f.type), c[1]])).toEqual([[['image/png', 'image/png'], 'assets']]);
+      expect(await calls('project.importAssets')).toMatchObject([[['/tmp/p/Pasted image 1.png', '/tmp/p/Pasted image 2.png'], 'image']]);
+      expect(await calls('project.releasePastedImages')).toEqual([['b1']]);
+      expect(await calls('project.downloadImages')).toEqual([]);
+      // Addresses pasted on the head: the ones that arrived are imported, and the one that was a page is said.
+      expect(await paste('.asset-head', [], 'https://example.com/a.png\nhttps://example.com/page')).toBe(true);
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 2');
+      const downloads = await calls<Array<[string, string[]]>>('project.downloadImages');
+      expect(downloads.map((c) => c[1])).toEqual([['https://example.com/a.png', 'https://example.com/page']]);
+      expect((await calls<Array<[string[]]>>('project.importAssets'))[1]).toMatchObject([['/tmp/d/a.png'], 'image']);
+      expect((await calls<Array<[string]>>('project.releasePastedImages'))[1]).toEqual([downloads[0][0]]);
+      expect(await toasts()).toContainEqual(['error', 'Not imported: example.com/page (This address is a web page, not an image).']);
+      // Text that is no address, or a file that is no picture, is said, and nothing is imported or written.
+      expect(await paste('[data-asset="img-2"]', [], 'just some words')).toBe(true);
+      expect(await paste('[data-asset="img-2"]', ['application/pdf'])).toBe(true);
+      const said = (await toasts()).slice(-2);
+      expect(said.map((t) => t[0])).toEqual(['error', 'error']);
+      expect(said[0][1]).toMatch(/Only images, and the web addresses of images/);
+      expect(said[1][1]).toMatch(/Only images can be pasted into Assets/);
+      // A paste in the search field is the field's.
+      expect(await paste('input[aria-label="Search images"]', [], 'https://example.com/b.png')).toBe(false);
+      expect((await calls('project.importAssets')) as unknown[]).toHaveLength(2);
+      expect((await calls('project.stagePastedImages')) as unknown[]).toHaveLength(1);
+      expect((await calls('project.downloadImages')) as unknown[]).toHaveLength(1);
     } finally {
       await close();
     }

@@ -7,11 +7,14 @@
  * setting). The one control elsewhere that has them is the Insert tile whose insert made the selection: focus stays on it
  * (see `claimForInsert`). Paste goes onto the page being edited, so it is claimed from any control: right after the page
  * switcher or the command menu picks a page, focus is left on a button outside all of those, and the paste must still
- * land on that page.
+ * land on that page. The one place Paste is not the editor's is the Assets panel's own library (`[data-assets-paste]`):
+ * a paste there brings pictures into Assets (#4641).
  */
 // Layers by its class: other trees (Pages) hold something else than the canvas selection.
 const DELETE_FROM = '.layers-tree, .canvas, .ov-chip';
 const COPY_FROM = `${DELETE_FROM}, .pages-list, .insp-head`;
+/** Where a paste is the panel's own: Assets' library takes pictures pasted on it. */
+const PASTE_KEPT = '[data-assets-paste]';
 
 type Target = { closest?: (selector: string) => unknown } | null;
 
@@ -40,8 +43,9 @@ export function deleteKeyIsEditors(target: Target, body: unknown, selection: unk
 
 /** Cut (#4170) removes the selection as Delete does, so it is claimed only where Delete is. */
 export function clipKeyIsEditors(chord: 'copy' | 'cut' | 'paste', target: Target, body: unknown, selection?: unknown): boolean {
+  if (chord === 'paste') return !target?.closest?.(PASTE_KEPT);
   return (
-    chord === 'paste' || target === body || !!target?.closest?.(chord === 'cut' ? DELETE_FROM : COPY_FROM) || fromInsert(target, selection)
+    target === body || !!target?.closest?.(chord === 'cut' ? DELETE_FROM : COPY_FROM) || fromInsert(target, selection)
   );
 }
 
