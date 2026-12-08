@@ -2730,8 +2730,10 @@ function registerIpc() {
   handle('project:codeIntel', (opening: unknown, query: unknown) => controller.codeIntel(opening, query));
   handle('project:generatedSource', (kind: unknown, id: unknown) => controller.generatedSource(kind, id));
   handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
-  handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown; content?: unknown }) =>
-    controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined)
+  handle(
+    'project:resolveConflict',
+    (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown; content?: unknown }) =>
+      controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined)
   );
   handle('project:compareConflict', (p: unknown) =>
     typeof p === 'string' ? controller.compareConflict(p) : { ok: false, message: 'That file is no longer in conflict.' }

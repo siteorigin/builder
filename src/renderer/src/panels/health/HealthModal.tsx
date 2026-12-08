@@ -516,7 +516,11 @@ export function HealthModal() {
         settledAt.current = null;
         const message =
           r.message ??
-          (choice === 'convert' ? 'The file could not be converted.' : choice === 'merge' ? 'The merged version could not be used.' : undefined);
+          (choice === 'convert'
+            ? 'The file could not be converted.'
+            : choice === 'merge'
+              ? 'The merged version could not be used.'
+              : undefined);
         if (message && (choice === 'convert' || choice === 'merge') && onRefused) onRefused(message, r.changed);
         else if (message) toast(message, 'error');
       } else if (choice === 'convert')

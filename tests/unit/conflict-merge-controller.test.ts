@@ -71,7 +71,12 @@ async function openWithConflict() {
   await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   await session.beginRun('run_m');
   expect(
-    (await session.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_m', history: false })).ok
+    (
+      await session.apply(
+        { operations: [{ type: 'site.update', name: 'AI name' }] },
+        { label: 'AI', source: 'ai', runId: 'run_m', history: false }
+      )
+    ).ok
   ).toBe(true);
   const site = JSON.parse(readFileSync(join(dir, SITE), 'utf8'));
   site.description = 'Edited in another editor';

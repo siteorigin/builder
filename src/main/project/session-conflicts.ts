@@ -464,7 +464,11 @@ export function resolveConflict(
       if (choice === 'keep' && session.codeOwnerOf(path) && (await absent(safeJoin(session.dir, path))))
         return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
       if (conflict.kind === 'generated') {
-        if (choice === 'merge') return { ok: false, message: 'A generated file can’t be merged. Restore it, then make your edits in the page or a code component.' };
+        if (choice === 'merge')
+          return {
+            ok: false,
+            message: 'A generated file can’t be merged. Restore it, then make your edits in the page or a code component.'
+          };
         if (choice !== 'restore')
           return { ok: false, message: 'A generated file can only be restored. Move your edits into the page or a code component.' };
         await session.restoreGeneratedLocked(path);
@@ -509,10 +513,19 @@ export function resolveConflict(
           if (typeof content !== 'string' || Buffer.byteLength(content) > MERGE_LIMIT || content.includes('\0'))
             return { ok: false, message: 'Choose which version of each difference to keep.' };
           const disk = await readFileAt(safeJoin(session.dir, path));
-          if (disk === 'missing') return { ok: false, message: `${path} is no longer on disk, so there is nothing to merge with. Compare the versions again, then choose.`, changed: true };
+          if (disk === 'missing')
+            return {
+              ok: false,
+              message: `${path} is no longer on disk, so there is nothing to merge with. Compare the versions again, then choose.`,
+              changed: true
+            };
           if (disk === 'failed' || disk === 'changed')
-            return { ok: false, message: `${path} could not be read, so it was not replaced. Check that it is a file you can open, then try again.` };
-          if (opts.expect === undefined || sha(disk.bytes) !== opts.expect) return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+            return {
+              ok: false,
+              message: `${path} could not be read, so it was not replaced. Check that it is a file you can open, then try again.`
+            };
+          if (opts.expect === undefined || sha(disk.bytes) !== opts.expect)
+            return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
           compared = disk;
         }
         const which = merging ? 'merged version' : 'external version';
@@ -549,7 +562,9 @@ export function resolveConflict(
             message: `${merging ? 'Using the merged version' : 'Keeping the external version'} of ${path} would leave the site inconsistent: ${errors
               .slice(0, 3)
               .map((d) => d.message)
-              .join(' ')} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Builder's version instead, or fix the file."}`
+              .join(
+                ' '
+              )} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Builder's version instead, or fix the file."}`
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
@@ -597,7 +612,10 @@ export function resolveConflict(
       const changedFiles = choice === 'restore' ? await session.publishGenerated(false) : await session.publishInstalled();
       session.revision++;
       if (Object.keys(changed).length)
-        await session.recordHistory(changed, { label: choice === 'merge' ? 'Merge external change' : 'Keep external change', source: 'system' });
+        await session.recordHistory(changed, {
+          label: choice === 'merge' ? 'Merge external change' : 'Keep external change',
+          source: 'system'
+        });
       await session.saveLocalState();
       // Kept, the external version brought every edited code with it (code with errors refuses the choice): nothing waits.
       if (choice !== 'restore') session.setRefusedSources(new Map(), { quiet: true });

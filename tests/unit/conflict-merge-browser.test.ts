@@ -90,8 +90,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 }
 
 const lines = (...l: string[]) => l.join('\n') + '\n';
-const BUILDER = lines('{', '  "name": "Studio",', '  "description": "From Builder",', '  "a": 1,', '  "b": 2,', '  "c": 3,', '  "tagline": "Old"', '}');
-const DISK = lines('{', '  "name": "Studio",', '  "description": "From disk",', '  "a": 1,', '  "b": 2,', '  "c": 3,', '  "tagline": "New"', '}');
+const BUILDER = lines(
+  '{',
+  '  "name": "Studio",',
+  '  "description": "From Builder",',
+  '  "a": 1,',
+  '  "b": 2,',
+  '  "c": 3,',
+  '  "tagline": "Old"',
+  '}'
+);
+const DISK = lines(
+  '{',
+  '  "name": "Studio",',
+  '  "description": "From disk",',
+  '  "a": 1,',
+  '  "b": 2,',
+  '  "c": 3,',
+  '  "tagline": "New"',
+  '}'
+);
 const text = (t: string) => ({ state: 'text', text: t });
 
 describe.skipIf(!browserInstalled)('merging a file conflict difference by difference (#4624)', { timeout: 60_000 }, () => {
@@ -151,7 +169,17 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     const previewText = async () => (await preview.locator('pre .version-line').allTextContents()).join('\n');
     await first.getByRole('radio', { name: 'The file on disk’s' }).check();
     await second.getByRole('radio', { name: 'Both' }).check();
-    const merged = lines('{', '  "name": "Studio",', '  "description": "From disk",', '  "a": 1,', '  "b": 2,', '  "c": 3,', '  "tagline": "Old"', '  "tagline": "New"', '}');
+    const merged = lines(
+      '{',
+      '  "name": "Studio",',
+      '  "description": "From disk",',
+      '  "a": 1,',
+      '  "b": 2,',
+      '  "c": 3,',
+      '  "tagline": "Old"',
+      '  "tagline": "New"',
+      '}'
+    );
     // Compared with the file on disk, the merged file differs only where both taglines are kept.
     await expect.poll(() => previewText()).toContain('  "tagline": "Old"\n  "tagline": "New"');
     expect(await preview.locator('figcaption').textContent()).toContain('Differs from the file on disk in one place');
@@ -172,7 +200,9 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     );
     await row.getByText('Merge the two, difference by difference').click();
     await row.getByRole('button', { name: 'Use the merged version' }).click();
-    await expect.poll(() => row.getByRole('alert').textContent()).toBe('The file changed since you compared the versions. Look again, then choose.');
+    await expect
+      .poll(() => row.getByRole('alert').textContent())
+      .toBe('The file changed since you compared the versions. Look again, then choose.');
     // Read on comparing, again just before the merge, and once more after it was refused for a changed file.
     await expect.poll(() => page.evaluate('window.__compares')).toBe(3);
     await row.getByText('Merge the two, difference by difference').waitFor();
