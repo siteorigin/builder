@@ -105,6 +105,7 @@ describe('the render benchmark’s checks, summary and table', () => {
     expect(sampleProblem('stream', { ...sample(2, 1, { chat: 2 }), late: 3 })).toBe(
       '3 commit(s) landed after the sample before it closed, counted by neither'
     );
+    expect(sampleProblem('stream', { ...sample(2, 1, { chat: 2 }), late: 1 })).toMatch(/^1 commit/);
     expect(sampleProblem('stream', sample(0, 0))).toBe('nothing was committed');
     expect(sampleProblem('stream', sample(1, 1, { canvas: 1 }))).toBe('chat did not render');
     expect(sampleProblem('select', sample(2, 1, { status: 2 }))).toBe('inspector and layers did not render');
@@ -164,6 +165,9 @@ describe('the render benchmark’s checks, summary and table', () => {
     expect(out).toContain('scenarios 9.0 s, after 0.8 s bundling');
     expect(out).toMatch(/content keystroke\s+1\s+1\s+1\s+0\.040\s+0\.040/);
     expect(out).toContain('AI streaming chunk');
+    // Rows in the order the scenarios ran, in both tables.
+    const [summary, perPanel] = out.split('Renders per panel');
+    for (const part of [summary, perPanel]) expect(part.indexOf('content keystroke')).toBeLessThan(part.indexOf('AI streaming chunk'));
     expect(out).toMatch(/scenario\s+layers\s+inspector\s+canvas\s+chat\s+toolbar\s+status/);
     expect(out).toMatch(/AI streaming chunk\s+0\s+0\s+0\s+2 in 1\.00 ms\s+0\s+0/);
   });
@@ -193,8 +197,10 @@ describe.skipIf(!chromiumInstalled())('the render benchmark in Chromium', { time
     // React's profiler measured the renders: a benchmark reading a build without it would report no time at all.
     expect(run.cases.some((c) => c.p95 > 0)).toBe(true);
     const by = Object.fromEntries(run.cases.map((c) => [c.scenario, c]));
-    // Leaving the field saved the project through `project.apply`, once a sample, warm-up included.
-    expect(by.save.calls['project.apply']).toBe(3);
+    // Leaving the field saved the project through `project.apply`: once a sample, warm-up included, and once as the save
+    // scenario set up, for the draft the keystroke samples left in the field on their shared page.
+    expect(by.save.calls['project.apply']).toBe(4);
+    expect(by.keystroke.calls['project.apply']).toBeUndefined();
   });
 
   it('fails the run when a scenario cannot do its job', async () => {

@@ -30,7 +30,7 @@ let values: { iterations: string; warmup: string; scenario: string; json: boolea
 try {
   values = parseArgs({
     options: {
-      iterations: { type: 'string', default: '15' },
+      iterations: { type: 'string', default: '12' },
       warmup: { type: 'string', default: '2' },
       scenario: { type: 'string', default: RENDER_SCENARIOS.join(',') },
       json: { type: 'boolean', default: false }

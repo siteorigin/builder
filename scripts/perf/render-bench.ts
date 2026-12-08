@@ -254,15 +254,15 @@ const PRELOAD = `
 /**
  * The preview's stand-in, answering the canvas as the preview's bridge does: it says it is ready on the route it was
  * loaded at; it answers each `track` with a `rects` report of a box for each element named, measured for it; and once
- * told of a save (as its server's update tells the bridge), it reports the revision shown two frames on. It also tells
- * the editor's page (outside the bridge's protocol) what it was asked and what it reported.
+ * told of a save (as its server's update tells the bridge), it reports the revision shown two frames on. It also repeats
+ * the canvas's `track` to the editor's page, outside the bridge's protocol, so the page knows what was asked.
  */
 const PREVIEW_PAGE = `<!doctype html><meta charset="utf-8"><title>Preview</title><body><script>
   const doc = 'd' + Math.random().toString(36).slice(2);
   const navigationId = doc + '.0';
   let revision = 1;
   const send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision, type, payload }, '*');
-  const tell = (m) => parent.postMessage({ perfRender: m.perfRender, ...m }, '*');
+  const tell = (m) => parent.postMessage(m, '*');
   // A box for an element, the same each time it is named.
   const boxOf = (desc) => {
     let n = 0;
@@ -274,10 +274,7 @@ const PREVIEW_PAGE = `<!doctype html><meta charset="utf-8"><title>Preview</title
     if (!d || e.source !== parent) return;
     if (d.perfRender === 'update') {
       revision = Math.max(revision, d.revision);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        send('revisionApplied', { revision: d.revision });
-        tell({ perfRender: 'applied', revision: d.revision });
-      }));
+      requestAnimationFrame(() => requestAnimationFrame(() => send('revisionApplied', { revision: d.revision })));
       return;
     }
     if (d.type !== 'track') return;
@@ -292,10 +289,8 @@ const PREVIEW_PAGE = `<!doctype html><meta charset="utf-8"><title>Preview</title
       hoveredDesc: p.hovered || null,
       viewport: { width: innerWidth, height: innerHeight, scrollY: 0 }
     });
-    tell({ perfRender: 'reported' });
   });
   send('ready', { path: location.pathname, title: 'Preview' });
-  tell({ perfRender: 'ready', navigationId });
 </script></body>`;
 
 const editorPage = (css: string) =>
@@ -395,7 +390,7 @@ export interface RenderCase {
   p95: number;
   /** Each panel's renders and time over every counted sample. */
   panels: Record<Panel, PanelCounts>;
-  /** The preload calls the panels made on this scenario's page so far, by name. */
+  /** The preload calls the panels made in this scenario, its setting up included, by name. */
   calls: Record<string, number>;
   /** The scenario's time, its setting up included, and its page's loading for the first on a page. */
   durationMs: number;
@@ -498,6 +493,9 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
         };
         for (const scenario of run) {
           const where = RENDER_LABELS[scenario];
+          const before = await inPage(`Reading ${where}'s preload calls`, () =>
+            page.evaluate(() => (globalThis as unknown as InPage).__perfRender.calls())
+          );
           await inPage(`Setting up ${where}`, () =>
             page.evaluate((s) => (globalThis as unknown as InPage).__perfRender.setup(s as RenderScenario), scenario)
           );
@@ -515,7 +513,11 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
             if (problem) throw new RenderScenarioError(`${where}, sample ${i + 1}: ${problem}.`);
             if (i >= warmup) samples.push(sample);
           }
-          const [calls, unanswered] = await inPage(`Reading ${where}'s preload calls`, () =>
+          const after = await inPage(`${where}, after the last sample`, () =>
+            page.evaluate(() => (globalThis as unknown as InPage).__perfRender.drain())
+          );
+          if (after) throw new RenderScenarioError(`${where}: ${after} commit(s) landed after the last sample closed, counted by none.`);
+          const [total, unanswered] = await inPage(`Reading ${where}'s preload calls`, () =>
             page.evaluate(() => {
               const p = (globalThis as unknown as InPage).__perfRender;
               return [p.calls(), p.unanswered()] as const;
@@ -525,6 +527,12 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
             throw new RenderScenarioError(
               `${where}: the panels called ${unanswered.map((c) => `builder.${c}`).join(', ')}, which the benchmark's preload does not answer (render-bench.ts, PRELOAD).`
             );
+          // This scenario's own calls, its setting up included: the page's since it began.
+          const calls = Object.fromEntries(
+            Object.entries(total)
+              .map(([k, n]) => [k, n - (before[k] ?? 0)] as const)
+              .filter(([, n]) => n > 0)
+          );
           const c = { ...summarizeCase(scenario, samples, calls), durationMs: Math.round(performance.now() - begun) };
           begun = performance.now();
           cases.push(c);

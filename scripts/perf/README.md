@@ -1349,22 +1349,23 @@ selection and the rects; the stream), each set up afresh before its samples.
   answer for fails the run, naming it, so a panel is never measured doing less than it does because main said nothing.
 - **The preview** is a stand-in page that answers the canvas as the bridge does: it says it is ready, answers each
   `track` with a `rects` report of a box for each element named, and once told of a save reports the revision shown
-  two frames on (`revisionApplied`).
+  two frames on (`revisionApplied`). The benchmark counts only the messages the canvas would accept from it (the
+  bridge's own `acceptMessage`), so a check never passes on a report the canvas dropped.
 
 | Scenario (`--scenario`)           | Trigger                                                                                       | Checked                                                                    | Must render       |
 | --------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------- |
 | `keystroke`: content keystroke    | a character typed into the selected heading's Text field (its `input` event)                  | React rendered the field with it, and nothing was saved                    | Inspector         |
 | `save`: content save (field left) | the field left after a character typed (the typing is not counted), saving it                 | the project holds the text at the next revision, in History, and previewed | Inspector, Layers |
-| `hover`: layer hover              | another heading hovered, as a Layers row sets it (`setOverlay({ hover })`)                    | the preview outlined it, and the canvas draws the hover box                | Canvas            |
+| `hover`: layer hover              | another heading hovered, as a Layers row sets it (`setOverlay({ hover })`)                    | the canvas took the page's box for it, and draws the hover outline         | Canvas            |
 | `select`: selection change        | another heading selected, as a Layers click does (`showLayer`)                                | its Layers row selected, its Text field shown, the selection box drawn     | Inspector, Layers |
-| `rects`: overlay rect update      | the page's `rects` report with the selection's box moved, as the bridge sends while scrolling | the overlay holds the new box, and the canvas moved its outline            | Canvas            |
+| `rects`: overlay rect update      | the page's `rects` report with the selection's box moved, as the bridge sends while scrolling | the overlay holds the new box, and the outline moved as far as it did      | Canvas            |
 | `stream`: AI streaming chunk      | a piece of the reply's text, as main sends it (`applyAiEvent`)                                | the reply ends with it, and the chat shows it                              | Chat              |
 
 The `rects` report is dispatched on the editor's window as a message from the preview's frame, with the frame's origin
 and session, so the canvas takes it as the bridge's. Each sample is the trigger, what it waits for, and everything it
 set off until nothing has rendered for a short quiet window of the scenario's own (longer for a selection, whose Layers
-row scrolls into view 60 ms on). A commit that lands after a sample closed, before the next trigger, is counted by
-neither and fails the run. Every row is `--iterations` samples (default 15) after `--warmup` (default 2):
+row scrolls into view 60 ms on). A commit that lands after a sample closed, before the next trigger or in a
+longer wait after the scenario's last sample, is counted by none and fails the run. Every row is `--iterations` samples (default 12) after `--warmup` (default 2):
 
 - **commits**: React commits that reached any panel, over the samples, and per sample at the middle.
 - **p50 ms** and **p95 ms**: each sample's render time (React's `actualDuration`, summed over its commits), nearest-rank.

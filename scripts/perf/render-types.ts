@@ -82,6 +82,8 @@ export interface RenderPage {
   setup(scenario: RenderScenario): Promise<void>;
   sample(scenario: RenderScenario, index: number): Promise<RenderSample>;
   /** The preload calls the panels made, by name, over the page's life. */
+  /** Commits since the last sample closed, after waiting past every scenario's quiet window: work no sample counted. */
+  drain(): Promise<number>;
   calls(): Record<string, number>;
   /** Preload calls the stand-in has no answer for, by name: what the panels asked and got nothing a real main gives. */
   unanswered(): string[];

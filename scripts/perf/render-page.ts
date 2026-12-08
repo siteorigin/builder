@@ -17,6 +17,7 @@ import { applyOperations } from '@pipeline/apply';
 import type { ApplyResult, EditBatch } from '@shared/ops';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef } from '@shared/types';
+import { acceptMessage, viewAfter, type FrameView } from '@shared/bridge';
 import { Canvas } from '../../src/renderer/src/panels/Canvas';
 import { Chat } from '../../src/renderer/src/panels/Chat';
 import { Inspector } from '../../src/renderer/src/panels/Inspector';
@@ -111,8 +112,20 @@ const QUIET_MS: Record<RenderScenario, number> = { keystroke: 25, save: 40, hove
 
 let root: Root | null = null;
 let input: RenderMount;
-/** What the stand-in preview page has said: the canvas's last `track`, its reports, and the revision it shows. */
-const preview = { navigation: '', tracked: null as { selected?: unknown; hovered?: unknown } | null, reports: 0, applied: 0 };
+type Box = { x: number; y: number; width: number; height: number };
+type Report = { selected: Box[]; hovered: Box[]; selectedDesc: { node?: string } | null; hoveredDesc: { node?: string } | null };
+/**
+ * What the preview's frame has said that the canvas takes as the bridge's (`acceptMessage`, with the view it has
+ * established): its navigation, how many `rects` reports and the last, and the revision it shows. Also the canvas's last
+ * `track`, which the stand-in page repeats to this page outside the protocol.
+ */
+const preview = {
+  view: null as FrameView | null,
+  tracked: null as { selected?: unknown; hovered?: unknown } | null,
+  reports: 0,
+  last: null as Report | null,
+  applied: 0
+};
 const previewFrame = () => document.querySelector<HTMLIFrameElement>('iframe[title="Website preview"]');
 
 /**
@@ -210,11 +223,15 @@ const selectedRow = (ref: ElementRef) =>
   Array.from(document.querySelectorAll<HTMLElement>('.layers-tree [role="treeitem"][aria-selected="true"]')).find((r) =>
     (r.dataset.row ?? '').includes(ref.nodeId)
   ) ?? null;
-/** The box a measured element's report draws: whether the overlay holds one measured for the `track` it answered. */
-const reported = (which: 'selected' | 'hovered') => {
-  const desc = preview.tracked?.[which] as { node?: unknown } | null | undefined;
-  return !!desc && getOverlay().rects[which].length > 0;
+/** Whether the last report the canvas took measured `ref` as `which`, and the overlay holds the boxes it reported. */
+const reported = (which: 'selected' | 'hovered', ref: ElementRef) => {
+  const r = preview.last;
+  const desc = which === 'selected' ? r?.selectedDesc : r?.hoveredDesc;
+  const boxes = r?.[which] ?? [];
+  return !!desc && desc.node === ref.nodeId && boxes.length > 0 && JSON.stringify(getOverlay().rects[which]) === JSON.stringify(boxes);
 };
+/** The revision the keystroke samples started at: none of them may save. */
+let typedAt = 0;
 
 /** Types one character at the field's end, as a key press does: the native value set, then React's `input` event. */
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, char: string): string {
@@ -233,11 +250,10 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
   async keystroke(i) {
     const field = textField();
     if (!field) return 'the Inspector shows no text field';
-    const revision = getState().snapshot?.revision;
+    typedAt = getState().snapshot?.revision ?? 0;
     const value = typeInto(field, String.fromCharCode(97 + (i % 26)));
     await frame();
     if (renderedValue(field) !== value) return 'the field’s draft does not hold what was typed';
-    if (getState().snapshot?.revision !== revision) return 'a keystroke saved the project';
     return null;
   },
   async save(i) {
@@ -252,7 +268,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     const revision = getState().snapshot?.revision ?? 0;
     flushSync(() => field.blur());
     await until(() => (getState().snapshot?.revision ?? 0) === revision + 1 && getState().pendingSave === 0, 'The save');
-    // The preview shows the saved revision (its update, then its report that it has).
+    // The preview shows the saved revision: its update, then its `revisionApplied`, taken by the canvas.
     await until(() => preview.applied >= revision + 1, 'The preview showing the save');
     if (nodeText(input.refs[0]) !== value) return `the project does not hold what was typed (${JSON.stringify(nodeText(input.refs[0]))})`;
     if (getState().snapshot?.history.entries.at(-1)?.revision !== revision + 1) return 'History has no step for the save';
@@ -264,7 +280,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     const reports = preview.reports;
     flushSync(() => setOverlay({ hover: ref }));
     // The canvas tells the page what to outline, and draws the box the page reports for it.
-    await until(() => preview.reports > reports && reported('hovered'), 'The page’s outline of the hover');
+    await until(() => preview.reports > reports && reported('hovered', ref), 'The page’s outline of the hover');
     await frame();
     if (!sameRef(getOverlay().hover, ref)) return 'the hover is not the row hovered';
     if (!document.querySelector('.canvas .ov-hover')) return 'the canvas draws no outline for the hover';
@@ -274,7 +290,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     const ref = refAt(i + 1);
     const reports = preview.reports;
     flushSync(() => showLayer(ref));
-    await until(() => preview.reports > reports && reported('selected'), 'The page’s outline of the selection');
+    await until(() => preview.reports > reports && reported('selected', ref), 'The page’s outline of the selection');
     await frame();
     if (!sameRef(getState().selection, ref)) return 'the selection is not the layer chosen';
     if (!selectedRow(ref)) return 'Layers does not show the layer chosen as selected';
@@ -285,15 +301,18 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
   async rects(i) {
     const frameEl = previewFrame();
     if (!frameEl?.contentWindow) return 'the canvas has no preview frame';
-    // The selection's box, moved down a pixel a frame, as the page reports it while it scrolls.
-    const y = 120 + i;
+    // The selection's box, moved as the page reports it while it scrolls: two pixels a frame, on odd rows (the stand-in
+    // page's own boxes sit on even ones), so every report moves it, within the frame.
+    const y = 101 + 2 * (i % 150);
     const box = { x: 40, y, width: 520, height: 64 };
     const top = () => parseFloat(document.querySelector<HTMLElement>('.canvas .ov-selected')?.style.top ?? 'NaN');
     const was = top();
+    const from = getOverlay().rects.selected[0]?.y;
+    if (!Number.isFinite(was) || from === undefined) return 'the canvas draws no outline for the selection before the report';
     const data = {
       protocolVersion: 1,
       sessionId: frameEl.name,
-      navigationId: preview.navigation,
+      navigationId: preview.view?.navigationId ?? '',
       revision: getState().snapshot?.revision ?? 1,
       type: 'rects',
       payload: {
@@ -309,8 +328,8 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     flushSync(() => window.dispatchEvent(new MessageEvent('message', { data, origin: input.preview, source: frameEl.contentWindow })));
     await frame();
     if (getOverlay().rects.selected[0]?.y !== y) return 'the overlay does not hold the box the page reported';
-    // Drawn where the page put it, in the canvas's own place for the frame: moved, as the box did.
-    if (!Number.isFinite(top()) || top() === was) return 'the canvas does not move the selection’s outline to where the page reported it';
+    // Drawn where the page put it: the outline moved as far as the box did.
+    if (top() - was !== y - from) return 'the canvas does not move the selection’s outline to where the page reported it';
     return null;
   },
   async stream(i) {
@@ -336,6 +355,12 @@ const SETUPS: Record<RenderScenario, () => Promise<void>> = {
     await settle('focusing the text field');
   },
   async save() {
+    // A draft left in the field (by the keystroke samples, on a shared page) is saved now, outside the samples.
+    const typed = textField();
+    if (typed && document.activeElement === typed) {
+      flushSync(() => typed.blur());
+      await until(() => getState().pendingSave === 0, 'Saving the draft left in the field');
+    }
     await selectFirst();
     if (!textField()) throw new Error('The Inspector shows no text field for the heading.');
   },
@@ -361,7 +386,7 @@ async function selectFirst() {
   const ref = input.refs[0];
   flushSync(() => setOverlay({ hover: null }));
   flushSync(() => showLayer(ref));
-  await until(() => reported('selected'), 'The page’s outline of the first heading');
+  await until(() => reported('selected', ref), 'The page’s outline of the first heading');
   await settle('selecting the first heading');
   if (!selectedRow(ref)) throw new Error('Layers does not show the first heading as selected.');
 }
@@ -388,15 +413,31 @@ async function openAll() {
 
 win.__perfRenderAnswer = (path, args) =>
   path === 'project.apply' ? apply(args[0] as EditBatch, args[1] as { label?: string }) : undefined;
-// What the stand-in preview page says (render-bench.ts), outside the bridge's protocol.
+// What the preview's frame says: the bridge's messages, as the canvas accepts them, and the stand-in page's repeat of
+// the canvas's `track` (render-bench.ts), outside the protocol.
 window.addEventListener('message', (e) => {
-  const d = e.data as { perfRender?: string; payload?: typeof preview.tracked; navigationId?: string; revision?: number } | null;
-  if (!d || !input || e.origin !== input.preview) return;
-  if (d.perfRender === 'ready') preview.navigation = d.navigationId ?? '';
-  if (d.perfRender === 'track') preview.tracked = d.payload ?? null;
-  if (d.perfRender === 'reported') preview.reports++;
-  if (d.perfRender === 'applied') preview.applied = Math.max(preview.applied, d.revision ?? 0);
+  if (!input) return;
+  const d = e.data as { perfRender?: string; payload?: typeof preview.tracked } | null;
+  if (d?.perfRender === 'track' && e.origin === input.preview) {
+    preview.tracked = d.payload ?? null;
+    return;
+  }
+  const frameEl = previewFrame();
+  const m = acceptMessage(e, frameEl, input.preview, frameEl?.name ?? '', preview.view);
+  if (!m) return;
+  preview.view = viewAfter(m, preview.view);
+  if (m.type === 'rects') {
+    preview.reports++;
+    preview.last = m.payload as unknown as Report;
+  }
+  if (m.type === 'revisionApplied' && typeof m.payload.revision === 'number')
+    preview.applied = Math.max(preview.applied, m.payload.revision);
 });
+
+/** What a scenario's samples must still hold once the quiet window has passed, or null. */
+const AFTER: Partial<Record<RenderScenario, () => string | null>> = {
+  keystroke: () => (getState().snapshot?.revision !== typedAt ? 'a keystroke saved the project' : null)
+};
 
 /** Commits since the last sample closed: work that landed after it, between samples. */
 let closedAt = 0;
@@ -465,6 +506,7 @@ win.__perfRender = {
     try {
       problem = await TRIGGERS[scenario](index);
       if (!problem) await settle(`${scenario} sample ${index + 1}`, QUIET_MS[scenario]);
+      problem ??= AFTER[scenario]?.() ?? null;
     } catch (e) {
       problem = `it threw: ${e instanceof Error ? e.message : String(e)}`;
     }
@@ -477,6 +519,12 @@ win.__perfRender = {
     };
     closedAt = log.commits;
     return sample;
+  },
+  async drain() {
+    // Longer than any sample's quiet window, and the Layers scroll's 60 ms: work a sample set off that outlasts its
+    // window lands here, as it would have between samples.
+    await wait(150);
+    return log.commits - closedAt;
   },
   calls: () => ({ ...win.__perfRenderCalls }),
   unanswered: () => [...win.__perfRenderUnanswered],
