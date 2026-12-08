@@ -285,8 +285,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       const stat = await lstat(path);
       if (this.closed) return;
       const entries = this.entries.get(dir);
-      // Gone since it was told of as changed, perhaps after it was read: no poll would find it gone, so it is told of.
-      if (!stat && event !== 'rename' && entries?.has(name)) this.report('rename', path);
+      // Gone since it was told of, perhaps after it was read: no poll would find it gone, so it is told of (again, when
+      // what was told was its going).
+      if (!stat && entries?.has(name)) this.report('rename', path);
       if (this.closed) return;
       if (entries) {
         if (stat) entries.add(name);
@@ -365,7 +366,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       const stamp = stamps[i];
       if (!files.has(name) || stamp === files.get(name)) continue;
       if (stamp) files.set(name, stamp);
-      else files.delete(name);
+      else {
+        files.delete(name);
+        // Read the folder again at the next poll: had the file only seemed gone for a moment, it is followed again.
+        this.stamps.delete(dir);
+      }
       this.report(stamp ? 'change' : 'rename', join(dir, name));
     }
   }
@@ -431,16 +436,18 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     try {
       watcher = this.watchOne(dir);
     } catch (e) {
-      // Gone again already: its parent's watch tells of that, or failing that its stamp at the next poll.
-      if (isGone(e)) return;
-      throw e;
+      // Gone again already (or its path leads round a loop): its parent's watch tells of that, or failing that a read of
+      // its parent at the next poll.
+      if (!isGone(e) && errorCode(e) !== 'ELOOP') throw e;
+      this.stamps.delete(dirname(dir));
+      return;
     }
     // Registered before anything is awaited, so closing closes it.
     this.folders.set(dir, { watcher, id });
     // Its path may now lead through a link put in place of a folder above it: then that folder has gone, and with it
     // this one, whose watch would be of something outside the tree. Each folder up to the root is checked.
     const above: string[] = [];
-    for (let d = dirname(dir); d !== this.root && d.startsWith(this.root + sep); d = dirname(d)) above.push(d);
+    for (let d = dirname(dir); d !== this.root && d !== dirname(d); d = dirname(d)) above.push(d);
     above.push(this.root);
     const same = await lookAtAll(
       above,
@@ -449,6 +456,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     );
     if (this.closed) return;
     const moved = above.findLast((_, i) => !same[i]);
+    // The root seen missing once is not taken as its going here (its own watch and the poll look at that): only this
+    // folder is let go, and its parent read again at the next poll.
+    if (moved === this.root) return this.forget(dir);
     if (moved !== undefined) return this.gone(moved);
     if (this.folders.get(dir)?.watcher !== watcher) return;
     await this.scan(dir, report);
