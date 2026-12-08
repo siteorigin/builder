@@ -468,6 +468,7 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
     const values: Array<[string, StyleValue]> = [
       ['background', 'ff0000'],
       ['background', { token: 'color.accent' }],
+      ['background', { token: 'color.accent', alpha: 0.5 }],
       ['background', 'linear-gradient(135deg, #ff0000 0%, #0000ff 100%)'],
       ['border', '2px dashed #ff0000'],
       ['borderBlockStart', '1px solid currentcolor'],
@@ -503,6 +504,10 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
           written.map(([k, v]) => [k, v]),
           words
         ).toEqual(show!.decls);
+        expect(
+          written.every(([, , important]) => important === show!.important),
+          words
+        ).toBe(true);
       }
     // A link or button paints its background through its variables, its own hover colour left to the theme.
     expect(own(state, owner, 'background', '#ff0000', 'go')?.decls).toEqual([
@@ -527,6 +532,8 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
     expect(at(s, 'border', '2px solid #ff0000')).not.toBeNull();
     const side = { ...pick(s, owner, 'box'), partId: undefined, property: 'borderBlockStart', value: '6px solid #ff0000' };
     expect(stylePreview({ ...side, scope: 'desktop' })).not.toBeNull();
+    // So does a size's own value of the same style over All sizes'.
+    expect(stylePreview({ ...side, property: 'border', scope: 'desktop' })).not.toBeNull();
     // Not a size's whole border over a side for All sizes: the size's rule comes later.
     s = setOwn(state, owner, 'box', 'border', '1px solid #000000', 'desktop');
     expect(at(s, 'borderBlockStart', '2px solid #ff0000')).toBeNull();

@@ -106,7 +106,8 @@ export function StyleParts({
     if (!base) return;
     const waiting = picked.current;
     picked.current = null;
-    return send(write({ ...base, ...(waiting === null ? {} : { color: waiting }), ...patch }), shown);
+    // A waiting colour taken along is on the canvas too, so what takes it needs a save to hand that to.
+    return send(write({ ...base, ...(waiting === null ? {} : { color: waiting }), ...patch }), shown || (waiting !== null && !!onPreview));
   };
 
   const length = (part: 'width' | 'x' | 'y' | 'blur' | 'spread', name: string, words: string, negative: boolean, first = false) => (

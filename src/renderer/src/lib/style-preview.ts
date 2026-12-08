@@ -401,8 +401,11 @@ export function stylePreview(p: StylePick): StyleShow | null {
     if (!active) continue;
     for (const [k, v] of Object.entries(props)) {
       if (!at.state && at.scope === p.scope && k === p.property) continue;
-      // The whole border or radius, written before this side or corner: in the same rule, or All sizes' under a size's.
-      if (!at.state && k === WHOLE_OF[p.property] && (at.scope === p.scope || (at.scope === 'base' && p.scope === p.size))) continue;
+      // All sizes' value of this style, or of the whole border or radius it is a side or corner of, is written before a
+      // size's rule; the whole is written before its side in one rule too.
+      const under = !at.state && at.scope === 'base' && p.scope === p.size;
+      if (under && (k === p.property || k === WHOLE_OF[p.property])) continue;
+      if (!at.state && at.scope === p.scope && k === WHOLE_OF[p.property]) continue;
       // A link's state background also paints through the variables, over whatever the resting one shows.
       if (at.state && t.link && k === 'background' && p.property === 'background') return null;
       const theirs = writes(k, v, t.link);

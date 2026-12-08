@@ -285,6 +285,20 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await expect.poll(sets).toEqual([first, first]);
   });
 
+  it('saves a waiting color taken along by a change that adds nothing, so its preview is handed on', async () => {
+    await open({ border: '1px solid #ff0000' });
+    await page.evaluate('window.holding = true');
+    await page.getByRole('button', { name: /^Border custom color/ }).click();
+    const hue = page.getByRole('slider', { name: 'Hue' });
+    await hue.press('PageUp');
+    await hue.press('PageUp');
+    await hue.press('PageDown');
+    await page.keyboard.press('Escape');
+    const first = (await sets())[0];
+    await commit('Border width', '1');
+    await expect.poll(sets).toEqual([first, first]);
+  });
+
   it('builds on the saved value again once a save is refused', async () => {
     await open({ border: '1px solid red' });
     await page.evaluate('window.holding = true');
