@@ -1348,6 +1348,8 @@ export function Canvas() {
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
+        // A build error stands on the page: its loads are build recovery's, within its cap (#4509).
+        if (recovering()) return;
         frameLoadFailed.current = false;
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
@@ -1363,6 +1365,8 @@ export function Canvas() {
    * now and then whether the page can be served, and the page is loaded again (as Try again does) once it can.
    */
   const buildIssue = useRef<string | null>(null);
+  /** The page with the build error told it before it said where it is: the address the frame last named is another's. */
+  const buildUnplaced = useRef(false);
   const recoveryHooks = useRef({ probe: async () => false, reload: () => {} });
   const buildRecovery = useRef<BuildErrorRecovery | null>(null);
   buildRecovery.current ??= createBuildErrorRecovery({
@@ -1381,7 +1385,7 @@ export function Canvas() {
       // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
       // A visitor's page that has not said where it is (it broke as it loaded) is left to Try again: the address the frame
       // last named is the page they left.
-      if (s.mode === 'preview' && !s.frameReady) return false;
+      if (s.mode === 'preview' && (!s.frameReady || buildUnplaced.current)) return false;
       const route = frameAt.current ?? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
       if (!route) return false;
       return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
@@ -1390,7 +1394,7 @@ export function Canvas() {
       // Try again or Revert is loading the page already.
       if (!recovering() || retrying || reverting) return;
       const s = getState();
-      if (s.mode === 'preview' && !s.frameReady) return;
+      if (s.mode === 'preview' && (!s.frameReady || buildUnplaced.current)) return;
       const at = frameAt.current;
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
       const frame = frameRef.current;
@@ -1998,6 +2002,7 @@ export function Canvas() {
     arrivals,
     assetDrag,
     buildIssue,
+    buildUnplaced,
     buildRecovery,
     errorAt,
     frameApplied,

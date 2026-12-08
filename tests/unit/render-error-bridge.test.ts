@@ -134,6 +134,21 @@ describe.skipIf(!browserInstalled)('a code component that threw while the page r
     await o.page.close();
   });
 
+  it('does not load again a page the editor asked for once Vite’s overlay is drawn over it after the bridge started (#4509)', async () => {
+    // Drawn as soon as the bridge is there: after it has decided to load the page again, before it does.
+    const overlay = `<script>const t = setInterval(() => { if (!window.__siteoriginBridge) return; clearInterval(t);
+      const el = document.createElement('vite-error-overlay'); el.attachShadow({ mode: 'open' }).innerHTML = '<span class="message-body">Broken import</span>';
+      document.body.appendChild(el); }, 5);</script>`;
+    const o = await open('/missing', [
+      { status: 500, body: `<!doctype html><title>Error 500</title>${overlay}<script type="module" src="/bridge.js"></script>` },
+      { status: 200, body: FRESH }
+    ]);
+    await expect.poll(async () => (await o.errors()).map((e) => e.message), { timeout: 10000 }).toEqual(['Broken import']);
+    await o.page.waitForTimeout(800);
+    expect(o.loads()).toBe(1);
+    await o.page.close();
+  });
+
   it('reports a note that appears later once per file and message, and every note again for another page', async () => {
     const o = await open('/frame', [{ status: 500, body: BROKEN }]);
     await expect.poll(async () => (await o.errors()).length, { timeout: 10000 }).toBe(1);

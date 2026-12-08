@@ -87,6 +87,12 @@ export function reloadMissingPage() {
   } catch {
     return false;
   }
-  setTimeout(() => location.reload(), 250 * (asked.tries + 1));
+  setTimeout(
+    () => {
+      // A build error drawn meanwhile is the page's problem, which the bridge has told: the editor loads it again.
+      if (!document.querySelector('vite-error-overlay') && !window.__siteoriginBuildError) location.reload();
+    },
+    250 * (asked.tries + 1)
+  );
   return true;
 }

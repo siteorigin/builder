@@ -19,6 +19,9 @@ export const EDITOR_FRAME_NAME = /^so-/;
  */
 export const HIDE_FRAME_SCROLLBAR_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.style.setProperty("scrollbar-width", "none", "important");`;
 
+/** The navigation the head script's reports name: the page's own is not known before its bridge starts (#4509). */
+export const EARLY_NAVIGATION = 'early.0';
+
 /**
  * A classic script for the head of a page the editor previews (#4509): Vite's error overlay drawn before the preview
  * bridge runs, or on a page whose bridge never loads (a browser-only module that failed to compile stops the site's
@@ -46,7 +49,7 @@ export const VITE_OVERLAY_WATCH_JS =
   `message: (plugin && body ? plugin + " " + body : body || plugin || "Build error").slice(0, 2000),` +
   `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true };` +
   `window.__siteoriginBuildError = payload;` +
-  `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: "early.0", revision: 0, type: "runtimeError", payload }, "*");` +
+  `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: ${JSON.stringify(EARLY_NAVIGATION)}, revision: 0, type: "runtimeError", payload }, "*");` +
   `};` +
   `watch.observe(document.documentElement, { childList: true });` +
   `})();`;

@@ -26,7 +26,7 @@ let renderErrorsAt = '';
 /** The most notes reported for one page: a list whose every item throws its own message says enough by then. */
 const RENDER_ERRORS_MAX = 50;
 /** A note an isolated component preview said with its `ready` (see reportRenderErrors). */
-const RENDER_ERRORS_TOLD = 'ready';
+export const RENDER_ERRORS_TOLD = 'ready';
 let renderErrorsReady = false;
 let renderErrorsQueued = false;
 export const errors = [];

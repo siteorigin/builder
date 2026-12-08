@@ -1,4 +1,5 @@
 /** The canvas's side of the preview bridge: every message the frame sends, taken for the canvas showing it. */
+import { EARLY_NAVIGATION } from '@shared/preview-frame';
 import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
@@ -149,6 +150,8 @@ export interface BridgeContext {
   assetDrag: RefObject<{ end: (commit: boolean) => void; remeasure: () => void } | null>;
   /** The build error the canvas is recovering from (#4509), as the problem it shows, and its recovery. */
   buildIssue: RefObject<string | null>;
+  /** Whether the page with the build error had not said where it is when it was told (#4509). */
+  buildUnplaced: RefObject<boolean>;
   buildRecovery: RefObject<BuildErrorRecovery | null>;
   errorAt: RefObject<number | null>;
   frameApplied: RefObject<number | null>;
@@ -276,6 +279,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       arrivals,
       assetDrag,
       buildIssue,
+      buildUnplaced,
       buildRecovery,
       errorAt,
       frameApplied,
@@ -383,8 +387,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
      * The page reported a build error (#4509): Vite's overlay, or an update that failed to compile. It is the canvas's
      * problem, and the page is loaded again once the preview can serve it. A component preview has its own way back.
      */
-    const raiseBuildError = (error: { message?: unknown; file?: unknown; stack?: unknown }, revision: number | null) => {
+    /** `placed`: the page it is on has said where it is (its ready); the head script tells before it can (#4509). */
+    const raiseBuildError = (error: { message?: unknown; file?: unknown; stack?: unknown }, revision: number | null, placed = true) => {
       if (typeof error.message !== 'string' || showsStudio()) return;
+      buildUnplaced.current = !placed;
       const message = error.message.slice(0, 400);
       const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
       noteIssue(message, [text(error.file), text(error.stack), message], revision);
@@ -1257,7 +1263,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (p.build !== true && buildIssue.current && getState().previewIssue === buildIssue.current) break;
           if (p.build === true) {
             gate.current!.failed();
-            raiseBuildError(p, typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null);
+            raiseBuildError(
+              p,
+              typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null,
+              m.navigationId !== EARLY_NAVIGATION
+            );
             if (!showsStudio()) break;
           }
           const message = String(p.message).slice(0, 400);

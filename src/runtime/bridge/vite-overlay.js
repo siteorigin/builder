@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { send } from './dom.js';
-import { queueRenderErrors, renderErrorsSent, reportError } from './reporting.js';
+import { queueRenderErrors, RENDER_ERRORS_TOLD, renderErrorsSent, reportError } from './reporting.js';
 
 /** The element Vite draws over the page for a compile or update error (vite/dist/client/client.mjs, createErrorOverlay). */
 export const OVERLAY_TAG = 'vite-error-overlay';
@@ -131,13 +131,13 @@ export function updateApplied(payload) {
   broken = false;
   brokenFile = '';
   reported = null;
+  // What the head script saw is mended too: a bridge started again in this document does not tell it.
+  window.__siteoriginBuildError = undefined;
   send('overlayCleared', {});
-  // A placement's note the editor was not shown while the build error stood is said again now (reporting.js). An
-  // isolated component preview said its notes with its `ready`, which the editor did show.
-  if (!window.__siteoriginPreview) {
-    renderErrorsSent.clear();
-    queueRenderErrors();
-  }
+  // A placement's note the editor was not shown while the build error stood is said again now (reporting.js), but not
+  // one an isolated component preview said with its ready, which the editor did show.
+  for (const [key, last] of [...renderErrorsSent]) if (last !== RENDER_ERRORS_TOLD) renderErrorsSent.delete(key);
+  queueRenderErrors();
 }
 
 /** Whether the page still has a build error no update has mended (see updateApplied). */
