@@ -1511,9 +1511,11 @@ export class Orchestrator extends ConversationStore {
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
      * contract. Every reading of what the model can do reads the target's capabilities, so its tools, editor context,
-     * window and output cap are the target's; only its system message is the full one (see the request, below).
+     * window and output cap are the target's; only its system message is the full one (see the request, below). Never
+     * an attempt handed on from a smaller model (#3866): it is there because that model could not do it, and its
+     * request says so, which its target's own request never would.
      */
-    const teacher = teacherFor(run.teacher, ad.provider);
+    const teacher = ctl.carried ? null : teacherFor(run.teacher, ad.provider);
     const adCaps = () => (teacher ? teacherCapabilities(teacher) : ad.adapter.capabilities());
     // The message goes only where the composer said it would. The local server may offer another model first now, or
     // its address may have changed since: then nothing is sent, and the composer shows where the next one goes.
@@ -4511,8 +4513,9 @@ export class Orchestrator extends ConversationStore {
      * with too small a context for any request needs setting up again, while a long conversation only needs a new one.
      */
     const failForContext = async (system: string, tools: ToolDefinition[], error: string, reported?: ContextOverflow) => {
-      // A local adapter has already taken in what the error reported, together with any size set in Settings.
-      const caps = adCaps();
+      // A local adapter has already taken in what the error reported, together with any size set in Settings. A
+      // teacher's provider (#4919) refusing what it was sent speaks of its own window, not its target's.
+      const caps = teacher && reported ? ad.adapter.capabilities() : adCaps();
       const windowTokens = caps.contextWindowKnown ? caps.contextWindowTokens : reported?.windowTokens;
       // A refusal of the adapter's own correction says nothing about the request the run sent.
       const v = contextVerdict({
@@ -4848,6 +4851,8 @@ export class Orchestrator extends ConversationStore {
               note: teacherNote(teacher, { text: system, stable: stableSystem }, current, TOOL_GROUPS.filter(groupOpen), tools)
             }
           : null;
+        /** The system message the request went out with, which a provider's refusal of it is about. */
+        const sentSystem = taught?.system.text ?? system;
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
@@ -4895,7 +4900,7 @@ export class Orchestrator extends ConversationStore {
             // Reasoning models spend part of the output budget thinking, so the adapter's full budget is used.
             const request: CanonicalModelRequest = {
               model: ad.model,
-              system: taught?.system.text ?? system,
+              system: sentSystem,
               stableSystem: taught?.system.stable ?? stableSystem,
               items,
               tools,
@@ -5018,7 +5023,7 @@ export class Orchestrator extends ConversationStore {
           }
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
           // leaves it smaller. Nothing has changed yet, so a refusal after that still loses no work.
-          if (tooLong && foldForRefusal(system, tools, failed.context)) {
+          if (tooLong && foldForRefusal(sentSystem, tools, failed.context)) {
             turns--;
             msg.text = finalText;
             this.emitText(msg, runId);
@@ -5045,7 +5050,7 @@ export class Orchestrator extends ConversationStore {
             continue outer;
           }
           if (tooLong && failed.context) {
-            await failForContext(system, tools, failed.message, failed.context);
+            await failForContext(sentSystem, tools, failed.message, failed.context);
             return;
           }
           // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings; an account with

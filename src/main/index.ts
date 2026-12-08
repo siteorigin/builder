@@ -281,7 +281,7 @@ import { fixComponentSource } from '@agent/fixer';
 import { recordedAdapter, type ChatRecord } from '@agent/learning';
 import { newId } from '@shared/ids';
 import { devServerUrl, editorAddress } from './editor-address';
-import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep } from './learning';
+import { historyChanges, openLearning, type HistoryStep, type LearningRecorder } from './learning';
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { declareCodeNames } from '@engine/definitions';
@@ -4633,30 +4633,16 @@ if (logging) {
   if (!app.isPackaged) beginTrace();
 }
 // Learning mode (#1566, learning.ts): on only when SITEORIGIN_LEARNING turns it on at launch. An automated run is
-// recorded only when it asks for teacher mode (#4919) with a folder of its own, so a test never writes a person's
-// recordings, whatever environment it inherits.
-const learningConfig = readLearningConfig(process.env, join(app.getPath('userData'), 'learning'), { automated });
-if (learningConfig && 'refused' in learningConfig) mainLog.write('warn', redact(learningConfig.refused));
-else if (learningConfig) {
-  learning = new LearningRecorder({
-    dir: learningConfig.dir,
-    labels: learningConfig.labels,
-    teacher: learningConfig.teacher,
-    app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
-    warn: (m) => mainLog.write('warn', m)
-  });
-  const labels = Object.entries(learningConfig.labels).map(([k, v]) => `${k}=${v}`);
-  const teaching = learningConfig.teacher
-    ? `, in teacher mode: a frontier model's chats are held to the ${learningConfig.teacher} model's tools and limits`
-    : '';
-  mainLog.write(
-    'start',
-    redact(
-      `Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${teaching}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
-    )
-  );
-  for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
-}
+// recorded only when its own command line asks for teacher mode (#4919) with a folder of its own, so a test never
+// writes a person's recordings, whatever environment it inherits; and it logs only into the profile it was given.
+learning = openLearning({
+  env: process.env,
+  argv: process.argv,
+  automated,
+  defaultDir: join(app.getPath('userData'), 'learning'),
+  app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
+  log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
+});
 /** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
 const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy;
 /** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */

@@ -5,8 +5,8 @@ afterwards (what was asked, what the model was sent, how it answered, which tool
 build training data from real Builder chats.
 
 **It is off by default.** Nothing in the app turns it on: there is no setting, menu item or default for it. Only an
-environment variable set when the app is launched does, and an automated test run ignores that variable unless it asks
-for [teacher mode](#teacher-mode) with a folder of its own. The files stay
+environment variable set when the app is launched does, and an automated test run ignores that variable unless its own
+command line asks for [teacher mode](#teacher-mode) with a folder of its own. The files stay
 on your computer: they are written to a folder outside every project, so they never reach a project's `siteorigin/` or
 `src/` folder, an export, a git commit or a live session, and nothing is uploaded.
 
@@ -32,23 +32,25 @@ The main log (Help > Show Log File) says at launch that learning mode is on and 
 ## Teacher mode
 
 Teacher mode records a frontier model (OpenAI or Anthropic) answering chats as the free SiteOrigin AI model is asked
-them, to fine-tune that model on. Turn it on with learning mode, a folder of its own and the model it teaches for:
+them, to fine-tune that model on. Ask for it on the app's command line, with learning mode on and a folder of its own:
 
-| Variable | Meaning |
+| Setting | Meaning |
 | --- | --- |
-| `SITEORIGIN_LEARNING_TEACHER` | `siteorigin`, the free SiteOrigin AI tier's model, the only one teacher mode knows. |
+| `--learning-teacher=siteorigin` | On the command line: the model teacher mode teaches for, the free SiteOrigin AI tier's, the only one it knows. |
 | `SITEORIGIN_LEARNING` | Must be on too. |
-| `SITEORIGIN_LEARNING_DIR` | Required: teacher recordings never go to the default folder. It must be outside every project. |
+| `SITEORIGIN_LEARNING_DIR` | Required: a folder outside every project and outside the default folder, so teacher recordings never mix with ordinary ones. |
 
 ```sh
-SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_TEACHER=siteorigin SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 \
-  SITEORIGIN_LEARNING_LABELS=experiment=teacher-v1 "/Applications/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder"
+SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 SITEORIGIN_LEARNING_LABELS=experiment=teacher-v1 \
+  "/Applications/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder" --learning-teacher=siteorigin
 ```
 
 It works the same in an automated launch (a Playwright run, or `SITEORIGIN_HEADLESS=1`), which is otherwise never
-recorded, however `SITEORIGIN_LEARNING` is set in the environment it inherits. A teacher setting that can't be used (an
-unknown model, no folder named, a folder inside a project, or `SITEORIGIN_LEARNING` not on) leaves learning mode off,
-and the main log says why: chats are never recorded some other way instead.
+recorded, whatever learning variables the environment it inherits sets. The request is a command-line switch rather than
+a variable for that reason: a test started from a shell that exports the variables inherits them, never the switch. A
+teacher setting that can't be used (an unknown model, no folder named, a folder inside a project or the default folder,
+or `SITEORIGIN_LEARNING` not on) leaves learning mode off, and the log says why: chats are never recorded some other way
+instead. An automated launch logs only into the profile it was given (`SITEORIGIN_USER_DATA`).
 
 While it is on, a chat sent to OpenAI or Anthropic is held to the SiteOrigin AI model's contract: its context window
 (65,536 tokens) and output cap (4,096 tokens), its small tool set with each tool's short description, `request_tools`
@@ -56,7 +58,8 @@ for the tools of a domain (collections, data sources, a shop and so on), its edi
 that shows canvas screenshots or a comment pin's crop is refused, as the free tier refuses it, and `describe_image` is
 not offered). Each request is fitted to the window with the SiteOrigin AI model's system message, as that model's own
 request would be. Only the system message the frontier model is sent differs: the full instructions for the tools the
-request offers. A chat sent to the SiteOrigin AI tier itself or to a local model, and a code fix, are recorded as usual.
+request offers. A chat sent to the SiteOrigin AI tier itself or to a local model, a request automatic routing handed on to
+the frontier model after the SiteOrigin AI tier could not do it, and a code fix are recorded as usual.
 
 ## What a file holds
 
@@ -99,7 +102,9 @@ project state, tools, scope and brief at the moment the request went out.
 | `teacher.groups` | The tool groups open for the request, sorted: those the request's words opened and those `request_tools` opened. |
 | `teacher.toolsDigest` | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
 
-Every other line, and every request of a run without teacher mode, is as described above.
+A request refused for its pictures is recorded too, with both system messages, though nothing reached the frontier
+model: its `response` carries the refusal as its `error`. Every other line, and every request of a run without teacher
+mode, is as described above.
 
 API keys never appear in a file. The requests carry no keys or headers, and every line has anything that looks like an
 OpenAI or Anthropic key removed. Text you type yourself is recorded as you typed it, so do not paste other secrets into

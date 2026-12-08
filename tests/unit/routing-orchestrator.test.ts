@@ -5,7 +5,7 @@
  * names its own model, or a Settings choice of no frontier model, never escalates.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage } from '@shared/api';
@@ -17,6 +17,8 @@ import type { RouteOptions } from '@agent/routing';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { Recipient } from '@shared/turn-model';
 import { ProjectSession } from '../../src/main/project/session';
+import { LearningRecorder } from '../../src/main/learning';
+import type { ChatRecorder } from '@agent/learning';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
@@ -92,6 +94,7 @@ async function setup(
     routesFail?: boolean;
     onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void;
     onRoutes?: (call: number, orch: Orchestrator) => void;
+    learning?: ChatRecorder;
   } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
@@ -144,7 +147,8 @@ async function setup(
     onBusyChange: (busy) => {
       if (!busy) markIdle();
     },
-    codeEnabled: async () => true
+    codeEnabled: async () => true,
+    ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
   const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient = ROUTED) => {
     const ctx: ChatContext = {
@@ -433,6 +437,39 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(result?.status).toBe('no-changes');
     expect(hero(env.session.state).props.heading).toBe(env.original);
   }, 60_000);
+
+  it('hands a teacher run on to the frontier model as an ordinary attempt, never a teacher of the tier that failed (#4919)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-routing-teacher-'));
+    dirs.push(dir);
+    const learning = new LearningRecorder({
+      dir,
+      labels: {},
+      app: { name: 'Test', version: '0', commit: null },
+      warn: () => undefined,
+      teacher: 'siteorigin'
+    });
+    const busy = (): ModelEvent[] => [{ type: 'error', code: 'quota_exhausted', message: 'Your free SiteOrigin AI allowance is used up.' }];
+    const env = await setup(
+      () => [busy],
+      () => [() => finish('Done.')],
+      { learning }
+    );
+    const { turn } = await env.run('Rewrite the hero heading');
+    expect(turn).toMatchObject({ tier: 'frontier', escalatedFrom: { tier: 'hosted', reason: 'unavailable' } });
+    await learning.flush();
+    const requests = readdirSync(dir)
+      .flatMap((f) => readFileSync(join(dir, f), 'utf8').split('\n').filter(Boolean))
+      .map((l) => JSON.parse(l))
+      .filter((r) => r.type === 'request');
+    expect(requests.map((r) => r.provider)).toEqual(['siteorigin', 'openai']);
+    // Its request is the frontier model's own: the whole prompt, the earlier attempt named, and no student beside it.
+    for (const r of requests) {
+      expect(r).not.toHaveProperty('teacher');
+      expect(r).not.toHaveProperty('student');
+    }
+    expect(env.top.requests[0].system).not.toMatch(/^You are SiteOrigin Builder's assistant\. The user's message ends/);
+    expect(JSON.stringify(env.top.requests[0].items)).toContain('earlierAttempt');
+  });
 
   it('hands on a free tier whose service cannot take the request, after its own retries', async () => {
     const busy = (): ModelEvent[] => [{ type: 'error', code: 'quota_exhausted', message: 'Your free SiteOrigin AI allowance is used up.' }];
