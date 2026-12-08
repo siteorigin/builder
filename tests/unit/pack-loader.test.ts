@@ -2566,7 +2566,7 @@ describe('first-party releases (#4981)', () => {
     expect(loaded.refused).toEqual([{ dir: foundation, packId: 'foundation', reason: expect.stringMatching(/is used in its place/) }]);
     expect(loaded.shipped.has(own)).toBe(true);
     // A file install checks against the same code.
-    const file = await sopack(copier, 'atelier', join(theirs, 'atelier.sopack'));
+    const file = await sopack(copier, 'atelier', join(tmp(), 'atelier.sopack'));
     const themes = tmp();
     expect(await installPackFile(file, themes, loaded.shipped)).toMatchObject({ ok: true, id: 'atelier', signed: false });
     // A listed file of the signed release changed: it is refused, and its code is reviewed no longer.
