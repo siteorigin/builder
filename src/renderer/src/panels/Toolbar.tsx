@@ -82,6 +82,7 @@ import {
   steppedZoom,
   toolbarTier,
   TOOLBAR_DETAIL_ROOM,
+  TOOLBAR_GRID_ROOM,
   TOOLBAR_PUBLISH_STATE_ROOM,
   TOOLBAR_SHARE_LABEL_ROOM
 } from '../lib/layout';
@@ -764,10 +765,10 @@ export function Toolbar() {
   // Preview keep their place.
   const gridRefusal = mode !== 'edit' ? 'Shown in Edit only' : definitionMode?.studio ? 'Shown over pages, not in Component Studio' : null;
   const gridOn = gridShown && !gridRefusal;
-  // The toggle's pressed state says the grid is on. Only the full toolbar has room for it (the compact one, with a
-  // bound host's Publish changes and its state, would run its groups together), so narrower the grid is Zoom's menu
-  // row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
-  const gridButton = tier === 'full';
+  // The toggle's pressed state says the grid is on. It takes its room only once the full toolbar's names are whole
+  // beside it (TOOLBAR_GRID_ROOM); narrower, the grid is Zoom's menu row alone, and Zoom's trigger (or More) notes it
+  // as it notes reduced motion.
+  const gridButton = toolbarTier(windowWidth - TOOLBAR_GRID_ROOM[session], chrome, session) === 'full';
   const gridNoted = gridOn && !gridButton;
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid without its toggle.
   const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridNoted ? '; column grid' : ''}`;

@@ -383,6 +383,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     expect(await toggle.getAttribute('aria-pressed')).toBe('true');
     expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
+    expect((await hoverTip(page, zoom)).state).toBe('Fit to window');
     // Its tooltip names it and its key.
     expect(await hoverTip(page, toggle)).toEqual({ name: 'Column grid', keys: ['⇧⌘7'], state: null });
     await toggle.click();
@@ -422,11 +423,24 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
   });
 
   it('keeps the column grid in Zoom’s menu alone in a narrower toolbar, where Zoom notes it (#4514)', async () => {
-    // The compact toolbar (a Mac's 1100px window) has no toggle either; Windows's 1100px window is the overflow one.
-    const compact = await open('darwin', 1100);
-    expect(await compact.locator('.toolbar').getAttribute('data-tier')).toBe('compact');
-    expect(await compact.locator('.toolbar').getByRole('button', { name: 'Column grid', exact: true }).count()).toBe(0);
-    await compact.context().close();
+    // Without the toggle's room (a Mac's 1100px window is the compact toolbar, its 1440px one the full toolbar with too
+    // little room beside the names), Zoom's trigger says the grid is on, in its name, its tooltip and its dot.
+    for (const [width, tier] of [
+      [1100, 'compact'],
+      [1440, 'full']
+    ] as const) {
+      const mac = await open('darwin', width);
+      const macBar = mac.locator('.toolbar');
+      expect(await macBar.getAttribute('data-tier')).toBe(tier);
+      await mac.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: true })");
+      expect(await macBar.getByRole('button', { name: 'Column grid', exact: true }).count(), `${width}px`).toBe(0);
+      const macZoom = macBar.getByRole('button', { name: /^Zoom: / });
+      expect(await macZoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
+      expect(await macZoom.getAttribute('class')).toContain('noted');
+      expect((await hoverTip(mac, macZoom)).state).toBe('Fit to window; Column grid');
+      await mac.context().close();
+    }
+    // Windows's 1100px window is the overflow toolbar.
     const page = await open('win32', 1100);
     const bar = page.locator('.toolbar');
     expect(await bar.getAttribute('data-tier')).toBe('overflow');

@@ -12,7 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { hoverTip } from './app-tip';
-import { TOOLBAR_DETAIL_ROOM, TOOLBAR_FULL_MIN, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
+import { TOOLBAR_DETAIL_ROOM, TOOLBAR_FULL_MIN, TOOLBAR_GRID_ROOM, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
 import { MENU_BUTTON_ROOM } from '@shared/window-chrome';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -464,6 +464,31 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       const mode = page!.getByRole('radiogroup', { name: 'Mode', exact: true });
       expect(await mode.getByRole('radio', { name: 'Edit', exact: true }).innerText()).toBe('Edit');
       expect(await mode.getByRole('radio', { name: 'Preview', exact: true }).innerText()).toBe('Preview');
+    }
+  });
+  it('gives the column grid its toggle only where 20-character names stay whole beside it, for every session (#4514)', async () => {
+    const sessions: [keyof typeof TOOLBAR_GRID_ROOM, Session][] = [
+      ['local', { project: long }],
+      ['hosting', { ...host(), project: long }],
+      ['guest', { ...guest('collaborator'), project: long }]
+    ];
+    for (const [kind, session] of sessions) {
+      const from = TOOLBAR_FULL_MIN[kind] + TOOLBAR_GRID_ROOM[kind];
+      const toggle = () => page!.locator('.toolbar').getByRole('button', { name: 'Column grid', exact: true }).count();
+      const under = await fit(from - 1, session, 'dual');
+      expect(under.tier, `${kind} ${from - 1}px`).toBe('full');
+      expect(await toggle(), `${kind} ${from - 1}px`).toBe(0);
+      const r = await fit(from, session, 'dual');
+      expect(await toggle(), `${kind} ${from}px`).toBe(1);
+      expect(fits(r)).toEqual(fitted(from));
+      // Measured against macOS's fonts, as the names at 1440px are (#2966).
+      if (macFonts)
+        expect(
+          await page!.evaluate(
+            `[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => el.scrollWidth > el.clientWidth + 0.5)`
+          ),
+          `${kind} ${from}px`
+        ).toEqual([false, false]);
     }
   });
 });
