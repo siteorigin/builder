@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, getState, toast, undoAction, useStore } from '../store';
 import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
@@ -17,6 +16,8 @@ import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
+import type { ProjectAnswer } from '../lib/project-worker/use-project-answer';
+import { tokenUsage, type TokenUsage } from '../lib/project-worker/queries/token-uses';
 
 /**
  * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
@@ -365,6 +366,10 @@ export interface RowProps {
   uses: number;
   propUses: number;
   where: string[];
+  /** A colour set directly where the dark palette gives it another value: its value cannot be kept where it is used. */
+  darkBlocked?: boolean;
+  /** The uses shown are an earlier state's while the current ones are worked out: nothing is removed on them meanwhile. */
+  counting?: boolean;
   /** Places CSS text names the style's variable (`var(--so-…)`): those have to change before it can go. */
   written: string[];
   tokens: TokenDef[];
@@ -374,7 +379,21 @@ export interface RowProps {
   onEditText: (id: string) => void;
 }
 
-export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
+export function StyleRow({
+  t,
+  fresh,
+  uses: used,
+  propUses,
+  where,
+  darkBlocked,
+  counting,
+  written,
+  tokens,
+  state,
+  open,
+  onOpen,
+  onEditText
+}: RowProps) {
   // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
   const inUse = used > 0 || written.length > 0;
   // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
@@ -411,7 +430,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   );
   // What the menu shows is what Remove sends: text styles cannot keep a plain value.
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.
-  const keepable = t.group !== 'text' && !propUses && !(used && darkBlocksKeep(state, t));
+  const keepable = t.group !== 'text' && !propUses && !(used && darkBlocked);
   const options = [...(keepable ? ['__keep'] : []), ...others.map((o) => o.id)];
   // Keeping the value is the safe default. Where it can't be kept, another style takes its place everywhere it is used,
   // so that is the owner's choice to make: nothing is chosen for them.
@@ -433,7 +452,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   /** A value being typed, shown on the canvas as it is typed (null: nothing to show). */
   const live = (value: string | null) => showTyped(getState().snapshot?.state, opOf(value), value);
   const remove = async () => {
-    if (written.length || (used && !replacement)) return;
+    if (counting || written.length || (used && !replacement)) return;
     // Where focus goes once this row is gone: the next style, the one before, or the Add a style form.
     const row = toggle.current?.closest('.ss-custom-row');
     const list = row?.closest('.ss-custom');
@@ -667,6 +686,8 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             aria-expanded={inUse ? removing && open : undefined}
             aria-controls={inUse ? bodyId : undefined}
             onClick={() => {
+              // Whether it asks first depends on the uses, which a moment from now are the project's as it stands.
+              if (counting) return;
               if (!inUse) return void remove();
               if (removing && open) return closeRemove();
               // A fresh decision each time: a replacement picked and then cancelled is not kept.
@@ -821,15 +842,21 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   );
 }
 
+/** No use known yet. */
+const NONE: TokenUsage = { places: new Map(), counts: {}, props: {}, written: {}, darkBlocked: [] };
+
 /** `onEditText` opens a text style in the Text styles list, where all of its metrics are edited. */
 /** `whereUsed` names the pages, shared parts, components and styles that use a style, for the remove step. */
 export function CustomTokens({
   state,
+  usage,
   whereUsed,
   say = () => {},
   onEditText
 }: {
   state: ProjectState;
+  /** The project's use of its styles as Site styles has it from the project worker; worked out here when not given. */
+  usage?: ProjectAnswer<TokenUsage>;
   whereUsed?: (id: string) => string[];
   say?: (text: string) => void;
   onEditText: (id: string) => void;
@@ -837,13 +864,12 @@ export function CustomTokens({
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const tokens = useMemo(() => effectiveTokens(state), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = useMemo(() => perfTimed('tokenUses', () => tokenUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const propUses = useMemo(() => perfTimed('tokenUses', () => tokenPropUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Only the project's own styles can be removed, so only theirs are looked for.
-  const written = useMemo(() => {
-    const texts = cssVarTexts(state);
-    return Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)]));
-  }, [state]);
+  // Walks of the whole site: Site styles' answer from the project worker (#4301), or worked out here for a list shown on
+  // its own. Until the answer is the project's as it stands, nothing is removed on what it says.
+  const own = useMemo(() => (usage ? null : perfTimed('tokenUses', () => tokenUsage(state))), [usage ? null : state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const known = usage ? usage.value : own!;
+  const counting = !!usage && !usage.current;
+  const { counts, props: propUses, written, darkBlocked } = known ?? NONE;
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
   // The new-style form, opened from Add style; closed, the list is all the tab shows.
@@ -929,6 +955,8 @@ export function CustomTokens({
               uses={counts[t.id] ?? 0}
               propUses={propUses[t.id] ?? 0}
               where={whereUsed?.(t.id) ?? []}
+              darkBlocked={darkBlocked.includes(t.id)}
+              counting={counting}
               written={written[t.id] ?? []}
               tokens={tokens}
               state={state}

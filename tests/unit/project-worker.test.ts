@@ -29,6 +29,7 @@ import {
   type QueryHandler,
   type ToWorker
 } from '../../src/renderer/src/lib/project-worker/protocol';
+import { askFor, type AnswerSource } from '../../src/renderer/src/lib/project-worker/answer';
 import { projectInfo } from '../../src/renderer/src/lib/project-worker/queries/project-info';
 import projectInfoAnswer from '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
 import { commandSearch } from '../../src/renderer/src/lib/project-worker/queries/command-search';
@@ -189,6 +190,10 @@ function world() {
     },
     get state() {
       return state;
+    },
+    /** How many theme catalogues the editor has loaded. */
+    get generation() {
+      return generation;
     },
     /** The project opened in the editor: the store holds its first copy. */
     open(workspaceKey = '/projects/riverside#1', s: ProjectState = STARTED) {
@@ -737,6 +742,161 @@ describe('answers that are no longer the project’s', () => {
     // The worker carries on.
     expect(await ask(w, w.bridge.ask(counting, { n: 1, tag: 'after' }))).toEqual({ value: 1 });
     expect(w.workers.length).toBe(1);
+  });
+});
+
+describe('a surface’s answer for the project as it stands (#4301)', () => {
+  /** The open project's key, as the editor's store gives it: its opening, its state and the themes loaded. */
+  const sourceOf = (w: World): AnswerSource => ({
+    ask: (...args) => w.bridge.ask(...args),
+    key: () => (w.project ? { opening: w.project.workspaceKey, state: w.project.state, packs: w.generation } : null)
+  });
+  const asking = (w: World, query = projectInfo, signal = new AbortController().signal) => {
+    const key = sourceOf(w).key()!;
+    return { key, answer: askFor(sourceOf(w), query, key, signal) };
+  };
+  const settled = async (w: World) => {
+    // Each pass delivers what the last one's promises asked again.
+    for (let i = 0; i < 4; i++) await w.settle();
+  };
+  const queries = (w: World) => w.workers.flatMap((x) => x.received).filter((m) => m.kind === 'query').length;
+
+  it('is the worker’s answer for the key it was asked for', async () => {
+    const w = make();
+    w.open();
+    const { answer } = asking(w);
+    await settled(w);
+    expect(await answer).toEqual({ value: expect.objectContaining({ name: 'Riverside Studio' }) });
+  });
+
+  it('asks again when only the revision moved, since its answer is still the same state’s', async () => {
+    const w = make();
+    w.open();
+    const { answer } = asking(w);
+    // The worker's copy moves on before it answers: the bridge drops the question as stale.
+    w.bump();
+    await settled(w);
+    expect(await answer).toEqual({ value: expect.objectContaining({ name: 'Riverside Studio' }) });
+    expect(queries(w)).toBe(2);
+  });
+
+  it('gives up, asking nothing more, once the state, the themes or the opening move on', async () => {
+    for (const move of [
+      (w: World) => w.edit(setText(w.state, 'Fresh words on the home page')),
+      // The same state read with other themes: an answer for it would be another key's.
+      (w: World) => w.reloadPacks(listThemes()),
+      (w: World) => w.open('/projects/riverside#2')
+    ]) {
+      const w = make();
+      w.open();
+      const { answer } = asking(w);
+      move(w);
+      await settled(w);
+      expect(await answer).toBeNull();
+      expect(queries(w)).toBe(1);
+    }
+  });
+
+  it('gives up when the project closes or its asker lets go, and says when the worker could not answer', async () => {
+    const closing = make();
+    closing.open();
+    const { answer: closed } = asking(closing);
+    closing.close();
+    await settled(closing);
+    expect(await closed).toBeNull();
+
+    const letting = make();
+    letting.open();
+    const go = new AbortController();
+    const { answer: aborted } = asking(letting, projectInfo, go.signal);
+    go.abort();
+    await settled(letting);
+    expect(await aborted).toBeNull();
+
+    const failing = make();
+    failing.open();
+    const { answer: failed } = asking(failing, projectQuery<void, never>('test-failing') as never);
+    await settled(failing);
+    expect(await failed).toEqual({ failed: expect.objectContaining({ reason: 'failed' }) });
+  });
+});
+
+describe('a surface’s answer, asked of a worker that answers when told to (#4301)', () => {
+  /** A source whose open project and answers the test sets, a question at a time. */
+  function stub(key: { opening: string; state: ProjectState; packs: number } | null) {
+    const asked: Array<{ resolve(v: unknown): void; reject(e: unknown): void; signal?: AbortSignal }> = [];
+    const source: AnswerSource = {
+      ask: (_q, _input, options) => new Promise((resolve, reject) => void asked.push({ resolve, reject, signal: options?.signal })),
+      key: () => key
+    };
+    return {
+      source,
+      asked,
+      move(next: typeof key) {
+        key = next;
+      }
+    };
+  }
+  const KEY = { opening: 'w1', state: STARTED, packs: 1 };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('takes the answer that came, whole, and drops one that comes after the key moved on', async () => {
+    const on = stub(KEY);
+    const got = askFor(on.source, projectInfo, KEY, new AbortController().signal);
+    const info = { name: 'Riverside Studio' };
+    on.asked[0].resolve(info);
+    expect(await got).toEqual({ value: info });
+
+    const late = stub(KEY);
+    const dropped = askFor(late.source, projectInfo, KEY, new AbortController().signal);
+    late.move({ ...KEY, state: run(STARTED, setText(STARTED, 'Later words')) });
+    late.asked[0].resolve(info);
+    expect(await dropped).toBeNull();
+  });
+
+  it('asks again as often as the answer goes stale while the key holds, and passes its signal on', async () => {
+    const on = stub(KEY);
+    const go = new AbortController();
+    const got = askFor(on.source, projectInfo, KEY, go.signal);
+    for (let i = 0; i < 2; i++) {
+      on.asked[i].reject(new ProjectQueryError('stale', 'moved'));
+      await tick();
+    }
+    expect(on.asked).toHaveLength(3);
+    expect(on.asked.every((a) => a.signal === go.signal)).toBe(true);
+    on.asked[2].resolve({ name: 'x' });
+    expect(await got).toEqual({ value: { name: 'x' } });
+  });
+
+  it('gives up on a stale answer once only the opening moved, and on a close while the key still holds', async () => {
+    const moved = stub(KEY);
+    const gone = askFor(moved.source, projectInfo, KEY, new AbortController().signal);
+    moved.move({ ...KEY, opening: 'w2' });
+    moved.asked[0].reject(new ProjectQueryError('stale', 'moved'));
+    expect(await gone).toBeNull();
+    expect(moved.asked).toHaveLength(1);
+
+    const repacked = stub(KEY);
+    const reloaded = askFor(repacked.source, projectInfo, KEY, new AbortController().signal);
+    repacked.move({ ...KEY, packs: 2 });
+    repacked.asked[0].reject(new ProjectQueryError('stale', 'moved'));
+    expect(await reloaded).toBeNull();
+    expect(repacked.asked).toHaveLength(1);
+
+    const closing = stub(KEY);
+    const closed = askFor(closing.source, projectInfo, KEY, new AbortController().signal);
+    closing.asked[0].reject(new ProjectQueryError('closed', 'closed'));
+    expect(await closed).toBeNull();
+    expect(closing.asked).toHaveLength(1);
+  });
+
+  it('says a failure once, asking nothing more, while the key still holds', async () => {
+    const on = stub(KEY);
+    const got = askFor(on.source, projectInfo, KEY, new AbortController().signal);
+    const error = new ProjectQueryError('failed', 'It threw.');
+    on.asked[0].reject(error);
+    expect(await got).toEqual({ failed: error });
+    expect(on.asked).toHaveLength(1);
   });
 });
 

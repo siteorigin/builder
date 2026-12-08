@@ -13,7 +13,11 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { allTrees } from '@engine/tree';
-import { literalTokenUses, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
+import { darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
+import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
+import type { FromWorker, QueryHandler } from '../../src/renderer/src/lib/project-worker/protocol';
+import { tokenUsage, tokenUsageQuery, type TokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
+import usageAnswer from '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
 import { effectiveTokens } from '@engine/effective-tokens';
 
 const TEAL = 'color.custom-teal';
@@ -158,6 +162,97 @@ describe('where a site style is linked (#2308)', () => {
     node.props.stray = { token: TEAL };
     expect([...tokenUsePlaces(s).get(TEAL)!.shared.entries()]).toEqual([['archive:notes', 'Notes archive layout']]);
     expect(tokenUsageCounts(s)[TEAL]).toBe(1);
+  });
+});
+
+describe('token usage, worked out by the project worker (#4301)', () => {
+  const OCEAN = 'color.custom-ocean';
+  /** The worker's answer for `state`, as the editor receives it: cloned on its way, and how many parts it took. */
+  function answer(state: ProjectState): { value: TokenUsage; parts: number } {
+    const sent: FromWorker[] = [];
+    const tasks: Array<() => void> = [];
+    // Each step of the work reads the clock once: a part ends after every step.
+    let clock = 0;
+    const mirror = createMirror(
+      [usageAnswer] as QueryHandler[],
+      {
+        post: (m) => void sent.push(structuredClone(m)),
+        install: () => undefined,
+        later: (fn) => void tasks.push(fn),
+        now: () => (clock += 100)
+      },
+      1
+    );
+    const stamp = { opening: 'w1', seq: 1, revision: 1, packs: 1 };
+    mirror.receive({ kind: 'seed', stamp, state: structuredClone(state), packs: [] });
+    mirror.receive({ kind: 'query', id: 1, stamp, query: tokenUsageQuery.id, input: undefined });
+    let parts = 0;
+    while (tasks.length) (parts++, tasks.shift()!());
+    const [m] = sent;
+    if (m?.kind !== 'answer') throw new Error(`No answer: ${JSON.stringify(m)}`);
+    return { value: m.value as TokenUsage, parts };
+  }
+
+  /** A project that uses Teal every way Site styles counts and names one, and Ocean in a project component's design. */
+  function usingTeal(): ProjectState {
+    const base = run(withArchive(), { type: 'token.create', group: 'color', label: 'Ocean', value: '#0000ff' });
+    const home = homeOwner(base);
+    const made = applyOperations(base, [
+      { type: 'component.createFromNode', owner: home, nodeId: tree(base, home).tree.rootIds[0], name: 'Ocean band' }
+    ]);
+    const defId = made.results[0].definitionId as string;
+    let s = colour(made.state, { kind: 'component', id: defId }, { token: OCEAN });
+    s = structuredClone(colour(s, { kind: 'archive', id: 'notes' }, { token: TEAL }));
+    // A tint the archive's contact form chooses, from a token property its design has.
+    const node = tree(s, { kind: 'archive', id: 'notes' }).tree.nodes.n_archived as InstanceNode;
+    const def = s.components[node.definitionId];
+    def.properties = { ...def.properties, tint: P.token('Tint', 'color', themeColour(s).id) };
+    node.props.tint = { token: TEAL };
+    s.tokens.overrides['color.retired'] = { token: TEAL } as never;
+    // Another value in the dark palette, while the archive sets Teal directly: its value cannot be kept on removal. A
+    // theme colour follows Teal in the dark palette too.
+    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, [TEAL]: '#00ffff', [themeColour(s).id]: { token: TEAL } as never };
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal); }';
+    return s;
+  }
+
+  it('names the places Site styles names, and counts the uses Yours counts, for each style', () => {
+    const s = usingTeal();
+    const { value } = answer(s);
+    expect(value).toEqual(tokenUsage(s));
+    expect(value.places).toEqual(tokenUsePlaces(s));
+    const teal = value.places.get(TEAL)!;
+    expect([...teal.shared.keys()]).toEqual(['archive:notes']);
+    expect([...teal.styles.keys()]).toEqual(['color.retired']);
+    expect([...teal.dark.keys()]).toEqual([themeColour(s).id]);
+    expect([...value.places.get(OCEAN)!.components.values()]).toEqual(['Ocean band']);
+    expect(value.counts).toEqual(tokenUsageCounts(s));
+    expect(value.counts[TEAL]).toBe(4);
+    expect(value.counts[OCEAN]).toBe(1);
+    expect(value.props).toEqual(tokenPropUsageCounts(s));
+    expect(value.props[TEAL]).toBe(1);
+    expect(value.written).toEqual({ [TEAL]: ["the site's custom CSS"], [OCEAN]: [] });
+    // Ocean is set directly too, but looks the same in both palettes.
+    expect(value.darkBlocked).toEqual([TEAL]);
+    expect(s.tokens.custom.map((c) => darkBlocksKeep(s, c))).toEqual([true, false]);
+  });
+
+  it('blocks keeping a colour’s value only while a style sets it directly and the dark palette differs', () => {
+    const s = usingTeal();
+    const same = structuredClone(s);
+    same.tokens.darkOverrides = { ...same.tokens.darkOverrides, [TEAL]: '#008080' };
+    expect(answer(same).value.darkBlocked).toEqual([]);
+    // Used only through a style that follows it and a token property, never set directly: still in use, not blocked.
+    const followed = structuredClone(s);
+    const archive = tree(followed, { kind: 'archive', id: 'notes' }).tree;
+    delete archive.nodes[archive.rootIds[0]].styles!.base!.color;
+    expect(answer(followed).value.counts[TEAL]).toBe(3);
+    expect(darkBlocksKeep(followed, followed.tokens.custom[0])).toBe(false);
+    expect(answer(followed).value.darkBlocked).toEqual([]);
+  });
+
+  it('is worked out in parts, so a change or a cancel is taken between its walks', () => {
+    expect(answer(usingTeal()).parts).toBeGreaterThan(1);
   });
 });
 
