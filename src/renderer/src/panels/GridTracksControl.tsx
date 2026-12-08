@@ -92,6 +92,8 @@ export function GridTracksControl({
 
   const [asText, setAsText] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [problem, setProblem] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -108,10 +110,12 @@ export function GridTracksControl({
    * Send a value (null removes the rule), shown at once and kept until it lands or is refused. Row heights or Extra
    * column widths set to auto, however they are set, take the rule away where nothing else shows through.
    */
-  const send = (raw: string | null) => {
+  const send = (raw: string | null, opened?: number) => {
     const text = raw === null ? null : tidy(raw);
     const written = kind === 'auto' && text?.toLowerCase() === 'auto' && clears ? null : text;
-    if (written === (here === undefined ? null : tidy(String(here)))) return;
+    // The same as what shows is no change, once nothing is in flight: while a save is, this one may be what is left
+    // if that one is refused.
+    if (!sent.current.length && written === (here === undefined ? null : tidy(String(here)))) return;
     const mark = { text: written ?? '' };
     sent.current.push(mark);
     setPending(mark.text);
@@ -120,8 +124,8 @@ export function GridTracksControl({
       if (at < 0) return;
       sent.current.splice(at, 1);
       setPending(sent.current.at(-1)?.text ?? null);
-      // The tracks go back to what was saved: a popover opened on where a track moved to would edit another.
-      setOpen(null);
+      // The tracks go back to what was saved: a popover this save opened (on where a track moved to) would edit another.
+      if (opened !== undefined && openRef.current === opened) setOpen(null);
     };
     // A save that lands makes every older one moot: only it stays, until the saved value moves on.
     const landed = () => {
@@ -132,7 +136,7 @@ export function GridTracksControl({
   };
 
   /** Save a list of tracks. Returns why it cannot be written, or null once it is sent. */
-  const save = (next: TrackList): string | null => {
+  const save = (next: TrackList, opened?: number): string | null => {
     const auto = next.tracks.length === 1 && next.tracks[0].kind === 'size' && next.tracks[0].size.trim().toLowerCase() === 'auto';
     let written: string | null;
     // Row heights or Extra column widths back at auto take the rule away, where nothing else would show through;
@@ -148,7 +152,7 @@ export function GridTracksControl({
       const now = latest.current;
       if (now && now.autoFit === next.autoFit && writeTrackList(now) === written) return null;
     }
-    send(written);
+    send(written, opened);
     return null;
   };
   const change = (next: TrackList) => setProblem(save(next));
@@ -168,7 +172,7 @@ export function GridTracksControl({
     if (!l || addBlocked(l)) return;
     // A new track copies the last one, so equal columns stay equal.
     const next = { ...l, tracks: [...l.tracks, l.tracks.at(-1) ?? blank()] };
-    const error = save(next);
+    const error = save(next, next.tracks.length - 1);
     setProblem(error);
     if (!error) setOpen(next.tracks.length - 1);
   };
@@ -176,7 +180,7 @@ export function GridTracksControl({
     const l = latest.current;
     if (!l || addBlocked(l)) return;
     const tracks = [...l.tracks.slice(0, i + 1), l.tracks[i], ...l.tracks.slice(i + 1)];
-    const error = save({ ...l, tracks });
+    const error = save({ ...l, tracks }, i + 1);
     setProblem(error);
     if (!error) setOpen(i + 1);
   };
@@ -186,7 +190,7 @@ export function GridTracksControl({
     if (!l || to < 0 || to >= l.tracks.length) return;
     const tracks = [...l.tracks];
     [tracks[i], tracks[to]] = [tracks[to], tracks[i]];
-    const error = save({ ...l, tracks });
+    const error = save({ ...l, tracks }, to);
     setProblem(error);
     if (!error) setOpen(to);
   };
@@ -525,7 +529,7 @@ function TrackPopover({
   });
 
   /**
-   * Leaving it (a press outside, the page preview taking the window's focus): a field being typed in commits first, as
+   * Leaving it (a press outside): a field being typed in commits first, as
    * leaving any field does, and text it refuses keeps the popover open, with focus back on that field and its reason
    * beside it. Otherwise it closes.
    */
@@ -543,19 +547,18 @@ function TrackPopover({
       if (box.current?.contains(t) || anchor()?.contains(t)) return;
       leave.current();
     };
-    const blur = () => leave.current();
     // Focus let go to the page (a field that committed on Enter, or put its saved size back): Escape still closes it.
     const escape = (e: globalThis.KeyboardEvent) => {
+      // A key pressed inside is the popover's own (a refused field's Escape puts its size back, and lets go of focus).
+      if (box.current?.contains(e.target as Node)) return;
       if (e.key !== 'Escape' || (document.activeElement && document.activeElement !== document.body)) return;
       e.preventDefault();
       close.current(true);
     };
     window.addEventListener('pointerdown', down, true);
-    window.addEventListener('blur', blur);
     window.addEventListener('keydown', escape);
     return () => {
       window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('blur', blur);
       window.removeEventListener('keydown', escape);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

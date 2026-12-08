@@ -177,7 +177,7 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     // Enter lets go of the field: Escape still closes the popover, and focus goes back to the column.
     await page.keyboard.press('Escape');
     await popover('Column 2').waitFor({ state: 'detached' });
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-track'))).toBe('1');
+    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-track') ?? null")).toBe('1');
     await chip(/^Column 2:/).click();
     await popover('Column 2').getByRole('button', { name: 'Move earlier' }).click();
     await expect.poll(() => sets()).toContainEqual(['gridTemplate', '3fr 1fr']);
@@ -304,5 +304,7 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await columns().getByRole('button', { name: 'Add column' }).click();
     await expect.poll(() => sets()).toEqual([['gridTemplate', '1fr 1fr 1fr']]);
     await expect.poll(() => columns().textContent()).toContain('2 columns');
+    // The popover the refused Add opened goes with it.
+    await expect.poll(() => popover('Column 3').count()).toBe(0);
   });
 });

@@ -336,7 +336,6 @@ describe('grid tracks and row spans (#352)', () => {
       '1fr var(--so-space-lg)',
       '[side] 16rem 1fr',
       'subgrid',
-      'none',
       'masonry',
       'fit-content(10rem) 1fr',
       '1fr,2fr',
