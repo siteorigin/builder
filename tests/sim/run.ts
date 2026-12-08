@@ -8,7 +8,8 @@
  * - No lost update: each canonical document on disk is what the session holds, except where something the session
  *   was told of explains the difference: an external edit not yet delivered, or a save left unfinished whose journal
  *   names the document (then the disk holds the version from before or after that save, nothing else, and the journal
- *   carries or names a stored copy of every version it would write, so reopening can finish it).
+ *   carries or names a stored copy of every version it would write, so reopening can finish it; unless the journal was
+ *   reported not durable, it and those copies are also what a power loss would leave).
  * - No stale snapshot over a newer generation: an external edit stays on disk, byte for byte, until the session loads it
  *   or a conflict choice replaces it and keeps it as a listed saved copy; no save, undo or redo replaces it unseen, and
  *   none removes it with its document.
@@ -21,11 +22,13 @@
  *   redo right after an undo puts back the very bytes.
  * - A refusal changes nothing: a step refused, or a save that failed before it landed, leaves the session's documents,
  *   revision and History as they were; the revision never goes back.
- * - Every failure has its cause: a write fails only where a fault fired, a save conflicts only with an external edit,
- *   and a refusal the run gives no reason for (a retry or conflict choice that fails) stops the run.
+ * - Every failure has its cause: a write fails only where a fault that fails one fired, with its error; a save conflicts
+ *   only with an external edit of a document it writes (any document, for a page's removal, which reads the whole
+ *   project); and a refusal the run gives no reason for (a retry or conflict choice that fails) stops the run.
  * - Durable when it says so: after a command that succeeded, every file the project keeps (documents, History and its
- *   versions) is as a power loss would leave it, no journal or temporary file is left behind or would come back, and no
- *   removed document would; nothing is ever read or written off the disk, and no file is left open.
+ *   versions) is as a power loss would leave it, History on disk is the session's, no journal or temporary file is left
+ *   behind or would come back, and no removed document would; nothing is ever read or written off the disk, no file is
+ *   left open, and closing the project leaves no lock behind.
  *
  * A broken invariant throws an InvariantViolation naming the seed, the step and the trace up to it: `simulate(seed,
  * steps)` with that seed and at least that many steps replays the same run exactly, on any machine.
@@ -108,13 +111,23 @@ export const FAULT_POINTS: readonly FaultPoint[] = [
   'external-between-docs'
 ];
 
+/** The fault points that make a write fail, and the error each injects: only these may explain a failed write. */
+const THROWS: Partial<Record<FaultPoint, string>> = {
+  'journal-write': 'ENOSPC',
+  'journal-rename': 'EIO',
+  'journal-flush': 'EIO',
+  'doc-rename': 'EIO',
+  'docs-flush': 'EIO'
+};
+
 /** Fault points that need an edit of two documents. */
 const TWO_DOCS: ReadonlySet<FaultPoint> = new Set(['doc-rename', 'external-between-docs']);
 
 /**
- * When a step runs. `wait`: how long the clock runs before it (5 s unless given: History coalesces edits less than 4 s
- * apart, the sweep runs 1 s after a change, the lock's heartbeat every 30 s). `during`: how far the clock jumps while an
- * edit, undo or redo is still in flight, so the sweep, the heartbeat or a rename's retry fires part-way through it.
+ * When a step runs. `wait`: how long the clock runs before it (5 s unless given: History joins edits with the same key
+ * made less than 4 s apart, the sweep runs 1 s after a change, the lock's heartbeat every 30 s). `during`: how far the
+ * clock jumps once an edit, undo or redo has started, so the sweep, the heartbeat or a rename's retry may fire before
+ * it finishes.
  */
 export interface Timing {
   wait?: number;
@@ -122,7 +135,7 @@ export interface Timing {
 }
 
 export type Action = (
-  | { kind: 'edit'; ops: EditOperation[]; stale?: boolean; fault?: FaultPoint }
+  | { kind: 'edit'; ops: EditOperation[]; stale?: boolean; fault?: FaultPoint; coalesce?: boolean }
   | { kind: 'undo' }
   | { kind: 'redo' }
   | { kind: 'external'; path: string }
@@ -176,7 +189,9 @@ interface Before {
   state: ProjectState;
   history: HistoryFile;
   revision: number;
-  externals: number;
+  /** The external edits not yet delivered when the step began, and the documents an edit would write. */
+  externals: Set<string>;
+  writes: string[];
 }
 
 /** Outcomes that change nothing the session holds. */
@@ -268,8 +283,10 @@ class Simulation {
   private stepIndex = -1;
   /** The canonical documents no simulated step changes (the manifest, the theme's), as the run began. */
   private fixed = new Map<string, string>();
-  /** The fixture's own error diagnostics, by code and path: a step may add none. */
+  /** The fixture's own error diagnostics: a step may add none. */
   private baseline = new Set<string>();
+  /** The unfinished save's journal was reported not durable (its folder could not be flushed) and not yet settled. */
+  private journalUndurable = false;
 
   constructor(
     readonly seed: number,
@@ -305,7 +322,8 @@ class Simulation {
     return out;
   }
 
-  private history(): HistoryFile {
+  /** History as the session holds it. */
+  history(): HistoryFile {
     return inner(this.session).history;
   }
 
@@ -405,7 +423,9 @@ class Simulation {
       const pageId = r.pick(this.pages());
       const ops = [this.someOp(pageId)];
       if (r.chance(30)) ops.push(this.someOp(r.pick(this.pages())));
-      return { kind: 'edit', ops, stale: this.session.revision > 0 && r.chance(8) };
+      // Typing in one field, as the editor saves it: History joins it to the last step with the same key.
+      const coalesce = ops.length === 1 && ops[0].type === 'page.update' && r.chance(40);
+      return { kind: 'edit', ops, stale: this.session.revision > 0 && r.chance(8), ...(coalesce ? { coalesce } : {}) };
     }
     if (kind === 'external') return { kind: 'external', path: this.pagePath(r.pick(this.pages())) };
     if (kind === 'resolve') return { kind: 'resolve', path: r.pick(held).path, choice: r.chance(50) ? 'keep' : 'restore' };
@@ -425,12 +445,13 @@ class Simulation {
     this.externals.set(path, next);
   }
 
-  /** The documents an edit writes, in the order the save writes them (stateToDocs'). */
+  /** The documents an edit writes, in the order the save writes them (stateToDocs'), then those it removes. */
   private planned(ops: EditOperation[]): string[] {
     try {
       const next = stateToDocs(applyOperations(this.session.state, ops).state);
       const now = this.memory();
-      return [...next].filter(([p, t]) => now.get(p) !== t).map(([p]) => p);
+      const written = [...next].filter(([p, t]) => now.get(p) !== t).map(([p]) => p);
+      return [...written, ...[...now.keys()].filter((p) => !next.has(p))];
     } catch {
       return [];
     }
@@ -523,7 +544,11 @@ class Simulation {
           const r = await this.inFlight(
             s.apply(
               { operations: action.ops, expectedRevision: action.stale ? s.revision - 1 : s.revision },
-              { label: 'Simulated edit', source: 'user' }
+              {
+                label: 'Simulated edit',
+                source: 'user',
+                ...(action.coalesce ? { coalesceKey: `title:${(action.ops[0] as { pageId: string }).pageId}` } : {})
+              }
             ),
             action.during
           );
@@ -656,7 +681,7 @@ class Simulation {
     return new Set(
       validateState(this.session.state, { sectionLinks: false })
         .filter((d) => d.severity === 'error')
-        .map((d) => `${d.code} ${JSON.stringify((d as { path?: unknown }).path ?? '')}`)
+        .map((d) => stable(d))
     );
   }
 
@@ -697,6 +722,21 @@ class Simulation {
         );
     }
     for (const d of journal?.deletes ?? []) journaled.set(d.path, new Set([d.before, null]));
+    // An unfinished save whose journal was placed and flushed (all but one whose folder flush failed): a power loss now
+    // must leave that journal, and every version it names but does not carry, as they are, or reopening cannot finish it.
+    if (rec.outcome === 'not-durable' && rec.kind === 'unfinished') this.journalUndurable = true;
+    if (!inner(s).unsettled) this.journalUndurable = false;
+    if (journal && !this.journalUndurable) {
+      const durable = this.disk.durableFiles();
+      if (!durable.get(JOURNAL)?.equals(this.disk.read(JOURNAL)!))
+        this.fail("The unfinished save's journal would not survive a power loss as it is, though it was reported in place.");
+      for (const w of journal.writes) {
+        if (journal.versions?.[w.blob] !== undefined) continue;
+        const blob = `.siteorigin/history/blobs/${w.blob}.json`;
+        if (!durable.get(blob)?.equals(this.disk.read(blob)!))
+          this.fail(`${w.path}: the version the unfinished save's journal names would not survive a power loss.`);
+      }
+    }
     // Every path an external edit was made to, too: one whose document is gone from disk and session alike was lost.
     for (const p of new Set([...disk.keys(), ...memory.keys(), ...this.externals.keys()])) {
       const onDisk = disk.get(p) ?? null;
@@ -726,7 +766,7 @@ class Simulation {
     if (added.length) this.fail(`The project has errors the fixture did not: ${added.join('; ')}`);
     // The documents no step edits (the manifest, the theme's) stay exactly as the run began, on disk and in the session:
     // they are not in the trace, so a change to them must stop the run here.
-    for (const p of new Set([...disk.keys(), ...memory.keys()])) {
+    for (const p of new Set([...disk.keys(), ...memory.keys(), ...this.fixed.keys()])) {
       if (TRACED.test(p)) continue;
       const was = this.fixed.get(p);
       if (was === undefined || memory.get(p) !== was || disk.get(p) !== was) this.fail(`${p}: changed, though no step edits it.`);
@@ -756,6 +796,14 @@ class Simulation {
             `${p}: visible but ${kept === undefined ? 'not in its folder as flushed' : 'not flushed'}, after a command that succeeded.`
           );
       }
+      // History as stored is History as the session has it.
+      const stored = this.disk.readText('.siteorigin/history/history.json');
+      const h = this.history();
+      if (stored !== null) {
+        const file = JSON.parse(stored) as HistoryFile;
+        if (file.cursor !== h.cursor || stable(file.entries) !== stable(h.entries))
+          this.fail('History on disk is not the History the session holds, after a command that succeeded.');
+      }
       // A removed document must stay removed. (An unused version the sweep deletes may come back: the next sweep takes it.)
       for (const p of durable.keys())
         if (isCanonicalPath(p) && this.disk.read(p) === null) this.fail(`${p}: removed, but a power loss would bring it back.`);
@@ -770,9 +818,17 @@ class Simulation {
 
     // Every failure has its cause in the run: a write fails only where a fault fired, a save conflicts only with an
     // external edit there is, and nothing is refused for a reason the run never gave.
-    if (thrown && !(rec.fault && rec.fired)) this.fail(`A command failed to write (${rec.code}) with no fault that fired.`);
-    if (rec.outcome === 'conflict' && !before.externals && !this.externals.size)
-      this.fail('A save was refused as a conflict with no external edit for it to conflict with.');
+    const injected = rec.fault ? THROWS[rec.fault as FaultPoint] : undefined;
+    if (thrown && !(injected && rec.fired && rec.code === injected))
+      this.fail(`A command failed to write (${rec.code}) where no fault that fails a write with it fired.`);
+    // A page's removal reads the whole project (readsWholeProject in session.ts: it points every link to the page, or is
+    // refused by one), so any document changed outside explains its conflict; any other edit, one it writes.
+    const wholeProject = action?.kind === 'edit' && action.ops.some((o) => o.type === 'page.remove');
+    const reaches = wholeProject ? [...new Set([...before.externals, ...this.externals.keys()])] : before.writes;
+    if (rec.outcome === 'conflict' && !reaches.some((p) => before.externals.has(p) || this.externals.has(p)))
+      this.fail(
+        `A save was refused as a conflict with no external edit of a document it writes (it writes ${before.writes.join(', ') || 'nothing'}; external edits: ${[...new Set([...before.externals, ...this.externals.keys()])].join(', ') || 'none'}).`
+      );
     if (UNEXPLAINED.has(rec.outcome)) this.fail(`A ${rec.outcome} step (${rec.code ?? 'no code'}) that nothing in the run explains.`);
 
     // A refusal, or a write that failed before it took the session's place, leaves everything the session holds as it
@@ -829,7 +885,7 @@ class Simulation {
    */
   private expectEdit(prior: ProjectState, ops: EditOperation[]) {
     const want = structuredClone(prior);
-    const made = new Map<string, string>();
+    const made = new Map<string, { title: string; route: string }>();
     for (const op of ops) {
       const o = op as {
         type: string;
@@ -837,34 +893,53 @@ class Simulation {
         owner?: { id: string };
         nodeId?: string;
         title?: string;
+        route?: string;
         name?: string;
         locked?: boolean;
       };
       const pageId = o.pageId ?? o.owner?.id ?? '';
-      if (o.type === 'page.create') made.set(pageId, o.title ?? '');
-      else if (o.type === 'page.remove') {
+      if (o.type === 'page.create') {
+        made.set(pageId, { title: o.title ?? '', route: o.route ?? '' });
+        continue;
+      }
+      if (o.type === 'page.remove') {
         delete want.pages[pageId];
         made.delete(pageId);
-      } else {
-        const page = want.pages[pageId];
-        if (!page) this.fail(`An edit of ${pageId}, a page that was not there, was saved.`);
-        if (o.type === 'page.update') page.title = o.title!;
-        const node = o.nodeId ? (page.nodes[o.nodeId] as { name?: string; locked?: boolean } | undefined) : undefined;
-        if (o.nodeId && !node) this.fail(`An edit of ${o.nodeId}, a node that was not there, was saved.`);
-        if (o.type === 'node.rename') node!.name = o.name;
-        if (o.type === 'node.setLocked') {
-          if (o.locked) node!.locked = true;
-          else delete node!.locked;
-        }
+        continue;
       }
+      const page = want.pages[pageId] as unknown as Record<string, unknown> & {
+        nodes: Record<string, { name?: string; locked?: boolean }>;
+      };
+      if (!page) this.fail(`An edit of ${pageId}, a page that was not there, was saved.`);
+      if (o.type === 'page.update') {
+        // Every field the operation gives, as it gives it.
+        const { type: _type, pageId: _pageId, ...fields } = op as unknown as Record<string, unknown>;
+        Object.assign(page, fields);
+        continue;
+      }
+      const node = o.nodeId ? page.nodes[o.nodeId] : undefined;
+      if (!node) this.fail(`An edit of ${o.nodeId}, a node that was not there, was saved.`);
+      if (o.type === 'node.rename') node.name = o.name;
+      else if (o.type === 'node.setLocked') {
+        if (o.locked) node.locked = true;
+        else delete node.locked;
+      } else this.fail(`The simulator cannot say what a ${o.type} should leave: give it an expectation before scripting one.`);
     }
     const state = structuredClone(this.session.state);
-    for (const [id, title] of made) {
-      if (state.pages[id]?.title !== title) this.fail(`${id} was not saved as made, titled "${title}".`);
+    // A page made is new and empty, at the route it was given; it goes into the page list and nothing else of the site.
+    for (const [id, { title, route }] of made) {
+      const page = state.pages[id];
+      if (!page || page.title !== title || page.route !== route || page.rootIds.length || Object.keys(page.nodes).length)
+        this.fail(`${id} was not saved as made: a new, empty page titled "${title}" at ${route}.`);
       delete state.pages[id];
     }
-    const structural = ops.some((o) => o.type === 'page.create' || o.type === 'page.remove');
-    const strip = (st: ProjectState) => (structural ? { ...st, site: null } : st);
+    const order = (st: ProjectState) => [...st.site.pageOrder].sort();
+    const listed = order(want)
+      .filter((id) => id in want.pages)
+      .concat([...made.keys()])
+      .sort();
+    if (stable(order(state)) !== stable(listed)) this.fail(`The page list is ${order(state).join(', ')}, not ${listed.join(', ')}.`);
+    const strip = (st: ProjectState) => ({ ...st, site: { ...st.site, pageOrder: null } });
     if (stable(strip(state)) !== stable(strip(want))) {
       const differs = [...new Set([...Object.keys(want.pages), ...Object.keys(state.pages)])].filter(
         (id) => stable(want.pages[id] ?? null) !== stable(state.pages[id] ?? null)
@@ -902,7 +977,8 @@ class Simulation {
       state: structuredClone(this.session.state),
       history: structuredClone(this.history()),
       revision: this.session.revision,
-      externals: this.externals.size
+      externals: new Set(this.externals.keys()),
+      writes: action.kind === 'edit' ? this.planned(action.ops) : []
     };
     const rec = await this.perform(action);
     await drain();
@@ -944,6 +1020,7 @@ class Simulation {
       a: action.kind,
       w: what,
       stale: action.kind === 'edit' && action.stale ? 1 : 0,
+      join: action.kind === 'edit' && action.coalesce ? 1 : 0,
       t: [action.wait ?? 5_000, action.during ?? 0],
       o: rec.outcome,
       code: rec.code ?? '',
@@ -1000,6 +1077,8 @@ export async function simulate(seed: number, steps: number, script?: (sim: Simul
     else for (let i = 0; i < steps; i++) await sim.step(i);
     await sim.close();
     closed = true;
+    const left = disk.files('.siteorigin').filter((p) => VOLATILE.test(p));
+    if (left.length) sim.fail(`Closing the project left its lock behind: ${left.join(', ')}`);
     if (disk.violations.length) sim.fail(`Off the simulated disk: ${disk.violations.join('; ')}`);
     if (disk.openHandles) sim.fail(`${disk.openHandles} file handles were left open after closing.`);
   } finally {

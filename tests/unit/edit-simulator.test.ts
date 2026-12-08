@@ -24,9 +24,11 @@ const JOURNAL = '.siteorigin/journal.json';
  * there was a save) changes it: read the trace the failure prints, and pin the new digest once it is what the change
  * meant. It must never differ between machines or operating systems.
  */
-const PINNED = { seed: 1, steps: 40, digest: '66651348950ed404468e3f9912ff2990e605ff9971cef517601de396c9968e5f' };
+const PINNED = { seed: 1, steps: 40, digest: '281d47ac364de34b60a028ffc6b455247807ccecdf92cdb646e875abd68b1dd5' };
 
 const title = (pageId: string, value: string) => ({ type: 'page.update', pageId, title: value }) as EditOperation;
+/** `text`, a page document, with its title changed: the bytes a save of that title alone writes. */
+const withTitle = (text: string, value: string) => JSON.stringify({ ...JSON.parse(text), title: value }, null, 2) + '\n';
 const titleOf = (sim: Simulation, path: string) => (JSON.parse(sim.disk.readText(path) ?? '{}') as { title?: string }).title;
 
 /** Run `script` against a fresh simulation of seed 1, its invariants checked after every step it takes. */
@@ -207,6 +209,7 @@ describe('a save stopped at each fault point', () => {
       const homeDoc = `siteorigin/pages/${home}.json`;
       const homeTitle = titleOf(sim, homeDoc);
       const revision = sim.session.revision;
+      const steps = sim.history().entries.length;
       expect(await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'doc-rename' })).toMatchObject(
         {
           outcome: 'write-failed',
@@ -219,6 +222,7 @@ describe('a save stopped at each fault point', () => {
       expect(sim.session.revision).toBe(revision);
       expect(await sim.step(1, { kind: 'retry' })).toMatchObject({ outcome: 'retried' });
       expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual(['Home 2', 'About 2']);
+      expect(sim.history().entries.length).toBe(steps + 1);
       // The finished save is in History, as one step: undoing it takes both documents back.
       expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
       expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual([homeTitle, 'About']);
@@ -284,6 +288,7 @@ describe('an external edit racing a save', () => {
       [`siteorigin/pages/${home}.json`, 'Home 2'],
       [ABOUT_DOC, 'About 2']
     ]);
+    const was = new Map([...intended.keys()].map((p) => [p, sim.disk.readText(p)!]));
     const rec = await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'external-between-docs' });
     expect(rec).toMatchObject({ outcome: 'conflict', kind: 'unfinished', fired: true });
     const [[path, text]] = [...sim.externals];
@@ -291,16 +296,16 @@ describe('an external edit racing a save', () => {
     expect(await sim.step(1, { kind: 'retry' })).toMatchObject({ outcome: 'retried' });
     // The retry finishes the save everywhere but the document saved meanwhile, which it holds in conflict.
     expect(sim.disk.readText(path)).toBe(text);
-    expect(titleOf(sim, other)).toBe(intended.get(other));
+    expect(sim.disk.readText(other)).toBe(withTitle(was.get(other)!, intended.get(other)!));
     expect(sim.session.conflicts.find((c) => c.path === path)?.kind).toBe('canonical');
-    return { path, text, mine: intended.get(path)! };
+    return { path, text, mine: withTitle(was.get(path)!, intended.get(path)!) };
   }
 
   it('saved between two documents, it is never replaced: the retry holds it, and restoring puts the save back with a copy', () =>
     scripted(async (sim, home) => {
       const { path, text, mine } = await raced(sim, home);
       expect(await sim.step(2, { kind: 'resolve', path, choice: 'restore' })).toMatchObject({ outcome: 'conflict-resolved' });
-      expect(titleOf(sim, path)).toBe(mine);
+      expect(sim.disk.readText(path)).toBe(mine);
       const kept = sim.savedCopies().filter((c) => c.path === path && c.side === 'external');
       expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([text]);
       expect(sim.session.conflicts).toEqual([]);
@@ -309,10 +314,13 @@ describe('an external edit racing a save', () => {
 
   it('saved between two documents and kept, it stays on disk and becomes what the session holds', () =>
     scripted(async (sim, home) => {
-      const { path, text } = await raced(sim, home);
+      const { path, text, mine } = await raced(sim, home);
       expect(await sim.step(2, { kind: 'resolve', path, choice: 'keep' })).toMatchObject({ outcome: 'conflict-resolved' });
       expect(sim.disk.readText(path)).toBe(text);
       expect(sim.memory().get(path)).toBe(text);
+      // The session's own version is kept as a saved copy, byte for byte, before the external one takes its place.
+      const kept = sim.savedCopies().filter((c) => c.path === path && c.side === 'builder');
+      expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([mine]);
       expect(sim.externals.size).toBe(0);
       expect(sim.session.conflicts).toEqual([]);
       expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });

@@ -622,6 +622,8 @@ export class VirtualDisk {
     const at = this.place(path);
     const abs = resolvePath(String(path instanceof URL ? fileURLToPath(path) : path));
     if (at.kind === 'inside') return { parts: at.parts, rel: at.rel, abs };
+    // The other operand of a rename or link that names the disk: off it, it would move a file across the boundary.
+    if (at.kind === 'outside' && this.armed) this.violation(`${syscall} across the simulated disk's boundary: ${abs}`);
     // The root's own parents are there, and nothing else is: the disk holds one folder.
     throw failure(at.kind === 'above' ? 'EACCES' : 'ENOENT', syscall, abs);
   }

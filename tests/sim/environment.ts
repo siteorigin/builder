@@ -143,7 +143,7 @@ export async function settle<T>(work: Promise<T>, limit = 400): Promise<T> {
       // Nothing to wait for but work already queued: give it more turns before calling it stuck.
       await drain(20);
       if (done) break;
-      throw new Error('A simulated command is waiting on something that will never come (no timer is pending).');
+      if (!vi.getTimerCount()) throw new Error('A simulated command is waiting on something that will never come (no timer is pending).');
     }
     await vi.advanceTimersToNextTimerAsync();
   }
