@@ -33,8 +33,11 @@ import {
 export interface PictureHost {
   url(attachmentId: string): string | null;
   name(attachmentId: string): string | null;
-  /** Ask the writer for a photo to place; its attachment ID, or null. */
-  pick(): Promise<string | null>;
+  /**
+   * Ask the writer for a photo to place; its attachment ID, or null. Absent when the link takes no attached photos
+   * (GrantScope.allowAttachments): nothing offers to place one then.
+   */
+  pick: (() => Promise<string | null>) | null;
 }
 
 const BLOCK_TYPES: { value: TextType | ListType | 'pre'; label: string }[] = [
@@ -101,7 +104,7 @@ export class RichTextEditor {
       types: new Set(options.types ?? BLOCK_TYPES.map((t) => t.value)),
       code: options.code ?? true,
       links: options.links ?? true,
-      photos: options.photos ?? true,
+      photos: (options.photos ?? true) && !!host.pick,
       tables: options.tables ?? true,
       rules: options.rules ?? true,
       nesting: options.nesting ?? true,
@@ -855,7 +858,7 @@ export class RichTextEditor {
   }
 
   private async insertPhoto(): Promise<void> {
-    const attachmentId = await this.host.pick();
+    const attachmentId = await this.host.pick?.();
     if (attachmentId) this.insert({ type: 'image', image: { source: { attachmentId }, alt: '' } });
   }
 }

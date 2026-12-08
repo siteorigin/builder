@@ -2318,6 +2318,18 @@ function registerIpc() {
   handle('project:mediaHostReplace', (request: unknown, opening: unknown) => controller.mediaHostReplace(request, opening));
   handle('project:mediaHostRename', (request: unknown, opening: unknown) => controller.mediaHostRename(request, opening));
   handle('project:mediaHostDelete', (request: unknown, opening: unknown) => controller.mediaHostDelete(request, opening));
+  // The Contributors dialog (#4344): each request checks its opening, and its objects in full, in the controller.
+  handle('project:editorialContributors', (opening: unknown, refresh: unknown) => controller.editorialContributors(opening, refresh));
+  handle('project:editorialTargets', (opening: unknown) => controller.editorialTargets(opening));
+  handle('project:editorialEnable', (opening: unknown) => controller.editorialEnable(opening));
+  handle('project:editorialRebind', (opening: unknown) => controller.editorialRebind(opening));
+  handle('project:editorialIssue', (opening: unknown, draft: unknown) => controller.editorialIssue(opening, draft));
+  handle('project:editorialReissue', (opening: unknown, ref: unknown) => controller.editorialReissue(opening, ref));
+  handle('project:editorialSetTrust', (opening: unknown, ref: unknown, trust: unknown) =>
+    controller.editorialSetTrust(opening, ref, trust)
+  );
+  handle('project:editorialRevoke', (opening: unknown, ref: unknown) => controller.editorialRevoke(opening, ref));
+  handle('project:editorialCopyLink', (opening: unknown, ref: unknown) => controller.editorialCopyLink(opening, ref));
   // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
   handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
   handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));

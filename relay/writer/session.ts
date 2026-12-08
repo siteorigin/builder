@@ -115,17 +115,21 @@ export async function openSession<D extends WriterDraft>(
 
   // ---- Photos ----
 
+  /** Whether the link takes attached photos (GrantScope.allowAttachments): without, nothing offers to attach one. */
+  const photosAllowed = grant.invitation.grant.scope.allowAttachments;
   const pictures: PictureHost = {
     url: (id) => urls.get(id) ?? null,
     name: (id) => attachments.find((a) => a.attachmentId === id)?.name ?? null,
-    pick: () =>
-      pictureDialog(
-        attachments.map((a) => ({ attachmentId: a.attachmentId, name: a.name, url: urls.get(a.attachmentId) ?? null })),
-        async (file) => {
-          const added = await attach(file);
-          return typeof added === 'string' ? { problem: added } : { attachmentId: added.attachmentId };
-        }
-      )
+    pick: !photosAllowed
+      ? null
+      : () =>
+          pictureDialog(
+            attachments.map((a) => ({ attachmentId: a.attachmentId, name: a.name, url: urls.get(a.attachmentId) ?? null })),
+            async (file) => {
+              const added = await attach(file);
+              return typeof added === 'string' ? { problem: added } : { attachmentId: added.attachmentId };
+            }
+          )
   };
 
   const photoProblem = h('p', { class: 'field-error', role: 'alert', hidden: true });
@@ -227,7 +231,7 @@ export async function openSession<D extends WriterDraft>(
 
   const photos = h(
     'section',
-    { class: 'form-section' },
+    { class: 'form-section', hidden: !photosAllowed },
     h('h2', { class: 'section-title' }, 'Photos'),
     h(
       'p',

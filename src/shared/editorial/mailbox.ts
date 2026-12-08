@@ -3,7 +3,15 @@ import { checkRelayUrl } from '../live/relay-url';
 import { parseFragment } from './bootstrap';
 import { b64Length, digest64, fixedBytes, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
 import { chunksFor } from './frames';
-import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENTS, MAX_STRUCTURED_BYTES } from './limits';
+import {
+  CHUNK_BYTES,
+  EDITORIAL_VERSION,
+  GCM_TAG_BYTES,
+  MAX_ATTACHMENT_CHUNKS,
+  MAX_ATTACHMENTS,
+  MAX_GRANTS,
+  MAX_STRUCTURED_BYTES
+} from './limits';
 import { signBytes, signingKeyId, verifySignature, type SigningKeyPair } from './signatures';
 import {
   DECISION_ENVELOPE_SCHEMA,
@@ -92,6 +100,7 @@ export const MAILBOX_OPERATIONS = [
   'challenges',
   'grants/register',
   'grants/revoke',
+  'grants/status',
   'invites/open',
   'invites/challenge',
   'invites/claim',
@@ -368,6 +377,17 @@ export const BODY_FRAMES_SCHEMA = z.array(FRAME_SCHEMA).min(1).max(chunksFor(MAX
 export const REGISTER_DATA_SCHEMA = z.strictObject({ registration: GRANT_REGISTRATION_SCHEMA, sealed: SEALED_INVITE_SCHEMA });
 /** `grants/revoke` (owner): end a grant's current generation now. */
 export const REVOKE_DATA_SCHEMA = z.strictObject({ grantId: ID_SCHEMA, generation: GENERATION_SCHEMA });
+/**
+ * `grants/status` (owner, #4344): how the mailbox holds these grants now (GRANT_STATUS_SCHEMA), so the owner sees a
+ * link claimed before any work comes from it. Each grant once.
+ */
+export const GRANT_STATUS_DATA_SCHEMA = z.strictObject({
+  grantIds: z
+    .array(ID_SCHEMA)
+    .min(1)
+    .max(MAX_GRANTS)
+    .refine((ids) => new Set(ids).size === ids.length, 'A grant is named twice.')
+});
 /** `invites/open` and `invites/challenge` (anyone holding the link): the lookup ID its secret yields. */
 export const LOOKUP_DATA_SCHEMA = z.strictObject({ lookupId: DIGEST_SCHEMA });
 /** `invites/claim`: the device's claim, signed with the link's key and its own. */
@@ -556,6 +576,8 @@ export const GRANT_STATUS_SCHEMA = z.strictObject({
   expiresAt: TIME_SCHEMA
 });
 export type GrantStatus = z.infer<typeof GRANT_STATUS_SCHEMA>;
+/** What `grants/status` answers: each grant named that the mailbox holds, as it holds it; one it never saw is left out. */
+export const GRANT_STATUSES_SCHEMA = z.strictObject({ grants: z.array(GRANT_STATUS_SCHEMA).max(MAX_GRANTS) });
 
 /** What `invites/open` answers while the link is unclaimed: the owner's registration of its grant and the sealed invitation. */
 export const INVITE_RESPONSE_SCHEMA = z.strictObject({ registration: GRANT_REGISTRATION_SCHEMA, sealed: SEALED_INVITE_SCHEMA });
@@ -602,6 +624,7 @@ export const MAILBOX_ERRORS = [
   'conflict',
   'invalid_message',
   'attachments_unsupported',
+  'attachments_not_allowed',
   'upload_incomplete',
   'upload_busy',
   'storage_unavailable',

@@ -52,7 +52,7 @@ The API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contributo
 | `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. Roughly 4 attempts a minute from one client address. |
 | `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. Asked for with the owner's or the bound device's own key, so no one else can use up its few open challenges; each attempt at a request names itself, and the same attempt sent again is answered with the challenge it was given. |
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
-| `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |
+| `POST /grants/register`, `/grants/revoke`, `/grants/status`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, see which links were claimed, collect messages under the consumer lease, and decide. |
 | `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
 | `POST /submissions/status` | A bound device's: where its own submissions are, by ID: queued (with the receipt), received once the owner's Builder acknowledged it, or unknown to it. |
 

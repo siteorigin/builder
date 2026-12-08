@@ -90,6 +90,7 @@ import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
+import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
 // the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
 // the dialog's code loads.
@@ -888,6 +889,7 @@ export function Editor() {
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  useMovedContributorsNotice(opening);
   const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null } | null>(null);
   // When high View zoom leaves room for one panel and the editing area (#2153), the right side's one panel (the dock or
   // the AI column) stays, and the sidebar gives way: resizing never shows or hides a right-side panel by itself (#3008).
@@ -1860,6 +1862,9 @@ export function Editor() {
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}
       {modal?.kind === 'export' && <ExportModal />}
+      {modal?.kind === 'contributors' && modal.opening === opening && (
+        <ContributorsDialog opening={modal.opening} collectionId={modal.collectionId} />
+      )}
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
       <RegionCapture />

@@ -24,11 +24,13 @@ import {
   EDITORIAL_KEYS_FILE,
   EditorialKeyError,
   effectiveExpiry,
+  generationOf,
   newOwnerKeys,
   NO_TRUST,
   type OwnerKeys,
   type StoredGrant
 } from '../../src/main/editorial/keys';
+import { MAX_GRANTS } from '../../src/shared/editorial/limits';
 import { isCredentialFile, isPrivateFileName } from '../../src/main/project/private-files';
 import { createInvitation } from '../../src/shared/editorial/bootstrap';
 import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS } from '../../src/shared/editorial/mailbox';
@@ -371,6 +373,154 @@ describe('grants', () => {
     // Claimed under a challenge that lapsed at day 1: no later than 30 days from two minutes before it.
     const claimed = { ...grant, registration: { header: { grant: { expiresAt: 400 * DAY } } } } as unknown as StoredGrant;
     expect(effectiveExpiry({ ...claimed, claimedBefore: DAY })).toBe(DAY - MAILBOX_CHALLENGE_MS + CLAIMED_GRANT_MS);
+  });
+
+  it('keeps a generation a reissue replaced for intake, as issued, unless it was revoked', async () => {
+    // On the clock the store prunes by: a replaced generation is kept until the relay can hold nothing from it.
+    const world = await makeWorld({ writerRole: 'author', now: Date.now() });
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const at = async (generation: number) => {
+      const invitation = {
+        ...world.writer.invitation,
+        grant: { ...world.writer.invitation.grant, scope: { ...world.writer.invitation.grant.scope, generation } }
+      };
+      return (await createInvitation(invitation, world.owner.signing)).registration;
+    };
+    const grant = async (generation: number, over: Partial<StoredGrant> = {}): Promise<StoredGrant> => ({
+      registration: await at(generation),
+      briefs: [world.brief],
+      deviceKey: null,
+      claimedBefore: null,
+      revoked: false,
+      policy: { autoAccept: true, autoDeploy: null },
+      ...over
+    });
+    const id = world.writer.scope.grantId;
+    const kept = async () => (await store().authority(site))!.grants[0];
+    await store().putGrant(site, await grant(1, { deviceKey: world.writer.device.publicKey, claimedBefore: 1000 }));
+    // What a caller says was replaced is never taken: the store keeps that itself.
+    const second = await grant(2);
+    await store().putGrant(site, { ...second, retired: [{ ...(await grant(1)), retiredAt: 1 }] as never });
+    let g = await kept();
+    expect(g.registration.header.grant.generation).toBe(2);
+    expect(g.retired).toHaveLength(1);
+    expect(g.retired![0]).toMatchObject({ deviceKey: world.writer.device.publicKey, claimedBefore: 1000 });
+    expect(g.retired![0].retiredAt).toBeGreaterThan(1);
+    // Looked up by generation: the grant itself, or the one it replaced as it was issued, trusted with nothing.
+    expect(generationOf(g, 2)).toBe(g);
+    expect(generationOf(g, 1)).toMatchObject({ registration: { header: { grant: { generation: 1 } } }, policy: NO_TRUST, revoked: false });
+    expect(generationOf(g, 3)).toBeNull();
+    // What it learns of the replaced one is kept; what was issued with it never changes.
+    await store().updateGrant(site, id, 2, (x) => void (x.retired![0].claimedBefore = 2000));
+    expect((await kept()).retired![0].claimedBefore).toBe(2000);
+    await expect(store().updateGrant(site, id, 2, (x) => void (x.retired![0].briefs = []))).rejects.toThrow();
+    await expect(store().updateGrant(site, id, 2, (x) => void (x.retired = []))).rejects.toThrow('kept as they were issued');
+    await expect(store().updateGrant(site, id, 2, (x) => void (x.retired![0].retiredAt = 5))).rejects.toThrow('kept as they were issued');
+
+    // A revoked grant refuses the generations it replaced too.
+    await store().updateGrant(site, id, 2, (x) => void (x.revoked = true));
+    expect(generationOf(await kept(), 1)).toMatchObject({ revoked: true });
+    // Replaced, it keeps none of them: the owner refused that work for good, and a fresh link never takes it back.
+    await store().putGrant(site, await grant(3));
+    g = await kept();
+    expect(g.retired).toBeUndefined();
+    expect(generationOf(g, 1)).toBeNull();
+    expect(generationOf(g, 2)).toBeNull();
+    // Four kept at most: one more replacement while they may still hold work is refused, never one of them let go.
+    for (const n of [4, 5, 6, 7]) await store().putGrant(site, await grant(n));
+    const generations = async () => (await kept()).retired!.map((r) => r.registration.header.grant.generation);
+    expect(await generations()).toEqual([3, 4, 5, 6]);
+    await expect(store().putGrant(site, await grant(8))).rejects.toThrow(
+      /Give them a fresh link after (\d+ \w+|\w+ \d+), or make a new link for them now\./
+    );
+    expect((await kept()).registration.header.grant.generation).toBe(7);
+    expect(await generations()).toEqual([3, 4, 5, 6]);
+  });
+
+  it('lets a replaced generation go only once the relay can hold nothing from it', async () => {
+    const world = await makeWorld({ writerRole: 'author', now: Date.now() });
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const DAY = 24 * 60 * 60_000;
+    // A generation whose signed end was `ago` before now.
+    const grant = async (generation: number, ago: number): Promise<StoredGrant> => {
+      const scope = { ...world.writer.invitation.grant.scope, generation, expiresAt: Date.now() - ago };
+      const invitation = { ...world.writer.invitation, grant: { ...world.writer.invitation.grant, scope } };
+      return {
+        registration: (await createInvitation(invitation, world.owner.signing)).registration,
+        briefs: [world.brief],
+        // Claimed long ago: it stopped taking work 30 days after, well before its signed end.
+        deviceKey: world.writer.device.publicKey,
+        claimedBefore: Date.now() - 60 * DAY,
+        revoked: false,
+        policy: NO_TRUST
+      };
+    };
+    const generations = async () =>
+      ((await store().authority(site))!.grants[0].retired ?? []).map((r) => r.registration.header.grant.generation);
+    // Signed to end 30½ days ago: by a relay clock a little ahead of this one, what it sent may still be held there.
+    await store().putGrant(site, await grant(1, 30.5 * DAY));
+    // Signed to end 32 days ago: nothing from it can be at the relay now, however it was claimed.
+    await store().putGrant(site, await grant(2, 32 * DAY));
+    expect(await generations()).toEqual([1]);
+    await store().putGrant(site, await grant(3, -DAY));
+    expect(await generations()).toEqual([1]);
+  });
+
+  it('makes room for a new grant from those the owner says are spent, oldest first, only as it keeps one', async () => {
+    const world = await makeWorld();
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const grant = async (name: string): Promise<StoredGrant> => {
+      const invitation = {
+        ...world.writer.invitation,
+        grant: { ...world.writer.invitation.grant, scope: { ...world.writer.invitation.grant.scope, grantId: newId() } }
+      };
+      return {
+        registration: (await createInvitation(invitation, world.owner.signing)).registration,
+        briefs: [world.brief],
+        name,
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST
+      };
+    };
+    const names = async () => (await store().authority(site))!.grants.map((g) => g.name);
+    // Room is made only when the store is full.
+    await store().putGrant(site, await grant('w0'), undefined, () => true);
+    for (let i = 1; i < MAX_GRANTS; i++) await store().putGrant(site, await grant(`w${i}`), undefined, () => true);
+    expect(await names()).toHaveLength(MAX_GRANTS);
+    expect((await names())[0]).toBe('w0');
+    const spent = (g: StoredGrant) => g.name === 'w3' || g.name === 'w5';
+    // None spent: refused, in the owner's words.
+    await expect(store().putGrant(site, await grant('new'), undefined, () => false)).rejects.toThrow('as many working links');
+    // Refused by its check: nothing goes.
+    await expect(
+      store().putGrant(
+        site,
+        await grant('new'),
+        () => {
+          throw new EditorialKeyError('No.');
+        },
+        spent
+      )
+    ).rejects.toThrow('No.');
+    expect(await names()).toHaveLength(MAX_GRANTS);
+    expect(await names()).toContain('w3');
+    // Kept: the oldest spent one goes, and only it.
+    await store().putGrant(site, await grant('new'), undefined, spent);
+    const now = await names();
+    expect(now).toHaveLength(MAX_GRANTS);
+    expect(now).not.toContain('w3');
+    expect(now).toContain('w5');
+    expect(now[now.length - 1]).toBe('new');
+    // A copy of the folder takes nothing away.
+    const copy = { ...site, dir: join(root, 'copy') };
+    cpSync(site.dir, copy.dir, { recursive: true });
+    await expect(store().putGrant(copy, await grant('other'), undefined, spent)).rejects.toThrow();
+    expect(await names()).toEqual(now);
   });
 
   it('forgets a mailbox and everything kept for it', async () => {

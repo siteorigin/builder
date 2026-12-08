@@ -11,7 +11,9 @@ import type { ClaimChallenge } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { InvitationPayload } from '../../src/shared/editorial/briefs';
 import type { SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import type { MailboxTransport } from '../../src/main/editorial/mailbox-client';
 import { entryBody, picture, type World } from './editorial-fixtures';
+import { randomAddress, type Relay } from './relay-harness';
 
 /**
  * Sealed messages and links for the contributor mailbox's tests, made with the protocol's own code: a writer's
@@ -91,4 +93,39 @@ export async function lookupIdOf(fragment: string, mailboxId: string): Promise<s
 export async function claimFor(fragment: string, challenge: ClaimChallenge, device: SigningKeyPair): Promise<SignedDeviceClaim> {
   const keys = await deriveBootstrapKeys(parseFragment(fragment)!, challenge.mailboxId);
   return signDeviceClaim(keys, device, { ...challenge, deviceKey: device.publicKey });
+}
+
+/** The owner's Builder's way to the relay: its requests and its wakeup socket, through the simulator. */
+export function relayTransport(relay: Relay): MailboxTransport {
+  return {
+    fetch: (url, init) =>
+      relay.fetch(url, { method: init.method, headers: { ...init.headers, 'cf-connecting-ip': randomAddress() }, body: init.body }),
+    socket(url, events) {
+      let ws: NonNullable<Awaited<ReturnType<Relay['fetch']>>['webSocket']> | null = null;
+      let closed = false;
+      void relay.fetch(url.replace(/^ws/, 'http'), { headers: { upgrade: 'websocket' } }).then(
+        (response) => {
+          const socket = response.webSocket!;
+          ws = socket;
+          socket.accept();
+          socket.addEventListener('message', (e) => events.message(String(e.data)));
+          socket.addEventListener('close', (e) => events.close(e.code, e.reason));
+          if (closed) socket.close();
+          else events.open();
+        },
+        (e: unknown) => events.close(1006, String(e))
+      );
+      return {
+        send: (text) => ws?.send(text),
+        close: () => {
+          closed = true;
+          try {
+            ws?.close();
+          } catch {
+            // Closed already.
+          }
+        }
+      };
+    }
+  };
 }

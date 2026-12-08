@@ -5941,6 +5941,29 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/collection-jumps-browser.test.ts', kind: 'unit' }
     ]
   },
+  {
+    id: 'posts.contributor-links',
+    area: 'posts',
+    intent: 'Give a writer a link to draft posts or pages, and copy, reissue, trust or revoke it (#4344)',
+    start: 'Business site with a Stories collection, its contributor links turned on',
+    routes: ['item:Posts:Contributor links…', 'panel:Share › Contributor links…', 'dialog:Contributor links › New link'],
+    outcome:
+      'A link is made from what the owner chose and copied by the main process; each link shows whether the relay has it and whether a browser opened it, offers only the controls it allows, and takes Auto-accept and Auto-deploy only as its role and the project’s host allow',
+    scenario: 'unit fixtures · none',
+    proof: [
+      {
+        test: 'tests/unit/contributors-dialog-browser.test.ts',
+        kind: 'unit',
+        step: 'makes a link from what the owner chose, shows it, then copies it'
+      },
+      {
+        test: 'tests/unit/editorial-contributors.test.ts',
+        kind: 'unit',
+        step: 'turns them on, issues one the owner copies, sees a browser claim it, and gives the writer a fresh one'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script makes a contributor link in the built app', owner: 'posts' }]
+  },
   // ---- settings ----
   {
     id: 'settings.provider',

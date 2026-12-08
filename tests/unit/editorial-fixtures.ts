@@ -201,6 +201,7 @@ export async function makeWorld(
     role: 'editor',
     keyId: editor.keyId,
     expiresAt: now + 30 * DAY,
+    allowAttachments: true,
     assignments: []
   };
   const writerScope: GrantScope = {
@@ -209,6 +210,7 @@ export async function makeWorld(
     role: options.writerRole ?? 'contributor',
     keyId: writer.keyId,
     expiresAt: now + 30 * DAY,
+    allowAttachments: true,
     assignments: [
       { assignmentId: brief.assignmentId, reviewers: [{ kind: 'grant', grantId: editorGrantId, generation: 1, keyId: editor.keyId }] }
     ]

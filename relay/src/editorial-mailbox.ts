@@ -32,6 +32,7 @@ import {
   REGISTER_DATA_SCHEMA,
   requestDigest,
   REVOKE_DATA_SCHEMA,
+  GRANT_STATUS_DATA_SCHEMA,
   STATUS_DATA_SCHEMA,
   SUBMISSION_DATA_SCHEMA,
   verifyChallengeRequest,
@@ -323,6 +324,10 @@ export class EditorialMailbox extends DurableObject<Env> {
       case 'grants/revoke':
         return this.withProof(origin, mailboxId, operation, REVOKE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
           this.store.revoke(proof, data.grantId, data.generation, now())
+        );
+      case 'grants/status':
+        return this.withProof(origin, mailboxId, operation, GRANT_STATUS_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
+          this.store.grantStatuses(proof, data.grantIds, now())
         );
       case 'submissions':
         return this.withProof(origin, mailboxId, operation, SUBMISSION_DATA_SCHEMA, body, ['device'], (proof, data) =>

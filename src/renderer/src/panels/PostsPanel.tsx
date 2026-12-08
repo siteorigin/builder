@@ -16,6 +16,7 @@ import {
   FileCheck,
   FileUp,
   LayoutTemplate,
+  Link2,
   ListChecks,
   MoreHorizontal,
   Newspaper,
@@ -36,6 +37,7 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
+import { openContributors } from './ContributorsDialog';
 import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
 import {
@@ -2015,6 +2017,12 @@ export function PostsPanel() {
                 : 'Its entries have no pages: turn them on in its settings.',
               disabled: !hasDetailPages(collection.settings),
               onSelect: () => void editLayout(id)
+            },
+            {
+              label: 'Contributor links…',
+              icon: <Link2 />,
+              description: `Personal links for writers to draft ${noun}s and pages.`,
+              onSelect: () => openContributors(id)
             },
             { separator: true }
           ] as MenuItem[])),

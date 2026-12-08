@@ -22,8 +22,9 @@ import { MANIFEST_FILE } from '../project/documents';
 import { canonicalDir } from '../../runtime/policy';
 import { checkRelayUrl } from '@shared/live/relay-url';
 import { BRIEF_SCHEMA } from '@shared/editorial/briefs';
+import { PROJECT_KEY_SCHEMA } from '@shared/editorial/content';
 import { digest64, fromBase64Url, toBase64Url } from '@shared/editorial/bytes';
-import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS } from '@shared/editorial/mailbox';
+import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS, MESSAGE_RETENTION_MS } from '@shared/editorial/mailbox';
 import { newRecipientKey } from '@shared/editorial/envelope';
 import { importHpkePrivateKey, type HpkeKeyPair } from '@shared/editorial/hpke';
 import { MAX_ASSIGNMENTS_PER_GRANT, MAX_GRANTS } from '@shared/editorial/limits';
@@ -78,6 +79,30 @@ export const TRUST_POLICY_SCHEMA = z.strictObject({
 export type TrustPolicy = z.infer<typeof TRUST_POLICY_SCHEMA>;
 export const NO_TRUST: TrustPolicy = { autoAccept: false, autoDeploy: null };
 
+/** The briefs kept with a registration are its assignments', in its order. */
+const briefsMatch = (g: { registration: z.infer<typeof GRANT_REGISTRATION_SCHEMA>; briefs: Array<{ assignmentId: string }> }) =>
+  g.briefs.length === g.registration.header.grant.assignments.length &&
+  g.briefs.every((b, i) => b.assignmentId === g.registration.header.grant.assignments[i].assignmentId);
+
+/** How many generations a reissue replaced a grant keeps for intake at most (RETIRED_SCHEMA). */
+const MAX_RETIRED = 4;
+
+/**
+ * A generation of a grant that a reissue replaced (#4344), kept so what it sent before the relay registered the next
+ * one is still taken in, for the owner to review: its registration and briefs as issued, and the device that claimed it.
+ * Kept while the relay may still hold a message from it (heldUntil), however late the relay had the generation that
+ * replaced it.
+ */
+const RETIRED_SCHEMA = z
+  .strictObject({
+    registration: GRANT_REGISTRATION_SCHEMA,
+    briefs: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT),
+    deviceKey: P256_KEY_SCHEMA.nullable(),
+    claimedBefore: TIME_SCHEMA.nullable(),
+    retiredAt: TIME_SCHEMA
+  })
+  .refine(briefsMatch, 'The briefs are not the grant’s assignments.');
+
 const GRANT_SCHEMA = z
   .strictObject({
     /** The owner's signed word for the grant: its scope (ID, generation, role, expiry, assignments) and its key. */
@@ -86,6 +111,10 @@ const GRANT_SCHEMA = z
     briefs: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT),
     /** The name the owner knows the writer by. */
     name: z.string().max(200).optional(),
+    /** The site author the writer's work may be credited to (#4344), as its invitation named it: a reissue names it again. */
+    authorId: PROJECT_KEY_SCHEMA.optional(),
+    /** The window it was issued for, in days (#4344): a reissue starts it again. */
+    days: z.number().int().min(1).max(366).optional(),
     /** The P-256 key of the device that claimed it, once one has. */
     deviceKey: P256_KEY_SCHEMA.nullable(),
     /**
@@ -101,13 +130,14 @@ const GRANT_SCHEMA = z
      * again, the very same, until it does. Absent once the relay has it.
      */
     unregistered: SEALED_INVITE_SCHEMA.optional(),
-    policy: TRUST_POLICY_SCHEMA
+    policy: TRUST_POLICY_SCHEMA,
+    /** The generations a reissue replaced, oldest first: kept by the store itself (putGrant), never by its callers. */
+    retired: z.array(RETIRED_SCHEMA).max(MAX_RETIRED).optional()
   })
+  .refine(briefsMatch, 'The briefs are not the grant’s assignments.')
   .refine(
-    (g) =>
-      g.briefs.length === g.registration.header.grant.assignments.length &&
-      g.briefs.every((b, i) => b.assignmentId === g.registration.header.grant.assignments[i].assignmentId),
-    'The briefs are not the grant’s assignments.'
+    (g) => (g.retired ?? []).every((r) => r.registration.header.grant.generation < g.registration.header.grant.generation),
+    'A replaced generation is older than the grant’s own.'
   )
   .refine(
     (g) => g.registration.header.grant.role !== 'contributor' || (!g.policy.autoAccept && !g.policy.autoDeploy),
@@ -117,6 +147,57 @@ const GRANT_SCHEMA = z
 /** One grant the mailbox issued, as the owner keeps it. */
 export type StoredGrant = z.infer<typeof GRANT_SCHEMA>;
 const grantIdOf = (g: StoredGrant) => g.registration.header.grant.grantId;
+
+/**
+ * The grant `g` at `generation`, for intake to check a message from it against: `g` itself, or a generation a reissue
+ * replaced, as it was issued (never trusted beyond review, and refused with `g` once `g` is revoked). Null when `g`
+ * holds no such generation.
+ */
+export function generationOf(g: StoredGrant, generation: number): StoredGrant | null {
+  if (g.registration.header.grant.generation === generation) return g;
+  const r = g.retired?.find((x) => x.registration.header.grant.generation === generation);
+  if (!r) return null;
+  return {
+    registration: r.registration,
+    briefs: r.briefs,
+    ...(g.name !== undefined ? { name: g.name } : {}),
+    deviceKey: r.deviceKey,
+    claimedBefore: r.claimedBefore,
+    revoked: g.revoked,
+    policy: NO_TRUST
+  };
+}
+
+/**
+ * What a grant replaced by `next` keeps of its earlier generations: `was` itself and those it kept, while the relay may
+ * still hold what they sent. Nothing once `was` was revoked: the owner refused its work, and everything before it, for
+ * good. Refused (EditorialKeyError) rather than letting one go that may still have work waiting.
+ */
+function retiredAfter(was: StoredGrant, next: StoredGrant, now: number): StoredGrant['retired'] {
+  if (was.revoked) return undefined;
+  const generation = next.registration.header.grant.generation;
+  const kept = [
+    ...(was.retired ?? []),
+    { registration: was.registration, briefs: was.briefs, deviceKey: was.deviceKey, claimedBefore: was.claimedBefore, retiredAt: now }
+  ].filter((r) => r.registration.header.grant.generation < generation && heldUntil(r) > now);
+  if (kept.length > MAX_RETIRED) {
+    const free = new Date(Math.min(...kept.map(heldUntil))).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+    throw new EditorialKeyError(
+      `Builder is keeping what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may have sent. Give them a fresh link after ${free}, or make a new link for them now.`
+    );
+  }
+  return kept.length ? kept : undefined;
+}
+
+/** How far ahead of this one the relay's clock is allowed for, in how long a replaced generation is kept. */
+const CLOCK_ALLOWANCE_MS = 24 * 60 * 60_000;
+
+/**
+ * Until when the relay may still hold a message from a generation: its signed end, the latest the relay takes anything
+ * from it whenever it was claimed, then MESSAGE_RETENTION_MS, and a day for the two clocks.
+ */
+const heldUntil = (r: Pick<StoredGrant, 'registration'>): number =>
+  r.registration.header.grant.expiresAt + MESSAGE_RETENTION_MS + CLOCK_ALLOWANCE_MS;
 
 /**
  * When a grant stops being one its work is accepted from: the deadline the owner signed, or 30 days from its claim
@@ -267,8 +348,19 @@ export interface EditorialKeyStore {
    * app's). Refused for a copy, and for a project already bound here or never enrolled.
    */
   rebind(copy: WorkingCopy): Promise<void>;
-  /** Keep `grant` for the project's mailbox, in place of any kept under its ID. Only from the bound working copy. */
-  putGrant(copy: WorkingCopy, grant: StoredGrant, check?: (was: StoredGrant | undefined) => void): Promise<void>;
+  /**
+   * Keep `grant` for the project's mailbox, in place of any kept under its ID: one it replaces at an earlier generation
+   * is kept as retired (StoredGrant's `retired`), unless it was revoked. `check` is asked first, in turn with every
+   * other change, with what it replaces as it is now. A new grant that would take the store past MAX_GRANTS makes room
+   * by forgetting the oldest grant `spent` picks (none a message may still come under), or is refused. Only from the
+   * bound working copy.
+   */
+  putGrant(
+    copy: WorkingCopy,
+    grant: StoredGrant,
+    check?: (was: StoredGrant | undefined) => void,
+    spent?: (g: StoredGrant) => boolean
+  ): Promise<void>;
   /** Record that the relay has the mailbox now. Only from the bound working copy. */
   markProvisioned(copy: WorkingCopy): Promise<void>;
   /**
@@ -449,8 +541,9 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         m.workingCopy = await workingCopyOf(copy);
       });
     },
-    putGrant(copy, grant, check) {
-      const checked = GRANT_SCHEMA.safeParse(grant);
+    putGrant(copy, grant, check, spent) {
+      const { retired: _ignored, ...given } = grant;
+      const checked = GRANT_SCHEMA.safeParse(given);
       if (!checked.success) return Promise.reject(new EditorialKeyError('That is not a grant the app can keep.'));
       return change(async (all) => {
         const m = await boundRecord(all, copy);
@@ -458,11 +551,18 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
           throw new EditorialKeyError('That grant belongs to another mailbox.');
         const id = grantIdOf(checked.data);
         const at = m.grants.findIndex((g) => grantIdOf(g) === id);
-        if (at < 0 && m.grants.length >= MAX_GRANTS) throw new EditorialKeyError('This mailbox has as many grants as it can hold.');
+        const room = at >= 0 || m.grants.length < MAX_GRANTS ? -1 : spent ? m.grants.findIndex(spent) : -1;
+        if (at < 0 && m.grants.length >= MAX_GRANTS && room < 0)
+          throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
+        const retired = at < 0 ? undefined : retiredAfter(m.grants[at], checked.data, Date.now());
         // Asked in turn with every other change, once the store could take it: what it replaces, as it is now.
         check?.(at < 0 ? undefined : m.grants[at]);
-        if (at < 0) m.grants.push(checked.data);
-        else m.grants[at] = checked.data;
+        if (at < 0) {
+          if (room >= 0) m.grants.splice(room, 1);
+          m.grants.push(checked.data);
+          return;
+        }
+        m.grants[at] = retired ? { ...checked.data, retired } : checked.data;
       });
     },
     markProvisioned(copy) {
@@ -491,8 +591,11 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         const checked = GRANT_SCHEMA.safeParse(draft);
         if (!checked.success || grantIdOf(checked.data) !== grantId || checked.data.registration.header.grant.generation !== generation)
           throw new EditorialKeyError('That is not a grant the app can keep.');
-        // What was signed and issued never changes: only what the owner and the sync learn of it afterwards.
-        if (JSON.stringify([checked.data.registration, checked.data.briefs]) !== JSON.stringify([kept.registration, kept.briefs]))
+        // What was signed and issued never changes, nor which generations it replaced: only what the owner and the sync
+        // learn of it afterwards.
+        const issued = (g: StoredGrant) =>
+          JSON.stringify([g.registration, g.briefs, (g.retired ?? []).map((r) => [r.registration, r.briefs, r.retiredAt])]);
+        if (issued(checked.data) !== issued(kept))
           throw new EditorialKeyError('A grant’s registration and briefs are kept as they were issued.');
         m.grants[at] = checked.data;
         return checked.data;

@@ -15,6 +15,7 @@ import {
   CHUNK_RESPONSE_SCHEMA,
   ERROR_RESPONSE_SCHEMA,
   GRANT_STATUS_SCHEMA,
+  GRANT_STATUSES_SCHEMA,
   LEASE_RESPONSE_SCHEMA,
   MAILBOX_WATCH,
   mailboxOrigin,
@@ -143,6 +144,8 @@ export interface MailboxClient {
   create(encryptionKey: string): Promise<'created' | 'exists'>;
   register(data: { registration: GrantRegistration; sealed: SealedInvite }): Promise<GrantStatus>;
   revoke(data: { grantId: string; generation: number }): Promise<GrantStatus>;
+  /** How the mailbox holds these grants now (#4344): each one it holds, claimed or not; one it never saw is left out. */
+  grantStatuses(grantIds: readonly string[]): Promise<GrantStatus[]>;
   acquireLease(holderId: string): Promise<{ lease: Lease; expiresAt: number }>;
   renewLease(lease: Lease): Promise<{ lease: Lease; expiresAt: number }>;
   releaseLease(lease: Lease): Promise<void>;
@@ -265,6 +268,14 @@ export function createMailboxClient(opts: MailboxClientOptions): MailboxClient {
     },
     register: (data) => call('grants/register', data, GRANT_STATUS_SCHEMA),
     revoke: (data) => call('grants/revoke', data, GRANT_STATUS_SCHEMA),
+    async grantStatuses(grantIds) {
+      if (!grantIds.length) return [];
+      const asked = new Set(grantIds);
+      const { grants } = await call('grants/status', { grantIds: [...grantIds] }, GRANT_STATUSES_SCHEMA);
+      // Only the grants asked about, each once: anything else in the answer is the relay's mistake, never taken.
+      const seen = new Set<string>();
+      return grants.filter((g) => asked.has(g.grantId) && !seen.has(g.grantId) && seen.add(g.grantId));
+    },
     acquireLease: (holderId) => call('lease/acquire', { holderId }, LEASE_RESPONSE_SCHEMA),
     renewLease: (lease) => call('lease/renew', { lease }, LEASE_RESPONSE_SCHEMA),
     releaseLease: (lease) => call('lease/release', { lease }, null),

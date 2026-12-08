@@ -28,8 +28,12 @@ import { openForReview } from './review-open';
  * site owner and to the writer, whatever was decided.
  */
 
-/** Whether a link reviews: an Editor's. */
-export const reviews = (grant: GrantRecord): boolean => grant.invitation.grant.scope.role === 'editor';
+/**
+ * Whether a link reviews: an Editor's that was given other writers' briefs to review. An Editor given none (Builder's
+ * Contributors dialog issues those, #4344) writes its own assignments, as an Author does, and lands on them.
+ */
+export const reviews = (grant: GrantRecord): boolean =>
+  grant.invitation.grant.scope.role === 'editor' && grant.invitation.reviewing.length > 0;
 
 export const reviewKey = (grant: GrantRecord, submissionId: string): string => `${grant.key}/${submissionId}`;
 

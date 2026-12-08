@@ -11,7 +11,7 @@ import { createEditorialStaging, verifyDelivery } from '../../src/main/editorial
 import { startMailboxSync, type SyncEvent } from '../../src/main/editorial/sync';
 import { openInvitation, signDeviceChallenge, verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
 import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
-import { openDecision, openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
+import { NO_ATTACHMENTS, openDecision, openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
 import { CHUNK_BYTES } from '../../src/shared/editorial/limits';
 import {
   MAILBOX_WATCH,
@@ -27,6 +27,7 @@ import {
   MAX_WATCH_SOCKETS,
   WATCH_PING,
   WATCH_PONG,
+  UNCLAIMED_LINK_MS,
   type MailboxOperation,
   type MailboxRoute,
   type Principal,
@@ -36,7 +37,16 @@ import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes, type SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import { documentPageBrief, entryBrief, makeWorld, pageCopyBrief, type World } from './editorial-fixtures';
-import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, photoSubmission, writerSubmission } from './mailbox-fixtures';
+import {
+  claimFor,
+  decisionAbout,
+  frames64,
+  lookupIdOf,
+  newLink,
+  photoSubmission,
+  relayTransport,
+  writerSubmission
+} from './mailbox-fixtures';
 import {
   admittedGuest,
   configWithoutBlobs,
@@ -489,6 +499,71 @@ describe('links', () => {
   }, 15_000);
 });
 
+describe('the owner’s view of its links (#4344)', () => {
+  it('says which were claimed before any work comes from them, to the owner alone', async () => {
+    const mailbox = await newMailbox(relay);
+    expect((await mailbox.create()).status).toBe(201);
+    const { writer, editor } = mailbox.world;
+    const ids = [writer.scope.grantId, editor.scope.grantId];
+    const registeredFrom = Date.now();
+    const link = await mailbox.register('writer');
+    const registeredBy = Date.now();
+    // One it never saw is left out. An unclaimed link lasts a day at most, whatever the grant's own deadline.
+    const before = await mailbox.as('owner', 'grants/status', { grantIds: ids });
+    expect(before).toMatchObject({
+      status: 200,
+      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed' }] }
+    });
+    expect(before.body.grants).toHaveLength(1);
+    expect(before.body.grants[0].expiresAt).toBeGreaterThanOrEqual(Math.min(writer.scope.expiresAt, registeredFrom + UNCLAIMED_LINK_MS));
+    expect(before.body.grants[0].expiresAt).toBeLessThanOrEqual(Math.min(writer.scope.expiresAt, registeredBy + UNCLAIMED_LINK_MS));
+    expect((await mailbox.claim(link.fragment)).status).toBe(201);
+    const client = createMailboxClient({
+      relay: ORIGIN,
+      mailboxId: mailbox.world.mailboxId,
+      owner: mailbox.world.owner.signing,
+      transport: relayTransport(relay)
+    });
+    const [claimed] = await client.grantStatuses(ids);
+    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed' });
+    expect(claimed.expiresAt).toBeLessThanOrEqual(writer.scope.expiresAt);
+    expect(await client.grantStatuses([])).toEqual([]);
+    // A writer's device never reads it, even with a proof the relay issued it, and a grant named twice is no request.
+    const data = { grantIds: ids };
+    const proved = await mailbox.proof('writer', 'grants/status', data);
+    if (!('proof' in proved)) throw new Error('The writer was issued no proof.');
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: proved.proof, data } })).status).toBe(401);
+    // The owner's proof is good once.
+    const owner = await mailbox.proof('owner', 'grants/status', data);
+    if (!('proof' in owner)) throw new Error('The owner was issued no proof.');
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: owner.proof, data } })).status).toBe(200);
+    expect((await call(relay, mailbox.path('grants/status'), { body: { proof: owner.proof, data } })).status).toBe(401);
+    expect((await mailbox.as('owner', 'grants/status', { grantIds: [ids[0], ids[0]] })).status).toBe(400);
+    await mailbox.as('owner', 'grants/revoke', { grantId: writer.scope.grantId, generation: 1 });
+    expect((await client.grantStatuses(ids))[0]).toMatchObject({ state: 'revoked' });
+
+    // The client takes only the grants it asked about, each once, whatever the answer holds.
+    const base = relayTransport(relay);
+    const extra = { ...claimed, grantId: editor.scope.grantId };
+    const answering = createMailboxClient({
+      relay: ORIGIN,
+      mailboxId: mailbox.world.mailboxId,
+      owner: mailbox.world.owner.signing,
+      transport: {
+        ...base,
+        fetch: async (url, init) =>
+          url.endsWith('/grants/status')
+            ? new Response(JSON.stringify({ grants: [claimed, claimed, extra] }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+              })
+            : base.fetch(url, init)
+      }
+    });
+    expect(await answering.grantStatuses([writer.scope.grantId])).toEqual([claimed]);
+  });
+});
+
 describe('proofs', () => {
   it('authorize exactly the one request their challenge names, once, and only signed by the key it names', async () => {
     const mailbox = await (await newMailbox(relay)).enrolled();
@@ -838,41 +913,6 @@ describe('the owner’s wakeup socket', () => {
   });
 });
 
-/** The owner's Builder's way to the relay: its requests and its wakeup socket, through the simulator. */
-function relayTransport(relay: Relay): MailboxTransport {
-  return {
-    fetch: (url, init) =>
-      relay.fetch(url, { method: init.method, headers: { ...init.headers, 'cf-connecting-ip': randomAddress() }, body: init.body }),
-    socket(url, events) {
-      let ws: NonNullable<Awaited<ReturnType<Relay['fetch']>>['webSocket']> | null = null;
-      let closed = false;
-      void relay.fetch(url.replace(/^ws/, 'http'), { headers: { upgrade: 'websocket' } }).then(
-        (response) => {
-          const socket = response.webSocket!;
-          ws = socket;
-          socket.accept();
-          socket.addEventListener('message', (e) => events.message(String(e.data)));
-          socket.addEventListener('close', (e) => events.close(e.code, e.reason));
-          if (closed) socket.close();
-          else events.open();
-        },
-        (e: unknown) => events.close(1006, String(e))
-      );
-      return {
-        send: (text) => ws?.send(text),
-        close: () => {
-          closed = true;
-          try {
-            ws?.close();
-          } catch {
-            // Closed already.
-          }
-        }
-      };
-    }
-  };
-}
-
 /** Wait for `check` to hold, a little at a time. */
 async function until(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {
   for (const end = Date.now() + ms; !(await check()); await new Promise((r) => setTimeout(r, 50)))
@@ -1074,6 +1114,92 @@ describe('the owner’s Builder', () => {
       await until(async () => !!(await keys.authority(copy))!.grants[0].revokeConfirmed);
       const second = await writerSubmission(world, Date.now());
       expect((await mailbox.as('writer', 'submissions', { envelope: second.envelope, body: frames64(second.body) })).status).toBe(403);
+      await sync.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a reissued grant (#4344)', () => {
+  it('takes in, for review, what the generation it replaced sent before the relay had the new one', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
+    try {
+      const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
+      mkdirSync(join(root, 'userData'));
+      const copy = { projectId: 'p_site', dir: join(root, 'site') };
+      mkdirSync(copy.dir);
+      writeFileSync(join(copy.dir, 'siteorigin.project.json'), JSON.stringify({ projectId: copy.projectId }));
+      const ownerKeys = await newOwnerKeys();
+      const mailboxId = await mailboxIdForKeys({ encryptionKey: ownerKeys.encryption.publicKey, signingKey: ownerKeys.signing.publicKey });
+      await keys.enroll(copy, { mailboxId, relay: ORIGIN, owner: ownerKeys });
+      const owner = (await keys.authority(copy))!.owner;
+      const world = await makeWorld({ now: Date.now(), certified: true, writerRole: 'author', owner });
+      const mailbox = new Mailbox(relay, world);
+      expect((await mailbox.create()).status).toBe(201);
+      await keys.markProvisioned(copy);
+      const link = await mailbox.register('writer');
+      const trusted = { autoAccept: true, autoDeploy: null };
+      await keys.putGrant(copy, {
+        registration: link.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: trusted
+      });
+      expect((await mailbox.claim(link.fragment, world.writer.device)).status).toBe(201);
+      const first = await writerSubmission(world, Date.now());
+      const sent = (await mailbox.as('writer', 'submissions', { envelope: first.envelope, body: frames64(first.body) })).body;
+
+      // Reissued before Builder took it in, and the relay has the new generation: the old link sends nothing more.
+      const grantId = world.writer.scope.grantId;
+      const next = await newLink(world, {
+        ...world.writer.invitation,
+        grant: { ...world.writer.invitation.grant, scope: { ...world.writer.scope, generation: 2 } }
+      });
+      await keys.putGrant(copy, {
+        registration: next.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST
+      });
+      const ownerClient = createMailboxClient({ relay: ORIGIN, mailboxId, owner: owner.signing, transport: relayTransport(relay) });
+      await ownerClient.register({ registration: next.registration, sealed: next.sealed });
+      const late = await writerSubmission(world, Date.now());
+      expect((await mailbox.as('writer', 'submissions', { envelope: late.envelope, body: frames64(late.body) })).status).not.toBe(201);
+
+      const staging = createEditorialStaging(copy.dir);
+      const events: SyncEvent[] = [];
+      const sync = startMailboxSync({
+        copy,
+        keys,
+        staging,
+        stage: (incoming) =>
+          stageSubmission(
+            { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture },
+            copy,
+            incoming
+          ),
+        client: (a) =>
+          createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: relayTransport(relay) }),
+        event: (e) => events.push(e),
+        backoff: () => 50
+      });
+      await until(() => events.some((e) => e.kind === 'submission' || e.kind === 'refused'));
+      expect(events.filter((e) => e.kind !== 'holding')).toEqual([
+        { kind: 'submission', submissionId: first.envelope.context.submissionId }
+      ]);
+      const ref = { mailboxId, submissionId: first.envelope.context.submissionId };
+      expect((await staging.trustedProposal(ref, owner.signing.publicKey))?.proposal.context).toMatchObject({ grantId, generation: 1 });
+      expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(404);
+      // The device that sent it is kept with the generation it came under; the new one waits for its own claim.
+      const kept = (await keys.authority(copy))!.grants[0];
+      expect(kept).toMatchObject({ deviceKey: null, policy: NO_TRUST });
+      expect(kept.retired?.[0]).toMatchObject({ deviceKey: world.writer.device.publicKey });
+      expect(kept.retired?.[0].claimedBefore).toBeGreaterThan(0);
       await sync.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -1354,6 +1480,29 @@ describe('attachments', () => {
     expect((await mailbox.as('editor', 'review/chunk', place)).body.frame).toBe(toBase64Url(u.sealed.attachments[1][0]));
     expect((await mailbox.as('writer', 'inbox/chunk', place)).status).toBe(401);
     expect((await mailbox.as('writer', 'review/chunk', place)).status).toBe(403);
+  });
+
+  it('are refused for a link the owner gave no attached photos before any room is held, and its text still goes', async () => {
+    const mailbox = await newMailbox(relay);
+    const { world } = mailbox;
+    const withPhotos = world.writer.invitation;
+    const scope = { ...world.writer.scope, allowAttachments: false };
+    world.writer.scope = scope;
+    world.writer.invitation = { ...withPhotos, grant: { ...withPhotos.grant, scope } };
+    expect((await mailbox.create()).status).toBe(201);
+    expect((await mailbox.claim((await mailbox.register('writer')).fragment)).status).toBe(201);
+    // Its own invitation never seals a photo; one sealed as though it took them is refused at the relay.
+    await expect(photoSubmission(world, Date.now(), [2000])).rejects.toThrow(NO_ATTACHMENTS);
+    const { sealed } = await photoSubmission({ ...world, writer: { ...world.writer, invitation: withPhotos } }, Date.now(), [2000]);
+    expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
+      status: 422,
+      body: { error: 'attachments_not_allowed' }
+    });
+    expect(await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT upload_id FROM uploads')).toEqual([]);
+    // Nor is any of the writer's allowance for uploads spent on it.
+    expect(await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT * FROM upload_admissions')).toEqual([]);
+    const text = await writerSubmission(world, Date.now());
+    expect((await mailbox.as('writer', 'submissions', { envelope: text.envelope, body: frames64(text.body) })).status).toBe(201);
   });
 
   it('resume after an interrupted upload, and let go of a chunk the bucket no longer holds as it arrived', async () => {
