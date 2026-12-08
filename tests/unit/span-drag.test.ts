@@ -283,7 +283,7 @@ describe('where a drag snaps', () => {
     const stops = [1, 2, 3, 4].map((count) => edgeAt(flat, { first: 1, count }, false));
     expect(new Set(stops).size).toBe(4);
     expect(spanReach(flat, spanTravel(flat, 3, false), false)).toEqual({ first: 1, count: 3 });
-    // Its second row has no height and no gap above it: both end at 130, and it keeps the two it covers.
+    // Its second row has no height and no gap above it: both end at 130 on the page, yet each is a stop, either way.
     const met = plan(
       s,
       {
@@ -297,8 +297,11 @@ describe('where a drag snaps', () => {
       },
       'bottom'
     )!;
-    expect(edgeAt(met, { first: 1, count: 1 }, false)).toBe(edgeAt(met, { first: 1, count: 2 }, false));
+    expect(edgeAt(met, { first: 1, count: 1 }, false)).toBe(130);
+    expect(edgeAt(met, { first: 1, count: 2 }, false)).toBeGreaterThan(130);
     expect(spanReach(met, 0, false)).toEqual({ first: 1, count: 2 });
+    expect(spanReach(met, spanTravel(met, 1, false), false)).toEqual({ first: 1, count: 1 });
+    expect(spanReach(met, spanTravel(met, 3, false), false)).toEqual({ first: 1, count: 3 });
   });
 
   it('steps from the keyboard to exactly the travel a count needs, at any zoom', () => {

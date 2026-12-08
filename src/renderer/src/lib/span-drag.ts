@@ -14,8 +14,8 @@ import { splitMedia, targetLayers } from './layout-drag';
 type Size = Exclude<ResponsiveScope, 'base'>;
 
 /** Which edge of the item: where its columns start or end (left and right on a left-to-right page), or its bottom. */
-/** How far apart the drag's stops are for rows a span adds that the page makes no height, in frame pixels. */
-const ADDED_ROW = 24;
+/** The least distance between a bottom edge's stops, in frame pixels, so a row with no height is a stop of its own. */
+const ROW_STOP = 16;
 
 export type SpanEdge = 'start' | 'end' | 'bottom';
 
@@ -139,10 +139,8 @@ function trackAt(tracks: FrameTrack[], i: number, gap: number | null = null, add
   const [from, size] = tracks[tracks.length - 1];
   const g = gap ?? (tracks.length > 1 ? Math.max(0, from - (tracks[tracks.length - 2][0] + tracks[tracks.length - 2][1])) : 0);
   const h = added ?? size;
-  // Each added row a stop of its own, though the page may make it as short as nothing: the preview shows its real size.
-  const step = h > 0 ? h : ADDED_ROW;
-  const lo = from + size + g + (i - tracks.length - 1) * (step + g);
-  return { lo, hi: lo + step };
+  const lo = from + size + g + (i - tracks.length - 1) * (h + g);
+  return { lo, hi: lo + h };
 }
 
 /**
@@ -152,7 +150,14 @@ function trackAt(tracks: FrameTrack[], i: number, gap: number | null = null, add
 export function edgeAt(plan: SpanPlan, place: SpanPlace, rtl: boolean): number {
   const last = trackAt(plan.tracks, place.first + place.count - 1, plan.rowGap, plan.autoRow);
   const first = trackAt(plan.tracks, place.first, plan.rowGap, plan.autoRow);
-  if (plan.edge === 'bottom') return last.hi;
+  if (plan.edge === 'bottom') {
+    // Each row a stop at least ROW_STOP below the last, though the page may make it no height and no gap: the
+    // preview shows its real size.
+    let bottom = first.hi;
+    for (let i = place.first + 1; i < place.first + place.count; i++)
+      bottom = Math.max(trackAt(plan.tracks, i, plan.rowGap, plan.autoRow).hi, bottom + ROW_STOP);
+    return bottom;
+  }
   if (plan.edge === 'end') return rtl ? last.lo : last.hi;
   return rtl ? first.hi : first.lo;
 }
