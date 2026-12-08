@@ -1,7 +1,8 @@
 /**
  * The canvas's column grid (#4514): by default the columns fill the site's container as the page lays it out at the
  * preview width (its widest content, within its margin to the window's edge), on the site's own grid (#4899): its
- * column count, no more than 12, 8 or 4 by the width, and its gutter between columns. Every size can be set instead,
+ * column count at desktop widths, no more than 8 or 4 at tablet and phone widths, and its gutter between columns.
+ * Every size can be set instead,
  * and settings read back from storage keep only what is valid.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
