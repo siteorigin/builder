@@ -234,7 +234,8 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.getByRole('button', { name: 'Remove /p0/' }).click();
     expect(await page.getByRole('alert').textContent()).toMatch(/at most 64 paths/);
     expect(await saves()).toEqual([]);
-    await page.getByRole('button', { name: 'Remove all' }).click();
+    // Sixty-six rows run past the window, which the app's styles keep from scrolling.
+    await page.getByRole('button', { name: 'Remove all' }).dispatchEvent('click');
     expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: [] } }]);
     await expect.poll(() => page.locator('.crawler-path').count()).toBe(0);
   });

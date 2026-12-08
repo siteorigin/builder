@@ -68,9 +68,6 @@ const isAction = (v: string): v is CrawlerAction => v === 'allow' || v === 'disa
 const isMode = (v: string): v is CrawlerPathMode => (CRAWLER_PATH_MODES as readonly string[]).includes(v);
 /** The most addresses a closed path's tooltip names before saying how many more it closes. */
 const LISTED_ROUTES = 12;
-/** The longest a closed path's save keeps Add and Remove waiting, unanswered; and once answered, for the list to show it. */
-const SAVE_WAIT_MS = 15_000;
-const SHOWN_WAIT_MS = 3_000;
 
 const isPreset = (v: string): v is CrawlerPreset => (CRAWLER_PRESETS as readonly string[]).includes(v);
 const isFixed = (v: string): v is FixedCrawlerPreset => (FIXED_CRAWLER_PRESETS as readonly string[]).includes(v);
@@ -213,11 +210,18 @@ function ClosedPaths({
   // The kind of rule chosen now, for a save that lands after the author has moved on.
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  // The save on its way: the list it was made from, and once it is answered whether it was applied. Add and Remove
-  // wait until it is refused, or applied and the list shown has moved on from the one it was made from.
-  const [saving, setSaving] = useState<{ from: string; answered: boolean; applied: boolean } | null>(null);
+  // The save on its way: the list and the copy of the project it was made from, and once it is answered whether it was
+  // applied. Add and Remove wait until it is refused, or applied and the panel shows a newer copy or another list.
+  const [saving, setSaving] = useState<{
+    id: number;
+    from: string;
+    snapshot: unknown;
+    answered: boolean;
+    applied: boolean;
+  } | null>(null);
+  const saves = useRef(0);
   const shownKey = paths.join('\n');
-  const busy = !!saving && !(saving.answered && (!saving.applied || saving.from !== shownKey));
+  const busy = !!saving && !(saving.answered && (!saving.applied || saving.from !== shownKey || saving.snapshot !== shownSnapshot));
   // A save done with is let go, so a list put back as it was (an Undo) never waits on it again.
   useEffect(() => {
     if (saving && !busy) setSaving(null);
@@ -254,17 +258,15 @@ function ClosedPaths({
       : commitDraft(shownSnapshot, () => onSave(patch.value), null, {
           tentative: true,
           refused: () =>
-            setProblem('Not saved: the closed paths changed meanwhile, or the AI started working. Look again, then try once more.')
+            setProblem('That change may not have been saved: look at the closed paths again, and make it once more if it is missing.')
         });
-    const mine = { from: shownKey, answered: false, applied: false };
-    const release = () => setSaving((now) => (now === mine ? null : now));
-    setSaving(mine);
-    // A save never answered, or answered without the list moving on, frees the list after a while all the same.
-    window.setTimeout(release, SAVE_WAIT_MS);
-    void Promise.resolve(sent).then((r) => {
-      setSaving((now) => (now === mine ? { ...mine, answered: true, applied: r !== null && r !== false } : now));
-      window.setTimeout(release, SHOWN_WAIT_MS);
-    }, release);
+    const id = ++saves.current;
+    setSaving({ id, from: shownKey, snapshot: shownSnapshot, answered: false, applied: false });
+    const answer = (applied: boolean) => setSaving((now) => (now?.id === id ? { ...now, answered: true, applied } : now));
+    void Promise.resolve(sent).then(
+      (r) => answer(r !== null && r !== false),
+      () => answer(false)
+    );
     return true;
   };
   const add = () => {
