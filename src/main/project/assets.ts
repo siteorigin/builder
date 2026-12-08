@@ -54,8 +54,11 @@ import {
   addCredits,
   cleanPhoto,
   hasCredits,
+  creditText,
   sniffImageType,
   textCreditsAsTiff,
+  tiffCredits,
+  tiffFile,
   type PhotoCredits,
   type PhotoMetadata
 } from './photo-metadata';
@@ -94,8 +97,10 @@ export const FONT_EXTENSIONS = ['woff2', 'woff', ...DESKTOP_FONT_EXTENSIONS];
  */
 const isDesktopFont = (path: string) =>
   [...DESKTOP_FONT_EXTENSIONS, ...FONT_COLLECTION_EXTENSIONS].includes(extname(path).slice(1).toLowerCase());
-/** Phone photos browsers can't show: the importer stores a web-sized copy of each instead. */
-const PHOTO_EXTENSIONS = ['heic', 'heif'];
+/** Scans and exports browsers can't show, converted by the media worker itself (#4639). */
+const TIFF_EXTENSIONS = ['tif', 'tiff'];
+/** Phone photos and TIFF images browsers can't show: the importer stores a web-sized copy of each instead. */
+const PHOTO_EXTENSIONS = ['heic', 'heif', ...TIFF_EXTENSIONS];
 /** File extensions the import chooser offers: every image the library stores, and the photos it converts. */
 export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS];
 /** Above this a JPEG or PNG is offered a web-sized copy at import: the size Assets flags as a large file. */
@@ -106,6 +111,7 @@ const TOO_MANY_PIXELS =
   'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
 
 const isPhotoToConvert = (path: string) => PHOTO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
+const isTiff = (path: string) => TIFF_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
 export { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, VIDEO_EXTENSIONS };
 
 export type AssetKind = AssetRecord['kind'];
@@ -184,7 +190,7 @@ function unusableReason(problem: ImageProblem | 'damaged', mime: string): string
   return `it is not a ${format} image, although its name says it is. Open it in an image editor and save it as JPEG, PNG or WebP.`;
 }
 
-/** Is this a file of the given kind, going by its extension? A HEIC photo is an image: it is imported as a copy. */
+/** Is this a file of the given kind, going by its extension? A HEIC or TIFF file is an image: it is imported as a copy. */
 export function isAssetOfKind(path: string, kind: AssetKind): boolean {
   if (isPhotoToConvert(path)) return kind === 'image';
   if (isDesktopFont(path)) return kind === 'font';
@@ -501,6 +507,20 @@ export function noConverterReason(platform: NodeJS.Platform = process.platform):
 /** The end of "{file} was not imported because …" for a HEIC photo the converter could not turn into a copy. */
 const CONVERT_FAILED = 'it could not be converted. Open it in Preview, choose File › Export › JPEG, then add the JPEG here.';
 
+/** Why a TIFF file is not converted, as the end of "{file} was not imported because …" (see tiffFile). */
+const TIFF_REASONS = {
+  empty: 'the file is empty. Choose the original file, or save or download it again.',
+  other: 'it is not a TIFF image this app can read, although its name says it is. Open it in an image editor and save it as JPEG or PNG.',
+  damaged: 'it is damaged: its picture data cannot be read. Open the original in an image editor and save a new copy.',
+  incomplete:
+    'it is incomplete: the end of the picture is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy.',
+  pages: 'it is a TIFF with more than one page. Export the page you want as an image of its own, then add that.',
+  float: 'it is a greyscale TIFF in floating point, which can’t be converted. Save it as 8-bit or 16-bit in an image editor, then add that.'
+};
+
+/** The end of "{file} was not imported because …" for a TIFF the decoder refused (an unusual compression, say). */
+const TIFF_FAILED = 'it could not be converted. Open it in an image editor and save it as JPEG or PNG, then add that.';
+
 /** A PNG declaring an alpha channel or a transparent colour: whether it really has see-through pixels needs a decode. */
 function pngMayBeClear(buf: Buffer): boolean {
   const colourType = buf[25];
@@ -559,7 +579,7 @@ async function prepareFile(sourcePath: string, refuse: Refusal): Promise<Prepare
   const mime = MIME[ext];
   if (!mime)
     throw new Error(
-      `${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported.`
+      `${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC and TIFF images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported.`
     );
   const stat = await fs.stat(sourcePath);
   if (stat.size > MAX_BYTES)
@@ -683,7 +703,7 @@ async function prepareBytes(
 
 /** How a file is imported: as it is, or as a web-sized copy, and with what decoder for HEIC photos. */
 export interface ImportOptions {
-  /** Store a web-sized copy of a JPEG or PNG instead of the original. HEIC photos always become one. */
+  /** Store a web-sized copy of a JPEG or PNG instead of the original. HEIC and TIFF files always become one. */
   webCopy?: boolean;
   /** The platform's HEIC decoder; without one a HEIC photo is refused with a way forward. */
   decoder?: PhotoDecoder | null;
@@ -719,6 +739,11 @@ function preparedCopy(
   // A PNG's author and copyright text has no place in a JPEG but its EXIF, merged field by field with what is there.
   if (credits?.text?.length && copy.mime === 'image/jpeg')
     credits = { ...credits, tiff: textCreditsAsTiff(credits.text, credits.tiff) ?? credits.tiff };
+  // Nor has IPTC a place in a PNG (a see-through TIFF's copy): what it says is written as XMP, beside the XMP there is.
+  if (credits?.iptc && copy.mime === 'image/png') {
+    const { xmp } = creditText(credits);
+    if (xmp) credits = { ...credits, xmp: Buffer.from(xmp, 'utf8') };
+  }
   const buf = credits && hasCredits(credits) ? addCredits(copy.data, credits) : copy.data;
   return {
     source: sourcePath,
@@ -737,11 +762,13 @@ type Classified =
   | { kind: 'stored'; mime: string; ext: string; info: ReturnType<typeof imageInfo>; offer: boolean }
   /** A HEIC photo: converted when there is a decoder. */
   | { kind: 'heic'; info: ReturnType<typeof imageInfo> }
+  /** A TIFF image of one page: always converted. */
+  | { kind: 'tiff'; width: number; height: number; alpha: boolean }
   /** Refused, with the end of "{file} was not imported because …", or a whole message (`whole`). */
   | { kind: 'refuse'; reason: string; whole?: boolean };
 
 /**
- * What a HEIC photo or a JPEG or PNG read for a web-sized copy is, going by its bytes. A .heic file holding an AVIF
+ * What a HEIC photo, a TIFF image or a JPEG or PNG read for a web-sized copy is, going by its bytes. A .heic file holding an AVIF
  * or a JPEG is that picture. `converter` says whether this computer can decode HEIC.
  */
 function classify(sourcePath: string, buf: Buffer, converter: boolean): Classified {
@@ -749,6 +776,13 @@ function classify(sourcePath: string, buf: Buffer, converter: boolean): Classifi
   const tooLarge = { kind: 'refuse' as const, reason: TOO_MANY_PIXELS };
   const over = (info: ReturnType<typeof imageInfo>, mime: string) => !!info && overPixelLimit(mime, info.width, info.height);
   if (buf.length > CONVERT_MAX_BYTES) return { kind: 'refuse', reason: `${name} is larger than 64 MB.`, whole: true };
+  if (isTiff(sourcePath)) {
+    const file = tiffFile(buf);
+    if (!file) return { kind: 'refuse', reason: TIFF_REASONS[buf.length ? 'other' : 'empty'] };
+    if ('problem' in file) return { kind: 'refuse', reason: TIFF_REASONS[file.problem] };
+    if (overPixelLimit('image/tiff', file.width, file.height)) return tooLarge;
+    return { kind: 'tiff', ...file };
+  }
   if (isPhotoToConvert(sourcePath)) {
     const type = photoType(buf);
     if (!type)
@@ -791,21 +825,21 @@ function classify(sourcePath: string, buf: Buffer, converter: boolean): Classifi
 }
 
 /**
- * Read and check a file for the library, making the web-sized copy that is stored instead when it is a HEIC photo
- * or `webCopy` asks for one. `note` says when the original was kept although a copy was asked for.
+ * Read and check a file for the library, making the web-sized copy that is stored instead when it is a HEIC photo,
+ * a TIFF image or `webCopy` asks for one. `note` says when the original was kept although a copy was asked for.
  */
 async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOptions): Promise<PreparedFile & { note?: string }> {
   const ext = extname(sourcePath).toLowerCase();
-  const heic = isPhotoToConvert(sourcePath);
+  const photo = isPhotoToConvert(sourcePath);
   const copyOf = opts.webCopy && (MIME[ext] === 'image/jpeg' || MIME[ext] === 'image/png') ? MIME[ext] : null;
   // An ordinary file the author was not asked about is read and checked as before.
-  if (!heic && !copyOf && !opts.fingerprint) return prepareFile(sourcePath, refuse);
+  if (!photo && !copyOf && !opts.fingerprint) return prepareFile(sourcePath, refuse);
   const stat = await fs.stat(sourcePath);
   if (stat.size > CONVERT_MAX_BYTES) throw new Error(`${basename(sourcePath)} is larger than 64 MB.`);
   const buf = await fs.readFile(sourcePath);
   countMediaRead(buf.length);
   if (opts.fingerprint && sha(buf) !== opts.fingerprint) throw refuse('it changed while it was being reviewed. Add it again.');
-  if (!heic && !copyOf) {
+  if (!photo && !copyOf) {
     // The very bytes the fingerprint held to, never the file read again.
     if (isDesktopFont(sourcePath)) return prepareDesktopFontBytes(sourcePath, buf, refuse);
     if (!MIME[ext]) return prepareFile(sourcePath, refuse);
@@ -824,6 +858,10 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
       throw refuse(CONVERT_FAILED);
     }
     if (!result.ok) throw refuse(CONVERT_FAILED);
+  } else if (c.kind === 'tiff') {
+    // The bytes checked here are what is converted, never the file read again.
+    result = await mediaWorker.webCopy({ data: buf, mime: 'image/tiff' }, WEB_EDGE, c.width * c.height);
+    if (!result.ok) throw refuse(TIFF_FAILED);
   } else {
     // A .heic holding a JPEG or an AVIF, or a JPEG or PNG no copy can be made of, is stored as it is.
     const keep = (note?: string) =>
@@ -835,7 +873,7 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
             ...p,
             ...(note ? { note: `${basename(sourcePath)} was added as it is: ${note}` } : {})
           }));
-    if (heic) return keep();
+    if (photo) return keep();
     if (!c.offer) return keep('a web-sized copy of it can’t be made.');
     result = await mediaWorker.webCopy({ data: buf, mime: c.mime }, WEB_EDGE, c.info ? c.info.width * c.info.height : undefined);
     if (!result.ok) {
@@ -847,7 +885,7 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
     if (p.buf.length > MAX_BYTES) throw refuse('even a web-sized copy of it is larger than 25 MB.');
     return p;
   }
-  const p = preparedCopy(sourcePath, cleanPhoto(buf)?.credits, result.copy);
+  const p = preparedCopy(sourcePath, c.kind === 'tiff' ? tiffCredits(buf) : cleanPhoto(buf)?.credits, result.copy);
   if (p.buf.length > MAX_BYTES) throw refuse('even a web-sized copy of it is larger than 25 MB.');
   return p;
 }
@@ -858,8 +896,8 @@ const copyFormat = (clear: boolean | null): CopyFormat => (clear === null ? 'JPE
 
 /**
  * What importing a file would produce, for the author to confirm before anything is converted or written. Reads
- * no more than a file's name and size unless it is a HEIC photo or a JPEG or PNG large enough to be offered a
- * web-sized copy; `opaque` asks the media worker whether a PNG with an alpha channel really has see-through pixels.
+ * no more than a file's name and size unless it is a HEIC photo, a TIFF image or a JPEG or PNG large enough to be
+ * offered a web-sized copy; `opaque` asks the media worker whether a PNG with an alpha channel really has see-through pixels.
  * The rows the author is asked about carry a fingerprint of the content they describe.
  */
 export async function reviewImportFile(
@@ -874,17 +912,17 @@ export async function reviewImportFile(
     return { path: sourcePath, name, bytes: 0, action: 'import' };
   }
   const row: ImportReviewRow = { path: sourcePath, name, bytes: stat.size, action: 'import' };
-  const heic = isPhotoToConvert(sourcePath);
+  const photo = isPhotoToConvert(sourcePath);
   const mime = MIME[extname(sourcePath).toLowerCase()];
   const large = (mime === 'image/jpeg' || mime === 'image/png') && stat.size > LARGE_PHOTO_BYTES;
   if (!stat.isFile()) return row;
   // A plain image is read too, so a file that can't be added (a text file named .png, an empty .jpg, one over 25 MB)
   // is counted out here instead of in a count of files added.
-  if (!heic && !large && !mime) return row;
+  if (!photo && !large && !mime) return row;
   // Named as the format is, not as its extension is spelled: a .jpg file is a JPEG, like the rows that read it.
   const ext = extname(sourcePath).slice(1).toUpperCase();
-  const label = heic ? 'HEIC' : ext === 'JPG' ? 'JPEG' : ext || 'Image';
-  if (!heic && !large && stat.size > MAX_BYTES) return { ...row, action: 'refuse', format: label, reason: 'it is larger than 25 MB.' };
+  const label = photo ? (isTiff(sourcePath) ? 'TIFF' : 'HEIC') : ext === 'JPG' ? 'JPEG' : ext || 'Image';
+  if (!photo && !large && stat.size > MAX_BYTES) return { ...row, action: 'refuse', format: label, reason: 'it is larger than 25 MB.' };
   if (stat.size > CONVERT_MAX_BYTES) return { ...row, action: 'refuse', format: label, reason: 'it is larger than 64 MB.' };
   const buf = await fs.readFile(sourcePath).catch(() => null);
   if (!buf) return row;
@@ -909,8 +947,20 @@ export async function reviewImportFile(
       copy: { format, ...size }
     };
   }
+  if (c.kind === 'tiff') {
+    return {
+      ...row,
+      action: 'convert',
+      format: 'TIFF',
+      fingerprint,
+      width: c.width,
+      height: c.height,
+      // As for a HEIC: whether its extra channel is see-through anywhere only the copy will tell.
+      copy: { format: copyFormat(c.alpha ? null : false), ...webCopySize(c.width, c.height) }
+    };
+  }
   // An ordinary file that can be read is added as it is: only a large photo is offered a copy.
-  if (heic || !large) return row;
+  if (photo || !large) return row;
   if (!c.offer || !c.info) return buf.length > MAX_BYTES ? refused('it is larger than 25 MB.') : row;
   Object.assign(row, { format: mime === 'image/png' ? 'PNG' : 'JPEG', width: c.info.width, height: c.info.height });
   // Only a PNG that may be see-through is decoded here, so its copy's format is the one the review shows.
@@ -1668,6 +1718,10 @@ export async function locateAssetFile(
   if (record.kind === 'video' && !isAssetOfKind(sourcePath, 'video')) throw refuse('it is not a video. Choose an MP4 or WebM file.');
   if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio'))
     throw refuse('it is not a recording. Choose an MP3, M4A, Ogg, Opus or WAV file.');
+  if (!document && isTiff(sourcePath))
+    throw refuse(
+      'it is a TIFF image, which browsers can’t show. Add it to Assets with Add images, which converts it, then use Replace everywhere.'
+    );
   if (!document && isPhotoToConvert(sourcePath))
     throw refuse(
       'it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.'

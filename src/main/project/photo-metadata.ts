@@ -49,7 +49,8 @@ export function sniffImageType(head: Buffer): 'image/jpeg' | 'image/png' | 'imag
     HEIF_BRANDS.test(head.toString('latin1', 8, Math.min(head.length, 64)))
   )
     return 'image/heif';
-  // TIFF carries EXIF and GPS natively and cannot be rewritten here: recognised so it is refused, not passed on.
+  // TIFF carries EXIF and GPS natively and cannot be rewritten here: recognised so it is refused, not passed on (an
+  // import converts one instead: tiffFile, tiffCredits).
   if (head.length >= 4 && /^(II\*\0|MM\0\*)$/.test(head.toString('latin1', 0, 4))) return 'image/tiff';
   return null;
 }
@@ -756,6 +757,109 @@ function filterPhotoshop(block: Buffer, found: PhotoMetadata): Buffer | null {
   const size = Buffer.alloc(4);
   size.writeUInt32BE(iptc.length);
   return Buffer.concat([Buffer.from('8BIM', 'latin1'), Buffer.from([0x04, 0x04, 0, 0]), size, iptc, Buffer.alloc(iptc.length & 1)]);
+}
+
+// ---------------------------------------------------------------------------
+// TIFF files (#4639): read before they are converted, never published as they are
+// ---------------------------------------------------------------------------
+
+/**
+ * What a TIFF file's first directory says of it, or why it can't be converted: 'damaged' (its directories can't be
+ * followed), 'incomplete' (cut short), 'pages' (it holds more than one), or 'float' (greyscale in floating point,
+ * which the decoder turns black).
+ */
+export type TiffFile =
+  | { problem: 'damaged' | 'incomplete' | 'pages' | 'float' }
+  | {
+      /** The size it is shown at: turned as its orientation says. */
+      width: number;
+      height: number;
+      /** It stores a channel beside its colours, which may make pixels see-through. */
+      alpha: boolean;
+    };
+
+/** A classic TIFF's structure, read without decoding; null when the bytes don't start as one (II*\0 or MM\0*). */
+export function tiffFile(buf: Buffer): TiffFile | null {
+  if (sniffImageType(buf.subarray(0, 4)) !== 'image/tiff') return null;
+  try {
+    const t = new Tiff(buf);
+    const first = t.u32(4);
+    const fields = t.ifd(first);
+    const numbers = (tag: number): number[] => {
+      const f = fields.find((x) => x.tag === tag);
+      if (!f || (f.type !== 3 && f.type !== 4)) return [];
+      // A value that lies past the end of the file was not read.
+      if (f.value.length !== f.count * TYPE_SIZE[f.type]) throw new RangeError('cut short');
+      return Array.from({ length: f.count }, (_, k) =>
+        f.type === 3
+          ? t.le
+            ? f.value.readUInt16LE(k * 2)
+            : f.value.readUInt16BE(k * 2)
+          : t.le
+            ? f.value.readUInt32LE(k * 4)
+            : f.value.readUInt32BE(k * 4)
+      );
+    };
+    // The next directory is the next page. Thumbnails kept inside a page's own directory are not pages.
+    const next = t.u32(first + 2 + fields.length * 12);
+    if (next) {
+      if (next === first) return { problem: 'damaged' };
+      t.ifd(next);
+      return { problem: 'pages' };
+    }
+    const [width] = numbers(0x0100);
+    const [height] = numbers(0x0101);
+    // Strips or tiles: where the pixels are, and how long each run of them is.
+    const tiled = fields.some((f) => f.tag === 0x0144);
+    const at = numbers(tiled ? 0x0144 : 0x0111);
+    const lengths = numbers(tiled ? 0x0145 : 0x0117);
+    if (!width || !height || !at.length) return { problem: 'damaged' };
+    if (at.some((offset, k) => offset + (lengths[k] ?? 1) > buf.length)) return { problem: 'incomplete' };
+    const photometric = numbers(0x0106)[0];
+    if (numbers(0x0153)[0] === 3 && (photometric === 0 || photometric === 1)) return { problem: 'float' };
+    const alpha = numbers(0x0152).length > 0 || (photometric === 2 && (numbers(0x0115)[0] ?? 1) > 3);
+    const orientation = numbers(TAG.orientation)[0] ?? 1;
+    const turned = orientation >= 5 && orientation <= 8;
+    return { width: turned ? height : width, height: turned ? width : height, alpha };
+  } catch {
+    // A read past the end: the file promised more than it holds.
+    return { problem: 'incomplete' };
+  }
+}
+
+/**
+ * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
+ * photo's: the credits its converted copy is given. Nothing else in the file is carried over.
+ */
+export function tiffCredits(buf: Buffer): PhotoCredits {
+  const credits: PhotoCredits = {};
+  try {
+    const t = new Tiff(buf);
+    const fields = t.ifd(t.u32(4));
+    const value = (tag: number) => fields.find((f) => f.tag === tag)?.value;
+    const exif = filterExif(buf).credits;
+    if (exif) credits.tiff = exif;
+    const xmp = value(0x02bc);
+    const filtered = xmp?.length ? filterXmp(xmp).credits : null;
+    if (filtered) credits.xmp = filtered;
+    // IPTC is a tag of its own (the bare datasets), or one resource of Photoshop's block.
+    const iptc = value(0x83bb);
+    const photoshop = value(0x8649);
+    const found: PhotoMetadata = { location: false, device: false };
+    const block =
+      (iptc?.length ? filterPhotoshop(photoshopIptc(iptc), found) : null) ?? (photoshop?.length ? filterPhotoshop(photoshop, found) : null);
+    if (block) credits.iptc = block;
+  } catch {
+    // Metadata that can't be followed gives no credits: the picture converts all the same.
+  }
+  return credits;
+}
+
+/** Bare IPTC datasets as the Photoshop resource block a JPEG carries them in. */
+function photoshopIptc(iptc: Buffer): Buffer {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(iptc.length);
+  return Buffer.concat([Buffer.from('8BIM', 'latin1'), Buffer.from([0x04, 0x04, 0, 0]), size, iptc]);
 }
 
 // ---------------------------------------------------------------------------

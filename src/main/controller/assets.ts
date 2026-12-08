@@ -187,7 +187,7 @@ export class AssetCoordinator {
     return (s && a && (await this.libraryImages.facts(s.dir, a))?.metadata) || null;
   }
 
-  /** The file chooser for importing: images (HEIC photos included), fonts, documents, videos, audio, or all of them. Null when it was closed. */
+  /** The file chooser for importing: images (HEIC photos and TIFF files included), fonts, documents, videos, audio, or all of them. Null when it was closed. */
   private async chooseImportFiles(only?: AssetRecord['kind'], single = false): Promise<string[] | null> {
     const groups = {
       image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS },
@@ -372,7 +372,7 @@ export class AssetCoordinator {
 
   /**
    * Choose files to import (the chooser, unless `paths` are given) and say what each would become, writing nothing:
-   * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
+   * which HEIC photos and TIFF images are converted, which large photos could be added as web-sized copies, which can't be added.
    */
   async reviewImport(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
     return timed(
@@ -407,7 +407,7 @@ export class AssetCoordinator {
           action: 'refuse',
           reason: only
             ? `it is not ${KIND_NOUN[only]}.`
-            : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added.'
+            : 'only JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC and TIFF images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added.'
         });
     }
     return { paths: files, rows };

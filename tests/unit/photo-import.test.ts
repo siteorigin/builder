@@ -27,6 +27,7 @@ import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
+import { ascii, be32, cameraExif, le32, short, tiff, undef, type Entry } from './fixtures/photos';
 
 /**
  * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but a busy runner runs the suite with
@@ -99,6 +100,7 @@ vi.mock('electron', () => ({
 
 const {
   checkPixels,
+  IMPORT_IMAGE_EXTENSIONS,
   importAsset,
   importAssetBatch,
   importPackageImage,
@@ -632,14 +634,14 @@ describe('importing a reviewed batch', () => {
       const notes = sourceFile('notes.md', Buffer.from('hello'));
       const review = await c.reviewImport([heic, scan, kept, plain, notes]);
       expect(review?.rows.map((r) => r.action)).toEqual(['convert', 'offer', 'offer', 'import', 'refuse']);
-      expect(review?.rows[4].reason).toMatch(/^only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images/);
+      expect(review?.rows[4].reason).toMatch(/^only JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC and TIFF images/);
       const files = review!.rows
         .filter((r) => r.action === 'convert' || r.action === 'offer')
         .map((r) => ({ path: r.path, fingerprint: r.fingerprint!, webCopy: r.path !== kept }));
       const opening = c.openingKey!;
       const r = await c.importAssets(review!.paths, undefined, { opening, files });
       const assets = c.session!.state.assets.assets;
-      expect(r.message).toMatch(/notes\.md: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images/);
+      expect(r.message).toMatch(/notes\.md: only JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC and TIFF images/);
       expect(r.ok).toBe(false);
       if (!canConvert) expect(r.message).toMatch(/IMG_0042\.heic was not imported because it could not be converted/);
       const added = r.assetIds.map((id) => assets[id]);
@@ -1442,4 +1444,193 @@ describe('photos usable before their copies are made (#979)', () => {
     },
     IMAGE_WORK_MS
   );
+});
+
+/** The colours of the upright picture expectUpright looks for, stored turned a quarter so orientation 6 rights them. */
+async function turnedPixels(width: number, height: number): Promise<Buffer> {
+  const raw = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      raw.set(x >= width - 20 ? [0, 255, 0] : y < height / 2 ? [255, 0, 0] : [0, 0, 255], (y * width + x) * 3);
+  return sharp(raw, { raw: { width, height, channels: 3 } })
+    .rotate(270)
+    .raw()
+    .toBuffer();
+}
+
+/** An uncompressed TIFF of one strip, written by hand: `tags` add to or replace the ones its pixels need. */
+function tiffImage(
+  { width, height, channels = 3, data }: { width: number; height: number; channels?: number; data?: Buffer },
+  tags: Entry[] = [],
+  { le = true, nextPage }: { le?: boolean; nextPage?: Entry[] } = {}
+): Buffer {
+  const pixels = data ?? Buffer.alloc(width * height * channels, 128);
+  const long = (tag: number, n: number): Entry => ({ tag, type: 4, count: 1, value: le ? le32(n) : be32(n) });
+  const bits = Buffer.alloc(channels * 2);
+  for (let k = 0; k < channels; k++) le ? bits.writeUInt16LE(8, k * 2) : bits.writeUInt16BE(8, k * 2);
+  const build = (at: number) => {
+    const own: Entry[] = [
+      long(0x0100, width),
+      long(0x0101, height),
+      { tag: 0x0102, type: 3, count: channels, value: bits },
+      short(le, 0x0103, 1),
+      short(le, 0x0106, channels < 3 ? 1 : 2),
+      long(0x0111, at),
+      short(le, 0x0115, channels),
+      long(0x0116, height),
+      long(0x0117, pixels.length),
+      ...(channels === 2 || channels === 4 ? [short(le, 0x0152, 2)] : [])
+    ];
+    const replaced = new Set(tags.map((t) => t.tag));
+    return tiff(le, { ifd0: [...own.filter((e) => !replaced.has(e.tag)), ...tags], ...(nextPage ? { ifd1: nextPage } : {}) });
+  };
+  return Buffer.concat([build(build(0).length), pixels]);
+}
+
+/** IPTC datasets of record 2: the by-line (80), a city (90) and the copyright notice (116). */
+const iptcTag = (artist: string, city: string, copyright: string): Entry =>
+  undef(
+    0x83bb,
+    Buffer.concat(
+      (
+        [
+          [80, artist],
+          [90, city],
+          [116, copyright]
+        ] as const
+      ).map(([id, v]) => Buffer.concat([Buffer.from([0x1c, 2, id, 0, v.length]), Buffer.from(v, 'latin1')]))
+    )
+  );
+
+/** Import a file and read back what the project stored for it. */
+async function importedBytes(project: string, path: string) {
+  const { record } = await importAsset(project, path, []);
+  return { record, bytes: readFileSync(join(project, record.file)) };
+}
+
+describe('importing a TIFF image (#4639)', () => {
+  it('is offered by the chooser and reviewed as a conversion with its displayed size, in either byte order', async () => {
+    expect(IMPORT_IMAGE_EXTENSIONS).toEqual(expect.arrayContaining(['tif', 'tiff']));
+    for (const [name, le] of [
+      ['scan.tif', true],
+      ['SCAN.TIFF', false]
+    ] as const) {
+      const bytes = tiffImage({ width: 3000, height: 200 }, [short(le, 0x0112, 6)], { le });
+      expect(bytes.toString('latin1', 0, 4)).toBe(le ? 'II*\0' : 'MM\0*');
+      // No system decoder is needed, unlike a HEIC photo.
+      expect(await reviewOf(sourceFile(name, bytes), false)).toEqual({
+        path: expect.any(String),
+        name,
+        bytes: bytes.length,
+        action: 'convert',
+        format: 'TIFF',
+        fingerprint: sha(bytes),
+        width: 200,
+        height: 3000,
+        copy: { format: 'JPEG', ...webCopySize(200, 3000) }
+      });
+    }
+  });
+
+  it(
+    'stores an upright JPEG with the author’s credits and nothing else the file said',
+    async () => {
+      const stored = await turnedPixels(300, 400);
+      const exif = cameraExif(true, 6);
+      expect(exif.includes('SERIAL-12345')).toBe(true);
+      const bytes = tiffImage({ width: 400, height: 300, data: stored }, [
+        short(true, 0x0112, 6),
+        ascii(0x010f, 'Acme'),
+        ascii(0x013b, 'Jane Doe Photography'),
+        ascii(0x8298, '(c) 2026 Jane Doe'),
+        iptcTag('Jane Doe', 'Cape Town', '(c) Jane')
+      ]);
+      const project = temp('project');
+      const path = sourceFile('Studio scan.tiff', bytes);
+      const { record, bytes: written } = await importedBytes(project, path);
+      expect(record).toMatchObject({ mime: 'image/jpeg', width: 300, height: 400, originalName: 'Studio scan.tiff' });
+      expect(record.file).toMatch(/\.jpg$/);
+      await expectUpright(written, 300, 400);
+      expect(written.includes('Jane Doe Photography')).toBe(true);
+      expect(written.includes('(c) 2026 Jane Doe')).toBe(true);
+      expect(written.includes('Acme')).toBe(false);
+      expect(written.includes('Cape Town')).toBe(false);
+      expect(photoMetadata(written)).toEqual({ location: false, device: false });
+      expect(readFileSync(path).equals(bytes)).toBe(true);
+    },
+    IMAGE_WORK_MS
+  );
+
+  it(
+    'keeps a see-through TIFF a PNG, with its IPTC credits written where a PNG has them, and makes an opaque one a JPEG',
+    async () => {
+      const rgba = (alpha: number) =>
+        Buffer.from(Array.from({ length: 64 * 48 }, (_, i) => [200, 40, 40, i < 64 * 24 ? alpha : 255]).flat());
+      const clear = tiffImage({ width: 64, height: 48, channels: 4, data: rgba(0) }, [iptcTag('Ana Field', 'Cape Town', '(c) Ana')]);
+      expect(await reviewOf(sourceFile('cutout.tif', clear))).toMatchObject({ action: 'convert', copy: { format: 'JPEG or PNG' } });
+      const png = await importedBytes(temp('project'), sourceFile('cutout.tif', clear));
+      expect(png.record.mime).toBe('image/png');
+      expect((await sharp(png.bytes).stats()).isOpaque).toBe(false);
+      expect(png.bytes.includes('Ana Field')).toBe(true);
+      expect(png.bytes.includes('(c) Ana')).toBe(true);
+      expect(png.bytes.includes('Cape Town')).toBe(false);
+      const opaque = tiffImage({ width: 64, height: 48, channels: 4, data: rgba(255) });
+      expect((await importedBytes(temp('project'), sourceFile('flat.tif', opaque))).record.mime).toBe('image/jpeg');
+    },
+    IMAGE_WORK_MS
+  );
+
+  it(
+    'converts a compressed TIFF as an image editor writes one, keeping a wide-gamut profile',
+    async () => {
+      const bytes = await sharp({ create: { width: 120, height: 80, channels: 3, background: '#c83232' } })
+        .withIccProfile('p3')
+        .tiff({ compression: 'lzw' })
+        .toBuffer();
+      const { record, bytes: written } = await importedBytes(temp('project'), sourceFile('wide.tif', bytes));
+      expect(record).toMatchObject({ mime: 'image/jpeg', width: 120, height: 80 });
+      const profile = (await sharp(written).metadata()).icc;
+      expect(profile?.toString('latin1', 16, 20)).toBe('RGB ');
+      expect(profile!.length).toBeGreaterThan(0);
+    },
+    IMAGE_WORK_MS
+  );
+
+  it('refuses what it cannot convert in the review and the import alike, writing nothing', async () => {
+    const one = tiffImage({ width: 8, height: 8 });
+    const pages = tiffImage({ width: 8, height: 8 }, [], { nextPage: [ascii(0x013b, 'page two')] });
+    const looped = Buffer.from(one);
+    looped.writeUInt32LE(8, 10 + looped.readUInt16LE(8) * 12);
+    const cases: Array<[string, Buffer, RegExp]> = [
+      ['pages.tif', pages, /^it is a TIFF with more than one page\. Export the page you want/],
+      ['loop.tif', looped, /^it is damaged/],
+      ['cut.tif', one.subarray(0, one.length - 10), /^it is incomplete/],
+      ['stub.tif', one.subarray(0, 20), /^it is incomplete/],
+      ['renamed.tif', await noisy(20, 20, 'jpeg'), /^it is not a TIFF image/],
+      ['empty.tif', Buffer.alloc(0), /^the file is empty/],
+      ['poster.tif', tiffImage({ width: 20_000, height: 6_000, data: Buffer.alloc(4) }), /^it is over 100 megapixels/],
+      ['depth.tif', tiffImage({ width: 8, height: 8, channels: 1 }, [short(true, 0x0153, 3)]), /^it is a greyscale TIFF in floating point/]
+    ];
+    later.requests = [];
+    for (const [name, bytes, reason] of cases) {
+      const path = sourceFile(name, bytes);
+      const row = await reviewOf(path);
+      expect(row, name).toMatchObject({ action: 'refuse', format: 'TIFF', reason: expect.stringMatching(reason) });
+      const project = temp('project');
+      await expect(importAsset(project, path, []), name).rejects.toThrow(`${name} was not imported because ${row.reason}`);
+      expect(readdirSync(project)).toEqual([]);
+    }
+    expect(later.requests).toEqual([]);
+    const huge = sourceFile('huge.tif', Buffer.alloc(64 * 1024 * 1024 + 1));
+    expect(await reviewOf(huge)).toMatchObject({ action: 'refuse', format: 'TIFF', reason: 'it is larger than 64 MB.' });
+    await expect(importAsset(temp('project'), huge, [])).rejects.toThrow('huge.tif is larger than 64 MB.');
+  });
+
+  it('says how to recover when the decoder cannot read a TIFF its header allows', async () => {
+    const path = sourceFile('odd.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x0103, 34712)]));
+    expect(await reviewOf(path)).toMatchObject({ action: 'convert' });
+    const project = temp('project');
+    await expect(importAsset(project, path, [])).rejects.toThrow(/^odd\.tif was not imported because it could not be converted/);
+    expect(readdirSync(project)).toEqual([]);
+  });
 });
