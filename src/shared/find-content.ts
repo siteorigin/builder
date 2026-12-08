@@ -523,19 +523,23 @@ function authorFields(state: ProjectState): ContentField[] {
 /**
  * An entry's credits as Find reads them (#4332): each name written out, as written, and each author of the directory as
  * `{ authorId, name }`, their name now, which Find reads in the directory instead (authorFields), never here. Null when it
- * writes out no name, so there is nothing of its own to find.
+ * writes out no name, so there is nothing of its own to find, and when a credit is neither (a hand edit): a write of the
+ * whole list would carry it, and the project refuses that.
  */
 function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] | null {
   if (!Array.isArray(e.authors)) return null;
   const authors = projectAuthors(state);
-  const credits = (e.authors as unknown[]).map((c): unknown => {
+  const credits: unknown[] = [];
+  for (const c of e.authors as unknown[]) {
     if (isProfileCredit(c)) {
       const name = Object.hasOwn(authors, c.authorId) ? authors[c.authorId].name : '';
-      return { authorId: c.authorId, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '' };
+      credits.push({ authorId: c.authorId, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '' });
+      continue;
     }
     const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
-    return typeof credit === 'string' ? credit : c;
-  });
+    if (typeof credit !== 'string') return null;
+    credits.push(credit);
+  }
   return credits.some((c) => typeof c === 'string' && c.trim()) ? credits : null;
 }
 
@@ -954,8 +958,12 @@ function looseText(v: unknown): RichText {
   });
 }
 
-/** Names the page, shared part, entry or site details a field belongs to: one result group's worth. */
-export const placeKey = (f: ContentField): string => `${f.owner.kind}:${f.owner.id}`;
+/**
+ * Names the page, shared part, entry, site details or author of the directory a field belongs to: one result group's
+ * worth. An author's details are the site's (SiteOwner), each author a place of their own (#4332).
+ */
+export const placeKey = (f: ContentField): string =>
+  f.setting?.kind === 'author' ? `author:${f.setting.authorId}` : `${f.owner.kind}:${f.owner.id}`;
 
 /** A title as two places are compared by it: spacing and capitals alone don't tell them apart (nor does a screen reader). */
 const titleAs = (t: string) => oneLine(t).trim().toLowerCase();
@@ -987,7 +995,11 @@ export function placeQualifiers(state: ProjectState, fields: ContentField[]): Ma
   const out = new Map<string, string>();
   for (const alike of titled.values()) {
     if (alike.length < 2) continue;
-    const found = alike.map((f) => ({ f, at: placeAddress(state, f.owner) }));
+    const found = alike.map((f) => ({
+      f,
+      // Two authors of one name are told apart by their archive page's address.
+      at: f.setting?.kind === 'author' ? projectAuthors(state)[f.setting.authorId]?.slug : placeAddress(state, f.owner)
+    }));
     for (const { f, at } of found) {
       if (!at) continue;
       // Compared as they are read: two collection names may differ only in their spacing.
@@ -1762,15 +1774,22 @@ function replaceIn(
   // An entry's credits (#4332): each name written out changed on its own, in its place, as one name however it is replaced.
   if (!f.rich && Array.isArray(f.value) && f.entry?.field === 'author') {
     const credits = f.value;
+    // A name is kept on one line, its spacing tidied (planReplace): a replacement that tidies to the same name changes none.
+    const kept = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const ids: string[] = [];
     const next = credits.map((c, i) => {
       const ms = byPart.get(`h${i}`);
-      return ms && typeof c === 'string' ? spliceText(c, ms, replacement) : c;
+      if (!ms || typeof c !== 'string') return c;
+      const out = spliceText(c, ms, replacement);
+      if (kept(out) === kept(c)) return c;
+      ids.push(...ms.map((m) => m.id));
+      return out;
     });
-    if (JSON.stringify(next) === JSON.stringify(credits)) return null;
+    if (!ids.length) return null;
     return {
       value: next,
       changes: [{ field: f, kind: 'text', before: creditsShown(credits), after: creditsShown(next) || 'No one' }],
-      ids: [...byPart.values()].flat().map((m) => m.id)
+      ids
     };
   }
   if (!f.rich && Array.isArray(f.value)) {
@@ -2224,10 +2243,16 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // credited. The directory's authors it credits stay as they are, in their order: their names change in the directory.
     if (e.credits !== undefined) {
       const credits: EntryAuthorCredit[] = [];
-      for (const c of e.credits) {
+      for (const [i, c] of e.credits.entries()) {
         if (typeof c !== 'string') {
           if (isProfileCredit(c)) credits.push({ authorId: c.authorId });
           else credits.push(c as EntryAuthorCredit);
+          continue;
+        }
+        // A name no match changed stays exactly as written.
+        const was = entry?.authors?.[i];
+        if (was && 'credit' in was && was.credit === c) {
+          credits.push(was);
           continue;
         }
         const credit = c.replace(/\s+/g, ' ').trim();
@@ -2339,7 +2364,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // A setting left empty is still there: the site shows its default in its place.
     // The site's own description is that default: pages without one of their own then have none.
     const cleared =
-      c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity'
+      c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author'
         ? 'Empty'
         : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo'))
           ? 'Empty: the default shows'

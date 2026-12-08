@@ -65,6 +65,9 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
     case 'siteSection':
     case 'collection':
       return false;
+    // The site's author directory is the host's too (#4332).
+    case 'author':
+      return false;
     case 'pageSeo':
       return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
     case 'entry': {

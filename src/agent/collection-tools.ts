@@ -206,11 +206,10 @@ export const READ_ENTRY_ARGS = z
       .describe('field of a list or gallery only: at most this many rows or photos in this part (fewer when they are long).')
   })
   .strict();
-/** An entry's credits as the entry tools read them (#4332): each author of the directory with the name they show now. */
-function creditsRead(state: ProjectState, credits: readonly unknown[]): Array<{ authorId: string; name: string } | { credit: string }> {
-  const directory = projectAuthors(state);
-  return credits.flatMap((c): Array<{ authorId: string; name: string } | { credit: string }> => {
-    if (isProfileCredit(c)) return [{ authorId: c.authorId, name: Object.hasOwn(directory, c.authorId) ? directory[c.authorId].name : '' }];
+/** An entry's credits as the entry tools read them (#4332): as upsert_collection_entry takes them back, its byline naming them. */
+function creditsRead(credits: readonly unknown[]): Array<{ authorId: string } | { credit: string }> {
+  return credits.flatMap((c): Array<{ authorId: string } | { credit: string }> => {
+    if (isProfileCredit(c)) return [{ authorId: c.authorId }];
     const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
     return typeof credit === 'string' ? [{ credit }] : [];
   });
@@ -818,10 +817,10 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             title: entry.title,
             publishedAt: entry.publishedAt,
             ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
-            // Its byline as visitors read it (#4327), and its credits in order (#4332): the site's authors by ID, with the
-            // name they show, and the names written out. Sent back as authors, without name.
+            // Its byline as visitors read it (#4327), name by name in the order of its credits (#4332): the site's authors
+            // by ID and the names written out, as upsert_collection_entry takes them back.
             ...(entryByline(state, entry) ? { byline: entryByline(state, entry) } : {}),
-            ...(Array.isArray(entry.authors) && entry.authors.length ? { authors: creditsRead(state, entry.authors) } : {}),
+            ...(Array.isArray(entry.authors) && entry.authors.length ? { authors: creditsRead(entry.authors) } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
             // Its own search settings, where it has them: without one, its title or excerpt is shown.
@@ -1536,10 +1535,20 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
     else {
       const problem = entryCreditsProblem(sent);
       const directory = projectAuthors(state);
-      const missing = sent.filter(isProfileCredit).find((c) => !Object.hasOwn(directory, c.authorId));
+      // Only a credit the entry doesn't have yet is checked against the directory: one it keeps stays as it is, as the
+      // byline picker keeps a retired author on the posts that already credit them.
+      const had = new Set((entry?.authors ?? []).filter(isProfileCredit).map((c) => c.authorId));
+      const added = sent.filter(isProfileCredit).filter((c) => !had.has(c.authorId));
+      const missing = added.find((c) => !Object.hasOwn(directory, c.authorId));
+      const retired = added.find((c) => Object.hasOwn(directory, c.authorId) && directory[c.authorId].retired);
       if (problem) issues.push({ field: 'authors', message: problem });
       else if (missing)
         issues.push({ field: 'authors', message: `the site has no author ${missing.authorId}: use an authorId read_site_authors lists` });
+      else if (retired)
+        issues.push({
+          field: 'authors',
+          message: `${directory[retired.authorId].name} (${retired.authorId}) is retired: credit them only where they are credited already, or un-retire them with update_site_authors first`
+        });
       else fields.authors = storedCredits(sent);
     }
     // Sent back as it is, it changes nothing.

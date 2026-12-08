@@ -417,7 +417,9 @@ describe('the author directory in a project session', () => {
       // A grant covers exactly what it names: not another change, not one more, and never a removal.
       [[update(A, { role: 'Slipped in' })], { operations: [granted] }],
       [[granted, update(A, { bio: 'And more' })], { operations: [granted] }],
-      [[{ type: 'author.remove', authorId: A }], { operations: [{ type: 'author.remove', authorId: A }] }]
+      [[{ type: 'author.remove', authorId: A }], { operations: [{ type: 'author.remove', authorId: A }] }],
+      // Nor does it change where an author was imported from.
+      [[update(A, { imported: null })], { operations: [update(A, { imported: null })] }]
     ] as Array<[EditOperation[], { operations: EditOperation[] } | undefined]>) {
       const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai', ...(authorWrite ? { authorWrite } : {}) });
       expect(r.ok).toBe(false);

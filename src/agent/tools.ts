@@ -1852,17 +1852,16 @@ function askTools(
   // A question changes nothing, so it may list and read every post, the open one included (#2789).
   const posts = entryReads(state);
   // A question asked with a collection's layout open reads that layout as it is. One about the site may read what an
-  // external source the author connected has, and change nothing.
+  // external source the author connected has, and its authors (#4332), and change nothing.
   return [
     ...tools,
     ...posts,
+    ...authorTools(state, false, true),
     ...(layout ? [pinnedReadLayout()] : []),
     ...(sources && hasSources(state) ? [plainTool('inspect_source_sample')] : [])
   ];
 }
 
-/** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
- *  define_collection, from its first step, naming any collection. */
 /**
  * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already (or
  * `open`, beside the tools that make a collection), and update_site_authors beside it for any run but a live session
@@ -1873,6 +1872,8 @@ function authorTools(state: ProjectState, open: boolean, delegated: boolean): To
   return delegated ? [plainTool('read_site_authors')] : [plainTool('read_site_authors'), plainTool('update_site_authors')];
 }
 
+/** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
+ *  define_collection, from its first step, naming any collection. */
 function entryReads(state: ProjectState, open = false): ToolDefinition[] {
   if (!open && !hasCollections(state)) return [];
   const schemas = collectionToolSchemas(state, undefined, open);

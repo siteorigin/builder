@@ -19,7 +19,8 @@ import {
   Replace,
   Search,
   SearchX,
-  Undo2
+  Undo2,
+  UserRound
 } from 'lucide-react';
 import { Facts, Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
@@ -224,6 +225,7 @@ function reach(f: ContentField): string {
     const state = [f.entry.draft && 'draft', f.entry.synced && 'synced'].filter(Boolean).join(', ');
     return `${f.section} entry${state ? ` (${state})` : ''}`;
   }
+  if (f.setting?.kind === 'author') return 'Every post crediting them';
   if (f.owner.kind === 'site') return 'Whole site';
   if (f.owner.kind === 'template') return 'Every entry’s page';
   if (f.owner.kind === 'archive') return 'Index and category pages';
@@ -242,6 +244,8 @@ interface MatchGroup {
   layout?: boolean;
   /** The site's name and default description. */
   site: boolean;
+  /** An author of the site's directory: their name, role and bio (#4332). */
+  author: boolean;
   shell?: string;
   /** For a shared part: how many pages show it. */
   pages?: number;
@@ -260,7 +264,8 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
       reach: reach(m.field),
       shared,
       entry: !!m.field.entry,
-      site: m.field.owner.kind === 'site',
+      author: m.field.setting?.kind === 'author',
+      site: m.field.owner.kind === 'site' && m.field.setting?.kind !== 'author',
       layout: m.field.owner.kind === 'template' || m.field.owner.kind === 'archive',
       ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages } : {}),
       matches: []
@@ -285,10 +290,11 @@ const listed = (items: string[]) =>
  * Contact pages"), for a receipt that says where a change landed.
  */
 function placesText(groups: MatchGroup[], withReach = false, samePages = false, namePages = false): string {
-  const pageGroups = groups.filter((g) => !g.shared && !g.entry && !g.site && !g.layout);
+  const pageGroups = groups.filter((g) => !g.shared && !g.entry && !g.site && !g.author && !g.layout);
   const pages = pageGroups.length;
   const layouts = groups.filter((g) => g.layout).length;
   const entries = groups.filter((g) => g.entry).length;
+  const authors = groups.filter((g) => g.author).length;
   const site = groups.some((g) => g.site);
   const shared = groups.filter((g) => g.shared);
   const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${plural(g.pages ?? 0, 'page')})` : '');
@@ -306,6 +312,7 @@ function placesText(groups: MatchGroup[], withReach = false, samePages = false, 
     ...(entries ? [plural(entries, 'entry', 'entries')] : []),
     ...(layouts ? [plural(layouts, 'collection layout')] : []),
     ...sharedPlaces,
+    ...(authors ? [plural(authors, 'author')] : []),
     ...(site ? ['the site details'] : [])
   ];
   return `${pages || entries ? 'on' : 'in'} ${listed(places)}`;
@@ -349,9 +356,10 @@ function leavesAround(result: string, before: string, max = 90, joinAt?: number)
   return out;
 }
 
-/** Where Open takes a match, in words: the post writer, Site settings, the page's settings, or the page and the inspector. */
+/** Where Open takes a match, in words: the post writer, Authors, Site settings, the page's settings, or the page and the inspector. */
 function opensIn(f: ContentField): string {
   if (f.entry) return 'the post writer';
+  if (f.destination?.kind === 'author') return 'Authors';
   if (f.destination?.kind === 'site' || f.destination?.kind === 'siteSection') return 'Site settings';
   if (f.destination?.kind === 'pageSeo') return 'the page’s settings';
   return 'the inspector';
@@ -1467,13 +1475,15 @@ export function FindReplaceModal({
                 ? Lock
                 : g.entry
                   ? Newspaper
-                  : g.site
-                    ? Globe
-                    : !g.shared
-                      ? FileText
-                      : g.shell === 'footer'
-                        ? PanelBottom
-                        : PanelTop;
+                  : g.author
+                    ? UserRound
+                    : g.site
+                      ? Globe
+                      : !g.shared
+                        ? FileText
+                        : g.shell === 'footer'
+                          ? PanelBottom
+                          : PanelTop;
               const at = addresses.get(g.key);
               return (
                 <Tooltip key={g.key} label={placeName(g)} side="right">
@@ -1566,7 +1576,17 @@ export function FindReplaceModal({
                   ? lockedText
                   : `${on} of ${eligible.length} chosen${locked ? `, ${lockedText}` : ''}${refusedIn ? `, ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
               const at = addresses.get(g.key);
-              const GroupIcon = g.entry ? Newspaper : g.site ? Globe : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
+              const GroupIcon = g.entry
+                ? Newspaper
+                : g.author
+                  ? UserRound
+                  : g.site
+                    ? Globe
+                    : !g.shared
+                      ? FileText
+                      : g.shell === 'footer'
+                        ? PanelBottom
+                        : PanelTop;
               // Held matches that are all held for the same reason say it once, under the heading, not on every row.
               const reasons = new Set(g.matches.flatMap((m) => (m.blocked ? [m.blocked] : [])));
               const groupReason =
@@ -1614,7 +1634,7 @@ export function FindReplaceModal({
                       </span>
                       <span className="find-count">{count}</span>
                     </button>
-                    {(g.entry || g.layout) && <span className="badge">{g.reach}</span>}
+                    {(g.entry || g.layout || g.author) && <span className="badge">{g.reach}</span>}
                     {g.site && (
                       <span className="badge amber">
                         <Globe aria-hidden />

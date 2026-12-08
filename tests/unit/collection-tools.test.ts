@@ -2561,10 +2561,36 @@ describe('ordered credits in the entry tools (#4332)', () => {
     ] as EditOperation[]).state;
     const { h } = host(s);
     const r = await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' });
-    expect(r.content).toMatchObject({
-      byline: 'Sam Lee, Jo Quill',
-      authors: [{ authorId: SAM, name: 'Sam Lee' }, { credit: 'Jo Quill' }]
+    expect(r.content).toMatchObject({ byline: 'Sam Lee, Jo Quill', authors: [{ authorId: SAM }, { credit: 'Jo Quill' }] });
+    // Its credits read are what the write takes: sent back with another change, the byline stays as it is.
+    const back = await tool(h, 'upsert_collection_entry', {
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring at Riverside',
+      authors: (r.content as unknown as { authors: unknown }).authors
     });
+    expect(back.ok, JSON.stringify(back.content).slice(0, 300)).toBe(true);
+    expect(back.ops?.some((o) => 'authors' in o)).toBe(false);
+  });
+
+  it('credits a retired author only where they are credited already', async () => {
+    const s = applyOperations(withAuthors(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ authorId: SAM }] },
+      { type: 'author.update', authorId: SAM, retired: true }
+    ] as EditOperation[]).state;
+    const { h, now } = host(s);
+    const kept = await tool(h, 'upsert_collection_entry', {
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      authors: [{ credit: 'Jo Quill' }, { authorId: SAM }]
+    });
+    expect(kept.ok, JSON.stringify(kept.content).slice(0, 300)).toBe(true);
+    expect(entry(now(), 'en_spring').authors).toEqual([{ credit: 'Jo Quill' }, { authorId: SAM }]);
+    const other = Object.keys(now().collections.posts.entries).find((id) => id !== 'en_spring')!;
+    const added = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: other, authors: [{ authorId: SAM }] });
+    expect(added.ok).toBe(false);
+    expect(JSON.stringify(added.content)).toMatch(/retired/);
+    expect(entry(now(), other).authors ?? []).toEqual([]);
   });
 
   it('sets the whole byline in order, authors of the directory by ID and names written out, and clears it with []', async () => {

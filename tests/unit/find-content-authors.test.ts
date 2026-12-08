@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryByline } from '@shared/authors';
-import { contentFields, findContent, literalResult, planReplace, type ContentMatch } from '@shared/find-content';
+import { contentFields, findContent, literalResult, placeKey, placeQualifiers, planReplace, type ContentMatch } from '@shared/find-content';
 
 const ANA = 'au_ana1234';
 const SAM = 'au_sam1234';
@@ -132,5 +132,59 @@ describe('Find and replace in the site’s authors and bylines (#4332)', () => {
     const plan = planReplace(s, findContent(s, 'Quill'), 'Reed');
     expect(plan.error).toMatch(/twice/);
     expect(plan.operations).toEqual([]);
+  });
+
+  it('keeps each author a place of their own, apart from the site details, and tells two of one name apart by address', () => {
+    const s = applyOperations(withAuthors(), [
+      { type: 'author.update', authorId: SAM, name: 'Ana Ruiz', role: 'Editor' },
+      { type: 'site.update', description: 'Notes from the editor' }
+    ]).state;
+    const ms = findContent(s, 'editor').filter((m) => m.field.owner.kind === 'site');
+    expect(new Set(ms.map((m) => placeKey(m.field)))).toEqual(new Set(['site:site', `author:${ANA}`, `author:${SAM}`]));
+    const fields = ms.filter((m) => m.field.setting?.kind === 'author').map((m) => m.field);
+    expect(placeQualifiers(s, fields)).toEqual(
+      new Map([
+        [`author:${ANA}`, s.authors!.authors[ANA].slug],
+        [`author:${SAM}`, s.authors!.authors[SAM].slug]
+      ])
+    );
+  });
+
+  it('changes only the name a match is in, leaving another written out exactly as it is, and counts a change by what it keeps', () => {
+    const s = applyOperations(withAuthors(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', authors: [{ credit: 'Sam Quill' }, { credit: 'Jo\u00a0Reed' }] }
+    ]).state;
+    const { plan } = replaced(
+      s,
+      findContent(s, 'Quill').filter((m) => m.field.entry),
+      'Vale'
+    );
+    expect(plan.operations).toEqual([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', authors: [{ credit: 'Sam Vale' }, { credit: 'Jo\u00a0Reed' }] }
+    ]);
+    // "Sam " tidies to "Sam": a replacement that keeps a name as it was is not counted as one.
+    const sam = findContent(s, 'Sam ', { matchCase: true }).filter((m) => m.field.entry);
+    expect(planReplace(s, sam, 'Sam  ').replaced ?? []).toEqual([]);
+  });
+
+  it('leaves out a byline with a credit that is neither a name nor an author (a hand edit)', () => {
+    const s = withAuthors();
+    (s.collections.posts.entries.en_plans as { authors: unknown[] }).authors = [null, { credit: 'Jo Quill' }];
+    expect(findContent(s, 'Quill').filter((m) => m.field.entry)).toEqual([]);
+    expect(contentFields(s).some((f) => f.entry?.entryId === 'en_plans' && f.entry.field === 'author')).toBe(false);
+  });
+
+  it('says a role taken away leaves the author without one, not a default', () => {
+    const s = withAuthors();
+    const role = findContent(s, 'Editor', { wholeWord: true }).filter((m) => m.field.label === 'Role');
+    const { plan, after } = replaced(s, role, '');
+    expect(plan.operations).toEqual([{ type: 'author.update', authorId: ANA, role: '' }]);
+    expect(plan.changes.map((c) => [c.before, c.after])).toEqual([['Editor', 'Empty']]);
+    expect(after.authors!.authors[ANA].role).toBeUndefined();
+  });
+
+  it('finds a retired author still, under Authors', () => {
+    const s = applyOperations(withAuthors(), [{ type: 'author.update', authorId: SAM, retired: true }]).state;
+    expect(where(findContent(s, 'Sam Lee'))).toEqual([['Sam Lee', 'Authors', 'Name', 'Sam Lee']]);
   });
 });

@@ -391,6 +391,8 @@ export function destinationLabel(dest: EditorDestination): string {
         headCode: 'Go to Head code',
         verification: 'Go to Search engine verification'
       }[dest.field];
+    case 'author':
+      return 'Go to Authors';
     case 'siteSection':
       return dest.section === 'site-deployment'
         ? 'Go to Deployment'

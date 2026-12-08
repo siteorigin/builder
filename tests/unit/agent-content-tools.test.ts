@@ -602,14 +602,34 @@ describe('the site’s authors (#4332)', () => {
     // A missing author, or a change with nothing in it, changes nothing.
     expect((await once(host, 'update_site_authors', { authorId: 'au_nobody1', name: 'X' })).error.code).toBe('INVALID_ARGUMENT');
     expect((await once(host, 'update_site_authors', { authorId: ANA })).error.code).toBe('INVALID_ARGUMENT');
+    // A change read from an older revision is refused, not laid over the newer one.
+    const stale = await once(host, 'update_site_authors', { authorId: ANA, bio: 'Late', expectedRevision: session.revision - 1 });
+    expect(stale.error.code).toBe('STALE_REVISION');
     expect(applied).toHaveLength(2);
+    expect(session.state.authors?.authors[ANA].bio).toBeUndefined();
+  });
+
+  it('update_site_authors answers the same call sent again with its first receipt, adding no one twice', async () => {
+    const { session, host } = await hostFor(withAuthor());
+    const args = JSON.stringify({ name: 'Sam Lee', role: 'Potter' });
+    const first = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;
+    const revision = session.revision;
+    const again = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;
+    expect(first.created).toBe(true);
+    expect(again.error).toBeUndefined();
+    expect(again.author?.authorId ?? again.authorId).toBe(first.author.authorId);
+    expect(Object.values(session.state.authors!.authors).filter((a) => a.name === 'Sam Lee')).toHaveLength(1);
+    expect(session.state.authors!.authors[first.author.authorId].role).toBe('Potter');
+    expect(session.revision).toBe(revision);
   });
 
   it('update_site_authors changes nothing for a live session guest’s request', async () => {
     const { session, host, applied } = await hostFor(withAuthor(), { kind: 'site' }, true);
     const out = await once(host, 'update_site_authors', { authorId: ANA, name: 'Guest’s name' });
     expect(out.error.code).toBe('SCOPE_MISMATCH');
+    expect((await once(host, 'update_site_authors', { name: 'Guest’s friend' })).error.code).toBe('SCOPE_MISMATCH');
     expect(applied).toEqual([]);
+    expect(Object.keys(session.state.authors!.authors)).toEqual([ANA]);
     expect(session.state.authors?.authors[ANA].name).toBe('Ana Ruiz');
   });
 

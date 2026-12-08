@@ -16,7 +16,6 @@ import {
   AUTHOR_SLUG,
   AUTHOR_URL,
   authorReferences,
-  newAuthorId,
   projectAuthors,
   type AuthorWriteGrant
 } from '@shared/authors';
@@ -128,8 +127,8 @@ export async function runUpdateAuthors(args: z.infer<typeof UPDATE_AUTHORS_ARGS>
   let op: EditOperation;
   if (authorId === undefined) {
     if (fields.name === undefined) return toolError('INVALID_ARGUMENT', 'name: a new author needs one. Nothing was changed.');
-    // Named here, so the result says which author was made and the grant is for exactly this one.
-    op = { type: 'author.create', authorId: newAuthorId(), ...fields, name: fields.name };
+    // The project names them, and says which ID in its results: the same call sent again then matches its receipt.
+    op = { type: 'author.create', ...fields, name: fields.name };
   } else {
     if (!Object.hasOwn(authors, authorId))
       return toolError('INVALID_ARGUMENT', `There is no author ${authorId} in the site’s directory. Read them with read_site_authors.`);
@@ -141,7 +140,8 @@ export async function runUpdateAuthors(args: z.infer<typeof UPDATE_AUTHORS_ARGS>
   const label = authorId === undefined ? `Add author “${fields.name}”` : `Update author “${authors[authorId].name}”`;
   const res = await host.apply([op], args.expectedRevision ?? revision, label, callId, { authorWrite: grant });
   if (!res.ok) return applyFailure(res, 'Nothing was changed.');
-  const id = op.type === 'author.create' ? op.authorId! : authorId!;
+  const made = (res.results?.at(-1) ?? {}) as { authorId?: unknown };
+  const id = authorId ?? (typeof made.authorId === 'string' ? made.authorId : '');
   const now = projectAuthors(host.state());
   return {
     ok: true,
