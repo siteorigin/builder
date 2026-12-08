@@ -3814,7 +3814,7 @@ export interface BuilderApi {
     /**
      * The themes the signed theme catalogue offers this app (#4985): the ones it could install or update, each with what
      * its releases offer and its installed state, and whether the catalogue is fresh, a saved copy (stale), expired or
-     * unavailable. Never waits for the network; `theme-catalogue:changed` brings each change. Search it with
+     * unavailable. Never waits for the network; `theme-catalog:changed` brings each change. Search it with
      * searchThemeCatalogue (catalogue/theme-catalogue.ts), locally.
      */
     themeCatalogue(): Promise<ThemeCatalogueView>;
