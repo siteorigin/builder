@@ -3638,9 +3638,10 @@ describe('selection tools', () => {
     // style properties, with the shape of a filter's layers (#4522): 240; for the four corner radii among them (#4521): 40;
     // and for a grid's named areas and an item's area (#4599): 44 measured, 50 allowed; and for cursor and pointer events
     // among the style properties (#4607): 12 measured, 15 allowed; and for OpenType features and variable axes among the
-    // text properties (#4527): 12 allowed.
+    // text properties (#4527): 12 allowed; and for the clip shape among the style properties, with one example of its
+    // grammar (#4523): 15 over the limit before it measured, 20 allowed.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20
     );
   });
 });
