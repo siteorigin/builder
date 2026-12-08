@@ -31,7 +31,10 @@ const ENTRY = [
   '  const [styles, setStyles] = useState(window.__styles);',
   '  const onSet = (prop, value) => {',
   '    window.sets.push([prop, value]);',
-  '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
+  '    const apply = () => setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
+  // A slow project takes a while to save, as a real one can.
+  '    if (!window.slow) return apply();',
+  '    return new Promise((done) => setTimeout(() => { apply(); done(undefined); }, window.slow));',
   '  };',
   '  const onPreview = (prop, value) => (value === null ? window.ends.push(prop) : window.previews.push([prop, value]));',
   "  return h(StyleControls, { styles, inherited: window.__inherited, allowed: ['clipPath'], tokens: window.__theme.tokens, onSet, onPreview });",
@@ -171,8 +174,10 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
   it('saves CSS left in its field rather than dragging from the shape before it', async () => {
     await open({ base: { clipPath: 'circle(40% at 50% 50%)' } });
     await toggle().click();
+    await page.evaluate('window.slow = 600');
     await page.getByLabel('Clip shape CSS value', { exact: true }).fill('circle(25% at 30% 50%)');
-    // Taking hold of a handle leaves the field, which saves what was typed: the drag does not start from the old shape.
+    // Taking hold of a handle leaves the field, which saves what was typed: the drag does not start from the old shape
+    // while that save is on its way.
     const box = (await pad().boundingBox())!;
     const center = (await handle(/^Center/).boundingBox())!;
     await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
@@ -180,8 +185,9 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8, { steps: 5 });
     await page.mouse.up();
     await expect.poll(() => sets()).toEqual([['clipPath', 'circle(25% at 30% 50%)']]);
+    await expect.poll(() => sample()).toBe('circle(25% at 30% 50%)');
     expect(await previews()).toEqual([]);
-    expect(await sample()).toBe('circle(25% at 30% 50%)');
+    expect(await ends()).toEqual([]);
   });
 
   it('calls a drag off with Escape, saving nothing and taking its step off the canvas', async () => {
