@@ -1038,6 +1038,11 @@ export interface State {
   } | null;
   /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
   chatQueue: ChatQueue;
+  /**
+   * Conversations whose request ended while another one was on screen, not yet looked at (#4546): this opening's alone,
+   * and gone once the conversation shows.
+   */
+  chatUnread: Record<string, true>;
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
   /**
@@ -1340,6 +1345,7 @@ const live = create<State>((set) => ({
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatQueue: {},
+  chatUnread: {},
   chatContextEnabled: { page: true, scope: 'selection' },
   chatTargetSite: null,
   chatSiteGrants: {},
@@ -4502,6 +4508,12 @@ export function applyAiEvent(e: AiEvent) {
     // A follow-up queued behind a request the author stops is theirs to send once they have seen how it ended: the
     // request can still finish cleanly after Stop is pressed (#1998).
     const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
+    // A request that ended in a thread other than the one on screen has something new there to read (#4546); one the
+    // author stopped has nothing they haven't seen.
+    const unread =
+      terminal && !detached && e.status !== 'cancelled' && e.conversationId && e.conversationId !== s.conversation?.id
+        ? { chatUnread: { ...s.chatUnread, [e.conversationId]: true as const } }
+        : {};
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended.
     const ended =
       terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd)
@@ -4517,6 +4529,7 @@ export function applyAiEvent(e: AiEvent) {
             runSaveable: false,
             runCapturing: false,
             ...ended,
+            ...unread,
             ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } })
           }
         : {
@@ -4756,6 +4769,17 @@ function catchUpConversation(id: string, opening: string | undefined) {
       if (reading.again && s.conversation?.id === id && s.snapshot?.workspaceKey === opening) catchUpConversation(id, opening);
     });
 }
+
+// A conversation is read once it shows (#4546), and what was unread in one project is nothing to the next.
+useStore.subscribe((s, prev) => {
+  const key = s.snapshot?.workspaceKey;
+  if (key !== prev.snapshot?.workspaceKey && Object.keys(s.chatUnread).length) return void setState({ chatUnread: {} });
+  const id = s.conversation?.id;
+  if (id && id !== prev.conversation?.id && s.chatUnread[id]) {
+    const { [id]: _read, ...rest } = s.chatUnread;
+    setState({ chatUnread: rest });
+  }
+});
 
 /** Mark or clear an uncommitted edit (a field, an inline rename, canvas text) so the toolbar says "Editing…". */
 // Held edits are unsaved work: saving or leaving the project says so, as it does for any open draft. One whose save did

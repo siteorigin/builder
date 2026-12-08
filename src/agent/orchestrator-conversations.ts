@@ -31,6 +31,8 @@ export async function privateFolder(local: string, id: string, parts = ['session
 
 /** The file beside the conversations that holds how the author organized them (#4546). */
 const ORGANIZATION_FILE = 'organization.json';
+/** Why an organization written from an older list is refused: the list is read again. */
+export const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
 
 export abstract class ConversationStore {
   protected run: ActiveRun | null = null;
@@ -47,6 +49,11 @@ export abstract class ConversationStore {
   protected compacting = false;
   /** Conversations a delete has been asked for and not finished: nothing new may open or rename them meanwhile. */
   protected removing = new Set<string>();
+  /**
+   * How many times the organization has been written or cleared (#4546): a write made from a list read before the
+   * latest of those is refused.
+   */
+  private organizationRevision = 0;
   /** Conversations deleted in this opening of the project: a read that raced the delete never brings one back. */
   protected deleted = new Set<string>();
   /**
@@ -91,7 +98,12 @@ export abstract class ConversationStore {
     return c;
   }
 
-  async loadConversations(): Promise<{ active: Conversation; list: ConversationSummary[]; organization: ConversationOrganization }> {
+  async loadConversations(): Promise<{
+    active: Conversation;
+    list: ConversationSummary[];
+    organization: ConversationOrganization;
+    revision: number;
+  }> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!dir) throw new Error('No project open');
@@ -101,7 +113,7 @@ export abstract class ConversationStore {
     const asked = this.run && this.run.transcript.opening === opening ? this.run.transcript.conv : null;
     // Read in turn with the changes queued before it (a rename or delete already asked for is in the list), and
     // before any asked for after it.
-    const { list, organization } = await this.queueFileChange(async () => {
+    const { list, organization, revision } = await this.queueFileChange(async () => {
       const read: Conversation[] = [];
       // Reading never creates the folder: a read-only project must stay untouched. The first save makes it.
       const files = await fs.readdir(dir).catch((e: NodeJS.ErrnoException) => {
@@ -117,7 +129,7 @@ export abstract class ConversationStore {
           /* skip */
         }
       }
-      return { list: read, organization: await this.readOrganization(dir) };
+      return { list: read, organization: await this.readOrganization(dir), revision: this.organizationRevision };
     });
     this.sameSession(session);
     const kept = list.filter((c) => !this.deleted.has(c.id) && !this.removing.has(c.id));
@@ -136,7 +148,7 @@ export abstract class ConversationStore {
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
     if (!this.conversation) this.conversation = kept.find((c) => c.id === summaries[0]?.id) ?? this.freshConversation();
-    return { active: this.conversation, list: summaries, organization };
+    return { active: this.conversation, list: summaries, organization, revision };
   }
 
   /**
@@ -157,9 +169,11 @@ export abstract class ConversationStore {
   /**
    * Save how the author organized the conversations (#4546), whole, in turn with every change already queued. It never
    * touches a conversation's own file, so it goes on while a request runs; a read-only project, or one whose history
-   * is being cleared, keeps what it had. Resolves with the organization as saved.
+   * is being cleared, keeps what it had. `revision` is the one it was read at (loadConversations): one written or
+   * cleared since refuses it, so a list read before Clear history never brings back its sections. Resolves with the
+   * organization as saved and its new revision.
    */
-  async organizeConversations(raw: unknown): Promise<ConversationOrganization> {
+  async organizeConversations(raw: unknown, revision: unknown): Promise<{ organization: ConversationOrganization; revision: number }> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');
@@ -176,15 +190,16 @@ export abstract class ConversationStore {
       archived: organization.archived.filter((id) => !gone(id))
     };
     const { opening } = this;
-    await this.queueFileChange(async () => {
+    return this.queueFileChange(async () => {
       // Checked when its turn comes: the project may have been taken over or closed meanwhile.
       if (session.readOnly) throw new Error(session.readOnly.reason);
       if (this.deps.session() !== session || this.opening !== opening)
         throw new Error('The project changed, so the conversations were not organized.');
       if (this.clearingAll) throw new Error('The conversation history is being cleared. Try again in a moment.');
+      if (revision !== this.organizationRevision) throw new Error(ORGANIZATION_STALE);
       await this.writeFileAtomically(dir, ORGANIZATION_FILE, JSON.stringify(kept), opening);
+      return { organization: kept, revision: ++this.organizationRevision };
     });
-    return kept;
   }
 
   /** Clear history removes every conversation, the running request's among them, which saves itself when it ends. */
@@ -501,7 +516,13 @@ export abstract class ConversationStore {
     try {
       // After a finished request's transcript write (which would bring a cleared conversation back), and any
       // rename or delete already asked for.
-      if (dir) await this.queueFileChange(() => fs.rm(dir, { recursive: true, force: true }));
+      // The organization goes with the folder: one written from a list read before the clear is refused (see
+      // organizeConversations), even when there was nothing to clear.
+      if (dir)
+        await this.queueFileChange(async () => {
+          this.organizationRevision++;
+          await fs.rm(dir, { recursive: true, force: true });
+        });
       else await this.saving;
     } finally {
       this.clearing--;

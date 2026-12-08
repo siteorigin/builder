@@ -3026,12 +3026,12 @@ function registerIpc() {
     if (blocked) throw new Error(blocked);
     return orchestrator.renameConversation(id, title);
   });
-  handle('ai:organizeConversations', (organization: unknown, key?: string) => {
+  handle('ai:organizeConversations', (organization: unknown, revision: unknown, key?: string) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
       throw new Error('The project changed, so the conversations were not organized.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    return orchestrator.organizeConversations(organization);
+    return orchestrator.organizeConversations(organization, revision);
   });
   handle('ai:deleteConversation', async (id: string, key?: string) => {
     if (typeof key !== 'string' || key !== controller.openingKey)

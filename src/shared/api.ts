@@ -4993,7 +4993,12 @@ export interface BuilderApi {
     /** The context size the saved local server reports for a model, or null. `server`: the saved address asked. */
     localContext(model: string): Promise<{ server: string; reportedWindow: number | null }>;
     /** The open conversation, every saved one newest first, and how the author organized them (#4546). */
-    conversations(): Promise<{ active: Conversation; list: ConversationSummary[]; organization: ConversationOrganization }>;
+    conversations(): Promise<{
+      active: Conversation;
+      list: ConversationSummary[];
+      organization: ConversationOrganization;
+      revision: number;
+    }>;
     newConversation(): Promise<Conversation>;
     openConversation(id: string): Promise<Conversation>;
     /**
@@ -5007,10 +5012,15 @@ export interface BuilderApi {
      */
     renameConversation(id: string, title: string, workspaceKey: string): Promise<{ id: string; title: string }>;
     /**
-     * Save how the author organized the conversations (#4546): sections, order, pins and archive, whole. `workspaceKey`
-     * is the opening of the project it was done in; main refuses any other. Resolves with the organization as saved.
+     * Save how the author organized the conversations (#4546): sections, order, pins and archive, whole. `revision` is
+     * the one `conversations()` (or the last save) gave: main refuses an organization made from an older list, as it
+     * does one from another opening than `workspaceKey`. Resolves with the organization as saved and its revision.
      */
-    organizeConversations(organization: ConversationOrganization, workspaceKey: string): Promise<ConversationOrganization>;
+    organizeConversations(
+      organization: ConversationOrganization,
+      revision: number,
+      workspaceKey: string
+    ): Promise<{ organization: ConversationOrganization; revision: number }>;
     /** Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one. */
     deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
     /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */

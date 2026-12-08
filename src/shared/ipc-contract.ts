@@ -853,7 +853,7 @@ export const IPC = {
   'ai:renameConversation': ch('ai.renameConversation', str, str, str),
   'ai:deleteConversation': ch('ai.deleteConversation', str, str),
   // The organization's own checks are main's: normalizeOrganization reads it in full.
-  'ai:organizeConversations': ch('ai.organizeConversations', obj, str),
+  'ai:organizeConversations': ch('ai.organizeConversations', obj, int, str),
   'ai:clearHistory': ch('ai.clearHistory', opt(str)),
   'ai:compactConversation': ch('ai.compactConversation', str, str),
   'ai:send': ch('ai.send', str, chatContext, opt(str), opt(recipient)),

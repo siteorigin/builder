@@ -848,9 +848,13 @@ describe('organizing conversations (#4546)', () => {
     const env = await setup();
     env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
     env.write(thread('c_brief2', [['Plan the gallery page', '2026-11-21T09:00:00.000Z']]));
-    expect((await env.orch.loadConversations()).organization).toEqual({ sections: [], inbox: [], pinned: [], archived: [] });
-    expect(await env.orch.organizeConversations({ ...organized, junk: true, pinned: ['c_brief1', '../escape'] })).toEqual(organized);
-    expect((await env.orch.loadConversations()).organization).toEqual(organized);
+    const first = await env.orch.loadConversations();
+    expect(first.organization).toEqual({ sections: [], inbox: [], pinned: [], archived: [] });
+    const saved = await env.orch.organizeConversations({ ...organized, junk: true, pinned: ['c_brief1', '../escape'] }, first.revision);
+    expect(saved).toEqual({ organization: organized, revision: first.revision + 1 });
+    expect(await env.orch.loadConversations()).toMatchObject({ organization: organized, revision: saved.revision });
+    // One made from the list read before that save is refused: it would undo it.
+    await expect(env.orch.organizeConversations(organized, first.revision)).rejects.toThrow(/changed meanwhile/);
     // Its own file: no conversation's file changes, and it is never listed as a conversation.
     expect(env.stored('c_brief1').title).toBe('New conversation');
     expect(readdirSync(env.chatDir).sort()).toEqual(['c_brief1.json', 'c_brief2.json', 'organization.json']);
@@ -875,7 +879,7 @@ describe('organizing conversations (#4546)', () => {
     env.adapter.hold = true;
     expect(await env.orch.send('Keep going', env.ctx, 'c_brief1')).toMatchObject({ ok: true });
     await until(() => env.adapter.waiting, 'the request to stream');
-    await env.orch.organizeConversations({ ...organized, archived: [] });
+    await env.orch.organizeConversations({ ...organized, archived: [] }, (await env.orch.loadConversations()).revision);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the request to finish');
     await until(() => env.stored('c_brief1').messages.length > 2, 'the transcript to be saved');
@@ -886,22 +890,27 @@ describe('organizing conversations (#4546)', () => {
     const env = await setup();
     env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
     env.write(thread('c_brief2', [['Plan the gallery page', '2026-11-21T09:00:00.000Z']]));
+    const { revision } = await env.orch.loadConversations();
     env.session.readOnly = { reason: 'Another app is editing this project.', canUnlock: false } as typeof env.session.readOnly;
-    await expect(env.orch.organizeConversations(organized)).rejects.toThrow(/Another app/);
+    await expect(env.orch.organizeConversations(organized, revision)).rejects.toThrow(/Another app/);
     env.session.readOnly = null;
     expect(existsSync(join(env.chatDir, 'organization.json'))).toBe(false);
 
     await env.orch.deleteConversation('c_brief2');
-    expect((await env.orch.organizeConversations(organized)).archived).toEqual([]);
+    const saved = await env.orch.organizeConversations(organized, revision);
+    expect(saved.organization.archived).toEqual([]);
 
     const release = hold(env.orch);
     const clearing = env.orch.clearHistory();
-    await expect(env.orch.organizeConversations(organized)).rejects.toThrow(/being cleared/);
+    await expect(env.orch.organizeConversations(organized, saved.revision)).rejects.toThrow(/being cleared/);
     release();
     await clearing;
     // Clear history takes the organization with the conversations.
     expect(existsSync(env.chatDir)).toBe(false);
     expect((await env.orch.loadConversations()).organization.sections).toEqual([]);
+    // A list read before the clear can't bring its sections back, even once the clear is done.
+    await expect(env.orch.organizeConversations(organized, saved.revision)).rejects.toThrow(/changed meanwhile/);
+    expect(existsSync(env.chatDir)).toBe(false);
   });
 });
 
