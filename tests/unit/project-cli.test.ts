@@ -1229,7 +1229,11 @@ describe('project CLI: installed themes (#5059)', () => {
       );
       const named = await cli(['doctor', '--project', dir, '--themes-dir', userData, '--json'], '', reading(userData));
       expect(named.env!.diagnostics).toEqual([
-        { severity: 'error', code: 'THEME_UNAVAILABLE', message: expect.stringContaining(`It is not in ${userData}, the folder named with --themes-dir.`) }
+        {
+          severity: 'error',
+          code: 'THEME_UNAVAILABLE',
+          message: expect.stringContaining(`It is not in ${userData}, the folder named with --themes-dir.`)
+        }
       ]);
     } finally {
       untrust();
@@ -1242,13 +1246,19 @@ describe('project CLI: installed themes (#5059)', () => {
       const r = await cli([...argv, '--json'], '', reading(userData));
       expect(r).toMatchObject({ code: EXIT.USAGE, env: { ok: false, error: { code: 'USAGE', message } } });
     };
-    await usage(['doctor', '--project', dir, '--themes-dir', join(userData, 'nowhere')], `--themes-dir names ${join(userData, 'nowhere')}, which is not a folder.`);
+    await usage(
+      ['doctor', '--project', dir, '--themes-dir', join(userData, 'nowhere')],
+      `--themes-dir names ${join(userData, 'nowhere')}, which is not a folder.`
+    );
     await usage(
       ['doctor', '--project', dir, '--themes-dir', release.dir],
       `--themes-dir names ${release.dir}, which is one theme release: name the folder it is in, which holds each release in a folder of its own.`
     );
     await usage(['doctor', '--project', dir, '--themes-dir', userData, '--themes-dir', userData], '--themes-dir is given twice.');
-    await usage(['doctor', '--project', dir, '--themes-dir'], '--themes-dir needs a folder (give one that starts with -- as --themes-dir=<folder>).');
+    await usage(
+      ['doctor', '--project', dir, '--themes-dir'],
+      '--themes-dir needs a folder (give one that starts with -- as --themes-dir=<folder>).'
+    );
     let loads = 0;
     const counted: CliOptions = { loadThemes: async () => void loads++ };
     expect((await cli(['help'], '', counted)).code).toBe(EXIT.OK);
