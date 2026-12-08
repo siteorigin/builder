@@ -761,11 +761,15 @@ export function Toolbar() {
     { id: 'column-grid-settings', label: 'Column grid settings…', onSelect: () => setState({ modal: { kind: 'column-grid' } }) }
   ];
   // Why the column grid can't be shown here, if it can't: the toolbar's toggle says so rather than leaving, so Edit and
-  // Preview keep their place. Its own pressed state says when the grid is on, so Zoom's trigger no longer notes it.
+  // Preview keep their place.
   const gridRefusal = mode !== 'edit' ? 'Shown in Edit only' : definitionMode?.studio ? 'Shown over pages, not in Component Studio' : null;
   const gridOn = gridShown && !gridRefusal;
-  // What Zoom's trigger says beside the scale while the canvas shows reduced motion.
-  const motionNote = reducedMotion ? '; reduced motion' : '';
+  // The toggle's pressed state says the grid is on. The overflow tier has no room for it, so there the grid is Zoom's
+  // menu row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
+  const gridButton = tier !== 'overflow';
+  const gridNoted = gridOn && !gridButton;
+  // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid without its toggle.
+  const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridNoted ? '; column grid' : ''}`;
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   // The field shows four digits, and no width past four is allowed: a longer draft scrolls inside it, so it is refused
   // as it is typed, before its hidden digits can pass for a width ("11280" showing "1280").
@@ -1163,11 +1167,13 @@ export function Toolbar() {
               <Tooltip
                 label="Zoom"
                 state={
-                  [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : ''].filter(Boolean).join('; ') || undefined
+                  [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : '', gridNoted ? 'Column grid' : '']
+                    .filter(Boolean)
+                    .join('; ') || undefined
                 }
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' noted' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion || gridNoted ? ' noted' : ''}`}
                   {...menu.triggerProps('zoom')}
                   aria-label={`Zoom: ${zoomName}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
@@ -1199,7 +1205,7 @@ export function Toolbar() {
                 state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${motionNote}`}
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || previewScheme !== 'system' ? ' noted' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || gridNoted || previewScheme !== 'system' ? ' noted' : ''}`}
                   {...menu.triggerProps('more')}
                   aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}
@@ -1209,20 +1215,22 @@ export function Toolbar() {
                 </button>
               </Tooltip>
             )}
-            {/* The column grid (#4514), a toggle beside the canvas's other view controls. Outside Edit it stays, unavailable,
-                and its tooltip says why. Kept in the Tab order while unavailable, so the tooltip can say so. */}
-            <Tooltip label="Column grid" shortcut="columnGrid" state={gridRefusal ?? undefined}>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Column grid"
-                aria-pressed={gridOn}
-                aria-disabled={!!gridRefusal || undefined}
-                onClick={() => !gridRefusal && runCanvasCommand('column-grid')}
-              >
-                <Columns3 aria-hidden="true" />
-              </button>
-            </Tooltip>
+            {/* The column grid (#4514), a toggle beside the canvas's other view controls, while the bar has room for it.
+                Outside Edit it stays, unavailable, and its tooltip says why: kept in the Tab order, so the tooltip can. */}
+            {gridButton && (
+              <Tooltip label="Column grid" shortcut="columnGrid" state={gridRefusal ?? undefined}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Column grid"
+                  aria-pressed={gridOn}
+                  aria-disabled={!!gridRefusal || undefined}
+                  onClick={() => !gridRefusal && runCanvasCommand('column-grid')}
+                >
+                  <Columns3 aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
             <div className="toolbar-divider" role="presentation" />
             {/* Words at every width (which mode the canvas is in comes first); their glyphs only while there is room. */}
             <Segmented

@@ -396,7 +396,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await toggle.getAttribute('aria-pressed')).toBe('false');
     expect(await toggle.getAttribute('aria-disabled')).toBe('true');
     expect(await hoverTip(page, toggle)).toEqual({ name: 'Column grid', keys: ['⇧⌘7'], state: 'Shown in Edit only' });
-    await toggle.click();
+    // Still in the Tab order, so its tooltip can say why; pressing it changes nothing.
+    await toggle.focus();
+    await page.keyboard.press('Space');
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     // Component Studio has no page's columns, and says so.
     await page.evaluate(
@@ -409,10 +411,37 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       keys: ['⇧⌘7'],
       state: 'Shown over pages, not in Component Studio'
     });
+    // Back in Edit over a page, the grid it kept is on again, and the toggle says so.
     await page.evaluate('window.set({ definitionMode: null })');
+    expect(await toggle.getAttribute('aria-pressed')).toBe('true');
     // Covered by another workspace, it leaves with the canvas's other controls.
     await page.evaluate("window.set({ workspace: 'seo' })");
     expect(await toggle.count()).toBe(0);
+    await page.context().close();
+  });
+
+  it('keeps the column grid in Zoom’s menu alone at the overflow width, where Zoom notes it (#4514)', async () => {
+    // Windows's 1100px minimum window is the overflow toolbar.
+    const page = await open('win32', 1100);
+    const bar = page.locator('.toolbar');
+    expect(await bar.getAttribute('data-tier')).toBe('overflow');
+    await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false })");
+    expect(await bar.getByRole('button', { name: 'Column grid', exact: true }).count()).toBe(0);
+    const zoom = bar.getByRole('button', { name: /^Zoom: / });
+    await zoom.click();
+    await page
+      .getByRole('menu', { name: 'Zoom', exact: true })
+      .getByRole('menuitemcheckbox', { name: /^Column grid/ })
+      .click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
+    expect(await zoom.getAttribute('class')).toContain('noted');
+    // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
+    await page.setViewportSize({ width: 1600, height: 700 });
+    await expect.poll(() => bar.getAttribute('data-tier')).not.toBe('overflow');
+    expect(await bar.getByRole('button', { name: 'Column grid', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
+    expect(await zoom.getAttribute('class')).not.toContain('noted');
     await page.context().close();
   });
 
