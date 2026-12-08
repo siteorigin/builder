@@ -259,6 +259,7 @@ const APP: Record<string, string> = {
   '$app/state': `const at = () => globalThis.${PAGE_GLOBAL} ?? { route: '/', url: 'https://site.test/' }; export const page = { get route() { return { id: at().route }; }, get url() { return new URL(at().url); }, params: {}, data: {}, state: {}, status: 200, error: null, form: null }; export const navigating = { from: null, to: null, type: null };`,
   '$app/navigation':
     'const none = () => {}; export const afterNavigate = none; export const beforeNavigate = none; export const onNavigate = none; export const replaceState = none; export const pushState = none; export const snapshot = none; export const goto = async () => {}; export const invalidate = async () => {}; export const invalidateAll = async () => {};',
+  '$app/env': "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';",
   '$app/environment':
     "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';"
 };
@@ -443,10 +444,9 @@ export async function renderSitePages(generated: Map<string, string>, state: Pro
         const { body, head } = module.render(module.pages[i], { props: {} });
         // Drawn without motion, as the first screen settles (see previewHtml).
         const still = '<style>html{scroll-behavior:auto}*{animation:none!important;transition:none!important}</style>';
-        return app
-          .replace('%sveltekit.head%', () => `<style>${css}</style>${head}${still}`)
-          .replace('%sveltekit.body%', () => body)
-          .replace(/%sveltekit\.assets%/g, '');
+        // In one pass over app.html, so a placeholder's words in the page's own text are left as they are.
+        const fill: Record<string, string> = { head: `<style>${css}</style>${head}${still}`, body, assets: '' };
+        return app.replace(/%sveltekit\.(head|body|assets)%/g, (_, k: string) => fill[k]);
       } finally {
         delete g[PAGE_GLOBAL];
       }
@@ -508,8 +508,13 @@ const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) =>
 /** Writes `bytes` to `file` whole or not at all, so a build stopped while it writes leaves no part of a picture to be found. */
 function writeWhole(file: string, bytes: Buffer): void {
   const part = `${file}.${process.pid}.part`;
-  writeFileSync(part, bytes);
-  renameSync(part, file);
+  try {
+    writeFileSync(part, bytes);
+    renameSync(part, file);
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -546,7 +551,11 @@ async function drawCovers(
       // The page, its fonts and its sample pictures come from memory; nothing else may load.
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
-        if (url.origin !== ORIGIN) return route.abort();
+        // A video or picture from the web never shows in a cover drawn offline: the page needs one the release has.
+        if (url.origin !== ORIGIN) {
+          unserved.add(url.href);
+          return route.abort();
+        }
         if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: current });
         const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
         if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
@@ -556,29 +565,36 @@ async function drawCovers(
         return route.abort();
       });
       for (const d of own) {
-        current = d.html;
-        unserved.clear();
-        await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
-        await page.evaluate('document.fonts.ready.then(() => undefined)');
-        // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
-        await page.evaluate(`Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`);
-        const broken: string[] = await page.evaluate(
-          `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
-        );
-        const fontsFailed: string[] = await page.evaluate(`[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`);
-        const problems = [
-          ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
-          ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
-          ...(fontsFailed.length ? [`the font${fontsFailed.length === 1 ? '' : 's'} ${fontsFailed.join(', ')} did not load`] : [])
-        ];
-        // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
-        if (problems.length) {
-          failed.set(d.file, `${coverName(d)}: ${problems.join('; ')}.`);
-          continue;
+        try {
+          current = d.html;
+          unserved.clear();
+          await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
+          await page.evaluate('document.fonts.ready.then(() => undefined)');
+          // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
+          await page.evaluate(
+            `Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`
+          );
+          const broken: string[] = await page.evaluate(
+            `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
+          );
+          const fontsFailed: string[] = await page.evaluate(`[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`);
+          const problems = [
+            ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
+            ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
+            ...(fontsFailed.length ? [`the font${fontsFailed.length === 1 ? '' : 's'} ${fontsFailed.join(', ')} did not load`] : [])
+          ];
+          // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
+          if (problems.length) {
+            failed.set(d.file, `${coverName(d)}: ${problems.join('; ')}.`);
+            continue;
+          }
+          await page.evaluate('window.scrollTo(0, 0)');
+          const png = await page.screenshot({ type: 'png' });
+          writeWhole(d.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+        } catch (error) {
+          // A page that cannot be drawn fails its own cover, and the next is drawn as before.
+          failed.set(d.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
         }
-        await page.evaluate('window.scrollTo(0, 0)');
-        const png = await page.screenshot({ type: 'png' });
-        writeWhole(d.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
       }
     } finally {
       await context.close();
@@ -636,6 +652,11 @@ export interface RenderedCovers {
   drawn: number;
 }
 
+/** A kit as a release lists it when its covers were not drawn: covers it had before are not this build's. */
+function withoutCovers({ covers: _covers, ...kit }: SiteKit): SiteKit {
+  return kit;
+}
+
 /**
  * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawCovers), each
  * cover found in `cacheDir` when the same page was drawn with the same fonts and pictures before. `files` and
@@ -650,8 +671,10 @@ export async function renderCovers(
 ): Promise<RenderedCovers> {
   registerPacks([pack]);
   const { fontBytes, key: filesKey } = drawnWith(files, opts.media);
+  // What a cover looks like depends on its screen's size, not the weight it is allowed.
+  const screens = Object.entries(COVER_VIEWPORTS).map(([viewport, { width, height }]) => [viewport, width, height]);
   const settings = createHash('sha256')
-    .update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS, COVER_WEBP]))
+    .update(JSON.stringify([COVER_RENDERER, screens, COVER_WEBP]))
     .digest('hex');
   const docs: CoverDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
@@ -713,7 +736,7 @@ export async function renderCovers(
       if (opts.require) throw new Error(message);
       // Without a browser, the build has already said why it draws nothing.
       if (browser) console.warn(`${message} Building the ${kit.name} site kit without covers.`);
-      return kit;
+      return withoutCovers(kit);
     }
     for (const [file, webp] of made) {
       bytes.set(file, webp);
@@ -868,7 +891,7 @@ export async function renderPreviews(
   const covers = opts.covers === false ? null : await renderCovers(pack, files, cacheDir, opts);
   return {
     previews,
-    siteKits: covers ? covers.siteKits : pack.siteKits,
+    siteKits: covers ? covers.siteKits : pack.siteKits?.map(withoutCovers),
     bytes: new Map([...[...bytes].filter(([f]) => listed.has(f)), ...(covers?.bytes ?? [])]),
     drawn: browser ? missing.length : 0,
     covers: { count: covers?.count ?? 0, bytes: covers?.weight ?? 0, drawn: covers?.drawn ?? 0 }

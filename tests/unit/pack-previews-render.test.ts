@@ -6,7 +6,8 @@ import { PACK_FILE_RE } from '@catalogue/pack';
 import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { safeEntryPath } from '../../src/main/unzip';
-import { kitPagesHtml, packCss, previewProject, renderPages } from '../../scripts/packs/previews';
+import { rmSync } from 'node:fs';
+import { bundlePages, kitPagesHtml, packCss, previewProject, renderPages } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
 
 describe('renderPages', () => {
@@ -43,8 +44,11 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
   it('are every page of each kit whole, in the site’s layout: its header and footer as that page chooses them, its menu and its pictures', async () => {
     const foundation = getTheme('foundation');
     const business = foundation.siteKits!.find((k) => k.id === 'business')!;
-    // Its Contact page goes without the shared header, as a kit's page may.
-    const kit = { ...business, pages: business.pages.map((p) => (p.key === 'contact' ? { ...p, showHeader: false } : p)) };
+    // Its Contact page goes without the shared header, as a kit's page may, and is titled with a placeholder's words.
+    const kit = {
+      ...business,
+      pages: business.pages.map((p) => (p.key === 'contact' ? { ...p, showHeader: false, title: 'Contact %sveltekit.body%' } : p))
+    };
     const pack = { ...foundation, siteKits: [kit] };
     registerPacks([pack]);
     const pages = await kitPagesHtml(pack);
@@ -53,9 +57,11 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
       expect(html.startsWith('<!doctype html>'), page.key).toBe(true);
       // As app.html lays the document out, laid out at the width of the screen it is shown on.
       expect(html, page.key).toContain('<meta name="viewport" content="width=device-width, initial-scale=1" />');
-      expect(html, page.key).not.toContain('%sveltekit.');
+      expect(html.replaceAll('%sveltekit.body%', ''), page.key).not.toContain('%sveltekit.');
       expect(html, page.key).toContain('class="so-skip-link"');
-      expect(html, page.key).toContain('<main id="main">');
+      // The page once, in the body: a page's own text that reads like a placeholder is left as it is.
+      expect(html.split('<main id="main">').length - 1, page.key).toBe(1);
+      expect(html.indexOf('<main id="main">'), page.key).toBeGreaterThan(html.indexOf('<body'));
       expect(html.includes('<header class="so-header'), page.key).toBe(page.key !== 'contact');
       expect(html, page.key).toContain('<footer class="footer');
       // The menu marks the page shown, so the layout knew which page it was rendering.
@@ -63,6 +69,7 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     }
     // The kit's sample pictures, where the site made with them holds them.
     expect(pages[0].html).toMatch(/<img src="\/assets\/a_[a-z0-9]+\.webp"/);
+    expect(pages.find((p) => p.page.key === 'contact')!.html).toMatch(/<title>[^<]*Contact %sveltekit\.body%[^<]*<\/title>/);
     // The same kit renders the same html again, so its covers are found in the cache.
     expect((await kitPagesHtml(pack)).map((p) => p.html)).toEqual(pages.map((p) => p.html));
   });
@@ -72,10 +79,28 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     expect(coverFile('business', 'about', 'desktop')).toBe('covers/desktop.business.about.webp');
     // A kit named as a computer reserves a name (CON on Windows) still makes a file a theme can be installed with.
     expect(() => safeEntryPath(coverFile('con', 'nul', 'phone'), false, true)).not.toThrow();
-    // IDs as long as they may be are shortened, and kept apart.
+    // IDs as long as they may be are shortened, and kept apart even when they differ only past what is kept of them.
     const long = 'k'.repeat(80);
-    const files = ['a', 'b'].map((p) => coverFile(long, p.repeat(80), 'desktop'));
+    const files = ['a', 'b'].map((p) => coverFile(long, `${'p'.repeat(60)}${p}`, 'desktop'));
     for (const f of files) expect(f).toMatch(PACK_FILE_RE);
     expect(files[0]).not.toBe(files[1]);
+    expect(files[0].slice(0, -30)).toBe(files[1].slice(0, -30));
+  });
+});
+
+describe('the SvelteKit modules a rendered page imports (#5058)', () => {
+  it('include $app/env, as SvelteKit 3 spells it, and $app/state giving the page rendered', async () => {
+    const files = new Map([
+      [
+        'src/routes/+page.svelte',
+        "<script>import { browser, building } from '$app/env'; import { page } from '$app/state';</script><p>{browser} {building} {page.route.id}</p>"
+      ]
+    ]);
+    const { module, dir } = await bundlePages(files, ['src/routes/+page.svelte']);
+    try {
+      expect(module.render(module.pages[0], { props: {} }).body).toContain('<p>false true /</p>');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

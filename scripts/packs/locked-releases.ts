@@ -371,7 +371,7 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     const missing = missingPreviews(pack);
     if (missing.length)
       problems.push(
-        `${where} has no thumbnail for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`
+        `${where} has no thumbnail or cover for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`
       );
   }
   return problems;

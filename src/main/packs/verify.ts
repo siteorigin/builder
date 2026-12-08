@@ -171,18 +171,18 @@ export interface FilesResult {
  * none that can be read.
  */
 export function webpPixels(b: Buffer): { width: number; height: number } | null {
-  if (b.length < 30) return null;
-  const chunk = b.subarray(12, 16).toString('latin1');
+  const chunk = b.length >= 16 ? b.subarray(12, 16).toString('latin1') : '';
   // A lossy picture: its key frame's start code, then two 14-bit sizes.
-  if (chunk === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
+  if (chunk === 'VP8 ' && b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
     return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
-  // A lossless one: its signature byte, then each size less one in 14 bits.
-  if (chunk === 'VP8L' && b[20] === 0x2f) {
+  // A lossless one: its signature byte, then each size less one in 14 bits, and a version that is always 0.
+  if (chunk === 'VP8L' && b.length >= 25 && b[20] === 0x2f) {
     const bits = b.readUInt32LE(21);
+    if (bits >>> 29) return null;
     return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
   }
   // An extended one: the canvas, each size less one in 24 bits.
-  if (chunk === 'VP8X') return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+  if (chunk === 'VP8X' && b.length >= 30) return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
   return null;
 }
 

@@ -155,7 +155,11 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
     const small = { ...pack, components: pack.components.filter((c) => c.componentId === 'intro.page' || c.category === 'shell') };
     const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
     dirs.push(cache);
-    const { previews, bytes } = await renderPreviews(small, files, cache, { require: true, media, covers: false });
+    const { previews, bytes, siteKits } = await renderPreviews(small, files, cache, { require: true, media, covers: false });
+    // Foundation as loaded lists covers; a build that draws none lists none, rather than covers it has no bytes for.
+    expect(small.siteKits!.every((k) => k.covers?.length)).toBe(true);
+    expect(siteKits!.map((k) => k.covers)).toEqual(small.siteKits!.map(() => undefined));
+    expect([...bytes.keys()].some((f) => f.startsWith('covers/'))).toBe(false);
     const intro = previews['intro.page'];
     expect(Object.keys(intro.variations ?? {})).toEqual(pack.styleVariations!.map((v) => v.id));
     expect(intro.variations!.night.default).toBe('previews/night_intro.page.webp');
@@ -271,6 +275,9 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       expect([c.width, c.height], c.file).toEqual([screen.width, screen.height]);
       expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
     }
+    // Each page is a picture of its own on each screen, not one page drawn for every cover.
+    const hashes = new Set([...drawn.bytes.values()].map((b) => b.toString('base64')));
+    expect(hashes.size).toBe(covers.length);
     // Drawn again from nothing, every cover is the same bytes; drawn again with its cache, none is drawn.
     const again = await renderCovers(pack, files, emptyCache(), { require: true, media });
     for (const c of covers) expect(again.bytes.get(c.file)!.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
@@ -283,7 +290,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     const { pack, files, media } = business();
     const cache = emptyCache();
     await renderCovers(pack, files, cache, { require: true, media });
-    // A phone cover allowed 1 KB weighs more.
+    // A phone cover allowed 1 KB weighs more, found in the cache as drawn before: the weight it may have is not what it looks like.
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
     const allowed = phone.maxBytes;
     phone.maxBytes = 1024;
@@ -292,11 +299,48 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
         /the Business site kit's Home page on a phone screen weighs \d+ KB, more than the 1 KB a phone cover may\./
       );
       const without = await renderCovers(pack, files, cache, { media });
+      expect(without.drawn).toBe(0);
       expect(without.siteKits![0].covers).toBeUndefined();
       expect([without.bytes.size, without.count]).toEqual([0, 0]);
     } finally {
       phone.maxBytes = allowed;
     }
+    // Pictures the release has but no browser can show.
+    const junk = new Map([...media.keys()].map((f) => [f, Buffer.from('not a picture')]));
+    await expect(renderCovers(pack, files, emptyCache(), { require: true, media: junk })).rejects.toThrow(
+      /the Business site kit's Home page on a desktop screen: \/assets\/a_[a-z0-9]+\.webp(, \/assets\/a_[a-z0-9]+\.webp)* did not load/
+    );
+    // A video from the web at the top of a page, which a cover drawn offline cannot show.
+    const [home, ...rest] = pack.siteKits![0].pages;
+    const video = {
+      ...pack,
+      siteKits: [
+        {
+          ...pack.siteKits![0],
+          pages: [
+            {
+              ...home,
+              tree: {
+                rootIds: ['video-1', ...home.tree!.rootIds],
+                nodes: {
+                  ...home.tree!.nodes,
+                  'video-1': {
+                    id: 'video-1',
+                    kind: 'instance' as const,
+                    componentId: 'media.video',
+                    props: { url: { url: 'https://media.example.com/tour.mp4' } }
+                  }
+                }
+              }
+            },
+            ...rest
+          ]
+        }
+      ]
+    };
+    await expect(renderCovers(video, files, emptyCache(), { require: true, media })).rejects.toThrow(
+      /the Business site kit's Home page on a desktop screen: the release does not have https:\/\/media\.example\.com\/tour\.mp4/
+    );
     // Without the release's pictures, no cover is drawn with a hole where one goes.
     const bare = emptyCache();
     await expect(renderCovers(pack, files, bare, { require: true })).rejects.toThrow(

@@ -545,7 +545,7 @@ describe('the committed theme releases', () => {
       delete options[option];
       missing = `${componentId} ${axis}=${option}`;
     });
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation has no thumbnail for ${missing}.`]);
+    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation has no thumbnail or cover for ${missing}.`]);
   });
 
   it('refuse a release missing a site kit page’s cover, even one that loads and matches its lock (#5058)', async () => {
@@ -562,7 +562,7 @@ describe('the committed theme releases', () => {
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(
-      /^resources\/packs\/foundation has no thumbnail for the studio kit's home page on a desktop, the studio kit's home page on a phone, /
+      /^resources\/packs\/foundation has no thumbnail or cover for the studio kit's home page on a desktop, the studio kit's home page on a phone, /
     );
   });
 

@@ -520,8 +520,8 @@ function checkCovers(kit: SiteKit, where: string): void {
       refuse(
         `${where}'s ${c.viewport} cover of the page "${c.page}" is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
       );
-    if (!c.file.startsWith('covers/'))
-      refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not in the covers folder.`);
+    if (!c.file.startsWith('covers/') || !c.file.endsWith('.webp'))
+      refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not a .webp image in the covers folder.`);
     const key = `${c.page}\n${c.viewport}`;
     if (seen.has(key)) refuse(`${where} has two ${c.viewport} covers of the page "${c.page}".`);
     seen.add(key);

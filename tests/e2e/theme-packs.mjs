@@ -31,10 +31,12 @@ display.value = m.fonts.find((f) => f.name === 'Space Grotesk').stack;
 // It ships two fonts: the body font and its own display font. The other fonts go; its media stays, because its
 // layouts, patterns and kits place it.
 m.fonts = m.fonts.filter((f) => ['Inter', 'Space Grotesk'].includes(f.name));
+// Every thumbnail stays: a section's own, its variants', and those drawn in each style variation.
+const thumbnails = (p) => [...(p.default ? [p.default] : []), ...Object.values(p.variants ?? {}).flatMap(Object.values)];
 const kept = new Set([
   ...m.fonts.flatMap((f) => f.faces.map((x) => x.file)),
   ...m.media.map((x) => x.file),
-  ...Object.values(m.previews).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap(Object.values)]),
+  ...Object.values(m.previews).flatMap((p) => [...thumbnails(p), ...Object.values(p.variations ?? {}).flatMap(thumbnails)]),
   ...(m.siteKits ?? []).flatMap((k) => (k.covers ?? []).map((c) => c.file))
 ]);
 for (const f of Object.keys(m.files))

@@ -2192,7 +2192,12 @@ describe('site kit covers (#5058)', () => {
       [
         'a cover outside the covers folder',
         (m) => (business(m).covers![0].file = 'previews/hero.split.webp'),
-        'Site kit Business\'s cover of the page "home" names previews/hero.split.webp, which is not in the covers folder.'
+        'Site kit Business\'s cover of the page "home" names previews/hero.split.webp, which is not a .webp image in the covers folder.'
+      ],
+      [
+        'a cover that is not a picture',
+        (m) => (business(m).covers![0].file = 'covers/desktop.business.home.woff2'),
+        'Site kit Business\'s cover of the page "home" names covers/desktop.business.home.woff2, which is not a .webp image in the covers folder.'
       ],
       [
         'a cover heavier than its screen allows',
@@ -2216,6 +2221,16 @@ describe('site kit covers (#5058)', () => {
     await expect(loadPackDir(dir, bundled(root))).rejects.toThrow(
       'covers/phone.business.home.webp is 1280×800, but the pack lists 390×844.'
     );
+    // Wrong in one dimension only, and light enough for a phone cover.
+    const short = await sharp({ create: { width: 390, height: 800, channels: 3, background: '#808080' } })
+      .webp()
+      .toBuffer();
+    expect(short.length).toBeLessThan(COVER_VIEWPORTS.phone.maxBytes);
+    const other = foundationCopy();
+    replaceListed(other.dir, 'covers/phone.business.home.webp', short);
+    await expect(loadPackDir(other.dir, bundled(other.root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 390×800, but the pack lists 390×844.'
+    );
   });
 
   it('reads the size a WebP picture says it is, lossy, lossless or extended', async () => {
@@ -2228,6 +2243,14 @@ describe('site kit covers (#5058)', () => {
     for (const o of [{}, { lossless: true }, { alpha: true }, { alpha: true, lossless: true }])
       expect(webpPixels(await make(o)), JSON.stringify(o)).toEqual({ width: 37, height: 21 });
     expect(webpPixels(Buffer.from('RIFF0000WEBPVP8 nothing here at all'))).toBeNull();
+    // The smallest lossless picture: 28 bytes, a 390×844 one with a single colour.
+    const tiny = Buffer.from('5249464614000000574542505650384c080000002f85c1d210888808', 'hex');
+    expect(webpPixels(tiny)).toEqual({ width: 390, height: 844 });
+    // Cut short of its sizes, or of a version other than 0, it says no size.
+    expect(webpPixels(tiny.subarray(0, 24))).toBeNull();
+    const versioned = Buffer.from(tiny);
+    versioned[24] |= 0x20;
+    expect(webpPixels(versioned)).toBeNull();
   });
 
   it('accepts a kit with no covers, as a build without a browser leaves it', async () => {
