@@ -5,6 +5,7 @@
 import { bridge } from './state.js';
 import { findAll, rectOf, sameDesc, send } from './dom.js';
 import { reducedMotion } from './replay.js';
+import { endScrolling, giveWay, stopShowing } from './scroll-to.js';
 
 //
 // The Inspector's Start, Midpoint and End scroll the page, in Preview, to where the selected container's rise
@@ -13,14 +14,16 @@ import { reducedMotion } from './replay.js';
 // container's shift and the rise itself never skew it, and the site's scroll padding counts as the site counts it. Only
 // the page's own scroller is moved, once and at once. Nothing is put on the page: the jump is a scroll, and the rise is
 // the site's own. Anything that changes what the page shows or is about (another jump, selection, mode, page or
-// revision, the visitor going somewhere else on it) lets go of a jump still on its way, which then moves nothing and
-// says nothing.
+// revision, a scroll the editor asks for, the visitor going somewhere else on it or reaching for it) lets go of a jump
+// still on its way, which then moves nothing and says nothing.
 
 /** How far through the rise each point is. */
 const POINTS = { start: 0, midpoint: 0.5, end: 1 };
 const RISE = 'so-scroll-rise';
 /** Within this many pixels, the page is where the jump asked it to be. */
 const NEAR = 1;
+/** The visitor reaching for the page (a wheel, a touch, a press, a key): it is theirs from then on. */
+const VISITOR_INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
 /** The jump on its way, or null: its request, what it was about, and where the page was when it was asked. */
 let jump = null;
@@ -42,8 +45,10 @@ const px = (v) => (v && v.unit === 'px' && Number.isFinite(v.value) ? v.value : 
 /** A time a progress-based animation gives as a share of its timeline, in percent, or NaN. */
 const percent = (v) => (v && v.unit === 'percent' && Number.isFinite(v.value) ? v.value : NaN);
 
-/** The rise `el` runs on the page's own scroller now, or null. */
+/** The rise `el` runs on the page's own scroller now, or null. Only a page that scrolls down (a horizontal writing
+ *  mode) is jumped through: its block axis is the scroll the jump moves. */
 function riseOf(el) {
+  if (!getComputedStyle(document.scrollingElement).writingMode.startsWith('horizontal')) return null;
   const a = el.getAnimations().find((x) => x.animationName === RISE);
   const tl = a?.timeline;
   if (!a || !tl || tl.subject !== el || tl.source !== document.scrollingElement) return null;
@@ -74,8 +79,9 @@ function risen(a, end) {
 /**
  * Scrolls the page to `point` (start, midpoint or end) of the rise of the container `desc` names, and answers request
  * `id` with what shows there: `reached`, or `clamped` when the page can't scroll that far and shows as near as it gets
- * (each with how far it has `risen`), `focus` when it holds still while part of it has the keyboard's focus, `reduced`
- * when the canvas asks for reduced motion, and `unavailable` when no rise of it shows on the page's scroller.
+ * (each with how far it has `risen`), `moved` when the page didn't stay where it was put (it snaps its scroll),
+ * `focus` when it holds still while part of it has the keyboard's focus, `reduced` when the canvas asks for reduced
+ * motion, and `unavailable` when no rise of it shows on the page's scroller.
  */
 export async function startScrollMotionPreview(id, desc, point) {
   const share = POINTS[point];
@@ -101,18 +107,26 @@ export async function startScrollMotionPreview(id, desc, point) {
   const root = document.scrollingElement;
   const most = Math.max(0, root.scrollHeight - root.clientHeight);
   const to = Math.min(most, Math.max(0, place.at));
+  // The jump has the last word over a scroll of the editor's still on its way: a selection shown, a place restored.
+  stopShowing();
+  giveWay();
+  endScrolling();
   // Not the site's smooth scrolling, if it has any: the jump lands before its rise is sampled.
   window.scrollTo({ top: to, behavior: 'instant' });
   await settle();
   if (!live()) return;
-  const shown = riseOf(el);
-  if (!shown) return answer({ status: 'unavailable' });
-  const clamped = Math.abs(to - place.at) > NEAR;
-  answer({ status: clamped ? 'clamped' : 'reached', risen: Math.min(1, Math.max(0, risen(shown, place.end))) });
+  // The same rise, at the same place: one the page started afresh, or a page that moved on, is measured no more.
+  if (riseOf(el) !== a) return answer({ status: 'unavailable' });
+  const r = Math.min(1, Math.max(0, risen(a, place.end)));
+  if (Math.abs(scrollY - to) > NEAR) return answer({ status: 'moved', risen: r });
+  answer({ status: Math.abs(to - place.at) > NEAR ? 'clamped' : 'reached', risen: r });
 }
 
 /** Adds this module's listeners. Run once, at startup (bridge.client.js). */
 export function installScrollMotionPreview() {
   // A page left (or kept for Back) has no jump on its way when it comes back.
   window.addEventListener('pagehide', stopScrollMotionPreview);
+  // Nor does one the visitor reaches for meanwhile: where they take it (a link to the #section already in the address
+  // included) is not undone.
+  for (const type of VISITOR_INPUT) window.addEventListener(type, stopScrollMotionPreview, { capture: true, passive: true });
 }

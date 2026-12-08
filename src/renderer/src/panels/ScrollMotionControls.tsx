@@ -243,6 +243,7 @@ const POINT_LABELS: Record<ScrollMotionPoint, string> = { start: 'Start', midpoi
 const POINT_WORDS: Record<ScrollMotionPoint, string> = { start: 'start', midpoint: 'midpoint', end: 'end' };
 const JUMPS_HINT = 'Scrolls the page in Preview to where its rise starts, is halfway, or ends, to see it there.';
 const JUMPS_REDUCED = 'Off while the canvas shows reduced motion, where the rise holds still.';
+const JUMPS_STILL = 'Off until the change to its rise is saved.';
 
 /** Where the rise sits once the page has scrolled to a point of it, in words. */
 function sits(jump: ScrollMotionJump, distance: number): string {
@@ -258,6 +259,8 @@ function jumpSaid(jump: ScrollMotionJump, distance: number): string | null {
       return `At its ${at}, ${sits(jump, distance)}.`;
     case 'clamped':
       return `The page can’t scroll far enough to show its ${at}. As near as it gets, ${sits(jump, distance)}.`;
+    case 'moved':
+      return `The page didn’t stay at its ${at}. Where the page settled, ${sits(jump, distance)}.`;
     case 'focus':
       return 'It holds still while part of it has the keyboard focus in the canvas. Click elsewhere on the page, then try again.';
     case 'reduced':
@@ -282,7 +285,7 @@ function RiseJumps({ owner, nodeId, rise, still }: { owner: OwnerRef; nodeId: st
   const said = ours && jump ? jumpSaid(jump, rise.distance) : null;
   const off = reduced || still;
   return (
-    <Field label="Preview at" hint={reduced ? JUMPS_REDUCED : (said ?? JUMPS_HINT)}>
+    <Field label="Preview at" hint={reduced ? JUMPS_REDUCED : still ? JUMPS_STILL : (said ?? JUMPS_HINT)}>
       <div className="insp-rise-jumps">
         {SCROLL_MOTION_POINTS.map((point) => (
           <button

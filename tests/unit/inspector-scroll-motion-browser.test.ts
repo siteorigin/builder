@@ -39,10 +39,11 @@ const ENTRY = [
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
   '};',
   // What the canvas would hear from Start, Midpoint and End (#5056), and the page's answers it would pass on.
-  `import { settleScrollMotionJump } from ${renderer('lib/scroll-motion-preview')};`,
+  `import { settleScrollMotionJump, visitorMovedOn } from ${renderer('lib/scroll-motion-preview')};`,
   `import { setMode } from ${renderer('lib/actions')};`,
   "window.jumps = []; window.addEventListener('canvas-scroll-motion-preview', (e) => window.jumps.push(e.detail));",
   'window.settle = settleScrollMotionJump;',
+  'window.movedOn = visitorMovedOn;',
   'window.setMode = setMode;',
   'window.editor = () => { const s = useStore.getState(); return { mode: s.mode, selection: s.selection && s.selection.nodeId, dockOpen: s.dockOpen }; };',
   'window.patch = (p) => flushSync(() => useStore.setState(p));'
@@ -502,8 +503,17 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await settle({ id: second.id, point: 'midpoint', status: 'reached', risen: 0.5 });
     await expect.poll(jumpNote).toContain('At its midpoint, it sits 16 px below its place.');
 
+    // Start pressed again, then a late answer to the first Start: the same point, but not this jump.
+    await jumpButton('Start').click();
+    const again = (await jumps())[2];
+    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await page.waitForTimeout(50);
+    expect(await jumpNote()).not.toContain('At its start');
+    await settle({ id: again.id, point: 'start', status: 'reached', risen: 0 });
+    await expect.poll(jumpNote).toContain('At its start, it sits 32 px below its place.');
+
     await jumpButton('End').click();
-    const third = (await jumps())[2];
+    const third = (await jumps())[3];
     await settle({ id: third.id, point: 'end', status: 'reached', risen: 1 });
     await expect.poll(jumpNote).toContain('At its end, it sits in its place.');
     await settle({ id: third.id, point: 'end', status: 'clamped', risen: 0 });
@@ -523,6 +533,11 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(tuned, box, at(tuned, 3));
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ status: 'clamped', risen: 1 }, 'The page can’t scroll far enough to show its start. As near as it gets, it sits in its place.'],
+      [
+        { status: 'clamped', risen: 0.25 },
+        'The page can’t scroll far enough to show its start. As near as it gets, it sits 24 px below its place.'
+      ],
+      [{ status: 'moved', risen: 1 }, 'The page didn’t stay at its start. Where the page settled, it sits in its place.'],
       [{ status: 'focus' }, 'It holds still while part of it has the keyboard focus in the canvas.'],
       [{ status: 'reduced' }, 'It holds still while the canvas shows reduced motion.'],
       [{ status: 'unavailable' }, 'Its rise isn’t showing in the canvas, so there’s nowhere to scroll to.']
@@ -568,6 +583,37 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       await page.waitForTimeout(50);
       expect(await jumpNote()).not.toContain('At its end');
     }
+    // One already answered goes too: what it said was about what was shown then.
+    await show(tuned, box, at(tuned, 3));
+    await jumpButton('End').click();
+    const { id } = (await jumps()).at(-1)!;
+    await settle({ id, point: 'end', status: 'reached', risen: 1 });
+    await expect.poll(jumpNote).toContain('At its end');
+    await page.evaluate(
+      (st) => (globalThis as unknown as { patch: (p: unknown) => void }).patch({ snapshot: { workspaceKey: 'w', state: st, revision: 5 } }),
+      tuned as unknown
+    );
+    await expect.poll(jumpNote).not.toContain('At its end');
+  });
+
+  it('lets the container a jump carried into Preview go once the visitor moves on, but not one picked while previewing', async () => {
+    await show(tuned, box, at(tuned, 3));
+    await jumpButton('Midpoint').click();
+    const { id } = (await jumps()).at(-1)!;
+    await settle({ id, point: 'midpoint', status: 'reached', risen: 0.5 });
+    await expect.poll(jumpNote).toContain('At its midpoint');
+    // A #section followed, Back, a link: the place the jump showed is left, and Preview selects nothing again (Canvas
+    // lets go of where Edit would return to first).
+    await page.evaluate('window.patch({ previewReturn: null }); window.movedOn()');
+    expect(await editor()).toMatchObject({ mode: 'preview', selection: null });
+    await page.evaluate('window.setMode("edit")');
+    expect(await editor()).toMatchObject({ mode: 'edit', selection: null });
+
+    // A container picked while previewing (in Layers) is the author's own pick: it stays.
+    await show(tuned, box, { ...at(tuned, 3), mode: 'preview' });
+    await jumpButton('Start').click();
+    await page.evaluate('window.movedOn()');
+    expect(await editor()).toMatchObject({ mode: 'preview', selection: box });
   });
 
   it('keeps the buttons off, and focusable, while the canvas shows reduced motion or a save is on its way', async () => {
@@ -583,9 +629,15 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
 
     await page.evaluate('window.patch({ canvasReducedMotion: false })');
     await expect.poll(() => jumpButton('Start').getAttribute('aria-disabled')).toBe(null);
+    // The editor's own reduced motion for the canvas holds it still too.
+    await page.evaluate('window.patch({ previewReducedMotion: true })');
+    await expect.poll(() => jumpButton('Start').getAttribute('aria-disabled')).toBe('true');
+    await page.evaluate('window.patch({ previewReducedMotion: false })');
+    await expect.poll(() => jumpButton('Start').getAttribute('aria-disabled')).toBe(null);
     await number('Distance (px)').fill('40');
     await number('Distance (px)').press('Enter');
     await expect.poll(() => jumpButton('Midpoint').getAttribute('aria-disabled')).toBe('true');
+    await expect.poll(jumpNote).toContain('Off until the change to its rise is saved.');
     await jumpButton('Midpoint').focus();
     await page.keyboard.press('Enter');
     expect(await jumps()).toEqual([]);

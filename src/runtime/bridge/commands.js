@@ -231,6 +231,8 @@ export function installCommands() {
             const show = !!m.payload.show;
             const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
             stopShowing();
+            // What the editor asks to show now has the last word over a jump through a rise on its way.
+            stopScrollMotionPreview();
             // What the editor asks to show has the last word over a scroll back still on its way, and over the place kept
             // for a placement's note going (#4511).
             giveWay();
@@ -701,7 +703,7 @@ export function installCommands() {
           case 'scrollMotionPreview': {
             if (leftBehind(m)) break;
             if (Number.isSafeInteger(m.revision) && m.revision < bridge.revision) break;
-            const { id, desc, point } = m.payload;
+            const { id, desc, point } = m.payload || {};
             if (bridge.mode !== 'preview' || typeof id !== 'string' || !id || id.length > 100) break;
             if (point !== 'start' && point !== 'midpoint' && point !== 'end') break;
             if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !sameDesc(desc, bridge.selected)) break;

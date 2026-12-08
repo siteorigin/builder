@@ -2502,11 +2502,7 @@ export function setMode(
           ? s.previewReturn
           : null;
     endArrival();
-    setState(
-      opts?.keepSelection
-        ? { mode, selection: s.selection, previewReturn: back, dockOpen: s.dockOpen }
-        : { mode, selection: null, previewReturn: back }
-    );
+    setState(opts?.keepSelection ? { mode, previewReturn: back, dockOpen: s.dockOpen } : { mode, selection: null, previewReturn: back });
     return;
   }
   if (s.mode === 'edit') return;

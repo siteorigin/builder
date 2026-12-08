@@ -30,7 +30,12 @@ import { presetForWidth, scopeForWidth } from '@shared/styles';
 import { commitOps } from '../store';
 import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
-import { currentScrollMotionJump, SCROLL_MOTION_PREVIEW_EVENT, type ScrollMotionPreviewDetail } from '../lib/scroll-motion-preview';
+import {
+  currentScrollMotionJump,
+  SCROLL_MOTION_PREVIEW_EVENT,
+  visitorMovedOn,
+  type ScrollMotionPreviewDetail
+} from '../lib/scroll-motion-preview';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
 import { codeTextDesc, refExists, treeFor } from '@shared/model';
@@ -73,7 +78,7 @@ import { canvasStep, type CanvasStep } from '../lib/canvas-steps';
 import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
+import { frameShowsOrigin, newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
 import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
@@ -561,7 +566,11 @@ export function Canvas() {
       const back = getState().previewReturn;
       const route = back && getState().snapshot?.state.pages[back.pageId]?.route;
       if (route && samePath(addressPath(at.address), route)) previewFrom.current = at;
-    } else if ((from.key !== at.key || from.address !== at.address) && getState().previewReturn) setState({ previewReturn: null });
+    } else if (from.key !== at.key || from.address !== at.address) {
+      if (getState().previewReturn) setState({ previewReturn: null });
+      // So does the container a rise jump carried into Preview, and what the jump said about the place left (#5056).
+      visitorMovedOn();
+    }
   }
   const [dragging, setDragging] = useState(false);
   /** A frame resize in progress: the pointer, where it started, and the opening its width belongs to. */
@@ -2756,7 +2765,8 @@ export function Canvas() {
       setJumpAsked(null);
       return;
     }
-    if (!ready || mode !== 'preview' || studioPending.current) return;
+    // Not yet to a frame that holds no page of the preview's (one replacing it): it is asked once that page is ready.
+    if (!ready || mode !== 'preview' || studioPending.current || !frameShowsOrigin(frameRef.current, origin)) return;
     const desc = descFor(getState().selection);
     if (desc) post('scrollMotionPreview', { id: jumpAsked.id, point: jumpAsked.point, desc });
     setJumpAsked(null);

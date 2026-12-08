@@ -5,7 +5,7 @@ import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
 import { standInReport } from '../../lib/stand-ins';
-import { settleScrollMotionJump } from '../../lib/scroll-motion-preview';
+import { settleScrollMotionJump, visitorMovedOn } from '../../lib/scroll-motion-preview';
 import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
@@ -576,6 +576,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           perfMark('canvas.ready', { revision: shownRevision.current, path, mode: s.mode, studio });
           // The visitor left the page they were on.
           if (reloaded && !studio && s.previewReturn) setState({ previewReturn: null });
+          // And the container a rise jump carried into Preview, with what the jump said of the page before (#5056).
+          if (reloaded && !studio) visitorMovedOn();
           setReady(true);
           frameLoadFailed.current = false;
           // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One

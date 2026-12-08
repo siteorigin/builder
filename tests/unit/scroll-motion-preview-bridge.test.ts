@@ -149,14 +149,16 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
   it('places a container taller than the screen as the view timeline does, with the site’s scroll padding', async () => {
     await select('tall');
     // Its top 1800px down: its entry starts at 1300 and ends once it fills the 440px the scroll padding leaves.
-    for (const [point, at] of [
-      ['start', 1300],
-      ['midpoint', 1520],
-      ['end', 1740]
+    for (const [point, at, risen] of [
+      ['start', 1300, 0],
+      ['midpoint', 1520, 0.5],
+      ['end', 1740, 1]
     ] as const) {
       const id = nextId();
       await together(ask(id, 'tall', point));
-      expect(await answerTo(id)).toMatchObject({ status: 'reached' });
+      const said = await answerTo(id);
+      expect(said).toMatchObject({ status: 'reached' });
+      expect(said.risen).toBeCloseTo(risen, 2);
       expect(Math.abs((await scrollY()) - at)).toBeLessThanOrEqual(1);
     }
   });
@@ -215,7 +217,20 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
   it('lets go of a jump on its way when another jump, selection, mode, revision or visitor’s jump comes first', async () => {
     const changes: Array<() => Promise<unknown>> = [
       () => select('tall'),
+      // Away and straight back: the page is about the same element and mode again, but this jump was asked before.
+      async () => {
+        await select('tall');
+        await select('mid');
+      },
       () => post('mode', { mode: 'edit' }),
+      async () => {
+        await post('mode', { mode: 'edit' });
+        await post('mode', { mode: 'preview' });
+      },
+      // A scroll the editor asks for has the last word.
+      () => post('scrollTo', { desc: desc('tall') }),
+      // The visitor reaching for the page.
+      () => frame.evaluate(`window.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }))`),
       () => post('revision', { revision: 1 }),
       // A revision the site's own update brings.
       () => frame.evaluate(`window.applyRevision(2)`)
@@ -227,7 +242,8 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
       await underway(id, 'mid', 'end', change);
       await sleep(300);
       expect((await answers()).filter((a) => a.id === id)).toEqual([]);
-      expect(await scrollY()).toBe(0);
+      expect(Math.abs((await scrollY()) - 620)).toBeGreaterThan(1);
+      await frame.evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`);
     }
 
     // The visitor following a link to a part of the page: where it took them stays.
@@ -247,5 +263,29 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
     expect(await answerTo(second)).toMatchObject({ status: 'reached' });
     expect((await answers()).filter((a) => a.id === first)).toEqual([]);
     expect(Math.abs((await scrollY()) - 540)).toBeLessThanOrEqual(1);
+  });
+
+  it('says when the page doesn’t stay where it was put, and jumps only through a page that scrolls down', async () => {
+    // A page whose scroll snaps to the container's top: the jump to its start lands there instead.
+    await frame.evaluate(
+      `document.documentElement.style.scrollSnapType = 'y mandatory'; document.getElementById('mid').style.scrollSnapAlign = 'start'`
+    );
+    try {
+      const id = nextId();
+      await together(ask(id, 'mid', 'start'));
+      expect(await answerTo(id)).toMatchObject({ status: 'moved', risen: 1 });
+    } finally {
+      await frame.evaluate(
+        `document.documentElement.style.scrollSnapType = ''; document.getElementById('mid').style.scrollSnapAlign = ''; window.scrollTo({ top: 0, behavior: 'instant' })`
+      );
+    }
+    await frame.evaluate(`document.documentElement.style.writingMode = 'vertical-rl'`);
+    try {
+      const id = nextId();
+      await together(ask(id, 'mid', 'start'));
+      expect(await answerTo(id)).toMatchObject({ status: 'unavailable' });
+    } finally {
+      await frame.evaluate(`document.documentElement.style.writingMode = ''; window.scrollTo({ top: 0, left: 0, behavior: 'instant' })`);
+    }
   });
 });

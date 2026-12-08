@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import { refKey, type OwnerRef } from '@shared/types';
-import { getState, useStore, type State } from '../store';
+import { getState, setState, useStore, type State } from '../store';
 import { setMode } from './actions';
 
 /**
  * The Inspector's Start, Midpoint and End for a container that rises with the scroll (#5056): the canvas shows Preview,
  * with the container still selected, and scrolls the page to that point of its rise (bridge/scroll-motion-preview.js),
  * then says what the page's own CSS shows there. One jump at a time: a newer one replaces it, and another selection,
- * mode, page or revision lets go of it, so a page's late answer never speaks for what is shown now. Nothing of it is
- * saved, and nothing reaches the site: it is a scroll of the preview.
+ * mode, page or revision lets go of it, as does the visitor moving on in Preview (a link, a #section, Back, the page
+ * loaded again), so a page's late answer never speaks for what is shown now. Nothing of it is saved, and nothing
+ * reaches the site: it is a scroll of the preview.
  */
 export type ScrollMotionPoint = 'start' | 'midpoint' | 'end';
 export const SCROLL_MOTION_POINTS: readonly ScrollMotionPoint[] = ['start', 'midpoint', 'end'];
@@ -21,8 +22,8 @@ export interface ScrollMotionPreviewDetail {
 }
 
 /** What the page found: see startScrollMotionPreview. `pending` until it answers. */
-export type ScrollMotionJumpStatus = 'pending' | 'reached' | 'clamped' | 'focus' | 'reduced' | 'unavailable';
-const ANSWERS: readonly ScrollMotionJumpStatus[] = ['reached', 'clamped', 'focus', 'reduced', 'unavailable'];
+export type ScrollMotionJumpStatus = 'pending' | 'reached' | 'clamped' | 'moved' | 'focus' | 'reduced' | 'unavailable';
+const ANSWERS: readonly ScrollMotionJumpStatus[] = ['reached', 'clamped', 'moved', 'focus', 'reduced', 'unavailable'];
 
 export interface ScrollMotionJump {
   id: string;
@@ -37,6 +38,12 @@ export interface ScrollMotionJump {
 }
 
 let current: ScrollMotionJump | null = null;
+/**
+ * The selection a jump carried from Edit into Preview (refKey), while it is still the one selected there: Preview
+ * otherwise selects nothing, so once the visitor moves on it goes, as Edit's selection does (setMode). One picked in
+ * Layers while previewing is the author's own, and stays.
+ */
+let carried: string | null = null;
 let seq = 0;
 const listeners = new Set<() => void>();
 function set(next: ScrollMotionJump | null) {
@@ -56,7 +63,20 @@ const shows = (s: State, jump: ScrollMotionJump) =>
 // lets go of a jump asked before it.
 useStore.subscribe((s) => {
   if (current && !shows(s, current)) set(null);
+  if (carried && (s.mode !== 'preview' || !s.selection || refKey(s.selection) !== carried)) carried = null;
 });
+
+/**
+ * The visitor moved on in Preview (another entry of the page's history, or the page loaded again): what the last jump
+ * said is about a place the page has left, and the selection a jump carried into Preview goes with it.
+ */
+export function visitorMovedOn() {
+  set(null);
+  const s = getState();
+  const was = carried;
+  carried = null;
+  if (was && s.mode === 'preview' && s.selection && refKey(s.selection) === was) setState({ selection: null });
+}
 
 /** The jump on its way or answered, while what it is about is still shown. */
 export function currentScrollMotionJump(): ScrollMotionJump | null {
@@ -82,9 +102,11 @@ export function previewScrollMotion(owner: OwnerRef, nodeId: string, point: Scro
   const ours = (r: typeof sel) =>
     !!r && r.owner.kind === owner.kind && r.owner.id === owner.id && r.nodeId === nodeId && !r.instancePath.length && r.slot === undefined;
   if (!ours(sel)) return;
-  if (getState().mode !== 'preview') setMode('preview', { keepSelection: true });
+  const entering = getState().mode !== 'preview';
+  if (entering) setMode('preview', { keepSelection: true });
   const s = getState();
   if (s.mode !== 'preview' || !s.selection || !ours(s.selection)) return;
+  if (entering) carried = refKey(s.selection);
   const id = `rise-${++seq}`;
   set({ id, point, key: refKey(s.selection), pageId: s.pageId, revision: s.snapshot?.revision ?? 0, status: 'pending' });
   window.dispatchEvent(new CustomEvent<ScrollMotionPreviewDetail>(SCROLL_MOTION_PREVIEW_EVENT, { detail: { id, point } }));
