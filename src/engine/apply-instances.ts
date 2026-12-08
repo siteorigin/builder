@@ -1,5 +1,6 @@
 /** Instance property operations (`instance.*`). */
-import { type OwnerRef, type ProjectState, type ComponentDefinition, type ListItem, isBinding } from '@shared/types';
+import { type OwnerRef, type ProjectState, type ComponentDefinition, type ListItem, type PropSchema, isBinding } from '@shared/types';
+import { propRuleState } from '@shared/prop-rules';
 import type { EditOperation, Op } from '@shared/ops';
 import { newId } from '@shared/ids';
 import { pruneChoiceSources } from './collection-sources';
@@ -224,7 +225,17 @@ function setProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyCont
     settleKeeps(node.props[op.prop]);
     return {};
   }
-  const value = normalizePlacedProp(def, op.prop, schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
+  // A property the placement's own rules require now (#4531) is refused empty as it is written, as a required one is.
+  const asked = !schema.required && propRuleState(def, { props: node.props, variants: node.variants }).requiredByRule(op.prop) === true;
+  const value = normalizePlacedProp(
+    def,
+    op.prop,
+    asked ? ({ ...schema, required: true } as PropSchema) : schema,
+    op.value,
+    state,
+    `${def.name} → ${schema.label}`,
+    node.props[op.prop]
+  );
   refuseUncounted(
     def,
     schema,

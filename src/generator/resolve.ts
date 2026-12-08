@@ -2,6 +2,7 @@
  * Value, link and media resolution: a property's stored value (a link, an image, a video, audio, rich text, a list, a
  * table, an object, a token or a Shopify binding) as the value the generated code holds.
  */
+import { placementDefault } from '@shared/prop-rules';
 import type {
   AssetRecord,
   ComponentDefinition,
@@ -483,8 +484,16 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
     // A list connected to a collection shows the entries it finds (see ./collection-loops), not its own items.
     const connected = connectedListItems(ctx.state, def, node, name, ctx);
     // A form's questions connected to a collection offer its entries (see shared/form-choice-sources.ts).
+    // Without a value of its own a placement shows its default: the conditional one that holds, if any (#4531).
     const raw =
-      connected ?? withChoiceSources(ctx.state, def, node, name, Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
+      connected ??
+      withChoiceSources(
+        ctx.state,
+        def,
+        node,
+        name,
+        Object.hasOwn(node.props, name) ? node.props[name] : placementDefault(def, name, { props: node.props, variants: node.variants })
+      );
     out[name] = resolveValue(connected ? ownItems(schema) : schema, raw, rctx, query);
   }
   return out;

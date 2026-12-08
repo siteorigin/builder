@@ -3,8 +3,9 @@
  * the settings of the services a contact form is not using, a header's logo size while it shows no logo, a footer's logo while it shows none, an embed's
  * height while its frame keeps an aspect ratio, a video's playback unless it is a file, what the Posts section's
  * layout does not use, a Logo strip's ticker settings while it wraps, and the source a Product grid is not reading
- * (#4225). Each keeps its value for a switch back. The Inspector draws its fields without them, and the field locator
- * finds none of them (#2176). `variants` are the placement's chosen options.
+ * (#4225), and whatever the component's own property rules hide (#4531, shared/prop-rules.ts). Each keeps its value for
+ * a switch back. The Inspector draws its fields without them, and the field locator finds none of them (#2176).
+ * `variants` are the placement's chosen options.
  */
 import { embedHiddenProps } from './embed';
 import { formServiceSetup } from './form-contract';
@@ -12,6 +13,7 @@ import { footerHiddenProps, headerHiddenProps } from './header-logo';
 import { logoStripHiddenProps } from './logo-strip';
 import { postsHiddenProps } from './posts-section';
 import { productGridHiddenProps } from './product-grid';
+import { ruleHiddenProps } from './prop-rules';
 import type { ComponentDefinition, InstanceNode, ProjectState } from './types';
 import { videoHiddenProps } from './video';
 
@@ -29,6 +31,7 @@ export function contentHiddenProps(
     ...videoHiddenProps(def, props, state.assets.assets),
     ...postsHiddenProps(def, props, variants),
     ...logoStripHiddenProps(def, variants),
-    ...productGridHiddenProps(def, props)
+    ...productGridHiddenProps(def, props),
+    ...ruleHiddenProps(def, props, variants)
   ];
 }

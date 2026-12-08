@@ -11,6 +11,7 @@ import { findTheme, getTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findVariant } from '@shared/variants';
+import { hasConditionalDefaults } from '@shared/prop-rules';
 
 export { definitionHash };
 
@@ -129,16 +130,20 @@ export function defaultProps(def: ComponentDefinition): Record<string, unknown> 
  */
 export function startingProps(def: ComponentDefinition): Record<string, unknown> {
   const all = defaultProps(def);
-  if (def.owner !== 'project') return all;
+  // A setting whose default follows the placement's variant or another setting (#4531) is never copied: a copy would
+  // stand in for every branch.
+  if (def.owner !== 'project') return Object.fromEntries(Object.entries(all).filter(([k]) => !hasConditionalDefaults(def.properties[k])));
   return Object.fromEntries(Object.entries(all).filter(([k]) => def.properties[k].type === 'list'));
 }
 
 /**
  * Whether a placement's property is one that follows its component's default while it has no value of its own, and
- * goes back to it on reset: a project component's property other than a list, when the design does not pass it in.
+ * goes back to it on reset: a project component's property other than a list, or any component's setting with
+ * conditional defaults (#4531), when the design does not pass it in.
  */
 export function inheritsDefault(def: ComponentDefinition, prop: string, props: Record<string, unknown>): boolean {
-  if (def.owner !== 'project' || !Object.hasOwn(def.properties, prop) || def.properties[prop].type === 'list') return false;
+  if (!Object.hasOwn(def.properties, prop) || def.properties[prop].type === 'list') return false;
+  if (def.owner !== 'project' && !hasConditionalDefaults(def.properties[prop])) return false;
   return !isBinding(props[prop]);
 }
 

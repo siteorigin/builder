@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import type { ProjectState, ComponentDefinition, InstanceNode, OwnerRef } from '@shared/types';
 import { isStateRef, isBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { placementRuleFields } from '@shared/prop-rules';
 import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxesInDesign } from '@shared/section-position';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
@@ -114,6 +115,8 @@ export function NestedInputs({
   const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
+  // The default each field shows while it has no value of its own, and what the rules require now (#4531).
+  const ruled = placementRuleFields(placedDef, node);
   const fields = groupFields(
     contentEntries(
       placedDef.properties,
@@ -168,7 +171,7 @@ export function NestedInputs({
                 <PropField
                   key={key}
                   name={key}
-                  schema={asCodeTakes(state, placedDef, key, schema)}
+                  schema={asCodeTakes(state, placedDef, key, ruled.schema(key, schema))}
                   label={label}
                   tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(placedDef, key, text) : undefined}
                   hint={
@@ -178,7 +181,7 @@ export function NestedInputs({
                       redirectHint(schema.description, redirectNote)
                     ) : undefined
                   }
-                  value={raw ?? schema.default}
+                  value={raw ?? ruled.fallback(key)}
                   undescribed={logoUndescribed(placedDef, node.props, key)}
                   onChange={(v, edit) =>
                     void claim(key, {}, () =>

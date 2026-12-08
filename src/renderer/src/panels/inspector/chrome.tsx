@@ -122,11 +122,17 @@ export function elementKind(node: GraphNode): { name: string; icon: ReactNode } 
 export function PropDefaultState({
   own,
   label,
+  from,
+  varies,
   reset,
   children
 }: {
   own: boolean;
   label: string;
+  /** The condition, in words, that chose the default it shows (#4531): one of its conditional defaults. */
+  from?: string;
+  /** The default it shows is chosen only as the page runs, by what the design around it passes in (#4531). */
+  varies?: boolean;
   reset?: () => void;
   children: ReactNode;
 }) {
@@ -134,7 +140,15 @@ export function PropDefaultState({
     <div className="insp-prop-default">
       {children}
       <div className="insp-prop-default-state field-hint" data-default-state={own ? 'own' : 'default'}>
-        <span>{own ? 'Set on this placement.' : 'Uses the component’s default.'}</span>
+        <span>
+          {own
+            ? 'Set on this placement.'
+            : from
+              ? `Uses the component’s default while ${from}.`
+              : varies
+                ? 'Uses the component’s default, which follows what the design around it passes in.'
+                : 'Uses the component’s default.'}
+        </span>
         {own && reset && (
           <button type="button" className="btn btn-sm insp-inline-btn" aria-label={`Reset to default: ${label}`} onClick={reset}>
             Reset to default

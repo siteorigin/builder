@@ -1,6 +1,7 @@
 /**
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
+import { placementDefault, UNKNOWN } from '@shared/prop-rules';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
   ListItem,
@@ -392,7 +393,14 @@ export function effectiveProps(
     }
     // A form's questions connected to a collection offer its entries, as the generator writes them: only in a list of
     // the placement's own, never one bound from the design around it, which the website hands over as it is.
-    const evaluated = own ? evaluate(n.props[name], scope) : schema.default;
+    // Without a value of its own, the default: the conditional one that holds where it is placed, if any (#4531).
+    const evaluated = own
+      ? evaluate(n.props[name], scope)
+      : placementDefault(def, name, {
+          props: n.props,
+          variants: n.variants,
+          resolve: (ref) => (isEntryBinding(ref) ? UNKNOWN : evaluate(ref, scope))
+        });
     const value = own && isBinding(n.props[name]) ? evaluated : withChoiceSources(state, def, n, name, evaluated);
     // A page list's own (or default) items show the linked pages' values, which the generator fills in where the list
     // is placed. A list bound from the design around this one arrives as that design was given it.

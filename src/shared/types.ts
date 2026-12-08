@@ -460,6 +460,38 @@ interface PropBase {
    * or of an object, can be marked.
    */
   sampleDefault?: true;
+  /**
+   * When a placement's Content shows the field, and when it must be filled in (#4531, shared/prop-rules.ts): each rule
+   * tests one other property's value or one variant axis's option. A field with `show` rules shows only while one of
+   * them holds, and one whose `hide` rule holds is left out whatever its `show` rules say; a `required` rule that holds
+   * makes a shown field required. A hidden field keeps its value, and the component is still given it. Only a
+   * component's own properties have rules, never a list's or an object's fields.
+   */
+  rules?: PropRule[];
+  /**
+   * Defaults that follow another property's value or a variant axis's option (#4531), tried in order: the first whose
+   * condition holds is what a placement without a value of its own shows, and `default` when none does. Only a yes/no,
+   * a choice or a number property has them: settings, never content.
+   */
+  conditionalDefaults?: ConditionalDefault[];
+}
+/**
+ * What a property rule or a conditional default tests: another property of the same component (a choice, by one of its
+ * option values, or a yes/no, by true or false), or the option a variant axis shows. A placement's own value counts, or
+ * the default it shows without one.
+ */
+export type PropCondition = { prop: string; equals: string | boolean } | { axis: string; equals: string };
+/** What a property rule does while its condition holds. */
+export type PropRuleEffect = 'show' | 'hide' | 'required';
+export const PROP_RULE_EFFECTS: readonly PropRuleEffect[] = ['show', 'hide', 'required'];
+export interface PropRule {
+  effect: PropRuleEffect;
+  when: PropCondition;
+}
+/** A default a placement shows while `when` holds (PropBase.conditionalDefaults). */
+export interface ConditionalDefault {
+  when: PropCondition;
+  value: string | number | boolean;
 }
 export interface StringProp extends PropBase {
   type: 'string';

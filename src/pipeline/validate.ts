@@ -93,6 +93,7 @@ import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from '@engine/slots'
 import { trackedNestingChecker, type NestingProblem } from '@engine/semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from '@engine/required';
 import { fieldsOf } from '@shared/required';
+import { propRuleProblems } from '@shared/prop-rules';
 import {
   MAX_UI_STATES,
   acceptedTypes,
@@ -472,9 +473,10 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
   append(out, structureDiagnostics(state, keep));
   // A required value left empty (a hand edit, or a swap, theme change or import that carried one over). A binding that
   // could pass an empty value is reported with the other binding problems.
+  // One a rule may require where its condition can't be known in the editor (#4531) is a warning: never refused.
   const required = (p: RequiredProblem): Diagnostic => ({
-    severity: 'error',
-    code: 'PROP_REQUIRED_EMPTY',
+    severity: p.maybe ? 'warning' : 'error',
+    code: p.maybe ? 'PROP_REQUIRED_MAYBE_EMPTY' : 'PROP_REQUIRED_EMPTY',
     message: p.message,
     owner: p.owner,
     ...(p.nodeId ? { nodeId: p.nodeId } : {}),
@@ -762,6 +764,18 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         });
     }
   }
+  // Property rules and conditional defaults (#4531): each condition names a choice or yes/no property of the component,
+  // with one of its values, or a variant axis with one of its options, and no property's rules read it back in a circle.
+  // A change that removes what one names (a property, an option, an axis) is refused for what it leaves.
+  for (const def of Object.values(state.components))
+    for (const p of propRuleProblems(def))
+      out.push({
+        severity: 'error',
+        code: 'PROP_RULE_INVALID',
+        message: `${def.name}: ${p.message}`,
+        owner: { kind: 'component', id: def.id },
+        site: `prop-rule:${p.prop}:${p.site}`
+      });
   // Component definitions: one root to carry the component, bindings that resolve in scope, and declared parts.
   for (const def of Object.values(state.components)) {
     const owner = { kind: 'component', id: def.id };
