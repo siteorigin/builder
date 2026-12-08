@@ -744,20 +744,21 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       }
     }
     // A destination's alias (#4559): the project read again just before the deployment, so a production branch changed
-    // while the files were uploaded is never deployed to.
-    if (request.alias) {
+    // while the files were uploaded is never deployed to; and a project of its own, so a Git link made meanwhile is seen.
+    if (request.alias || request.destinationCheck) {
       let again: PagesProject | null;
       try {
         again = projectOf((await retried<unknown>(path, { auth: token, signal })).result);
       } catch (e) {
         throw uploading(e, 'publish to Cloudflare Pages');
       }
-      if (!again || again.name !== request.siteId || !again.productionBranch)
+      if (!again || again.name !== request.siteId || (request.alias && !again.productionBranch))
         throw new HostingError(
           'unsupported-target',
           'Cloudflare didn’t say which branch is this project’s live site, so nothing was published. Check the project’s production branch at Cloudflare.'
         );
-      const clash = request.alias.check({ productionBranch: again.productionBranch, repoUrl: again.repoUrl });
+      const facts = { productionBranch: again.productionBranch, repoUrl: again.repoUrl };
+      const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
       if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
       project = again;
     }

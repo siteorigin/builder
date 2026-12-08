@@ -1456,25 +1456,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
             functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config]))
           }
         : {};
-      // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
-      // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
-      // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
-      // Not for a preview (#3882): turning it on changes the site itself, which a preview leaves as it is.
-      if (request.netlifyForms && !request.preview) {
-        await request.beforeLive?.();
-        let on: boolean;
-        try {
-          on = await formDetection(token, request.siteId, base);
-        } catch (e) {
-          if (e instanceof Stopped)
-            throw e.by === 'caller' ? new HostingError('cancelled', CALLED_OFF) : new HostingError('failed', MESSAGES.deployTooLong);
-          throw e;
-        }
-        if (!on) request.warn?.(FORM_DETECTION_OFF);
-      }
       // A destination's alias (#4559) never meets a branch the site deploys from Git: its production branch, or another
       // it makes branch deploys of, which Netlify serves at the same address as an alias of that name.
       // A destination's site of its own is never one that deploys its live site from the project's own Git branch.
+      // Asked before anything at the site is changed (its form detection, below).
       if (request.alias || request.destinationCheck) {
         const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
         const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
@@ -1490,6 +1475,22 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         };
         const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
         if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
+      }
+      // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
+      // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
+      // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
+      // Not for a preview (#3882): turning it on changes the site itself, which a preview leaves as it is.
+      if (request.netlifyForms && !request.preview) {
+        await request.beforeLive?.();
+        let on: boolean;
+        try {
+          on = await formDetection(token, request.siteId, base);
+        } catch (e) {
+          if (e instanceof Stopped)
+            throw e.by === 'caller' ? new HostingError('cancelled', CALLED_OFF) : new HostingError('failed', MESSAGES.deployTooLong);
+          throw e;
+        }
+        if (!on) request.warn?.(FORM_DETECTION_OFF);
       }
       // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it
       // was (#2656). Asked last, with nothing waited for between it and the request.

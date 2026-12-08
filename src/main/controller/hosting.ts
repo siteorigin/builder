@@ -3500,27 +3500,35 @@ export class HostingPublishing {
           : {};
         // The alias's guard (#4559), asked by the adapter with what the host says just before the deployment is made:
         // the branch the live site is deployed from, and the repository and branches it deploys from Git.
+        // What the host last said of the target, for the Git check made again with Git publishing read last (beforeLive).
+        let hostSaid: AliasFacts | null = null;
+        const aliasMeets = (branch: string) => {
+          if (t.via !== 'alias') return false;
+          const max = t.provider === 'cloudflare' ? PAGES_ALIAS_MAX : 63;
+          return aliasForms(branch, max).some((f) => aliasForms(t.alias, max).includes(f));
+        };
         const alias: DeployAlias | undefined =
           t.via === 'alias'
             ? {
                 name: t.alias,
-                check: (facts) =>
-                  destinationConflict(destinationClaim(dest), [], {
-                    productionBranch: facts.productionBranch,
-                    branches: facts.branches ?? [],
-                    ...(facts.allBranches ? { allBranches: true } : {})
-                  }) ??
-                  // The project's own Git branch, when the host deploys from the repository it pushes to (or the
-                  // repository can't be told apart from it).
-                  gitClash(facts, (branch) => {
-                    const max = t.provider === 'cloudflare' ? PAGES_ALIAS_MAX : 63;
-                    return aliasForms(branch, max).some((f) => aliasForms(t.alias, max).includes(f));
-                  })
+                check: (facts) => {
+                  hostSaid = facts;
+                  return (
+                    destinationConflict(destinationClaim(dest), [], {
+                      productionBranch: facts.productionBranch,
+                      branches: facts.branches ?? [],
+                      ...(facts.allBranches ? { allBranches: true } : {})
+                    }) ??
+                    // The project's own Git branch, when the host deploys from the repository it pushes to (or the
+                    // repository can't be told apart from it).
+                    gitClash(facts, aliasMeets)
+                  );
+                }
               }
             : undefined;
         // A target of its own never deploys its live site from the branch the project's Git publishing pushes to.
-        const destinationCheck =
-          t.via === 'site' ? (facts: AliasFacts) => gitClash(facts, (branch) => branch === facts.productionBranch) : undefined;
+        const ownMeets = (branch: string) => branch === hostSaid?.productionBranch;
+        const destinationCheck = t.via === 'site' ? (facts: AliasFacts) => ((hostSaid = facts), gitClash(facts, ownMeets)) : undefined;
         const d = await deployBuilt({
           root: out,
           adapter: access.adapter,
@@ -3578,9 +3586,16 @@ export class HostingPublishing {
           // Last, before the deployment is made: still not Password protected (turned on while the files went up), and a
           // target of its own still serving only what it may replace.
           beforeLive: async () => {
-            if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
             const changed = await liveGuard();
             if (changed) throw new HostingError('failed', changed);
+            // The project's Git publishing read once more, against what the host said last.
+            gitRemote = await readGit();
+            const clash = hostSaid ? gitClash(hostSaid, t.via === 'alias' ? aliasMeets : ownMeets) : null;
+            if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
+            if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
+          },
+          beforeRetry: () => {
+            if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
           }
         });
         const warnings = clean(notes).map((n) => n.message);
@@ -3596,7 +3611,18 @@ export class HostingPublishing {
         run.finalizing = true;
         say('finalize');
         if ('upToDate' in d) {
-          await (notSent as (() => Promise<void>) | null)?.();
+          // Still what it was sent last: recorded again as built now (a hand-written edit that builds the same, say),
+          // with the delivery and time it went out at, so its row no longer shows changes waiting.
+          if (dest.receipt)
+            await this.exports.recordDestinationPublished(
+              s,
+              id,
+              { url: dest.receipt.url, delivery: dest.receipt.deployId, publishedAt: dest.receipt.publishedAt },
+              sent,
+              warn
+            );
+          else await (notSent as (() => Promise<void>) | null)?.();
+          void this.exports.refreshPublishing(s);
           const shown = clean(notes);
           outcome.result = {
             ok: true,
@@ -3649,6 +3675,7 @@ export class HostingPublishing {
             provider: t.provider,
             server: mode === 'full' ? this.hostingServerBuilder : null,
             handoff: deploy,
+            keepAuthored: true,
             publicUrl,
             ...(checked !== undefined ? { checked } : {})
           }

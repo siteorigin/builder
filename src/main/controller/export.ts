@@ -510,6 +510,11 @@ interface DeployRun {
   /** What builds a full site for the host (Controller.hostingServerBuilder), as it was when the publish began. */
   server: HostingServerBuilder | null;
   handoff: DeployHandoff;
+  /**
+   * Keep what the hand-written files held as they were copied, without listing the publish as a version: a named
+   * destination's (#4559), whose own record compares them. A publish listed as a version (`held`) keeps them anyway.
+   */
+  keepAuthored?: true;
   /** The Public URL the author's editor asked with, when it said (HostingPublishRequest.publicUrl). */
   publicUrl?: string;
   /** The revision a publish's checks ran on (HostingPublishRequest.checked): a snapshot of another is not built. */
@@ -2201,8 +2206,8 @@ export class ExportCoordinator {
       forBuild: true,
       ...(opts.review ? {} : { website: true }),
       ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held }),
-      // A publish keeps what the hand-written files held, whether or not it is listed as a version (a destination's, #4559).
-      ...(!opts.review && opts.deploy ? { publishing: true } : {}),
+      // A publish keeps what the hand-written files held: one listed as a version, and a named destination's (#4559).
+      ...(!opts.review && opts.deploy && (opts.held || opts.deploy.keepAuthored) ? { publishing: true } : {}),
       ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
       ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}),
       ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})

@@ -1691,5 +1691,9 @@ describe('a named destination at a Pages alias (#4559)', () => {
     expect(e.code).toBe('conflict');
     expect(seen).toEqual([{ productionBranch: 'main', repoUrl: null }]);
     expect(cf.requests.filter(isCreate)).toHaveLength(0);
+    // Let through, it is asked again with the project read after the upload.
+    const again: unknown[] = [];
+    await deploy(adapter, website(), { destinationCheck: (f) => (again.push(f), null) }).run;
+    expect(again).toHaveLength(2);
   });
 });

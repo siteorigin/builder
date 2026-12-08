@@ -48,8 +48,10 @@ export function destinationWhere(d: HostingDestination): string {
 }
 
 /** What a destination's last publish says of it, as the list shows it. */
-function stateText(row: PublishDestinationStatus | undefined): string {
-  if (!row || row.state === 'never') return 'Not published yet';
+function stateText(row: PublishDestinationStatus | undefined, receipt: HostingDestination['receipt']): string {
+  // No status without a Production target: its own receipt says when it was last published.
+  if (!row) return receipt ? `Last published ${publishedDay(receipt.publishedAt)}` : 'Not published yet';
+  if (row.state === 'never') return 'Not published yet';
   const when = row.publishedAt ? publishedDay(row.publishedAt) : '';
   if (row.state === 'live') return when ? `Up to date, published ${when}` : 'Up to date';
   return when ? `Has edits that aren’t published to it yet, last published ${when}` : 'Has edits that aren’t published to it yet';
@@ -81,7 +83,7 @@ export function PublishDestinations({
   const run = useStore((s) => s.destinationRun);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   // Read again when a destination's own status changes (published, added or removed elsewhere), not at every edit.
-  const rowsKey = (rows ?? []).map((r) => `${r.id}:${r.publishedAt ?? ''}`).join(',');
+  const rowsKey = (rows ?? []).map((r) => `${r.id}:${r.name}:${r.publishedAt ?? ''}`).join(',');
 
   // Each read and change is numbered: an answer for an earlier one than the last asked never replaces what a later one said.
   const asked = useRef(0);
@@ -100,7 +102,6 @@ export function PublishDestinations({
   }, [opening, rowsKey, run?.busy]);
 
   const change = async (c: HostingDestinationChange): Promise<boolean> => {
-    const n = ++asked.current;
     setSaving(true);
     setProblem(null);
     try {
@@ -109,7 +110,9 @@ export function PublishDestinations({
         setProblem(r.message);
         return false;
       }
-      if (n === asked.current) setList(r.destinations);
+      // What the change wrote is the list as it is now: any read still under way was started before it.
+      asked.current++;
+      setList(r.destinations);
       return true;
     } catch {
       setProblem('The destinations couldn’t be changed.');
@@ -183,7 +186,7 @@ export function PublishDestinations({
                       ? mine.outcome.message
                       : mine?.outcome?.kind === 'published' && !mine.outcome.receiptSaved
                         ? `${d.name} has the website, but the project couldn’t record it, so it may show changes as not published there.`
-                        : stateText(row)}
+                        : stateText(row, d.receipt)}
                 </span>
                 {url && (
                   <span className="publish-receipt-url">
@@ -361,7 +364,14 @@ function AddDestination({
           (s) =>
             hostingCan(chosen.caps, s.kind, mode) &&
             // Production's own, whichever account listed it.
-            !(binding && binding.provider === chosen.provider && s.id === binding.siteId && s.kind === binding.kind)
+            // A Cloudflare project or Worker is named within its account; a Netlify site or Vercel project by its own ID.
+            !(
+              binding &&
+              binding.provider === chosen.provider &&
+              s.id === binding.siteId &&
+              s.kind === binding.kind &&
+              (chosen.provider !== 'cloudflare' || s.accountId === binding.accountId)
+            )
         );
         setSites(usable);
       })

@@ -2849,11 +2849,16 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     const e = await failing(
       adapter(net).a.deployFiles(
         TOKEN,
-        request(filesOf({ 'index.html': 'x' }).files, { destinationCheck: (f) => (seen.push(f), 'It deploys from Git.') })
+        request(filesOf({ 'index.html': '<form data-netlify="true"></form>' }).files, {
+          netlifyForms: true,
+          destinationCheck: (f) => (seen.push(f), 'It deploys from Git.')
+        })
       )
     );
     expect(e.code).toBe('conflict');
     expect(seen).toEqual([{ productionBranch: 'live', repoUrl: 'https://github.com/example/bookshop', branches: [], allBranches: true }]);
     expect(net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys')).toEqual([]);
+    // Refused before anything at the site was changed: its form detection is as it was.
+    expect(net.requests.some((r) => r.method === 'PATCH')).toBe(false);
   });
 });

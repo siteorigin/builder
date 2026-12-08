@@ -1428,8 +1428,11 @@ export function PublishPanel({
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
   // A web server's Node.js app its server can't run, or one the author hasn't said is set up in cPanel yet (#3343).
   const appWaits = !!binding?.app && (!!binding.app.nodeUnavailable || webServerAppAwaitsSetup(binding));
+  // A publish to a named destination under way (#4559): one publish at a time.
+  const destinationBusy = useStore((s) => !!s.destinationRun?.busy);
   const publishOff =
     locked ||
+    destinationBusy ||
     unavailable ||
     choice.saving ||
     hosting.held ||
