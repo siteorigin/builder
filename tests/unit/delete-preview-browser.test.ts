@@ -1,0 +1,261 @@
+/**
+ * The page's side of an element deleted on the canvas (#4506), with the real preview bridge in a real browser frame:
+ * the page's own elements for it are taken out at once, in every row, so the rules that read an element's place among
+ * its siblings (the last item's trimmed spacing, a divider between two) show the page as it will be; a container left
+ * empty is framed as the page frames one. Once the page renders the change itself nothing of the deletion is left; a
+ * refused save, a save that never arrives, Preview and a build error put each element back, the very element, where it
+ * was.
+ */
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
+
+const browserInstalled = existsSync(chromium.executablePath());
+
+const FRAME = `<!doctype html><html><head><style>
+body{margin:0;font:16px/20px sans-serif}
+ul{margin:0;padding:0;list-style:none}
+li{display:block;height:30px;margin-bottom:10px}
+li:last-child{margin-bottom:0}
+li + li{border-top:2px solid red}
+.stack{display:flex;flex-direction:column}
+[data-so-empty-layout]::before{content:attr(data-so-empty-layout);display:block;min-height:72px}
+</style></head><body><div id="root"></div>
+<script type="module" src="/bridge.js"></script></body></html>`;
+
+const li = (n: string, items = '') =>
+  `<li data-so-ctx="page:p" data-so-node="${n}"${items ? ` data-so-items="${items}"` : ''}>${n}${items}</li>`;
+const list = (order: string[]) => `<ul id="list">${order.map((n) => li(n)).join('')}</ul>`;
+const rows = (order: string[]) =>
+  `<div id="rows">${['r1', 'r2'].map((r) => `<ul class="row">${order.map((n) => li(n, r)).join('')}</ul>`).join('')}</div>`;
+const PAGE = `${list(['a', 'b', 'c'])}${rows(['x', 'y'])}
+<div id="box" class="stack" data-so-ctx="page:p" data-so-node="box"><p data-so-ctx="page:p" data-so-node="only">only</p></div>
+<div id="cards"><a class="so-card-link so-action" href="#"><div data-so-ctx="page:p" data-so-node="card">card</div></a><p data-so-ctx="page:p" data-so-node="after">after</p></div>`;
+
+const HOST = `<!doctype html><title>host</title>
+<iframe name="so-test" src="/frame" style="width:800px;height:900px;border:0;display:block"></iframe>
+<script>
+  window.replies = [];
+  window.addEventListener('message', (e) => window.replies.push(e.data));
+  window.post = (type, payload, navigationId) => frames[0].postMessage({ protocolVersion: 1, sessionId: 'so-test', navigationId, type, payload }, '*');
+</script>`;
+
+const d = (node: string) => ({ ctx: 'page:p', node });
+
+async function open(browser: Browser, clock = false): Promise<Page> {
+  const page = await browser.newPage();
+  const origin = 'http://delete.test';
+  await page.route(`${origin}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+    if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
+    return route.fulfill({ contentType: 'text/html', body: HOST });
+  });
+  if (clock) await page.clock.install();
+  await page.goto(`${origin}/`);
+  await page.waitForFunction(`window.replies.some((m) => m.type === 'ready')`, undefined, { polling: 50 });
+  return page;
+}
+
+describe.skipIf(!browserInstalled)('the page’s side of an element deleted on the canvas', () => {
+  let browser: Browser;
+  let page: Page;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    page = await open(browser);
+  }, 20000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const send = async (type: string, payload: unknown, navigationId?: string) => {
+    await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)}, ${JSON.stringify(navigationId)})`);
+    await settle();
+  };
+  const inFrame = <T>(code: string) => page.frames()[1].evaluate<T>(`(async () => { const doc = document; ${code} })()`);
+  /** What the page has of a list, in order: each element's node and row. */
+  const nodes = (sel: string) =>
+    inFrame<string[]>(
+      `return [...doc.querySelectorAll(${JSON.stringify(sel)})].map((el) => el.dataset.soNode + (el.dataset.soItems || ''));`
+    );
+  /** Each item's bottom margin and top border, as the page's rules give them. */
+  const spacing = (sel: string) =>
+    inFrame<string[]>(
+      `return [...doc.querySelectorAll(${JSON.stringify(sel)})].map((el) => getComputedStyle(el).marginBottom + ' ' + getComputedStyle(el).borderTopWidth);`
+    );
+  const marks = () =>
+    inFrame<number>(`
+      const it = doc.createNodeIterator(doc.body, NodeFilter.SHOW_COMMENT);
+      let n = 0;
+      while (it.nextNode()) if (it.referenceNode.data === 'so-deleted') n++;
+      return n;
+    `);
+  const lastRects = () =>
+    page.evaluate<{ selected: Array<{ y: number }> }>(`window.replies.filter((m) => m.type === 'rects').at(-1).payload`);
+  let n = 0;
+  const del = (descs: Array<{ ctx: string; node: string }>, empty: unknown[] = []) =>
+    send('deletePreview', { id: `d${++n}`, descs, empty });
+  let revision = 0;
+
+  beforeEach(async () => {
+    await send('mode', { mode: 'edit' });
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    await inFrame(`doc.getElementById('root').innerHTML = ${JSON.stringify(PAGE)};`);
+    revision += 10;
+    await send('revision', { revision });
+    await send('track', { selected: null, hovered: null });
+  });
+
+  it('takes the element out in the task its word arrives, so the rules about its siblings change at once', async () => {
+    expect(await spacing('#list li')).toEqual(['10px 0px', '10px 2px', '0px 2px']);
+    // Read in the very task the message is handled, before any frame is drawn.
+    const now = await inFrame<{ order: string[]; spacing: string[] }>(`
+      const done = new Promise((r) => addEventListener('message', () => queueMicrotask(r), { once: true }));
+      parent.post('deletePreview', { id: 'now', descs: [{ ctx: 'page:p', node: 'c' }], empty: [] });
+      await done;
+      const out = { order: [...doc.querySelectorAll('#list li')].map((el) => el.dataset.soNode), spacing: [...doc.querySelectorAll('#list li')].map((el) => getComputedStyle(el).marginBottom) };
+      parent.post('deletePreview', { id: 'now', clear: true });
+      return out;
+    `);
+    expect(now).toEqual({ order: ['a', 'b'], spacing: ['10px', '0px'] });
+    await settle();
+    // Taken out, never hidden: b is the last item now, its spacing trimmed; and a comment keeps c's place.
+    await del([d('c')]);
+    expect(await nodes('#list li')).toEqual(['a', 'b']);
+    expect(await spacing('#list li')).toEqual(['10px 0px', '0px 2px']);
+    expect(await marks()).toBe(1);
+  });
+
+  it('takes it out of every row of a list that repeats it, and the outline of it goes', async () => {
+    await send('track', { selected: { ...d('x'), items: 'r1' }, hovered: null });
+    expect((await lastRects()).selected).toHaveLength(1);
+    await del([d('x')]);
+    expect(await nodes('#rows li')).toEqual(['yr1', 'yr2']);
+    // y is each row's first item now: no divider above it.
+    expect(await spacing('#rows li')).toEqual(['0px 0px', '0px 0px']);
+    expect((await lastRects()).selected).toHaveLength(0);
+  });
+
+  it('takes a wrapped element out with its link, and one inside another goes with it', async () => {
+    await del([d('card'), d('box'), d('only')]);
+    expect(await inFrame(`return doc.getElementById('cards').innerHTML;`)).toBe(
+      '<!--so-deleted--><p data-so-ctx="page:p" data-so-node="after">after</p>'
+    );
+    expect(await inFrame(`return !!doc.getElementById('box');`)).toBe(false);
+    // Two outermost elements, two comments.
+    expect(await marks()).toBe(2);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await inFrame(`return doc.getElementById('cards').firstElementChild.className;`)).toBe('so-card-link so-action');
+    expect(await nodes('#box p')).toEqual(['only']);
+    expect(await marks()).toBe(0);
+  });
+
+  it('frames a container it leaves empty as the page will, and takes the frame off when it puts the element back', async () => {
+    const height = () => inFrame<number>(`return doc.getElementById('box').getBoundingClientRect().height;`);
+    const before = await height();
+    await del([d('only')], [{ ...d('box'), label: 'Stack' }]);
+    expect(await inFrame(`return doc.getElementById('box').getAttribute('data-so-empty-layout');`)).toBe('Stack');
+    expect(await height()).toBe(72);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await inFrame(`return doc.getElementById('box').hasAttribute('data-so-empty-layout');`)).toBe(false);
+    expect(await height()).toBe(before);
+  });
+
+  it('leaves nothing once the page renders the change, whichever of the save’s answer and the render comes first', async () => {
+    await del([d('b')]);
+    // The page renders the change, as Svelte replaces its route: the comment goes with what it replaces.
+    await inFrame(
+      `doc.getElementById('list').replaceWith(Object.assign(doc.createElement('div'), { innerHTML: ${JSON.stringify(list(['a', 'c']))} }).firstChild);`
+    );
+    await send('deletePreview', { id: `d${n}`, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    expect(await nodes('#list li')).toEqual(['a', 'c']);
+    expect(await marks()).toBe(0);
+
+    // The answer first, then the render, which leaves the comment where it was (one element alone is all Svelte walks).
+    revision += 1;
+    await del([d('a')]);
+    await send('deletePreview', { id: `d${n}`, handoff: revision + 1 });
+    expect(await nodes('#list li')).toEqual(['c']);
+    await send('revision', { revision: revision + 1 });
+    expect(await nodes('#list li')).toEqual(['c']);
+    expect(await marks()).toBe(0);
+    // Nothing comes back later.
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['c']);
+  });
+
+  it('puts the very element back where it was when the save is refused, though the page changed around it', async () => {
+    await inFrame(`doc.querySelector('#list [data-so-node="b"]').__kept = 'b';`);
+    await del([d('b')]);
+    // Another word changes nothing about this deletion.
+    await send('deletePreview', { id: 'other', clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'c']);
+    // The page's own script adds an item at the end meanwhile.
+    await inFrame(`doc.getElementById('list').insertAdjacentHTML('beforeend', ${JSON.stringify(li('z'))});`);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c', 'z']);
+    expect(await inFrame(`return doc.querySelector('#list [data-so-node="b"]').__kept;`)).toBe('b');
+    expect(await spacing('#list li')).toEqual(['10px 0px', '10px 2px', '10px 2px', '0px 2px']);
+    expect(await marks()).toBe(0);
+  });
+
+  it('takes the element out again when an earlier change renders it before the save arrives, and puts back only that', async () => {
+    await del([d('b')]);
+    // An earlier change re-renders the list, b still in it: taken out again before it is painted.
+    const after = await inFrame<string[]>(`
+      doc.getElementById('list').replaceWith(Object.assign(doc.createElement('div'), { innerHTML: ${JSON.stringify(list(['a', 'b', 'c']))} }).firstChild);
+      await new Promise((r) => queueMicrotask(r));
+      return [...doc.querySelectorAll('#list li')].map((el) => el.dataset.soNode);
+    `);
+    expect(after).toEqual(['a', 'c']);
+    expect(await marks()).toBe(1);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {
+    await del([d('b')]);
+    await send('mode', { mode: 'preview' });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    await del([d('b')]);
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    await send('mode', { mode: 'edit' });
+    await send('deletePreview', { id: `d${++n}`, descs: [d('b')], empty: [] }, 'another-page');
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    // A later revision than the save's (an Undo the page rendered) ends it without putting anything back twice.
+    await del([d('a')]);
+    await send('deletePreview', { id: `d${n}`, handoff: revision + 1 });
+    await inFrame(
+      `doc.getElementById('list').replaceWith(Object.assign(doc.createElement('div'), { innerHTML: ${JSON.stringify(list(['a', 'b', 'c']))} }).firstChild);`
+    );
+    await send('revision', { revision: revision + 2 });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    expect(await marks()).toBe(0);
+  });
+
+  it('puts the element back when its save never arrives', async () => {
+    const timed = await open(browser, true);
+    try {
+      const frame = timed.frames()[1];
+      await frame.evaluate(`document.getElementById('root').innerHTML = ${JSON.stringify(PAGE)};`);
+      await timed.evaluate(`window.post('mode', { mode: 'edit' })`);
+      await timed.clock.runFor(100);
+      await timed.evaluate(`window.post('deletePreview', { id: 'late', descs: [{ ctx: 'page:p', node: 'b' }], empty: [] })`);
+      await timed.clock.runFor(100);
+      const order = () => frame.evaluate(`[...document.querySelectorAll('#list li')].map((el) => el.dataset.soNode)`);
+      expect(await order()).toEqual(['a', 'c']);
+      await timed.clock.runFor(14000);
+      expect(await order()).toEqual(['a', 'c']);
+      await timed.clock.runFor(1500);
+      expect(await order()).toEqual(['a', 'b', 'c']);
+    } finally {
+      await timed.close();
+    }
+  });
+});

@@ -28,6 +28,7 @@ import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
 import { endMove, movePreviewMessage, settleMove } from './move-preview.js';
 import { endStandIns, settleStandIns, standInMessage } from './stand-ins.js';
+import { deletePreviewMessage, endDeletes, settleDeletes } from './delete-preview.js';
 import { clearVariants, settleVariants, variantPreviewMessage } from './variant-preview.js';
 import { stopKeeping } from './keep-in-view.js';
 import {
@@ -110,6 +111,7 @@ export function installCommands() {
           clearVariants();
           endMove();
           endStandIns();
+          endDeletes();
           stopShowing();
         }
         // A double-click from before the change starts nothing after it.
@@ -565,6 +567,11 @@ export function installCommands() {
       case 'standIn':
         standInMessage(m.payload, !leftBehind(m));
         break;
+      // An element deleted: taken off the page before its save reaches it, handed to the save, or put back
+      // (delete-preview.js). Only one for the page this frame shows is taken off.
+      case 'deletePreview':
+        deletePreviewMessage(m.payload, !leftBehind(m));
+        break;
       // The editor's own port for those, which reaches this page without waiting on the main process (a save keeps it
       // busy). The last one given replaces any before it.
       case 'stylePort': {
@@ -572,16 +579,18 @@ export function installCommands() {
         if (!port) break;
         if (stylePort) stylePort.close();
         stylePort = port;
-        // A site style's change says so (`tokens`), and an element inserted or duplicated (`standIn`, stamped with the page
-        // it is for); anything else is a part's style.
+        // A site style's change says so (`tokens`), an element inserted or duplicated (`standIn`) and one deleted
+        // (`deletion`), each stamped with the page it is for; anything else is a part's style.
         port.onmessage = (ev) =>
           ev.data && ev.data.standIn
             ? standInMessage(ev.data, !leftBehind(ev.data))
-            : ev.data && ev.data.tokens
-              ? tokenPreviewMessage(ev.data)
-              : ev.data && ev.data.variant
-                ? variantPreviewMessage(ev.data, (r) => port.postMessage(r))
-                : stylePreviewMessage(ev.data);
+            : ev.data && ev.data.deletion
+              ? deletePreviewMessage(ev.data, !leftBehind(ev.data))
+              : ev.data && ev.data.tokens
+                ? tokenPreviewMessage(ev.data)
+                : ev.data && ev.data.variant
+                  ? variantPreviewMessage(ev.data, (r) => port.postMessage(r))
+                  : stylePreviewMessage(ev.data);
         break;
       }
       case 'inspect': {
@@ -646,6 +655,7 @@ export function installCommands() {
         stopReplay();
         settleMove();
         settleStandIns();
+        settleDeletes();
         settleVariants();
         break;
       // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of

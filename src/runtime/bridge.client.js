@@ -27,6 +27,7 @@ import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { endStandIns, settleStandIns, STAND_IN_BAR, STAND_IN_HIDDEN, STAND_IN_INTO } from './bridge/stand-ins.js';
 import { clearVariants, settleVariants } from './bridge/variant-preview.js';
+import { endDeletes, settleDeletes } from './bridge/delete-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installFileDrag } from './bridge/file-drag.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
@@ -71,6 +72,8 @@ if (import.meta.hot) {
     // before it passes on what was sent after it), and so do stand-ins of elements inserted or duplicated.
     settleMove();
     settleStandIns();
+    // An element deleted before its save has been rendered away by now.
+    settleDeletes();
     // An option chosen in the Inspector gives way to its save once the page shows it.
     settleVariants();
     // The change shows as designed: a replay of what was there before stops.
@@ -97,10 +100,11 @@ if (import.meta.hot) {
   // A build error: an update the editor waits on is not coming (the editor's picks stop waiting for it).
   import.meta.hot.on('vite:error', (data) => {
     const err = data?.err;
-    // A move shown before its save shows the page as it is: the save will not reach it. Nor will an insert's, nor an
-    // option of a design chosen in the Inspector.
+    // A move shown before its save shows the page as it is: the save will not reach it. Nor will an insert's, a
+    // deletion's (what it took off the page goes back), nor an option of a design chosen in the Inspector.
     endMove();
     endStandIns();
+    endDeletes();
     clearVariants();
     const file = err?.loc?.file || err?.id;
     reportError(err?.message || 'Build error', err?.stack, file, true);

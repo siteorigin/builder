@@ -110,6 +110,7 @@ import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { earlyDesc, setStandInSink } from '../lib/stand-ins';
+import { setDeletionSink } from '../lib/delete-preview';
 import { replayHolds, setVariantPreviewSink } from '../lib/variant-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
@@ -2763,6 +2764,21 @@ export function Canvas() {
     });
     return () => setStandInSink(null);
   });
+  // An element deleted, taken off the page before its save (lib/delete-preview, #4506): on the canvas in Edit, never in
+  // Preview or Component Studio, nor while the AI works on the project (the save is refused then). On the same port.
+  useEffect(() => {
+    setDeletionSink({
+      show: (id, show) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode || s.snapshot?.aiBusy) return false;
+        sendStyle({ deletion: true, id, ...show }, 'deletePreview');
+        return true;
+      },
+      handoff: (id, revision) => sendStyle({ deletion: true, id, handoff: revision }, 'deletePreview'),
+      clear: (id) => sendStyle({ deletion: true, id, clear: true }, 'deletePreview')
+    });
+    return () => setDeletionSink(null);
+  });
   // An option of a component's design pointed at or chosen in the Inspector, shown on the page before its save
   // (lib/variant-preview, #4595): on the canvas in Edit, never in Preview or Component Studio. Every copy of each element
   // that carries the option's axis, wherever it is found on the page shown.
@@ -2796,7 +2812,7 @@ export function Canvas() {
   /** A style or token preview's message, on the frame's own port when it has one (see openFramePort). */
   function sendStyle(
     payload: Record<string, unknown>,
-    type: 'stylePreview' | 'tokenPreview' | 'standIn' | 'variantPreview' = 'stylePreview'
+    type: 'stylePreview' | 'tokenPreview' | 'standIn' | 'variantPreview' | 'deletePreview' = 'stylePreview'
   ) {
     // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
     const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };

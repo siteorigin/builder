@@ -59,6 +59,7 @@ import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { saveWithStandIns, selectEarly, selectedEarly, shownDesc } from './stand-ins';
+import { showDeletion } from './delete-preview';
 import { claimForInsert } from './clip-keys';
 import type { InsertSpec } from '@shared/insert-search';
 import {
@@ -342,6 +343,8 @@ export async function deleteSelection() {
   // An Undo of it selects it again (#4199): noted as it is sent, since it can show, and be undone, before its reply.
   const noted = noteDeletion(opening, { owner: t.owner, ids: [t.nodeId], selection: t, layerSet: null });
   let entry: { entryId?: string; revision: number } | undefined;
+  // Off the canvas at once (#4506), through every try, and back if none lands.
+  const shown = showDeletion(snap.state, t.owner, [t.nodeId]);
   try {
     for (let tries = 0; ; tries++) {
       const st = snap.state;
@@ -376,6 +379,7 @@ export async function deleteSelection() {
       return toast(said, 'info', undoAction(r));
     }
   } finally {
+    shown(entry ? { ok: true, revision: entry.revision } : null);
     noted(entry);
     settle();
     deleting.delete(key);
@@ -713,9 +717,12 @@ export async function deleteLayers(plan = planLayers()): Promise<void> {
     ...resultSelection(plan, plan.group.ids)
   });
   let r: Awaited<ReturnType<typeof commitOps>> = null;
+  // Off the canvas at once (#4506), and back if the save does not land.
+  const shown = showDeletion(plan.snap.state, plan.group.owner, plan.group.ids);
   try {
     r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
   } finally {
+    shown(r);
     noted(r?.ok ? r : undefined);
   }
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
@@ -737,9 +744,12 @@ export async function removeCut(plan: LayersPlan): Promise<boolean> {
   // An Undo of it selects them again, as a Delete's does (#4199).
   const noted = noteDeletion(plan.snap.workspaceKey, { owner: g.owner, ids: g.ids, ...resultSelection(plan, g.ids) });
   let r: Awaited<ReturnType<typeof commitOps>> = null;
+  // Off the canvas at once (#4506), and back if the save does not land.
+  const shown = showDeletion(st, g.owner, g.ids);
   try {
     r = await commitOps(removeOps(g), groupLabel(st, 'Cut', g), undefined, plan.snap.revision, { replanStale: true });
   } finally {
+    shown(r);
     noted(r?.ok ? r : undefined);
   }
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;

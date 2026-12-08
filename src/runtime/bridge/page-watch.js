@@ -17,6 +17,7 @@ import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './report
 import { reconcileMove } from './move-preview.js';
 import { noteHealthyScroll, noteRenderBroken, widthChanged as restoreWidthChanged } from './scroll-to.js';
 import { reconcileStandIns } from './stand-ins.js';
+import { reconcileDeletes } from './delete-preview.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
@@ -80,6 +81,8 @@ export function installPageWatch() {
     // duplicated: its stand-in goes as the page shows the element itself.
     reconcileMove();
     reconcileStandIns();
+    // An element deleted before its save, rendered again by an earlier change, is taken out again before it is painted.
+    reconcileDeletes();
     // The page re-rendered the element being edited away (an update arrived): the edit is over. Text typed into it
     // is handed to the editor as it would be on leaving it, never dropped: the editor checks it against what the
     // update changed before it is saved, and keeps it for the author when it cannot be.
