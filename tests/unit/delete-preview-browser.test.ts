@@ -339,6 +339,55 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await nodes('#box p')).toEqual(['only']);
   });
 
+  it('puts back an element taken out with the one holding it when the holder is refused first, across a navigation too', async () => {
+    const go = (to: string) => inFrame(`history.pushState(null, '', ${JSON.stringify(to)}); dispatchEvent(new PopStateEvent('popstate'));`);
+    await del([d('only')]);
+    const inner = `d${n}`;
+    await del([d('box')]);
+    // Another query, the page still holding the box's place: the child's place inside the box is kept with it.
+    await go('/frame?tab=3');
+    await settle();
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    // The box back, the child still off it while its own save is pending.
+    expect(await inFrame(`return !!doc.getElementById('box');`)).toBe(true);
+    expect(await nodes('#box p')).toEqual([]);
+    await send('deletePreview', { id: inner, clear: true });
+    expect(await nodes('#box p')).toEqual(['only']);
+    await go('/frame');
+  });
+
+  it('takes off again an element a refused deletion shows, which another deletion still takes off', async () => {
+    const hidden = () => inFrame<string[]>(`return [...doc.querySelectorAll('[data-so-delete-hidden]')].map((el) => el.dataset.soNode);`);
+    // The box hidden in place (beside a comment), and its child deleted on its own while it is.
+    await inFrame(`doc.getElementById('box').after(doc.createComment(''));`);
+    await del([d('box')]);
+    const outer = `d${n}`;
+    expect(await hidden()).toEqual(['box']);
+    // Through another place as well (another placement of the same design), where it is taken off at once.
+    await del([{ ...d('only'), edge: true }, d('after')]);
+    await send('deletePreview', { id: outer, clear: true });
+    await inFrame(`await new Promise((r) => requestAnimationFrame(r));`);
+    expect(await hidden()).toEqual(['only']);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await hidden()).toEqual([]);
+    await inFrame(`[...doc.getElementById('root').childNodes].filter((x) => x.nodeType === 8).forEach((x) => x.remove());`);
+  });
+
+  it('hides an element in place over the page’s own important rules, and gives it back its own style', async () => {
+    await inFrame(
+      `const s = doc.createElement('style'); s.id = 'loud'; s.textContent = '#root #list li { display: list-item !important; }'; doc.head.append(s); doc.querySelector('#list li').style.color = 'red';`
+    );
+    await del([{ ...d('a'), edge: true }]);
+    expect(await inFrame(`return getComputedStyle(doc.querySelector('#list li')).display;`)).toBe('none');
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(
+      await inFrame(
+        `return [getComputedStyle(doc.querySelector('#list li')).display, doc.querySelector('#list li').getAttribute('style')];`
+      )
+    ).toEqual(['list-item', 'color: red;']);
+    await inFrame(`doc.getElementById('loud').remove();`);
+  });
+
   it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {
     await del([d('b')]);
     await send('mode', { mode: 'preview' });

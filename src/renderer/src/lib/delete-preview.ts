@@ -115,11 +115,17 @@ export function deletionShow(
     const pid = findParent(tree, id)?.parentId;
     const parent = pid ? tree.nodes[pid] : undefined;
     if (parent?.kind === 'repeat' || parent?.kind === 'instance' || parent?.kind === 'slot') return true;
-    return parent?.kind === 'element' && (isCardLink(parent) || isCarouselTrack(parent) || isBinding(parent.tag));
+    // A card with an action of its own renders its elements in place, the action wrapping the card as a whole.
+    const acting = parent?.kind === 'element' && parent.action !== undefined && parent.action !== null;
+    return parent?.kind === 'element' && ((isCardLink(parent) && !acting) || isCarouselTrack(parent) || isBinding(parent.tag));
   };
-  const descs = ids
+  // Each element where each placement shows it, nearest placement first for every element alike (the page takes the
+  // first MAX_DESCS of them), so the placements nearest the page show every element deleted.
+  const per = ids
     .flatMap((id) => rendered(tree, id))
-    .flatMap((id) => (atEdge(id) ? at(id).map((d): DeletionDesc => ({ ...d, edge: true })) : at(id)));
+    .map((id) => (atEdge(id) ? at(id).map((d): DeletionDesc => ({ ...d, edge: true })) : at(id)));
+  const descs: DeletionDesc[] = [];
+  for (let i = 0; per.some((list) => i < list.length); i++) for (const list of per) if (i < list.length) descs.push(list[i]);
   if (!descs.length) return null;
   // A container whose every element goes is left empty, which the page frames while editing (emptyFrameAttr in
   // generator/markup.ts): named as it names it.

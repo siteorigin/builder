@@ -90,20 +90,33 @@ function park(d, again = false) {
   d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
     let mark = null;
-    if (u.desc.edge || besideBlock(u.unit)) SET.call(u.unit, DELETE_HIDDEN, '');
-    else {
+    let display = null;
+    if (u.desc.edge || besideBlock(u.unit)) {
+      // Inline as well: a rule of the page's own marked important outranks the bridge's stylesheet.
+      display = [u.unit.style?.getPropertyValue('display') ?? '', u.unit.style?.getPropertyPriority('display') ?? ''];
+      SET.call(u.unit, DELETE_HIDDEN, '');
+      u.unit.style?.setProperty('display', 'none', 'important');
+    } else {
       mark = document.createComment(MARK);
       REPLACE.call(u.unit, mark);
     }
-    d.parked.push({ unit: u.unit, mark, desc: u.desc, items: u.items, again });
+    d.parked.push({ unit: u.unit, mark, desc: u.desc, items: u.items, again, display });
   }
   return true;
 }
 
 /** Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden. */
 function drop(p) {
-  if (p.mark) p.mark.remove();
-  else REMOVE.call(p.unit, DELETE_HIDDEN);
+  if (p.mark) {
+    p.mark.remove();
+    return;
+  }
+  REMOVE.call(p.unit, DELETE_HIDDEN);
+  const style = p.unit.style;
+  if (!style || !p.display) return;
+  if (p.display[0]) style.setProperty('display', p.display[0], p.display[1]);
+  else style.removeProperty('display');
+  if (!GET.call(p.unit, 'style')) REMOVE.call(p.unit, 'style');
 }
 
 /** Frame each container the deletion leaves empty, as the page will once it renders the change (see emptyFrameAttr). */
@@ -129,7 +142,8 @@ function end(d, restore) {
   crossed(d);
   for (const p of d.parked) {
     // A comment inside an element another deletion took out goes back with it; one the page dropped is not put back.
-    if (!placeOf(p).parentNode) continue;
+    // One hidden is shown again wherever it is, to come back with whatever holds it.
+    if (p.mark && !p.mark.parentNode) continue;
     if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
     else drop(p);
   }
@@ -139,9 +153,13 @@ function end(d, restore) {
       const frameOf = d.empty.find((e) => GET.call(el, 'data-so-ctx') === e.ctx && GET.call(el, 'data-so-node') === e.node);
       if (frameOf && GET.call(el, EMPTY) === frameOf.label) REMOVE.call(el, EMPTY);
     }
+  const showed = restore && d.parked.length;
   d.parked = [];
   d.emptied = [];
   scheduleRects();
+  // What came back may hold an element another deletion still takes off (shown again by an attribute, which the
+  // page's observer does not watch): brought up to date before the page is painted.
+  if (showed && shown.size) queueMicrotask(reconcileDeletes);
 }
 
 /**

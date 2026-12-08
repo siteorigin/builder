@@ -118,6 +118,23 @@ describe('what the page takes off for a deletion', () => {
         { ctx: 'page:p|two', node: 'box', label: 'Stack' }
       ]
     });
+    // Several elements through several placements: every element in the nearest placement first.
+    expect(deletionShow(state(), page, ['w1', 'w2'], through)?.descs.map((x) => `${x.ctx} ${x.node}`)).toEqual([
+      'page:p|one w1',
+      'page:p|one w2',
+      'page:p|two w1',
+      'page:p|two w2'
+    ]);
+    // A card with an action of its own renders its elements in place; one without, through its link's snippet.
+    const cards = state();
+    const nodesOf = cards.pages.p.nodes as Record<string, unknown>;
+    nodesOf.card = { id: 'card', kind: 'element', tag: 'div', link: { type: 'url', url: '/x' }, children: ['c1', 'c2'] };
+    nodesOf.c1 = { id: 'c1', kind: 'text', tag: 'p', text: 'One' };
+    nodesOf.c2 = { id: 'c2', kind: 'text', tag: 'p', text: 'Two' };
+    (nodesOf.s as { children: string[] }).children.push('card');
+    expect(deletionShow(cards, page, ['c2'])?.descs).toEqual([{ ctx: 'page:p', node: 'c2', edge: true }]);
+    (nodesOf.card as { action?: string }).action = 'link';
+    expect(deletionShow(cards, page, ['c2'])?.descs).toEqual([{ ctx: 'page:p', node: 'c2' }]);
     // Shown nowhere: nothing to take off.
     expect(deletionShow(state(), page, ['w1'], () => [])).toBeNull();
     // A part or a slot is no element of the tree's own.
