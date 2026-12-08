@@ -1277,6 +1277,7 @@ export function InstanceInspector({
                   axis={axis}
                   value={String(selectedAxes[axisId])}
                   hint={hint}
+                  disabled={readOnly}
                   onChoose={choose}
                 />
               );
@@ -1288,7 +1289,12 @@ export function InstanceInspector({
                     <option value="">Set by a property</option>
                   </select>
                 ) : (
-                  <select className="select" value={String(selectedAxes[axisId])} onChange={(e) => void choose(e.target.value)}>
+                  <select
+                    className="select"
+                    value={String(selectedAxes[axisId])}
+                    disabled={readOnly}
+                    onChange={(e) => void choose(e.target.value)}
+                  >
                     {Object.entries(axis.options).map(([id, v]) => (
                       <option key={id} value={id}>
                         {v.label}

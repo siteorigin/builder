@@ -25,6 +25,7 @@ export function VariantField({
   axis,
   value,
   hint,
+  disabled,
   onChoose
 }: {
   owner: OwnerRef;
@@ -34,6 +35,8 @@ export function VariantField({
   /** The option the placement chooses now. */
   value: string;
   hint?: string;
+  /** A project open read-only: nothing to choose. */
+  disabled?: boolean;
   /** Save the option chosen; what it returns (the save's result) is what the page keeps the option for. */
   onChoose: (option: string) => unknown;
 }) {
@@ -59,6 +62,7 @@ export function VariantField({
         value={value}
         options={options}
         tabChooses={false}
+        disabled={disabled}
         onOpenChange={(open) => {
           picker.current?.close();
           picker.current = open ? new VariantPicker({ owner, nodeId, axis: axisId }, context) : null;
