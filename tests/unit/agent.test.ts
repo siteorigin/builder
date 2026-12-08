@@ -21,7 +21,16 @@ import {
   UNAPPLIED_EDIT_CHECK
 } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
-import { asksToOpenPage, copiesCode, imageRef, libraryImage, REBUILD_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
+import {
+  asksToOpenPage,
+  copiesCode,
+  imageRef,
+  libraryImage,
+  operationsOutside,
+  REBUILD_TOOLS,
+  toolDefinitions,
+  toolsForRun
+} from '@agent/tools';
 import {
   asksAboutImportingPosts,
   asksAboutVersions,
@@ -5107,6 +5116,142 @@ describe('page scope (#513)', () => {
       }
     }
   );
+
+  it.each([true, false])(
+    'lets a small site run write, place, read and patch a new code component once it opens components, Developer mode %s (#4920)',
+    async (codeEnabled) => {
+      const createsCode = (req: CanonicalModelRequest) =>
+        JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {}).includes('"component.createCode"');
+      const names = (req: CanonicalModelRequest) => req.tools.map((t) => t.name);
+      const resultOf = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+      const source = '<script>\n  let { label = \'Soon\' } = $props();\n</script>\n\n<p class="countdown">{label}</p>\n';
+      const patched = source.replace('<p class="countdown">', '<p class="countdown" aria-live="polite">');
+      let id = '';
+      let read = { hash: '', revision: -1 };
+      let refused: { ok?: boolean; error?: { code?: string; message?: string } } = {};
+      let home = '';
+      const results: Array<{ ok?: boolean; error?: unknown }> = [];
+      const env = await setup(
+        [
+          (req) => {
+            // Nothing in the words opens the group: the model asks for it.
+            expect(createsCode(req)).toBe(false);
+            return [call('t1', 'request_tools', { groups: ['components'] })];
+          },
+          ...(codeEnabled
+            ? [
+                (req: CanonicalModelRequest) => {
+                  expect(createsCode(req)).toBe(true);
+                  expect(names(req)).toEqual(expect.arrayContaining(['upsert_managed_component', 'read_source', 'apply_source_patch']));
+                  // Told it may write a project code component as well as a managed one, and how to place it.
+                  expect(req.system).toMatch(
+                    /upsert_managed_component[\s\S]*project code component instead with apply_operations component\.createCode, and place it with upsert_page_with_sections/
+                  );
+                  expect(req.system).toContain('Svelte 5 runes mode');
+                  // Its apply_operations writes code alone: a page deleted through it would skip delete_page's replacement.
+                  // The whole batch is refused, read as the tool reads it (operations sent as a JSON string).
+                  return [
+                    call('d1', 'apply_operations', {
+                      expectedRevision: env.session.revision,
+                      operations: JSON.stringify([
+                        { type: 'component.createCode', name: 'Stray', source: '<p>x</p>\n', properties: {} },
+                        { type: 'page.remove', pageId: home }
+                      ])
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  refused = resultOf(req);
+                  return [
+                    call('c1', 'apply_operations', {
+                      expectedRevision: env.session.revision,
+                      operations: [
+                        {
+                          type: 'component.createCode',
+                          name: 'Countdown',
+                          source,
+                          properties: { label: { type: 'string', label: 'Label', default: 'Soon' } }
+                        }
+                      ]
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  id = Object.values(env.session.state.components).find((d) => d.name === 'Countdown')?.id ?? '';
+                  return [call('p1', 'upsert_page_with_sections', { slug: '/', sections: [{ componentId: id }] })];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  return [call('r1', 'read_source', { definitionId: id })];
+                },
+                (req: CanonicalModelRequest) => {
+                  read = resultOf(req);
+                  return [
+                    call('s1', 'apply_source_patch', {
+                      definitionId: id,
+                      scope: { kind: 'site' },
+                      expectedRevision: read.revision,
+                      expectedHash: read.hash,
+                      source: patched
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  results.push(resultOf(req));
+                  return finish('Added the countdown.');
+                }
+              ]
+            : [
+                (req: CanonicalModelRequest) => {
+                  // Without Developer mode the group brings the managed component tool alone: no code is written or read.
+                  expect(createsCode(req)).toBe(false);
+                  expect(names(req)).toContain('upsert_managed_component');
+                  expect(names(req)).not.toContain('read_source');
+                  expect(names(req)).not.toContain('apply_source_patch');
+                  expect(names(req)).not.toContain('apply_operations');
+                  return finish('Code needs Developer mode.');
+                }
+              ])
+        ],
+        { codeEnabled, capabilities: { toolCalling: 'constrained-json' } }
+      );
+      home = env.session.state.site.homePageId;
+      // A whole-site run from the start, in words that name neither a component nor Svelte.
+      const { result } = await env.run('Ajoute un compte à rebours sur mesure à l’accueil.', { scope: 'site' });
+      expect(env.adapter.requests).toHaveLength(codeEnabled ? 7 : 2);
+      if (!codeEnabled) {
+        expect(result, JSON.stringify(result)).toMatchObject({ status: 'no-changes', needs: 'developer-mode' });
+        expect(Object.values(env.session.state.components).some((d) => d.kind === 'code' && d.owner === 'project')).toBe(false);
+        return;
+      }
+      expect(result?.status, JSON.stringify(result)).toBe('completed');
+      expect(refused).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+      expect(refused.error?.message).toMatch(/takes only component\.createCode, not page\.remove/);
+      expect(env.session.state.site.homePageId).toBe(home);
+      expect(env.session.state.pages[home]).toBeDefined();
+      expect(Object.values(env.session.state.components).some((d) => d.name === 'Stray')).toBe(false);
+      for (const r of results) expect(r.error, JSON.stringify(r)).toBeUndefined();
+      const def = env.session.state.components[id];
+      expect(def).toMatchObject({ kind: 'code', owner: 'project', name: 'Countdown' });
+      expect(def.source).toBe(patched);
+      expect(Object.values(env.session.state.pages[home].nodes).some((n) => n.kind === 'instance' && n.definitionId === id)).toBe(true);
+    }
+  );
+
+  it('refuses only what the code-only apply_operations does not offer, and leaves a wider one to its own checks (#4920)', () => {
+    const offer = (operations: OperationType[]) =>
+      toolDefinitions({ codeEnabled: true, definitionOps: false, operations: new Set(operations), focused: true }).find(
+        (t) => t.name === 'apply_operations'
+      );
+    const args = (ops: unknown[]) => JSON.stringify({ expectedRevision: 0, operations: ops });
+    const create = { type: 'component.createCode', name: 'Countdown', source: '<p>Soon</p>\n', properties: {} };
+    const remove = { type: 'page.remove', pageId: 'pg_home' };
+    expect(operationsOutside(offer(['component.createCode']), args([create]))).toBeNull();
+    expect(operationsOutside(offer(['component.createCode']), args([create, remove]))).toMatch(/not page\.remove/);
+    // Content mode's apply_operations (several content operations) refuses what it must itself, with its own words.
+    expect(operationsOutside(offer(['instance.setProp', 'node.setContent']), args([remove]))).toBeNull();
+  });
 
   it('keeps Shopify sections available to a small model when the author asks for them', async () => {
     const pageTool = (request: CanonicalModelRequest) =>

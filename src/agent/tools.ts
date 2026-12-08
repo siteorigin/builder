@@ -2494,8 +2494,6 @@ function runTools(opts: {
   focused?: boolean;
   /** The selection a run started from, once the user has let it change more. */
   widened?: SelectionTarget | null;
-  /** The run started limited to one page and the user has since let it change the whole site. */
-  widenedFromPage?: boolean;
   /** Several layers selected together in this page's or design's tree (#2064), which the run is limited to: the
    *  operations address each by its ID, where the one-element tools would reach only the selection among them. */
   group?: OwnerRef | null;
@@ -2790,10 +2788,11 @@ function runTools(opts: {
       ? (selectionTools(state, opts.widened, { widened: true }) ?? []).filter((t) => t.name === 'style_selected_element')
       : [];
   // A small model's page tool changes top-level sections alone: it may update only what it can then change.
-  // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
-  // in code: that one operation, and the page tool places what it made.
+  // A whole-site run asked for a component (its components group open) or for Svelte can also write it in code, in
+  // Developer mode (#4920): that one operation, and the page tool places what it made. A page run reaches this only once
+  // the author let it widen.
   const code =
-    focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest)
+    focused && codeEnabled && (opts.componentRequest || opts.svelteRequest)
       ? toolDefinitions({
           codeEnabled,
           definitionOps: false,
@@ -3032,6 +3031,34 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
 }
 
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
+/**
+ * Why a focused site run's apply_operations call is refused: its tool offers component.createCode alone, and it sends
+ * another operation (#4920). The run's other tools keep their own safeguards (delete_page's replacement, say), which a
+ * raw operation would skip. Null for any other apply_operations (Content mode's has its own refusals), and when every
+ * operation is offered. The arguments are decoded as the tool itself decodes them, so both read the same operations.
+ */
+export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: string): string | null {
+  type Variant = { properties?: { type?: { const?: unknown } } };
+  const items = (tool?.parameters as { properties?: { operations?: { items?: Variant & { oneOf?: Variant[]; anyOf?: Variant[] } } } })
+    ?.properties?.operations?.items;
+  const variants = items?.oneOf ?? items?.anyOf ?? (items ? [items] : []);
+  const types = variants.map((v) => v.properties?.type?.const).filter((t): t is string => typeof t === 'string');
+  if (types.length !== 1 || types[0] !== 'component.createCode') return null;
+  let ops: unknown;
+  try {
+    ops = (decodeToolArgs('apply_operations', JSON.parse(rawArgs)) as { operations?: unknown } | null)?.operations;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(ops)) return null;
+  const other = ops
+    .map((op) => (op as { type?: unknown } | null)?.type)
+    .find((t): t is string => typeof t === 'string' && !types.includes(t));
+  return other
+    ? `apply_operations here takes only ${types.join(', ')}, not ${other}. Nothing was changed: make that change with the other tools this request has.`
+    : null;
+}
+
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
 /** A focused run's places only components the site has, styled as a whole: theme blocks and their parts take more room. */
