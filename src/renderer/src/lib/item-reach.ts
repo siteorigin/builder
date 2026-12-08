@@ -10,15 +10,6 @@ export const reachByItem = new Map<string, 'all' | 'item'>();
 /** The event asking a card's part Inspector already showing it to style that card alone (detail: its key). */
 export const ITEM_REACH_EVENT = 'inspector-item-reach';
 
-/**
- * Style one card alone from now on, as a jump to its own styles asks: remembered for the Inspector that opens on it,
- * and said to the one showing it already, which keeps the reach it was opened with otherwise.
- */
-export function requestItemReach(key: string) {
-  reachByItem.set(key, 'item');
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ITEM_REACH_EVENT, { detail: { key } }));
-}
-
 /** The key one card of one placement is remembered by. */
 export const itemReachKey = (owner: OwnerRef, placementId: string, itemId: string) =>
   JSON.stringify([owner.kind, owner.id, placementId, itemId]);

@@ -216,7 +216,8 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     s.components['project.mine'] = copy;
     // As it came: its heading's colour is the theme's, not its own.
     expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([]);
-    copy.tree!.nodes.heading.styles = { base: { color: '#123456', letterSpacing: '0.1em' } };
+    // Changed as an edit changes it: a new node in place of the old one.
+    copy.tree!.nodes.heading = { ...copy.tree!.nodes.heading, styles: { base: { color: '#123456', letterSpacing: '0.1em' } } };
     expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([
       expect.objectContaining({ nodeId: 'heading', rules: [{ key: 'base', prop: 'letterSpacing', source: 'custom' }] })
     ]);

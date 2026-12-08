@@ -13,7 +13,7 @@ import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/ty
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
-import { itemReachKey, requestItemReach } from './item-reach';
+import { ITEM_REACH_EVENT, itemReachKey, reachByItem } from './item-reach';
 import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
@@ -450,6 +450,15 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
     );
   };
   revealWhenShown(section, control, still, () => focusInspector(0, still));
+}
+
+/**
+ * Style one card alone from now on, as a jump to its own styles asks: remembered for the Inspector that opens on it,
+ * and said to the one showing it already, which keeps the reach it was opened with otherwise.
+ */
+function requestItemReach(key: string) {
+  reachByItem.set(key, 'item');
+  window.dispatchEvent(new CustomEvent(ITEM_REACH_EVENT, { detail: { key } }));
 }
 
 /**
