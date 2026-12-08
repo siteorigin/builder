@@ -58,7 +58,17 @@ import {
   styleBindingProblem,
   stylePropVar
 } from '@shared/styles';
-import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
+import {
+  RANGE_WIDTHS,
+  SCRIM_PROPERTY_CSS,
+  SCRIM_VAR,
+  backgroundImageAt,
+  backgroundImageDecls,
+  offersTypes,
+  paintDecls,
+  resetDecls,
+  typesCss
+} from './background';
 import { hasBackgroundImage } from '@shared/background-image';
 import { DRAFT_NOTE_CSS, PAGE_TRANSITION_CSS } from './runtime-files';
 import { sha256Hex } from '@shared/sha256';
@@ -1046,10 +1056,12 @@ export function designFileCss(state: ProjectState, def: ComponentDefinition): st
   const files = new Map<string, string>();
   definitionRules(state, def, false, files);
   if (!files.size) return '';
-  return `:global(:root) {\n${[...files]
+  const css = `:global(:root) {\n${[...files]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `\t${k}: ${v};`)
     .join('\n')}\n}`;
+  // The switch a picture's modern formats are offered behind, beside the files that name it.
+  return offersTypes(css) ? `${typesCss(true)}${css}` : css;
 }
 
 /**
@@ -1362,8 +1374,12 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
   return withScrimProperty(parts.join('\n\n') + '\n');
 }
 
-/** A stylesheet that paints a background image's scrim, with the scrim's variable registered ahead of its rules. */
-const withScrimProperty = (css: string) => (css.includes(`${SCRIM_VAR}:`) ? `${SCRIM_PROPERTY_CSS}${css}` : css);
+/**
+ * A stylesheet that paints a background image: the scrim's variable registered ahead of its rules, when it paints a
+ * scrim, and the switch its modern formats are offered behind (see typesCss), when it offers them.
+ */
+const withScrimProperty = (css: string) =>
+  `${css.includes(`${SCRIM_VAR}:`) ? SCRIM_PROPERTY_CSS : ''}${offersTypes(css) ? typesCss() : ''}${css}`;
 
 /**
  * Overrides set on an instance that sits inside a definition (`owner`) use descendant selectors from the nested
@@ -1568,7 +1584,9 @@ export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (n && n.kind !== 'instance') addPageNodeRules(rules, state, n, group(id) !== null);
   }
-  return emitRules(rules);
+  const css = emitRules(rules);
+  // A stand-in's picture offers its modern formats behind the same switch as the site's own (see typesCss).
+  return offersTypes(css) ? `${typesCss()}${css}` : css;
 }
 
 /**
