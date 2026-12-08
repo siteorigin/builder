@@ -91,3 +91,107 @@ export function createMainLane(): MainLane {
     return done;
   };
 }
+
+/**
+ * `work` for each of `items`, at most `window` at once, started in the order of `items`, its answers in that order.
+ * Unlike eachInOrder, neither a failure nor a cancel settles it while work it started is still going: each may be
+ * writing a file (a website's cleaned photos, export.ts, #4284), and nothing may still be writing once it has. A failure
+ * starts nothing more, and the first in the order of `items` fails the whole once the rest have ended. `signal` starts
+ * nothing more either, and the answers given so far are returned, undefined for those never started or answered.
+ */
+export async function eachSettled<T, R>(
+  items: readonly T[],
+  window: number,
+  work: (item: T, index: number) => Promise<R>,
+  signal?: AbortSignal
+): Promise<Array<R | undefined>> {
+  const out: Array<R | undefined> = Array.from({ length: items.length }, () => undefined);
+  let next = 0;
+  const failed: { first: { index: number; error: unknown } | null } = { first: null };
+  const fail = (index: number, error: unknown) => {
+    if (!failed.first || index < failed.first.index) failed.first = { index, error };
+  };
+  const lane = async () => {
+    while (next < items.length && !failed.first && !signal?.aborted) {
+      const i = next++;
+      try {
+        out[i] = await work(items[i], i);
+      } catch (error) {
+        fail(i, error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(window, items.length)) }, lane));
+  if (failed.first) throw failed.first.error;
+  return out;
+}
+
+/** Bytes taken from an allowance (createAllowance). */
+export interface Grant {
+  /**
+   * Charge `bytes` more to it at once, past the budget if need be, since they are already held (work whose answer
+   * outgrew it): nothing else is given bytes until the allowance is back within its budget.
+   */
+  grow(bytes: number): void;
+  /** Give back everything it holds; once, however often it is called. */
+  release(): void;
+}
+
+/**
+ * Memory the main process gives work in turn: `take(bytes)` waits until `bytes` fit beside what is held, or until
+ * nothing is held, so a piece larger than the whole runs alone rather than never. First come, first served: a large
+ * piece is never passed over by smaller ones after it. A piece whose `signal` is aborted while it waits leaves the line,
+ * with null.
+ */
+export function createAllowance(budget: number): { take(bytes: number, signal?: AbortSignal): Promise<Grant | null>; held(): number } {
+  let held = 0;
+  const waiting: Array<{ bytes: number; grant: () => void }> = [];
+  const pump = () => {
+    while (waiting.length && (held === 0 || held + waiting[0].bytes <= budget)) {
+      const next = waiting.shift()!;
+      held += next.bytes;
+      next.grant();
+    }
+  };
+  return {
+    take(bytes: number, signal?: AbortSignal): Promise<Grant | null> {
+      if (signal?.aborted) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        let listening: Disposable | null = null;
+        const entry = {
+          bytes,
+          grant: () => {
+            listening?.[Symbol.dispose]();
+            let holding = bytes;
+            let given = false;
+            resolve({
+              grow(more: number) {
+                if (given || !(more > 0)) return;
+                holding += more;
+                held += more;
+              },
+              release() {
+                if (given) return;
+                given = true;
+                held -= holding;
+                pump();
+              }
+            });
+          }
+        };
+        waiting.push(entry);
+        if (signal)
+          listening = addAbortListener(signal, () => {
+            const i = waiting.indexOf(entry);
+            if (i < 0) return;
+            waiting.splice(i, 1);
+            resolve(null);
+            // Those behind it may fit now.
+            pump();
+          });
+        pump();
+      });
+    },
+    held: () => held
+  };
+}
