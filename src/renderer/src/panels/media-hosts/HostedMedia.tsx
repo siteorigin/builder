@@ -179,6 +179,14 @@ export function HostedMedia({
   makingNow.current = making;
   const renamingNow = useRef(renaming);
   renamingNow.current = renaming;
+  // Once this view is gone (another source shown), a failure can only be said as a toast.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const makeFolder = async (edit: number, name: string) => {
     if (sending.current.has(edit)) return;
@@ -195,7 +203,7 @@ export function HostedMedia({
     const mine = (m: typeof making) => m?.n === edit;
     if (!r.ok) {
       // Said where it was typed while that is still open here; otherwise said all the same.
-      if (!here(at) || !mine(makingNow.current)) return toast(r.message, 'error');
+      if (!shown.current || !here(at) || !mine(makingNow.current)) return toast(r.message, 'error');
       return setMaking((m) => (mine(m) ? { n: edit, problem: r.message } : m));
     }
     setMaking((m) => (mine(m) ? null : m));
@@ -217,7 +225,8 @@ export function HostedMedia({
     sending.current.delete(edit);
     end(n);
     if (r.ok) setRenaming((e) => (mine(e) ? null : e));
-    else if (here(at) && mine(renamingNow.current)) setRenaming((e) => (mine(e) ? { key: file.key, n: edit, problem: r.message } : e));
+    else if (shown.current && here(at) && mine(renamingNow.current))
+      setRenaming((e) => (mine(e) ? { key: file.key, n: edit, problem: r.message } : e));
     else toast(r.message, 'error');
     // Listed again either way: a rename that copied but could not remove the old name leaves both.
     after(at);

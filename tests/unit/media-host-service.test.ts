@@ -571,6 +571,22 @@ describe('a connected Bunny zone', () => {
     expect(await hosts.rename(owner, c.id, 'v/clip.mp4', 'intro.mp4')).toMatchObject({ ok: true, file: { key: 'v/intro.mp4' } });
     expect([...world.bunny.keys()]).toEqual(['v/intro.mp4']);
     expect(world.bunny.get('v/intro.mp4')).toEqual(Buffer.alloc(5000, 3));
+    // Two files renamed to the same new name at once: Bunny copies over a name without asking, so the second is refused
+    // rather than replacing the first.
+    world.bunny.set('v/a.mp4', Buffer.alloc(10, 1));
+    world.bunny.set('v/b.mp4', Buffer.alloc(10, 2));
+    const both = await Promise.all([hosts.rename(owner, c.id, 'v/a.mp4', 'same.mp4'), hosts.rename(owner, c.id, 'v/b.mp4', 'same.mp4')]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toMatchObject({ message: expect.stringMatching(/being renamed same\.mp4/) });
+    expect([...world.bunny.keys()].sort()).toEqual(['v/b.mp4', 'v/intro.mp4', 'v/same.mp4']);
+    expect(world.bunny.get('v/same.mp4')).toEqual(Buffer.alloc(10, 1));
+    // Once done, the name is free to be refused the ordinary way.
+    expect(await hosts.rename(owner, c.id, 'v/b.mp4', 'same.mp4')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/already in this folder/)
+    });
+    world.bunny.delete('v/same.mp4');
+    world.bunny.delete('v/b.mp4');
     expect(await hosts.delete(owner, c.id, 'v/intro.mp4')).toEqual({ ok: true });
     expect(world.bunny.size).toBe(0);
   });
