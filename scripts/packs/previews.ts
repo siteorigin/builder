@@ -506,7 +506,7 @@ const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) =>
   `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
 
 /** The kinds of request whose answer shows on a page's first screen (Playwright's resource types). */
-const DRAWN = new Set(['document', 'stylesheet', 'image', 'media', 'font']);
+const DRAWN = new Set(['document', 'stylesheet', 'image', 'media', 'font', 'texttrack']);
 
 /** Writes `bytes` to `file` whole or not at all, so a build stopped while it writes leaves no part of a picture to be found. */
 function writeWhole(file: string, bytes: Buffer): void {
@@ -554,9 +554,12 @@ async function drawCovers(
     try {
       for (const d of own) {
         // A page of its own for each cover, so one that crashes or never finishes loading leaves the next as it was.
-        const page = await context.newPage();
+        let page: Page | undefined;
         const unserved = new Set<string>();
         try {
+          page = await context.newPage();
+          // A socket never leaves this computer, and draws nothing.
+          await page.routeWebSocket(/.*/, (ws) => ws.close());
           // The page, its fonts and its sample pictures come from memory; nothing else may load.
           await page.route('**/*', async (route) => {
             const url = new URL(route.request().url());
@@ -601,7 +604,7 @@ async function drawCovers(
           // A page that cannot be drawn fails its own cover.
           failed.set(d.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
-          await page.close().catch(() => undefined);
+          await page?.close().catch(() => undefined);
         }
       }
     } finally {
