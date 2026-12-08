@@ -363,15 +363,17 @@ export async function importSamples(
     for (const f of hit?.files ?? []) seen.set(f.rel, f.data);
     kept.push(hit);
   }
+  const missing = sources.flatMap((s, i) => (kept[i] ? [] : [i]));
+  // Told before anything is written to the project, as some photos are to be encoded (creation installs the website
+  // tools meanwhile, beside a project that holds no pictures yet).
+  if (missing.length) encoding?.();
   // Each kept photo's files durably, once each, as the importer writes them, a few at a time, into the folder made
   // first: one flush need not wait for the one before. Each path is checked to be in the project as it is written.
   const writes = [...seen].map(([rel, data]) => ({ rel, data }));
   await ensureParents(projectDir, writes.length ? writes.map((w) => w.rel) : [`${ASSETS_FOLDER}/.`]);
   await eachAtMost(WRITES_AT_ONCE, writes, (w) => atomicWrite(safeJoin(projectDir, w.rel), w.data));
-  const missing = sources.flatMap((s, i) => (kept[i] ? [] : [i]));
   const imported: Array<Awaited<ReturnType<typeof importAsset>>> = [];
   if (missing.length) {
-    encoding?.();
     // Each photo imported from the very bytes its entry is named by: one changed meanwhile is refused, never kept.
     await eachAtMost(IMPORTS_AT_ONCE, missing, async (i) => {
       const s = sources[i];
