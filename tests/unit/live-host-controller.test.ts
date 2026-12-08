@@ -1146,8 +1146,8 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(c.session!.revision).toBe(revision);
   });
 
-  it('lets a copy editor undo and redo its own copy', async () => {
-    const { c, ann, home } = await twoGuests('copy-editor');
+  it('lets a copy editor undo and redo its own copy, and still once made a collaborator', async () => {
+    const { c, run, ann, home } = await twoGuests('copy-editor');
     const title = c.session!.state.pages[home].seo.title ?? null;
     const edit = [{ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Fresh bread daily' }], label: 'Search title' }];
     expect(await rpc(ann, 'project.apply', edit)).toMatchObject({ ok: true });
@@ -1157,6 +1157,17 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(c.session!.state.pages[home].seo.title ?? null).toBe(title);
     expect(await rpc(ann, 'project.redo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
     expect(c.session!.state.pages[home].seo.title).toBe('Fresh bread daily');
+    // Access that widened takes nothing away: only a narrower role makes the edit the host's alone.
+    expect(c.live.setRole(run, ann.guestId, 'collaborator')).toEqual({ ok: true });
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; role?: string }> }).participants?.some(
+          (p) => p.guestId === ann.guestId && p.role === 'collaborator'
+        ),
+      'the role confirmed'
+    );
+    expect(await rpc(ann, 'project.undo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
+    expect(c.session!.state.pages[home].seo.title ?? null).toBe(title);
   });
 });
 
