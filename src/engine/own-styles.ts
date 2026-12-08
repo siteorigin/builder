@@ -5,7 +5,7 @@
  * part and per single item; a project design's looks' are their rules. Theme designs are fixed data, so only the
  * project's own designs are read.
  */
-import { catalogueComponent } from '@catalogue/index';
+import { catalogueComponent, packsGeneration } from '@catalogue/index';
 import { changedStyles, ruleToken, startStylesOf } from '@shared/start-styles';
 import { liveItemStyles, placementItems } from '@shared/item-styles';
 import { refLabel } from '@shared/model';
@@ -65,13 +65,21 @@ export interface OwnStyleEntry {
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
-/** The site styles a value reads by their variables (`var(--so-color-primary)`), in a literal, a scrim or a drop shadow. */
+/**
+ * The site styles a value reads by their variables (`var(--so-color-primary)`, or one of a text style's metrics,
+ * `var(--so-text-h1-family)`), in a literal, a scrim or a drop shadow.
+ */
 function varTokens(state: ProjectState, value: StyleValue): string[] {
   const texts = isFilterValue(value) ? filterColors(value) : isBackgroundImageValue(value) ? [value.scrim] : [value];
-  const names = texts.flatMap((t) => (typeof t === 'string' ? [...t.matchAll(/var\(\s*(--so-[A-Za-z0-9-]+)/g)].map((m) => m[1]) : []));
+  const names = texts.flatMap((t) => (typeof t === 'string' ? [...t.matchAll(/var\(\s*(--so-[A-Za-z0-9-]+)/gi)].map((m) => m[1]) : []));
   if (!names.length) return [];
-  const byVar = new Map(declaredTokens(state).map((t) => [tokenVar(t.id), t.id]));
-  return names.flatMap((n) => (byVar.has(n) ? [byVar.get(n)!] : []));
+  const tokens = declaredTokens(state);
+  const byVar = new Map(tokens.map((t) => [tokenVar(t.id), t.id]));
+  const text = tokens.filter((t) => t.group === 'text').map((t) => [tokenVar(t.id), t.id] as const);
+  return names.flatMap((n) => {
+    const id = byVar.get(n) ?? text.find(([v]) => n.startsWith(`${v}-`))?.[1];
+    return id ? [id] : [];
+  });
 }
 
 function sourceOf(state: ProjectState, prop: string, value: StyleValue | null): Pick<OwnStyleRule, 'source' | 'token'> {
@@ -108,17 +116,11 @@ export function changedFromDesign(styles: ResponsiveStyles | undefined, original
 }
 
 /**
- * The theme design a project design was copied from: the one its contract names (Edit everywhere keeps it), else the
- * theme's design it was made a copy of (Make unique gives the copy a contract of its own).
+ * The theme design a project design was copied from by Edit everywhere, which keeps its contract: what the Inspector
+ * shows its rules against (inspector/definition-node).
  */
 export function originalDesign(state: ProjectState, def: ComponentDefinition | undefined): ComponentDefinition | undefined {
-  if (!def) return undefined;
-  const byContract = def.componentId ? catalogueComponent(state.site.themeId, def.componentId) : undefined;
-  if (byContract) return byContract;
-  const from = def.provenance?.forkedFrom;
-  const source = from && from !== def.id ? own(state.components, from) : undefined;
-  if (source?.owner !== 'theme') return undefined;
-  return (source.componentId ? catalogueComponent(state.site.themeId, source.componentId) : undefined) ?? source;
+  return def?.componentId ? catalogueComponent(state.site.themeId, def.componentId) : undefined;
 }
 
 /** The theme's own rules for a node of a project design copied from one, when the theme still has that node. */
@@ -158,7 +160,10 @@ function lookRules(state: ProjectState, owner: OwnerRef, nodeId: string): NodeOw
   });
 }
 
-/** Computed once for a node as long as what it reads stays the same: Layers asks for every row it draws. */
+/**
+ * Computed once for a node as long as what it reads stays the same (the designs, the site styles and the loaded packs):
+ * Layers asks for every row it draws.
+ */
 const cache = new WeakMap<GraphNode, { key: string; components: unknown; tokens: unknown; collections: unknown; result: NodeOwnStyles }>();
 
 /**
@@ -167,7 +172,7 @@ const cache = new WeakMap<GraphNode, { key: string; components: unknown; tokens:
  * list's loop or a slot's outlet, which draw no element of their own.
  */
 export function nodeOwnStyles(state: ProjectState, owner: OwnerRef, node: GraphNode): NodeOwnStyles {
-  const key = `${owner.kind}:${owner.id}:${state.site.themeId}`;
+  const key = `${owner.kind}:${owner.id}:${state.site.themeId}:${packsGeneration()}`;
   const hit = cache.get(node);
   if (hit && hit.key === key && hit.components === state.components && hit.tokens === state.tokens && hit.collections === state.collections)
     return hit.result;
@@ -184,15 +189,19 @@ function computeOwnStyles(state: ProjectState, owner: OwnerRef, node: GraphNode)
   }
   const def = own(state.components, node.definitionId);
   if (!def) return [];
+  // A design's looks can style a placement in it too: after its own parts.
   const out: NodeOwnStyles = [];
   const parts = Object.keys(node.overrides ?? {}).sort((a, b) => (a === 'root' ? -1 : b === 'root' ? 1 : 0));
   for (const partId of parts) {
     if (!styledPart(def, partId)) continue;
+    // In a design only a managed component's parts are styled one by one (shared/model definitionView): a code
+    // component placed there is styled as a whole, so its parts' rules have nowhere there to be changed.
+    if (owner.kind === 'component' && partId !== 'root' && def.kind !== 'managed') continue;
     const rules = rulesOf(state, own(node.overrides, partId));
     if (rules.length) out.push({ partId, rules });
   }
   // One item's styles are set on a page's placement, never in a design: there the part is styled for every item.
-  if (owner.kind === 'component') return out;
+  if (owner.kind === 'component') return [...out, ...lookRules(state, owner, node.id)];
   for (const partId of Object.keys(node.itemOverrides ?? {})) {
     if (!styledPart(def, partId)) continue;
     const live = liveItemStyles(def, node as InstanceNode, partId);

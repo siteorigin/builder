@@ -3,6 +3,7 @@ import type { OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
 import { parseStyleScopeKey } from '@shared/types';
 import { STYLE_PROP_MAP } from '@shared/styles';
 import { declaredTokens } from '@engine/tokens';
+import { packsGeneration } from '@catalogue/index';
 import { ownStyleChanges, ownStylesWords, type OwnStyleEntry, type OwnStyleRule } from '@engine/own-styles';
 import { openEditorDestination } from '../lib/open-destination';
 import { getState } from '../store';
@@ -69,8 +70,10 @@ const ownerKey = (o: OwnerRef) => `${o.kind}:${o.id}`;
  */
 export function OwnStyleList({ state, active }: { state: ProjectState; active: boolean }) {
   const titleId = useId();
-  const entries = useMemo(() => (active ? ownStyleChanges(state) : []), [state, active]);
-  const tokenLabels = useMemo(() => new Map(declaredTokens(state).map((t) => [t.id, t.label])), [state]);
+  // Packs replaced (a development theme reloaded) change what a design is compared with and which site styles there are.
+  const packs = packsGeneration();
+  const entries = useMemo(() => (active ? ownStyleChanges(state) : []), [state, active, packs]);
+  const tokenLabels = useMemo(() => new Map(declaredTokens(state).map((t) => [t.id, t.label])), [state, packs]);
   const groups = useMemo(() => {
     const out = new Map<string, { label: string; entries: OwnStyleEntry[] }>();
     for (const e of entries) {

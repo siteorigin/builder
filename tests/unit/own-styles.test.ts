@@ -141,7 +141,9 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
       base: {
         borderColor: 'var(--so-color-brand)',
         filter: { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] },
-        outlineColor: 'var(--so-header-offset)'
+        outlineColor: 'var(--so-header-offset)',
+        backgroundImage: { assetId: 'as_photo', scrim: 'VAR(--so-color-surface)' },
+        fontFamily: 'var(--so-text-h1-family)'
       }
     } as never;
     s.pages[home.id].nodes.n_text.startStyles = undefined;
@@ -149,7 +151,10 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
       { key: 'base', prop: 'borderColor', source: 'token', token: 'color.brand' },
       { key: 'base', prop: 'filter', source: 'token', token: 'color.text' },
       // A variable that is no site style's is the element's own value.
-      { key: 'base', prop: 'outlineColor', source: 'custom' }
+      { key: 'base', prop: 'outlineColor', source: 'custom' },
+      { key: 'base', prop: 'backgroundImage', source: 'token', token: 'color.surface' },
+      // One of a text style's metrics.
+      { key: 'base', prop: 'fontFamily', source: 'token', token: 'text.h1' }
     ]);
   });
 
@@ -173,6 +178,18 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
       })
     ]);
     expect(hasOwnStyles(s, { kind: 'component', id: DEF }, s.components[DEF].tree!.nodes.root)).toBe(false);
+    // A look can style a placement in the design too.
+    const tree = s.components[DEF].tree!;
+    tree.nodes.n_inner = { id: 'n_inner', kind: 'instance', definitionId: DEF, props: {} } as never;
+    (tree.nodes.root as { children: string[] }).children.push('n_inner');
+    s.components[DEF].variantAxes!.tone.options.dark.styles!.n_inner = { base: { opacity: 0.5 } };
+    s.components = { ...s.components };
+    expect(at(s, (e) => e.nodeId === 'n_inner')).toEqual([
+      expect.objectContaining({
+        look: { axis: 'tone', variant: 'dark', label: 'Dark' },
+        rules: [{ key: 'base', prop: 'opacity', source: 'custom' }]
+      })
+    ]);
   });
 
   it('leaves out the items of a list connected to a collection, which show its entries instead', () => {
@@ -187,7 +204,10 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     const page = s.pages[home.id];
     page.nodes.n_lost = { id: 'n_lost', kind: 'text', tag: 'p', text: 'Lost', styles: { base: { color: '#030303' } } } as TextNode;
     s.components[DEF].tree!.nodes.rep.styles = { base: { gap: '4px' } };
-    expect(at(s, (e) => e.nodeId === 'n_lost' || e.nodeId === 'rep')).toEqual([]);
+    const tree = s.components[DEF].tree!;
+    tree.nodes.n_outlet = { id: 'n_outlet', kind: 'slot', slot: 'extra', styles: { base: { gap: '4px' } } } as never;
+    (tree.nodes.root as { children: string[] }).children.push('n_outlet');
+    expect(at(s, (e) => ['n_lost', 'rep', 'n_outlet'].includes(e.nodeId))).toEqual([]);
   });
 
   it('reads a collection’s index layout only while its index pages are on', () => {
@@ -204,22 +224,5 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     ]);
     (s.collections.posts.settings as { pages: unknown }).pages = { detail: true, archive: false };
     expect(at(s, (e) => e.owner.kind === 'archive')).toEqual([]);
-  });
-
-  it('compares a theme design made unique with the theme design it was copied from', () => {
-    const { s } = project();
-    const theme = structuredClone(cards());
-    Object.assign(theme, { id: 'theme.cards', componentId: 'theme.cards', owner: 'theme' });
-    s.components['theme.cards'] = theme;
-    const copy = structuredClone(theme);
-    Object.assign(copy, { id: 'project.mine', componentId: 'project.mine', owner: 'project', provenance: { forkedFrom: 'theme.cards' } });
-    s.components['project.mine'] = copy;
-    // As it came: its heading's colour is the theme's, not its own.
-    expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([]);
-    // Changed as an edit changes it: a new node in place of the old one.
-    copy.tree!.nodes.heading = { ...copy.tree!.nodes.heading, styles: { base: { color: '#123456', letterSpacing: '0.1em' } } };
-    expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([
-      expect.objectContaining({ nodeId: 'heading', rules: [{ key: 'base', prop: 'letterSpacing', source: 'custom' }] })
-    ]);
   });
 });
