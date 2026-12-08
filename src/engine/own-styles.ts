@@ -75,7 +75,11 @@ function varTokens(state: ProjectState, value: StyleValue): string[] {
   if (!names.length) return [];
   const tokens = declaredTokens(state);
   const byVar = new Map(tokens.map((t) => [tokenVar(t.id), t.id]));
-  const text = tokens.filter((t) => t.group === 'text').map((t) => [tokenVar(t.id), t.id] as const);
+  // The longest first, so "Card compact"'s metric is never read as "Card"'s.
+  const text = tokens
+    .filter((t) => t.group === 'text')
+    .map((t) => [tokenVar(t.id), t.id] as const)
+    .sort((a, b) => b[0].length - a[0].length);
   return names.flatMap((n) => {
     const id = byVar.get(n) ?? text.find(([v]) => n.startsWith(`${v}-`))?.[1];
     return id ? [id] : [];
@@ -194,9 +198,6 @@ function computeOwnStyles(state: ProjectState, owner: OwnerRef, node: GraphNode)
   const parts = Object.keys(node.overrides ?? {}).sort((a, b) => (a === 'root' ? -1 : b === 'root' ? 1 : 0));
   for (const partId of parts) {
     if (!styledPart(def, partId)) continue;
-    // In a design only a managed component's parts are styled one by one (shared/model definitionView): a code
-    // component placed there is styled as a whole, so its parts' rules have nowhere there to be changed.
-    if (owner.kind === 'component' && partId !== 'root' && def.kind !== 'managed') continue;
     const rules = rulesOf(state, own(node.overrides, partId));
     if (rules.length) out.push({ partId, rules });
   }
