@@ -1238,7 +1238,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const y = fr.top + at(p.y) * z;
           // A right-click on a column's number (#4895) opens the grid's settings, and leaves the page's selection be.
           // The numbers take no pointer themselves, so a click and hover there still reach the page beneath.
-          if (onColumnNumber(x, y)) {
+          if (onColumnNumber(x, y, document)) {
             setState({ columnGridOpen: true });
             break;
           }

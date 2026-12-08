@@ -151,7 +151,7 @@ describe('the column grid’s settings popover (#4895)', () => {
     const root = {
       querySelectorAll: (q: string) => {
         expect(q).toBe('[data-testid="column-grid"] .ov-grid-num');
-        return numbers.map((r) => ({ getBoundingClientRect: () => r })) as unknown as NodeListOf<Element>;
+        return numbers.map((r) => ({ getBoundingClientRect: () => r }));
       }
     };
     expect(onColumnNumber(110, 68, root)).toBe(true);
@@ -159,7 +159,7 @@ describe('the column grid’s settings popover (#4895)', () => {
     // Beside a number, or under the row of them, is the page's own right-click.
     expect(onColumnNumber(200, 68, root)).toBe(false);
     expect(onColumnNumber(110, 90, root)).toBe(false);
-    expect(onColumnNumber(110, 68, { querySelectorAll: () => [] as unknown as NodeListOf<Element> })).toBe(false);
+    expect(onColumnNumber(110, 68, { querySelectorAll: () => [] })).toBe(false);
   });
 });
 

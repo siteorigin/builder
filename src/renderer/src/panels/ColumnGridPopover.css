@@ -36,8 +36,7 @@
     align-items: center;
   }
   .toolbar .column-grid-split .column-grid-more {
-    width: 16px;
-    margin-inline-start: -2px;
+    width: 14px;
   }
   .toolbar .column-grid-split .column-grid-more svg {
     width: 12px;

@@ -174,8 +174,13 @@ export function placeColumnGridPopover(
   return { left: near, top };
 }
 
+/** What onColumnNumber reads the drawn numbers from: the document, in the editor. */
+export interface NumberedRoot {
+  querySelectorAll(selector: string): Iterable<{ getBoundingClientRect(): { left: number; right: number; top: number; bottom: number } }>;
+}
+
 /** Whether a point in the window falls on one of the column grid's numbers (#4895), as drawn over the canvas. */
-export function onColumnNumber(x: number, y: number, root: Pick<ParentNode, 'querySelectorAll'> = document): boolean {
+export function onColumnNumber(x: number, y: number, root: NumberedRoot): boolean {
   for (const el of root.querySelectorAll('[data-testid="column-grid"] .ov-grid-num')) {
     const r = el.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;

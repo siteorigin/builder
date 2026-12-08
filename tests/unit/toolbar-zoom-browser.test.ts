@@ -431,7 +431,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const toggle = bar.getByRole('button', { name: 'Column grid', exact: true });
     const more = bar.getByRole('button', { name: 'Column grid settings', exact: true });
     const popover = page.getByRole('dialog', { name: 'Column grid' });
-    const grid = () => page.evaluate("window.get('columnGrid')");
+    const grid = () => page.evaluate("window.get('columnGrid')") as Promise<Record<string, unknown>>;
     await page.evaluate(
       "localStorage.clear(); window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, columnGridOpen: false, definitionMode: null, columnGrid: { columns: null, gutter: null, margin: null, maxWidth: null, color: '#ff4d6d', opacity: 12, numbers: false, snap: false } })"
     );
