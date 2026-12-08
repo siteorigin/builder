@@ -582,7 +582,8 @@ const archivePage: GraphContributor = ({ state, meta, ids }) => {
   if (!person) return { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] };
   return {
     nodes: [person],
-    extend: [{ id: ids.webpage, add: { '@type': ['CollectionPage', 'ProfilePage'] }, set: { mainEntity: { '@id': person['@id'] } } }]
+    // Added beside, not set: a layout's FAQ on the same page names its questions as main entities too.
+    extend: [{ id: ids.webpage, add: { '@type': ['CollectionPage', 'ProfilePage'], mainEntity: { '@id': person['@id'] } } }]
   };
 };
 
@@ -602,8 +603,11 @@ function personNode(state: ProjectState, ids: GraphContext['ids'], collectionId:
   const base = publicUrl(state.site);
   if (!a || !name || !AUTHOR_ID_RE.test(authorId) || !base) return null;
   const routes = perRun(state, 'structured-author-archives', (s) => authorArchiveRoutes(siteArchives(s)));
+  // Their archive in this collection, else the first they have in another (collections by ID), so the same Person has an
+  // address on the site wherever it can.
   const key = authorArchiveKey(collectionId, authorId);
-  const archive = Object.hasOwn(routes, key) ? base + routeUrl(routes[key]) : undefined;
+  const route = Object.hasOwn(routes, key) ? routes[key] : Object.entries(routes).find(([k]) => k.endsWith(`\n${authorId}`))?.[1];
+  const archive = route ? base + routeUrl(route) : undefined;
   const checked = (u: unknown) => {
     const c = typeof u === 'string' ? checkProfileUrl(u) : undefined;
     return c?.ok && c.value ? c.value : undefined;
@@ -641,6 +645,8 @@ function entryPeople(
   const nodes: GraphNode[] = [];
   for (const { name, authorId } of entryCreditNames(state, entry)) {
     const person = authorId ? personNode(state, ids, collectionId, authorId) : null;
+    // An author credited twice (a hand edit) is one Person, named once.
+    if (person && nodes.some((n) => n['@id'] === person['@id'])) continue;
     if (person) {
       nodes.push(person);
       credits.push({ '@id': person['@id'] });

@@ -14,7 +14,11 @@ import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { resolveRichText } from '@generator/resolve';
-import { documentGraph, archiveGraphScript } from '@generator/structured-data';
+import { documentGraph, archiveGraphScript, SITE_CONTRIBUTORS } from '@generator/structured-data';
+import { buildArchiveGraph, type GraphContributor } from '@generator/seo-graph';
+import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
+import { generateCollectionRssFeed } from '@generator/rss';
+import { archivePages } from '@shared/archives';
 import { entryFieldSchemas, entryFieldValue } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 
@@ -212,10 +216,10 @@ describe('the authors as rows', () => {
   it('fills a placed section’s list in the layout, one item for each author', () => {
     const { s, id } = factsOfAuthors();
     expect(errors(s)).toEqual([]);
-    // The required item field takes the name, as a list field's first required text would.
+    // The required item field takes the name, as a list field's first required text would; its link, the website.
     expect((s.collections.posts.settings.template.nodes[id] as InstanceNode).props.items).toEqual({
       $entry: 'authors',
-      fields: { label: 'name' }
+      fields: { label: 'name', link: 'url' }
     });
     const items = (entryId: string) => {
       const c = s.collections.posts;
@@ -250,7 +254,12 @@ describe('the authors as rows', () => {
       { type: 'node.setBinding', owner: POSTS, nodeId: role, field: 'when', binding: { $item: 'role' } } as EditOperation
     );
     expect(errors(s)).toEqual([]);
-    expect(pageOf(s, 'joint')).toContain('Head potter');
+    const joint = pageOf(s, 'joint');
+    expect(joint).toContain('Head potter');
+    // One row for each credit, in the byline's order.
+    const at = ['au_ana1', 'au_sam1', 'credit-3'].map((id) => joint.indexOf(`"${id}"`));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
     expect(pageOf(s, 'sam1')).not.toContain('Head potter');
     // A repeat over anything else of the entry is still refused.
     expect(() =>
@@ -283,7 +292,11 @@ describe('the authors as rows', () => {
     } as EditOperation);
     expect(errors(s)).toEqual([]);
     const homePage = generateProject(publishedState(s)).get('src/routes/+page.svelte')!;
-    expect(homePage).toContain('the Harbour & Trust');
+    // Ana is credited only on the joint post: its row's authors follow hers, in order.
+    const ana = homePage.indexOf('"Ana Ruiz"');
+    const at = ['Ana Ruiz', 'Sam Lee', 'the Harbour & Trust'].map((name) => homePage.indexOf(`"${name}"`, ana));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
     expect(homePage).toContain('A guest');
     expect(() =>
       applyOperations(s, [
@@ -354,5 +367,93 @@ describe('the authors in structured data', () => {
     const index = archiveGraphScript(publishedState(s), 'posts', '/blog/')!;
     expect(index).toContain('"CollectionPage"');
     expect(index).not.toContain('ProfilePage');
+  });
+});
+
+describe('the authors in a team’s cards', () => {
+  it('fills a section’s own picture and link from each author’s portrait and website, whatever it calls them', () => {
+    const r = applyOperations(blog(), [{ type: 'node.insert', owner: POSTS, parentId: null, componentId: 'team.grid' } as EditOperation]);
+    const id = r.results[0].nodeId as string;
+    const s = run(r.state, {
+      type: 'node.setBinding',
+      owner: POSTS,
+      nodeId: id,
+      field: 'prop',
+      prop: 'people',
+      binding: { $entry: 'authors' }
+    } as EditOperation);
+    expect(errors(s)).toEqual([]);
+    expect((s.collections.posts.settings.template.nodes[id] as InstanceNode).props.people).toEqual({
+      $entry: 'authors',
+      fields: { name: 'name', role: 'role', bio: 'bio', portrait: 'avatar', link: 'url' }
+    });
+    const c = s.collections.posts;
+    const people = (materializeTemplate(s, c, c.entries.en_joint, entryNeighbours(s, 'posts', 'en_joint')).nodes[id] as InstanceNode).props
+      .people as ListItem[];
+    expect(
+      people.map((p) => [p.name, p.role, (p.portrait as { assetId: unknown }).assetId, (p.link as { target: string }).target])
+    ).toEqual([
+      ['Ana Ruiz', 'Head potter', 'img_ana', 'https://ana.example/'],
+      ['Sam Lee', '', null, ''],
+      ['the Harbour & Trust', '', null, '']
+    ]);
+  });
+});
+
+describe('the authors in structured data, at the edges', () => {
+  it('names a credit written out first as the first author, and an author credited twice by hand once', () => {
+    let s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_guest',
+      authors: [{ credit: 'A guest' }, { authorId: 'au_ana1' }]
+    } as EditOperation);
+    expect(['name', 'role'].map((f) => read(s, 'en_guest', `author.${f}`))).toEqual(['A guest', '']);
+    s = structuredClone(s);
+    s.collections.posts.entries.en_sam1.authors = [{ authorId: 'au_sam1' }, { authorId: 'au_sam1' }];
+    const graph = documentGraph(s, { kind: 'entry', collectionId: 'posts', entryId: 'en_sam1' })!['@graph'];
+    expect(graph.find((n) => n['@type'] === 'BlogPosting')!.author).toEqual([{ '@id': `${SITE}/#author-sam1` }]);
+    expect(graph.filter((n) => n['@type'] === 'Person')).toHaveLength(1);
+  });
+
+  it('gives a Person the archive they have in another collection, under a site’s path, when this one has none', () => {
+    const s = run(
+      blog(),
+      { type: 'site.update', baseUrl: `${SITE}/studio` } as EditOperation,
+      { type: 'collection.create', collectionId: 'notes', route: '/notes/', authorArchives: false } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'notes',
+        entryId: 'en_note',
+        title: 'A note',
+        slug: 'a-note',
+        publishedAt: '2026-11-06',
+        draft: false,
+        authors: [{ authorId: 'au_sam1' }]
+      } as EditOperation
+    );
+    const graph = documentGraph(s, { kind: 'entry', collectionId: 'notes', entryId: 'en_note' })?.['@graph'] ?? [];
+    expect(graph.find((n) => n['@id'] === `${SITE}/studio/#author-sam1`)).toMatchObject({ url: `${SITE}/studio/blog/author/sam/` });
+  });
+
+  it('keeps an author’s archive page their ProfilePage beside a FAQ its layout shows', () => {
+    const s = publishedState(blog());
+    const archive = archivePages(s).find((p) => p.authorId === 'au_ana1' && p.page === 1)!;
+    const faq: GraphContributor = ({ ids }) => ({
+      extend: [{ id: ids.webpage, add: { '@type': 'FAQPage' }, set: { mainEntity: [{ '@type': 'Question', name: 'Who?' }] } }]
+    });
+    const graph = buildArchiveGraph(s, createSeoResolver(s), archiveMetadata(s, archive), [faq, ...SITE_CONTRIBUTORS])!['@graph'];
+    const page = graph.find((n) => n['@type'] && (n['@type'] as string[]).includes?.('ProfilePage'))!;
+    expect(page.mainEntity).toEqual([{ '@type': 'Question', name: 'Who?' }, { '@id': `${SITE}/#author-ana1` }]);
+  });
+
+  it('writes a creator for each credit in a collection’s own feed too, in order', () => {
+    const xml = generateCollectionRssFeed(blog(), 'posts')!;
+    const item = /<item>((?:(?!<\/item>)[\s\S])*?Post joint[\s\S]*?)<\/item>/.exec(xml)![1];
+    expect([...item.matchAll(/<dc:creator>([^<]*)<\/dc:creator>/g)].map((m) => m[1])).toEqual([
+      'Ana Ruiz',
+      'Sam Lee',
+      'the Harbour &amp; Trust'
+    ]);
   });
 });

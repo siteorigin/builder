@@ -1681,7 +1681,7 @@ export function InsertPanel() {
   // In a collection's layout, each author the entry shown credits (#4338): a list repeating each of them, for a bio block.
   if (layoutOf)
     elements.push({
-      key: `entry-list:${AUTHORS_FIELD}`,
+      key: 'entry-authors',
       kind: 'element',
       name: 'Authors rows',
       description: '',

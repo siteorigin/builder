@@ -84,6 +84,14 @@ export function defaultListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
     const first = firstFilling(cells, target);
     if (first) out[name] = first;
   }
+  // An author's rows have one picture and one link (their portrait and website): a section's own picture or link
+  // ("portrait", "photo", "link") takes them whatever it calls them, as a team's cards would show them (#4338).
+  if (field === AUTHORS_LIST_FIELD)
+    for (const [name, target] of Object.entries(itemFieldsOf(to))) {
+      if (Object.hasOwn(out, name) || Object.values(out).includes(target.type === 'image' ? 'avatar' : 'url')) continue;
+      const cell = target.type === 'image' ? 'avatar' : target.type === 'link' ? 'url' : undefined;
+      if (cell && cellFills(cells[cell], target)) out[name] = cell;
+    }
   return out;
 }
 
