@@ -7,7 +7,7 @@
 import { build } from 'esbuild';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
+import { normalizePath, type Plugin } from 'vite';
 import type { VitestPluginContext } from 'vitest/node';
 
 const BUNDLE = /\?bundle$/;
@@ -52,8 +52,6 @@ export function browserBundlePlugin(): Plugin & { configureVitest(context: Vites
     async load(id) {
       if (!BUNDLE.test(id)) return null;
       const { code, inputs } = await bundleBrowserScript(id.replace(BUNDLE, ''));
-      // Loaded here, so a script that only bundles (scripts/perf/bridge.ts) never loads Vite.
-      const { normalizePath } = await import('vite');
       // A change to any of them builds it again, and a test that loads it is related to each (`vitest --changed`).
       for (const file of inputs) this.addWatchFile(normalizePath(file));
       return { code: `export default ${JSON.stringify(code)};`, map: null };
