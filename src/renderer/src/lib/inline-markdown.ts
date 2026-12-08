@@ -56,8 +56,6 @@ function inOpenCode(line: string, at: number): boolean {
   return open;
 }
 
-const marksOne = (c: string, size: number) => c === '*' && size === 1;
-
 /** `**words**`, `*words*` or `_words_` ending the line. */
 function emphasis(line: string, next: string): InlineMatch | null {
   const c = line.at(-1)!;
@@ -75,15 +73,19 @@ function emphasis(line: string, next: string): InlineMatch | null {
     const from = end;
     end = open + 1;
     // A marker after a slash, or a lone star before one, is part of a path or a pattern of file names (`src/*`).
-    if (space(line[from]) || word(line[open - 1]) || line[open - 1] === '/' || (marksOne(c, size) && line[from] === '/')) continue;
+    if (space(line[from]) || word(line[open - 1]) || line[open - 1] === '/' || (c === '*' && length === 1 && line[from] === '/')) continue;
     // `*one **two*` is bold being typed: the lone star never reaches back past it.
     if (length !== size) {
       if (size === 1) return null;
       continue;
     }
     if (escaped(line, open) || inLinkAddress(line.slice(0, open)) || inBareAddress(line.slice(0, open))) continue;
-    // So is one that ends at a slash, from an opener written as a pattern is (`*.log or tmp/*`).
-    if (line[close - 1] === '/' && /[./]/.test(line[from])) return null;
+    // So is a closer after a slash, unless it ends a rooted path or a web address and the opener is not itself written as
+    // a pattern is (`input/*` and `*.log or /tmp/*` stay, `*see /docs/*` is italic).
+    if (line[close - 1] === '/') {
+      const path = lastToken(line.slice(0, close));
+      if (/[./]/.test(line[from]) || !(path.startsWith('/') || path.includes('://'))) return null;
+    }
     return inOpenCode(line, open) || inOpenCode(line, close) ? null : { mark: size === 2 ? 'strong' : 'em', start: open, from, to: close };
   }
   return null;
