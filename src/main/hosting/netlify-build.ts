@@ -132,7 +132,7 @@ export function netlifyRoute(path: string): NetlifyRoute {
 
 /** The `export const config` of a function's module, which must be plain JSON, as SvelteKit's adapter writes it. */
 export function entryConfig(entry: string, source: string): Record<string, unknown> {
-  let program: ReturnType<typeof parse>;
+  let program: ReturnType<typeof import('acorn').parse>;
   try {
     program = acorn().parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
   } catch {
