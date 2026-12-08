@@ -2111,7 +2111,7 @@ function registerIpc() {
     return pastedImages.reading(files, () => controller.importAssets(files, kindOf(only), importChoices(choices)));
   });
   // Images pasted into the AI composer with no file of their own (#1410): written where the importer reads them.
-  handle('project:stagePastedImages', (files: unknown) => pastedImages.stage(files));
+  handle('project:stagePastedImages', (files: unknown, into: unknown) => pastedImages.stage(files, into));
   handle('project:releasePastedImages', (batch: unknown) => pastedImages.release(batch));
   // Pictures imported by their web address in Assets (#3283): downloaded where the importer reads them, until released.
   handle('project:downloadImages', (batch: unknown, urls: unknown) =>

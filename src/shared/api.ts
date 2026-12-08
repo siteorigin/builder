@@ -4130,10 +4130,12 @@ export interface BuilderApi {
     }>;
     /**
      * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
-     * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.
+     * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four for a message (`into` 'chat', the default) and MAX_URL_IMAGES
+     * pasted straight into Assets (#4641). Release the batch once the import is done with its paths.
      */
     stagePastedImages(
-      files: Array<{ type: string; bytes: Uint8Array }>
+      files: Array<{ type: string; bytes: Uint8Array }>,
+      into?: 'chat' | 'assets'
     ): Promise<{ ok: true; batch: string; paths: string[] } | { ok: false; message: string }>;
     /** Remove what stagePastedImages or downloadImages wrote for one batch, calling off a download under way. */
     releasePastedImages(batch: string): Promise<void>;

@@ -126,6 +126,7 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('ai:setKey', ['anthropic', null])).toEqual(['anthropic', null]);
     expect(checkIpcArgs('ai:answer', ['r', 'q', { assetId: 'a1' }])).toEqual(['r', 'q', { assetId: 'a1' }]);
     expect(checkIpcArgs('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1, 2]) }]])).toHaveLength(1);
+    expect(checkIpcArgs('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1, 2]) }], 'assets'])).toHaveLength(2);
     expect(checkIpcArgs('app:info', [])).toEqual([]);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
@@ -200,6 +201,9 @@ describe('the IPC contract', () => {
     expect(refusal('live:stop', [{ workspaceKey: 'w' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({
+      issues: [{ index: 1 }]
+    });
     expect(refusal('project:saveLocalState', [{ pageId: 42 }, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
     // What is kept on disk is checked in full: Get started's record without its start, a text file that isn't one, a
     // place that isn't an element, a viewport that isn't a number JSON keeps, a value JSON can't write at all.
