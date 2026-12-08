@@ -176,7 +176,13 @@ for (const [name, words, below] of [
   assert.equal(await win.evaluate(() => document.activeElement?.textContent), name, `${name} keeps the keyboard focus`);
 }
 assert.equal(await motion.inputValue(), 'rise', 'the Inspector still shows the container');
-const atEnd = await content.evaluate(() => scrollY);
+/** Where the container's top shows in the frame, and how far the page is scrolled. */
+const placed = () =>
+  content.evaluate((id) => ({ top: document.querySelector(`.so-n-${id}`).getBoundingClientRect().top, y: scrollY }), box);
+// Back at the midpoint, clear of the page's foot (where Edit's page, a few pixels shorter, would move it), for Edit.
+await jumpTo('Midpoint').click();
+await eventually(async () => assert.match(await jumpSaid(), /At its midpoint/, 'Midpoint again'), 15000);
+const atMidpoint = await placed();
 await win.getByRole('radio', { name: 'Edit' }).first().click();
 await eventually(
   async () => assert.equal(await content.evaluate(() => document.documentElement.hasAttribute('data-so-editing')), true, 'back in Edit'),
@@ -184,7 +190,8 @@ await eventually(
 );
 await motion.waitFor();
 assert.equal(await motion.inputValue(), 'rise', 'the container is still selected in Edit');
-assert.ok(Math.abs((await content.evaluate(() => scrollY)) - atEnd) < 2, 'the page stays where the jump left it');
+const inEdit = await placed();
+assert.ok(Math.abs(inEdit.y - atMidpoint.y) < 2, `the page stays where the jump left it (${atMidpoint.y}), not ${inEdit.y}`);
 await eventually(async () => assert.ok(Math.abs(await sitsBelow()) < 0.5, 'in Edit it holds still in its place'));
 
 step('None removes the rise in one edit, which Undo takes back');
