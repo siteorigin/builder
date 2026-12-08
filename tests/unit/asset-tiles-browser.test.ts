@@ -636,8 +636,11 @@ describe.skipIf(!browserInstalled)(
       expect(await first.locator('.asset-row-tail').textContent()).toMatch(/\.png$/);
       expect(await first.locator('.asset-row-name').textContent()).toBe(`${state.assets.assets[ids[0]].name}.png`);
       expect(await facts(ids[0])).toEqual(['96 × 72', '2 KB', 'PNG']);
-      // Its spoken name is the image's name, as in the grid.
+      // Its spoken name is the image's name, as in the grid, and its facts are its description.
       expect(await first.getAttribute('aria-label')).toBe(state.assets.assets[ids[0]].name);
+      expect(await first.evaluate((b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent)).toBe(
+        '96 × 72, 2 KB, PNG'
+      );
       // Only the rows in and near the view are in the page, each the same height.
       const heights = await rowHeights();
       expect(Object.keys(heights).length).toBeLessThan(IMAGES);
@@ -665,6 +668,15 @@ describe.skipIf(!browserInstalled)(
       expect(await focused()).toBe(ids.at(-1));
       expect(await page.locator('[data-asset][tabindex="0"]').count()).toBe(1);
       expect(await inView()).toContain(ids.at(-1));
+    });
+
+    it('starts from the top when a search is cleared in another view than it began in (#4637)', async () => {
+      await scrollTo(900);
+      await search().fill('picture 00');
+      await chooseView('List');
+      await search().fill('');
+      await settle();
+      expect(await scrollTop()).toBe(0);
     });
 
     it('keeps the view chosen for the project, and opens another project in its own (#4637)', async () => {

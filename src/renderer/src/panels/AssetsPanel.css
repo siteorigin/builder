@@ -343,7 +343,7 @@
     padding: 8px 8px 16px;
   }
   .side-panel.assets-wide .asset-grid.list {
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   }
   .asset-grid.list .asset-row {
     container-type: normal;
@@ -391,8 +391,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Kept whole while the head has any room to give; past that (a damage chip in the narrowest sidebar) it is cut too. */
+  .asset-row-head {
+    flex-shrink: 1000;
+  }
   .asset-row-tail {
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   /* One line, reserved whatever the record holds: facts that do not fit wrap out of sight whole, never cut in a word. */
   .asset-row-facts {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
@@ -128,6 +128,7 @@ import { ConnectorDialog } from './media-hosts/ConnectorDialog';
 import {
   ASSET_VIEWS,
   assetsExpandedShown,
+  beforeAssetsCollapse,
   listFileName,
   middleParts,
   rememberAssetView,
@@ -227,6 +228,7 @@ const AssetTile = memo(function AssetTile({
   drag
 }: TileProps) {
   const compact = view === 'compact';
+  const factsId = useId();
   const big = a.bytes > LARGE && !gone;
   // Two imports can share a name ("hero"): their size, the day they were added or their uses tell them apart.
   const name = apart ? `${nameOf(a)} (${apart})` : nameOf(a);
@@ -292,6 +294,7 @@ const AssetTile = memo(function AssetTile({
           aria-pressed={picked}
           aria-disabled={reason ? true : undefined}
           aria-label={label}
+          aria-describedby={factsId}
         >
           {thumb}
           {check}
@@ -300,14 +303,21 @@ const AssetTile = memo(function AssetTile({
               {head && <span className="asset-row-head">{head}</span>}
               <span className="asset-row-tail">{tail}</span>
             </span>
-            <Facts className="asset-row-facts">
+            {/* Spoken as the row's description: what a sighted author reads here without opening the image. */}
+            <Facts className="asset-row-facts" id={factsId}>
               {a.width && a.height ? `${a.width} × ${a.height}` : ''}
               {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : formatBytes(a.bytes)}
               {formatType(a.mime)}
               {apart ?? ''}
             </Facts>
           </span>
-          {goneChip}
+          {/* A row has room for the chip's short words only: the alert glyph says something is wrong, the spoken name what. */}
+          {gone && (
+            <span className="asset-size asset-gone" aria-hidden="true">
+              <TriangleAlert />
+              <span>{chipShort}</span>
+            </span>
+          )}
         </button>
       </Tooltip>
     );
@@ -1252,6 +1262,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   // The tile to keep in view when the view or the panel's width changes: once the grid has been drawn the new way.
   const densityAnchor = useRef<string | null>(null);
+  // Escape puts a widened panel back in the sidebar from the editor's keys (Editor.tsx): the picture in view stays in view.
+  const keepNow = useRef<() => void>(() => {});
+  useEffect(() => beforeAssetsCollapse(() => keepNow.current()), []);
   useEffect(() => {
     const id = densityAnchor.current;
     densityAnchor.current = null;
@@ -1641,7 +1654,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   /** Search typed or cleared: where the grid is when one begins is kept for when it ends. */
   const search = (next: string) => {
-    const view = replacing ? 'pick' : 'browse';
+    const place = replacing ? 'pick' : 'browse';
     const key = JSON.stringify([opening, replacing ? selected : '', assetSort, mode, kindShown, series.key, group.key, view, wide]);
     const searching = searchTerms(next).length > 0;
     if (!needle && searching) {
@@ -1649,11 +1662,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const edge = body?.getBoundingClientRect().top ?? 0;
       const first = [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().top >= edge);
       const index = shownNow.current.findIndex((a) => a.id === first?.dataset.asset);
-      beforeSearch.current[view] = { key, top: body?.scrollTop ?? 0, first: Math.max(0, index) };
+      beforeSearch.current[place] = { key, top: body?.scrollTop ?? 0, first: Math.max(0, index) };
     } else if (needle && !searching) {
-      const kept = beforeSearch.current[view];
+      const kept = beforeSearch.current[place];
       resumeAt.current = kept?.key === key ? kept : null;
-      delete beforeSearch.current[view];
+      delete beforeSearch.current[place];
     }
     (replacing ? setPickQ : setQ)(next);
   };
@@ -1693,15 +1706,22 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     el?.focus({ preventScroll: !!body });
     if (body && el?.matches('[data-asset]')) el.scrollIntoView({ block: 'nearest' });
   };
-  /** Before the view or the width changes: the picture to keep in view after, the focused tile, else the first one showing. */
+  /**
+   * Before the view or the width changes: the picture to keep in view after. The focused tile, else the grid's Tab stop
+   * while it is in view (the View menu has the focus as a view is chosen), else the first one showing.
+   */
   const keepInView = () => {
     const body = gridBody();
+    const tiles = [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])];
+    const box = body?.getBoundingClientRect();
+    const showing = (t: HTMLElement) =>
+      !!box && t.getBoundingClientRect().bottom > box.top + 8 && t.getBoundingClientRect().top < box.bottom - 8;
     const focused = document.activeElement?.closest<HTMLElement>('[data-asset]');
-    const top = body?.getBoundingClientRect().top ?? 0;
-    const first =
-      focused ?? [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().bottom > top + 8);
+    const stop = tiles.find((t) => t.tabIndex === 0 && showing(t));
+    const first = focused ?? stop ?? tiles.find(showing);
     densityAnchor.current = body && body.scrollTop > 0 ? (first?.dataset.asset ?? null) : null;
   };
+  keepNow.current = keepInView;
   /** Show the images as a grid, a list or smaller thumbnails, kept for the project; the picture in view stays in view. */
   const chooseView = (next: AssetView) => {
     if (next === view) return;

@@ -1801,12 +1801,15 @@ export const setState = (p: Partial<State>) => {
     )
   )
     p = { ...p, componentPreview: null };
-  // Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637).
+  // Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637), and as the
+  // page shown or the editing mode changes, so the canvas the author asked for is not left out of sight under it.
   if (
     before.assetsExpanded &&
     !('assetsExpanded' in p) &&
     (('leftTab' in p ? p.leftTab : before.leftTab) !== 'assets' ||
-      ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded)
+      ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded ||
+      ('pageId' in p && p.pageId !== before.pageId) ||
+      ('mode' in p && p.mode !== before.mode))
   )
     p = { ...p, assetsExpanded: null };
   leaveInspectorField(p);

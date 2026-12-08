@@ -57,8 +57,10 @@ export function listFileName(name: string, file: string): { stem: string; ext: s
  * ("photo 01", "photo 02") still differ where they are cut.
  */
 export function middleParts(stem: string, ext: string, keep = 6): { head: string; tail: string } {
-  if (stem.length <= keep) return { head: '', tail: stem + ext };
-  return { head: stem.slice(0, -keep), tail: stem.slice(-keep) + ext };
+  // By character, so a pair of code units (an emoji) is never split between the two.
+  const chars = Array.from(stem);
+  if (chars.length <= keep) return { head: '', tail: stem + ext };
+  return { head: chars.slice(0, -keep).join(''), tail: chars.slice(-keep).join('') + ext };
 }
 
 /**
@@ -70,3 +72,12 @@ export const assetsExpandedShown = (s: {
   leftTab: string | null;
   snapshot: { workspaceKey: string } | null;
 }): boolean => !!s.assetsExpanded && s.leftTab === 'assets' && s.assetsExpanded === s.snapshot?.workspaceKey;
+
+/** What runs as the panel is put back in the sidebar from outside it (Escape): the Assets panel keeps its picture in view. */
+const collapsing = new Set<() => void>();
+export function beforeAssetsCollapse(run: () => void): () => void {
+  collapsing.add(run);
+  return () => void collapsing.delete(run);
+}
+/** Ask the Assets panel to keep the picture in view, before the editor puts it back in the sidebar. */
+export const assetsCollapsing = (): void => collapsing.forEach((run) => run());

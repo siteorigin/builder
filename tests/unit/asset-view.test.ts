@@ -9,6 +9,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import {
   assetsExpandedShown,
+  beforeAssetsCollapse,
   listFileName,
   middleParts,
   rememberAssetView,
@@ -99,6 +100,9 @@ describe('a List row’s name', () => {
     const { head, tail } = middleParts('brand selects 03', '.png');
     expect(head + tail).toBe('brand selects 03.png');
     expect(tail.endsWith('s 03.png')).toBe(true);
+    // A character made of two code units (an emoji) is never split between the parts.
+    expect(middleParts('Trip😀12345', '.png')).toEqual({ head: 'Trip', tail: '😀12345.png' });
+    expect(middleParts('ab', '.png', 1)).toEqual({ head: 'a', tail: 'b.png' });
   });
 });
 
@@ -142,10 +146,29 @@ describe('Assets widened over the canvas', () => {
     store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: 'w2' } });
     expect(store.getState().assetsExpanded).toBeNull();
 
+    // Closing the project.
+    const snap = store.getState().snapshot;
+    store.setState({ assetsExpanded: 'w2' });
+    store.setState({ snapshot: null });
+    expect(store.getState().assetsExpanded).toBeNull();
+    store.setState({ snapshot: snap });
+
     // An update about something else leaves it as it is.
     store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: 'w1' }, assetsExpanded: 'w1' });
     store.setState({ viewport: 900 });
     expect(store.getState().leftTab).toBe('assets');
+    expect(store.getState().assetsExpanded).toBe('w1');
+  });
+
+  it('goes back to the sidebar as another page is chosen or the editing mode changes, so that canvas shows', () => {
+    store.setState({ assetsExpanded: 'w1' });
+    store.setState({ pageId: store.getState().pageId });
+    expect(store.getState().assetsExpanded).toBe('w1');
+    store.setState({ pageId: 'another-page' });
+    expect(store.getState().assetsExpanded).toBeNull();
+    store.setState({ assetsExpanded: 'w1' });
+    store.setState({ mode: 'preview' });
+    expect(store.getState().assetsExpanded).toBeNull();
     expect(store.getState().assetsExpanded).toBe('w1');
   });
 
@@ -157,7 +180,12 @@ describe('Assets widened over the canvas', () => {
     // Delete removes nothing under it, and Escape puts Assets back in the sidebar with the selection kept.
     editor.handleShortcut('Delete', false, false);
     expect(store.getState().selection?.nodeId).toBe(nodeId);
+    // The panel is asked first, so it keeps its picture in view.
+    const kept = vi.fn();
+    const stop = beforeAssetsCollapse(kept);
     expect(editor.handleShortcut('Escape', false, false)).toBe(true);
+    stop();
+    expect(kept).toHaveBeenCalledTimes(1);
     expect(store.getState().assetsExpanded).toBeNull();
     expect(store.getState().selection?.nodeId).toBe(nodeId);
   });

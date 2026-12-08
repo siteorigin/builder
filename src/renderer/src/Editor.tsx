@@ -82,7 +82,7 @@ import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
-import { assetsExpandedShown } from './lib/asset-view';
+import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
 import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
@@ -404,8 +404,10 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     // Site settings is left the same way, back to where it was opened from (#2894).
     else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
     // Assets widened over the canvas goes back to the sidebar (#4637), keeping the page's selection under it.
-    else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) setState({ assetsExpanded: null });
-    else if (covered) return true;
+    else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) {
+      assetsCollapsing();
+      setState({ assetsExpanded: null });
+    } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
       if (s.openPin) closePin(true);
