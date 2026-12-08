@@ -29,6 +29,7 @@ import { variationSwatches } from '../lib/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
+import { carryFallbacks, fontStackEntries, stackEntryKey } from '@shared/fonts';
 import {
   activePairing,
   activeTypeScale,
@@ -68,7 +69,9 @@ import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
-import { FontSelect, familyName } from './FontSelect';
+import { FontSelect, familyName, fontChoiceStacks } from './FontSelect';
+import { FontFallbacks } from './FontFallbacks';
+import { FontLoading } from './FontLoading';
 import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
 import { siteMotion } from '@shared/motion';
 import { themeMotion } from '@catalogue/motion';
@@ -2021,6 +2024,19 @@ export function SiteStyles() {
     );
   };
 
+  /**
+   * The stack the font a stack leads with came with: the theme's value for the style, or the stack it is offered with,
+   * by its first family. Its fallbacks are the font's own, so only the ones beyond them are the author's (#4528).
+   */
+  const presetOf = (stack: string, themeValue: string) => {
+    const lead = fontStackEntries(stack)[0];
+    if (!lead) return undefined;
+    const key = stackEntryKey(lead);
+    return [themeValue, ...fontChoiceStacks(st)].find((p) => {
+      const first = fontStackEntries(p)[0];
+      return !!first && stackEntryKey(first) === key;
+    });
+  };
   const fontRow = (t: TokenDef) => {
     const stack = fontStack(t.id);
     const ref = refOf(t.value);
@@ -2051,8 +2067,10 @@ export function SiteStyles() {
             stack={stack}
             follows={ref ? (byId(ref)?.label ?? 'a style that is no longer available') : null}
             importable={t.label}
-            onChoose={(next) => set(t.id, next)}
+            fallbackChoice={!!ref}
+            onChoose={(next) => set(t.id, carryFallbacks(stack, next, presetOf(stack, resolvedText(baseTokens, t.id))))}
           />
+          {!ref && <FontFallbacks state={st} stack={stack} label={t.label} onChange={(next) => set(t.id, next)} />}
         </div>
       </div>
     );
@@ -3004,6 +3022,12 @@ export function SiteStyles() {
               </div>
             )}
             {fontsOrdered.map(fontRow)}
+            <FontLoading
+              state={st}
+              onChoose={(family, name, display) =>
+                void commitOps([{ type: 'token.setFontDisplay', family, display }], `Change how ${name} loads`, `font-display:${family}`)
+              }
+            />
             {pairings.length > 0 && (
               <div className="ss-pairings" role="group" aria-labelledby={`${uid}-pairings`}>
                 <div className="ss-group-label" id={`${uid}-pairings`}>

@@ -1,0 +1,125 @@
+@layer components {
+  /* ---------- A font style's fallbacks and the site's font loading (FontFallbacks.tsx, FontLoading.tsx, #4528) ----------
+     Both fold away under a one-line summary, so Basics stays a font and its choice until the author asks for more. */
+  .font-fallbacks,
+  .font-loading {
+    min-width: 0;
+    font-size: 12px;
+  }
+  .font-fallbacks > summary,
+  .font-loading > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 0;
+    cursor: pointer;
+    color: var(--text-2);
+  }
+  .font-fallbacks > summary:hover .font-fallbacks-title,
+  .font-loading > summary:hover .font-fallbacks-title {
+    color: var(--text);
+  }
+  .font-fallbacks-title {
+    flex: none;
+  }
+  /* The families in order, on one line: the list below has each of them in full. */
+  .font-fallbacks-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .font-fallbacks[open] > summary .font-fallbacks-summary {
+    visibility: hidden;
+  }
+  .font-fallbacks-note {
+    margin: 2px 0 6px;
+  }
+  .font-fallbacks-list,
+  .font-loading-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .font-fallback {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 2px 0 transparent;
+  }
+  .font-fallback.is-dragging {
+    opacity: 0.5;
+  }
+  /* Where a dragged family lands: a line above the row it goes before, or above the end of the list. */
+  .font-fallback.is-over,
+  .font-fallback-end.is-over {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .font-fallback-end {
+    height: 10px;
+  }
+  .font-fallback-handle {
+    cursor: grab;
+  }
+  .font-fallback-sample {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+    font-size: 14px;
+    line-height: 1;
+    color: var(--text);
+  }
+  .font-fallback-name {
+    flex: 1;
+    min-width: 0;
+    margin-left: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .font-fallbacks > .select {
+    width: 100%;
+  }
+  .font-loading {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .font-loading-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    align-items: center;
+    gap: 2px 8px;
+    padding: 4px 0;
+  }
+  .font-loading-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .font-loading-row > .select {
+    min-width: 0;
+    width: 100%;
+  }
+  .font-loading-says {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}

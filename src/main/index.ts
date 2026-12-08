@@ -2163,6 +2163,9 @@ function registerIpc() {
       ? controller.exportCollectionCsv(opening, collectionId)
       : { ok: false, message: 'That collection is no longer in the project.' }
   );
+  handle('project:themeFontFace', (family: unknown, opening: unknown) =>
+    typeof family === 'string' && typeof opening === 'string' ? controller.themeFontFace(family.slice(0, 200), opening) : null
+  );
   handle('project:fontFile', (assetId: unknown, opening: unknown) =>
     typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null
   );

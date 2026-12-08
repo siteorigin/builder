@@ -8,7 +8,7 @@
  * no other of its family. The bytes come over IPC rather than from the preview server, which serves no CORS headers
  * for the editor (fonts need them) and may not be running.
  */
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
 import { FAMILY_KEYWORDS, fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
 import type { AssetRecord } from '@shared/types';
@@ -125,8 +125,10 @@ function sync(workspaceKey: string | null, assets: Record<string, AssetRecord> |
   let dirty = false;
   if (workspaceKey !== opening) {
     for (const e of entries.values()) drop(e);
-    dirty = entries.size > 0;
+    dirty = entries.size > 0 || themeFaces.size > 0;
     entries.clear();
+    for (const t of themeFaces.values()) if (t.face) document.fonts.delete(t.face);
+    themeFaces.clear();
     opening = workspaceKey;
   }
   const want = new Map<string, AssetRecord>();
@@ -228,4 +230,64 @@ export function usePreviewStack(): (stack: string) => string {
     const imported = new Set(Object.values(assets ?? {}).flatMap((a) => (isValidFontAsset(a) ? [familyKey(a.font!.family)] : [])));
     return (stack: string) => previewStack(stack, imported);
   }, [assets]);
+}
+
+/**
+ * Theme fonts drawn in the editor (#4528), by project, theme and family. The editor never declares them (the canvas has
+ * the generated site's rules), so a sample asks for one face of the family once, from the theme's pack, and draws in
+ * it under a private name. Dropped with the project's own fonts when another project opens.
+ */
+const themeFaces = new Map<string, { alias: string; status: 'loading' | 'ready' | 'failed'; face?: FontFace }>();
+let themeAliases = 0;
+
+async function loadThemeFace(key: string, at: string, family: string) {
+  const data = await api.project.themeFontFace(family, at).catch(() => null);
+  const e = themeFaces.get(key);
+  if (!e || opening !== at) return;
+  if (!data) {
+    e.status = 'failed';
+    return changed();
+  }
+  try {
+    const face = new FontFace(e.alias, new Uint8Array(data.bytes), { weight: data.weight });
+    await face.load();
+    // A project opened meanwhile dropped this entry: its face is never added.
+    if (themeFaces.get(key) !== e || opening !== at) return;
+    e.face = face;
+    document.fonts.add(face);
+    e.status = 'ready';
+  } catch {
+    if (themeFaces.get(key) !== e) return;
+    e.status = 'failed';
+  }
+  changed();
+}
+
+/**
+ * The private name each of the open theme's fonts is drawn under, once its face has loaded, by its CSS family; null
+ * while it loads, when it can't be drawn, or for a family the theme does not ship. Each family in `families` is asked
+ * for once.
+ */
+export function useThemeFontAliases(families: readonly string[]): (family: string) => string | null {
+  useSyncExternalStore(subscribe, () => version);
+  const at = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
+  const keyOfFamily = (family: string) => `${at}\n${themeId}\n${familyKey(family)}`;
+  const wanted = families.map(familyKey).sort().join('\n');
+  useEffect(() => {
+    if (!at || !themeId || at !== opening || typeof document === 'undefined' || !document.fonts) return;
+    let added = false;
+    for (const family of wanted ? wanted.split('\n') : []) {
+      const key = `${at}\n${themeId}\n${family}`;
+      if (themeFaces.has(key)) continue;
+      themeFaces.set(key, { alias: `__so-theme-${++themeAliases}`, status: 'loading' });
+      added = true;
+      void loadThemeFace(key, at, family);
+    }
+    if (added) changed();
+  }, [at, themeId, wanted]);
+  return (family: string) => {
+    const e = themeFaces.get(keyOfFamily(family));
+    return e?.status === 'ready' ? e.alias : null;
+  };
 }

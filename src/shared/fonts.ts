@@ -421,6 +421,30 @@ export const stackEntryKey = (entry: string) =>
 /** A stack made of its entries, in order. */
 export const joinFontStack = (entries: readonly string[]) => entries.join(', ');
 
+/**
+ * The stack a newly chosen font gets, keeping the fallbacks the author added to the old one (#4528): `chosen` is the
+ * new font's own stack, and `preset` the stack the old font came with, whose fallbacks are the font's own rather than
+ * the author's. Each fallback the author added (one not in the preset) goes straight after the new font, in the order
+ * they had, ahead of the new font's own; without a preset, or with nothing added, the new font's own stack is taken.
+ */
+export function carryFallbacks(current: string, chosen: string, preset: string | undefined): string {
+  if (!preset) return chosen;
+  const own = new Set(fontStackEntries(preset).map(stackEntryKey));
+  const next = fontStackEntries(chosen);
+  if (!next.length) return chosen;
+  const taken = new Set(next.slice(0, 1).map(stackEntryKey));
+  const added = fontStackEntries(current)
+    .slice(1)
+    .filter((e) => {
+      const key = stackEntryKey(e);
+      if (own.has(key) || taken.has(key)) return false;
+      taken.add(key);
+      return true;
+    });
+  if (!added.length) return chosen;
+  return joinFontStack([next[0], ...added, ...next.slice(1).filter((e) => !taken.has(stackEntryKey(e)))]);
+}
+
 /** Does the stack lead with this family? */
 export const stackLeadsWith = (stack: string, family: string) => entryName(stack.split(',')[0] ?? '') === searchText(unquote(family));
 

@@ -43,6 +43,18 @@ export const familyName = (stack: string) =>
     .trim() || stack;
 
 /**
+ * The stacks FontSelect offers for a project (its imported fonts, the theme's and the system's), each as it is chosen,
+ * with the fallback of every kind for an imported font whose kind is unknown: the stacks a font came with, whose
+ * fallbacks are its own rather than the author's (#4528).
+ */
+export function fontChoiceStacks(state: ProjectState): string[] {
+  const imported = projectFontFamilies(state).flatMap((f) =>
+    f.category ? [importedFontStack(f.family, f.category)] : FALLBACK_CHOICES.map((c) => importedFontStack(f.family, c.value))
+  );
+  return [...imported, ...installedFonts(state).map((f) => f.stack), ...SYSTEM_FONT_CHOICES.map((f) => f.value)];
+}
+
+/**
  * A font chosen by name: the project's imported fonts, the installed web fonts and system fonts. A stack that
  * matches none (typed by hand, or written by the assistant) shows as itself, and a font that follows another
  * shows what it follows until a font is chosen. With `importable`, a button beside it adds a font file and
@@ -58,6 +70,7 @@ export function FontSelect({
   importable,
   autoFocus,
   describedBy,
+  fallbackChoice = true,
   onChoose
 }: {
   id?: string;
@@ -76,6 +89,8 @@ export function FontSelect({
   autoFocus?: boolean;
   /** The id of text that describes the list. */
   describedBy?: string;
+  /** Ask which kind of fallback an imported font of unknown kind ends in; off where its fallbacks are edited in full (#4528). */
+  fallbackChoice?: boolean;
   onChoose: (stack: string) => unknown;
 }) {
   const imported = projectFontFamilies(state)
@@ -128,6 +143,7 @@ export function FontSelect({
   // An imported font whose files do not say what kind of face it is: the author says which fallback it ends in (#1490).
   // A bare keyword ("serif") is no font, even beside an imported family of that name.
   const askFallback =
+    fallbackChoice &&
     !follows &&
     !!selected &&
     'unknownKind' in selected &&

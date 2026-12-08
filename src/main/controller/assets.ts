@@ -51,6 +51,9 @@ import { safeJoin } from '../project/fsutil';
 import { fontCoverage } from '../project/media';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
 import { libraryFamily } from '@catalogue/font-library';
+import { themeFontSampleFace } from '@catalogue/fonts';
+import { getTheme } from '@catalogue/index';
+import { readPackFile } from '../packs/files';
 import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
@@ -667,6 +670,26 @@ export class AssetCoordinator {
       } finally {
         await fh.close();
       }
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * One face of a font of the open project's theme, by its CSS family (any case), for Site styles to draw it in itself
+   * (#4528). Only a file the theme's pack ships and was checked when it loaded is read. Null when the project has moved
+   * on (`opening`), the theme has no such font, or its file can't be read.
+   */
+  async themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
+    const s = this.context.session;
+    if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
+    const theme = getTheme(s.state.site.themeId);
+    const key = family.trim().toLowerCase();
+    const font = theme.fonts.find((f) => f.family.toLowerCase() === key);
+    const face = font && themeFontSampleFace(font);
+    if (!face) return null;
+    try {
+      return { bytes: await readPackFile(theme.id, face.file), weight: face.weight };
     } catch {
       return null;
     }

@@ -21,6 +21,23 @@ export function installedFonts(state: Pick<ProjectState, 'site'>): BundledFont[]
   return getTheme(state.site.themeId).fonts;
 }
 
+/** Does a face's weight (`400`, or a variable range such as `100 900`) draw the normal weight? */
+function drawsNormal(weight: string): boolean {
+  const [low, high = low] = weight.trim().split(/\s+/).map(Number);
+  return 400 >= low && 400 <= high;
+}
+
+/**
+ * The file a theme font's sample is drawn with in the editor (#4528): its upright face covering basic Latin, the one
+ * drawing the normal weight where there are several, else whichever upright face it has.
+ */
+export function themeFontSampleFace(font: BundledFont): BundledFont['faces'][number] | undefined {
+  const upright = font.faces.filter((f) => f.style === 'normal');
+  const latin = upright.filter((f) => !f.unicodeRange || /(^|,)\s*U\+0000-00FF\s*(,|$)/i.test(f.unicodeRange));
+  const pool = latin.length ? latin : upright.length ? upright : font.faces;
+  return pool.find((f) => drawsNormal(f.weight)) ?? pool[0];
+}
+
 /** Installed family names, for prompts and pickers ("Plus Jakarta Sans Variable"). */
 export function installedFontFamilies(state: Pick<ProjectState, 'site'>): string[] {
   return installedFonts(state).map((f) => f.family);

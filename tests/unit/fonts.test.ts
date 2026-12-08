@@ -7,6 +7,7 @@ import { installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import {
+  carryFallbacks,
   familiesUsedBy,
   familyUses,
   fontFaceCss,
@@ -837,6 +838,24 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     expect(stackEntryName('"Segoe   UI"')).toBe('Segoe UI');
     expect(stackEntryKey("'Segoe UI'")).toBe(stackEntryKey('segoe  ui'));
     expect(stackEntryKey('serif')).not.toBe(stackEntryKey("'serif'"));
+  });
+
+  it("keeps the fallbacks the author added when another font is chosen, ahead of the new font's own", () => {
+    const inter = "'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif";
+    const lora = "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif";
+    // Nothing added: the new font's own stack.
+    expect(carryFallbacks(inter, lora, inter)).toBe(lora);
+    // A Japanese face added after Inter goes straight after Lora, and Inter's own fallbacks are left behind.
+    const custom = "'Inter Variable', 'Noto Sans JP', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', sans-serif";
+    expect(carryFallbacks(custom, lora, inter)).toBe(
+      "'Lora Variable', 'Noto Sans JP', 'Hiragino Sans', 'Lora', Georgia, 'Times New Roman', serif"
+    );
+    // A fallback the new font already has is not written twice, and the new font is never its own fallback.
+    expect(carryFallbacks("'Inter Variable', Georgia, 'Lora Variable', sans-serif", lora, inter)).toBe(
+      "'Lora Variable', Georgia, 'Lora', 'Times New Roman', serif"
+    );
+    // A stack no font came with is taken as it is chosen.
+    expect(carryFallbacks(custom, lora, undefined)).toBe(lora);
   });
 });
 
