@@ -794,7 +794,11 @@ describe('a section as a publication carries it', () => {
       Array.isArray(v)
         ? (v.map(reversed) as T)
         : v && typeof v === 'object'
-          ? (Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reversed(x)])) as T)
+          ? (Object.fromEntries(
+              Object.entries(v)
+                .reverse()
+                .map(([k, x]) => [k, reversed(x)])
+            ) as T)
           : v;
     const gallery = findTheme('foundation')!.components.find((c) => c.componentId === 'media.gallery')!;
     const turned = reversed(gallery);

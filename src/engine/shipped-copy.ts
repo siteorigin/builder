@@ -57,7 +57,11 @@ const shippedJson = new WeakMap<ComponentDefinition, string>();
 const orderlessJson = (def: ComponentDefinition): string =>
   JSON.stringify(def, (_key, value: unknown) =>
     value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, (value as Record<string, unknown>)[k]]))
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, (value as Record<string, unknown>)[k]])
+        )
       : value
   );
 
