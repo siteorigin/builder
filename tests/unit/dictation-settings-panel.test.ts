@@ -73,8 +73,8 @@ describe('a speech model’s row in Settings › Dictation', () => {
 });
 
 // @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
-const { DictationWordLists, heardAsList, mergedHeardAs, snippetProblem, termProblem } =
-  await import('../../src/renderer/src/panels/DictationWords');
+const panel = await import('../../src/renderer/src/panels/DictationWords');
+const { DictationWordLists, heardAsList, mergedHeardAs, snippetProblem, termProblem } = panel;
 
 describe('Settings › Dictation’s vocabulary and snippets (#4537)', () => {
   const lists = (dictation: object) => renderToStaticMarkup(createElement(DictationWordLists, dictation));
@@ -124,6 +124,15 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
     const edited = ['new', ...full.slice(1)];
     expect(mergedHeardAs(edited, full, [...full.slice(1), 'learned'])).toEqual(edited);
     expect(mergedHeardAs(full.slice(2), full, [...full, 'learned', 'later'])).toEqual([...full.slice(2), 'learned', 'later']);
+    // A case variant the form repeats is one mishearing, and leaves room for the newest learned.
+    const nineteen = full.slice(0, 19);
+    expect(mergedHeardAs([...nineteen, 'H0'], nineteen, [...nineteen, 'learned'])).toEqual([...nineteen, 'learned']);
+    expect(mergedHeardAs(['a'], ['a'], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
+    expect(mergedHeardAs(full.slice(0, 18), full.slice(0, 18), [...full.slice(0, 18), 'old', 'mid', 'new'])).toEqual([
+      ...full.slice(0, 18),
+      'mid',
+      'new'
+    ]);
   });
 
   it('refuses a spoken command as a trigger, and more mishearings than a word keeps', () => {
@@ -134,6 +143,8 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
     expect(snippetProblem([], 'Summary. Send', 'x', null)).toMatch(/punctuation/);
     expect(snippetProblem([], 'Send\u0323', 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], 'Node.js', 'x', null)).toBeNull();
+    // Words dictation never hears together, which it could never find.
+    expect(snippetProblem([], 'Review:now', 'x', null)).toMatch(/punctuation between its words/);
     const many = Array.from({ length: 21 }, (_, i) => `h${i}`);
     expect(termProblem([], 'SiteOrigin', null, many)).toMatch(/at most 20/);
   });
@@ -154,6 +165,10 @@ describe('a mishearing Settings refuses, and a correction already known (#4537)'
     expect(termProblem([{ word: "O'Neil", heardAs: [] }], "O'Neal", null, ['o neil'])).toMatch(/is a word in your vocabulary/);
     // A spoken command is acted on before any word: never a mishearing.
     expect(termProblem([], 'Zend', null, ['send'])).toBe('“send” is a spoken command in the chat, so it can’t be a mishearing.');
+    expect(termProblem([], 'Zend', null, ["'send'"])).toMatch(/spoken command/);
+    expect(termProblem([], 'Next.js', null, ['next, jes'])).toMatch(/punctuation between its words/);
+    // "Yahoo!" is found as dictation finds it, without the "!": "Yahoo" heard as another word would change it.
+    expect(termProblem([{ word: 'Yahoo!', heardAs: [] }], 'Yahu', null, ['Yahoo'])).toMatch(/is a word in your vocabulary/);
     // Symbols tell words apart as the matcher does: "C++" is not "C#".
     expect(termProblem([{ word: 'C#', heardAs: [] }], 'Cpp', null, ['C++'])).toBeNull();
     // A word that is already another's mishearing.

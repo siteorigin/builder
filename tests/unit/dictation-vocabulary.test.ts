@@ -99,6 +99,16 @@ describe('dictation’s vocabulary, at its edges', () => {
     expect(apply('Use NEXT_JES now', v)).toBe('Use Next.js now');
     // Dots between digits are kept apart: a version is not another number.
     expect(apply('Deploy v12.', [{ word: 'v1.2', heardAs: [] }])).toBe('Deploy v12.');
+    // A word's own dots at its edges are found without them, and never doubled beside the text's own.
+    const dotted = [
+      { word: 'A.I.', heardAs: [] },
+      { word: '.NET', heardAs: [] }
+    ];
+    expect(apply('Ask the ai about net', dotted)).toBe('Ask the A.I. about .NET');
+    expect(apply('Ask the A.I.', dotted)).toBe('Ask the A.I.');
+    expect(apply('Use .net.', dotted)).toBe('Use .NET.');
+    // A mishearing written with punctuation around it is found as said.
+    expect(apply('Yahoo! is down', [{ word: 'Yahu', heardAs: ['Yahoo!'] }])).toBe('Yahu! is down');
     expect(apply('Use next_jest now', v)).toBe('Use next_jest now');
   });
 
@@ -173,6 +183,10 @@ describe('the vocabulary and snippets as kept', () => {
       { word: 'Figma', heardAs: [] }
     ]);
     expect(dictationTerms('SiteOrigin')).toBeNull();
+    // Mishearings are one when dictation would find them as one: "C#" and "C++" are two, "'jason'" and "Jason" one.
+    expect(dictationTerms([{ word: 'Csharp', heardAs: ['C#', 'C++', 'Jason', "'jason'"] }])).toEqual([
+      { word: 'Csharp', heardAs: ['C#', 'C++', 'Jason'] }
+    ]);
   });
 
   it('keeps each trigger once, with text that is not blank', () => {

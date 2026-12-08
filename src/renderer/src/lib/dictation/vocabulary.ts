@@ -13,7 +13,18 @@
  * A run of words never reaches across a pause's punctuation, and a word with symbols in it ("C#", "C++") is matched
  * only by its mishearings, since its letters alone say another word.
  */
-import { DICTATION_HEARD_AS_MAX, dictationWordKey, spokenKey, type DictationSnippet, type DictationTerm } from '@shared/dictation';
+import {
+  DICTATION_HEARD_AS_MAX,
+  DICTATION_JOIN as JOIN,
+  DICTATION_PLAIN as PLAIN,
+  DICTATION_WORD as WORD,
+  dictationWordKey,
+  heardKey,
+  saidForm,
+  spokenKey,
+  type DictationSnippet,
+  type DictationTerm
+} from '@shared/dictation';
 import type { Correction } from './learning';
 import { isSpokenCommand } from './commands';
 
@@ -31,22 +42,10 @@ export interface VocabularyResult {
 /** The words "insert" and "paste" before a trigger: said to make it plain a snippet is wanted. */
 const PREFIXES = new Set(['insert', 'paste']);
 
-/**
- * A word as Whisper writes one: letters (with their marks) and digits, joined by an apostrophe, hyphen, dot, @,
- * underscore or plus, and the symbols a name can end with ("C++", "C#"), which keep it whole.
- */
-const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\-.@_+][\p{L}\p{M}\p{N}]+)*[#+]*/gu;
-/** What may come between the words of one run: spaces and hyphens, never a pause's punctuation or a line break. */
-const JOIN = /^[ \t\-–]*$/u;
 /** Punctuation that ends a clause, as Whisper writes a pause. */
 const CLAUSE = /[.!?;:,…。！？]|\n/u;
 /** The full stop, question or exclamation mark ending a clause, taken with a snippet said as the whole of it. */
 const FULL_STOP = /^[.!?…。！？]+(?=\s|$)/u;
-/**
- * Text of only letters, digits, spaces, hyphens, apostrophes and dots: a word written so is found with other capitals
- * and spacing, and only words heard so are put right (never "C++", an address, or part of one).
- */
-const PLAIN = /^[\p{L}\p{M}\p{N}\s\-–'’.]+$/u;
 /** Possessive and plural endings kept on a word put right, the longest first. */
 const ENDINGS = ["'s", '’s', 'es', 's'];
 
@@ -64,18 +63,15 @@ const wordCount = (key: string) => (key ? key.split(' ').length : 0);
 
 const compiled = new WeakMap<DictationWords, Compiled>();
 
-/** Words with symbols in them, as they are matched: only as written, whatever their capitals and spacing. */
-const symbolKey = (text: string) => `\u0000${text.normalize('NFC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()}`;
-
-/** A mishearing as the matcher looks it up: by its spoken words, or with symbols in it, as written. */
-export const heardKey = (text: string): string => (PLAIN.test(text) ? spokenKey(text) : symbolKey(text));
-
 /**
- * Whether dictation hears `a` and `b` as the same: the same words said, or plain words the same but for capitals,
- * spaces, hyphens or dots between letters. Settings refuses a mishearing that is so the same as another word.
+ * Whether dictation finds `a` and `b` as the same words: heard as the same (`heardKey`), or plain words the same but for
+ * capitals, spaces, hyphens or dots. Settings refuses a mishearing that is so the same as another word.
  */
-export const sameSpoken = (a: string, b: string): boolean =>
-  heardKey(a) === heardKey(b) || (PLAIN.test(a) && PLAIN.test(b) && dictationWordKey(a) === dictationWordKey(b));
+export function sameSpoken(a: string, b: string): boolean {
+  if (heardKey(a) === heardKey(b)) return true;
+  const [sa, sb] = [saidForm(a), saidForm(b)];
+  return PLAIN.test(sa) && PLAIN.test(sb) && dictationWordKey(sa) === dictationWordKey(sb);
+}
 
 function compile(v: DictationWords): Compiled {
   const known = compiled.get(v);
@@ -158,11 +154,11 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
   const word = (i: number, n: number): string | null => {
     const run = said(i, n);
     // Words with symbols in them are put right only by a mishearing written just so: "C++" is never "c" said.
-    if (!PLAIN.test(run)) return c.heard.get(symbolKey(run)) ?? null;
+    if (!PLAIN.test(run)) return c.heard.get(heardKey(run)) ?? null;
     return withEnding(run, (r) => {
       const key = spokenKey(r);
       if (!key) return null;
-      const heard = c.heard.get(key);
+      const heard = c.heard.get(heardKey(r));
       if (heard !== undefined) return heard;
       // Words run together only from words of two letters or more: "a part" is not "apart".
       if (n > 1 && key.split(' ').some((w) => w.length < 2)) return null;
@@ -189,7 +185,10 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
       else {
         const w = word(i, n);
         if (w === null) continue;
-        put(tokens[i]!.start, tokens[i + n - 1]!.end, w);
+        // A word's own dots at its edges (".NET", "A.I.") take the place of a dot written beside it, never doubling it.
+        const start = tokens[i]!.start - (w.startsWith('.') && text[tokens[i]!.start - 1] === '.' ? 1 : 0);
+        const end = tokens[i + n - 1]!.end + (w.endsWith('.') && text[tokens[i + n - 1]!.end] === '.' ? 1 : 0);
+        put(start, end, w);
       }
       i += n;
       done = true;

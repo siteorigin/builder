@@ -193,15 +193,56 @@ export const spokenKey = (text: string): string =>
     .trim();
 
 /**
- * A vocabulary word as told apart from another: lower case, without its spaces, hyphens and the dots between letters,
- * its other symbols and apostrophes kept ("C#" and "C++" are two words, "She'll" is not "Shell", and "v1.2" is not
- * "v12"; "Site Origin" and "siteorigin" are one, and so are "Next.js" and "next js").
+ * A vocabulary word as told apart from another: lower case, without its spaces, hyphens and dots (but a dot between
+ * digits), its other symbols and apostrophes kept ("C#" and "C++" are two words, "She'll" is not "Shell", and "v1.2"
+ * is not "v12"; "Site Origin" and "siteorigin" are one, and so are "Next.js" and "next js", "A.I." and "AI").
  */
 export const dictationWordKey = (word: string): string =>
   word
     .normalize('NFC')
     .toLocaleLowerCase()
-    .replace(/[\s\-–]+|(?<=\p{L})\.(?=\p{L})/gu, '');
+    .replace(/[\s\-–]+|(?<!\p{N})\.|\.(?!\p{N})/gu, '');
+
+/**
+ * A word as dictation finds one in what Whisper writes: letters (with their marks) and digits, joined by an apostrophe,
+ * hyphen, dot, @, underscore or plus, and the symbols a name can end with ("C++", "C#"), which keep it whole.
+ */
+export const DICTATION_WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\-.@_+][\p{L}\p{M}\p{N}]+)*[#+]*/gu;
+/** What may come between the words of one run: spaces and hyphens, never a pause's punctuation or a line break. */
+export const DICTATION_JOIN = /^[ \t\-–]*$/u;
+/**
+ * Text of only letters, digits, spaces, hyphens, apostrophes and dots: a word written so is found with other capitals
+ * and spacing, and only words heard so are put right (never "C++", an address, or part of one).
+ */
+export const DICTATION_PLAIN = /^[\p{L}\p{M}\p{N}\s\-–'’.]+$/u;
+
+const wordsIn = (text: string) => [...text.normalize('NFC').matchAll(DICTATION_WORD)];
+
+/** `text` as dictation would find it said: from its first word to its last, without the punctuation around them. */
+export function saidForm(text: string): string {
+  const words = wordsIn(text);
+  if (!words.length) return '';
+  const last = words[words.length - 1]!;
+  return text.normalize('NFC').slice(words[0]!.index!, last.index! + last[0].length);
+}
+
+/** Whether dictation can hear `text` as one run of words: nothing but spaces and hyphens between them. */
+export function saidTogether(text: string): boolean {
+  const words = wordsIn(text);
+  return words.every(
+    (w, i) => !i || DICTATION_JOIN.test(text.normalize('NFC').slice(words[i - 1]!.index! + words[i - 1]![0].length, w.index!))
+  );
+}
+
+/**
+ * A mishearing as dictation looks it up: by the words of it said, or, with symbols in them ("next_jes"), only as
+ * written, whatever its capitals and spacing. Two mishearings with one key are one.
+ */
+export function heardKey(text: string): string {
+  const said = saidForm(text);
+  if (DICTATION_PLAIN.test(said)) return spokenKey(said);
+  return said ? `\u0000${said.toLocaleLowerCase().replace(/\s+/g, ' ')}` : '';
+}
 
 /** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
 const phrase = (v: unknown): string | null => {
@@ -234,8 +275,8 @@ export function dictationTerms(v: unknown): DictationTerm[] | null {
     for (const h of Array.isArray(heard) ? heard : []) {
       const said = phrase(h);
       if (!said || term.heardAs.length >= DICTATION_HEARD_AS_MAX) continue;
-      const k = spokenKey(said);
-      if (dictationWordKey(said) === key || term.heardAs.some((x) => spokenKey(x) === k)) continue;
+      const k = heardKey(said);
+      if (dictationWordKey(said) === key || term.heardAs.some((x) => heardKey(x) === k)) continue;
       term.heardAs.push(said);
     }
   }

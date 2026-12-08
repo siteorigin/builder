@@ -5,6 +5,7 @@
  * form to the client" is words). Whisper writes each pause-bounded stretch with its own capitals and full stop, so
  * a command spoken after a pause is found whatever punctuation it comes with.
  */
+import { spokenKey } from '@shared/dictation';
 
 /** `newline` starts a new paragraph (a blank line, as the chat shows a message's paragraphs). */
 export type DictationCommand = 'newline' | 'scratch' | 'send';
@@ -36,7 +37,7 @@ const normal = (text: string) =>
 
 /** Whether `text` said on its own is a spoken command ("new line", "send"): a snippet can't be triggered by it (#4537). */
 export const isSpokenCommand = (text: string): boolean =>
-  COMMANDS.has(normal(text)) || COMMANDS.has(normal(text.normalize('NFD').replace(/\p{M}/gu, '')));
+  [text, spokenKey(text), text.normalize('NFD').replace(/\p{M}/gu, '')].some((t) => COMMANDS.has(normal(t)));
 
 /**
  * A clause ends at these: what a pause becomes in Whisper's text. Only before a space or the end, so a decimal ("0.5")
