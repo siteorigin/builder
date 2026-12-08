@@ -170,7 +170,9 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         row('Go to the selection’s toolbar', ['Tab']),
         row('Select the next or previous section or element', ['↓', '↑']),
         row('Select the first thing inside the selection', ['→']),
-        row('Select what holds the selection', ['←'])
+        row('Select what holds the selection', ['←']),
+        // Cursor chat (#4646), with the pointer on the page.
+        row('Say something beside your pointer in a live session', ['/'])
       ]
     },
     {

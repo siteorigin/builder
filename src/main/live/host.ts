@@ -35,6 +35,7 @@ import {
 } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch, type LiveHistoryStep } from '@shared/live/capabilities';
 import { readsProject } from '@shared/live/roles';
+import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, sendsRemark, type HeldCursor } from '@shared/live/chat';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
@@ -69,7 +70,6 @@ import {
   normalizeDisplayName,
   parseFrame,
   utf8Length,
-  type Cursor,
   type ElementTarget,
   type FrameError,
   type LiveHistoryOffer,
@@ -248,6 +248,9 @@ export interface LiveHostTimings {
   activityMs: number;
   /** How long a collaborator's pointer stays shown once it stops moving (#4645). */
   cursorMs: number;
+  /** How long a cursor chat remark is shown since it was last heard being typed, and once sent (#4646). */
+  chatTypingMs: number;
+  chatLingerMs: number;
   /**
    * How long guests' changes may be held back for a backlog that is not going down (#3888) before the connection is
    * taken for stopped, given up, and the room taken back on another.
@@ -270,6 +273,7 @@ export const LIVE_HOST_TIMINGS: LiveHostTimings = {
   spotlightMs: 8_000,
   activityMs: 3_000,
   cursorMs: CURSOR_IDLE_MS,
+  ...CHAT_HOLD_TIMES,
   stalledMs: 60_000,
   keepaliveMs: KEEPALIVE_INTERVAL_MS,
   silenceMs: KEEPALIVE_TIMEOUT_MS
@@ -545,8 +549,8 @@ interface Run {
   /** Each guest's latest spotlight and each collaborator's latest edit (#768), until it is no longer shown. */
   spotlights: Map<string, LiveSpotlight & { until: number }>;
   activity: Map<string, LiveActivity & { until: number }>;
-  /** Where each collaborator's pointer is (#4645), until it has stood still for `cursorMs`. */
-  cursors: Map<string, { cursor: Cursor; until: number }>;
+  /** Where each collaborator's pointer is (#4645), until it has stood still for `cursorMs`, with its remark (#4646). */
+  cursors: Map<string, HeldCursor>;
   /** Who edits each element the host and the collaborators have selected, and who waits to (#4647). */
   locks: ElementLocks;
   /** Takes spotlights, edits and pointers off once their time is up: one timer, for the soonest. */
@@ -1971,14 +1975,15 @@ export class LiveHostManager {
 
   /**
    * A collaborator's pointer moved on its canvas, or left it (#4645): shown in the editor while it is a connected
-   * collaborator, until it has stood still for `cursorMs`. Each replaces the one before; null takes it off at once.
+   * collaborator, until it has stood still for `cursorMs`. Each replaces the one before; null takes it off at once. Its
+   * cursor chat remark (#4646) is held for its own time (holdCursor), so one whose clear was lost is not left showing.
    */
   private onCursor(conn: Connection, frame: Frame<'relay-to-host', 'cursor:changed'>): void {
     const run = conn.run;
     if (conn.stage !== 'host' || run.phase !== 'active' || frame.participant.kind !== 'guest') return;
     const { guestId } = frame.participant;
     if (!this.collaborator(run, guestId) || !this.connected(run, guestId)) return;
-    if (frame.cursor) run.cursors.set(guestId, { cursor: frame.cursor, until: performance.now() + this.timings.cursorMs });
+    if (frame.cursor) run.cursors.set(guestId, holdCursor(run.cursors.get(guestId), frame.cursor, performance.now(), this.timings));
     else if (!run.cursors.delete(guestId)) return;
     // A pointer leaving is shown at once; a move, with every other made meanwhile, once its turn comes.
     if (frame.cursor) this.publishCursors(run);
@@ -2022,7 +2027,10 @@ export class LiveHostManager {
   private armMarks(run: Run): void {
     if (run.marksTimer) clearTimeout(run.marksTimer);
     run.marksTimer = null;
-    const due = Math.min(...[...run.spotlights.values(), ...run.activity.values(), ...run.cursors.values()].map((m) => m.until));
+    const due = Math.min(
+      ...[...run.spotlights.values(), ...run.activity.values()].map((m) => m.until),
+      ...[...run.cursors.values()].map(heldDue)
+    );
     if (!Number.isFinite(due)) return;
     run.marksTimer = setTimeout(
       () => {
@@ -2030,8 +2038,16 @@ export class LiveHostManager {
         if (this.run !== run || run.ended) return;
         const now = performance.now();
         let changed = false;
-        for (const marks of [run.spotlights, run.activity, run.cursors] as Array<Map<string, { until: number }>>)
+        for (const marks of [run.spotlights, run.activity] as Array<Map<string, { until: number }>>)
           for (const [guestId, mark] of marks) if (mark.until <= now) changed = marks.delete(guestId) || changed;
+        // A pointer that stood still too long goes; one whose remark's time is up stays, without it (#4646).
+        for (const [guestId, held] of run.cursors) {
+          const left = heldNow(held, now);
+          if (left === held) continue;
+          if (left) run.cursors.set(guestId, left);
+          else run.cursors.delete(guestId);
+          changed = true;
+        }
         if (changed) this.publishPresence(run);
         this.armMarks(run);
       },
@@ -2724,8 +2740,9 @@ export class LiveHostManager {
     const run = this.matching(value);
     const conn = run?.conn;
     if (!run || run.phase !== 'active' || conn?.stage !== 'host') return false;
-    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is.
-    if (cursor !== null && conn.socket.bufferedAmount > CURSOR_BACKLOG_BYTES) return false;
+    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is, and so is a remark
+    // just sent (#4646), which is said only once.
+    if (cursor !== null && !sendsRemark(cursor) && conn.socket.bufferedAmount > CURSOR_BACKLOG_BYTES) return false;
     // Nor one larger than the relay passes on (anything not a pointer at all is refused as the frame is checked).
     if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
     // Checked as the relay will read it on the way out: nothing it would refuse is sent.

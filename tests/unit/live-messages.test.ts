@@ -13,11 +13,13 @@ import {
   type Presence
 } from '@shared/live/messages';
 import { toBase64Url } from '@shared/live/crypto';
+import { cleanChatText } from '@shared/live/chat';
 import { canCall } from '@shared/live/roles';
 import {
   GUEST_FRAME_HEADROOM_BYTES,
   LIVE_PROTOCOL_VERSION,
   MAX_CURSOR_BYTES,
+  MAX_CURSOR_CHAT_CHARS,
   MAX_FRAME_BYTES,
   MAX_HOST_GRACE_MS,
   PREVIEW_CHUNK_BYTES,
@@ -84,6 +86,7 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'activity:edit', guestId, target: null },
     { type: 'cursor:update', cursor },
     { type: 'cursor:update', cursor: { previewPath: '/', page: { x: 1, y: 0 }, target: null } },
+    { type: 'cursor:update', cursor: { ...cursor, chat: { text: 'Bigger heading here?', typing: true, id: 2 } } },
     { type: 'cursor:update', cursor: null }
   ],
   'relay-to-host': [
@@ -519,6 +522,77 @@ describe('refused frames', () => {
       code: 'UNKNOWN_TYPE'
     });
     expect(refused('relay-to-host', { type: 'cursor:update', cursor })).toMatchObject({ code: 'UNKNOWN_TYPE' });
+  });
+
+  it('carry a cursor chat remark of at most 160 code units, with no control characters, beside the pointer (#4646)', () => {
+    const say = (chat: unknown) => ({ type: 'cursor:update', cursor: { ...cursor, chat } });
+    for (const chat of [
+      { text: '', typing: true, id: 0 },
+      { text: 'This one?', typing: false, id: 1 },
+      { text: 'é'.repeat(MAX_CURSOR_CHAT_CHARS), typing: true, id: 2 },
+      { text: '👋'.repeat(MAX_CURSOR_CHAT_CHARS / 2), typing: false, id: Number.MAX_SAFE_INTEGER }
+    ])
+      expect(parseFrame('guest-to-relay', json(say(chat))), chat.text).toMatchObject({ ok: true });
+    expect(
+      parseFrame(
+        'relay-to-host',
+        json({ type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor: say({ text: 'Hi', typing: false, id: 1 }).cursor })
+      )
+    ).toMatchObject({ ok: true });
+    expect(refused('guest-to-relay', say({ text: 'x'.repeat(MAX_CURSOR_CHAT_CHARS + 1), typing: true, id: 1 }))).toMatchObject({
+      code: 'INVALID',
+      path: 'cursor.chat.text'
+    });
+    const marked = ['\u200FABC?', 'ltr \u200E', 'arabic \u061C mark'];
+    for (const text of [
+      'two\nlines',
+      'tab\there',
+      'bell\u0007',
+      'del\u007f',
+      'c1\u0085',
+      'turned \u202Eabc',
+      'isolate \u2066x\u2069',
+      ...marked
+    ])
+      expect(refused('host-to-relay', say({ text, typing: true, id: 1 })), JSON.stringify(text)).toMatchObject({
+        code: 'INVALID',
+        path: 'cursor.chat.text'
+      });
+    expect(refused('guest-to-relay', say({ text: 'Hi', id: 1 }))).toMatchObject({ code: 'INVALID', path: 'cursor.chat.typing' });
+    expect(refused('guest-to-relay', say({ text: 'Hi', typing: 'false', id: 1 }))).toMatchObject({
+      code: 'INVALID',
+      path: 'cursor.chat.typing'
+    });
+    for (const id of [undefined, -1, 1.5, '1'])
+      expect(refused('guest-to-relay', say({ text: 'Hi', typing: false, id })), String(id)).toMatchObject({
+        code: 'INVALID',
+        path: 'cursor.chat.id'
+      });
+    expect(refused('guest-to-relay', say({ text: 'Hi', typing: false, id: 1, at: 1 }))).toMatchObject({ code: 'INVALID' });
+    expect(refused('guest-to-relay', say(null))).toMatchObject({ code: 'INVALID', path: 'cursor.chat' });
+    // The largest remark leaves a cursor far under what the relay passes on: in the most JSON bytes a code unit can take
+    // (an escaped backslash, two; a character such as € written in three bytes, three).
+    for (const unit of ['\\', '€'])
+      expect(
+        utf8Length(
+          JSON.stringify({ ...cursor, chat: { text: unit.repeat(MAX_CURSOR_CHAT_CHARS), typing: true, id: Number.MAX_SAFE_INTEGER } })
+        )
+      ).toBeLessThan(MAX_CURSOR_BYTES / 4);
+    // 160, written down here as well as in limits.ts, so neither moves alone.
+    expect(MAX_CURSOR_CHAT_CHARS).toBe(160);
+  });
+
+  it('clean a cursor chat remark as it is typed: control and direction marks out, cut at 160 code units whole (#4646)', () => {
+    expect(cleanChatText('a\nb\tc\u0000d\u202Ee\u2068f')).toBe('abcdef');
+    expect(cleanChatText('Keep “quotes”, émojis 👋 and spaces  ')).toBe('Keep “quotes”, émojis 👋 and spaces  ');
+    expect(cleanChatText('x'.repeat(200))).toBe('x'.repeat(MAX_CURSOR_CHAT_CHARS));
+    // A character written with two code units that would be cut in half is left out whole.
+    const cut = cleanChatText('x'.repeat(MAX_CURSOR_CHAT_CHARS - 1) + '👋');
+    expect(cut).toBe('x'.repeat(MAX_CURSOR_CHAT_CHARS - 1));
+    expect(cleanChatText('\u0001'.repeat(50) + 'y'.repeat(MAX_CURSOR_CHAT_CHARS))).toBe('y'.repeat(MAX_CURSOR_CHAT_CHARS));
+    // The marks that set a direction go too, and half a character pasted alone.
+    expect(cleanChatText('\u200FABC?\u200E \u061C')).toBe('ABC? ');
+    expect(cleanChatText('a\uD83Db\uDC4Bc')).toBe('abc');
   });
 
   it('never show a guest anyone still waiting', () => {

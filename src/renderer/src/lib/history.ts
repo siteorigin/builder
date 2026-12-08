@@ -123,6 +123,16 @@ export function forwardedCanvasCommandRuns(c: HistoryContext): boolean {
 }
 
 /**
+ * Whether cursor chat's `/` (#4646) forwarded while the preview frame had focus may open a remark: in Edit only (in
+ * Preview the page is the visitor's, and its own `/` stays its own), never from text being typed there (a field on the
+ * page, or site copy edited on it), and not under an editor menu or dialog, which keeps the keyboard. The page has to
+ * say as well that it took the press away from its own fields (lib/live-cursor.ts slashOnPage).
+ */
+export function forwardedCursorChatRuns(c: HistoryContext): boolean {
+  return c.editor && c.focus === 'canvas' && c.mode === 'edit' && !c.overlay && !c.inlineEdit && !c.frameText;
+}
+
+/**
  * Whether an editor shortcut forwarded by the main process (the preview frame had focus, so the editor's own
  * keydown handler could not see it) should run. In Preview the page is the visitor's, and a text field on the
  * page keeps its keys in Edit mode too: Undo, Delete and paste belong to the field, never to the project. While

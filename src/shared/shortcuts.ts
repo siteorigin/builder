@@ -105,6 +105,14 @@ export function canvasCommandKey(k: ShortcutChord, mac: boolean): CanvasCommand 
   return null;
 }
 
+/**
+ * Cursor chat's key (#4646): `/` alone, however the layout reaches it (with Shift on some), never with Command, Ctrl or
+ * Alt, which are other shortcuts' (Cmd/Ctrl+/ is the keyboard shortcuts reference).
+ */
+export function isCursorChatKey(k: { key: string; meta: boolean; ctrl: boolean; alt?: boolean }): boolean {
+  return k.key === '/' && !k.meta && !k.ctrl && !k.alt;
+}
+
 /** Shortcuts on keys that are not a letter or a number, named when one is pressed while recording (`⇧` for Shift). */
 const OTHER_KEYS: Record<string, string> = {
   '\\': 'It’s already the shortcut for showing or hiding the sidebar.',

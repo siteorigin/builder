@@ -50,6 +50,7 @@ const VIEW_MESSAGES = new Set([
   'commentPoint',
   'hover',
   'cursor',
+  'chatKey',
   'key',
   'rects',
   'inspectResult',

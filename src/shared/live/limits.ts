@@ -5,7 +5,7 @@
  */
 
 /** Bumped on any change a peer built against the older contract would misread. A peer on another version is refused. */
-export const LIVE_PROTOCOL_VERSION = 5;
+export const LIVE_PROTOCOL_VERSION = 6;
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -121,6 +121,18 @@ export const CURSOR_BACKLOG_BYTES = 64 * 1024;
  * far less (live-messages.test.ts), so one this large is refused, without ending the sender's connection.
  */
 export const MAX_CURSOR_BYTES = 8 * 1024;
+/**
+ * Cursor chat (#4646): the most a remark typed beside a pointer may hold (UTF-16 code units, as an input's maxLength
+ * counts them), and how long one sent with Enter stays beside the pointer before it goes, unless another is started.
+ */
+export const MAX_CURSOR_CHAT_CHARS = 160;
+export const CURSOR_CHAT_LINGER_MS = 5_000;
+/**
+ * A remark still being typed is said again every CURSOR_CHAT_REFRESH_MS, and a reader shows it for CURSOR_CHAT_TYPING_MS
+ * after it last heard it: one whose sender went quiet (a clear lost on the way) is never left showing as being typed.
+ */
+export const CURSOR_CHAT_REFRESH_MS = 2_000;
+export const CURSOR_CHAT_TYPING_MS = 6_000;
 /** A human-readable message carried by an error or a status, shown to a person. */
 export const MAX_MESSAGE_LENGTH = 500;
 

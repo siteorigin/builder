@@ -9,6 +9,7 @@ import {
   MAX_GUESTS,
   MAX_HOST_GRACE_MS,
   MAX_MESSAGE_LENGTH,
+  MAX_CURSOR_CHAT_CHARS,
   MAX_ID_LENGTH,
   MAX_PREVIEW_HEADERS,
   MAX_PREVIEW_RESPONSE_BYTES,
@@ -22,6 +23,7 @@ import {
   ROOM_ID_RE
 } from './limits';
 import { normalizeDisplayName } from './names';
+import { cleanChatText } from './chat';
 import { fromBase64Url, isHostPublicKey, NONCE_BYTES, NONCE_RE, SIGNATURE_BYTES, SIGNATURE_RE } from './crypto';
 import { SESSION_DURATION_IDS } from './expiry';
 import { LIVE_METHODS } from './roles';
@@ -483,14 +485,29 @@ const point = z.object({ x: share, y: share }).strict();
  * as shares of the element's own box. Each reader places it on its own canvas: within the element where it shows, so
  * it lands on the same spot of it at any width, and at the page's point where it does not.
  *
- * Every field is bounded (an ElementRef's IDs and depth), so the largest cursor is a few KiB: a longer one is refused as
- * any malformed frame is, and the socket it came on stays open.
+ * `chat` is the remark typed beside the pointer (#4646), as it is typed (`typing`) or once sent with Enter: never kept,
+ * and gone with the pointer, or with the next cursor sent without one.
+ *
+ * Every field is bounded (an ElementRef's IDs and depth, a remark's length), so the largest cursor is a few KiB: a longer
+ * one is refused as any malformed frame is, and the socket it came on stays open.
  */
 export const CURSOR_SCHEMA = z
   .object({
     previewPath,
     page: point,
-    target: z.object({ ref: elementRef, x: share, y: share }).strict().nullable()
+    target: z.object({ ref: elementRef, x: share, y: share }).strict().nullable(),
+    chat: z
+      .object({
+        text: z
+          .string()
+          .max(MAX_CURSOR_CHAT_CHARS)
+          .refine((t) => cleanChatText(t) === t, 'A remark carries no control characters.'),
+        typing: z.boolean(),
+        // Which of its sender's remarks this is: a remark sent with the same words as the last is still another.
+        id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+      })
+      .strict()
+      .optional()
   })
   .strict();
 const cursor = CURSOR_SCHEMA;
@@ -592,6 +609,7 @@ export type Frame<D extends Direction, T extends FrameOf<D>['type']> = Extract<F
 export type Presence = z.infer<typeof presence>;
 export type Spotlight = z.infer<typeof spotlight>;
 export type Cursor = z.infer<typeof cursor>;
+export type CursorChat = NonNullable<Cursor['chat']>;
 export type ElementTarget = z.infer<typeof elementRef>;
 export type Participant = z.infer<typeof participant>;
 

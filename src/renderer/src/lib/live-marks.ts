@@ -1,5 +1,5 @@
 import type { LiveActivity, LivePresence, LiveSpotlight, RemotePresence } from '@shared/api';
-import type { Cursor, Presence } from '@shared/live/messages';
+import type { Cursor, CursorChat, Presence } from '@shared/live/messages';
 import { MAX_CURSORS_SHOWN } from '@shared/live/limits';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { State } from '../store';
@@ -265,17 +265,21 @@ export interface CursorMark {
   at: { x: number; y: number } | null;
   /** Where on the page, as shares of its whole width and height: where it goes when the element shows nowhere here. */
   page: { x: number; y: number };
+  /** The remark it is typing or has just sent beside it (#4646); absent when none. */
+  chat?: CursorChat;
 }
 
 /**
  * The others' pointers on the place the canvas shows, at most MAX_CURSORS_SHOWN: each one moving on the same page (its
  * query aside), anchored to its element where this project has that element on the page or its header or footer.
- * One on another page is not shown at all: it says nothing about this one.
+ * One on another page is not shown at all: it says nothing about this one, nor does its remark (#4646). Those with a
+ * remark beside them come first, so a full canvas never leaves one out for a pointer saying nothing.
  */
 export function canvasCursors(state: ProjectState, here: Here, peers: Peer[]): CursorMark[] {
   if (here.previewPath === null) return [];
   const marks: CursorMark[] = [];
-  for (const peer of peers) {
+  const saying = (p: Peer) => (p.cursor?.chat ? 0 : 1);
+  for (const peer of [...peers].sort((a, b) => saying(a) - saying(b))) {
     const cursor = peer.cursor;
     if (!cursor || pathOf(cursor.previewPath) !== pathOf(here.previewPath)) continue;
     const target = cursor.target && outlinable(state, cursor.target.ref, here.pageId) ? cursor.target : null;
@@ -286,7 +290,8 @@ export function canvasCursors(state: ProjectState, here: Here, peers: Peer[]): C
       color: peer.color,
       ref: target?.ref ?? null,
       at: target ? { x: target.x, y: target.y } : null,
-      page: cursor.page
+      page: cursor.page,
+      ...(cursor.chat ? { chat: cursor.chat } : {})
     });
     if (marks.length >= MAX_CURSORS_SHOWN) break;
   }

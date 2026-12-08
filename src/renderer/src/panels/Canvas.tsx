@@ -119,15 +119,26 @@ import {
   marksAnnouncement,
   marksNow,
   LivePeerCursors,
+  OwnCursorChat,
   PeerMarks,
   SpotlightPrompts,
   trackedCursors,
+  trackedOwnChat,
   trackedMarks,
   useCanvasMarks
 } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
 import { sharedSelection } from '../lib/live-session';
-import { cursorLeft, cursorPlace, followCursorPlace, shareCursor, sharesCursor } from '../lib/live-cursor';
+import {
+  cursorChat,
+  cursorLeft,
+  cursorOffPage,
+  cursorPlace,
+  followCursorPlace,
+  shareCursor,
+  sharesCursor,
+  subscribeCursorChat
+} from '../lib/live-cursor';
 import {
   definitionPick,
   descOf,
@@ -2173,6 +2184,7 @@ export function Canvas() {
     // Only from a page the editor knows the frame is on, with no other on its way: a move still reported from the page
     // being left is never shown on the next.
     const onPlace = frameAt.current !== null && !nav.current.request && marksOnFrame();
+    if (p.gone === true && st && place !== null && onPlace) return cursorOffPage();
     if (!st || p.gone === true || place === null || !onPlace) return shareCursor(null);
     const share = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
     const page = p.page as { x?: unknown; y?: unknown } | null;
@@ -2190,9 +2202,13 @@ export function Canvas() {
     }
     const tx = share(t?.x);
     const ty = share(t?.y);
+    // Where it is in the frame's window, for a remark opened beside it (#4646).
+    const c = p.client as { x?: unknown; y?: unknown } | null;
+    const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     shareCursor(
       { previewPath: place, page: { x: px, y: py }, target: ref && tx !== null && ty !== null ? { ref, x: tx, y: ty } : null },
-      p.at
+      p.at,
+      c && finite(c.x) && finite(c.y) ? { x: c.x, y: c.y } : null
     );
   }
 
@@ -2371,6 +2387,8 @@ export function Canvas() {
         ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
         ...trackedMarks(st, marksNow(s).marks),
         ...trackedCursors(st, cursorsNow(s)),
+        // This app's own cursor chat (#4646), where `/` was pressed: placed as the others are shown it.
+        ...trackedOwnChat(st, cursorChat()),
         // The comment pins shown (#4547), each on its element: after the others', whose room on the page they never take.
         ...trackedPins(s)
       ],
@@ -2476,15 +2494,16 @@ export function Canvas() {
   // The others' pointers move many times a second (#4645): the page is asked to measure them again whenever one moves,
   // and told whether to report this app's own pointer, without the canvas being drawn again (PeerCursors draws them).
   useEffect(() => {
+    // And this app's own cursor chat (#4646) as it opens and ends, never at its keystrokes.
     const keyOf = (s: ReturnType<typeof getState>) => {
       const cursors = cursorsNow(s);
-      return `${sharesCursor(s)}|${cursors.length ? JSON.stringify(cursors.map((c) => [c.key, c.page])) : ''}`;
+      return `${sharesCursor(s)}|${cursorChat()?.seq ?? ''}|${cursors.length ? JSON.stringify(cursors.map((c) => [c.key, c.page])) : ''}`;
     };
     let was = keyOf(getState());
     let live = true;
     let queued = false;
-    const off = useStore.subscribe((s) => {
-      const now = keyOf(s);
+    const changed = () => {
+      const now = keyOf(getState());
       if (now === was) return;
       was = now;
       if (queued) return;
@@ -2493,10 +2512,13 @@ export function Canvas() {
         queued = false;
         if (live && readyNow.current) syncTrackNow.current();
       });
-    });
+    };
+    const off = useStore.subscribe(changed);
+    const offChat = subscribeCursorChat(changed);
     return () => {
       live = false;
       off();
+      offChat();
     };
   }, []);
 
@@ -5309,6 +5331,7 @@ export function Canvas() {
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
               {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {!staleFrame && marksOnFrame() && <OwnCursorChat boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
               {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
                   its press. */}
               {placeGrip && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
