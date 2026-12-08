@@ -3313,6 +3313,9 @@ export const chat: Scenario = {
         commits(m, trace, `${p}.streamCommits`, streamStart, streamEnd);
         m.count(`${p}.streamMessageRenders`, counter(streamEnd, 'chat.messageRenders') - counter(streamStart, 'chat.messageRenders'));
         m.count(`${p}.streamTextParses`, counter(streamEnd, 'chat.textParses') - counter(streamStart, 'chat.textParses'));
+        // The reply's text read into blocks, and its blocks drawn: what is left once its finished blocks settle (#4306).
+        m.count(`${p}.streamTextParsedChars`, counter(streamEnd, 'chat.textParsedChars') - counter(streamStart, 'chat.textParsedChars'));
+        m.count(`${p}.streamTextBlockRenders`, counter(streamEnd, 'chat.textBlockRenders') - counter(streamStart, 'chat.textBlockRenders'));
         m.count(`${p}.streamRenders`, counter(streamEnd, 'react.renders') - counter(streamStart, 'react.renders'));
         pageWorkMetrics(m, `${p}.stream`, streamStart, streamEnd);
       }

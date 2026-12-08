@@ -366,7 +366,8 @@ one keystroke's update with the React render and commit it sets off), `keystroke
 renders and text parses while typing (`keyCommits`, `keyMessageRenders`, `keyTextParses`); for the reply, the
 `ai:event` sends and their bytes (`events`, `eventBytes`), `eventsHandled`, `eventMs` (median `chat.aiEvent` span, the
 same for one event) and `eventMsTotal`, `replyMs` (until the editor handled the reply's last event), the commits,
-message renders and text parses while it streamed (`streamCommits`, `streamMessageRenders`, `streamTextParses`), and
+message renders and text parses while it streamed (`streamCommits`, `streamMessageRenders`, `streamTextParses`), the
+characters of it read into blocks and the blocks drawn (`streamTextParsedChars`, `streamTextBlockRenders`), and
 the longest main-process stall. For both windows, typing (`key…`) and the reply's (`stream…`, to the scenario's settle
 after it), every component React rendered (`keyRenders`, `streamRenders`) and the editor page's own work as Chromium
 counts it (CDP `Performance.getMetrics`, in thread time): `…Layouts` and `…LayoutMs`, `…Styles` and `…StyleMs` (style
@@ -1264,7 +1265,10 @@ loaded for a preview, renderer), and
 (components rendered, counted from each commit's fibers), per panel marked with `timedPanel`
 (`src/renderer/src/lib/perf-panels.tsx`) `panel.<id>.renders` and `panel.<id>.renderMs` (the time between two probes
 React renders before and after the panel), `chat.messageRenders` (a Chat message rendered) and `chat.textParses` (model
-text read into blocks), `store.updates` (a change of the editor's state) and `store.selectorRuns` (a selector of a store
+text read into blocks from its start: a streaming reply reads only the text after its finished blocks again,
+`src/renderer/src/lib/model-text.ts` `streamedBlocks`), `chat.textParsedChars` (the characters of model text read into
+blocks, from wherever each read started) and `chat.textBlockRenders` (a block of model text rendered, those inside a list
+or quote included), `store.updates` (a change of the editor's state) and `store.selectorRuns` (a selector of a store
 hook run, as its component renders or as the store tells it of a change, the harness's panel probes left out;
 `src/renderer/src/store.ts`), `canvas.renders`,
 `tree.instancesOf` and `tree.instancesOfNodes` (the editor's searches of every tree for a component's placements, and

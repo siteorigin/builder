@@ -2120,7 +2120,9 @@ describe('chat metrics', () => {
         'react.commits': commits,
         'react.renders': renders * 3,
         'chat.messageRenders': renders,
-        'chat.textParses': Math.floor(renders / 2)
+        'chat.textParses': Math.floor(renders / 2),
+        'chat.textParsedChars': renders * 10,
+        'chat.textBlockRenders': renders * 2
       }
     });
     // The page's work so far, as CDP counts it: each mark later by `n` layouts and style passes, `n` ms of each time.
@@ -2179,6 +2181,7 @@ describe('chat metrics', () => {
       102,
       100 - 49
     ]);
+    expect([v('chat.at100.streamTextParsedChars'), v('chat.at100.streamTextBlockRenders')]).toEqual([(200 - 98) * 10, (200 - 98) * 2]);
     expect(got.metrics['chat.at100.eventBytes']).toEqual({ unit: 'bytes', value: 31_000 });
     expect(got.metrics['chat.at6.eventBytes']).toEqual({ unit: 'bytes', value: 8000 });
     // Every component rendered in each window, and the page's own work over it.

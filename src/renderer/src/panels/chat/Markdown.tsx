@@ -1,5 +1,5 @@
-import { type MouseEvent, type ReactNode } from 'react';
-import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../../lib/model-text';
+import { memo, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
+import { streamedBlocks, textSpans, type StreamedText, type TextBlock, type TextSpan } from '../../lib/model-text';
 import { perfCount } from '../../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../../lib/open-external';
@@ -70,7 +70,12 @@ function Inline({ text }: { text: string }) {
   return <Spans spans={textSpans(text)} />;
 }
 
-function Block({ block: b }: { block: TextBlock }) {
+/**
+ * One block of model text. Blocks a streaming reply has finished keep their object from one read to the next
+ * (streamedBlocks), so only the block still coming in renders again.
+ */
+const Block = memo(function Block({ block: b }: { block: TextBlock }) {
+  perfCount('chat.textBlockRenders');
   switch (b.kind) {
     case 'code': {
       const code = b.lines.join('\n');
@@ -144,12 +149,22 @@ function Block({ block: b }: { block: TextBlock }) {
         </p>
       );
   }
-}
+});
 
-/** Model text as the reader expects it (textBlocks). One paragraph stays inline, so a short reply is a plain line of text. */
+/**
+ * Model text as the reader expects it (textBlocks). One paragraph stays inline, so a short reply is a plain line of text.
+ * While a reply streams in, the blocks it has finished are kept and only the text after them is read again.
+ */
 export function Md({ text }: { text: string }) {
-  perfCount('chat.textParses');
-  const shown = textBlocks(text);
+  const read = useRef<StreamedText | undefined>(undefined);
+  const shown = useMemo(() => {
+    const now = streamedBlocks(text, read.current);
+    // Counted only when the text is read from its start: a streaming reply reads its finished blocks once.
+    if (!now.readFrom) perfCount('chat.textParses');
+    perfCount('chat.textParsedChars', text.length - now.readFrom);
+    read.current = now;
+    return now.blocks;
+  }, [text]);
   const [first] = shown;
   if (shown.length <= 1 && (!first || first.kind === 'p'))
     return (
