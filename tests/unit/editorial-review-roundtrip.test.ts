@@ -89,6 +89,8 @@ let aiBusy = false;
 const sessions: Session[] = [];
 const services: Service[] = [];
 afterEach(async () => {
+  // Idle again, however the test ended.
+  aiBusy = false;
   // Stopped whatever an assertion left running, before the folders it reads go.
   for (const service of services.splice(0)) await service.closed().catch(() => undefined);
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
