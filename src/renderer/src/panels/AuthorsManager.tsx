@@ -8,7 +8,7 @@ import { checkProfileUrl } from '@shared/site-identity';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { validateSegment } from '@shared/routes';
 import { authorUses, offeredAuthors, removeAuthorOps } from '../lib/bylines';
-import { claimRefusals, commitOps, useStore } from '../store';
+import { claimRefusals, commitOps, getState, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
@@ -23,7 +23,7 @@ async function save(ops: EditOperation[], label: string, revision?: number): Pro
     ),
     () => commitOps(ops, label, undefined, revision)
   );
-  return r ? null : (why ?? 'It was not saved.');
+  return r ? null : (why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.');
 }
 
 /** How many posts credit an author, in words. */
@@ -364,7 +364,10 @@ function AuthorForm({
                 onChange={(id) =>
                   void save(
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
-                    `Change ${author.name}’s portrait`
+                    `Change ${author.name}’s portrait`,
+                    // At the revision this window has when it is chosen (an import's lands later, checked for its field too): a
+                    // portrait saved meanwhile that this window has not heard of is never replaced unseen.
+                    getState().snapshot?.revision
                   ).then((why) => {
                     // The same picture again is checked, not written: nothing to say.
                     if (why && id !== author.avatar) setProblem({ field: 'save', message: why });

@@ -114,32 +114,34 @@ export function PostByline({
     setError(null);
     const opening = getState().snapshot?.workspaceKey;
     const until = performance.now() + STALE_FOR_MS;
-    const fail = (message: string) => {
+    /** Why the byline itself gave the change up, as opposed to a write the project refused (followed where it is sent). */
+    let own: string | null = null;
+    const fail = (message: string, byline = true) => {
       setError(message);
       refused();
+      if (byline) own = message;
       return false;
     };
-    let settle: (ok: boolean) => void = () => {};
+    let settle: () => void = () => {};
     // Followed from the moment it is asked for, its retries included: Publish, Save draft and closing the project wait
-    // for it (closing hears when it was not saved).
+    // for it, and closing hears when the byline gave it up. A write the project refused is followed, and told, as it is sent.
     trackApply(
-      new Promise<boolean>((r) => (settle = r)).then((ok) => (ok ? { ok: true } : { ok: false, message: 'A byline change was not saved.' }))
+      new Promise<void>((r) => (settle = r)).then(() =>
+        own ? { ok: false, message: `A byline change was not saved. ${own}` } : { ok: true }
+      )
     );
-    let saved = false;
-    /** Nothing to change: no refusal. */
-    let idle = false;
     try {
-      return (saved = await track(
+      return await track(
         (async () => {
           for (let tries = 0; ; tries++) {
             const now = getState().snapshot;
             if (!now || now.workspaceKey !== opening) return fail('The project was closed before the byline was saved.');
             const planned = plan(now.state);
-            if (!planned) return ((idle = true), false);
+            if (!planned) return false;
             if ('problem' in planned) return fail(planned.problem);
             const r = await sendAt(planned.ops, planned.label, now.revision);
             if (r?.ok) return true;
-            if (!r || r.error?.code !== 'STALE_REVISION') return fail(r?.error?.message ?? 'The byline was not changed.');
+            if (!r || r.error?.code !== 'STALE_REVISION') return fail(r?.error?.message ?? 'The byline was not changed.', false);
             // Moved on (another save landed first): worked out again once the project's newer copy is here.
             const left = until - performance.now();
             const shown = left > 0 && (await shownAt(Math.max(r.revision, now.revision + 1), now.workspaceKey, left));
@@ -147,9 +149,9 @@ export function PostByline({
             if (tries >= 3) await new Promise((done) => setTimeout(done, Math.min(50 * (tries - 2), 250)));
           }
         })()
-      ));
+      );
     } finally {
-      settle(saved || idle);
+      settle();
       busyNow.current = false;
       setBusy(false);
     }
@@ -172,7 +174,12 @@ export function PostByline({
   const GONE = { problem: 'That credit changed meanwhile. Check the byline and try again.' };
   /** Whether `now` is the byline as drawn: a change to the whole of it is made only to what the author saw. */
   const asDrawn = (now: EntryAuthorCredit[], drawn: EntryAuthorCredit[]) =>
-    now.length === drawn.length && now.every((c, i) => sameCredit(c, drawn[i]) && creditKey(nameOf(c)) === creditKey(nameOf(drawn[i])));
+    now.length === drawn.length &&
+    now.every((c, i) => {
+      const d = drawn[i];
+      // Exactly: a name respelled elsewhere ("Guest writer") is not the one the author saw.
+      return isProfileCredit(c) ? isProfileCredit(d) && d.authorId === c.authorId : !isProfileCredit(d) && d.credit === c.credit;
+    });
   const BYLINE_MOVED = { problem: 'The byline changed meanwhile. Check it and try again.' };
 
   // What the combobox offers: the directory's authors who still write and are not credited yet (for the host), then,
@@ -301,8 +308,13 @@ export function PostByline({
     if (!renaming) return;
     const { from, text } = renaming;
     if (busyNow.current) {
-      // Left while another change saves: not saved yet, so what its blur came from (Add to next publish) stops.
-      if (renameSending.current !== from) refused();
+      // Left while another change saves: a new name is not saved yet, so what its blur came from (Add to next publish)
+      // stops, and the field says why.
+      const t = text.replace(/\s+/g, ' ').trim();
+      if (renameSending.current !== from && t && t !== from) {
+        setRenaming({ from, text, error: 'Not saved yet. Press Enter to save the new name.' });
+        refused();
+      }
       return;
     }
     const t = text.replace(/\s+/g, ' ').trim();
@@ -332,7 +344,14 @@ export function PostByline({
     if (ok) {
       setRenaming(null);
       if (refocus) toRenameButton(t);
-    } else setRenaming((r) => (r && r.from === from ? { ...r, error: 'The new name was not saved.' } : r));
+    } else {
+      // Renamed or taken away elsewhere meanwhile, its field has gone: what was typed is said instead.
+      const e = getState().snapshot?.state.collections[collectionId]?.entries[entryId];
+      if (!creditsOf(e).some((c) => !isProfileCredit(c) && c.credit === from)) {
+        setRenaming(null);
+        setError(`“${from}” changed elsewhere while it was renamed, so “${t}” was not saved.`);
+      } else setRenaming((r) => (r && r.from === from ? { ...r, error: 'The new name was not saved.' } : r));
+    }
   };
 
   // The collection's default for new posts: one of the directory's authors this byline credits, who still writes.

@@ -294,6 +294,28 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await field.press('Enter');
     await shows(['Guest Writer', 'Kim Bay']);
     await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Rename Guest Writer');
+    // Respelled elsewhere while a new name is typed: the newer spelling stays, and what was typed is said.
+    await button('Rename Guest Writer').click();
+    await field.fill('Guest Author');
+    await elsewhere(
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Guest writer' }, { credit: 'Kim Bay' }] }],
+      300
+    );
+    await field.press('Enter');
+    await expect
+      .poll(() => page.locator('.post-byline .field-error').innerText())
+      .toBe('“Guest Writer” changed elsewhere while it was renamed, so “Guest Author” was not saved.');
+    await shows(['Guest writer', 'Kim Bay']);
+    // Clear takes only the byline as shown: a respelling saved before it is heard of stays.
+    await elsewhere(
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Guest WRITER' }, { credit: 'Kim Bay' }] }],
+      300
+    );
+    await page.getByRole('button', { name: 'Clear byline' }).click();
+    await expect
+      .poll(() => page.locator('.post-byline .field-error').innerText())
+      .toBe('The byline changed meanwhile. Check it and try again.');
+    expect(await credits()).toEqual([{ credit: 'Guest WRITER' }, { credit: 'Kim Bay' }]);
   });
 
   it('credits new posts in the collection to one of the byline’s authors, and to no one again', async () => {
