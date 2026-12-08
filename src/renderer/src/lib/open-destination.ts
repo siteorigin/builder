@@ -118,8 +118,8 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     const detail: ShowAuthor = { authorId: dest.authorId, ...(dest.field ? { field: dest.field } : {}) };
     // Kept for Content to take as it opens, and said to it if it is open already.
     pendingAuthor = detail;
-    // Content's top level, where Authors opens; an entry open in the writer stays open.
-    setState({ modal: null, leftTab: 'posts', contentIndex: true });
+    // Content, as it was left: Authors opens over its collections or a collection's entries alike.
+    setState({ modal: null, leftTab: 'posts' });
     requestAnimationFrame(() => {
       if (pendingAuthor !== detail) return;
       window.dispatchEvent(new CustomEvent(SHOW_AUTHOR_EVENT, { detail }));
