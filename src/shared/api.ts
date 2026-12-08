@@ -700,6 +700,58 @@ export interface VersionReview {
    * diffs (#4620): documents (a component's document and its code are two rows), media put back and other files.
    */
   items: VersionReviewItem[];
+  /**
+   * The pages, collection entries and media files the version can put back one at a time (#4619): each one it holds
+   * that is gone from the site since, or there now and different. One the version doesn't hold is never listed.
+   */
+  restorable: VersionRestoreItem[];
+}
+
+/** A page, collection entry or media file a saved version can put back on its own, from its review (#4619). */
+export interface VersionRestoreItem {
+  kind: 'page' | 'entry' | 'media';
+  /** Its project path: the page's or entry's document, or the media file. It names the item to restore. */
+  path: string;
+  /** Its title as the version has it, or a media file's own name. */
+  title: string;
+  /** Where it is: a page's address, an entry's collection, the folder of a media file. */
+  detail: string;
+  /** `back`: gone from the site since the version was saved; `changed`: there now and different. */
+  status: 'back' | 'changed';
+  /**
+   * What the site holds there now, as the restore checks it was reviewed: the SHA-256 of the document's text or of the
+   * file's bytes, null when there is none.
+   */
+  current: string | null;
+  /** Why it can't be put back on its own, when that is known from the review. */
+  problem?: string;
+  /** Putting it back changes the site's design, which Content mode refuses (#2403). */
+  design: boolean;
+}
+
+/** Which item of a saved version to restore on its own (#4619), as its review saw it. */
+export interface VersionItemTarget {
+  /** VersionRestoreItem.path. */
+  path: string;
+  /** VersionRestoreItem.current: anything else there now is a change since the review, and nothing is restored. */
+  current: string | null;
+  /** The author agreed to replace the media file there now with the version's. */
+  replace?: boolean;
+}
+
+export interface RestoreVersionItemResult {
+  ok: boolean;
+  /** Why it was refused; on success, anything the author should still know (a file the disk couldn't confirm stored). */
+  message?: string;
+  revision?: number;
+  /** The History step that put back a page or entry, for its Undo. */
+  entryId?: string;
+  /** The saved version that holds the media file the restore replaced: Undo can't bring a file back. */
+  backup?: { id: string; name: string };
+  /** The item changed since the version was reviewed: review it again. */
+  stale?: boolean;
+  /** The item already matched the version, so nothing changed. */
+  unchanged?: boolean;
 }
 
 /** One file that differs between the site now and a saved version, as its review lists it to expand (#4620). */
@@ -4359,6 +4411,12 @@ export interface BuilderApi {
       reviewed: { files: string[]; replaced: string[]; others?: string[] },
       workspaceKey: string
     ): Promise<RestoreVersionResult>;
+    /**
+     * Put back one page, collection entry or media file of saved version `id` as reviewed at `revision` (#4619), leaving
+     * the rest of the site as it is: a page or entry as one Undo step, a media file after saving the one it replaces as
+     * a version. One changed since the review is `stale`.
+     */
+    restoreVersionItem(id: string, revision: number, target: VersionItemTarget, workspaceKey: string): Promise<RestoreVersionItemResult>;
     /** Give saved version `id` a new name; what it holds and when it was saved stay. */
     renameVersion(id: string, name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Pin saved version `id`, which protects it from being deleted, or unpin it (#2405). */

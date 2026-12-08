@@ -8,9 +8,11 @@ import type {
   AiTurnReview,
   SavedInsertPlace,
   SavedInsertResult,
+  RestoreVersionItemResult,
   RestoreVersionResult,
   StorageInfo,
   VersionDiff,
+  VersionItemTarget,
   VersionReview,
   ComponentCopy,
   HistoryExpectation,
@@ -657,6 +659,14 @@ export class EditingCoordinator {
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     return s.restoreVersion(id, revision, reviewed);
+  }
+
+  /** Put back one page, entry or media file of saved version `id` as reviewed at `revision` (#4619), in the opening `key` only. */
+  async restoreVersionItem(id: string, revision: number, target: VersionItemTarget, key: string): Promise<RestoreVersionItemResult> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    return s.restoreVersionItem(id, revision, target);
   }
 
   /** Rename saved version `id` in the opening `key` only. */

@@ -2518,7 +2518,8 @@ describe('the saved version wording', () => {
     others: [],
     missing: [],
     unchanged: false,
-    items: []
+    items: [],
+    restorable: []
   };
 
   it('names pages first, at most four a line, then what else changes', () => {

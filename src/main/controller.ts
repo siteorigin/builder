@@ -38,10 +38,12 @@ import type {
   LocalWorkspaceState,
   ProjectSnapshot,
   RecheckExportResult,
+  RestoreVersionItemResult,
   RestoreVersionResult,
   RetrySaveResult,
   StorageInfo,
   VersionDiff,
+  VersionItemTarget,
   VersionReview,
   SavedVersionPage,
   WebCopyPlan,
@@ -1322,6 +1324,10 @@ export class Controller {
     key: string
   ): Promise<RestoreVersionResult> {
     return this.editing.restoreVersion(id, revision, reviewed, key);
+  }
+
+  restoreVersionItem(id: string, revision: number, target: VersionItemTarget, key: string): Promise<RestoreVersionItemResult> {
+    return this.editing.restoreVersionItem(id, revision, target, key);
   }
 
   renameVersion(id: string, name: string, key: string): Promise<{ ok: boolean; message?: string }> {

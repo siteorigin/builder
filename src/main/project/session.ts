@@ -19,6 +19,7 @@ import type {
   FileText,
   MissingAssetFiles,
   PackageUsage,
+  RestoreVersionItemResult,
   RestoreVersionResult,
   RetrySaveResult,
   SavedCopy,
@@ -26,6 +27,7 @@ import type {
   StorageInfo,
   UnversionedWork,
   VersionDiff,
+  VersionItemTarget,
   VersionReview,
   VersionsInfo
 } from '@shared/api';
@@ -3289,6 +3291,10 @@ export class ProjectSession extends EventEmitter {
     stopped?: () => boolean
   ): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersionForRun(this.host, runId, id, expectedRevision, reviewed, stopped);
+  }
+  /** Put back one page, collection entry or media file of saved version `id`, as reviewed at `expectedRevision` (#4619). */
+  restoreVersionItem(id: string, expectedRevision: number, target: VersionItemTarget): Promise<RestoreVersionItemResult> {
+    return savedVersions.restoreVersionItem(this.host, id, expectedRevision, target);
   }
   private restoreNow(
     id: string,

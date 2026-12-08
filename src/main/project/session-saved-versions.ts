@@ -5,7 +5,7 @@
  */
 import { type Stats, existsSync, constants as fsConstants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { type PageDoc, type ProjectState, SCHEMA_VERSION, type SiteDoc } from '@shared/types';
+import { type EntryDoc, type PageDoc, type ProjectState, SCHEMA_VERSION, type SiteDoc } from '@shared/types';
 import { BRIEF_FILE } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
@@ -15,13 +15,16 @@ import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type {
   AiTurnReview,
   CloudCopy,
+  RestoreVersionItemResult,
   RestoreVersionResult,
   TurnLaterChange,
   FileText,
   UnversionedWork,
   VersionDiff,
+  VersionItemTarget,
   VersionReview,
   VersionReviewItem,
+  VersionRestoreItem,
   VersionsInfo
 } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -29,7 +32,7 @@ import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName } from '@engine/tree';
 import { lockedChange } from '@engine/locks';
 import { findRemoval, restoreRemoval } from '@engine/restore';
-import { revertedReview, reviewOnlyChange, withReview } from '@engine/translation-review';
+import { revertedReview, reviewOnlyChange, settleTranslationReview, withReview } from '@engine/translation-review';
 import { pageLinkUses } from '@engine/page-links';
 import { foreignSyncedEntry, strandedSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
@@ -41,10 +44,24 @@ import {
   type Diagnostic,
   diagnosticKey,
   introducedDiagnostics,
+  refusalText,
   stopsExportOnly,
   validateState
 } from '@pipeline/validate';
-import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
+import { isSyncedCollection } from '@shared/collections';
+import {
+  collectionClashMessage,
+  collectionTranslationClashes,
+  translationClash,
+  translationClashMessage,
+  translationGroup
+} from '@shared/languages';
+import { newPageAt, parentFirstOrder } from '@shared/page-tree';
+import { movePages } from '@engine/apply-pages';
+import { claimRoute } from '@engine/apply-helpers';
+import { isDraftPage } from '@engine/published-state';
+import { fileName } from '@shared/version-review';
 import { IMPORTED_MEDIA_FILE as IMPORTED_ASSET_RE, assetSearchText, assetToken, libraryFiles } from './asset-files';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { componentSources } from '../codecheck';
@@ -62,7 +79,7 @@ import {
   siteBases,
   stepChanges
 } from './turn-review';
-import { atomicWrite, removeDurable, safeJoin, sha, toJson } from './fsutil';
+import { atomicWrite, removeDurable, RenameConflict, safeJoin, sha, toJson, WriteNotDurable } from './fsutil';
 import { isRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
@@ -1231,10 +1248,18 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       others: [],
       missing: Object.keys(v.media).filter((p) => v.media[p] === null),
       unchanged: false,
-      items: []
+      items: [],
+      restorable: []
     };
     const plan = await session.restorePlan(v);
-    if (!plan.ok) return { ok: true, review: { ...review, problem: plan.message } };
+    if (!plan.ok) {
+      // The whole of it can't go back (a component's code, a file behind a link), but a page, an entry or a file of it
+      // may on its own.
+      const read = await savedSite(session, v, 'restored');
+      const files = await filesOnTheirOwn(session, v);
+      const items = await reviewItems(session, read.ok ? read.state : null, read.ok ? stateToDocs(read.state) : new Map(), files);
+      return { ok: true, review: { ...review, problem: plan.message, restorable: items } };
+    }
     const title = (s: ProjectState, pageId: string) => s.pages[pageId]?.title?.trim() || 'Untitled page';
     // A component is its document and, for authored code, its source file: it changes when either does, compared as
     // the files restore writes, never as the definitions in memory, whose keys can come in another order (#2281).
@@ -1316,6 +1341,7 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       else review.sources.changed.push(sourceName(plan.state, id));
     }
     review.components = components.size;
+    review.restorable = await reviewItems(session, plan.state, plan.docs, plan.files);
     review.files = plan.files.map((f) => f.path);
     review.replaced = plan.files.filter((f) => f.replaces).map((f) => f.path);
     review.left = plan.left;
@@ -1438,6 +1464,412 @@ export function versionDiff(session: SavedVersionsHost, id: string, path: string
     }
     return { ok: false, message: 'That file is not part of this saved version’s review.' };
   }, false);
+}
+
+/**
+ * What a review of a version offers to put back one at a time (#4619), in the order it shows them: the pages and
+ * entries of its site `saved` (`docs`, its documents) that differ from the project's now, and its media `files` that
+ * would go back.
+ */
+async function reviewItems(
+  session: SavedVersionsHost,
+  saved: ProjectState | null,
+  docs: Map<string, string>,
+  files: ReadonlyArray<{ path: string; replaces: boolean }>
+): Promise<VersionRestoreItem[]> {
+  const items: VersionRestoreItem[] = [];
+  // Its documents can't be read (null): only its files, which are read one by one, are offered.
+  for (const [p, text] of saved ? docs : []) {
+    if (!saved || session.docs.get(p) === text) continue;
+    const pageId = p.match(PAGE_DOC)?.[1];
+    const at = pageId === undefined ? collectionPathOf(p) : null;
+    const item =
+      pageId !== undefined
+        ? pageItem(session, saved, p, pageId)
+        : at?.entryId !== undefined
+          ? entryItem(session, saved, p, at.collectionId, at.entryId)
+          : null;
+    if (item) items.push(item);
+  }
+  for (const f of files) items.push(await mediaItem(session, f.path, f.replaces));
+  const kinds = ['page', 'entry', 'media'];
+  return items.sort(
+    (a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.title.localeCompare(b.title) || a.path.localeCompare(b.path)
+  );
+}
+
+/**
+ * The media files of `v` that could go back one at a time when the whole of it can't (restorePlan refused it): each
+ * checked as restorePlan checks it, and one it would refuse for (a folder in its place, a link on the way, a copy that
+ * can't be read) left out rather than holding up the rest.
+ */
+async function filesOnTheirOwn(session: SavedVersionsHost, v: SavedVersion): Promise<Array<{ path: string; replaces: boolean }>> {
+  const out: Array<{ path: string; replaces: boolean }> = [];
+  for (const [path, h] of Object.entries(v.media)) {
+    if (h === null || !heldAsMedia(path) || session.generated.files[path]) continue;
+    try {
+      const abs = safeJoin(session.dir, path);
+      const st = await fs.lstat(abs).catch(() => null);
+      if (st && !st.isFile()) continue;
+      if (st && sha(await fs.readFile(abs)) === h) continue;
+      if (await linkOnTheWay(session.dir, path)) continue;
+      await session.versions.readFile(v, path, h);
+      out.push({ path, replaces: !!st });
+    } catch {
+      // Left out: restoring it on its own would be refused just the same.
+    }
+  }
+  return out;
+}
+
+/** A page of saved version state `saved` at document `path` as an item its review offers to put back (#4619), or null. */
+function pageItem(session: SavedVersionsHost, saved: ProjectState, path: string, pageId: string): VersionRestoreItem | null {
+  const page = Object.hasOwn(saved.pages, pageId) ? saved.pages[pageId] : undefined;
+  if (!page) return null;
+  const now = Object.hasOwn(session.state.pages, pageId) ? session.state.pages[pageId] : undefined;
+  // Only its translation review differs (records of its other versions now, which a restore keeps): nothing to put back.
+  if (now && reviewOnlyChange(now, page)) return null;
+  const text = session.docs.get(path);
+  return {
+    kind: 'page',
+    path,
+    title: page.title?.trim() || 'Untitled page',
+    detail: page.route,
+    status: now ? 'changed' : 'back',
+    current: text === undefined ? null : sha(text),
+    // A page is its layout as well as its words.
+    design: true
+  };
+}
+
+/** An entry of saved version state `saved` at document `path` as an item its review offers to put back (#4619), or null. */
+function entryItem(
+  session: SavedVersionsHost,
+  saved: ProjectState,
+  path: string,
+  collectionId: string,
+  entryId: string
+): VersionRestoreItem | null {
+  const was = Object.hasOwn(saved.collections, collectionId) ? saved.collections[collectionId] : undefined;
+  const entry = was && Object.hasOwn(was.entries, entryId) ? was.entries[entryId] : undefined;
+  if (!was || !entry) return null;
+  const col = Object.hasOwn(session.state.collections, collectionId) ? session.state.collections[collectionId] : undefined;
+  const now = col && Object.hasOwn(col.entries, entryId) ? col.entries[entryId] : undefined;
+  const text = session.docs.get(path);
+  const name = (col ?? was).settings.name?.trim() || collectionId;
+  return {
+    kind: 'entry',
+    path,
+    title: entry.title?.trim() || 'Untitled entry',
+    detail: name,
+    status: now ? 'changed' : 'back',
+    current: text === undefined ? null : sha(text),
+    ...(entryProblem(col, name) ? { problem: entryProblem(col, name)! } : {}),
+    design: entryDesign(now, entry)
+  };
+}
+
+/** Why an entry can't go back into collection `col` (named `name`) on its own, or null. */
+function entryProblem(col: ProjectState['collections'][string] | undefined, name: string): string | null {
+  if (!col) return `Its collection, “${name}”, is no longer in the site. Restore the whole version to bring it back.`;
+  if (isSyncedCollection(col.settings))
+    return `“${name}” is synced from an external source, so its entries are read-only here. Change them in the source.`;
+  return null;
+}
+
+/** Putting `entry` back in place of `now` changes more than its content: where it was imported from is the site's setup (#2403). */
+const entryDesign = (now: EntryDoc | undefined, entry: EntryDoc) => !sameValue(now?.imported, entry.imported);
+
+/** A media file a restore of the version would put back (restorePlan's `files`) as an item its review offers (#4619). */
+async function mediaItem(session: SavedVersionsHost, path: string, replaces: boolean): Promise<VersionRestoreItem> {
+  const slash = path.lastIndexOf('/');
+  return {
+    kind: 'media',
+    path,
+    title: fileName(path),
+    detail: slash > 0 ? path.slice(0, slash) : '',
+    status: replaces ? 'changed' : 'back',
+    current: replaces ? await currentHash(session, path) : null,
+    design: mediaDesignProblem(session.state, path) !== null
+  };
+}
+
+/**
+ * Why putting the version's bytes at media file `path` (in place of the file there, or where there is none) changes
+ * the site's design, or null when it changes only content: as Content mode (#2403) has a picture replaced
+ * (asset.replace), for every library image the file is part of. A file of a font, a document or no library item at
+ * all is the design's.
+ */
+function mediaDesignProblem(state: ProjectState, path: string): string | null {
+  const owners = Object.entries(state.assets.assets).filter(
+    ([, a]) => a && (a.file === path || a.variants?.some((x) => x.file === path) || a.edit?.source?.file === path)
+  );
+  const design = `Putting back ${fileName(path)} changes the site’s design.`;
+  if (!owners.length) return design;
+  for (const [assetId] of owners)
+    if (
+      contentModeRefusal({ ...state, manifest: { ...state.manifest, editingMode: 'content' } }, [
+        { type: 'asset.replace', assetId, withAssetId: assetId }
+      ])
+    )
+      return design;
+  return null;
+}
+
+/**
+ * Put back one page, collection entry or media file of saved version `id` on its own (#4619), as its review at
+ * `expectedRevision` saw it (`target`), leaving the rest of the site as it is. A page or entry is saved as one ordinary
+ * History step that Undo takes back; a media file is written in place, after the file there now is kept in a saved
+ * version of its own (Undo changes documents only). Anything at the target other than what the review saw, or a
+ * project changed since, is `stale`: nothing is restored, and the review is worked out again.
+ */
+export function restoreVersionItem(
+  session: SavedVersionsHost,
+  id: string,
+  expectedRevision: number,
+  target: VersionItemTarget
+): Promise<RestoreVersionItemResult> {
+  return session.serialize(async () => {
+    const why = await session.versionsBlocked();
+    if (why) return { ok: false, message: why };
+    const v = session.versions.versions.find((x) => x.id === id);
+    if (!v) return { ok: false, message: 'That saved version is no longer there.' };
+    if (expectedRevision !== session.revision) return ITEM_STALE;
+    const page = target.path.match(PAGE_DOC)?.[1];
+    const entry = collectionPathOf(target.path);
+    if (page !== undefined || entry?.entryId !== undefined) return restoreDocItem(session, v, target);
+    return restoreMediaItem(session, v, target);
+  });
+}
+
+const ITEM_STALE: RestoreVersionItemResult = {
+  ok: false,
+  stale: true,
+  message: 'That changed since this version was reviewed. Check the review again before restoring it.'
+};
+
+/** restoreVersionItem for a page or entry: the version's document in place of the project's, as one History step. */
+async function restoreDocItem(session: SavedVersionsHost, v: SavedVersion, target: VersionItemTarget): Promise<RestoreVersionItemResult> {
+  const refuse = (message: string): RestoreVersionItemResult => ({ ok: false, message });
+  const text = session.docs.get(target.path);
+  if ((text === undefined ? null : sha(text)) !== target.current) return ITEM_STALE;
+  const read = await savedSite(session, v, 'restored');
+  if (!read.ok) return refuse(read.message);
+  const saved = read.state;
+  const state = session.state;
+  const pageId = target.path.match(PAGE_DOC)?.[1];
+  let next: ProjectState;
+  let name: string;
+  let content = false;
+  if (pageId !== undefined) {
+    const page = Object.hasOwn(saved.pages, pageId) ? saved.pages[pageId] : undefined;
+    if (!page) return refuse(`“${v.name}” has no such page to restore.`);
+    name = page.title?.trim() || 'Untitled page';
+    // A page is its layout as well as its words, which Content mode (#2403) never brings back.
+    if (contentModeOn(state)) return refuse(`Restoring “${name}” brings back its design too. ${CONTENT_MODE_UNLOCK}`);
+    const was = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+    // What its other versions in other languages are waiting on is about them as they are now: the page keeps its
+    // records, and they are worked out again from what the restore changes, as after an edit of it.
+    const doc: PageDoc = { ...page };
+    if (was?.translationReview) doc.translationReview = was.translationReview;
+    else delete doc.translationReview;
+    if (was && sameValue(was, doc)) return { ok: true, unchanged: true, revision: session.revision };
+    next = { ...state, pages: { ...state.pages, [pageId]: doc } };
+    // Back at an address it had, or published there again: an old address kept working there (for it, after it moved,
+    // or for another page) is taken over, and one it leaves is kept working for it, as moving it there or publishing it
+    // (page.update) does. A draft leaves an old address kept at its own working.
+    const moved = was !== undefined && doc.route !== was.route;
+    const claims = !isDraftPage(next, doc) && (!was || isDraftPage(state, was));
+    if (moved || claims) {
+      next.site = { ...state.site, ...(Array.isArray(state.site.redirects) ? { redirects: [...state.site.redirects] } : {}) };
+      if (moved) movePages(next, [{ pageId, from: was.route, to: doc.route }]);
+      else claimRoute(next, doc.route);
+    }
+    // Gone since: listed again where a new page at its address goes, inside the page above it, and with the pages
+    // inside it that stayed after it, as the Pages list has them.
+    if (!next.site.pageOrder.includes(pageId)) {
+      const order = [...next.site.pageOrder];
+      const at = newPageAt(Object.values(next.pages), order, doc.route);
+      order.splice(at < 0 ? order.length : at, 0, pageId);
+      const routeOf = (id: string) => (Object.hasOwn(next.pages, id) ? next.pages[id].route : undefined);
+      next.site = { ...next.site, pageOrder: parentFirstOrder(order, routeOf) ?? order };
+    }
+    // Two versions of one page in the same language can't be told apart, which an edit is refused for too.
+    const group = translationGroup(doc);
+    const clash = group && !translationClash(state, group) ? translationClash(next, group) : null;
+    if (clash) return refuse(`“${name}” can’t be restored on its own: ${translationClashMessage(clash)}`);
+    settleTranslationReview(state, next);
+  } else {
+    const { collectionId, entryId } = collectionPathOf(target.path)!;
+    const was = Object.hasOwn(saved.collections, collectionId) ? saved.collections[collectionId] : undefined;
+    const entry = was && Object.hasOwn(was.entries, entryId!) ? was.entries[entryId!] : undefined;
+    if (!was || !entry) return refuse(`“${v.name}” has no such entry to restore.`);
+    name = entry.title?.trim() || 'Untitled entry';
+    const col = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+    const problem = entryProblem(col, (col ?? was).settings.name?.trim() || collectionId);
+    if (problem || !col) return refuse(`“${name}” can’t be restored on its own. ${problem}`);
+    const now = Object.hasOwn(col.entries, entryId!) ? col.entries[entryId!] : undefined;
+    if (contentModeOn(state)) {
+      if (entryDesign(now, entry))
+        return refuse(`Restoring “${name}” changes where it was imported from, which is part of the site’s setup. ${CONTENT_MODE_UNLOCK}`);
+      // A post's words and pictures, published or not: content, which Content mode lets through and Undo takes back in it.
+      content = true;
+    }
+    // Its collection is local now (detached from its source since): nothing says the entry came from one, as detaching
+    // leaves its entries.
+    const restored: EntryDoc = { ...entry };
+    delete restored.source;
+    if (now && sameValue(now, restored)) return { ok: true, unchanged: true, revision: session.revision };
+    // Gone since: listed again last, as a new entry is, when the collection keeps an order of its own.
+    const order = col.settings.entryOrder;
+    const settings =
+      !now && Array.isArray(order) && !order.includes(entryId!) ? { ...col.settings, entryOrder: [...order, entryId!] } : col.settings;
+    next = {
+      ...state,
+      collections: { ...state.collections, [collectionId]: { settings, entries: { ...col.entries, [entryId!]: restored } } }
+    };
+  }
+  // A post crediting an author the directory no longer has, or a version in a language another of its translations
+  // has taken since: refused, as an edit is.
+  const unnamed = newAuthorReferencesProblem(state, next);
+  if (unnamed) return refuse(`“${name}” can’t be restored on its own: ${unnamed}`);
+  const clashes = collectionTranslationClashes(next);
+  if (clashes.length) {
+    const had = new Set(collectionTranslationClashes(state).map((c) => c.key));
+    const added = clashes.find((c) => !had.has(c.key));
+    if (added) return refuse(`“${name}” can’t be restored on its own: ${collectionClashMessage(added.clash)}`);
+  }
+  // What it brings back must still make sense with everything changed since: a component or image it uses may be gone,
+  // its address taken by another page, a grouping it is filed under removed. Refused for that as an edit is.
+  const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));
+  if (introduced.length) return refuse(`“${name}” can’t be restored on its own: ${refusalText(next, introduced)}`);
+  // Those checks read the project as loaded. A document changed on disk and not loaded yet (this one, even to just
+  // what the restore writes, or one they read) makes them stale: the review is worked out again once it has loaded.
+  const unloaded = await session.unloadedEdit(new Set());
+  if (unloaded)
+    return { ...ITEM_STALE, message: `${unloaded} changed outside the app, so nothing was restored. Try again once it has loaded.` };
+  let ev: SessionEvent;
+  try {
+    ev = await session.persist(next, {
+      label: `Restore “${shortName(name)}” from “${shortName(v.name)}”`,
+      source: 'user',
+      // Until it is written, so an edit made outside the app meanwhile still holds it up.
+      wholeProject: true,
+      ...(content ? { contentMode: true } : {})
+    });
+  } catch (e) {
+    // Changed on disk and not loaded yet, with nothing written: the review is worked out again once it has been.
+    if (e instanceof DiskConflictError && !session.unsettled) return { ...ITEM_STALE, message: session.diskConflict(e).message };
+    throw e;
+  }
+  return { ok: true, revision: session.revision, entryId: ev.entryId };
+}
+
+/**
+ * restoreVersionItem for a media file: the version's bytes written at its path. One there now, the author agreed to
+ * replace (`target.replace`), is kept first in a saved version of its own, which can put it back.
+ */
+async function restoreMediaItem(session: SavedVersionsHost, v: SavedVersion, target: VersionItemTarget): Promise<RestoreVersionItemResult> {
+  const refuse = (message: string): RestoreVersionItemResult => ({ ok: false, message });
+  const { path } = target;
+  const file = fileName(path);
+  if (!Object.hasOwn(v.media, path)) return refuse(`“${v.name}” doesn’t hold ${path}.`);
+  const h = v.media[path];
+  if (h === null) return refuse(`${file} was missing from the project folder when “${v.name}” was saved, so it can’t be restored from it.`);
+  if (!heldAsMedia(path) || session.generated.files[path] || session.generated.pending?.[path])
+    return refuse(`SiteOrigin Builder writes ${path} itself, so it isn’t restored from a version.`);
+  let abs: string;
+  try {
+    abs = safeJoin(session.dir, path);
+  } catch (e) {
+    // Out of the project (a link on the way that leads out of it now): the review offered none such.
+    return { ...ITEM_STALE, message: `${path} can’t be put back: ${(e as Error).message}` };
+  }
+  // Never through a link inside the project, which could lead into its own `.git` or `.siteorigin`. The review offered
+  // none reached so: one there now is a change since.
+  if (await linkOnTheWay(session.dir, path))
+    return { ...ITEM_STALE, message: `${path} is reached through a link now, so it can’t be put back.` };
+  const hashNow = () => fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  let before: string | null;
+  try {
+    const st = await fs.lstat(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+    if (st && !st.isFile()) return { ...ITEM_STALE, message: `${path} is not a file now, so it can’t be put back.` };
+    before = st ? await hashNow() : null;
+  } catch (e) {
+    return refuse(`${path} could not be read, so nothing was restored: ${(e as Error).message}`);
+  }
+  if (before !== target.current) return ITEM_STALE;
+  if (before === h) return { ok: true, unchanged: true, revision: session.revision };
+  if (before && !target.replace)
+    return refuse(`${file} in the project folder is different now. Nothing was restored: confirm replacing it first.`);
+  if (contentModeOn(session.state)) {
+    const design = mediaDesignProblem(session.state, path);
+    if (design) return refuse(`${design} ${CONTENT_MODE_UNLOCK}`);
+  }
+  let bytes: Buffer;
+  try {
+    bytes = await session.versions.readFile(v, path, h);
+  } catch (e) {
+    return refuse((e as Error).message);
+  }
+  let backup: SavedVersion | undefined;
+  if (before) {
+    // The file there now is kept with the site as it is, so the way back outlasts this review.
+    const unloaded = await session.unloadedEdit(new Set());
+    if (unloaded) return refuse(`${unloaded} changed outside the app. Try again in a moment.`);
+    let kept: SavedVersion;
+    try {
+      kept = await session.captureAuto(`Before restoring “${shortName(file)}”`, { also: [path] });
+    } catch (e) {
+      return refuse(`${file} could not be saved first, so nothing was restored. ${(e as Error).message}`);
+    }
+    // Changed while it was being kept (and maybe back since): the copy kept isn't what would be replaced.
+    if (kept.media[path] !== before)
+      return { ...ITEM_STALE, message: `${path} changed while it was being saved, so nothing was restored.` };
+    try {
+      backup = await session.listAuto(kept);
+    } catch (e) {
+      return refuse(`${file} could not be saved first, so nothing was restored. ${(e as Error).message}`);
+    }
+  }
+  const way = backup ? { backup: { id: backup.id, name: backup.name } } : {};
+  // Only while the file is still what was looked at, as close to the write as can be.
+  const still = async () => (await hashNow()) === before && !(await linkOnTheWay(session.dir, path));
+  let wrote = false;
+  let unsure: string | undefined;
+  try {
+    await session.publishing(async () => {
+      if (!(await session.stillOwner())) throw new RestoreStopped(session.readOnly?.reason ?? LOCK_UNCHECKED);
+      try {
+        wrote = await atomicWrite(abs, bytes, { beforeReplace: still, retryCheck: still });
+      } catch (e) {
+        // In place, though the disk couldn't confirm it is stored: restored all the same, and said so.
+        if (!(e instanceof WriteNotDurable)) throw e;
+        wrote = true;
+        unsure = e.message;
+      }
+      if (!wrote) return;
+      session.landing?.add(path);
+      await session.refreshAssetFiles().catch(() => false);
+    });
+  } catch (e) {
+    if (e instanceof RestoreStopped) return { ...refuse(e.message), ...way };
+    if (e instanceof RenameConflict) return { ...ITEM_STALE, message: e.message, ...way };
+    return { ...refuse(`${file} could not be restored: ${(e as Error).message}`), ...way };
+  }
+  if (!wrote) return { ...ITEM_STALE, message: `${path} changed while it was being restored, so nothing was restored.`, ...way };
+  try {
+    session.emit('changed', {
+      revision: session.revision,
+      changedDocs: [],
+      changedFiles: [path],
+      label: `Restore ${file} from “${shortName(v.name)}”`,
+      source: 'user'
+    } satisfies SessionEvent);
+  } catch {
+    /* restored all the same */
+  }
+  return { ok: true, revision: session.revision, ...way, ...(unsure ? { message: unsure } : {}) };
 }
 
 /**

@@ -113,7 +113,8 @@ const review = (items: object[]) => ({
   others: [],
   missing: [],
   unchanged: false,
-  items
+  items,
+  restorable: []
 });
 const HOME = { path: 'siteorigin/pages/home.json', label: 'Page “Home”', change: 'changed' };
 const LOGO = { path: 'static/assets/logo.png', label: 'static/assets/logo.png', change: 'changed' };
