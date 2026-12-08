@@ -207,6 +207,16 @@ describe('site kits', () => {
     // With the kinds of site each is for, and its own search words, for a gallery to filter and search kits by (#5057).
     expect(offered[0]).toMatchObject({ siteTypes: ['portfolio', 'publication'], tags: ['studio', 'makers'] });
     expect(offered.filter((o) => !o.kit).every((o) => o.siteTypes === undefined && o.tags === undefined)).toBe(true);
+    // A kit naming neither still offers both, empty, so a filter reads every kit the same way.
+    const themes = listThemes();
+    const theme = getTheme('foundation');
+    const bare = { ...theme.siteKits![0], id: 'bare', siteTypes: undefined, tags: undefined };
+    try {
+      registerPacks([...themes.filter((t) => t.id !== 'foundation'), { ...theme, siteKits: [...theme.siteKits!, bare] }]);
+      expect(startersFor('foundation').find((o) => o.id === 'bare')).toMatchObject({ kit: true, siteTypes: [], tags: [] });
+    } finally {
+      registerPacks(themes);
+    }
     expect(starterProblem('mini', 'foundation')).toBeNull();
     expect(starterProblem('missing', 'foundation')).toMatch(/no starting point/);
   });

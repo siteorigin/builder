@@ -30,8 +30,19 @@ describe('the editor’s English messages', () => {
   });
 
   it('label each kind of site a kit is for, and no other (#5057)', () => {
-    const labelled = Object.keys(ENGLISH_CATALOGS.welcome).filter((k) => k.startsWith('siteType.'));
-    expect(labelled).toEqual(SITE_TYPES.map((id) => `siteType.${id}`));
+    const labelled = Object.entries(ENGLISH_CATALOGS.welcome).filter(([k]) => k.startsWith('siteType.'));
+    expect(Object.fromEntries(labelled)).toEqual({
+      'siteType.business': 'Business and services',
+      'siteType.portfolio': 'Portfolio and creative work',
+      'siteType.publication': 'Blog and publication',
+      'siteType.hospitality': 'Restaurants, cafés and venues',
+      'siteType.shop': 'Shop',
+      'siteType.community': 'Community and nonprofit',
+      'siteType.personal': 'Personal',
+      'siteType.product': 'Product and app',
+      'siteType.other': 'Other'
+    });
+    expect(labelled.map(([k]) => k).sort()).toEqual(SITE_TYPES.map((id) => `siteType.${id}`).sort());
   });
 });
 
