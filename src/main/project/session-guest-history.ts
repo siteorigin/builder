@@ -25,7 +25,7 @@ import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { contentModeOn } from '@pipeline/content-mode';
 import { diagnosticKey } from '@pipeline/validate';
-import { DOC_DIR, collectionPathOf, collectionsFromDocs, docsToState, shareUnchanged } from './documents';
+import { CUSTOM_SOURCE_RE, DOC_DIR, collectionPathOf, collectionsFromDocs, docsToState, shareUnchanged } from './documents';
 import { sha, toJson } from './fsutil';
 import { DiskConflictError, FATAL_CODES, GuardRefusal } from './session-shared';
 import type { SavedVersionsHost } from './session-saved-versions';
@@ -101,15 +101,15 @@ export interface GuestHistoryAsk {
   /**
    * Why the guest may not take back or put back `entry` now: its access narrowed since it made it, or what it may
    * change is no longer what it changed. Asked with the project as the edit itself found it (`before`) and left it
-   * (`after`), whichever way this step goes, the project as this step would leave it (`next`), and whether a design
-   * (any component's definition or code) has changed since the guest made the edit (`redesigned`): then what this step
-   * brings back of a contact form may send its messages somewhere it did not when the guest took it away.
+   * (`after`), whichever way this step goes, the project as this step would leave it (`next`), and for an Undo once a
+   * step since has changed a design (a component's definition or code), `next` with the designs as the edit found
+   * them (`then`, else null): what the Undo brings back of a contact form must send its messages as it did then.
    */
   refusal: (
     entry: HistoryEntry,
     edit: { before: ProjectState; after: ProjectState },
     next: ProjectState,
-    redesigned: boolean
+    then: ProjectState | null
   ) => ToolError | null;
   /** The grant asked again as the last thing before anything is written (CommitOptions.guard). */
   guard: (next: ProjectState | null) => ToolError | null;
@@ -218,6 +218,33 @@ function anchorTaken(state: ProjectState, next: ProjectState): string | null {
   return null;
 }
 
+/** A design's own document: a component's definition, or the code of one written for the site. */
+const isDesign = (path: string) => path.startsWith(`${DOC_DIR}/components/`) || CUSTOM_SOURCE_RE.test(path);
+
+/**
+ * The project an Undo of `entry` would leave (`docs`, as `next`), with every design a step applied since has changed
+ * (its definition or code) as the guest's edit found it, or null when none has changed: each such document as the first
+ * of those steps found it. A guest never changes a design, so that is how the edit left it, and found it.
+ */
+async function designsThen(
+  session: SavedVersionsHost,
+  entry: HistoryEntry,
+  docs: Map<string, string>,
+  next: ProjectState
+): Promise<ProjectState | null> {
+  const made = session.history.entries.findIndex((e) => e.id === entry.id);
+  const back = new Map<string, string | null>();
+  for (const e of session.history.entries.slice(made + 1, session.history.cursor))
+    for (const [path, d] of Object.entries(e.docs)) if (isDesign(path) && !back.has(path)) back.set(path, d.before);
+  if (!back.size) return null;
+  const then = new Map(docs);
+  for (const [path, hash] of back) {
+    if (hash === null) then.delete(path);
+    else then.set(path, await session.getBlob(hash));
+  }
+  return docsToState(then, next);
+}
+
 /**
  * Take a guest's Undo or Redo (see the file's comment): the step it was offered, put back or taken back on its own as a
  * new step of History that names the guest, or refused with nothing changed. Refused while the AI holds the project or
@@ -316,11 +343,13 @@ export function stepGuestHistory(session: SavedVersionsHost, ask: GuestHistoryAs
       return refuse('CONFLICT', `Nothing was ${verb}: something else now uses the anchor “#${anchor}” that “${label}” would bring back.`);
     // The guest's edit itself, made again over what the project holds now: without it (as this Undo leaves the project,
     // or as it stands before this Redo) and with it.
-    const made = session.history.entries.findIndex((e) => e.id === entry.id);
-    const redesigned = session.history.entries
-      .slice(made + 1, session.history.cursor)
-      .some((e) => Object.keys(e.docs).some((p) => p.startsWith(`${DOC_DIR}/components/`)));
-    const refused = ask.refusal(entry, undoing ? { before: next, after: state } : { before: state, after: next }, next, redesigned);
+    let then: ProjectState | null = null;
+    try {
+      then = undoing ? await designsThen(session, entry, docs, next) : null;
+    } catch {
+      return refuse('CONFLICT', `Nothing was ${verb}: the host’s History no longer holds what “${label}” changed.`);
+    }
+    const refused = ask.refusal(entry, undoing ? { before: next, after: state } : { before: state, after: next }, next, then);
     if (refused) return { ok: false, revision: session.revision, error: refused };
     const lock = lockedChange(state, next);
     if (lock) return refuse('SCOPE_MISMATCH', `Nothing was ${verb}: the host has locked “${lock.name}”.`);

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import type { InstanceNode } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import type { GuestHistoryAsk } from '../../src/main/project/session-guest-history';
 import type { EditOperation } from '../../src/shared/ops';
@@ -244,6 +244,31 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(await step('Ann', 'undo', undefined, { refusal: () => no })).toMatchObject({ ok: false, error: no });
     expect(await step('Ann', 'undo', undefined, { guard: (next) => (next ? no : null) })).toMatchObject({ ok: false, error: no });
     expect(unchanged(s)).toEqual(before);
+  });
+
+  it('asks about an Undo with the designs as the guest’s edit found them, once the host has changed one since', async () => {
+    const { s, home, guest, host, step } = await project();
+    const owner = { kind: 'page' as const, id: home };
+    const section = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }])).results![0]
+      .nodeId as string;
+    const box = (await host([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Box' }])).results![0]
+      .definitionId as string;
+    await guest('Ann', [{ type: 'node.remove', owner, nodeId: 'n_b' }], 'Remove B');
+    const seen: Array<ProjectState | null> = [];
+    const no = { code: 'CANCELLED' as const, message: 'Asked.', recoverable: false };
+    const asked: Partial<GuestHistoryAsk> = { refusal: (_entry, _edit, _next, then) => (seen.push(then), no) };
+    // No design has changed since: nothing to compare.
+    expect(await step('Ann', 'undo', undefined, asked)).toMatchObject({ ok: false, error: no });
+    expect(seen).toEqual([null]);
+    await host([
+      { type: 'component.setPropSchema', definitionId: box, prop: 'tagline', schema: { type: 'string', label: 'Tagline', default: '' } }
+    ]);
+    expect(await step('Ann', 'undo', undefined, asked)).toMatchObject({ ok: false, error: no });
+    // The project the Undo would leave, with the design as Ann's edit found it.
+    const then = seen[1]!;
+    expect(then.pages[home].nodes.n_b).toBeDefined();
+    expect(Object.hasOwn(then.components[box].properties, 'tagline')).toBe(false);
+    expect(Object.hasOwn(s.state.components[box].properties, 'tagline')).toBe(true);
   });
 
   it('takes a page it made away whole, puts it back as it was, and refuses once someone else changed it', async () => {

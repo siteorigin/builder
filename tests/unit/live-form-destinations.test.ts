@@ -7,7 +7,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { GUEST_BATCH_MAX_NEW_ELEMENTS, guestDestinationChange, guestEditProblem } from '@engine/guest-edits';
+import { GUEST_BATCH_MAX_NEW_ELEMENTS, guestDestinationChange, guestEditProblem, reroutedForm } from '@engine/guest-edits';
 import { formDestinationProps } from '@engine/form-destinations';
 
 const FORM = 'foundation.contact.form';
@@ -97,6 +97,34 @@ describe('where a contact form sends its messages', () => {
     ).toBeNull();
     // Which service a form uses decides where its messages go as much as the service's own setting.
     expect(guest(state, [{ type: 'instance.setProp', owner, nodeId: form, prop: 'provider', value: 'web3forms' }])).not.toBeNull();
+  });
+
+  it('lets an Undo bring back a form only to send as it did when a guest took it away (#4648)', () => {
+    // As the guest's edit found the project, and as it left it: the Sales band taken away.
+    const { state: then, owner, band, sales } = project();
+    const now = run(then, [{ type: 'node.remove', owner, nodeId: sales }]).state;
+    expect(reroutedForm(now, then, then)).toBeNull();
+    // The host has changed the design since in a way that sends nothing elsewhere: brought back as it was.
+    const retitled = run(then, [
+      { type: 'component.setPropSchema', definitionId: band, prop: 'tagline', schema: { type: 'string', label: 'Tagline', default: '' } }
+    ]).state;
+    expect(reroutedForm(run(retitled, [{ type: 'node.remove', owner, nodeId: sales }]).state, retitled, then)).toBeNull();
+    // Or so that another setting decides where its form sends: the band brought back would send by that one now.
+    const inner = Object.values(then.components[band].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === FORM)!.id;
+    const rerouted = run(then, [
+      { type: 'component.setPropSchema', definitionId: band, prop: 'note', schema: { type: 'string', label: 'Note', default: '' } },
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: band },
+        nodeId: inner,
+        field: 'prop',
+        prop: 'endpoint',
+        binding: { $prop: 'note' }
+      }
+    ]).state;
+    expect(reroutedForm(run(rerouted, [{ type: 'node.remove', owner, nodeId: sales }]).state, rerouted, then)).toBe('Contact band');
+    // Only what the Undo brings back is asked about: a placement still there is the host's design to change.
+    expect(reroutedForm(rerouted, rerouted, then)).toBeNull();
   });
 
   it('lets a new placement send only where the host already sends', () => {

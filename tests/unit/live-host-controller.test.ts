@@ -1182,7 +1182,7 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     const title = c.session!.state.pages[home].seo.title ?? null;
     const edit = [{ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Fresh bread daily' }], label: 'Search title' }];
     expect(await rpc(ann, 'project.apply', edit)).toMatchObject({ ok: true });
-    const step = (await offered(ann, (s) => !!s.undo)).undo!;
+    const step = (await offered(ann, (s) => s.undo?.label === 'Search title')).undo!;
     expect(step.label).toBe('Search title');
     expect(await rpc(ann, 'project.undo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
     expect(c.session!.state.pages[home].seo.title ?? null).toBe(title);
@@ -1211,7 +1211,11 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     };
     const remove = (nodeId: string, label: string) => [{ operations: [{ type: 'node.remove', owner, nodeId }], label }];
     const has = (nodeId: string) => Object.hasOwn(c.session!.state.pages[home].nodes, nodeId);
-    // The host's only contact form, which Ann takes away by mistake: her Undo brings it back sending where it did.
+    // Another design of the host's, which it changes while Ann's edit waits for her Undo.
+    const plain = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]))[0].nodeId as string;
+    const other = (await host([{ type: 'component.createFromNode', owner, nodeId: plain, name: 'Plain band' }]))[0].definitionId as string;
+    // The host's only contact form, which Ann takes away by mistake: her Undo brings it back sending where it did, the
+    // other design changed or not.
     const section = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]))[0].nodeId as string;
     await host([
       {
@@ -1225,6 +1229,9 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     ]);
     expect(await rpc(ann, 'project.apply', remove(section, 'Remove form'))).toMatchObject({ ok: true });
     const removed = (await offered(ann, (s) => s.undo?.label === 'Remove form')).undo!;
+    await host([
+      { type: 'component.setPropSchema', definitionId: other, prop: 'tagline', schema: { type: 'string', label: 'Tagline', default: '' } }
+    ]);
     expect(await rpc(ann, 'project.undo', [{ entryId: removed.entryId }])).toMatchObject({ ok: true });
     expect(has(section)).toBe(true);
 
@@ -1257,7 +1264,11 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     const revision = c.session!.revision;
     expect(await rpc(ann, 'project.undo', [{ entryId: gone.entryId }])).toMatchObject({
       ok: false,
-      error: { code: 'PERMISSION_DENIED', message: 'Nothing was undone: only the host can change where “Contact band” sends its messages.' }
+      error: {
+        code: 'PERMISSION_DENIED',
+        message:
+          'Nothing was undone: the host has changed how “Contact band” sends its messages since you removed it, so only the host can undo that.'
+      }
     });
     expect(c.session!.revision).toBe(revision);
     expect(has(placed)).toBe(false);

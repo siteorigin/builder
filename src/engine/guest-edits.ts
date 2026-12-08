@@ -82,6 +82,32 @@ export function guestDestinationChange(
 }
 
 /**
+ * The name of the first contact form `next` has on a page or in the header or footer that `now` lacks (one an Undo
+ * brings back) whose design decides where it sends from other settings than in `then` (`next` with its designs as
+ * they were when the form was taken away), or from other values of them; null when each sends as it did. The host may
+ * change any design since: a form brought back sends as it did when the guest took it away, or only the host brings it
+ * back.
+ */
+export function reroutedForm(now: ProjectState, next: ProjectState, then: ProjectState): string | null {
+  const [is, was] = [formDestinationProps(next), formDestinationProps(then)];
+  const shown = (kind: OwnerKind) => kind === 'page' || kind === 'shell';
+  const present = new Set<string>();
+  for (const { owner, tree } of allTrees(now))
+    if (shown(owner.kind)) for (const id of Object.keys(tree.nodes)) present.add(`${owner.kind}:${owner.id}:${id}`);
+  for (const { owner, tree } of allTrees(next)) {
+    if (!shown(owner.kind)) continue;
+    for (const n of Object.values(tree.nodes)) {
+      if (n.kind !== 'instance' || present.has(`${owner.kind}:${owner.id}:${n.id}`)) continue;
+      const props = is.get(n.definitionId) ?? new Set<string>();
+      const old = was.get(n.definitionId) ?? new Set<string>();
+      if (props.size === old.size && [...props].every((p) => old.has(p) && valueOf(next, n, p) === valueOf(then, n, p))) continue;
+      return next.components[n.definitionId]?.name ?? 'a contact form';
+    }
+  }
+  return null;
+}
+
+/**
  * Why a guest's batch, leaving the project as `after`, does something only the host may, or null when it does not:
  * adds more than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
  * (guestEntryChange), or changes where a contact form sends its messages (guestDestinationChange).
