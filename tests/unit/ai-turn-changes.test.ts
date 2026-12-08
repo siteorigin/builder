@@ -567,7 +567,12 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       pkgPath,
       JSON.stringify({
         ...pkg,
-        imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}`, '#parts/*': { default: `./${folder}/*.svelte` } }
+        imports: {
+          ...pkg.imports,
+          '#receipt': `./${receiptDef.sourcePath}`,
+          '#receipt$server': `./${receiptDef.sourcePath}`,
+          '#parts/*': { default: `./${folder}/*.svelte` }
+        }
       })
     );
     for (const from of [`'#receipt'`, `'#receipt?raw'`, `'#receipt#source?raw'`, `'#parts/${stem}'`, `/* server */ '#receipt'`]) {
@@ -582,12 +587,25 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       ok: false,
       error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
     };
-    for (const code of [`import Receipt from // server\n'#receipt';`, 'const Receipt = await import(`#receipt`);']) {
+    for (const code of [
+      `import Receipt from // server\n'#receipt';`,
+      'const Receipt = await import(`#receipt`);',
+      `const slash = /[/*]/;\nimport Receipt from '#receipt';`,
+      `import Receipt from '#receipt$server';`,
+      'const Receipt = await import(`#receipt$server`);'
+    ]) {
       writeFileSync(join(dir, api), `${code}\nexport const GET = () => new Response(String(Receipt));\n`);
       expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject(refused);
     }
-    writeFileSync(join(dir, api), `// import Receipt from '#receipt';\nexport const GET = () => new Response('ok');\n`);
-    expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });
+    // Nor is one only shown as text, or one in a module that does not parse, which the build stops at anyway.
+    for (const code of [
+      `// import Receipt from '#receipt';\nexport const GET = () => new Response('ok');`,
+      "export const GET = () => new Response('import(`#receipt`);');",
+      `import Receipt from '#receipt'\nexport const GET = () => {`
+    ]) {
+      writeFileSync(join(dir, api), `${code}\n`);
+      expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });
+    }
     // The package.json nearest the endpoint is the one its # imports are read from, its paths from its own folder.
     expect(receiptDef.sourcePath).toMatch(/^src\//);
     writeFileSync(join(dir, 'src/package.json'), JSON.stringify({ imports: { '#near': `./lib/../${receiptDef.sourcePath!.slice(4)}` } }));

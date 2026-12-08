@@ -292,12 +292,54 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
   return keys;
 }
 
+/**
+ * The specifiers an endpoint's text imports, re-exports or loads with `import()` (#4549), each written as a plain
+ * string (a literal, or a template with nothing put in it), as acorn reads the module (with TypeScript for a `.ts`
+ * endpoint): never one in a comment or a string. Null when it does not parse.
+ */
+export function endpointImports(language: EndpointLanguage, text: string): string[] | null {
+  const parser = language === 'ts' ? acornTsParser() : acorn().Parser;
+  let root: unknown;
+  try {
+    root = parser.parse(text, { ecmaVersion: 'latest', sourceType: 'module' });
+  } catch {
+    return null;
+  }
+  const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const plain = (node: unknown): string | null => {
+    if (!isRecord(node)) return null;
+    if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+    if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
+      return null;
+    const cooked = (node.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked;
+    return typeof cooked === 'string' ? cooked : null;
+  };
+  const out: string[] = [];
+  // Walked with a stack of its own: a module's tree can be deeper than the call stack.
+  const stack: unknown[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      for (const item of node as unknown[]) if (item && typeof item === 'object') stack.push(item);
+      continue;
+    }
+    if (!isRecord(node)) continue;
+    if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(String(node.type))) {
+      const spec = plain(node.source);
+      if (spec !== null) out.push(spec);
+    }
+    for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+  }
+  return out;
+}
+
 /** One parse of an endpoint's or a params module's text, as a task thread is asked for it. */
 export type EndpointCheck =
   | { kind: 'diagnostics'; language: EndpointLanguage; text: string; declared: string[] | null }
   | { kind: 'syntax'; language: EndpointLanguage; text: string }
   | { kind: 'prerenders'; language: EndpointLanguage; text: string }
-  | { kind: 'matchers'; language: 'js' | 'ts'; text: string };
+  | { kind: 'matchers'; language: 'js' | 'ts'; text: string }
+  | { kind: 'imports'; language: EndpointLanguage; text: string };
 
 /** What each kind of check answers. */
 export interface EndpointCheckAnswers {
@@ -305,6 +347,7 @@ export interface EndpointCheckAnswers {
   syntax: EndpointSyntax;
   prerenders: boolean;
   matchers: Map<string, boolean> | null;
+  imports: string[] | null;
 }
 
 /** `check`, made here. */
@@ -316,6 +359,8 @@ export function checkEndpointHere<C extends EndpointCheck>(check: C): EndpointCh
         ? endpointSyntax(check.language, check.text)
         : check.kind === 'prerenders'
           ? endpointPrerenders(check.language, check.text)
-          : paramsModuleMatchers(check.text, check.language);
+          : check.kind === 'imports'
+            ? endpointImports(check.language, check.text)
+            : paramsModuleMatchers(check.text, check.language);
   return answer as EndpointCheckAnswers[C['kind']];
 }
