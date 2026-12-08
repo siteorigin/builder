@@ -529,11 +529,10 @@ export function Chat() {
    * the history menu lists them (#4546): each section, then the rest, pinned ones first, archived ones passed over.
    * Pressed again before it shows, it goes on from the one asked for.
    */
-  const cycling = useRef<string | null>(null);
-  // The presses waiting on the list, added up, and how many moves between conversations there had been when the first
-  // was pressed; `own`, the count once this shortcut's last move began. Any other move made meanwhile (New
-  // conversation, a pick from the menu) overtakes the presses, which then do nothing.
-  const presses = useRef({ steps: 0, mark: 0 });
+  // Presses run one after another, each once the conversation the one before opened shows, so each steps from the
+  // conversation on screen. One that any other move (New conversation, a pick from the menu) came after is dropped.
+  const cycles = useRef<Promise<void>>(Promise.resolve());
+  // How many moves between conversations there had been once this shortcut's last move began.
   const ownMove = useRef(-1);
   const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
   cycleKey.current = (e) => {
@@ -542,42 +541,27 @@ export function Chat() {
     e.stopPropagation();
     const key = getState().snapshot?.workspaceKey;
     if (clearingHistory || !conversation || !key) return;
-    const p = presses.current;
-    if (!p.steps) p.mark = navigationMark();
-    p.steps += e.shiftKey ? -1 : 1;
-    void api.ai.conversations().then(
-      ({ list, organization }) => {
-        // Taken along by an earlier press's list.
-        if (!p.steps) return;
-        const steps = p.steps;
-        p.steps = 0;
-        const now = navigationMark();
-        if (getState().snapshot?.workspaceKey !== key || (now !== p.mark && now !== ownMove.current)) return;
-        const order = arrange(list, organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
-        const shown = getState().conversation?.id;
-        // From the one asked for last, while it is still on its way; else from the one on screen.
-        let to = cycling.current ?? shown;
-        for (let i = 0; i < Math.abs(steps); i++) to = cycleFrom(order, to, steps < 0 ? -1 : 1) ?? undefined;
-        // Back to the one on screen while another is on its way is a move of its own: that one must not show.
-        if (!to || (to === shown && !cycling.current)) return;
-        cycling.current = to;
-        const opened = openThread(api.ai.openConversation(to), key);
-        ownMove.current = navigationMark();
-        void opened
-          .then(
-            (shownNow) => shownNow && focusComposer(),
-            (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
-          )
-          .finally(() => {
-            // A press still waiting on its list goes on from this one.
-            if (cycling.current === to && !p.steps) cycling.current = null;
-          });
-      },
-      (err: Error) => {
-        p.steps = 0;
+    const delta = e.shiftKey ? -1 : 1;
+    const mark = navigationMark();
+    cycles.current = cycles.current.then(async () => {
+      const moved = () => navigationMark() !== mark && navigationMark() !== ownMove.current;
+      if (moved()) return;
+      const listed = await api.ai.conversations().catch((err: Error) => {
         if (getState().snapshot?.workspaceKey === key) toast(err.message || 'Could not list the earlier conversations.', 'error');
-      }
-    );
+        return null;
+      });
+      if (!listed || moved() || getState().snapshot?.workspaceKey !== key) return;
+      const order = arrange(listed.list, listed.organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
+      const shown = getState().conversation?.id;
+      const to = cycleFrom(order, shown, delta);
+      if (!to || to === shown) return;
+      const opening = openThread(api.ai.openConversation(to), key);
+      ownMove.current = navigationMark();
+      await opening.then(
+        (opened) => opened && focusComposer(),
+        (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
+      );
+    });
   };
   useEffect(() => {
     const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;

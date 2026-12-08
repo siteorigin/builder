@@ -190,64 +190,60 @@ export function ConversationsModal({
    */
   const writes = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
-  // Changes made here, counted, and how many are still to be saved: a read taken before any of them, or while one
-  // waits, keeps what is on screen, which is saved after it.
-  const edits = useRef(0);
-  const unsaved = useRef(0);
   // The organization as main last said it was saved: what a failed save goes back to.
   const savedOrg = useRef(listing.organization);
-  // A save failed and the list is being read again: nothing is changed until it has been.
+  // A save failed and the organization is being read again: nothing is changed until it has been.
   const recovering = useRef(false);
-  const reload = async () => {
-    const asked = edits.current;
-    const r = await api.ai.conversations().catch(() => null);
-    if (!r || !stillOpen()) return;
-    setItems(r.list);
-    revision.current = r.revision;
-    savedOrg.current = r.organization;
-    if (edits.current === asked && !unsaved.current) setOrg(r.organization);
-  };
-  /** Change the organization here at once, and save it in turn: false when a failed save is still being recovered from. */
+  /**
+   * Change the organization here at once, and save it after every save already asked for. This manager is the only
+   * place it changes while it is open (Clear history waits for the manager to close), so what it shows is what it has
+   * saved, or is saving. False, changing nothing, while a failed save is still being recovered from.
+   */
   const organize = (next: ConversationOrganization): boolean => {
     if (recovering.current) return false;
     const saved = pruneOrganization(
       next,
       items.map((c) => c.id)
     );
-    edits.current++;
     setOrg(saved);
     // Read-only here, a section is still folded or unfolded for a look; nothing is saved.
     if (readOnly) return true;
     const mine = generation.current;
-    unsaved.current++;
     writes.current = writes.current.then(async () => {
+      if (mine !== generation.current || !stillOpen()) return;
       try {
-        if (mine !== generation.current || !stillOpen()) return;
         const r = await api.ai.organizeConversations(saved, revision.current, opening);
         revision.current = r.revision;
         savedOrg.current = r.organization;
       } catch (err) {
         if (!stillOpen()) return;
+        // Every change asked for after it goes with it: each was made on top of this one.
         generation.current++;
         recovering.current = true;
         setError(`That change wasn’t saved. ${errorText(err) || 'Try again.'}`);
-        // What is on screen gives way to what was saved, at once, and again to what main reads now.
         setOrg(savedOrg.current);
-        edits.current++;
-        unsaved.current = 0;
-        await reload();
+        const r = await api.ai.conversations().catch(() => null);
+        if (r && stillOpen()) {
+          setItems(r.list);
+          setOrg(r.organization);
+          savedOrg.current = r.organization;
+          revision.current = r.revision;
+        }
         recovering.current = false;
-      } finally {
-        unsaved.current = Math.max(0, unsaved.current - 1);
       }
     });
     return true;
   };
 
-  // A request that ended may have added a conversation, or replies to search: the list is read again, after any save.
+  // A request that ended may have added a conversation, or replies to search: the list is read again. The
+  // organization is this manager's own, so only the conversations are taken from it.
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running) writes.current = writes.current.then(reload);
+    if (wasRunning.current && !running)
+      void api.ai.conversations().then(
+        (r) => stillOpen() && setItems(r.list),
+        () => undefined
+      );
     wasRunning.current = running;
   }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -522,7 +518,7 @@ export function ConversationsModal({
   const placed = (next: ConversationOrganization, c: ConversationSummary, to: string | null, col: Col) => {
     // One moved into a folded section unfolds it, so it stays in sight.
     const shown = to && next.sections.find((s) => s.id === to)?.collapsed ? collapseSection(next, to, false) : next;
-    organize(shown);
+    if (!organize(shown)) return;
     const order = arrange(items, shown, { showArchived }).find((g) => g.id === to)?.rows ?? [];
     const at = order.findIndex((r) => r.c.id === c.id);
     setMoved(`Moved “${shownTitle(c)}” to ${sectioned ? `${groupName(to)}, ` : ''}${at + 1} of ${order.length}.`);
@@ -541,7 +537,7 @@ export function ConversationsModal({
     if (orgBlocked) return;
     const next = stepSection(org, id, delta);
     if (!next) return setMoved(delta < 0 ? 'It’s already the first section.' : 'It’s already the last section.');
-    organize(next);
+    if (!organize(next)) return;
     setMoved(`Moved the section “${groupName(id)}” ${delta < 0 ? 'up' : 'down'}.`);
     setStop({ id, col });
     focusAction(id, col, true);
@@ -558,14 +554,14 @@ export function ConversationsModal({
     setError(null);
     if (naming.id === null) {
       const id = newId('s');
-      organize(addSection(org, name, id));
+      if (!organize(addSection(org, name, id))) return;
       setNaming(null);
       setMoved(`Added the section “${name}”. Drag conversations into it, or move them with ${alt}+Up and ${alt}+Down.`);
       setStop({ id, col: 'fold' });
       return focusAction(id, 'fold', true);
     }
     const id = naming.id;
-    if (name !== groupName(id)) organize(renameSection(org, id, name));
+    if (name !== groupName(id) && !organize(renameSection(org, id, name))) return;
     setNaming(null);
     focusAction(id, 'rename-section');
   };
@@ -578,7 +574,7 @@ export function ConversationsModal({
   const dropSection = (g: ArrangedGroup) => {
     if (!g.id || orgBlocked) return;
     const index = shownGroups.findIndex((x) => x.id === g.id);
-    organize(removeSection(org, g.id));
+    if (!organize(removeSection(org, g.id))) return;
     toast(`Removed the section “${g.name}”. Its conversations are under Other conversations now.`, 'info');
     const next = shownGroups[index + 1]?.id ?? shownGroups[index - 1]?.id;
     if (next) focusAction(next, 'fold');

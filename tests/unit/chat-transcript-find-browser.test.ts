@@ -316,6 +316,24 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(md).not.toContain('Read billing settings');
   });
 
+  it('opens the next conversation listed with Ctrl+Tab in the AI column, pinned first and archived passed over (#4546)', async () => {
+    await open();
+    await page.evaluate(`(() => {
+      const at = (id, mins) => ({ id, title: id, createdAt: '2026-12-07T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 7, 12) - mins * 60000).toISOString(), prompts: [id], replies: [], changes: [] });
+      window.answers['ai.conversations'] = {
+        list: [at('c_f', 0), at('c_g', 1), at('c_h', 2), at('c_p', 3)],
+        organization: { sections: [], inbox: [], pinned: ['c_p'], archived: ['c_g'] },
+        revision: 0
+      };
+      window.answers['ai.openConversation'] = { id: 'c_h', title: 'Later', createdAt: '2026-12-07T00:00:00.000Z', messages: [] };
+    })()`);
+    // Listed: c_p (pinned), c_f (on screen), then c_h; c_g is archived.
+    await page.locator('#ai-head').focus();
+    await page.keyboard.press('Control+Tab');
+    const opened = () => page.evaluate<string[]>("window.calls.filter(([p]) => p === 'ai.openConversation').map(([, a]) => a[0])");
+    await expect.poll(opened).toEqual(['c_h']);
+  });
+
   it('still offers the copy when the earlier conversations cannot be listed', async () => {
     await open();
     await page.evaluate("window.rejectNext = 'ai.conversations'");

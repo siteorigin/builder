@@ -872,15 +872,15 @@ describe('organizing conversations (#4546)', () => {
     const deleting = env.orch.deleteConversation('c_brief2');
     // Made from a list that still has the archived thread, and queued behind its delete.
     const stale = {
-      sections: [{ id: 's_homepage', name: 'Homepage', ids: ['c_brief1', 'c_brief2'] }],
-      inbox: [],
+      sections: [{ id: 's_homepage', name: 'Homepage', ids: ['c_brief1'] }],
+      inbox: ['c_brief2'],
       pinned: ['c_brief2', 'c_brief1'],
       archived: ['c_brief2']
     };
     const saving = env.orch.organizeConversations(stale, revision);
     release();
     await deleting;
-    // Out of every list: its section, the pins and the archive.
+    // Out of every list: the order of those in no section, the pins and the archive.
     const kept = { ...organized, archived: [] };
     expect((await saving).organization).toEqual(kept);
     expect(JSON.parse(readFileSync(join(env.chatDir, 'organization.json'), 'utf8'))).toEqual(kept);
