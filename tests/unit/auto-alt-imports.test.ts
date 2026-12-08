@@ -90,11 +90,13 @@ async function openProject() {
 const ROUTE: DescriberRoute = { provider: 'openai', model: 'gpt-6-luna' };
 
 /** A switch that takes new pictures for ROUTE while `on`, recording what each import hands it. */
-function stubSwitch(on: boolean) {
+function stubSwitch(on: boolean, later?: DescriberRoute) {
   const admitted: Array<{ s: unknown; ids: string[]; route: DescriberRoute | null }> = [];
+  // With `later`, the switch names another model once asked: as if turned on for it while the import was saved.
+  let asked = 0;
   const auto = {
     accepting: () => on,
-    admitting: () => (on ? ROUTE : null),
+    admitting: () => (on ? (later && asked++ > 0 ? later : ROUTE) : null),
     kick: () => undefined,
     admit: (s: unknown, _current: unknown, assets: Array<{ id: string }>, route: DescriberRoute | null) =>
       void admitted.push({ s, ids: assets.map((a) => a.id), route }),
@@ -120,7 +122,8 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     expect((await c.importAssets([one])).ok).toBe(true);
     expect(newImages(s, before).map((a) => a.altPending)).toEqual([undefined]);
     expect(off.admitted).toEqual([]);
-    const on = stubSwitch(true);
+    // Turned on for another model while the import is saved: its pictures wait for the one named as they were marked.
+    const on = stubSwitch(true, { provider: 'local', model: 'qwen-vl', server: '127.0.0.1:1234' });
     c.autoAlt = on.auto;
     before = new Set(Object.keys(s.state.assets.assets));
     // The picture the library already has is that one: not queued again. The new one is.

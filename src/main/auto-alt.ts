@@ -194,12 +194,14 @@ export function createAutoAlt(deps: AutoAltDeps) {
             }
           );
         } catch {
-          // The project couldn't be written (a full disk): the words wait for the next look.
-          w.held.set(key, alt);
+          // The project couldn't be written (a full disk): the words wait for the next look, while it is admitted.
+          if (w.admitted.has(key)) w.held.set(key, alt);
           return;
         }
         if (saved.ok) {
-          drop(w, key);
+          // Its import undone just ahead of the save: the words wait for a Redo, so it is never sent twice.
+          if (saved.results?.[0]?.skipped === 'removed') w.held.set(key, alt);
+          else drop(w, key);
           continue;
         }
         // Turned away (the switch off, an AI request begun, the project changed on disk or in conflict): the words wait

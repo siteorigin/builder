@@ -313,6 +313,8 @@ describe('alt text written automatically for new images (#4269)', () => {
         if (now === 'busy') return { ok: false, revision: 1, error: { code: 'BUSY', message: 'Busy', recoverable: false } };
         if (now === 'conflict') return { ok: false, revision: 1, error: { code: 'CONFLICT', message: 'In conflict', recoverable: false } };
         if (now === 'cancelled') return { ok: false, revision: 1, error: { code: 'CANCELLED', message: 'Canceled', recoverable: false } };
+        // Its import undone ahead of the save: the engine skips it.
+        if (!state.assets.assets.a_door) return { ok: true, revision: 2, results: [{ skipped: 'removed' }] };
         applied.push(batch.operations);
         delete (state.assets.assets.a_door as { altPending?: true }).altPending;
         return { ok: true, revision: 2 };
@@ -429,5 +431,34 @@ describe('alt text written automatically for new images (#4269)', () => {
     d.asked[0].answer({ ok: false, reason: 'unavailable', unavailable: 'local-unavailable', message: 'The local server stopped.' });
     await until(() => d.asked.length === 2);
     expect(w.accepting()).toBe(true);
+  });
+
+  it('keeps the words for a Redo when Undo of the import lands just ahead of their save, never describing it again', async () => {
+    const d = describer();
+    const { w } = worker({ describe: d.describe });
+    await w.refresh();
+    let release!: () => void;
+    let turn = new Promise<void>((r) => (release = r));
+    const { fake, applied, state } = fakeSession(
+      () => 'ok',
+      () => turn
+    );
+    const door = state.assets.assets.a_door;
+    w.admit(fake, () => true, [door], ROUTE);
+    await until(() => d.asked.length === 1);
+    d.asked[0].answer(alt('A red front door'));
+    await new Promise((r) => setTimeout(r, 20));
+    // Undo takes the import back while the save waits its turn.
+    delete state.assets.assets.a_door;
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applied).toEqual([]);
+    // Redo brings it back, waiting: the words held are saved.
+    state.assets.assets.a_door = door;
+    turn = Promise.resolve();
+    w.kick(fake, () => true);
+    await until(() => applied.length === 1);
+    expect(applied[0]).toEqual([{ type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: 'A red front door', pending: true }]);
+    expect(d.describe).toHaveBeenCalledTimes(1);
   });
 });
