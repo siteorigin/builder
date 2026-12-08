@@ -499,7 +499,10 @@ function textReplaceRefusal(
     if (!c || !Object.hasOwn(c.entries, op.entryId)) return 'The replace tool changes only entries the project has.';
     if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
     // The directory's authors it credits stay as they were, in their order: their names change in the directory (#4332).
-    if (op.authors !== undefined && entryAuthorIds(op).join() !== entryAuthorIds(c.entries[op.entryId]).join())
+    if (
+      op.authors !== undefined &&
+      entryAuthorIds({ authors: op.authors ?? undefined }).join() !== entryAuthorIds(c.entries[op.entryId]).join()
+    )
       return 'The replace tool changes only the names a byline writes out, never which of the site’s authors it credits.';
   }
   return null;

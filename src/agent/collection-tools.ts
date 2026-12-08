@@ -209,7 +209,7 @@ export const READ_ENTRY_ARGS = z
 /** An entry's credits as the entry tools read them (#4332): each author of the directory with the name they show now. */
 function creditsRead(state: ProjectState, credits: readonly unknown[]): Array<{ authorId: string; name: string } | { credit: string }> {
   const directory = projectAuthors(state);
-  return credits.flatMap((c) => {
+  return credits.flatMap((c): Array<{ authorId: string; name: string } | { credit: string }> => {
     if (isProfileCredit(c)) return [{ authorId: c.authorId, name: Object.hasOwn(directory, c.authorId) ? directory[c.authorId].name : '' }];
     const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
     return typeof credit === 'string' ? [{ credit }] : [];
@@ -1543,7 +1543,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
       else fields.authors = storedCredits(sent);
     }
     // Sent back as it is, it changes nothing.
-    if (entry && JSON.stringify(fields.authors ?? null) === JSON.stringify(entry.authors?.length ? entry.authors : null)) delete fields.authors;
+    if (entry && JSON.stringify(fields.authors ?? null) === JSON.stringify(entry.authors?.length ? entry.authors : null))
+      delete fields.authors;
   }
   if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);

@@ -57,7 +57,7 @@ export const SEARCH_CONTENT_DESCRIPTION =
 export const SEARCH_CONTENT_BRIEF =
   'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
-  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, images’ alt text, site and page settings, entries and their bylines, and the site\'s authors (renamed where the directory keeps them, so the posts crediting them keep the credit). Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
+  "Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, images’ alt text, site and page settings, entries and their bylines, and the site's authors (renamed where the directory keeps them, so the posts crediting them keep the credit). Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.";
 export const REPLACE_TEXT_BRIEF =
   'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
 

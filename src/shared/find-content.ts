@@ -3,7 +3,7 @@
  * shared header and footer, each labelled by page, section and field. A replacement is one batch of ordinary edits,
  * reviewed against a dry run first, so it undoes in one step and shows every text and destination it changes.
  */
-import { creditTextProblem, isProfileCredit, projectAuthors } from './authors';
+import { creditTextProblem, entryByline, isProfileCredit, projectAuthors } from './authors';
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
@@ -2161,7 +2161,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (edit.name !== undefined) {
       const name = edit.name.replace(/\s+/g, ' ').trim();
       if (!name)
-        return { operations: [], changes: [], error: `Replacing would leave ${who} without a name. Use other words, or leave that match out.`, skipped };
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would leave ${who} without a name. Use other words, or leave that match out.`,
+          skipped
+        };
       if (name.length > TEXT_LIMITS.authorName)
         return { operations: [], changes: [], error: tooLong(`the name of ${who}`, TEXT_LIMITS.authorName), skipped };
       if (name !== was.name) op.name = name;
@@ -2303,7 +2308,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field]))
         unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
-    if (e.credits !== undefined && !Object.hasOwn(edit, 'authors')) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', 'author']));
+    if (e.credits !== undefined && !Object.hasOwn(edit, 'authors'))
+      unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', 'author']));
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });
   }
   if (!operations.length) return { operations, changes, skipped, replaced: [] };
@@ -2322,6 +2328,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   }
   const was = shownBy(state, contentFields(state));
   const now = shownBy(after, contentFields(after));
+  /** The project as the edits leave it, for a review row that names its own value `after`. */
+  const landed = after;
   // The chosen changes as the project stores and shows them: a field the edit hides is no longer shown, and one the
   // project reads back as it was (after tidying it) is not a change.
   const reviewed = changes.flatMap((c): ContentChange[] => {
@@ -2336,7 +2344,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
         : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo'))
           ? 'Empty: the default shows'
           : 'Not shown';
-    const after = c.kind === 'link' ? (b?.links[0] ?? 'No link') : b ? b.text : cleared;
+    // A byline left with no name written out still reads as the directory's authors it credits, or credits no one.
+    const byline = () => {
+      const e = c.field.entry!;
+      return entryByline(landed, own(landed.collections ?? {}, e.collectionId)?.entries[e.entryId]) || 'No one';
+    };
+    const after = c.kind === 'link' ? (b?.links[0] ?? 'No link') : b ? b.text : c.field.entry?.field === 'author' ? byline() : cleared;
     // Spaces a page collapses still change what is stored: say so rather than show two equal lines.
     return [{ ...c, after: after === c.before ? `${after} (spacing changed)` : after }];
   });

@@ -116,9 +116,13 @@ export async function runUpdateAuthors(args: z.infer<typeof UPDATE_AUTHORS_ARGS>
     return toolError('SCOPE_MISMATCH', 'Only the host can change the site’s authors. Nothing was changed.', { recoverable: false });
   const revision = host.revision();
   if (args.expectedRevision !== undefined && args.expectedRevision !== revision)
-    return toolError('STALE_REVISION', `The site changed since revision ${args.expectedRevision} (now ${revision}). Read the authors again.`, {
-      revision
-    });
+    return toolError(
+      'STALE_REVISION',
+      `The site changed since revision ${args.expectedRevision} (now ${revision}). Read the authors again.`,
+      {
+        revision
+      }
+    );
   const { authorId, expectedRevision: _revision, ...fields } = args;
   const authors = projectAuthors(host.state());
   let op: EditOperation;

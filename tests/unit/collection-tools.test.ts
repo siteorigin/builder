@@ -143,13 +143,14 @@ describe('collection tools for every model', () => {
     expect(site.tools.map((t) => t.name)).toEqual(
       expect.arrayContaining(['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry', 'upsert_page_with_sections'])
     );
-    // One post: its read and write, the library its pictures come from, and the question that asks for more or lets
-    // the author choose between pictures (#1960). Nothing else, for every model.
+    // One post: its read and write, the library its pictures come from, the site's authors its byline may credit (#4332),
+    // and the question that asks for more or lets the author choose between pictures (#1960). Nothing else, for every model.
     expect(pinned).toMatchObject({ mode: 'entry' });
     expect(pinned.tools.map((t) => t.name)).toEqual([
       'read_collection_entry',
       'upsert_collection_entry',
       'search_assets',
+      'read_site_authors',
       'request_clarification'
     ]);
     // A page or a question reads posts; neither writes one.
@@ -2116,6 +2117,7 @@ describe('posts in an AI turn', () => {
       'read_collection_entry',
       'upsert_collection_entry',
       'search_assets',
+      'read_site_authors',
       'request_clarification',
       'step_history',
       'request_tools'
@@ -2541,5 +2543,86 @@ describe('long post reads in the context budget', () => {
     // The latest turns are still being worked from.
     expect(shown(hard[14])).not.toMatch(/^\[Superseded/);
     expect(shown(hard[16])).not.toMatch(/^\[Superseded/);
+  });
+});
+
+describe('ordered credits in the entry tools (#4332)', () => {
+  const ANA = 'au_ana1234';
+  const SAM = 'au_sam1234';
+  const withAuthors = () =>
+    applyOperations(blog(), [
+      { type: 'author.create', authorId: ANA, name: 'Ana Ruiz' },
+      { type: 'author.create', authorId: SAM, name: 'Sam Lee' }
+    ] as EditOperation[]).state;
+
+  it('reads a byline as its credits in order, each author of the directory with the name they show', async () => {
+    const s = applyOperations(withAuthors(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ authorId: SAM }, { credit: 'Jo Quill' }] }
+    ] as EditOperation[]).state;
+    const { h } = host(s);
+    const r = await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' });
+    expect(r.content).toMatchObject({
+      byline: 'Sam Lee, Jo Quill',
+      authors: [{ authorId: SAM, name: 'Sam Lee' }, { credit: 'Jo Quill' }]
+    });
+  });
+
+  it('sets the whole byline in order, authors of the directory by ID and names written out, and clears it with []', async () => {
+    const { h, now } = host(withAuthors());
+    const set = await tool(h, 'upsert_collection_entry', {
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      authors: [{ authorId: SAM }, { credit: '  Jo Quill ' }, { authorId: ANA }]
+    });
+    expect(set.ok, JSON.stringify(set.content).slice(0, 300)).toBe(true);
+    expect(entry(now(), 'en_spring').authors).toEqual([{ authorId: SAM }, { credit: 'Jo Quill' }, { authorId: ANA }]);
+    // Sent back as read, it changes nothing; an edit of another field leaves it as it is.
+    await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'Spring at Riverside' });
+    expect(entry(now(), 'en_spring').authors).toEqual([{ authorId: SAM }, { credit: 'Jo Quill' }, { authorId: ANA }]);
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', authors: [] })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').authors ?? []).toEqual([]);
+    // A new post credited at once.
+    const made = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', title: 'Glaze day', authors: [{ authorId: ANA }] });
+    expect(made.ok).toBe(true);
+    const created = Object.values(now().collections.posts.entries).find((e) => e.title === 'Glaze day')!;
+    expect(created.authors).toEqual([{ authorId: ANA }]);
+  });
+
+  it('refuses an author the directory lacks, or one credited twice, changing nothing', async () => {
+    const before = withAuthors();
+    const { h, now } = host(before);
+    const missing = await tool(h, 'upsert_collection_entry', {
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      authors: [{ authorId: 'au_nobody1' }]
+    });
+    expect(missing.ok).toBe(false);
+    expect(JSON.stringify(missing.content)).toMatch(/no author au_nobody1/);
+    const twice = await tool(h, 'upsert_collection_entry', {
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      authors: [{ authorId: ANA }, { authorId: ANA }]
+    });
+    expect(twice.ok).toBe(false);
+    expect(now()).toEqual(before);
+  });
+
+  it('lets a run limited to one post credit the site’s authors on it, and offers it the directory to read', async () => {
+    const s = withAuthors();
+    const authority: Authority = { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post “Spring open studio”' };
+    const { h, now } = host(s, authority);
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', authors: [{ authorId: ANA }] });
+    expect(r.ok, JSON.stringify(r.content).slice(0, 300)).toBe(true);
+    expect(entry(now(), 'en_spring').authors).toEqual([{ authorId: ANA }]);
+    const tools = toolsForRun({
+      state: s,
+      selection: null,
+      capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
+      codeEnabled: false,
+      definitionOps: false,
+      entry: { collectionId: 'posts', entryId: 'en_spring' }
+    }).tools.map((t) => t.name);
+    expect(tools).toContain('read_site_authors');
+    expect(tools).not.toContain('update_site_authors');
   });
 });

@@ -636,6 +636,13 @@ const CASES = {
     fail: () => ({ changes: [{ action: 'add', title: '   ' }] }),
     code: 'INVALID_ARGUMENT'
   },
+  read_site_authors: { where: 'site', ok: () => ({}), fail: () => ({ authorId: 'au_nobody1' }), code: 'INVALID_ARGUMENT' },
+  update_site_authors: {
+    where: 'site',
+    ok: () => ({ name: 'Ana Ruiz', role: 'Editor' }),
+    fail: () => ({ authorId: 'au_nobody1', name: 'Ana Ruiz' }),
+    code: 'INVALID_ARGUMENT'
+  },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
   edit_collection_layout: {
     where: 'site',
@@ -1385,7 +1392,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
           ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}),
           ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}),
           ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}),
-          ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {})
+          ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}),
+          ...(grants?.authorWrite ? { authorWrite: grants.authorWrite } : {})
         }
       ),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),

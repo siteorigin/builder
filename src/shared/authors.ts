@@ -510,6 +510,10 @@ export function authorWriteRefusal(ops: readonly { type: string }[], grant: Auth
 const canonical = (v: unknown): string =>
   JSON.stringify(v, (_key, value: unknown) =>
     value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, (value as Record<string, unknown>)[k]]))
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, (value as Record<string, unknown>)[k]])
+        )
       : value
   );
