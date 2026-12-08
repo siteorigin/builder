@@ -328,39 +328,37 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       ]);
     });
 
+  /** The seam's tooltip, once placed, starts under the whole of `bar` and stays in the window. */
+  const expectTipUnder = async (bar: string) => {
+    const box = (await page!.locator(bar).boundingBox())!;
+    const tip = page!.locator('.tip');
+    await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(box.y + box.height);
+    const bubble = (await tip.boundingBox())!;
+    expect(bubble.y + bubble.height).toBeLessThanOrEqual(860);
+  };
+
   for (const dockOpen of [false, true])
     it(`leaves Site settings’ Close clear of the ${dockOpen ? 'open' : 'hidden'} right panel’s seam tooltip, tabbed to from the last field (#4950)`, async () => {
       await open(1440);
       await page!.evaluate(`window.__set({ leftTab: 'site', siteSettingsGroup: 'details', dockOpen: ${dockOpen} })`);
-      const view = page!.getByRole('region', { name: 'Site settings' });
-      await view.getByRole('textbox', { name: 'Email' }).focus();
+      await page!.getByRole('region', { name: 'Site settings' }).getByRole('textbox', { name: 'Email' }).focus();
       await page!.keyboard.press('Tab');
       await expect.poll(focused).toBe('Resize right panel');
-      const tip = page!.locator('.tip');
-      await tip.waitFor();
-      await expect.poll(() => tip.textContent()).toContain(dockOpen ? 'Drag to resize' : 'Hidden. Press Enter to show it.');
-      const close = (await view.getByRole('button', { name: 'Close' }).boundingBox())!;
-      const bubble = (await tip.boundingBox())!;
-      // Under the whole of the bar Close stands in, and still on screen.
-      const bar = (await view.locator('.ssv-bar').boundingBox())!;
-      expect(bubble.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-      expect(bubble.y).toBeGreaterThanOrEqual(close.y + close.height);
-      expect(bubble.y + bubble.height).toBeLessThanOrEqual(860);
+      await expect
+        .poll(() => page!.locator('.tip').textContent())
+        .toContain(dockOpen ? 'Drag to resize' : 'Hidden. Press Enter to show it.');
+      await expectTipUnder('.ssv-bar');
     });
 
-  it('keeps the seam’s tooltip under the SEO view’s bar too, clear of its Close (#4950)', async () => {
-    await open(1440);
-    await page!.evaluate(`window.__set({ leftTab: 'seo', dockOpen: false })`);
-    const bar = page!.locator('.seo-bar');
-    await bar.waitFor();
-    // Reached from the keyboard, so the focus is one that shows the tooltip.
-    await page!.keyboard.press('Shift');
-    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
-    const tip = page!.locator('.tip');
-    await tip.waitFor();
-    const box = (await bar.boundingBox())!;
-    expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
-  });
+  for (const seam of ['Resize sidebar', 'Resize right panel'])
+    it(`keeps the tooltip of “${seam}” under the SEO view’s bar (#4950)`, async () => {
+      await open(1440);
+      await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
+      await page!.locator('.seo-bar').waitFor();
+      // Focus given by a script in a page nothing has been pressed in counts as the keyboard's.
+      await page!.getByRole('separator', { name: seam }).focus();
+      await expectTipUnder('.seo-bar');
+    });
 
   it('keeps the width a drag gave the right side when Cmd+J brings the AI forward mid-drag (#3021)', async () => {
     await open(1728);
