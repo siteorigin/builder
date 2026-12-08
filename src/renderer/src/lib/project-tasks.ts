@@ -236,10 +236,12 @@ export const AI_BATCH_MAX = 10;
 export function queuedTasksHandoff(state: ProjectState, tasks: readonly ProjectTask[]): SeoHandoff | null {
   const batch = tasks.filter((t) => !t.done).slice(0, AI_BATCH_MAX);
   if (!batch.length) return null;
+  // Each task's words stay inside their quotes (#4032): no curly quote, line break or fence of its own can end them.
   const quote = (text: string) =>
     `“${text
       .replace(/[“”]/g, '"')
-      .replace(/[\r\n]+/g, ' ')
+      .replace(/[\r\n\u2028\u2029]+/g, ' ')
+      .replace(/`{3,}|~{3,}/g, (run) => run.split('').join('\u200b'))
       .trim()}”`;
   const lines = batch.map((t, i) => {
     const link = t.target ? taskTargetLabel(state, t.target) : null;
