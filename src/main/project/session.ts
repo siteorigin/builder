@@ -1031,9 +1031,10 @@ export class ProjectSession extends EventEmitter {
     if (kept) s.recoveryNotes.push(kept);
     const forked = preview?.start(s);
     if (!shown) {
-      // Looked at again after any wait for the preview's server: a takeover meanwhile gets nothing written by this app.
+      // Looked at again after any wait for the preview's server: another app that took the project over meanwhile (it
+      // is read-only here now) gets nothing written by this one. A look that could not tell writes, as it always did.
       if (forked) await forked();
-      if (!forked || (await s.stillOwner())) await s.publishGenerated(false);
+      if (!forked || (await s.stillOwner()) || !s.readOnly) await s.publishGenerated(false);
     } else await s.publishShown(shown, forked);
     if (sweepLater) return;
     const sweeping = perf.span('session.open.sweep');

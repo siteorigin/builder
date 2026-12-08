@@ -537,6 +537,20 @@ async function warmInputs(dir: string): Promise<string> {
 export const EARLY_FORK_LIMITS = { waitMs: 250 };
 
 /**
+ * The record of which generated files are the app's own (CLEAN_HASHES) at `file` in the project in `dir`, as its
+ * preview server reads it: null when it is missing, or reached through a link (the server then reads none).
+ */
+async function cleanRecordOf(dir: string, file: string): Promise<string | null> {
+  const [st, real, root] = await Promise.all([
+    fs.lstat(file).catch(() => null),
+    fs.realpath(file).catch(() => null),
+    fs.realpath(dir).catch(() => null)
+  ]);
+  if (!st?.isFile() || !root || real !== join(root, relative(dir, file))) return null;
+  return fs.readFile(file, 'utf8').catch(() => null);
+}
+
+/**
  * A preview server started while its project was still opening (prepareRuntime), until its start takes it over:
  * `dev` once its checks passed and it was forked, `started` settling as its start did, and whether the opening's
  * publication was seen (`held`), how many project files it and any save before the takeover changed (`landed`), how
@@ -2879,7 +2893,6 @@ export class ProjectLifecycle {
     if (!checked) void checks.then(() => (checked = true));
     let decided!: () => void;
     const decision = new Promise<void>((settle) => (decided = settle));
-    const closings = this.closings;
     const mine = async () => this.early === early && (await session.stillOwner()) && this.early === early;
     early.started = (async () => {
       try {
@@ -2906,7 +2919,7 @@ export class ProjectLifecycle {
         const [[inputs, trusted], viewed, record] = await Promise.all([
           warmInputs(dir).then(async (read) => [read, await isTrusted(dir, read.split('\0')[0])] as const),
           toolsViewCurrent(toolsLocation(dir)),
-          fs.readFile(session.local('cache', 'dev', CLEAN_HASHES), 'utf8').catch(() => null),
+          cleanRecordOf(dir, session.local('cache', 'dev', CLEAN_HASHES)),
           writes ? undefined : madeFolderMarked(dir, '.svelte-kit')
         ]);
         // Stopped meanwhile (the window closed, the project was let go of).
@@ -2924,9 +2937,9 @@ export class ProjectLifecycle {
           return void trace('preview', 'early start skipped: its output folder or its record of generated files is missing');
         // The lock read last, with nothing waited for between that look and the fork.
         if (!(await mine())) return void trace('preview', "early start skipped: the lock is not this app's");
-        // Nobody to see it (the window closed while the project opened, or the project was closed since it was shown,
-        // or the app is quitting): it starts once a window shows the project, or not at all.
-        if (this.early !== early || this.previewUnseen() || this.context.quitting || this.closings !== closings)
+        // Nobody to see it (the window closed while the project opened, or the app is quitting; a close since it was
+        // shown drops it): it starts once a window shows the project, or not at all.
+        if (this.early !== early || this.previewUnseen() || this.context.quitting)
           return void trace('preview', 'early start skipped: no window, or the project is closing');
         if (this.earlyExits.has(dir)) return void trace('preview', 'early start skipped: another server in its folder is still stopping');
         early.inputs = inputs;
@@ -3483,11 +3496,17 @@ export class ProjectLifecycle {
       if (this.context.session === session) this.status({ state: 'unavailable', message: unservable });
       return;
     }
-    // What it read as it started, read again after the waits above (an environment file changed while the tools were
-    // looked at is not one Vite sees again), before any save under way is waited for below.
-    const inputs = usable?.inputs && !stage ? await warmInputs(session.dir) : null;
     // A save landing files since the server was judged usable (usableEarly) is waited for, so what it changed is known.
-    if (usable && !stage) while (usable.holding > 0) await new Promise<void>((wake) => usable.idle.push(wake));
+    // Then what it read as it started is read again (an environment file changed during the waits above or that one is
+    // not one Vite sees again), and again while another save began meanwhile.
+    let inputs: string | null = null;
+    if (usable && !stage)
+      for (;;) {
+        while (usable.holding > 0) await new Promise<void>((wake) => usable.idle.push(wake));
+        if (!usable.inputs) break;
+        inputs = await warmInputs(session.dir);
+        if (usable.holding === 0) break;
+      }
     if (this.context.session !== session) return;
     // The server started while the project opened, when it could be taken over; otherwise a new one. A preview that
     // crashes is started again in the same folder only while that is still this app's to use; a copy is.
@@ -3502,7 +3521,14 @@ export class ProjectLifecycle {
     // server of its own is started instead, as it is for one that failed or exited meanwhile. Decided with no wait
     // before the takeover.
     const state = early?.dev?.status.state;
-    if (early && (early.landed > 0 || (inputs !== null && inputs !== early.inputs) || (state !== 'starting' && state !== 'ready'))) {
+    // So is one whose opening's publication did not finish (saveUnfinished): what it left part way is not counted.
+    if (
+      early &&
+      (early.landed > 0 ||
+        session.saveUnfinished ||
+        (inputs !== null && inputs !== early.inputs) ||
+        (state !== 'starting' && state !== 'ready'))
+    ) {
       await this.dropEarly(session);
       // Read the lock again before running anything in the folder (a takeover found here has queued its own start).
       if (this.context.session !== session || !(await session.stillOwner()) || this.context.session !== session) return;
@@ -5594,6 +5620,8 @@ export class ProjectLifecycle {
       return this.context.endExports();
     }
     this.closings++;
+    // A server started while it opened and not taken over yet goes with it; one still being checked is never forked.
+    if (this.early?.session === s) void this.dropEarly(s).catch(() => undefined);
     // A posts import being read or reviewed belongs to this project, and so does its plan on disk (waited for below,
     // once nothing more of the project is taken in). One still being read or kept is no one's now.
     this.peers.posts.postReviews++;
