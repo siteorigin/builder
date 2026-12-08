@@ -169,7 +169,6 @@ describe('Assets widened over the canvas', () => {
     store.setState({ assetsExpanded: 'w1' });
     store.setState({ mode: 'preview' });
     expect(store.getState().assetsExpanded).toBeNull();
-    expect(store.getState().assetsExpanded).toBe('w1');
   });
 
   it('keeps the page under it out of reach of the keys that change what is selected, and leaves on Escape', () => {
