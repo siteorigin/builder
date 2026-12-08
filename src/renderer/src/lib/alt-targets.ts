@@ -174,17 +174,32 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
     if (lock) return `It is in “${displayName(state, lock)}”, which is locked. Unlock it to change its alt text.`;
   }
   const held = rowPicture(f) ? undefined : fieldHeld(state, f);
-  if (held || !contentModeOn(state)) return held;
-  // Content mode lets through only the site's content: the edit is checked as the project would check it, once for
-  // each image of each revision.
-  let checked = contentChecked.get(state);
-  if (!checked) contentChecked.set(state, (checked = new Map()));
-  if (!checked.has(f.key)) checked.set(f.key, contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message);
-  return checked.get(f.key);
+  // Content mode always lets an entry's words and pictures change; an element's image is checked with the edit itself,
+  // as the project would check it.
+  if (held || !contentModeOn(state) || f.entry || f.owner.kind === 'entry') return held;
+  return contentModeHeld(state, f);
 }
 
-/** What Content mode said of each image's edit, by revision of the project. */
-const contentChecked = new WeakMap<ProjectState, Map<string, string | undefined>>();
+/**
+ * What Content mode says of the edit giving an element's image alt text. The answer turns on the element and its
+ * component alone, so it is kept for as long as they stay as they are: a row's save leaves the other rows' answers.
+ */
+function contentModeHeld(state: ProjectState, f: ContentField): string | undefined {
+  const tree = treeFor(state, f.owner as OwnerRef);
+  const node = tree && Object.hasOwn(tree.nodes, f.nodeId) ? tree.nodes[f.nodeId] : undefined;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const at = JSON.stringify([f.key, node ?? null, def ?? null]);
+  if (contentChecked.has(at)) return contentChecked.get(at);
+  const message = contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
+  if (contentChecked.size >= CONTENT_CHECKED_MAX) contentChecked.delete(contentChecked.keys().next().value!);
+  contentChecked.set(at, message);
+  return message;
+}
+
+/** What Content mode said of each element image's edit, by the element and its component as they were. */
+const contentChecked = new Map<string, string | undefined>();
+const CONTENT_CHECKED_MAX = 500;
 
 /** The words of the row an entry's gallery photo or list row picture is in (a caption), to describe it with. */
 export function rowPictureWords(state: ProjectState, f: ContentField): string | undefined {
