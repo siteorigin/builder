@@ -323,5 +323,96 @@ describe('what a turn’s rows are made of (#4549)', () => {
     expect(pageOrderWith(order, { a: 1, e: 1, x: 1 }, versions)).toEqual(['a', 'e', 'x']);
     expect(pageOrderWith(order, { a: 1, b: 1, d: 1, e: 1, x: 1 }, versions)).toEqual(['a', 'd', 'b', 'e', 'x']);
     expect(pageOrderWith(['e', 'x'], { d: 1, e: 1, x: 1 }, versions)).toEqual(['d', 'e', 'x']);
+    // The page order put back from before the turn: the pages it added that stay keep the places they have now.
+    const added = [
+      { path: pagePath('zulu'), before: null, after: page('Zulu') },
+      { path: pagePath('alfa'), before: null, after: page('Alfa') },
+      { path: 'siteorigin/site.json', before: { pageOrder: ['a', 'e'] }, after: { pageOrder: ['a', 'zulu', 'e', 'alfa'] } }
+    ];
+    expect(pageOrderWith(['a', 'e'], { a: 1, e: 1, zulu: 1, alfa: 1 }, added, ['a', 'zulu', 'e', 'alfa'])).toEqual([
+      'a',
+      'zulu',
+      'e',
+      'alfa'
+    ]);
+  });
+});
+
+describe('what goes back with a turn’s changes, and what never does (#4549)', () => {
+  it('takes back what its rows don’t say with the last of them, however it was chosen', async () => {
+    const { s } = await make();
+    const lockBefore = JSON.stringify(s.state.themeLock);
+    // A page with a theme section on it: the section's definition and its pin belong to no row of their own.
+    expect(await s.beginRun('run_workshops')).toBeNull();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/' },
+            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' }
+          ]
+        },
+        { label: 'AI', source: 'ai', runId: 'run_workshops', history: false }
+      )
+    );
+    expect(await s.completeRun('AI: Add a Workshops page')).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === 'run_workshops')!.id;
+    const hero = Object.values(s.state.components).find((d) => d.componentId === 'hero.centered')!;
+    expect((await rows(s, entryId)).map((r) => r.key)).toEqual([pagePath('pg_workshops')]);
+    await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath('pg_workshops')]));
+    expect(s.state.pages.pg_workshops).toBeUndefined();
+    expect(s.state.components[hero.id]).toBeUndefined();
+    expect(JSON.stringify(s.state.themeLock)).toBe(lockBefore);
+    expect(runStanding('run_workshops', s.historyInfo())).toBe('undone');
+  });
+
+  it('never puts back what its rows don’t say over a change made since, though one of its changes undone carried it along', async () => {
+    const { s } = await make();
+    // FAQ is added without a menu link: the site settings change only by the page order, which no row says.
+    const entryId = await threeChanges(s);
+    const order = s.state.site.pageOrder.filter((id) => id !== FAQ);
+    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Renamed by hand' }] }, { label: 'Rename the site' }));
+    // FAQ undone on its own writes the site settings with the new name in them, and FAQ out of the page order.
+    await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(FAQ)]));
+    expect(s.state.site.name).toBe('Renamed by hand');
+    // The rest goes back, and the author's name for the site stays.
+    await ok(s.revertAiEntry(entryId, reviewed(s)));
+    expect(seoTitle(s, homeId(s))).not.toBe('Home, by AI');
+    expect(seoTitle(s, aboutId(s))).not.toBe('About, by AI');
+    expect(s.state.site.name).toBe('Renamed by hand');
+    expect(s.state.site.pageOrder).toEqual(order);
+    expect(standing(s)).toBe('undone');
+  });
+
+  it('undoes a change of a turn that also wrote an API endpoint on its own, and the endpoint only with the whole turn', async () => {
+    const { s } = await make();
+    expect(await s.beginRun(RUN)).toBeNull();
+    await ok(
+      s.apply(
+        { operations: [{ type: 'page.update', pageId: aboutId(s), seoTitle: 'About, by AI' }] },
+        { label: 'AI', source: 'ai', runId: RUN, history: false }
+      )
+    );
+    const lead = 'src/routes/api/lead/+server.ts';
+    expect(await s.writeRunFiles(RUN, [{ path: lead, expected: null, next: 'export const POST = () => new Response("ok");\n' }])).toEqual({
+      ok: true
+    });
+    expect(await s.completeRun('AI: Lead form endpoint')).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === RUN)!.id;
+    const got = (await s.aiTurnChanges(entryId)) as Extract<AiTurnChanges, { state: 'found' }>;
+    expect(got.wholeOnly).toMatch(/API endpoints/);
+    const file = got.rows.find((r) => r.kind === 'endpoint')!;
+    expect(got.rows.filter((r) => r.wholeTurn)).toEqual([file]);
+    // The endpoint, and all of the turn together, go back only whole: with Undo, or from History.
+    for (const keys of [[file.key], undefined])
+      expect(await s.revertAiEntry(entryId, reviewed(s), keys)).toMatchObject({
+        ok: false,
+        error: { code: 'CONFLICT', message: expect.stringContaining('API endpoints') }
+      });
+    // The browser title goes back on its own, and the endpoint stays.
+    await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
+    expect(seoTitle(s, aboutId(s))).not.toBe('About, by AI');
+    expect(standing(s)).toBe('applied');
+    expect(card(s)?.partlyUndone).toBe(true);
   });
 });

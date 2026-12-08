@@ -23,10 +23,12 @@ import {
 import { openChange } from './Locations';
 
 /**
- * What each AI turn changed, as History's step holds it (#4549): read once per step, since what a step changed never
- * changes while History holds it. Where each change stands now is History's to say, from the snapshot.
+ * What each AI turn changed, as History's step holds it (#4549), with the revision it was read at. What a step changed
+ * stays as it was while History holds it, but where each change is in the editor follows the project: a card shown
+ * again after the project moved on reads it again, showing what it had meanwhile. Where each change stands now is
+ * History's to say, from the snapshot.
  */
-const loaded = new Map<string, AiTurnChanges>();
+const loaded = new Map<string, { changes: AiTurnChanges; revision: number }>();
 const loading = new Map<string, Promise<void>>();
 /** Steps remembered at most, the oldest let go first. */
 const KEPT_STEPS = 200;
@@ -34,8 +36,11 @@ const KEPT_STEPS = 200;
 function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | null {
   const key = `${workspaceKey}\n${entryId}`;
   const [, loadedNow] = useReducer((n: number) => n + 1, 0);
+  // A read that failed is tried again once the project moves on; one that answered, when the card is shown again.
+  const retry = useStore((s) => (loaded.has(key) ? -1 : (s.snapshot?.revision ?? 0)));
   useEffect(() => {
-    if (loaded.has(key)) return;
+    const revision = getState().snapshot?.revision ?? 0;
+    if (loaded.get(key)?.revision === revision) return;
     let live = true;
     let run = loading.get(key);
     if (!run) {
@@ -44,7 +49,8 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
         .then((r) => {
           // Not open as asked is no answer about the step: asked again next time.
           if (r?.state !== 'found' && r?.state !== 'gone') return;
-          loaded.set(key, r);
+          loaded.delete(key);
+          loaded.set(key, { changes: r, revision });
           for (const old of loaded.keys()) if (loaded.size > KEPT_STEPS) loaded.delete(old);
         })
         .catch(() => undefined)
@@ -55,8 +61,8 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
     return () => {
       live = false;
     };
-  }, [key, entryId, workspaceKey]);
-  return loaded.get(key) ?? null;
+  }, [key, entryId, workspaceKey, retry]);
+  return loaded.get(key)?.changes ?? null;
 }
 
 /** History as it stands in `snap`, the way a review or revert is checked against it. */
@@ -127,15 +133,21 @@ export function TurnChanges({
     const snap = getState().snapshot;
     if (!snap || busy) return;
     const keys = items?.map((r) => r.key);
-    // A new step would leave the changes History can redo no longer redoable: History's review says so first.
-    if (snap.history.canRedo || (!items && wholeOnly)) return onReview(entryId, keys);
+    // A change that goes back only with the whole turn is reviewed in History, as the whole turn. A new step would
+    // leave the changes History can redo no longer redoable: History's review says so first.
+    if (items?.some((r) => r.wholeTurn) || (!items && wholeOnly)) return onReview(entryId);
+    if (snap.history.canRedo) return onReview(entryId, keys);
+    // Taking back the last of the turn: the card reads as undone, without this list, so focus goes to the card.
+    const last = !items || left.every((r) => items.includes(r));
+    const card = head.current?.closest<HTMLElement>('.result-card');
     setBusy(true);
     try {
       const r = await revertAiTurn(entryId, reviewedAt(snap), snap, keys);
       if (!r.ok) return refused(r, keys);
       setSaid(items?.length === 1 ? `Undone: ${items[0].name}. The turn’s other changes stay.` : 'The turn’s changes were undone.');
-      // Its buttons have gone: focus stays on the row, or the list.
-      if (items?.length === 1) toggles.current.get(items[0].key)?.focus();
+      // Its buttons have gone: focus stays on the row, or the list, or the card once the list goes with them.
+      if (last) requestAnimationFrame(() => card?.isConnected && card.querySelector<HTMLElement>('button:not(:disabled)')?.focus());
+      else if (items?.length === 1) toggles.current.get(items[0].key)?.focus();
       else head.current?.focus();
     } finally {
       setBusy(false);
@@ -167,12 +179,13 @@ export function TurnChanges({
   };
 
   const off = locked || busy;
-  const label = conflicted ? 'Changes kept' : 'Changes';
+  const label = conflicted && !ask ? 'Changes kept' : 'Changes';
   return (
     <div className="turn-changes" role="group" aria-labelledby={headId}>
       <div className="turn-changes-head">
         <span id={headId} ref={head} tabIndex={-1} className="result-label">
-          {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted ? ' kept' : ''}` : label}
+          {/* Kept despite the conflict, unless the author is asked to keep each. */}
+          {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted && !ask ? ' kept' : ''}` : label}
         </span>
         {counts && <Counts counts={counts} />}
         {(!rows || left.length > 0) && (
@@ -199,10 +212,10 @@ export function TurnChanges({
               row={row}
               standing={standing(row)}
               target={rowTarget(row, changes)}
-              whole={!!wholeOnly}
+              whole={!!row.wholeTurn}
               off={off}
               toggleRef={(el) => (el ? toggles.current.set(row.key, el) : toggles.current.delete(row.key))}
-              onUndo={() => (wholeOnly ? onReview(entryId) : void undo([row]))}
+              onUndo={() => void undo([row])}
               onKeep={() => void keep([row])}
             />
           ))}
@@ -242,7 +255,7 @@ function TurnRow({
   row: AiTurnRow;
   standing: RowStanding;
   target: ChatChange | undefined;
-  /** None of the turn's changes can be undone on its own. */
+  /** It goes back only with the whole turn. */
   whole: boolean;
   off: boolean;
   toggleRef: (el: HTMLButtonElement | null) => void;
@@ -259,7 +272,7 @@ function TurnRow({
           ref={toggleRef}
           className="turn-row-toggle"
           aria-expanded={opened}
-          aria-controls={diffId}
+          aria-controls={opened ? diffId : undefined}
           onClick={() => setOpened(!opened)}
         >
           {/* Spaces between the parts keep the button's name in words; the row's layout spaces them on screen. */}
@@ -288,7 +301,7 @@ function TurnRow({
               className="btn btn-sm"
               disabled={off}
               aria-label={`Undo ${row.name}`}
-              title={whole ? 'This turn can only be undone whole: review it in History.' : undefined}
+              title={whole ? 'This change goes back only with the whole turn: review it in History.' : undefined}
               onClick={onUndo}
             >
               Undo

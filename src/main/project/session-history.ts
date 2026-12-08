@@ -144,7 +144,11 @@ function noteDropped(h: HistoryFile, dropped: Array<HistoryEntry | null | undefi
   const runs = dropped.flatMap((e): Array<[string, DroppedRun]> => {
     if (!e || typeof e !== 'object') return [];
     if (typeof e.runId === 'string' && e.runId) return [[e.runId, status]];
-    return status === 'applied' && typeof e.revertsRunId === 'string' && e.revertsRunId ? [[e.revertsRunId, 'undone']] : [];
+    if (status !== 'applied') return [];
+    if (typeof e.revertsRunId === 'string' && e.revertsRunId) return [[e.revertsRunId, 'undone']];
+    // One that took some of a run back (#4549) leaves the rest of it in the site.
+    const part = e.revertsItems;
+    return part && typeof part === 'object' && typeof part.runId === 'string' && part.runId ? [[part.runId, 'partly']] : [];
   });
   if (!runs.length) return;
   const map: Record<string, DroppedRun> = { ...h.droppedRuns };

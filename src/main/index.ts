@@ -1492,7 +1492,8 @@ const MICROPHONE_SETTINGS: Partial<Record<NodeJS.Platform, string>> = {
 
 /** A list of an AI turn's change keys (#4549), as the editor sends them: a few short texts. */
 function isKeyList(v: unknown): v is string[] {
-  return Array.isArray(v) && v.length <= 500 && v.every((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000);
+  // As many as a turn can change: a source's sync writes up to its record limit, an entry each (#4549).
+  return Array.isArray(v) && v.length <= 20_000 && v.every((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000);
 }
 
 function isEditorUrl(url: string): boolean {

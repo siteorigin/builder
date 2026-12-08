@@ -536,8 +536,11 @@ export interface HistoryInfo {
     /** On an AI run's step, how many components it changed in place: each pictured before and after it (#3477). */
     components?: number;
   }>;
-  /** AI runs whose step History has let go, and whether it was applied or undone when it went (issue 276). */
-  droppedRuns?: Record<string, 'applied' | 'undone'>;
+  /**
+   * AI runs whose step History has let go, and whether it was applied or undone when it went (issue 276): `partly`
+   * applied with some of its changes undone on their own (#4549).
+   */
+  droppedRuns?: Record<string, 'applied' | 'undone' | 'partly'>;
 }
 
 /**
@@ -617,11 +620,13 @@ export interface AiTurnRow {
   text?: { before: string; after: string };
   /** Where it is in the editor, as a change the card can open: absent when there is nowhere to show it. */
   target?: ChatChange;
+  /** It goes back only with the whole turn (an API endpoint's files, #1974): with Undo, or from History. */
+  wholeTurn?: true;
 }
 
 /**
- * The changes of AI turn `entryId` (a History step), one row each (#4549). `wholeOnly` says why none of them can be
- * undone on its own, when that is so (the turn also changed the site's API endpoints). `gone` when History no longer
+ * The changes of AI turn `entryId` (a History step), one row each (#4549). `wholeOnly` says why all of it goes back
+ * only together, when that is so (the turn also changed the site's API endpoints): its other rows can still go on their own. `gone` when History no longer
  * holds the step or what it changed; `unavailable` when the project is not open as asked.
  */
 export type AiTurnChanges =

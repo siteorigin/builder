@@ -34,6 +34,8 @@ describe('a turn’s changes on its card (#4549)', () => {
     expect(rowStanding('b', at)).toBe('kept');
     expect(rowStanding('c', at)).toBe('pending');
     expect(rowStanding('c', { ...at, ask: false })).toBe('applied');
+    // Kept stays kept once the author is no longer asked.
+    expect(rowStanding('b', { ...at, ask: false })).toBe('kept');
   });
 
   it('counts the lines of code, else of each text changed from one value to another, and none of a change without either', () => {
@@ -43,15 +45,20 @@ describe('a turn’s changes on its card (#4549)', () => {
       changes: [
         { owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome home' },
         { owner: 'Home', property: 'Section', change: 'added', after: 'Hero' },
-        { owner: 'Home', property: 'Intro', change: 'changed', before: 'a\nb', after: 'a\nb\nc' }
+        { owner: 'Home', property: 'Intro', change: 'changed', before: 'a\nb', after: 'a\nb\nc\nd' }
       ]
     });
-    expect(rowCounts(page)).toEqual({ added: 2, removed: 1 });
+    expect(rowCounts(page)).toEqual({ added: 3, removed: 1 });
     expect(rowCounts(row({ changes: [{ owner: 'Site settings', property: 'Dark mode', change: 'changed', detail: 'on' }] }))).toEqual({
       added: 0,
       removed: 0
     });
-    expect(turnCounts([code, page])).toEqual({ added: 4, removed: 2 });
+    expect(turnCounts([code, page])).toEqual({ added: 5, removed: 2 });
+    // A file made or deleted counts its lines one way, with or without a last line break.
+    expect(rowCounts(row({ kind: 'endpoint', text: { before: '', after: 'a\nb\n' } }))).toEqual({ added: 2, removed: 0 });
+    expect(rowCounts(row({ kind: 'endpoint', text: { before: '', after: 'a' } }))).toEqual({ added: 1, removed: 0 });
+    expect(rowCounts(row({ kind: 'code', text: { before: 'a\nb\nc\n', after: '' } }))).toEqual({ added: 0, removed: 3 });
+    expect(fixLines('', 'a\n').lines).toEqual([{ kind: 'added', line: 1, text: 'a', gap: false }]);
     expect(countsText({ added: 4, removed: 2 })).toBe('4 lines added, 2 lines taken out');
     expect(countsText({ added: 1, removed: 0 })).toBe('1 line added');
     expect(countsText({ added: 0, removed: 0 })).toBe('');
@@ -69,6 +76,7 @@ describe('a turn’s changes on its card (#4549)', () => {
     expect(rowKindText({ kind: 'page', change: 'added' })).toBe('Page added');
     expect(rowKindText({ kind: 'code', change: 'changed' })).toBe('Code component changed');
     expect(rowKindText({ kind: 'site', change: 'changed' })).toBe('Changed');
+    expect(rowKindText({ kind: 'endpoint', change: 'added' })).toBe('Code added');
     expect(rowChangeText({ owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome' }, 'Home')).toBe(
       'Title: “Home” → “Welcome”'
     );
@@ -99,6 +107,35 @@ describe('a turn’s changes on its card (#4549)', () => {
       ])
     ).toEqual({ label: 'Home', pageId: 'pg_home' });
     expect(rowTarget(row({ target: undefined }), [])).toBeUndefined();
+    // The shared header, at the link the turn changed in it, when that is all it changed of the site settings.
+    const site = row({
+      key: 'siteorigin/site.json',
+      kind: 'site',
+      name: 'Site settings',
+      changes: [{ owner: 'Header', property: 'Link', change: 'added', after: 'FAQ' }],
+      target: { label: 'Site settings', view: { kind: 'siteSettings', group: 'details' } }
+    });
+    const shell = { kind: 'shell' as const, id: 'header' as const };
+    expect(rowTarget(site, [{ label: 'Added a link', owner: shell, nodeId: 'n_menu' }])).toEqual({
+      label: 'Site settings',
+      owner: shell,
+      nodeId: 'n_menu'
+    });
+    // A view at the very style the turn changed, when it changed one there; else where the view starts.
+    const styles = row({
+      key: 'siteorigin/tokens.json',
+      kind: 'styles',
+      name: 'Site styles',
+      target: { label: 'Site styles', view: { kind: 'siteStyles', section: 'tok-basics' } }
+    });
+    const dark = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'accent', scheme: 'dark' as const };
+    expect(rowTarget(styles, [{ label: 'Changed the dark accent', view: dark }])).toEqual({ label: 'Site styles', view: dark });
+    expect(
+      rowTarget(styles, [
+        { label: 'Changed the dark accent', view: dark },
+        { label: 'Changed the text colour', view: { ...dark, tokenId: 'text' } }
+      ])
+    ).toEqual(styles.target);
   });
 
   it('reads a turn some of whose changes were undone on their own as applied but not whole, and not to be carried on', () => {
@@ -120,6 +157,13 @@ describe('a turn’s changes on its card (#4549)', () => {
       'Some of these changes were undone, so this request can only be continued once they are back.'
     );
     expect(standingNote(m, part, false)).toBeUndefined();
+    // Another run's partial undo says nothing about this one.
+    const other = { entries: [whole.entries[0], { applied: true, revertsItems: { runId: 'run_b', keys: ['x'] } }] };
+    expect(turnState(m, other)).toMatchObject({ partlyUndone: false });
+    // History let both steps go: it remembers the turn was left partly undone, and it still can't be carried on.
+    const dropped = { entries: [], droppedRuns: { run_a: 'partly' as const } };
+    expect(turnState(m, dropped)).toMatchObject({ standing: 'applied', partlyUndone: true });
+    expect(canCarryOn(turnState(m, dropped))).toBe(false);
     // The partial undo itself undone in History: whole again.
     const back = { entries: [whole.entries[0], { ...part.entries[1], applied: false }] };
     expect(turnState(m, back)).toMatchObject({ partlyUndone: false });

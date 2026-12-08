@@ -132,8 +132,11 @@ export interface HistoryFile {
   revision?: number;
 }
 
-/** Where an AI run's step stood when History let it go: still in the site, or undone. */
-export type DroppedRun = 'applied' | 'undone';
+/**
+ * Where an AI run's step stood when History let it go: still in the site, or undone; `partly` in the site with some
+ * of its changes undone on their own (#4549), as a step History let go applied had taken them back.
+ */
+export type DroppedRun = 'applied' | 'undone' | 'partly';
 
 /** The AI run holding the project (ProjectSession.activeRun): its checkpoint, and what it has written. */
 export interface ActiveRunInfo {

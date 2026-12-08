@@ -370,8 +370,12 @@ export function fixLines(
   to: string,
   shown = FIX_LINES_SHOWN
 ): { lines: FixLine[]; more: number; approximate: boolean; added: number; removed: number } {
-  const a = from.replace(/\r\n?/g, '\n').split('\n');
-  const b = to.replace(/\r\n?/g, '\n').split('\n');
+  let a = from ? from.replace(/\r\n?/g, '\n').split('\n') : [];
+  let b = to ? to.replace(/\r\n?/g, '\n').split('\n') : [];
+  // No text is no lines, not one empty one: a file made or deleted is all put in, or all taken out, its last line's
+  // ending with it.
+  if (!a.length && b.at(-1) === '') b = b.slice(0, -1);
+  if (!b.length && a.at(-1) === '') a = a.slice(0, -1);
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;

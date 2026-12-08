@@ -118,5 +118,12 @@ export function rowTarget(row: AiTurnRow, changes: readonly ChatChange[]): ChatC
     const c = one(own.filter((c) => !c.pageId && c.owner?.kind === 'shell'));
     if (c) return { label: row.name, owner: c.owner, nodeId: c.nodeId };
   }
+  // A view (Site styles, Site settings, the library) at the very place the turn changed, when it changed one there:
+  // a style by its token and scheme, a setting by its field.
+  if (t.view) {
+    const kind = t.view.kind;
+    const views = changes.filter((c) => !c.historyStep && c.view?.kind === kind);
+    if (new Set(views.map((c) => JSON.stringify(c.view))).size === 1) return { ...t, view: views[0].view };
+  }
   return t;
 }

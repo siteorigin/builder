@@ -3210,10 +3210,13 @@ export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Prom
       state: 'found' as const,
       entryId,
       runId: entry.runId,
-      rows: plan.rows.map(({ paths: _paths, files: _files, notes: _notes, ...row }) => row),
-      // As aiTurnReview says (#1974): such a turn is taken back whole, with Undo or from History.
+      // An API endpoint's files go back only with the whole turn (#1974), as aiTurnReview says: with Undo, or from History.
+      rows: plan.rows.map(({ paths: _paths, files, notes: _notes, ...row }) => (files.length ? { ...row, wholeTurn: true as const } : row)),
       ...(entry.files && Object.keys(entry.files).length
-        ? { wholeOnly: 'It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole.' }
+        ? {
+            wholeOnly:
+              'It also changed the site’s API endpoints or the environment variables they read, so all of it goes back only together.'
+          }
         : {})
     };
   }, false);
@@ -3245,8 +3248,8 @@ export function keepAiItems(
     if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
     const undone = itemsUndone(h, entry.runId);
     if (keys.some((k) => undone.has(k))) return { ok: false, message: 'That change was undone.' };
+    // Written again even when nothing is new, so a retry after a write that failed records what it said it would.
     const kept = [...new Set([...(entry.kept ?? []), ...keys])].sort();
-    if (kept.length === (entry.kept ?? []).length) return { ok: true };
     if (session.unsettled || !(await session.stillOwner())) return { ok: false, message: 'The project is busy. Try again in a moment.' };
     await session.installHistory({ ...h, entries: h.entries.map((e) => (e === entry ? { ...e, kept } : e)) });
     session.emit('history');
@@ -3433,9 +3436,12 @@ export async function aiTurnReview(
   const chosen = keys ? (plan?.rows ?? []).filter((r) => keys.includes(r.key)) : remaining;
   /** The turn as a whole, as before any of it could be undone on its own. */
   const whole = !keys && !undone.size;
-  // Taken back with every change not undone yet: what the turn's rows don't say (its pages' places in the page order,
-  // a theme component an element it placed brought in) goes back with them, where nothing has changed it since.
-  const bookkeeping = new Set(!whole && !keys ? (plan?.silent ?? []) : []);
+  /** This review leaves nothing of the turn in the site: the step that takes it back takes back the whole turn. */
+  const complete = !!plan && remaining.every((r) => chosen.includes(r));
+  // Taken back with the last of the turn's changes, however they were chosen: what its rows don't say (its pages'
+  // places in the page order, a theme component an element it placed brought in) goes back with them, where nothing
+  // has changed it since.
+  const bookkeeping = new Set(!whole && complete ? (plan?.silent ?? []) : []);
   const selected = new Set(whole ? Object.keys(entry.docs) : chosen.flatMap((r) => r.paths));
   /** Each document as this run's own steps that took some of it back left it: what is there now unless changed since. */
   const leftBy = new Map<string, string | null>();
@@ -3488,8 +3494,11 @@ export async function aiTurnReview(
   // later change's doing, whatever later steps added and took away around it.
   const atTurn = new Map<string, unknown>();
   const later: TurnLaterChange[] = [];
+  /** Documents a later step changed, but for this run's own partial undos: what the rows don't say stays the author's. */
+  const changedLater = new Set<string>();
   for (const e of h.entries.slice(at + 1, h.cursor)) {
     const own = await session.stepVersions(e);
+    if (e.revertsItems?.runId !== entry.runId) for (const p of Object.keys(e.docs)) changedLater.add(p);
     for (const v of own ?? []) if (!atTurn.has(v.path)) atTurn.set(v.path, v.before);
     // Nor is a later step that only flagged one of the turn's pages for an edit of another version built on it, nor
     // one that took some of the turn's own changes back (#4549).
@@ -3550,8 +3559,6 @@ export async function aiTurnReview(
     revert: { ok: true },
     ...(whole ? {} : { items: chosen.map((r) => ({ key: r.key, name: r.name })) })
   };
-  /** This review leaves nothing of the turn in the site: the step that takes it back takes back the whole turn. */
-  const complete = !!plan && remaining.every((r) => chosen.includes(r));
   const selection: TurnSelection = { whole, complete, rows: chosen };
   const refuse = (reason: string) => {
     review.revert = { ok: false, reason };
@@ -3565,8 +3572,9 @@ export async function aiTurnReview(
       `${already.length === 1 ? `“${already[0].name}” was` : 'Those changes were'} already undone on ${already.length === 1 ? 'its' : 'their'} own. Undo that change in History to bring ${already.length === 1 ? 'it' : 'them'} back.`
     );
   if (!whole && !chosen.length) return refuse('Nothing of it is left to undo.');
-  // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History.
-  if (entry.files && Object.keys(entry.files).length)
+  // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History:
+  // those files with it, though its other changes can go back on their own (#4549).
+  if (entry.files && Object.keys(entry.files).length && (!keys || chosen.some((r) => r.files.length)))
     return refuse(
       'It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole: use Undo, or undo it in History.'
     );
@@ -3583,6 +3591,12 @@ export async function aiTurnReview(
   const stepOf = new Map((versions ?? []).filter((v) => selected.has(v.path) || bookkeeping.has(v.path)).map((v) => [v.path, v]));
   for (const [path, d] of Object.entries(entry.docs)) {
     if (reviewOnly.has(path) || (!selected.has(path) && !bookkeeping.has(path))) continue;
+    // What the rows don't say is put back only while nothing has changed it since: the rest is the author's now. A
+    // later change the run's own partial undo carried along (a setting beside the page order it wrote) counts too.
+    if (bookkeeping.has(path) && changedLater.has(path)) {
+      stepOf.delete(path);
+      continue;
+    }
     const cur = docs.get(path);
     const left = leftBy.has(path) ? leftBy.get(path)! : d.after;
     // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
@@ -3592,7 +3606,6 @@ export async function aiTurnReview(
       !reviewOnlyChange(stepOf.get(path)?.after, now(path)) &&
       !(await session.sameInHistory(path, cur, left))
     ) {
-      // What the rows don't say is put back only while nothing has changed it since: the rest is the author's now.
       if (bookkeeping.has(path)) {
         stepOf.delete(path);
         continue;
@@ -3611,7 +3624,7 @@ export async function aiTurnReview(
   // Some of the turn taken back (#4549): each page it added or deleted that goes or comes back takes its place in the
   // page order with it, and leaves every other page where it is.
   if (!whole) {
-    const order = pageOrderWith(next.site.pageOrder, next.pages, versions ?? []);
+    const order = pageOrderWith(next.site.pageOrder, next.pages, versions ?? [], session.state.site.pageOrder);
     if (order !== next.site.pageOrder) next.site = { ...next.site, pageOrder: order };
   }
   // Each page the turn wrote waits on what it waited on before the turn, but for records changed since (#2127):
@@ -3758,10 +3771,11 @@ export function itemsUndone(h: HistoryFile, runId: string): Set<string> {
 
 /**
  * The page order with each page the turn added or deleted (`versions`, its step's documents) in it while the project
- * (`pages`) has it, and out of it once it does not (#4549): one coming back takes the place it had before the turn.
- * Every other page stays where it is. The very order when nothing moves.
+ * (`pages`) has it, and out of it once it does not (#4549): one that stays keeps the place it has now (`now`, the
+ * order before this undo), and one coming back takes the place it had before the turn. Every other page stays where it
+ * is. The very order when nothing moves.
  */
-export function pageOrderWith(order: string[], pages: Record<string, unknown>, versions: DocVersions[]): string[] {
+export function pageOrderWith(order: string[], pages: Record<string, unknown>, versions: DocVersions[], now: string[] = []): string[] {
   const turnPages = new Set<string>();
   let before: string[] = [];
   for (const v of versions) {
@@ -3771,18 +3785,21 @@ export function pageOrderWith(order: string[], pages: Record<string, unknown>, v
     if (site && Array.isArray(site.pageOrder)) before = site.pageOrder;
   }
   let out = order.filter((id) => !turnPages.has(id) || Object.hasOwn(pages, id));
-  for (const id of turnPages) {
-    if (!Object.hasOwn(pages, id) || out.includes(id)) continue;
+  // In the order they have now, so each finds the one before it already placed.
+  const rank = (id: string) => (now.includes(id) ? now.indexOf(id) : now.length + Math.max(0, before.indexOf(id)));
+  const missing = [...turnPages].filter((id) => Object.hasOwn(pages, id) && !out.includes(id)).sort((a, b) => rank(a) - rank(b));
+  for (const id of missing) {
     // After the nearest page before it that is still in the order, else first; at the end when it had no place.
-    const at = before.indexOf(id);
-    let i = out.length;
-    if (at >= 0) {
-      const prev = before
+    const place = (list: string[]) => {
+      const at = list.indexOf(id);
+      if (at < 0) return undefined;
+      const prev = list
         .slice(0, at)
         .reverse()
         .find((p) => out.includes(p));
-      i = prev === undefined ? 0 : out.indexOf(prev) + 1;
-    }
+      return prev === undefined ? 0 : out.indexOf(prev) + 1;
+    };
+    const i = place(now) ?? place(before) ?? out.length;
     out = [...out.slice(0, i), id, ...out.slice(i)];
   }
   return out.length === order.length && out.every((id, i) => id === order[i]) ? order : out;

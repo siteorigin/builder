@@ -2098,7 +2098,7 @@ export function SettingsModal() {
                             checked={!!settings.ai.askToKeepChanges}
                             onChange={(askToKeepChanges) => void update({ ai: { askToKeepChanges } })}
                             label="Ask me to keep AI changes"
-                            hint="Each change the AI makes waits on its result card for you to keep or undo it. Off, its changes are applied, each with Undo beside it."
+                            hint="The AI’s changes are applied as it makes them either way. On, its result card asks you to keep or undo each one; off, each shows Undo beside it."
                           />
                         </div>
                       </div>
