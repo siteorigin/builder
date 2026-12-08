@@ -544,7 +544,7 @@ export const SECTION_TOP = 'A section goes between the page’s sections, not in
 export const NOT_A_LIST = 'Nothing new can be dropped in here. Select a place and click the tile instead.';
 
 /** Why a drag from Insert goes into the page (or layout) being edited only, not the shared header or footer. */
-export const NOT_THIS_TREE = 'The shared header and footer don’t take drops. Select a place in them and click the tile instead.';
+export const NOT_THIS_TREE = 'Insert adds to the page or layout being edited, not to the shared header or footer.';
 
 /** An empty slot a drag can drop into, as it is drawn while the drag runs (see insertDestination). */
 export interface SlotSurface {

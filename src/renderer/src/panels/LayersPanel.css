@@ -542,19 +542,24 @@
     background: var(--red);
     /* White on the light theme's deep red; the dark theme's red is pale, so its lettering is the panel's own dark. */
     color: #fff;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
-    line-height: 15px;
+    line-height: 16px;
     white-space: normal;
     overflow-wrap: anywhere;
     box-shadow: 0 0 0 1.5px var(--panel);
     pointer-events: none;
   }
+  /* No room under the row (the tree's lower edge): above it instead. */
+  .layers-tree .layer-drop-reason.above {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
   .layers-tree .layer-drop-reason svg {
     flex: none;
     width: 12px;
     height: 12px;
-    margin-top: 1.5px;
+    margin-top: 2px;
   }
   :root:where([data-appearance='dark']) .layers-tree .layer-drop-reason {
     color: var(--panel);

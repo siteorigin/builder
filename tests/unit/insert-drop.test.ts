@@ -1050,6 +1050,7 @@ describe('an exact place a tile from Insert is dropped on in Layers (#4655)', ()
     expect(d.place({ owner: p.owner, parentId: null, index: 1 })).toMatchObject({ refused: null, where: { lead: 'after' } });
     expect(d.place({ owner: p.owner, parentId: p.grid, index: 0 })).toEqual({ refused: SECTION_TOP });
     expect(d.place({ owner: { kind: 'shell', id: 'header' }, parentId: null, index: 0 })).toEqual({ refused: NOT_THIS_TREE });
+    expect(d.place({ owner: { kind: 'shell', id: 'footer' }, parentId: null, index: 0 })).toEqual({ refused: NOT_THIS_TREE });
   });
 
   it('refuses a locked container (#2404), and takes a place beside a locked layer', () => {

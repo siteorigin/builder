@@ -16,7 +16,7 @@ import { withManaged } from './fixtures/component-contract-designs';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { InsertSpec } from '@shared/insert-search';
 import { insertOps, insertRole } from '@shared/insert-at';
-import { incomingOrder, insertDestination } from '../../src/renderer/src/lib/insert-drop';
+import { incomingOrder, insertDestination, SECTION_TOP } from '../../src/renderer/src/lib/insert-drop';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://layers-panel.test';
@@ -794,6 +794,43 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   describe('dropping into Layers (#4655)', () => {
     const row = (id: string) => page.locator(`.layers-tree [role="treeitem"][data-node="${id}"]`);
+    /** Show `s` as the project now, as a newer version. */
+    const push = (s: ProjectState) =>
+      page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        window.store.setState({ snapshot: { ...snapshot, state: ${JSON.stringify(s).replace(/</g, '\\u003c')}, revision: snapshot.revision + 1 } });
+      })()`);
+    /** Select `id` on the home page, which opens every branch around it. */
+    const pick = (id: string) => store(`{ selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: '${id}' } }`);
+    /** A component placed in the Section that shows two slots, Main and a Sidebar for text only. */
+    const withSplit = async () => {
+      const p = await withSection();
+      const made = applyOperations(p.state, [
+        {
+          type: 'component.upsert',
+          name: 'Split',
+          insertAs: 'element',
+          properties: {},
+          nodes: [
+            { kind: 'element', id: 'root', children: ['mainCol', 'sideCol'], styles: { base: { layout: 'grid', columns: 2 } } },
+            { kind: 'element', id: 'mainCol', children: ['main'] },
+            { kind: 'slot', id: 'main', slot: 'main' },
+            { kind: 'element', id: 'sideCol', children: ['side'] },
+            { kind: 'slot', id: 'side', slot: 'sidebar' }
+          ],
+          slots: { main: { label: 'Main' }, sidebar: { label: 'Sidebar', primitives: ['text'] } }
+        } as EditOperation
+      ]);
+      const definitionId = made.results[0].definitionId as string;
+      const placed = applyOperations(made.state, [
+        { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId }
+      ]);
+      const split = placed.results[0].nodeId as string;
+      await push(placed.state);
+      await pick(split);
+      await row(split).waitFor();
+      return { ...p, state: placed.state, split };
+    };
     /** A Section at the top of the home page holding a Grid with a paragraph, all closed. */
     const withSection = async () => {
       const home = state.site.homePageId;
@@ -927,6 +964,127 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       // Escape ends a drag with dragend alone: nothing it showed stays.
       await fire('dragend', p.next);
       expect(await treeDrop()).toBeNull();
+    });
+
+    it('refuses a tile held over a placement that shows several slots, as the canvas does, for one of its slot rows', async () => {
+      const p = await withSplit();
+      const several = insertDestination(p.state, p.owner, 'element', 0, (at) => insertOps(at, { primitive: 'paragraph' }, 'element')).place(
+        { owner: p.owner, parentId: p.split, index: 0 }
+      ).refused;
+      expect(several).toMatch(/more than one place for content/);
+      await dragOf(p, { primitive: 'paragraph' }, 'Paragraph', [
+        { parentId: p.split, index: 0 },
+        { parentId: p.split, slot: 'main', index: 0 }
+      ]);
+      // Onto the placement's own row: not into its first slot, which the page doesn't take either.
+      expect(await aim(p.split, 0.5)).toMatchObject({ at: null, refused: several });
+      expect(await classes(p.split)).toContain('drop-refused');
+      expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, before: null, own: 0, refused: true });
+      await page.evaluate('window.letGo()');
+    });
+
+    it('takes a section at the page’s end from under the last row of the last section, open', async () => {
+      const home = state.site.homePageId;
+      const owner = { kind: 'page' as const, id: home };
+      const first = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+      const last = first.results[0].nodeId as string;
+      const filled = applyOperations(first.state, [
+        { type: 'node.insert', owner, parentId: last, slot: 'content', primitive: 'paragraph', text: 'Last words' }
+      ]);
+      const words = filled.results[0].nodeId as string;
+      const s = filled.state;
+      await push(s);
+      await pick(words);
+      await row(words).waitFor();
+      const end = s.pages[home].rootIds.length;
+      await dragOf({ state: s, owner }, { componentId: 'layout.section' }, 'Section', [
+        { parentId: last, slot: 'content', index: 0 },
+        { parentId: last, slot: 'content', index: 1 },
+        { parentId: null, index: end }
+      ]);
+      // Under the last row: after the last section, at the page's end.
+      expect(await aim(words, 0.8)).toMatchObject({ at: { owner, parentId: null, index: end }, refused: null });
+      expect(await classes(words)).toContain('drop-after');
+      expect(await treeDrop()).toEqual({ owner, parentId: null, before: null, own: 0 });
+      // Over its top half, a place inside the section still, which takes no section.
+      expect(await aim(words, 0.2)).toMatchObject({ at: null, refused: SECTION_TOP });
+      await page.evaluate('window.letGo()');
+    });
+
+    it('lets go of a place whose row leaves the tree while it is aimed at', async () => {
+      const p = await withSection();
+      await pick(p.words);
+      await row(p.grid).waitFor();
+      await dragOf(p, { primitive: 'paragraph' }, 'Paragraph', [{ parentId: p.grid, index: 1 }]);
+      expect(await aim(p.grid, 0.5)).toMatchObject({ at: { parentId: p.grid, index: 1 }, refused: null });
+      expect(await treeDrop()).toMatchObject({ parentId: p.grid });
+      // A live edit takes the Grid away under the pointer.
+      await push(applyOperations(p.state, [{ type: 'node.remove', owner: p.owner, nodeId: p.grid }]).state);
+      await row(p.grid).waitFor({ state: 'detached' });
+      expect(await treeDrop()).toBeNull();
+      await page.evaluate('window.letGo()');
+    });
+
+    it('lets go of what dragged layers showed when a live edit takes them out of the tree', async () => {
+      const p = await withSection();
+      const fire = (type: string, id: string, at = 0.5) =>
+        page.evaluate(`(() => {
+          const el = document.querySelector('.layers-tree [role="treeitem"][data-node="${id}"]');
+          const r = el.getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: r.x + r.width / 2, clientY: r.y + r.height * ${at} }));
+        })()`);
+      await fire('dragstart', p.next);
+      await fire('dragover', p.section, 0.1);
+      expect(await treeDrop()).toMatchObject({ parentId: null, before: p.section, skip: [p.next] });
+      await push(applyOperations(p.state, [{ type: 'node.remove', owner: p.owner, nodeId: p.next }]).state);
+      await row(p.next).waitFor({ state: 'detached' });
+      await expect.poll(treeDrop).toBeNull();
+    });
+
+    it('aims a drag held still again when the tree draws new rows under it', async () => {
+      const p = await withSection();
+      await page.evaluate('window.setInsertDragging(true)');
+      await dragOf(p, { primitive: 'paragraph' }, 'Paragraph', []);
+      await aim(p.next, 0.5);
+      // Off the rows for now, the drag still going.
+      await page.evaluate('window.letGo()');
+      await page.evaluate('window.log.refreshed = 0');
+      await pick(p.words);
+      await row(p.words).waitFor();
+      await expect.poll(() => page.evaluate<number>('window.log.refreshed')).toBeGreaterThan(0);
+      await page.evaluate('window.setInsertDragging(false)');
+      await page.evaluate('window.letGo()');
+    });
+
+    it('shows a slot a moved layer doesn’t fit refused before the drop, on the row and the page', async () => {
+      const p = await withSplit();
+      await pick(p.words);
+      await row(p.grid).waitFor();
+      const fire = (type: string, sel: string, at = 0.5) =>
+        page.evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(sel)});
+          const r = el.getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: r.x + r.width / 2, clientY: r.y + r.height * ${at} }));
+        })()`);
+      const node = (id: string) => `.layers-tree [role="treeitem"][data-node="${id}"]`;
+      const slotRow = (slot: string) => `.layers-tree [data-row="page:${p.owner.id}:${p.split}:slot:${slot}"]`;
+      await fire('dragstart', node(p.grid));
+      // Held over the closed placement, it opens onto its slots.
+      await fire('dragover', node(p.split));
+      await expect.poll(() => row(p.split).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
+      await page.locator(slotRow('sidebar')).waitFor();
+      // The Sidebar takes text only: a Grid is refused there before it is dropped, and the page draws no line.
+      await fire('dragover', slotRow('sidebar'));
+      expect(await treeDrop()).toMatchObject({ parentId: p.split, slot: 'sidebar', refused: true });
+      expect(await page.locator(slotRow('sidebar')).getAttribute('class')).toContain('drop-refused');
+      expect(await page.locator(`${slotRow('sidebar')} [data-testid="layer-drop-reason"]`).count()).toBe(1);
+      await fire('dragleave', slotRow('sidebar'));
+      await fire('dragover', slotRow('main'));
+      expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, slot: 'main', before: null, skip: [p.grid] });
+      // Dropped, nothing it showed stays.
+      await fire('drop', slotRow('main'));
+      expect(await treeDrop()).toBeNull();
+      await fire('dragend', node(p.grid));
     });
 
     it('takes a tile at the top of an empty page, from the page’s empty body', async () => {

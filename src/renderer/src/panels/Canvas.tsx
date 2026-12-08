@@ -692,7 +692,7 @@ export function Canvas() {
     clip: EdgeView | null;
   } | null>(null);
   /** The drag onto the page that is running (see startCanvasDrop); `source`: the selection a move drags. */
-  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; source?: string } | null>(null);
+  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; lost: () => void; source?: string } | null>(null);
   /** What the page measured the selected and hovered boxes for, so an Add button is drawn only on the box of what it
    *  belongs to, never on one measured for the selection before. */
   const rectsFor = useRef<{ selected: BridgeDesc | null; hovered: BridgeDesc | null }>({ selected: null, hovered: null });
@@ -3824,6 +3824,14 @@ export function Canvas() {
       remeasure: () => {
         measure();
         show();
+      },
+      // The page loaded again in a frame of its own (it stopped answering, say): its boxes went with the old frame, so
+      // only Layers' tree takes a drag from Insert now; any other drag ends.
+      lost: () => {
+        if (!tree || released) return end(false);
+        pageGone = true;
+        clearTimeout(timer);
+        show();
       }
     };
     setDragging(true);
@@ -3838,7 +3846,8 @@ export function Canvas() {
   });
   // A drag in progress ends with the canvas, and with the page, project or editing it was planned on.
   useEffect(() => () => insertDrag.current?.end(false), []);
-  useEffect(() => insertDrag.current?.end(false), [view?.key, mode, session, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => insertDrag.current?.end(false), [view?.key, mode, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => insertDrag.current?.lost(), [session]);
   // A move ends with the selection it drags: another one meanwhile (in Layers, say) is not what it would move.
   const selectedKey = selection ? refKey(selection) : '';
   useEffect(() => {
@@ -3945,19 +3954,17 @@ export function Canvas() {
     if (!treeDrop || !spec || !st) return setTreeMark(null);
     const requests: string[] = [];
     let live = true;
-    // Layers being moved land by the first one's own Order (see movedOrder), measured with the list.
-    const mover = treeDrop.skip?.[0];
+    // Layers being moved are measured with the list, for the Order each lands by (see movedOrder).
+    const movers = treeDrop.skip ?? [];
     const ids = measureIds([spec]);
-    if (mover && !ids.includes(mover)) ids.push(mover);
+    for (const m of movers) if (!ids.includes(m)) ids.push(m);
     void measureDescs(listDescs(treeDrop.owner, ids), requests).then((rects) => {
       if (!live) return;
       const measured = new Map(ids.map((id, i) => [id, rects[i]]));
       const list = measuredLists([spec], measured)[0];
-      const own = mover
-        ? movedOrder(st, treeDrop.owner, mover, measured.get(mover) ?? null)
-        : treeDrop.own === undefined
-          ? 0
-          : treeDrop.own;
+      // Layers being moved land by their own Order; several with different ones land apart, so no one line says where.
+      const orders = new Set(movers.map((m) => movedOrder(st, treeDrop.owner, m, measured.get(m) ?? null)));
+      const own = movers.length ? (orders.size === 1 ? [...orders][0] : null) : treeDrop.own === undefined ? 0 : treeDrop.own;
       const m = list ? markFor(list, treeDrop.before, treeDrop.skip, own) : null;
       setTreeMark(m && { for: treeDrop, outline: m.outline, line: treeDrop.refused ? null : m.line, clip: shownFrame()?.clip ?? null });
     });
