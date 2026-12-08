@@ -67,6 +67,18 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
   const [oneValue] = useState(() => ({}));
   if (owner.kind !== 'page') return null;
+  const op = (motion: ScrollMotion | null) =>
+    ({ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }) as const;
+  // Declared before anything returns: the Remove a rise left where it can't play sends through it too.
+  function send(motion: ScrollMotion | null, edit?: PendingEdit, patch?: Partial<ScrollMotion>) {
+    const { patches } = pending.current;
+    if (!patch) patches.clear();
+    const id = ++pending.current.seq;
+    if (patch) patches.set(id, patch);
+    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).finally(() =>
+      patches.delete(id)
+    );
+  }
   const place = scrollMotionPlace(state, owner, node);
   const saved = isScrollMotion(node.scrollMotion) ? node.scrollMotion : undefined;
   if (!place) {
@@ -89,17 +101,6 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   }
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
 
-  const op = (motion: ScrollMotion | null) =>
-    ({ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }) as const;
-  function send(motion: ScrollMotion | null, edit?: PendingEdit, patch?: Partial<ScrollMotion>) {
-    const { patches } = pending.current;
-    if (!patch) patches.clear();
-    const id = ++pending.current.seq;
-    if (patch) patches.set(id, patch);
-    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).finally(() =>
-      patches.delete(id)
-    );
-  }
   /**
    * What a number builds on: this rise as an edit of it held for the author left it (one made while the AI ran), else as
    * saved, with every change still on its way over it.
