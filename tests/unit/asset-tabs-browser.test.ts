@@ -361,6 +361,18 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect((await calls('project.importAssets')) as unknown[]).toHaveLength(3);
       expect((await calls('project.stagePastedImages')) as unknown[]).toHaveLength(1);
       expect((await calls('project.downloadImages')) as unknown[]).toHaveLength(2);
+      // While a paste downloads, Import from URL waits for it: no second import runs, and no review opens over the dialog.
+      await page.evaluate(
+        `window.answers['project.downloadImages'] = (batch, urls) => new Promise((done) => (window.finish = () => done(urls.map((url) => ({ url, path: '/tmp/d/slow.png' })))))`
+      );
+      expect(await paste('[data-asset="img-3"]', [], 'https://example.com/slow.png')).toBe(true);
+      await page.waitForFunction('window.calls["project.downloadImages"].length === 3');
+      await page.getByRole('button', { name: 'Import from URL' }).click();
+      expect(await page.getByRole('dialog', { name: 'Import from URL' }).count()).toBe(0);
+      expect((await toasts()).at(-1)).toEqual(['info', 'Pasted images are still being added. Try again once they’re in Assets.']);
+      await page.evaluate('window.finish()');
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 4');
+      expect((await imported())[3]).toEqual([['/tmp/d/slow.png'], 'image']);
     } finally {
       await close();
     }

@@ -1226,10 +1226,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [urlImport, setUrlImport] = useState<{ opening: string; draft: UrlImportDraft } | null>(null);
   // The addresses in it when it was last closed, for this project: it opens on them again, so closing loses nothing.
   const urlKept = useRef<{ opening: string; text: string } | null>(null);
+  /** The download or staging under way for a paste (#4641), released if the project goes meanwhile. */
+  const pasting = useRef<{ batch: string | null; opening: string } | null>(null);
   const openUrlImport = () => {
     const opening = getState().snapshot?.workspaceKey;
     const kept = urlKept.current;
     const text = kept && kept.opening === opening ? kept.text : '';
+    // A paste is an import of its own, from its download to its review: the dialog waits for it (#4641).
+    if (pasting.current) return toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
     if (opening) setUrlImport({ opening, draft: { text, problems: [] } });
   };
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
@@ -1605,8 +1609,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     decorativeNote:
       'This picture looks decorative. Nothing here changes: if it says nothing a visitor needs, mark it decorative where you place it.'
   });
-  /** The download or staging under way for a paste (#4641), released if the project goes meanwhile. */
-  const pasting = useRef<{ batch: string | null; opening: string } | null>(null);
   // A paste still downloading for a project that is no longer open is called off.
   useEffect(
     () => () => {
@@ -2476,9 +2478,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         );
       }
       if (!paths.length) return;
-      // A dialog opened meanwhile (Import from URL, say) keeps its place: no review is shown over it.
-      if (document.querySelector('[role="dialog"]'))
-        return toast('The pasted images were not added because a dialog is open. Paste them again once it is closed.', 'info');
       // The import says from here on what it is doing.
       handedOff = true;
       setAdding(false);
