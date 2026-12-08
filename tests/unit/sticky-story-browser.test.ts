@@ -43,12 +43,16 @@ interface Panel {
   height: number;
   visibility: string;
   clipped: boolean;
+  /** The narrative paragraph's own box and words: a shown panel has both. */
+  bodyHeight: number;
+  bodyText: string;
+  bodyDisplay: string;
 }
 const READ = `(() => {
   const v = document.querySelector('.sticky-story__visual').getBoundingClientRect();
   const panels = [...document.querySelectorAll('.sticky-story__panel')].map((p) => {
     const r = p.getBoundingClientRect(), cs = getComputedStyle(p), body = p.querySelector('.sticky-story__body');
-    return { text: p.querySelector('.sticky-story__title').textContent, opacity: Number(cs.opacity), top: r.top + scrollY, height: r.height, visibility: cs.visibility, clipped: body.scrollHeight > body.clientHeight + 1 || cs.overflow !== 'visible' };
+    return { text: p.querySelector('.sticky-story__title').textContent, opacity: Number(cs.opacity), top: r.top + scrollY, height: r.height, visibility: cs.visibility, clipped: body.scrollHeight > body.clientHeight + 1 || cs.overflow !== 'visible', bodyHeight: body.getBoundingClientRect().height, bodyText: body.textContent.trim(), bodyDisplay: getComputedStyle(body).display };
   });
   const bar = getComputedStyle(document.querySelector('.sticky-story__bar'));
   return { scroll: scrollY, visual: { top: v.top, docTop: v.top + scrollY, height: v.height }, position: getComputedStyle(document.querySelector('.sticky-story__visual')).position, panels, bar: bar.transform, barAnimation: bar.animationName, scrollWidth: document.documentElement.scrollWidth };
@@ -137,10 +141,13 @@ describe.runIf(ready)('the sticky storytelling recipe in Chromium', { timeout: 3
       const centred = await at(page, target.top - VIEW.height / 2 + target.height / 2);
       expect(centred.panels[1].opacity).toBeGreaterThan(0.95);
       expect(centred.panels[1].opacity).toBeGreaterThanOrEqual(Math.max(...centred.panels.filter((_, i) => i !== 1).map((p) => p.opacity)));
+      // The same panel is dimmer well off the middle than at it: the focus animation is really running.
+      const off = await at(page, target.top - VIEW.height + 40);
+      expect(off.panels[1].opacity).toBeLessThan(centred.panels[1].opacity - 0.05);
       for (const y of [0, 300, 900, 1500, 2200]) {
         const r = await at(page, y);
         for (const p of r.panels) {
-          expect(p.opacity, `${p.text} at ${y}`).toBeGreaterThanOrEqual(0.55);
+          expect(p.opacity, `${p.text} at ${y}`).toBeGreaterThanOrEqual(0.75);
           expect(p.visibility).toBe('visible');
         }
       }
@@ -186,6 +193,9 @@ describe.runIf(ready)('the sticky storytelling recipe in Chromium', { timeout: 3
             expect(p.opacity, p.text).toBe(1);
             expect(p.visibility).toBe('visible');
             expect(p.clipped, p.text).toBe(false);
+            expect(p.bodyText.length, p.text).toBeGreaterThan(30);
+            expect(p.bodyHeight, p.text).toBeGreaterThan(10);
+            expect(p.bodyDisplay).not.toBe('none');
             expect(p.height).toBeGreaterThan(40);
           }
           expect(r.barAnimation).toBe('none');
@@ -216,9 +226,11 @@ describe.runIf(ready)('the sticky storytelling recipe in Chromium', { timeout: 3
         expect(r.position).toBe('sticky');
         expect(r.panels.map((p) => p.text)).toEqual(TITLES);
         for (const p of r.panels) {
-          expect(p.opacity, p.text).toBeGreaterThanOrEqual(0.55);
+          expect(p.opacity, p.text).toBeGreaterThanOrEqual(0.75);
           expect(p.visibility).toBe('visible');
           expect(p.clipped).toBe(false);
+          expect(p.bodyText.length).toBeGreaterThan(30);
+          expect(p.bodyHeight).toBeGreaterThan(10);
         }
       }
       expect(await page.evaluate<string>('document.body.innerText')).toContain('Hand over');
@@ -240,6 +252,25 @@ describe.runIf(ready)('the sticky storytelling recipe in Chromium', { timeout: 3
     } finally {
       await close();
     }
+  });
+
+  it('stacks, unpinned and whole, in a short wide window, and breaks a long unbroken word', async () => {
+    const { page, close } = await open({ viewport: { width: 1280, height: 350 } });
+    try {
+      await page.evaluate(`document.querySelector('.sticky-story__body').textContent = 'https://example.com/' + 'a'.repeat(300)`);
+      const r = await at(page, 0);
+      expect(r.position).toBe('static');
+      expect(r.scrollWidth).toBeLessThanOrEqual(1280);
+    } finally {
+      await close();
+    }
+  });
+
+  it('names its region by a per-instance heading id, never a fixed one', () => {
+    const id = /aria-labelledby="([^"]+)"/.exec(body)?.[1] ?? '';
+    expect(id).toMatch(/-heading$/);
+    expect(id).not.toBe('sticky-story-heading');
+    expect(body).toContain(`id="${id}"`);
   });
 
   it('stacks on a phone: nothing pinned, panels in order, no sideways scroll', async () => {

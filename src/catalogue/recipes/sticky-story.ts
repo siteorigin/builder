@@ -18,6 +18,7 @@ export const STICKY_STORY_SOURCE = `<script>
 	 * A pinned visual beside panels that scroll past it. The first panel's picture shows pinned; each panel is a
 	 * heading and its words, in the order a reader meets them.
 	 */
+	const uid = $props.id();
 	let {
 		eyebrow = 'How it works',
 		heading = 'From first sketch to finished room',
@@ -32,10 +33,10 @@ export const STICKY_STORY_SOURCE = `<script>
 	} = $props();
 </script>
 
-<section class="sticky-story" aria-labelledby="sticky-story-heading">
+<section class="sticky-story" aria-labelledby="{uid}-heading">
 	<header class="sticky-story__head">
 		<p class="sticky-story__eyebrow">{eyebrow}</p>
-		<h2 id="sticky-story-heading" class="sticky-story__heading">{heading}</h2>
+		<h2 id="{uid}-heading" class="sticky-story__heading">{heading}</h2>
 	</header>
 	<div class="sticky-story__layout">
 		<div class="sticky-story__visual">
@@ -48,7 +49,7 @@ export const STICKY_STORY_SOURCE = `<script>
 			</figure>
 			<div class="sticky-story__progress" aria-hidden="true"><span class="sticky-story__bar"></span></div>
 		</div>
-		<ol class="sticky-story__panels">
+		<ol class="sticky-story__panels" role="list">
 			{#each panels as panel, i}
 				<li class="sticky-story__panel">
 					<span class="sticky-story__number" aria-hidden="true">{i + 1}</span>
@@ -130,14 +131,18 @@ export const STICKY_STORY_SOURCE = `<script>
 		margin: 0;
 		font-size: 1.5rem;
 	}
+	.sticky-story__title,
+	.sticky-story__body {
+		overflow-wrap: anywhere;
+	}
 	.sticky-story__body {
 		margin: 0;
 		max-width: 38rem;
 		line-height: 1.6;
 	}
 
-	/* Two columns from a tablet up: the visual stays in view while the panels, each tall enough to be a screen's worth, scroll past it. */
-	@media screen and (min-width: 48rem) {
+	/* Two columns from a tablet up on a screen tall enough to hold the visual (a short window stacks instead, so the picture is never cut off): the visual stays in view while the panels, each tall enough to be a screen's worth, scroll past it. */
+	@media screen and (min-width: 48rem) and (min-height: 36rem) {
 		.sticky-story__layout {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 			gap: clamp(2rem, 5vw, 4rem);
@@ -185,14 +190,14 @@ export const STICKY_STORY_SOURCE = `<script>
 	}
 	@keyframes sticky-story-focus {
 		0% {
-			opacity: 0.55;
+			opacity: 0.75;
 		}
 		35%,
 		65% {
 			opacity: 1;
 		}
 		100% {
-			opacity: 0.55;
+			opacity: 0.75;
 		}
 	}
 
