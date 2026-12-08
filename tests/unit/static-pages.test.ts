@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
@@ -37,6 +38,7 @@ import { settlePageModules } from '../../src/main/export';
 import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
+import { PAGE_TRANSITION_JS, STATIC_PAGE_TRANSITION_CSS } from '@generator/runtime-files';
 
 const LANDING = 'pg_landing';
 const MARKER = `<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>`;
@@ -457,6 +459,101 @@ describe('a page that asks for plain HTML, on a site with a motion style (#3497)
       expect(entrances(files, loaded, home)).toEqual([]);
     }
   });
+});
+
+describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)', () => {
+  const SECOND = 'pg_second';
+  const STYLE = `<style>${STATIC_PAGE_TRANSITION_CSS}</style>`;
+  const crossFade = (s: ProjectState, on: boolean) =>
+    run(s, { type: 'token.setMotion', motion: on ? { entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' } : null });
+  /** The landing page and a second page like it, both served as plain HTML. */
+  function twoPlainPages(on: boolean): ProjectState {
+    let s = landing();
+    s = run(s, { type: 'page.create', pageId: SECOND, title: 'Second', route: '/second/' });
+    s = run(s, { type: 'node.insert', owner: page(SECOND), componentId: 'hero.centered', index: 0 } as EditOperation);
+    s = run(s, { type: 'page.update', pageId: SECOND, showHeader: false, preferStaticHtml: true });
+    return crossFade(s, on);
+  }
+
+  it('opts the plain pages into the browser’s cross-document transition, with no script, only while the site asks', async () => {
+    const on = twoPlainPages(true);
+    expect(staticPageIds(on).sort()).toEqual([LANDING, SECOND].sort());
+    const clean = generateProject(on);
+    expect(clean.get('src/routes/+layout.svelte')).toContain(`{#if page.data?.${STATIC_HTML_DATA}}{@html ${JSON.stringify(STYLE)}}{/if}`);
+    for (const id of [LANDING, SECOND]) {
+      const head = await renderedHead(clean, on.pages[id].route.replace(/\/$/, ''), pageFile(on.pages[id]));
+      expect(head).toContain(STYLE);
+      // A style, never a script: the page still runs nothing.
+      expect(head).not.toMatch(EXECUTABLE);
+    }
+    // The browser's transition only follows a visitor who has not asked for reduced motion.
+    expect(STATIC_PAGE_TRANSITION_CSS).toMatch(/^@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; \} \}$/m);
+    // A page whose scripts run fades with them, as before, and never opts in to the browser's own.
+    const home = await renderedHead(clean, '/', pageFile(on.pages[on.site.homePageId]));
+    expect(home).not.toContain('@view-transition');
+    expect(clean.get('src/lib/siteorigin/runtime/page-transition.js')).toBe(PAGE_TRANSITION_JS);
+    // Never in the editor's preview, which runs every page's scripts.
+    expect(generateProject(on, { instrument: true }).get('src/routes/+layout.svelte')).not.toContain('@view-transition');
+    // A site whose pages do not cross-fade has none of it.
+    const off = generateProject(twoPlainPages(false));
+    expect(off.get('src/routes/+layout.svelte')).not.toContain('@view-transition');
+    expect(await renderedHead(off, '/landing', pageFile(on.pages[LANDING]))).not.toContain('view-transition');
+  }, 60_000);
+
+  it.skipIf(!existsSync(chromium.executablePath()))(
+    'cross-fades from one plain page to the next in Chromium, and not for a visitor who asks for reduced motion',
+    async () => {
+      const s = twoPlainPages(true);
+      const clean = generateProject(s);
+      const ORIGIN = 'http://plain.test';
+      const docs = new Map<string, string>();
+      for (const [id, next] of [
+        [LANDING, '/second/'],
+        [SECOND, '/landing/']
+      ]) {
+        const head = await renderedHead(clean, s.pages[id].route.replace(/\/$/, ''), pageFile(s.pages[id]));
+        expect(head).not.toMatch(EXECUTABLE);
+        docs.set(
+          s.pages[id].route,
+          `<!doctype html><html><head><meta charset="utf-8">${head}</head><body style="margin:0;background:#fff"><a id="next" href="${next}">Next</a><p style="height:2000px">${id}</p></body></html>`
+        );
+      }
+      const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+      try {
+        /** Whether following the link from the landing page reveals the next with a view transition. */
+        const transitions = async (reducedMotion: 'reduce' | 'no-preference') => {
+          const tab = await browser.newPage({ reducedMotion });
+          await tab.route('**/*', (route) => {
+            const url = new URL(route.request().url());
+            const doc = url.origin === ORIGIN ? docs.get(url.pathname) : undefined;
+            return doc ? route.fulfill({ contentType: 'text/html', body: doc }) : route.abort();
+          });
+          // The test's own listener, added to every document before the page's: the page itself carries no script.
+          await tab.addInitScript(() => {
+            addEventListener('pagereveal', (e) => {
+              (window as unknown as { revealed: boolean | null }).revealed = !!(e as Event & { viewTransition?: unknown }).viewTransition;
+            });
+          });
+          await tab.goto(`${ORIGIN}/landing/`);
+          expect(await tab.evaluate(() => document.scripts.length)).toBe(0);
+          await tab.click('#next');
+          await tab.waitForURL(`${ORIGIN}/second/`);
+          await tab.waitForFunction(() => typeof (window as unknown as { revealed?: unknown }).revealed === 'boolean');
+          const revealed = await tab.evaluate(() => (window as unknown as { revealed: boolean }).revealed);
+          // The next page is there either way, with no script of its own.
+          expect(await tab.evaluate(() => document.scripts.length)).toBe(0);
+          expect(await tab.textContent('p')).toBe(SECOND);
+          await tab.close();
+          return revealed;
+        };
+        expect(await transitions('no-preference')).toBe(true);
+        expect(await transitions('reduce')).toBe(false);
+      } finally {
+        await browser.close();
+      }
+    },
+    60_000
+  );
 });
 
 describe('what keeps a page’s scripts', () => {

@@ -1861,6 +1861,17 @@ html[${PAGE_FADE_ATTR}]::view-transition-group(root) { animation: none; }
 `;
 
 /**
+ * The cross-fade between two pages served as plain HTML (#5050), which load as whole documents and run no script: the
+ * browser's own cross-document View Transitions, opted into by both pages with `@view-transition`, in a style element in
+ * the head of each (see generator/routes.ts). Only while the visitor has not asked for reduced motion, so the browser
+ * then loads the next page at once, as one without View Transitions does. As on the pages whose scripts run, the page
+ * is one picture, nothing on it moves on its own, and the visitor can click and scroll the next page from the start.
+ */
+export const STATIC_PAGE_TRANSITION_CSS = `@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+::view-transition { pointer-events: none; }
+html * { view-transition-name: none !important; }`;
+
+/**
  * Cross-fades one page into the next as a visitor moves around the site (#3511). The root layout calls it once, on
  * the website only: the editor's preview changes pages at once.
  */
