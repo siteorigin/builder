@@ -210,18 +210,16 @@ function ClosedPaths({
   // The kind of rule chosen now, for a save that lands after the author has moved on.
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  // The save on its way: the list and the copy of the project it was made from, and once it is answered whether it was
-  // applied. Add and Remove wait until it is refused, or applied and the panel shows a newer copy or another list.
-  const [saving, setSaving] = useState<{
-    id: number;
-    from: string;
-    snapshot: unknown;
-    answered: boolean;
-    applied: boolean;
-  } | null>(null);
+  // The save on its way: the list it was made from, and once it is answered whether it was applied and the revision it
+  // made. Add and Remove wait until it is refused, or applied and the panel shows that revision (or, when no revision is
+  // told, another list).
+  const [saving, setSaving] = useState<{ id: number; from: string; answered: boolean; applied: boolean; revision?: number } | null>(null);
   const saves = useRef(0);
   const shownKey = paths.join('\n');
-  const busy = !!saving && !(saving.answered && (!saving.applied || saving.from !== shownKey || saving.snapshot !== shownSnapshot));
+  const shownRevision = shownSnapshot?.revision;
+  const landed = (s: NonNullable<typeof saving>) =>
+    s.revision !== undefined && shownRevision !== undefined ? shownRevision >= s.revision : s.from !== shownKey;
+  const busy = !!saving && !(saving.answered && (!saving.applied || landed(saving)));
   // A save done with is let go, so a list put back as it was (an Undo) never waits on it again.
   useEffect(() => {
     if (saving && !busy) setSaving(null);
@@ -261,10 +259,16 @@ function ClosedPaths({
             setProblem('That change may not have been saved: look at the closed paths again, and make it once more if it is missing.')
         });
     const id = ++saves.current;
-    setSaving({ id, from: shownKey, snapshot: shownSnapshot, answered: false, applied: false });
-    const answer = (applied: boolean) => setSaving((now) => (now?.id === id ? { ...now, answered: true, applied } : now));
+    setSaving({ id, from: shownKey, answered: false, applied: false });
+    const answer = (applied: boolean, revision?: number) =>
+      setSaving((now) => (now?.id === id ? { ...now, answered: true, applied, revision } : now));
     void Promise.resolve(sent).then(
-      (r) => answer(r !== null && r !== false),
+      (r) => {
+        // A result that says it was not applied (ok: false) is a refusal too.
+        const refused = r === null || r === false || (typeof r === 'object' && (r as { ok?: unknown }).ok === false);
+        const revision = typeof r === 'object' && r ? (r as { revision?: unknown }).revision : undefined;
+        answer(!refused, typeof revision === 'number' ? revision : undefined);
+      },
       () => answer(false)
     );
     return true;

@@ -81,8 +81,9 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
           <CrawlerPolicyFields
             key={`crawlers-${opening}`}
             state={st}
-            // The save's outcome goes back to the panel, so a closed path's next change waits on it (see ClosedPaths).
-            onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
+            // The save's outcome, with the revision it made, goes back to the panel, so a closed path's next change waits
+            // until the panel shows it (see ClosedPaths).
+            onChange={(patch) => commitOps([{ type: 'site.update', ...patch }], 'Update site settings')}
           />
         </Section>
 

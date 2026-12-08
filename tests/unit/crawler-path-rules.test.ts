@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { ShopifyConnection } from '@shared/shopify/connection';
 import {
   crawlerPathMatchesRoutes,
   crawlerPathPatterns,
@@ -155,5 +156,27 @@ describe('crawlerRoutes', () => {
     // A site hidden from search engines as a whole hides every page.
     s = run(s, { type: 'site.update', noindex: true });
     expect(crawlerRoutes(s).every((r) => r.noindex)).toBe(true);
+  });
+
+  it('counts a connected store’s pages, one stand-in for each kind of catalogue page, offered as folders only', () => {
+    const s = site();
+    s.site.shopify = {
+      connectionId: 'shop-routes1',
+      provider: 'shopify',
+      mode: 'live',
+      shopDomain: 'harbour-lane.myshopify.com',
+      apiVersion: '2026-10',
+      publicToken: '0123456789abcdef0123456789abcdef'
+    } as ShopifyConnection;
+    const routes = crawlerRoutes(s);
+    const at = (route: string) => routes.find((r) => r.route === route);
+    expect(at('/shop/')).toMatchObject({ noindex: false });
+    expect(at('/cart/')).toMatchObject({ noindex: true });
+    expect(at('/search/')).toMatchObject({ noindex: true });
+    expect(crawlerPathMatchesRoutes('/products/', routes).matched.map((r) => r.route)).toEqual(['/products/…/']);
+    const choices = crawlerRouteChoices(routes);
+    expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
+    expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);
+    expect(crawlerRoutes(site()).some((r) => r.route === '/shop/')).toBe(false);
   });
 });

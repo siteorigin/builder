@@ -141,16 +141,20 @@ export function crawlerPathMatchesRoutes(
   return { matched, noindex: matched.filter((r) => r.noindex) };
 }
 
+/** The part of a route standing for every product or collection of a store, whose handles only the store knows. */
+export const CATALOGUE_STAND_IN = '…';
+
 /**
  * The folders the site's pages sit in, and the pages themselves, as a closed path may be built from them: every address
  * and each folder above one ("/blog/" for "/blog/2024/post/"), once each, in order.
  */
 export function crawlerRouteChoices(routes: readonly CrawlerRoute[]): { pages: string[]; folders: string[] } {
-  const pages = [...new Set(routes.map((r) => r.route))].sort();
+  const all = [...new Set(routes.map((r) => r.route))].sort();
   const folders = new Set<string>();
-  for (const route of pages) {
+  for (const route of all) {
     const parts = route.split('/').filter(Boolean);
-    for (let i = 1; i <= parts.length; i++) folders.add(`/${parts.slice(0, i).join('/')}/`);
+    // A part "…" stands for every handle of a store's catalogue: its folder is offered, never the stand-in itself.
+    for (let i = 1; i <= parts.length && parts[i - 1] !== CATALOGUE_STAND_IN; i++) folders.add(`/${parts.slice(0, i).join('/')}/`);
   }
-  return { pages, folders: [...folders].sort() };
+  return { pages: all.filter((r) => !r.split('/').includes(CATALOGUE_STAND_IN)), folders: [...folders].sort() };
 }
