@@ -197,6 +197,7 @@ function unwrapped(n: Node | null | undefined): Node | null {
     (n.type === 'TSSatisfiesExpression' ||
       n.type === 'TSAsExpression' ||
       n.type === 'TSNonNullExpression' ||
+      n.type === 'TSTypeAssertion' ||
       n.type === 'ParenthesizedExpression')
   )
     n = n.expression as Node;
@@ -295,7 +296,7 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
 /**
  * The specifiers an endpoint's text imports, re-exports or loads with `import()` or TypeScript's `import x =
  * require()` (#4549), each written as a plain string (a literal, or a template with nothing put in it, under any
- * `as`, `satisfies` or `!`), as acorn reads the module (with TypeScript for a `.ts` endpoint): never one in a comment
+ * `as`, `satisfies`, `<T>` or `!`), as acorn reads the module (with TypeScript for a `.ts` endpoint): never one in a comment
  * or a string, nor a type-only one, which the build erases. Null when it does not parse.
  */
 export function endpointImports(language: EndpointLanguage, text: string): string[] | null {

@@ -4,7 +4,7 @@
  * since is refused rather than overwritten, and so is one another change of the same turn needs.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -303,6 +303,10 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
     expect(packageImport(imports, '#receipts/')).toEqual([]);
     expect(packageImport({ '#raw': './src/lib/custom/A.svelte?raw' }, '#raw')).toEqual(['src/lib/custom/A.svelte']);
     expect(packageImport({ '#n': './src/./lib/../lib/custom/A.svelte' }, '#n')).toEqual(['src/lib/custom/A.svelte']);
+    expect(packageImport({ '#f': './src/lib/custom/A.svelte#part' }, '#f')).toEqual([
+      'src/lib/custom/A.svelte#part',
+      'src/lib/custom/A.svelte'
+    ]);
     expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
@@ -571,6 +575,7 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
           ...pkg.imports,
           '#receipt': `./${receiptDef.sourcePath}`,
           '#receipt$server': `./${receiptDef.sourcePath}`,
+          '#frag': `./${receiptDef.sourcePath}#source`,
           '#parts/*': { default: `./${folder}/*.svelte` }
         }
       })
@@ -596,6 +601,8 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       "const Receipt = await import('#receipt' as const);",
       "const Receipt = await import('#receipt' satisfies string);",
       "import Receipt = require('#receipt');",
+      "const Receipt = await import(<string>'#receipt');",
+      "const Receipt = await import('#frag?raw');",
       // Syntax this parser does not read, which the build may: every # string counts.
       `import cfg from './config.json' assert { type: 'json' };\nimport Receipt from '#receipt';`
     ]) {
@@ -611,6 +618,29 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       writeFileSync(join(dir, api), `${code}\n`);
       expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });
     }
+    // A JavaScript endpoint this parser cannot read: a # after any quote counts, a comment's quote not hiding one.
+    writeFileSync(join(dir, api), `export const GET = () => new Response('ok');\n`);
+    const js = 'src/routes/api/receipt-js/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/receipt-js'));
+    writeFileSync(
+      join(dir, js),
+      `import cfg from './config.json' assert { type: 'json' };\nconst R = /* "#note */ await import('#receipt');\nexport const GET = () => new Response(String(R));\n`
+    );
+    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${js} may import “Receipt”`) }
+    });
+    rmSync(join(dir, 'src/routes/api/receipt-js'), { recursive: true });
+    // Endpoints behind a link the build follows are not read, so nothing may go.
+    const outside = mkdtempSync(join(tmpdir(), 'linked-routes-'));
+    writeFileSync(join(outside, '+server.ts'), `export const GET = () => new Response('ok');\n`);
+    symlinkSync(outside, join(dir, 'src/routes/api/linked'), 'junction');
+    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining('not every API endpoint could be read') }
+    });
+    rmSync(join(dir, 'src/routes/api/linked'));
+    rmSync(outside, { recursive: true });
     // The package.json nearest the endpoint is the one its # imports are read from, its paths from its own folder.
     expect(receiptDef.sourcePath).toMatch(/^src\//);
     writeFileSync(join(dir, 'src/package.json'), JSON.stringify({ imports: { '#near': `./lib/../${receiptDef.sourcePath!.slice(4)}` } }));
