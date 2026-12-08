@@ -2,8 +2,6 @@ import { useId, useRef, useState, useEffect } from 'react';
 import type { FontCategory, ProjectState } from '@shared/types';
 import {
   FAMILY_KEYWORDS,
-  fontStackEntries,
-  stackEntryKey,
   importedFontStack,
   isFontCategory,
   projectFontFamilies,
@@ -43,42 +41,6 @@ export const familyName = (stack: string) =>
     .replace(/['"]/g, '')
     .replace(/\s+Variable$/i, '')
     .trim() || stack;
-
-/**
- * The stacks FontSelect offers for a project (its imported fonts, the theme's and the system's), each as it is chosen,
- * with the fallback of every kind for an imported font whose kind is unknown: the stacks a font came with, whose
- * fallbacks are its own rather than the author's (#4528).
- */
-export function fontChoiceStacks(state: ProjectState): string[] {
-  const imported = projectFontFamilies(state).flatMap((f) =>
-    f.category ? [importedFontStack(f.family, f.category)] : FALLBACK_CHOICES.map((c) => importedFontStack(f.family, c.value))
-  );
-  return [...imported, ...installedFonts(state).map((f) => f.stack), ...SYSTEM_FONT_CHOICES.map((f) => f.value)];
-}
-
-/**
- * The stack the font a stack leads with came with: the theme's value for the style, or the stack it is offered with,
- * by its first family. Its fallbacks are the font's own, so only the ones beyond them are the author's (#4528).
- */
-export function fontPreset(state: ProjectState, stack: string, themeValue?: string): string | undefined {
-  const lead = fontStackEntries(stack)[0];
-  if (!lead) return undefined;
-  const key = stackEntryKey(lead);
-  const tail = fontStackEntries(stack).slice(1).map(stackEntryKey);
-  const inTail = new Set(tail);
-  // An imported font of unknown kind is offered with each kind's fallback. The one it was chosen with is the one its
-  // stack still starts with (the author's own are added after it), else the one sharing the most fallbacks.
-  let best: { stack: string; lead: number; shared: number } | undefined;
-  for (const p of [...(themeValue ? [themeValue] : []), ...fontChoiceStacks(state)]) {
-    const [first, ...rest] = fontStackEntries(p).map(stackEntryKey);
-    if (!first || first !== key) continue;
-    let lead = 0;
-    while (lead < rest.length && rest[lead] === tail[lead]) lead++;
-    const shared = rest.filter((e) => inTail.has(e)).length;
-    if (!best || lead > best.lead || (lead === best.lead && shared > best.shared)) best = { stack: p, lead, shared };
-  }
-  return best?.stack;
-}
 
 /**
  * A font chosen by name: the project's imported fonts, the installed web fonts and system fonts. A stack that

@@ -29,17 +29,7 @@ import { variationSwatches } from '../lib/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
-import {
-  DEFAULT_FONT_DISPLAY,
-  FONT_DISPLAY_CHOICES,
-  MAX_FONT_STACK,
-  carryFallbacks,
-  fontDisplayKey,
-  fontStackEntries,
-  isFontDisplay,
-  projectFontFamilies,
-  stackEntryKey
-} from '@shared/fonts';
+import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import {
   activePairing,
   activeTypeScale,
@@ -79,7 +69,7 @@ import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
-import { FontSelect, familyName, fontPreset } from './FontSelect';
+import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { FontLoading } from './FontLoading';
 import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
@@ -2073,9 +2063,7 @@ export function SiteStyles() {
             follows={ref ? (byId(ref)?.label ?? 'a style that is no longer available') : null}
             importable={t.label}
             fallbackChoice={!!ref}
-            onChoose={(next) =>
-              set(t.id, carryFallbacks(stack, next, fontPreset(st, stack, resolvedText(baseTokens, t.id)), MAX_FONT_STACK))
-            }
+            onChoose={(next) => set(t.id, next)}
           />
           {!ref && <FontFallbacks state={st} stack={stack} label={t.label} onChange={(next) => set(t.id, next)} />}
         </div>

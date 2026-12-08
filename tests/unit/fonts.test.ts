@@ -7,7 +7,6 @@ import { installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import {
-  carryFallbacks,
   familiesUsedBy,
   familyUses,
   fontFaceCss,
@@ -845,47 +844,6 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     expect(stackEntryName('"Segoe   UI"')).toBe('Segoe UI');
     expect(stackEntryKey("'Segoe UI'")).toBe(stackEntryKey('segoe  ui'));
     expect(stackEntryKey('serif')).not.toBe(stackEntryKey("'serif'"));
-  });
-
-  it("keeps the fallbacks the author added when another font is chosen, ahead of the new font's own", () => {
-    const inter = "'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif";
-    const lora = "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif";
-    // Nothing added: the new font's own stack.
-    expect(carryFallbacks(inter, lora, inter)).toBe(lora);
-    // A Japanese face added after Inter goes straight after Lora, and Inter's own fallbacks are left behind.
-    const custom = "'Inter Variable', 'Noto Sans JP', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', sans-serif";
-    expect(carryFallbacks(custom, lora, inter)).toBe(
-      "'Lora Variable', 'Noto Sans JP', 'Hiragino Sans', 'Lora', Georgia, 'Times New Roman', serif"
-    );
-    // A fallback the new font already has is not written twice, and the new font is never its own fallback.
-    expect(carryFallbacks("'Inter Variable', Georgia, 'Lora Variable', sans-serif", lora, inter)).toBe(
-      "'Lora Variable', Georgia, 'Lora', 'Times New Roman', serif"
-    );
-    // A stack no font came with is taken as it is chosen.
-    expect(carryFallbacks(custom, lora, undefined)).toBe(lora);
-    // Every added fallback is carried, in its order.
-    expect(carryFallbacks("'Inter Variable', 'A', 'B', 'C', sans-serif", lora, inter)).toBe(
-      "'Lora Variable', 'A', 'B', 'C', 'Lora', Georgia, 'Times New Roman', serif"
-    );
-    // Past the limit, the new font's named fallbacks give way first, then its generic one; when the author's alone are
-    // too long the new font's own stack is taken.
-    const long = (c: string) => `'${c.repeat(60)}'`;
-    const fitted = carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, sans-serif`, lora, inter, 160);
-    expect(fitted).toBe(`'Lora Variable', ${long('N')}, ${long('M')}, serif`);
-    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, ${long('O')}`, lora, inter, 160)).toBe(
-      `'Lora Variable', ${long('N')}, ${long('M')}, serif`
-    );
-    // The new font's last generic family is kept, though the author had it among theirs.
-    const serifTail = `'Inter Variable', 'Inter', system-ui, ${long('N')}, ${long('M')}, ${long('O')}, serif`;
-    expect(carryFallbacks(serifTail, lora, inter, 200)).toBe(`'Lora Variable', ${long('N')}, ${long('M')}, serif`);
-    // Its last generic family, not its first.
-    expect(carryFallbacks(`'Lora Variable', ${long('N')}, ${long('M')}, ${long('O')}`, inter, lora, 160)).toBe(
-      `'Inter Variable', ${long('N')}, ${long('M')}, sans-serif`
-    );
-    // The new font's named fallbacks give way before its generic one.
-    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}`, lora, inter, 152)).toBe(
-      `'Lora Variable', ${long('N')}, ${long('M')}, serif`
-    );
   });
 });
 

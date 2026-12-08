@@ -13,9 +13,8 @@ import { colorFieldProblem } from '@shared/color';
 import { normalizeColorText } from '@shared/color-names';
 import { DisclosureMark, DraftInput, Facts, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { FontSelect, familyName, fontPreset } from './FontSelect';
+import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
-import { MAX_FONT_STACK, carryFallbacks } from '@shared/fonts';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
 
@@ -521,7 +520,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
           stack={literal}
           importable={t.label}
           fallbackChoice={false}
-          onChoose={(next) => set(carryFallbacks(literal, next, fontPreset(state, literal), MAX_FONT_STACK))}
+          onChoose={(next) => set(next)}
         />
       ) : t.group === 'color' ? (
         <span className="ss-custom-value">

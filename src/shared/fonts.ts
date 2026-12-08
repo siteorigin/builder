@@ -424,48 +424,6 @@ export const stackEntryKey = (entry: string) =>
 /** A stack made of its entries, in order. */
 export const joinFontStack = (entries: readonly string[]) => entries.join(', ');
 
-/**
- * The stack a newly chosen font gets, keeping the fallbacks the author added to the old one (#4528): `chosen` is the
- * new font's own stack, and `preset` the stack the old font came with, whose fallbacks are the font's own rather than
- * the author's. Each fallback the author added (one not in the preset) goes straight after the new font, in the order
- * they had, ahead of the new font's own; without a preset, or with nothing added, the new font's own stack is taken.
- */
-export function carryFallbacks(current: string, chosen: string, preset: string | undefined, max = Infinity): string {
-  if (!preset) return chosen;
-  const own = new Set(fontStackEntries(preset).map(stackEntryKey));
-  const next = fontStackEntries(chosen);
-  if (!next.length) return chosen;
-  const taken = new Set(next.slice(0, 1).map(stackEntryKey));
-  const added = fontStackEntries(current)
-    .slice(1)
-    .filter((e) => {
-      const key = stackEntryKey(e);
-      if (own.has(key) || taken.has(key)) return false;
-      taken.add(key);
-      return true;
-    });
-  if (!added.length) return chosen;
-  // Past the longest stack a style takes (`max`), the new font's own named fallbacks give way first, then its generic
-  // ones, and last the author's own, from the end.
-  const itsOwn = next.slice(1).filter((e) => !taken.has(stackEntryKey(e)));
-  const fits = (tail: string[]) => joinFontStack([next[0], ...added, ...tail]).length <= max;
-  let tail = itsOwn;
-  while (!fits(tail) && tail.some((e) => !isGenericEntry(e))) {
-    const at = tail.findIndex((e) => !isGenericEntry(e));
-    tail = tail.filter((_, i) => i !== at);
-  }
-  while (!fits(tail) && tail.length) tail = tail.slice(0, -1);
-  if (fits(tail)) return joinFontStack([next[0], ...added, ...tail]);
-  // The author's own alone are too long beside the new font: as many of them as fit, in their order, before its generic
-  // family, rather than none.
-  const generic = next.slice(1).filter(isGenericEntry).slice(-1);
-  const genericKey = new Set(generic.map(stackEntryKey));
-  let kept = added.filter((e) => !genericKey.has(stackEntryKey(e)));
-  while (kept.length && joinFontStack([next[0], ...kept, ...generic]).length > max) kept = kept.slice(0, -1);
-  const fitted = joinFontStack([next[0], ...kept, ...generic]);
-  return fitted.length <= max ? fitted : chosen;
-}
-
 /** Does the stack lead with this family? */
 export const stackLeadsWith = (stack: string, family: string) => entryName(stack.split(',')[0] ?? '') === searchText(unquote(family));
 
