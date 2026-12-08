@@ -10,15 +10,15 @@ from a `.sopack` file.
 
 `ThemePack` (`src/catalogue/pack.ts`) extends `ThemeContent` (`src/catalogue/content.ts`):
 
-| Content | What it is | Where people meet it |
-| --- | --- | --- |
-| Components | Svelte 5 components with manifests, copied into a project when placed | Insert |
-| Page layouts | A whole page of sections, filled with sample copy | Pages → Add page → Starts with; `page.create` `layoutId` |
-| Patterns | One or a few sections arranged and filled for a purpose | Insert → Patterns; `pattern.insert` |
-| Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
-| Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
-| Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
-| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
+| Content            | What it is                                                                                       | Where people meet it                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Components         | Svelte 5 components with manifests, copied into a project when placed                            | Insert                                                               |
+| Page layouts       | A whole page of sections, filled with sample copy                                                | Pages → Add page → Starts with; `page.create` `layoutId`             |
+| Patterns           | One or a few sections arranged and filled for a purpose                                          | Insert → Patterns; `pattern.insert`                                  |
+| Site kits          | A complete website: pages, shared header and footer, collections with entries, a style variation | New project                                                          |
+| Style variations   | A partial set of token values: another look for the same design                                  | Site styles; `theme.applyVariation`                                  |
+| Collection layouts | Entry and archive layouts for collections                                                        | New collections (`defaults.entryLayout`)                             |
+| Media              | Sample pictures with their licenses                                                              | Placed by kits, layouts and patterns when sample pictures are wanted |
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
