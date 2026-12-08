@@ -290,18 +290,21 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     const { pack, files, media } = business();
     const cache = emptyCache();
     await renderCovers(pack, files, cache, { require: true, media });
+    // The kit as a loaded release lists it, with covers of its own: a build that cannot draw them lists none.
+    const loaded = { ...pack, siteKits: foundation().pack.siteKits!.filter((k) => k.id === 'business') };
+    expect(loaded.siteKits[0].covers?.length).toBe(pack.siteKits![0].pages.length * 2);
     // A phone cover allowed 1 KB weighs more, found in the cache as drawn before: the weight it may have is not what it looks like.
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
     const allowed = phone.maxBytes;
     phone.maxBytes = 1024;
     try {
-      await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
-        /the Business site kit's Home page on a phone screen weighs \d+ KB, more than the 1 KB a phone cover may\./
-      );
-      const without = await renderCovers(pack, files, cache, { media });
+      const without = await renderCovers(loaded, files, cache, { media });
       expect(without.drawn).toBe(0);
       expect(without.siteKits![0].covers).toBeUndefined();
       expect([without.bytes.size, without.count]).toEqual([0, 0]);
+      await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
+        /the Business site kit's Home page on a phone screen weighs \d+ KB, more than the 1 KB a phone cover may\./
+      );
     } finally {
       phone.maxBytes = allowed;
     }

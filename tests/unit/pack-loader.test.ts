@@ -2251,6 +2251,10 @@ describe('site kit covers (#5058)', () => {
     const versioned = Buffer.from(tiny);
     versioned[24] |= 0x20;
     expect(webpPixels(versioned)).toBeNull();
+    // A chunk that says it ends before its sizes do, whatever bytes follow it.
+    const cut = Buffer.from(tiny);
+    cut.writeUInt32LE(4, 16);
+    expect(webpPixels(cut)).toBeNull();
   });
 
   it('accepts a kit with no covers, as a build without a browser leaves it', async () => {

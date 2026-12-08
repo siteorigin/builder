@@ -505,6 +505,9 @@ interface CoverDoc {
 const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) =>
   `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
 
+/** The kinds of request whose answer shows on a page's first screen (Playwright's resource types). */
+const DRAWN = new Set(['document', 'stylesheet', 'image', 'media', 'font']);
+
 /** Writes `bytes` to `file` whole or not at all, so a build stopped while it writes leaves no part of a picture to be found. */
 function writeWhole(file: string, bytes: Buffer): void {
   const part = `${file}.${process.pid}.part`;
@@ -512,7 +515,11 @@ function writeWhole(file: string, bytes: Buffer): void {
     writeFileSync(part, bytes);
     renameSync(part, file);
   } catch (error) {
-    rmSync(part, { force: true });
+    try {
+      rmSync(part, { force: true });
+    } catch {
+      // The write's own error is the one to report.
+    }
     throw error;
   }
 }
@@ -545,29 +552,28 @@ async function drawCovers(
       reducedMotion: 'reduce'
     });
     try {
-      const page = await context.newPage();
-      let current = '';
-      const unserved = new Set<string>();
-      // The page, its fonts and its sample pictures come from memory; nothing else may load.
-      await page.route('**/*', async (route) => {
-        const url = new URL(route.request().url());
-        // A video or picture from the web never shows in a cover drawn offline: the page needs one the release has.
-        if (url.origin !== ORIGIN) {
-          unserved.add(url.href);
-          return route.abort();
-        }
-        if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: current });
-        const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
-        if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
-        const picture = url.pathname.startsWith('/assets/') ? pictures.get(url.pathname.slice('/assets/'.length)) : undefined;
-        if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
-        if (!SITE_HEAD_FILES.test(url.pathname)) unserved.add(url.pathname);
-        return route.abort();
-      });
       for (const d of own) {
+        // A page of its own for each cover, so one that crashes or never finishes loading leaves the next as it was.
+        const page = await context.newPage();
+        const unserved = new Set<string>();
         try {
-          current = d.html;
-          unserved.clear();
+          // The page, its fonts and its sample pictures come from memory; nothing else may load.
+          await page.route('**/*', async (route) => {
+            const url = new URL(route.request().url());
+            if (url.origin !== ORIGIN) {
+              // A picture, video, font or frame from the web never shows in a cover drawn offline: the page needs one
+              // the release has. A script or beacon draws nothing of the first screen.
+              if (DRAWN.has(route.request().resourceType())) unserved.add(url.href);
+              return route.abort();
+            }
+            if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: d.html });
+            const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
+            if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
+            const picture = url.pathname.startsWith('/assets/') ? pictures.get(url.pathname.slice('/assets/'.length)) : undefined;
+            if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
+            if (!SITE_HEAD_FILES.test(url.pathname)) unserved.add(url.pathname);
+            return route.abort();
+          });
           await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
           await page.evaluate('document.fonts.ready.then(() => undefined)');
           // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
@@ -592,8 +598,10 @@ async function drawCovers(
           const png = await page.screenshot({ type: 'png' });
           writeWhole(d.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
         } catch (error) {
-          // A page that cannot be drawn fails its own cover, and the next is drawn as before.
+          // A page that cannot be drawn fails its own cover.
           failed.set(d.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          await page.close().catch(() => undefined);
         }
       }
     } finally {
