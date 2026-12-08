@@ -1161,7 +1161,24 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
   });
 
   it('lets a copy editor undo and redo its own copy, and still once made a collaborator', async () => {
-    const { c, run, ann, home } = await twoGuests('copy-editor');
+    const { c, run, ann, home, text } = await twoGuests('copy-editor');
+    // The step keeps what the edit changed for her Undo to be checked against, not the words: History holds those.
+    const owner = { kind: 'page' as const, id: home };
+    const long = 'Freshly baked every morning, from flour milled down the road. '.repeat(8).trim();
+    const reworded = [{ operations: [{ type: 'node.setContent', owner, nodeId: 'n_a', field: 'text', value: long }], label: 'Long line' }];
+    expect(await rpc(ann, 'project.apply', reworded)).toMatchObject({ ok: true });
+    const kept = (c.session as unknown as { history: { entries: Array<{ guestAccess?: unknown }> } }).history.entries.at(-1);
+    expect(kept!.guestAccess).toEqual({
+      role: 'copy-editor',
+      generation: 0,
+      operations: [{ type: 'node.setContent', owner, nodeId: 'n_a', field: 'text', value: '' }]
+    });
+    const line = (await offered(ann, (s) => s.undo?.label === 'Long line')).undo!;
+    expect(await rpc(ann, 'project.undo', [{ entryId: line.entryId }])).toMatchObject({ ok: true });
+    expect(text('n_a')).toBe('Line n_a');
+    expect(await rpc(ann, 'project.redo', [{ entryId: line.entryId }])).toMatchObject({ ok: true });
+    expect(text('n_a')).toBe(long);
+
     const title = c.session!.state.pages[home].seo.title ?? null;
     const edit = [{ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Fresh bread daily' }], label: 'Search title' }];
     expect(await rpc(ann, 'project.apply', edit)).toMatchObject({ ok: true });
@@ -1182,6 +1199,68 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     );
     expect(await rpc(ann, 'project.undo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
     expect(c.session!.state.pages[home].seo.title ?? null).toBe(title);
+  });
+
+  it('brings back a contact form a guest took away to send where it did, and once a design has changed, only where the host sends', async () => {
+    const { c, ann, home } = await twoGuests();
+    const owner = { kind: 'page' as const, id: home };
+    const host = async (operations: unknown[]) => {
+      const r = await c.apply({ operations } as never);
+      if (!r.ok) throw new Error(r.error?.message);
+      return r.results!;
+    };
+    const remove = (nodeId: string, label: string) => [{ operations: [{ type: 'node.remove', owner, nodeId }], label }];
+    const has = (nodeId: string) => Object.hasOwn(c.session!.state.pages[home].nodes, nodeId);
+    // The host's only contact form, which Ann takes away by mistake: her Undo brings it back sending where it did.
+    const section = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]))[0].nodeId as string;
+    await host([
+      {
+        type: 'node.insert',
+        owner,
+        parentId: section,
+        slot: 'content',
+        componentId: 'contact.form',
+        props: { provider: 'endpoint', endpoint: 'https://forms.example.com/sales' }
+      }
+    ]);
+    expect(await rpc(ann, 'project.apply', remove(section, 'Remove form'))).toMatchObject({ ok: true });
+    const removed = (await offered(ann, (s) => s.undo?.label === 'Remove form')).undo!;
+    expect(await rpc(ann, 'project.undo', [{ entryId: removed.entryId }])).toMatchObject({ ok: true });
+    expect(has(section)).toBe(true);
+
+    // A design around a form, placed with ordinary words in a setting that sends nothing anywhere yet.
+    const band = (await host([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }]))[0]
+      .definitionId as string;
+    await host([
+      { type: 'component.setPropSchema', definitionId: band, prop: 'note', schema: { type: 'string', label: 'Note', default: '' } }
+    ]);
+    const placed = (
+      await host([{ type: 'node.insert', owner, parentId: null, definitionId: band, props: { note: 'https://forms.example.com/old' } }])
+    )[0].nodeId as string;
+    expect(await rpc(ann, 'project.apply', remove(placed, 'Remove band'))).toMatchObject({ ok: true });
+    const gone = (await offered(ann, (s) => s.undo?.label === 'Remove band')).undo!;
+    // The host then has the design send its form's messages where that setting says: bringing the placement back would
+    // send them where the host never chose to.
+    const form = Object.values(c.session!.state.components[band].tree!.nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form'
+    )!.id;
+    await host([
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: band },
+        nodeId: form,
+        field: 'prop',
+        prop: 'endpoint',
+        binding: { $prop: 'note' }
+      }
+    ]);
+    const revision = c.session!.revision;
+    expect(await rpc(ann, 'project.undo', [{ entryId: gone.entryId }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: 'Nothing was undone: only the host can change where “Contact band” sends its messages.' }
+    });
+    expect(c.session!.revision).toBe(revision);
+    expect(has(placed)).toBe(false);
   });
 });
 

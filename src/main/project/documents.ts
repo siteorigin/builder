@@ -837,3 +837,46 @@ function briefDoc(doc: unknown): ProjectBriefDoc {
       throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
   return d as unknown as ProjectBriefDoc;
 }
+
+/** Rebuild state from a document map (used by undo/redo). */
+export function docsToState(docs: Map<string, string>, current: ProjectState): ProjectState {
+  const parse = <T>(p: string): T | undefined => (docs.has(p) ? (JSON.parse(docs.get(p)!) as T) : undefined);
+  const next: ProjectState = {
+    manifest: parse('siteorigin.project.json') ?? current.manifest,
+    site: parse('siteorigin/site.json') ?? current.site,
+    tokens: parse('siteorigin/tokens.json') ?? current.tokens,
+    assets: parse('siteorigin/assets.json') ?? current.assets,
+    themeLock: parse('siteorigin/theme-lock.json') ?? current.themeLock,
+    pages: {},
+    components: {},
+    collections: collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)])).collections
+  };
+  // Sources the documents lack are none: a deleted one stays deleted across undo and redo.
+  const sources = sourcesFromDocs([...docs].filter(([p]) => sourcePathOf(p) !== null || converterPathOf(p) !== null));
+  if (Object.keys(sources).length) next.sources = sources;
+  // A brief the documents lack is none: it is only a file while it holds something.
+  const brief = parse<ProjectBriefDoc>(BRIEF_FILE);
+  if (brief) next.brief = brief;
+  // So is a to-do list: it is only a file while it holds a task.
+  const tasks = parse<ProjectTasksDoc>(TASKS_FILE);
+  if (tasks) next.tasks = tasks;
+  // And a handover note: it is only a file while it holds one.
+  const handover = parse<ProjectHandoverDoc>(HANDOVER_FILE);
+  if (handover) next.handover = handover;
+  const published = parse<PublishedDoc>(PUBLISHED_FILE);
+  if (published) next.published = published;
+  // An author directory the documents lack is none: it is only a file while it holds a profile.
+  const authors = parse<AuthorsDoc>(AUTHORS_FILE);
+  if (authors) next.authors = authors;
+  for (const [p, c] of docs) {
+    const pm = p.match(/^siteorigin\/pages\/(.+)\.json$/);
+    if (pm) next.pages[pm[1]] = JSON.parse(c);
+    const cm = p.match(/^siteorigin\/components\/(.+)\/component\.json$/);
+    if (cm) {
+      const def = JSON.parse(c);
+      if (def.sourcePath) def.source = docs.get(def.sourcePath) ?? current.components[def.id]?.source ?? '';
+      next.components[def.id] = def;
+    }
+  }
+  return next;
+}

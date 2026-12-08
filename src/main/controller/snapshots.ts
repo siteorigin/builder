@@ -9,12 +9,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import type { AdviceValidation, Diagnostic } from '@pipeline/validate';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { ProjectSession } from '../project/session';
 import { missingFileDiagnostics } from '../project/asset-files';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
-import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
+import { MAX_ID_LENGTH, MAX_MESSAGE_LENGTH } from '@shared/live/limits';
 import { normalizeDisplayName, RPC_ERROR_CODES, type RpcError } from '@shared/live/messages';
 import {
   liveSnapshot,
@@ -23,7 +24,7 @@ import {
   type LiveProjectSnapshot,
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
-import { guestEditProblem } from '@engine/guest-edits';
+import { guestDestinationChange, guestEditProblem } from '@engine/guest-edits';
 import { narrower, type GuestRole } from '@shared/live/limits';
 import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
 import type { LiveHistoryStep } from '@shared/live/capabilities';
@@ -456,7 +457,7 @@ export class SnapshotFeed {
               guestAccess: {
                 role: guest.role,
                 generation: guest.generation,
-                ...(guest.role === 'copy-editor' ? { operations: batch.operations } : {})
+                ...(guest.role === 'copy-editor' ? { operations: batch.operations.map(editShape) } : {})
               }
             }
           : {}),
@@ -538,8 +539,8 @@ export class SnapshotFeed {
       name: guest.displayName,
       direction,
       entryId: step.entryId,
-      refusal: (entry, edit) => {
-        denied = this.guestStepRefusal(guest, direction, entry, edit);
+      refusal: (entry, edit, _next, redesigned) => {
+        denied = this.guestStepRefusal(guest, direction, entry, edit, redesigned);
         return denied && { code: 'CANCELLED', message: denied.message, recoverable: false };
       },
       guard
@@ -559,24 +560,51 @@ export class SnapshotFeed {
    * made it (made a copy editor or a viewer, even one given its role back since), or the edit, made again over the
    * project as it is now (`edit`: without it and with it), is one it could not make: what a guest may never do
    * (guestEditProblem), and for a copy editor, what it may change of the words and pictures (copyEditorBatchProblem).
+   * An Undo that brings back a contact form the guest took away, once a design has changed since (`redesigned`), is
+   * checked as a new form would be: it sends only where the host already sends for that design and setting.
    */
   private guestStepRefusal(
     guest: LiveGuestEdit,
     direction: 'undo' | 'redo',
     entry: HistoryEntry,
-    edit: { before: ProjectState; after: ProjectState }
+    edit: { before: ProjectState; after: ProjectState },
+    redesigned: boolean
   ): RpcError | null {
     const label = guestStepLabel(entry);
     const verb = direction === 'undo' ? 'undone' : 'redone';
     const denied = (message: string): RpcError => ({ code: 'PERMISSION_DENIED', message, recoverable: false });
+    // The reason as the rest of a sentence: “Nothing was undone: only the host can …”.
+    const reason = (why: string) => `Nothing was ${verb}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
     const access = accessProblem(entry.guestAccess, guest, label, direction);
     if (access) return denied(`Nothing was ${verb}: ${access}`);
-    const problem = guestEditProblem(edit.before, edit.after);
-    if (problem) return denied(`Nothing was ${verb}: ${problem}`);
+    const problem =
+      guestEditProblem(edit.before, edit.after) ??
+      (direction === 'undo' && redesigned ? guestDestinationChange(edit.after, edit.before) : null);
+    if (problem) return denied(reason(problem));
     if (guest.role !== 'copy-editor') return null;
     const copy = copyEditorBatchProblem(edit.before, edit.after, entry.guestAccess!.operations!);
-    return copy ? denied(`Nothing was ${verb}: ${copy.message}`) : null;
+    return copy ? denied(reason(copy.message)) : null;
   }
+}
+
+/**
+ * A copy editor's checked edit as History keeps it for that guest's own Undo and Redo (GuestAccess.operations): each
+ * operation's kind, targets and the fields it sets, which is what copyEditorBatchProblem asks of it again, without the
+ * words and pictures themselves, which History's documents already hold. An ID is never longer than MAX_ID_LENGTH; a
+ * longer value at the top, and every value inside one, is kept only as its kind and keys.
+ */
+function editShape(op: EditOperation): EditOperation {
+  const bare = (v: unknown): unknown =>
+    typeof v === 'string'
+      ? ''
+      : Array.isArray(v)
+        ? []
+        : v && typeof v === 'object'
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bare(x)]))
+          : v;
+  return Object.fromEntries(
+    Object.entries(op).map(([k, v]) => [k, k === 'owner' || (typeof v === 'string' && v.length <= MAX_ID_LENGTH) ? v : bare(v)])
+  ) as EditOperation;
 }
 
 /**

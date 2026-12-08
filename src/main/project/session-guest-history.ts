@@ -25,10 +25,10 @@ import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { contentModeOn } from '@pipeline/content-mode';
 import { diagnosticKey } from '@pipeline/validate';
-import { DOC_DIR, collectionPathOf, collectionsFromDocs, shareUnchanged } from './documents';
+import { DOC_DIR, collectionPathOf, collectionsFromDocs, docsToState, shareUnchanged } from './documents';
 import { sha, toJson } from './fsutil';
 import { DiskConflictError, FATAL_CODES, GuardRefusal } from './session-shared';
-import { docsToState, type SavedVersionsHost } from './session-saved-versions';
+import type { SavedVersionsHost } from './session-saved-versions';
 import type { GuestAccess, HistoryEntry, HistoryFile } from './session-types';
 
 export type GuestStepDirection = 'undo' | 'redo';
@@ -101,9 +101,16 @@ export interface GuestHistoryAsk {
   /**
    * Why the guest may not take back or put back `entry` now: its access narrowed since it made it, or what it may
    * change is no longer what it changed. Asked with the project as the edit itself found it (`before`) and left it
-   * (`after`), whichever way this step goes, and the project as this step would leave it (`next`).
+   * (`after`), whichever way this step goes, the project as this step would leave it (`next`), and whether a design
+   * (any component's definition or code) has changed since the guest made the edit (`redesigned`): then what this step
+   * brings back of a contact form may send its messages somewhere it did not when the guest took it away.
    */
-  refusal: (entry: HistoryEntry, edit: { before: ProjectState; after: ProjectState }, next: ProjectState) => ToolError | null;
+  refusal: (
+    entry: HistoryEntry,
+    edit: { before: ProjectState; after: ProjectState },
+    next: ProjectState,
+    redesigned: boolean
+  ) => ToolError | null;
   /** The grant asked again as the last thing before anything is written (CommitOptions.guard). */
   guard: (next: ProjectState | null) => ToolError | null;
 }
@@ -309,7 +316,11 @@ export function stepGuestHistory(session: SavedVersionsHost, ask: GuestHistoryAs
       return refuse('CONFLICT', `Nothing was ${verb}: something else now uses the anchor “#${anchor}” that “${label}” would bring back.`);
     // The guest's edit itself, made again over what the project holds now: without it (as this Undo leaves the project,
     // or as it stands before this Redo) and with it.
-    const refused = ask.refusal(entry, undoing ? { before: next, after: state } : { before: state, after: next }, next);
+    const made = session.history.entries.findIndex((e) => e.id === entry.id);
+    const redesigned = session.history.entries
+      .slice(made + 1, session.history.cursor)
+      .some((e) => Object.keys(e.docs).some((p) => p.startsWith(`${DOC_DIR}/components/`)));
+    const refused = ask.refusal(entry, undoing ? { before: next, after: state } : { before: state, after: next }, next, redesigned);
     if (refused) return { ok: false, revision: session.revision, error: refused };
     const lock = lockedChange(state, next);
     if (lock) return refuse('SCOPE_MISMATCH', `Nothing was ${verb}: the host has locked “${lock.name}”.`);
