@@ -29,7 +29,7 @@ const CHOICE: DescriberChoice = { ok: true, ...ROUTE, label: 'GPT-6 Luna', provi
 const image = (id: string, extra: Partial<AssetRecord> = {}): AssetRecord => ({
   id,
   name: id,
-  file: `static/assets/${id}-1a2b3c4d.jpg`,
+  file: `static/assets/${id.replace('_', '-')}-1a2b3c4d.jpg`,
   mime: 'image/jpeg',
   bytes: 10,
   hash: `hash-${id}`,
@@ -60,7 +60,7 @@ async function until(check: () => boolean) {
 async function project() {
   const dir = mkdtempSync(join(tmpdir(), 'so-auto-alt-'));
   dirs.push(dir);
-  const s = await ProjectSession.create(dir, createStarterState('blank', 'Studio', false));
+  const s = await ProjectSession.create(dir, createStarterState('business', 'Studio', false));
   open.push(s);
   return s;
 }
@@ -81,16 +81,16 @@ async function place(s: ProjectSession, assetId: string) {
   const r = await s.apply(
     {
       operations: [
-        { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section', newNodeId: 'n_sec' } as EditOperation,
-        { type: 'node.insert', owner, parentId: 'n_sec', slot: 'content', primitive: 'image', newNodeId: 'n_pic' } as EditOperation,
-        { type: 'node.setContent', owner, nodeId: 'n_pic', field: 'image', value: { assetId, alt: '' } } as EditOperation
+        { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section', newNodeId: 'n_section' } as EditOperation,
+        { type: 'node.insert', owner, parentId: 'n_section', slot: 'content', primitive: 'image', newNodeId: 'n_picture' } as EditOperation,
+        { type: 'node.setContent', owner, nodeId: 'n_picture', field: 'image', value: { assetId, alt: '' } } as EditOperation
       ]
     },
     { label: 'Place image', source: 'user' }
   );
-  expect(r.ok).toBe(true);
+  expect(r.error).toBeUndefined();
   return () => {
-    const node = s.state.pages[owner.id].nodes.n_pic as { image?: { alt?: string } } | undefined;
+    const node = s.state.pages[owner.id].nodes.n_picture as { image?: { alt?: string } } | undefined;
     return node?.image?.alt;
   };
 }
@@ -102,7 +102,7 @@ describe('alt text written automatically for new images (#4269)', () => {
     const { w } = worker({ describe: d.describe });
     await w.refresh();
     expect(w.accepting()).toBe(true);
-    expect((await importStep(s, image('a_door', { altPending: true }))).ok).toBe(true);
+    expect(await importStep(s, image('a_door', { altPending: true }))).toMatchObject({ ok: true });
     const steps = s.historyInfo().entries.length;
     w.kick(s, () => true);
     await until(() => d.asked.length === 1);
@@ -231,7 +231,8 @@ describe('alt text written automatically for new images (#4269)', () => {
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
-    const state = { assets: { assets: { a_door: image('a_door', { altPending: true }) } } };
+    const state = createStarterState('business', 'Studio', false);
+    state.assets.assets.a_door = image('a_door', { altPending: true });
     const applied: EditOperation[][] = [];
     const busy = { now: false };
     const fake = {

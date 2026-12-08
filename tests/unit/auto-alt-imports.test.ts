@@ -1,0 +1,171 @@
+/**
+ * Which ways into the library queue alt text written automatically (#4269): the import that Assets, the canvas, the post
+ * writer and Chat share, and pictures the assistant imports from the web, each only while the switch takes new
+ * pictures and only for a picture with no words of its own. A picture the library already had is not queued again.
+ */
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DescribeImageResult, DescriberChoice } from '@shared/api';
+import type { VariantRequest } from '../../src/main/project/media-client';
+import type { AutoAlt } from '../../src/main/auto-alt';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+
+class FakeRuntime extends EventEmitter {
+  stdout = new EventEmitter();
+  stderr = new EventEmitter();
+  exited = false;
+  postMessage(m: { type: string }) {
+    if (m.type === 'start') queueMicrotask(() => this.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' }));
+    if (m.type === 'stop') this.kill();
+  }
+  kill() {
+    if (!this.exited) queueMicrotask(() => this.emit('exit', 0));
+    this.exited = true;
+    return true;
+  }
+}
+
+/** The media worker, run in this process by the code the real worker runs. */
+class InlineMediaWorker extends EventEmitter {
+  postMessage(m: VariantRequest) {
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
+  }
+  kill() {
+    return true;
+  }
+}
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+  utilityProcess: { fork: (path: string) => (path.endsWith('media-worker.js') ? new InlineMediaWorker() : new FakeRuntime()) }
+}));
+
+const { stopMediaWorker } = await import('../../src/main/project/assets');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { Controller } = await import('../../src/main/controller');
+const { createAutoAlt } = await import('../../src/main/auto-alt');
+const { createStarterState } = await import('@catalogue/starters');
+
+const png = (width: number, height: number, g = 80) =>
+  sharp({ create: { width, height, channels: 3, background: { r: 40, g, b: 60 } } })
+    .png()
+    .toBuffer();
+
+const dirs: string[] = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-auto-alt-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+const controllers: Array<InstanceType<typeof Controller>> = [];
+beforeEach(() => void (env.userData = temp('userdata')));
+afterEach(async () => {
+  for (const c of controllers.splice(0)) await c.close();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+afterAll(() => stopMediaWorker());
+
+async function openProject() {
+  const dir = temp('project');
+  await (await ProjectSession.create(dir, createStarterState('business', 'Kiln', false))).close();
+  const c = new Controller(() => null);
+  c.send = () => undefined;
+  controllers.push(c);
+  expect((await c.trustAndOpen(dir)).ok).toBe(true);
+  return { c, s: c.session! };
+}
+
+/** A switch that takes new pictures while `on`, recording the projects it is asked to look at. */
+function stubSwitch(on: boolean) {
+  const kicks: unknown[] = [];
+  const auto = { accepting: () => on, kick: (s: unknown) => void kicks.push(s), refresh: async () => undefined } as unknown as AutoAlt;
+  return { auto, kicks };
+}
+
+const newImages = (s: InstanceType<typeof ProjectSession>, before: Set<string>) =>
+  Object.values(s.state.assets.assets).filter((a) => !before.has(a.id));
+
+describe('which imports queue alt text written automatically (#4269)', () => {
+  it('queues each new picture of an author’s import while the switch takes them, and none while it does not', async () => {
+    const { c, s } = await openProject();
+    const files = temp('files');
+    const one = join(files, 'door.png');
+    const two = join(files, 'wall.png');
+    writeFileSync(one, await png(64, 48, 10));
+    writeFileSync(two, await png(64, 48, 200));
+    const off = stubSwitch(false);
+    c.autoAlt = off.auto;
+    let before = new Set(Object.keys(s.state.assets.assets));
+    expect((await c.importAssets([one])).ok).toBe(true);
+    expect(newImages(s, before).map((a) => a.altPending)).toEqual([undefined]);
+    expect(off.kicks).toEqual([]);
+    const on = stubSwitch(true);
+    c.autoAlt = on.auto;
+    before = new Set(Object.keys(s.state.assets.assets));
+    // The picture the library already has is that one: not queued again. The new one is.
+    expect((await c.importAssets([one, two])).ok).toBe(true);
+    const added = newImages(s, before);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ kind: 'image', altPending: true });
+    expect(on.kicks.length).toBeGreaterThan(0);
+    expect(on.kicks[0]).toBe(s);
+  });
+
+  it('queues a picture the assistant imports from the web with no words, never one it gave words', async () => {
+    const { c, s } = await openProject();
+    c.autoAlt = stubSwitch(true).auto;
+    const replies: Record<string, { bytes: Buffer; mime: string }> = {
+      'https://kiln.example/oven.png': { bytes: await png(80, 60, 30), mime: 'image/png' },
+      'https://kiln.example/shed.png': { bytes: await png(80, 60, 160), mime: 'image/png' }
+    };
+    c.aiRunId = () => 'run_1';
+    c.aiBusy = () => true;
+    c.remoteImageFetch = async (url) => ({ ...replies[url], size: replies[url].bytes.length });
+    expect(await s.beginRun('run_1')).toBeNull();
+    const images = c.agentImages()!;
+    const signal = new AbortController().signal;
+    const bare = await images.add('run_1', { url: 'https://kiln.example/oven.png' }, signal);
+    const worded = await images.add('run_1', { url: 'https://kiln.example/shed.png', alt: 'A garden shed' }, signal);
+    if (!bare.ok || !worded.ok) throw new Error('not imported');
+    expect(bare.asset.altPending).toBe(true);
+    expect(worded.asset.altPending).toBeUndefined();
+    expect(s.state.assets.assets[bare.asset.id].altPending).toBe(true);
+  });
+
+  it('describes an imported picture once it lands, in the background, and Undo of the import leaves nothing of it', async () => {
+    const { c, s } = await openProject();
+    let answer!: (r: DescribeImageResult) => void;
+    const choice: DescriberChoice = { ok: true, provider: 'openai', model: 'gpt-6-luna', label: 'GPT-6 Luna', providerName: 'OpenAI', leaves: true };
+    const auto = createAutoAlt({
+      route: () => ({ provider: 'openai', model: 'gpt-6-luna' }),
+      choose: async () => choice,
+      describe: () => new Promise<DescribeImageResult>((r) => (answer = r))
+    });
+    await auto.refresh();
+    c.autoAlt = auto;
+    const file = join(temp('files'), 'door.png');
+    writeFileSync(file, await png(64, 48, 90));
+    const before = new Set(Object.keys(s.state.assets.assets));
+    // The import is answered before the picture is described.
+    expect((await c.importAssets([file])).ok).toBe(true);
+    const [added] = newImages(s, before);
+    expect(added.altPending).toBe(true);
+    for (let i = 0; i < 200 && !answer; i++) await new Promise((r) => setTimeout(r, 5));
+    answer({ ok: true, description: { kind: 'alt', text: 'A blue door' }, by: { provider: 'openai', model: 'gpt-6-luna' } });
+    for (let i = 0; i < 200 && s.state.assets.assets[added.id].altPending; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(s.state.assets.assets[added.id]).toMatchObject({ altSuggestion: 'A blue door', altSuggestionUnchecked: true });
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.assets.assets[added.id]).toBeUndefined();
+  });
+});
