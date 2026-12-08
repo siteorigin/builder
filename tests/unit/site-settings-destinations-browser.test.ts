@@ -312,21 +312,22 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate("window.open('language')");
     await landed('site-language');
     await page.getByRole('button', { name: 'Enter a code' }).click();
+    const back = page.getByRole('button', { name: 'Choose from the list' });
+    await expect.poll(() => back.count()).toBe(1);
     await page.evaluate('window.hold = true');
     await page.locator('input#site-language').fill('en-HK');
-    await page.getByRole('button', { name: 'Choose from the list' }).click();
-    await expect.poll(saved).toEqual(['en-HK']);
     // The list would still show English, where choosing English would send nothing and en-HK would stand.
-    const list = page.locator('button#site-language');
-    await page.waitForTimeout(200);
-    expect(await list.count()).toBe(0);
-    // Answered, with the project not yet sent on: still not offered.
+    await expect.poll(() => back.count()).toBe(0);
+    await page.locator('input#site-language').press('Tab');
+    await expect.poll(saved).toEqual(['en-HK']);
+    expect(await back.count()).toBe(0);
+    // Answered, with the project not yet sent on (as an edit held for later is): still not offered.
     await page.evaluate('window.hold = false; window.answer()');
-    await page.waitForTimeout(200);
-    expect(await list.count()).toBe(0);
-    await page.evaluate(
-      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, language: 'en-HK' } } } }))"
-    );
+    await expect.poll(() => page.evaluate('window.__store.getState().pendingSave')).toBe(0);
+    expect(await back.count()).toBe(0);
+    await patchSite({ language: 'en-HK' });
+    await back.click();
+    const list = page.locator('button#site-language');
     await expect.poll(async () => (await list.textContent())?.trim()).toMatch(/Hong Kong/);
     await list.click();
     await page.getByRole('combobox', { name: 'Search languages' }).fill('en');
