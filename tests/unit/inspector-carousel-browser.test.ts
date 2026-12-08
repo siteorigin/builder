@@ -231,8 +231,13 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
       });
       expect(await page.getByRole('switch', { name: 'Carousel', exact: true }).count()).toBe(1);
       expect(await page.getByRole('button', { name: 'Add slide' }).count()).toBe(0);
-      await onPage('n_box');
-      expect(await page.getByRole('button', { name: 'Add slide' }).count()).toBe(0);
+      // Back on the page: a plain list and a plain container show their Inspector, with no Add slide.
+      for (const nodeId of ['n_plainlist', 'n_box']) {
+        await show({ definitionMode: null, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } });
+        expect(await page.getByRole('button', { name: 'Add expandable section after' }).count(), nodeId).toBe(0);
+        expect(await page.locator('#dock-panel-inspect').innerText(), nodeId).toContain('A container with');
+        expect(await page.getByRole('button', { name: 'Add slide' }).count(), nodeId).toBe(0);
+      }
     });
 
     it('adds another expandable section just after this one, beside it rather than inside', async () => {

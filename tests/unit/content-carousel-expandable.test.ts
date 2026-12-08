@@ -5,7 +5,8 @@
  * more slides or more sections beside it without retagging by hand, and exports as the hand-built equivalent does.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import type { Diagnostic, ElementNode, IconNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
+import type { ElementNode, IconNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
+import type { Diagnostic } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -95,6 +96,13 @@ describe('Insert → Elements', () => {
     expect(basicSpec(byId.expandable)).toEqual({ primitive: 'expandable' });
   });
 
+  it('compares Project health findings that do report a new problem', () => {
+    // The check the tests below rely on: an unlinked button is a new warning.
+    const { s: start, owner } = blank();
+    const after = applyOperations(start, [{ type: 'node.insert', owner, parentId: SECTION, slot: 'content', primitive: 'button' }]).state;
+    expect(added(start, after).some((f) => f.startsWith('BUTTON_UNLINKED'))).toBe(true);
+  });
+
   it('sends operations that validate, for people and the assistant alike', () => {
     for (const primitive of ['carousel', 'expandable'] as const)
       expect(validateOperation({ type: 'node.insert', owner: { kind: 'page', id: 'p' }, primitive }).ok, primitive).toBe(true);
@@ -115,6 +123,8 @@ describe('a content carousel', () => {
     expect(isCarouselTrack(track)).toBe(true);
     expect(track.styles?.base).toMatchObject({ layout: 'row', wrap: false });
     expect(track.children).toHaveLength(3);
+    // Most of the list on phones and under half from tablets up: three slides never all fit.
+    expect(SLIDE_WIDTHS).toEqual({ base: { width: '85%' }, tablet: { width: '45%' } });
     const slides = track.children.map((id) => nodes(s)[id] as ElementNode);
     slides.forEach((slide, i) => {
       expect(slide).toMatchObject({ kind: 'element', tag: 'li', name: `Slide ${i + 1}`, children: [] });
@@ -190,18 +200,42 @@ describe('an expandable section', () => {
     expect((nodes(renamed.state)[title.id] as TextNode).text).toBe('Opening hours');
   });
 
-  it('starts with the title it is inserted with', () => {
+  it('refuses a list or another disclosure inside its title', () => {
+    const { s: start, owner } = blank();
+    const { s } = insertTile(start, owner, 'expandable', 'n_details01');
+    const summary = (nodes(s).n_details01 as ElementNode).children[0];
+    for (const primitive of ['carousel', 'expandable'] as const) {
+      const after = applyOperations(s, [{ type: 'node.insert', owner, parentId: summary, primitive }]).state;
+      expect(
+        validateState(after).some((d) => d.severity === 'error' && d.message.includes('expandable section’s title')),
+        primitive
+      ).toBe(true);
+    }
+  });
+
+  it('starts with the title it is inserted with, or its own for a blank one', () => {
     const { s: start, owner } = blank();
     const r = applyOperations(start, [
       { type: 'node.insert', newNodeId: 'n_details01', owner, parentId: SECTION, slot: 'content', primitive: 'expandable', text: 'Parking' }
     ]);
     const summary = nodes(r.state)[(nodes(r.state).n_details01 as ElementNode).children[0]] as ElementNode;
     expect(nodes(r.state)[summary.children[0]]).toMatchObject({ kind: 'text', text: 'Parking' });
+    for (const text of ['', '   ']) {
+      const blankTitle = applyOperations(start, [
+        { type: 'node.insert', newNodeId: 'n_details02', owner, parentId: SECTION, slot: 'content', primitive: 'expandable', text }
+      ]).state;
+      const inner = nodes(blankTitle)[(nodes(blankTitle).n_details02 as ElementNode).children[0]] as ElementNode;
+      expect(nodes(blankTitle)[inner.children[0]], JSON.stringify(text)).toMatchObject({ text: 'More information' });
+    }
   });
 
   it('takes another section just after it, in the same slot, as an accordion', () => {
     const { s: start, owner } = blank();
-    const { s } = insertTile(start, owner, 'expandable', 'n_details01');
+    const tile = insertTile(start, owner, 'expandable', 'n_details01');
+    // Something after it, so the new one must land between them.
+    const s = applyOperations(tile.s, [
+      { type: 'node.insert', newNodeId: 'n_after001', owner, parentId: SECTION, slot: 'content', primitive: 'paragraph', text: 'After' }
+    ]).state;
     // As the Inspector's Add expandable section after does it: beside this one, never inside it.
     const place = findParent(s.pages[owner.id], 'n_details01')!;
     expect(place).toMatchObject({ parentId: SECTION, slot: 'content' });
@@ -213,7 +247,7 @@ describe('an expandable section', () => {
     );
     const after = applyOperations(s, ops).state;
     const list = (nodes(after)[SECTION] as { slots: Record<string, string[]> }).slots.content;
-    expect(list.slice(-2)).toEqual(['n_details01', 'n_details02']);
+    expect(list.slice(-3)).toEqual(['n_details01', 'n_details02', 'n_after001']);
     expect(nodes(after).n_details02).toMatchObject({ tag: 'details' });
     expect(added(start, after)).toEqual([]);
   });

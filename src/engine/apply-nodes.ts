@@ -340,7 +340,7 @@ function primitiveRecipe(state: ProjectState, kind: NonNullable<Op<'node.insert'
         kind: 'text',
         tag: 'span',
         name: 'Title',
-        text: text || ELEMENT_STUBS.summary,
+        text: text?.trim() ? text : ELEMENT_STUBS.summary,
         styles: { base: declared({ fontWeight: '600' }) }
       };
       const icon: GraphNode = { id: newId('n'), kind: 'icon', icon: 'plus', styles: { base: { fontSize: '1.25em', flexShrink: 0 } } };

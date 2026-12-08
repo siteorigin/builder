@@ -710,7 +710,8 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
           text: {
             type: 'string',
             maxLength: 2000,
-            description: 'Its text, for a heading, paragraph, button or badge, or a figure\'s caption ("" leaves the caption out).'
+            description:
+              'Its text, for a heading, paragraph, button or badge, a figure\'s caption ("" leaves the caption out), or an expandable section\'s title (blank: "More information").'
           },
           shape: { type: 'string', enum: [...DIVIDER_SHAPES], description: 'A divider only: "line" (default), "angle", "wave" or "icon".' },
           icon: { type: 'string', description: 'A badge\'s leading icon, or the icon of a divider of shape "icon", by name.' },
