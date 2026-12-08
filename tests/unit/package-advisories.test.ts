@@ -83,7 +83,16 @@ describe('what the security check sends (#4632)', () => {
     expect(registryOverrides(['"registry" = "https://npm.acme.test/"\n']).all).toBe(true);
     expect(registryOverrides(['; registry=https://npm.acme.test/\n# registry=https://npm.acme.test/\n']).all).toBe(false);
     expect(registryOverrides(["'@Acme:registry' = https://npm.acme.test/\n"]).scopes).toEqual(new Set(['@acme']));
-    // `scope=` makes its registry every unscoped package's too.
+    // An unquoted value ends at a comment, as npm reads it.
+    expect(registryOverrides(['registry=https://registry.npmjs.org/ # the public one\n']).all).toBe(false);
+    expect(registryOverrides(['registry=https://npm.acme.test/ ; ours\n']).all).toBe(true);
+    // A variable npm fills in is filled in the same way, and one that isn't set may be anywhere.
+    expect(registryOverrides(['${KEY}=x\n'], { KEY: 'color' }).all).toBe(false);
+    expect(registryOverrides(['${KEY}=x\n']).all).toBe(true);
+    expect(registryOverrides(['@acme:registry=${REG}\n'], { REG: 'https://registry.npmjs.org/' }).scopes.size).toBe(0);
+    expect(registryOverrides(['scope=${SCOPE}\n']).all).toBe(true);
+    // `scope=` makes its registry every unscoped package's too, wherever either is set.
+    expect(registryOverrides(['scope=other # theirs\n', 'scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
     expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
     expect(registryOverrides(['scope=acme\n']).all).toBe(false);
     // So do npm's variables.
@@ -95,12 +104,21 @@ describe('what the security check sends (#4632)', () => {
     expect(provenance({ resolved: tarball('zod', '4.0.0') }, 'zod', { all: false, scopes: new Set(['@x']) })).toBe('public');
   });
 
-  it('counts a folder the lock installs from as local unless the project declares workspaces', () => {
-    const lock = JSON.stringify({
-      lockfileVersion: 3,
-      packages: { '': { name: 'site' }, 'vendor/lib': { version: '1.0.0' }, 'node_modules/lib': { resolved: 'vendor/lib', link: true } }
-    });
-    expect(advisoryQuery(lock).skipped).toMatchObject({ workspace: 0, local: 1 });
+  it('counts a folder the lock installs from as local unless the project declares it a workspace', () => {
+    const lock = (workspaces?: unknown) =>
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'site', workspaces },
+          'vendor/lib': { version: '1.0.0' },
+          'node_modules/lib': { resolved: 'vendor/lib', link: true },
+          'packages/ui': { version: '1.0.0' },
+          'node_modules/ui': { resolved: 'packages/ui', link: true }
+        }
+      });
+    expect(advisoryQuery(lock()).skipped).toMatchObject({ workspace: 0, local: 2 });
+    expect(advisoryQuery(lock(['packages/*'])).skipped).toMatchObject({ workspace: 1, local: 1 });
+    expect(advisoryQuery(lock({ packages: ['./packages/**'] })).skipped).toMatchObject({ workspace: 1, local: 1 });
   });
 
   it('refuses a lock it can’t read, or one too old to list what is set up, without sending anything', async () => {

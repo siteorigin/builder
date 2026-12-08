@@ -4067,11 +4067,12 @@ export class ProjectLifecycle {
     // A check's answer is shown only for the package files it read, and only while its consent stands.
     const kept = this.packageChecks.get(s);
     const read = kept?.updates || kept?.advisories ? await this.checkInputsOf(s).catch(() => null) : null;
+    const locked = await this.packagesLocked(s);
     // Another project opened meanwhile: this one's answers are never given for it.
     const inputs = this.context.session === s ? read : null;
     return {
       packages,
-      locked: await this.packagesLocked(s),
+      locked,
       registryAllowed,
       ownRegistry: !!npmrc && OWN_REGISTRY.test(npmrc),
       advisoriesAllowed,
@@ -4085,11 +4086,11 @@ export class ProjectLifecycle {
     const [pkg, packageLock, shrinkwrap, npmrc, userNpmrc] = await Promise.all([
       readIfExists(join(s.dir, 'package.json')),
       readIfExists(join(s.dir, 'package-lock.json')),
-      readIfExists(join(s.dir, 'npm-shrinkwrap.json')),
+      readStrict(join(s.dir, 'npm-shrinkwrap.json')),
       readNpmrc(s.dir),
-      // The author's own npm settings decide which registry npm uses too (resolvePackageFiles reads them): settings that
-      // can't be read are never taken for none.
-      readIfExists(join(app.getPath('home'), '.npmrc'))
+      // The author's own npm settings decide which registry npm uses too (resolvePackageFiles reads them), from where
+      // npm is told to look for them: settings that can't be read are never taken for none.
+      readStrict(process.env.npm_config_userconfig || process.env.NPM_CONFIG_USERCONFIG || join(app.getPath('home'), '.npmrc'))
     ]);
     // The lock npm installs from: a shrinkwrap when there is one (projectTools).
     const lock = shrinkwrap ?? packageLock;

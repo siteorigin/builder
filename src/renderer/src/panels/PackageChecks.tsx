@@ -104,9 +104,11 @@ export function UpdatesCheck({
   const safe = (check?.updates.length ?? 0) - majors;
   const said = state.running
     ? 'Checking for updates…'
-    : check && registryAllowed
-      ? `Checked for updates: ${check.updates.length === 1 ? '1 update' : `${check.updates.length} updates`} available${majors ? `, ${majors} major` : ''}.`
-      : '';
+    : state.error
+      ? `The check for updates failed: ${state.error.message}`
+      : check && registryAllowed
+        ? `Checked for updates: ${check.updates.length === 1 ? '1 update' : `${check.updates.length} updates`} available${majors ? `, ${majors} major` : ''}.`
+        : '';
   return (
     <section className="packages-check" aria-labelledby="packages-updates-head" data-testid="updates-check">
       <p className="sr-only" role="status">
@@ -239,9 +241,15 @@ export function SecurityCheck({
   const skips = check ? skipsText(check.skipped, check.over) : null;
   const said = state.running
     ? 'Running the security check…'
-    : check && allowed
-      ? `Security check done: ${check.advisories.length ? severityCounts(check.advisories) : 'no advisories'}.`
-      : '';
+    : state.error
+      ? `The security check failed: ${state.error.message}`
+      : check && allowed
+        ? check.advisories.length
+          ? `Security check done: ${severityCounts(check.advisories)}.`
+          : check.checked && !check.unreadable
+            ? 'Security check done: no advisories.'
+            : 'Security check done, but not every package could be checked.'
+        : '';
   return (
     <section className="packages-check" aria-labelledby="packages-security-head" data-testid="security-check">
       <p className="sr-only" role="status">

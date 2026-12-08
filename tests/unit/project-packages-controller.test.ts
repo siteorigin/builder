@@ -26,8 +26,15 @@ import type { PackageChangeProgress } from '@shared/api';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 import { IPC, type IpcChannel } from '@shared/ipc-contract';
 
+// The author's home folder, where their own npm settings are: none unless a test gives it one.
+const home = vi.hoisted(() => ({ dir: null as string | null }));
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
+  app: {
+    isPackaged: false,
+    getAppPath: () => process.cwd(),
+    getPath: (name: string) => (name === 'home' && home.dir) || tmpdir(),
+    getVersion: () => '0.0.0'
+  },
   BrowserWindow: class {},
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {},
@@ -1351,6 +1358,41 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       expect(await c.checkPackageUpdates('another-opening')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
     } finally {
       vi.unstubAllGlobals();
+      noConsent();
+    }
+  });
+
+  it('sends nothing when the author’s own npm settings can’t be read, or send every package to another registry', async () => {
+    const { c, opening } = await withPackages();
+    const fetches: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetches.push(url);
+      return new Response('{}');
+    });
+    home.dir = mkdtempSync(join(tmpdir(), 'so-home-'));
+    // npm, running the tests, may say where its own settings are: these are the author's.
+    vi.stubEnv('npm_config_userconfig', '');
+    vi.stubEnv('NPM_CONFIG_USERCONFIG', '');
+    try {
+      await c.setPackageRegistryConsent(opening, true);
+      await c.setPackageAdvisoryConsent(opening, true);
+      // Settings that are there but can't be read are never taken for none.
+      mkdirSync(join(home.dir, '.npmrc'));
+      for (const r of [await c.checkPackageAdvisories(opening), await c.checkPackageUpdates(opening)])
+        expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/can’t be read/) });
+      expect(fetches).toEqual([]);
+      // Settings sending every package to another registry keep every one from npm.
+      rmSync(join(home.dir, '.npmrc'), { recursive: true });
+      writeFileSync(join(home.dir, '.npmrc'), '"registry" = "https://npm.acme.test/"\n');
+      const r = await c.checkPackageAdvisories(opening);
+      expect(r).toMatchObject({ ok: true, value: { checked: 0, advisories: [] } });
+      expect(await c.checkPackageUpdates(opening)).toMatchObject({ ok: true, value: { updates: [], failed: [] } });
+      expect(fetches).toEqual([]);
+    } finally {
+      rmSync(home.dir, { recursive: true, force: true });
+      home.dir = null;
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       noConsent();
     }
   });

@@ -30,6 +30,24 @@ interface AdvisoryQuery {
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
+/** A workspace pattern as package.json declares it (`packages/*`, `apps/**`), as a test of a folder's path. */
+function workspacePattern(glob: string): RegExp {
+  const body = glob
+    .replace(/^\.\//, '')
+    .replace(/\/+$/, '')
+    .split('/')
+    .map((part) =>
+      part === '**'
+        ? '.*'
+        : part
+            .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+            .replace(/\*/g, '[^/]*')
+            .replace(/\?/g, '[^/]')
+    )
+    .join('/');
+  return new RegExp(`^${body}$`);
+}
+
 /** A lock entry's path: the package folder it installs, under a `node_modules` folder, by the name it is installed as. */
 const INSTALLED = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/;
 
@@ -54,40 +72,65 @@ function isPublicRegistry(value: string): boolean {
   }
 }
 
-/** A key or value of npm's settings as npm reads it: trimmed, and unquoted. */
-const unquote = (v: string) =>
-  v
-    .trim()
-    .replace(/^(['"])(.*)\1$/, '$2')
-    .trim();
+/**
+ * A key or value of npm's settings as npm reads it (the `ini` format): trimmed, unquoted, an unquoted one cut at a
+ * comment, and each `${VAR}` filled in from `env`. Null when a variable isn't set: what npm would read can't be told.
+ */
+function setting(raw: string, env: NodeJS.ProcessEnv): string | null {
+  let v = raw.trim();
+  const quoted = /^(['"])(.*)\1$/.exec(v);
+  if (quoted) v = quoted[2];
+  else {
+    const comment = v.search(/(?<!\\)[;#]/);
+    if (comment !== -1) v = v.slice(0, comment);
+  }
+  let unset = false;
+  v = v.trim().replace(/\$\{([^}]*)\}/g, (_, name: string) => {
+    const optional = name.endsWith('?');
+    const value = env[optional ? name.slice(0, -1) : name];
+    if (value === undefined && !optional) unset = true;
+    return value ?? '';
+  });
+  return unset ? null : v;
+}
 
 /**
  * The registries npm settings send packages to instead of the public one (#4632): from each .npmrc's text (`npmrcs`:
  * the project's, the author's own) and the `npm_config_*` variables of `env`. `scope=` makes a scope's registry every
- * unscoped package's too, so a scope set that way to another registry counts for every package.
+ * unscoped package's too; which source's `scope` npm takes is never guessed, so a scope set anywhere to a registry of
+ * its own counts for every package. A setting that can't be read for certain (a variable that isn't set) is taken as
+ * sending every package elsewhere.
  */
 export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: NodeJS.ProcessEnv = {}): RegistryOverrides {
-  const settings: Array<[string, string]> = [];
+  const settings: Array<[string | null, string | null]> = [];
   for (const text of npmrcs)
     for (const raw of (text ?? '').split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith(';') || line.startsWith('#')) continue;
       const eq = line.indexOf('=');
       if (eq === -1) continue;
-      settings.push([unquote(line.slice(0, eq)).toLowerCase(), unquote(line.slice(eq + 1))]);
+      settings.push([setting(line.slice(0, eq), env)?.toLowerCase() ?? null, setting(line.slice(eq + 1), env)]);
     }
   for (const [k, v] of Object.entries(env))
     if (typeof v === 'string' && /^npm_config_/i.test(k)) settings.push([k.slice('npm_config_'.length).toLowerCase(), v.trim()]);
   const out: RegistryOverrides = { all: false, scopes: new Set() };
-  let scope: string | null = null;
+  const scopes = new Set<string>();
   for (const [key, value] of settings) {
-    if (key === 'scope') scope = value ? (value.startsWith('@') ? value : `@${value}`).toLowerCase() : null;
+    if (key === null) {
+      // A key npm fills in can be any registry setting.
+      out.all = true;
+      continue;
+    }
+    if (key === 'scope') {
+      if (value === null) out.all = true;
+      else if (value) scopes.add((value.startsWith('@') ? value : `@${value}`).toLowerCase());
+    }
     const m = /^(@[^:\s]+:)?registry$/.exec(key);
-    if (!m || isPublicRegistry(value)) continue;
+    if (!m || (value !== null && isPublicRegistry(value))) continue;
     if (m[1]) out.scopes.add(m[1].slice(0, -1));
     else out.all = true;
   }
-  if (scope && out.scopes.has(scope)) out.all = true;
+  if ([...scopes].some((s) => out.scopes.has(s))) out.all = true;
   return out;
 }
 
@@ -159,8 +202,9 @@ export function advisoryQuery(lock: string, overrides: RegistryOverrides = NO_OV
   // folders it depends on by path. Each is counted once, its link in node_modules with it.
   const folders = new Set(Object.keys(packages).filter((path) => path !== '' && !INSTALLED.test(path)));
   const root = record(packages['']);
-  const hasWorkspaces = Array.isArray(root.workspaces) ? root.workspaces.length > 0 : Object.keys(record(root.workspaces)).length > 0;
-  skipped[hasWorkspaces ? 'workspace' : 'local'] += folders.size;
+  const declared = Array.isArray(root.workspaces) ? root.workspaces : record(root.workspaces).packages;
+  const patterns = (Array.isArray(declared) ? declared : []).filter((p): p is string => typeof p === 'string').map(workspacePattern);
+  for (const folder of folders) skipped[patterns.some((p) => p.test(folder)) ? 'workspace' : 'local']++;
   const found = new Map<string, Set<string>>();
   let count = 0;
   let over = 0;
