@@ -58,6 +58,7 @@ const ENTRY = [
   'window.so = {',
   // The editor's counters as they stand, read from a mark (they travel on every one).
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['chat.messageRenders'] ?? 0; },",
+  "  counted: (name) => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c[name] ?? 0; },",
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
   "  stream: (text, at) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'text', text, ...(at === undefined ? {} : { at }) })),",
   "  done: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' })),",
@@ -263,6 +264,55 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await live()).toContain('Here is what I found.'.slice(0, at));
       expect((await renders()) - before).toBe(i + 1);
     }
+  });
+
+  it('renders and reads only the blocks of a streaming reply still coming in (#4306)', async () => {
+    const counted = (name: string) =>
+      page.evaluate<number, string>((n) => (globalThis as unknown as { so: { counted(n: string): number } }).so.counted(n), name);
+    const stream = (piece: string, at: number) =>
+      page.evaluate(
+        ([p, a]) =>
+          (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(
+            p as string,
+            a === 0 ? undefined : (a as number)
+          ),
+        [piece, at]
+      );
+    const finished = Array.from(
+      { length: 12 },
+      (_, i) => `Paragraph ${i} with **bold** words and a [link](https://example.com/${i}).\n\n`
+    ).join('');
+    await stream(finished, 0);
+    let at = finished.length;
+    const [blocks, parses, chars] = [
+      await counted('chat.textBlockRenders'),
+      await counted('chat.textParses'),
+      await counted('chat.textParsedChars')
+    ];
+    const last = 'The last paragraph, still coming in.\n\nAnd one more after it';
+    for (let i = 0; i < last.length; i += 6) {
+      await stream(last.slice(i, i + 6), at);
+      at += Math.min(6, last.length - i);
+    }
+    const pieces = Math.ceil(last.length / 6);
+    expect(await live()).toContain('Paragraph 11 with bold words');
+    expect(await live()).toContain(last);
+    // Each piece draws the paragraph coming in and the one before it, which settles once the line after it is whole (one
+    // more as a paragraph settles): never the eleven before them, which would be twelve or more a piece.
+    const drawn = (await counted('chat.textBlockRenders')) - blocks;
+    expect(drawn).toBeGreaterThanOrEqual(2 * pieces);
+    expect(drawn).toBeLessThanOrEqual(2 * pieces + 2);
+    // Each piece is read once, and only those two paragraphs of it.
+    expect((await counted('chat.textParses')) - parses).toBe(pieces);
+    expect((await counted('chat.textParsedChars')) - chars).toBeLessThan(pieces * 120);
+    // Settling moved past the paragraph before once the line after it was whole: one more piece reads only the last two.
+    const charsBefore = await counted('chat.textParsedChars');
+    await stream('.', at);
+    expect((await counted('chat.textParsedChars')) - charsBefore).toBe(
+      'The last paragraph, still coming in.\n\nAnd one more after it.'.length
+    );
+    // The finished reply shows every paragraph, as the whole text reads.
+    expect(await page.locator('[data-message-id="m_live"] .md > p').count()).toBe(14);
   });
 
   it('renders <br> tags in Markdown tables as line breaks without enabling raw HTML (#2849)', async () => {

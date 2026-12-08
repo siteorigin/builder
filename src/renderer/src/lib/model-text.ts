@@ -148,7 +148,23 @@ function itemBody(lines: string[], from: number, indent: number, fence: Fence | 
   return body;
 }
 
-function parse(lines: string[], depth: number): TextBlock[] {
+/** Where text read so far could be cut in two: the line, and how many blocks the lines before it made. */
+type Cut = { line: number; blocks: number };
+
+/**
+ * Whether a line, reached with no paragraph open, always starts a block of its own: code, a rule, a table, a lead line
+ * or a paragraph. A list item can join the list before it and a quote or a bare "#" can make no block at all, so text is
+ * never cut before one of those.
+ */
+const startsOwnBlock = (line: string) =>
+  !LIST_ITEM.test(line) && !QUOTE.test(line) && !(HEADING.test(line) && !line.replace(HEADING, '').trim());
+
+/**
+ * `cuts`, when given, collects the lines before which the text can be cut in two, the blocks of the lines before the
+ * cut followed by those of the lines from it being the same blocks as the whole (streamedBlocks). Every construct
+ * before such a line ended at or before it, going by that line alone, and the line starts a block that joins nothing.
+ */
+function parse(lines: string[], depth: number, cuts?: Cut[]): TextBlock[] {
   const blocks: TextBlock[] = [];
   // Whether the next line of text may join the paragraph before it.
   let open = false;
@@ -160,6 +176,7 @@ function parse(lines: string[], depth: number): TextBlock[] {
       open = false;
       continue;
     }
+    if (cuts && !open && startsOwnBlock(line)) cuts.push({ line: i, blocks: blocks.length });
     const fence = FENCE.exec(line);
     if (fence) {
       const code: string[] = [];
@@ -234,6 +251,63 @@ function parse(lines: string[], depth: number): TextBlock[] {
 
 export function textBlocks(text: string): TextBlock[] {
   return parse(text.replace(/\r\n?/g, '\n').split('\n'), 0);
+}
+
+/**
+ * Text read so far as it streams in (streamedBlocks): its blocks, and the part of it that more text can no longer
+ * change, `settled` characters long, with the blocks it reads as. Those blocks are the same objects from one read to the
+ * next, so what shows them need not draw them again.
+ */
+export type StreamedText = {
+  text: string;
+  blocks: TextBlock[];
+  settled: number;
+  settledBlocks: TextBlock[];
+  /**
+   * How much of the text the settled part depends on: it and the whole line after it, line break included, since that
+   * line is what made the cut (a table's rule there would make the line before it a table's head).
+   */
+  witnessed: number;
+  /** Where this read started: 0 when the text was read whole, or where `before` had settled. */
+  readFrom: number;
+};
+
+/**
+ * The blocks of text that grows as a reply streams in, always the same as textBlocks(text). What `before` already
+ * settled is kept when the text carries on from it, so only the text after it is read again: the block still coming in
+ * and any that finished since. A cut is settled only once the line after it is whole, since a line still coming in can
+ * yet turn out to be a list item or a table's rule. Text that doesn't carry on from `before`, up to the end of the line
+ * that settled its cut, is read from its start.
+ */
+export function streamedBlocks(text: string, before?: StreamedText): StreamedText {
+  const kept = before && text.startsWith(before.text.slice(0, before.witnessed)) ? before : undefined;
+  const from = kept?.settled ?? 0;
+  const settledBefore = kept?.settledBlocks ?? [];
+  // The lines after the settled part, and where each starts in it, so a cut can be told in characters.
+  const lines: string[] = [];
+  const starts: number[] = [];
+  const breaks = /\r\n?|\n/g;
+  breaks.lastIndex = from;
+  let at = from;
+  for (let found = breaks.exec(text); found; found = breaks.exec(text)) {
+    starts.push(at);
+    lines.push(text.slice(at, found.index));
+    at = breaks.lastIndex;
+  }
+  starts.push(at);
+  lines.push(text.slice(at));
+  const cuts: Cut[] = [];
+  const blocks = parse(lines, 0, cuts);
+  // The last cut whose line is whole: one after the text's last line break.
+  const cut = cuts.findLast((c) => c.line > 0 && c.line < lines.length - 1 && c.blocks > 0);
+  return {
+    text,
+    blocks: settledBefore.concat(blocks),
+    settled: cut ? starts[cut.line] : from,
+    settledBlocks: cut ? settledBefore.concat(blocks.slice(0, cut.blocks)) : settledBefore,
+    witnessed: cut ? starts[cut.line + 1] : (kept?.witnessed ?? 0),
+    readFrom: from
+  };
 }
 
 /** A link or image, read as its words, or its address when it has none. The address may hold one level of parentheses. */
