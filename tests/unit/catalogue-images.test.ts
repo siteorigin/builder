@@ -42,16 +42,20 @@ const tempDir = () => {
 /** The catalogue's server: each published path's bytes, and every path asked for. */
 async function publisher() {
   const files = new Map<string, Buffer>();
+  const moved = new Map<string, string>();
   const asked: string[] = [];
   const server = await serve((req: IncomingMessage, res: ServerResponse) => {
     asked.push(req.url ?? '');
+    const to = moved.get(req.url ?? '');
+    if (to) return void res.writeHead(302, { location: to }).end();
     const body = files.get(req.url ?? '');
     if (!body) return void res.writeHead(404).end();
     res.writeHead(200, { 'content-type': 'image/png' }).end(body);
   });
   servers.push(server);
   const publish = (file: CatalogueFile, bytes: Buffer) => files.set(new URL(file.url).pathname, bytes);
-  return { publish, asked, net: testNetwork({ port: server.port }) };
+  const move = (file: CatalogueFile, to: string) => moved.set(new URL(file.url).pathname, to);
+  return { publish, move, asked, net: testNetwork({ port: server.port }) };
 }
 
 /** Images over `offered` covers (all of them unless said), kept in `dir`, on a clock the test moves. */
@@ -88,6 +92,7 @@ describe('catalogue covers', () => {
 
     const second = await service.get(file.sha256);
     expect(second).toMatchObject({ state: 'ready', type: 'image/png' });
+    expect(Buffer.from((second as { bytes: Uint8Array }).bytes).equals(bytes)).toBe(true);
     expect(asked).toHaveLength(1);
   });
 
@@ -101,6 +106,55 @@ describe('catalogue covers', () => {
     expect(a.state).toBe('ready');
     expect(b.state).toBe('ready');
     expect(asked).toHaveLength(1);
+  });
+
+  it('answers pictures asked for at once each with its own bytes, and fetches at most four at a time', async () => {
+    const pictures = Array.from({ length: 6 }, () => picture());
+    const files = pictures.map((b) => listed(b));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, pictures[i]));
+    let active = 0;
+    let most = 0;
+    const gate: Array<() => void> = [];
+    const { service } = images(
+      {
+        fetch: async (url, opts) => {
+          active++;
+          most = Math.max(most, active);
+          await new Promise<void>((go) => gate.push(go));
+          try {
+            return await net.fetch(url, opts);
+          } finally {
+            active--;
+          }
+        }
+      },
+      files
+    );
+    const answers = Promise.all(files.map((f) => service.get(f.sha256)));
+    await vi.waitFor(() => expect(gate).toHaveLength(4));
+    // The rest wait for a turn, so their deadlines have not started.
+    for (let i = 0; i < 6; i++) {
+      await vi.waitFor(() => expect(gate.length).toBeGreaterThan(0));
+      gate.shift()!();
+    }
+    const got = await answers;
+    expect(most).toBe(4);
+    got.forEach((image, i) => expect(Buffer.from((image as { bytes: Uint8Array }).bytes).equals(pictures[i])).toBe(true));
+  });
+
+  it('fetches only the address the index lists, never through a redirect, with the listed size as the limit', async () => {
+    const bytes = picture();
+    const file = listed(bytes);
+    const { publish, move, asked, net } = await publisher();
+    const elsewhere = listed(bytes, 'elsewhere');
+    publish(elsewhere, bytes);
+    move(file, elsewhere.url);
+    const calls: Parameters<SafeFetch>[1][] = [];
+    const { service } = images({ fetch: (url, opts) => (calls.push(opts), net.fetch(url, opts)) }, [file]);
+    expect((await service.get(file.sha256)).state).toBe('failed');
+    expect(asked).toEqual([new URL(file.url).pathname]);
+    expect(calls[0]).toMatchObject({ maxBytes: file.size, redirects: 'refuse', httpsOnly: true });
   });
 
   it('discards a file whose digest or size is not the index’s, and keeps nothing of it', async () => {
@@ -123,10 +177,20 @@ describe('catalogue covers', () => {
     expect((await service.get(file.sha256)).state).toBe('failed');
     expect(existsSync(join(dir, file.sha256))).toBe(false);
 
+    // The index lists a larger size than the file it names: the right digest, but not the index's file.
+    const short = { ...file, size: file.size + 10 };
+    const misListed = images({ fetch: net.fetch, dir }, [short]);
+    publish(short, bytes);
+    expect(await misListed.service.get(file.sha256)).toMatchObject({
+      state: 'failed',
+      reason: expect.stringContaining('not the one its index lists')
+    });
+    expect(existsSync(join(dir, file.sha256))).toBe(false);
+
     // Each failure is asked again: nothing of it was kept.
     publish(file, bytes);
     expect((await service.get(file.sha256)).state).toBe('ready');
-    expect(asked).toHaveLength(3);
+    expect(asked).toHaveLength(4);
   });
 
   it('removes a kept copy that changed on disk, and fetches the picture again', async () => {
@@ -142,6 +206,29 @@ describe('catalogue covers', () => {
     expect((await service.get(file.sha256)).state).toBe('ready');
     expect(asked).toHaveLength(2);
     expect(logs.join('\n')).toContain('did not match its digest');
+
+    // Removed even when it can't be fetched again.
+    writeFileSync(join(dir, file.sha256), picture(bytes.length));
+    const offline = images({ fetch: testNetwork({ resolve: {} }).fetch, dir }, [file]);
+    expect((await offline.service.get(file.sha256)).state).toBe('offline');
+    expect(existsSync(join(dir, file.sha256))).toBe(false);
+  });
+
+  it('says a fetch that timed out or lost its connection is offline, and one the server refused failed', async () => {
+    const file = listed(picture());
+    const failing =
+      (code: 'timeout' | 'network' | 'http-status' | 'tls'): SafeFetch =>
+      async () => ({
+        ok: false,
+        code,
+        message: 'No.',
+        host: 'themes.example.com',
+        redirected: false
+      });
+    for (const code of ['timeout', 'network'] as const)
+      expect((await images({ fetch: failing(code) }, [file]).service.get(file.sha256)).state).toBe('offline');
+    for (const code of ['http-status', 'tls'] as const)
+      expect((await images({ fetch: failing(code) }, [file]).service.get(file.sha256)).state).toBe('failed');
   });
 
   it('serves a kept copy offline, and says it is offline without one', async () => {
@@ -191,6 +278,22 @@ describe('catalogue covers', () => {
     expect(asked).toHaveLength(5);
   });
 
+  it('lets go of as many as it takes when pictures differ in size', async () => {
+    const small = [picture(500), picture(500), picture(500)];
+    const large = picture(1200);
+    const files = [...small, large].map((b) => listed(b));
+    const { publish, net } = await publisher();
+    files.forEach((f, i) => publish(f, [...small, large][i]));
+    const dir = tempDir();
+    const { service, tick } = images({ fetch: net.fetch, dir, maxBytes: 2000 }, files);
+    for (const f of files) {
+      tick();
+      expect((await service.get(f.sha256)).state).toBe('ready');
+    }
+    // 2700 bytes: the two used longest ago go, leaving 1700.
+    expect(readdirSync(dir).sort()).toEqual([files[2], files[3]].map((f) => f.sha256).sort());
+  });
+
   it('clears a temporary file a write left behind when it next keeps a picture', async () => {
     const bytes = picture();
     const file = listed(bytes);
@@ -200,17 +303,26 @@ describe('catalogue covers', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, '.abandoned.tmp'), 'x');
     utimesSync(join(dir, '.abandoned.tmp'), new Date(0), new Date(0));
+    writeFileSync(join(dir, '.hidden'), 'x');
     const { service } = images({ fetch: net.fetch, dir }, [file]);
     await service.get(file.sha256);
-    expect(readdirSync(dir)).toEqual([file.sha256]);
+    expect(readdirSync(dir).sort()).toEqual(['.hidden', file.sha256].sort());
   });
 
   it('never fetches a picture the catalogue does not offer, nor one past the size limit', async () => {
     const fetch = vi.fn<SafeFetch>();
     const big = listed(picture(), 'big');
-    const { service } = images({ fetch, maxImageBytes: 100 }, [big]);
+    const withdrawn = picture();
+    const dir = tempDir();
+    writeFileSync(join(dir, sha(withdrawn)), withdrawn);
+    const lookup = vi.fn(async (digest: string) => (digest === big.sha256 ? big : null));
+    const { service } = images({ fetch, dir, maxImageBytes: 100, offered: lookup });
     expect(await service.get('a'.repeat(64))).toMatchObject({ state: 'failed', reason: 'The theme catalog does not offer this picture.' });
-    expect(await service.get('not a digest')).toMatchObject({ state: 'failed' });
+    // A copy kept of a picture no longer offered is never served.
+    expect(await service.get(sha(withdrawn))).toMatchObject({ state: 'failed', reason: 'The theme catalog does not offer this picture.' });
+    lookup.mockClear();
+    expect(await service.get('not a digest')).toMatchObject({ state: 'failed', reason: 'That is not a picture’s digest.' });
+    expect(lookup).not.toHaveBeenCalled();
     expect(await service.get(big.sha256)).toMatchObject({ state: 'failed', reason: expect.stringContaining('larger than') });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -218,7 +330,7 @@ describe('catalogue covers', () => {
   it('neither keeps nor shows a picture withdrawn while it was fetched', async () => {
     const bytes = picture();
     const file = listed(bytes);
-    const { publish, net } = await publisher();
+    const { publish, asked, net } = await publisher();
     publish(file, bytes);
     const dir = tempDir();
     let offered = true;
@@ -233,6 +345,33 @@ describe('catalogue covers', () => {
     });
     expect(await service.get(file.sha256)).toMatchObject({ state: 'failed', reason: 'The theme catalog does not offer this picture.' });
     expect(existsSync(join(dir, file.sha256))).toBe(false);
+    // Fetched while still offered.
+    expect(asked).toEqual([new URL(file.url).pathname]);
+  });
+
+  it('shows no kept picture withdrawn while it was read', async () => {
+    const bytes = picture();
+    const file = listed(bytes);
+    const { publish, asked, net } = await publisher();
+    publish(file, bytes);
+    const dir = tempDir();
+    let size = file.size;
+    const { service } = images({ fetch: net.fetch, dir, offered: async () => ({ ...file, size }) });
+    expect((await service.get(file.sha256)).state).toBe('ready');
+    expect(asked).toHaveLength(1);
+    // The kept copy is read, then the index the answer is checked against lists the digest at another size.
+    let reads = 0;
+    const later = images({
+      fetch: net.fetch,
+      dir,
+      offered: async () => (reads++ === 0 ? file : { ...file, size })
+    });
+    size = file.size + 1;
+    expect(await later.service.get(file.sha256)).toMatchObject({
+      state: 'failed',
+      reason: 'The theme catalog does not offer this picture.'
+    });
+    expect(asked).toHaveLength(1);
   });
 
   it('reads an automated launch’s pictures from its fixture, and fetches nothing', async () => {
@@ -244,11 +383,18 @@ describe('catalogue covers', () => {
     writeFileSync(join(fixture, FIXTURE_IMAGES_DIR, file.sha256), bytes);
     const fetch = vi.fn<SafeFetch>();
     const cache = tempDir();
-    const { service } = images({ fetch, dir: cache, source: { kind: 'fixture', dir: fixture } }, [file, missing]);
-    expect(await service.get(file.sha256)).toMatchObject({ state: 'ready', type: 'image/png' });
+    // A copy a remote launch kept is no copy of the fixture's.
+    const kept = picture();
+    const keptFile = listed(kept);
+    writeFileSync(join(cache, keptFile.sha256), kept);
+    const { service } = images({ fetch, dir: cache, source: { kind: 'fixture', dir: fixture } }, [file, missing, keptFile]);
+    const read = await service.get(file.sha256);
+    expect(read).toMatchObject({ state: 'ready', type: 'image/png' });
+    expect(Buffer.from((read as { bytes: Uint8Array }).bytes).equals(bytes)).toBe(true);
     expect(await service.get(missing.sha256)).toMatchObject({ state: 'offline' });
+    expect(await service.get(keptFile.sha256)).toMatchObject({ state: 'offline' });
     expect(fetch).not.toHaveBeenCalled();
-    expect(readdirSync(cache)).toEqual([]);
+    expect(readdirSync(cache)).toEqual([keptFile.sha256]);
 
     const off = images({ fetch, source: { kind: 'off', reason: 'No catalog.' } }, [file]);
     expect(await off.service.get(file.sha256)).toEqual({ state: 'failed', reason: 'No catalog.' });
@@ -279,6 +425,32 @@ describe('catalogue covers', () => {
     expect((await asked).state).toBe('failed');
     expect(signal?.aborted).toBe(true);
     expect(await service.get(file.sha256)).toMatchObject({ state: 'failed', reason: 'Canceled.' });
+    expect(existsSync(join(dir, file.sha256))).toBe(false);
+  });
+
+  it('neither keeps nor shows a picture whose fetch ends well after the app is disposed', async () => {
+    const bytes = picture();
+    const file = listed(bytes);
+    const { publish, net } = await publisher();
+    publish(file, bytes);
+    const dir = tempDir();
+    let release: (() => void) | undefined;
+    const { service } = images(
+      {
+        fetch: async (url, opts) => {
+          const r = await net.fetch(url, { ...opts, signal: undefined });
+          await new Promise<void>((go) => (release = go));
+          return r;
+        },
+        dir
+      },
+      [file]
+    );
+    const asked = service.get(file.sha256);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    service.dispose();
+    release!();
+    expect(await asked).toMatchObject({ state: 'failed', reason: 'Canceled.' });
     expect(existsSync(join(dir, file.sha256))).toBe(false);
   });
 });

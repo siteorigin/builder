@@ -447,9 +447,9 @@ describe('checking the catalogue', () => {
     expect((await service.view()).themes).toEqual([]);
   });
 
-  it('finds a cover the catalogue offers now by its digest, and none from a revoked release or an expired index (#5062)', async () => {
+  it('finds a cover the catalogue offers now by its digest, and none once a newer index revokes its release or the index expires (#5062)', async () => {
     const cover = { url: 'https://themes.example.com/aurora/1.1.0/home.webp', size: 40960, sha256: digestOf('f') };
-    const { net } = await publish(index());
+    const { net, published } = await publish(index());
     const { service } = catalogue({ fetch: net.fetch });
     // Nothing before an index is shown.
     expect(await service.offeredCover(digestOf('f'))).toBeNull();
@@ -457,33 +457,39 @@ describe('checking the catalogue', () => {
     expect(await service.offeredCover(digestOf('f'))).toEqual(cover);
     expect(await service.offeredCover(digestOf('c'))).toBeNull();
 
-    const revoked = index({
-      sequence: 6,
-      revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }],
-      themes: [
-        {
-          ...index().themes[0],
-          releases: [release('1.0.0', digestOf('a'), { status: 'archived' }), release('1.1.0', digestOf('b'))]
-        }
-      ]
-    });
-    const withdrawn = await publish(revoked);
-    const later = catalogue({ fetch: withdrawn.net.fetch });
-    await later.service.check();
-    expect(await later.service.offeredCover(digestOf('f'))).toBeNull();
+    // The same running catalogue takes a newer index that revokes the release and archives the other.
+    published.file = signed(
+      index({
+        sequence: 6,
+        revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }],
+        themes: [
+          {
+            ...index().themes[0],
+            releases: [release('1.0.0', digestOf('a'), { status: 'archived' }), release('1.1.0', digestOf('b'))]
+          }
+        ]
+      })
+    );
+    published.etag = '"v2"';
+    await service.check();
+    expect(await service.view()).toMatchObject({ index: { sequence: 6 } });
+    expect(await service.offeredCover(digestOf('f'))).toBeNull();
 
-    const { service: old, clock } = catalogue({ fetch: net.fetch });
-    await old.check();
-    clock.now = new Date('2026-12-16T00:00:00Z');
-    expect(await old.offeredCover(digestOf('f'))).toBeNull();
+    const fresh = catalogue({ fetch: (await publish(index())).net.fetch });
+    await fresh.service.check();
+    expect(await fresh.service.offeredCover(digestOf('f'))).toEqual(cover);
+    fresh.clock.now = new Date('2026-12-16T00:00:00Z');
+    expect(await fresh.service.offeredCover(digestOf('f'))).toBeNull();
   });
 
-  it('finds no cover two offered releases list at different sizes (#5062)', async () => {
+  it('finds no cover two offered releases list at one address with different sizes (#5062)', async () => {
     const other = release('1.1.0', digestOf('b'));
-    other.offers = { ...other.offers, covers: [{ ...other.offers.covers[0], size: 1 }] };
-    const { net } = await publish(index({ themes: [{ ...index().themes[0], releases: [release('1.0.0', digestOf('a')), other] }] }));
+    const first = release('1.0.0', digestOf('a'));
+    other.offers = { ...other.offers, covers: [{ ...first.offers.covers[0], size: 1 }] };
+    const { net } = await publish(index({ themes: [{ ...index().themes[0], releases: [first, other] }] }));
     const { service } = catalogue({ fetch: net.fetch });
     await service.check();
+    expect((await service.view()).themes[0].releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
     expect(await service.offeredCover(digestOf('f'))).toBeNull();
   });
 

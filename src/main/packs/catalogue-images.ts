@@ -28,8 +28,13 @@ export const CATALOGUE_IMAGES_DIR = 'catalog-images';
 export const CATALOGUE_IMAGES_MAX_BYTES = 64 * 1024 * 1024;
 /** The largest picture fetched: a cover is a screenshot, and one larger is refused before any of it is fetched. */
 export const CATALOGUE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
-/** How long one picture's fetch may take. */
+/** How long one picture's fetch may take, once it has its turn. */
 export const CATALOGUE_IMAGE_TIMEOUT_MS = 30_000;
+/**
+ * Pictures fetched at once: a picker opening on a cold cache asks for dozens, and the rest wait here for a turn, so
+ * none spends its deadline, or the app's shared download queue, waiting behind the others.
+ */
+export const CATALOGUE_IMAGE_FETCHES = 4;
 
 /** The kinds of picture taken, by their first bytes, with the MIME type each is handed over as. */
 const IMAGE_TYPES: Partial<Record<Sniffed, string>> = {
@@ -88,6 +93,8 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
   /** One answer per digest under way: a second ask for it joins the first. */
   const pending = new Map<string, Promise<CatalogueImage>>();
   const fetches = new Set<AbortController>();
+  let active = 0;
+  const turns: Array<() => void> = [];
   /** Reads, writes and evictions of the kept pictures, one at a time, so a cap is never counted twice. */
   let queue: Promise<unknown> = Promise.resolve();
   let disposed = false;
@@ -158,26 +165,47 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     for (const entry of entries) {
       if (total <= maxBytes) break;
       if (entry.name === keepIt) continue;
-      await rm(join(dir, entry.name), { force: true }).catch(() => undefined);
-      total -= entry.size;
+      try {
+        await rm(join(dir, entry.name), { force: true });
+        total -= entry.size;
+      } catch (e) {
+        // Held open elsewhere (Windows): the next one goes in its place, so the cap still holds.
+        log(`A kept theme catalog picture could not be removed: ${(e as Error).message}`);
+      }
     }
   }
 
+  /** Wait for one of the fetches' turns; the answer gives it back. */
+  async function turn(): Promise<() => void> {
+    while (active >= CATALOGUE_IMAGE_FETCHES && !disposed) await new Promise<void>((go) => turns.push(go));
+    active++;
+    return () => {
+      active--;
+      turns.shift()?.();
+    };
+  }
+
   async function fetchRemote(file: CatalogueFile): Promise<CatalogueImage> {
-    const controller = new AbortController();
-    fetches.add(controller);
+    const done = await turn();
     let r: Awaited<ReturnType<SafeFetch>>;
+    const controller = new AbortController();
     try {
+      if (disposed) return failed('Canceled.');
+      fetches.add(controller);
       r = await options.fetch(file.url, {
         maxBytes: file.size,
         timeoutMs: CATALOGUE_IMAGE_TIMEOUT_MS,
         signal: controller.signal,
         httpsOnly: true,
+        // At the address the signed index lists only: a redirect would send the request, and who is asking, to a
+        // server the index never named, even though what came back would still be checked.
+        redirects: 'refuse',
         expect: ACCEPTED,
         accept: 'image/avif,image/webp,image/png,image/jpeg'
       });
     } finally {
       fetches.delete(controller);
+      done();
     }
     if (!r.ok) {
       if (OFFLINE.has(r.code)) return { state: 'offline', reason: `The theme catalog could not be reached. ${r.message}` };
@@ -188,7 +216,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     // Never kept: the next ask fetches it again.
     if (!image) return failed('The picture the theme catalog sent is not the one its index lists, so it was discarded.');
     if (disposed) return failed('Canceled.');
-    // Withdrawn while it was fetched (a newer index revoked its release): neither kept nor shown.
+    // Withdrawn while it was fetched (a newer index revoked its release): not kept.
     const still = await offered(file.sha256);
     if (!still || still.size !== file.size) return NOT_OFFERED;
     try {
@@ -197,7 +225,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       // Shown all the same: only the next launch has to fetch it again.
       log(`A theme catalog picture could not be kept: ${(e as Error).message}`);
     }
-    return image;
+    return disposed ? failed('Canceled.') : image;
   }
 
   async function readFixture(fixtureDir: string, file: CatalogueFile): Promise<CatalogueImage> {
@@ -217,10 +245,12 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       return failed(`The picture is larger than ${Math.round(maxImageBytes / 1024 / 1024)} MB, so it was not fetched.`);
     if (source.kind === 'fixture') return readFixture(source.dir, file);
     if (source.kind !== 'remote') return NOT_OFFERED;
-    const hit = await readKept(file);
-    if (hit) return hit;
-    if (disposed) return failed('Canceled.');
-    return fetchRemote(file);
+    const image = (await readKept(file)) ?? (disposed ? failed('Canceled.') : await fetchRemote(file));
+    if (image.state !== 'ready') return image;
+    // Withdrawn while it was read or fetched (a newer index revoked its release): not shown. A copy kept meanwhile is
+    // never served again, since every ask is checked against the index first.
+    const still = await offered(sha256);
+    return still && still.size === file.size ? image : NOT_OFFERED;
   }
 
   return {
@@ -241,6 +271,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     },
     dispose() {
       disposed = true;
+      for (const go of turns.splice(0)) go();
       for (const controller of fetches) controller.abort();
       fetches.clear();
     }
