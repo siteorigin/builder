@@ -22,9 +22,8 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
-import type { StaticHtmlCheck, StaticHtmlRow } from '@catalogue/pack';
-// The lock `npm run build:packs` writes beside the bundled theme releases: its plain-HTML records are read here.
-import PACK_LOCK from '../../resources/packs.lock.json';
+import { attestsStaticHtml, type StaticHtmlCheck } from '@catalogue/pack';
+import { listThemes, packsGeneration } from '@catalogue/index';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
@@ -61,30 +60,38 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
 }
 
 /**
- * Theme code checked to render the same without JavaScript: the components each bundled theme's locked release declares
- * checked (scripts/packs/locked-releases.ts), recorded in the lock by the SHA-256 of their whole source, as the theme
- * ships it and as both exports ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts).
- * `npm run build:packs` writes the record and checks it against the releases, so no theme's digests are kept here. Any
- * edit to the code, by the author or a theme update, leaves it unchecked until it is looked at again.
+ * Theme code checked to render the same without JavaScript: the components a loaded release records as checked in its
+ * `pack.json` (ThemePack.staticHtml), by the SHA-256 of their whole source, as the theme ships it and as both exports
+ * ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Only a release whose word
+ * the app takes counts (attestsStaticHtml), and of those, the ones the app ships and the project's own theme: what the
+ * standalone sync has too (its shipped themes and the project's theme, src/main/sources/standalone.ts), so a sync
+ * serves the same pages as plain HTML as the app, and what counts never changes while a project is open (a theme in use
+ * is never replaced or removed). Building a release writes the record (scripts/packs/locked-releases.ts), so no theme's
+ * digests are kept here. Any edit to the code, by the author or a theme update, leaves it unchecked until it is looked
+ * at again. Worked out again whenever the loaded packs are replaced (packsGeneration).
  */
-const RECORDED: readonly StaticHtmlRow[] = Object.values(
-  (PACK_LOCK as unknown as { packs: Record<string, { staticHtml?: Record<string, StaticHtmlRow> }> }).packs
-).flatMap((p) =>
-  // A row the lock should never hold (`npm run build:packs` refuses it) passes nothing, rather than stopping every load.
-  Object.values(p?.staticHtml ?? {}).filter((r): r is StaticHtmlRow => !!r && typeof r === 'object')
-);
-const recordedDigests = (check: StaticHtmlCheck): ReadonlySet<string> =>
-  new Set(RECORDED.filter((r) => r.check === check).flatMap((r) => [r.shipped, r.unmarked]));
+type Recorded = Record<StaticHtmlCheck, ReadonlySet<string>>;
+let recorded: { generation: number; themeId: string | undefined; digests: Recorded } | null = null;
+function recordedDigests(state: ProjectState): Recorded {
+  const generation = packsGeneration();
+  const themeId: unknown = state.site?.themeId;
+  const theme = typeof themeId === 'string' ? themeId : undefined;
+  if (recorded?.generation !== generation || recorded.themeId !== theme) {
+    const digests: Record<StaticHtmlCheck, Set<string>> = { static: new Set(), header: new Set(), ticker: new Set() };
+    for (const pack of listThemes()) {
+      if (!attestsStaticHtml(pack) || (pack.source !== 'bundled' && pack.id !== theme)) continue;
+      if (!pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
+      for (const row of Object.values(pack.staticHtml)) {
+        // A row the loader would refuse passes nothing, rather than stopping every load.
+        if (!row || typeof row !== 'object' || !Object.hasOwn(digests, row.check)) continue;
+        for (const d of [row.shipped, row.unmarked]) if (typeof d === 'string') digests[row.check].add(d);
+      }
+    }
+    recorded = { generation, themeId: theme, digests };
+  }
+  return recorded.digests;
+}
 
-/**
- * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
- * own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds into that
- * menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT. Its submenus
- * need no script either: until it starts, each opens under the pointer or focus, or lies open in the phone menu
- * (#2256). But only its script lets a notice scroll away above the pinned brand row, so a placement passes only while it
- * shows no notice as it sticks (headerNotice).
- */
-const HEADER_DIGESTS = recordedDigests('header');
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
@@ -101,16 +108,6 @@ const HEADER_DIGESTS = recordedDigests('header');
  */
 export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const seen=(el)=>!!el&&(typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0);let lost=null;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);const a=t?.closest('.so-header__sub a[href*="#"]:not([target],[download])');if(a?.pathname===location.pathname)a.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',(e)=>{lost=null;outside(e);});d.addEventListener('focusout',(e)=>{const t=e.target;lost=!e.relatedTarget&&t instanceof Element&&t.closest('.so-header')&&!seen(t)?t:null;});d.addEventListener('toggle',(e)=>{if(e.target instanceof Element&&e.target.matches('details.so-header__menu[open]'))lost=null;},true);const phone=matchMedia('(max-width: 767.98px)');phone.addEventListener('change',()=>{if(phone.matches)return;const a=d.activeElement;const f=a&&a!==d.body?a:lost;for(const m of d.querySelectorAll('details.so-header__menu[open]')){const h=m.closest('.so-header');if(!h||h.classList.contains('so-header--compact')||seen(m)||!seen(h.querySelector('.so-header__nav')))continue;m.open=false;if(!f?.isConnected||!h.contains(f)||!d.hasFocus()||seen(f))continue;lost=null;[f.closest('.so-header__group')?.querySelector(':scope > a[href]'),h.querySelector('.so-header__brand')].find(seen)?.focus({preventScroll:true});}});addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
-/**
- * Foundation's Logo strip (`ticker` checks): plain HTML while it wraps. Its Ticker layout moves only once its script
- * has measured the logos against the strip, and only its script gives visitors the button that pauses it, so a
- * placement passes only while it wraps (tickerLayout). Without scripts a ticker shows the wrapping row, so a page kept
- * off plain HTML for it still reads the same where they never run.
- */
-const TICKER_DIGESTS = recordedDigests('ticker');
-/** Code that passes wherever it is placed (`static` checks). */
-const STATIC_DIGESTS = recordedDigests('static');
-
 /** Digests of code already read, by source (a few dozen components; cleared rather than grown without end). */
 const digests = new Map<string, string>();
 function digestOf(source: string): string {
@@ -121,13 +118,28 @@ function digestOf(source: string): string {
   }
   return digest;
 }
-const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
-/** Whether a component is the checked Logo strip (the recorded `ticker` code), under whatever ID and name. */
-const checkedTicker = (def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && TICKER_DIGESTS.has(digestOf(def.source));
-/** Whether a component is the checked header (the recorded `header` code), under whatever ID and name. */
-const checkedHeader = (def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
+/** Whether code passes wherever it is placed (the recorded `static` code). */
+const checkedCode = (recorded: Recorded, source: string): boolean => recorded.static.has(digestOf(source));
+/**
+ * Foundation's Logo strip (`ticker` checks): plain HTML while it wraps. Its Ticker layout moves only once its script
+ * has measured the logos against the strip, and only its script gives visitors the button that pauses it, so a
+ * placement passes only while it wraps (tickerLayout). Without scripts a ticker shows the wrapping row, so a page kept
+ * off plain HTML for it still reads the same where they never run. Whether a component is it (the recorded `ticker`
+ * code), under whatever ID and name.
+ */
+const checkedTicker = (recorded: Recorded, def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && recorded.ticker.has(digestOf(def.source));
+/**
+ * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
+ * own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds into that
+ * menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT. Its submenus
+ * need no script either: until it starts, each opens under the pointer or focus, or lies open in the phone menu
+ * (#2256). But only its script lets a notice scroll away above the pinned brand row, so a placement passes only while it
+ * shows no notice as it sticks (headerNotice). Whether a component is it (the recorded `header` code), under whatever
+ * ID and name.
+ */
+const checkedHeader = (recorded: Recorded, def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && recorded.header.has(digestOf(def.source));
 
 /**
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
@@ -240,7 +252,11 @@ class Checker {
   /** Whether each component looked at shows the checked header, kept beside its verdict (defs). */
   private readonly headers = new Map<string, boolean>();
 
-  constructor(private readonly state: ProjectState) {}
+  /** The code the loaded releases record as checked, for this project (recordedDigests). */
+  private readonly recorded: Recorded;
+  constructor(private readonly state: ProjectState) {
+    this.recorded = recordedDigests(state);
+  }
 
   verdict(pageId: string): StaticHtmlVerdict {
     const { state } = this;
@@ -411,14 +427,14 @@ class Checker {
             }
           }
           // The checked header goes by what this placement shows, so it is never kept as the component's verdict.
-          if (checkedHeader(def)) {
+          if (checkedHeader(this.recorded, def)) {
             const notice = headerNotice(def, n);
             if (notice !== 'none') return { blocker: notice, name: placed };
             this.header = true;
             return null;
           }
           // So does the checked Logo strip, by the layout this placement chose.
-          if (checkedTicker(def)) {
+          if (checkedTicker(this.recorded, def)) {
             return tickerLayout(def, n) === 'wrap' ? null : { blocker: 'ticker', name: placed };
           }
           // A code component's gated entrance (a hero's heading words) is this placement's own choice, so it is
@@ -465,7 +481,7 @@ class Checker {
   ): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (def.kind === 'code') {
       // A design's file edited and converted is code too: it is called as the design, but what it runs is its own.
-      if (typeof def.source === 'string' && checkedCode(def.source)) return null;
+      if (typeof def.source === 'string' && checkedCode(this.recorded, def.source)) return null;
       const blocker: StaticHtmlBlocker = isFormDefinition(def) ? 'form' : searchesSite(def) ? 'search' : playsVideo(def) ? 'video' : 'code';
       return { blocker, name };
     }

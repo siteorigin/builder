@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { AppearPreset, MotionSpeed } from '@shared/types';
 import { APPEAR_PRESETS, COMPONENT_CATEGORIES, MOTION_SPEEDS, SLOT_PRIMITIVES } from '@shared/types';
-import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
+import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE, STATIC_HTML_CHECK_KINDS } from '@catalogue/pack';
 import { PAGE_LAYOUT_CATEGORIES, SITE_TYPES } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
 
@@ -14,6 +14,7 @@ const ID = z
   .regex(/^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/)
   .max(80);
 const text = (max: number) => z.string().max(max);
+const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
 const file = z.string().regex(PACK_FILE_RE);
 
 const fontFace = z.strictObject({
@@ -291,5 +292,11 @@ export const manifestSchema = z.strictObject({
     .regex(/^[a-z][a-z0-9-]{0,39}$/)
     .optional(),
   previews: z.record(ID, previews).optional(),
-  files: z.record(file, z.strictObject({ size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
+  // Its components checked to render the same without JavaScript (ThemePack.staticHtml): the loader holds each to the
+  // component it names, and the generator honours them only from a release whose word it takes (attestsStaticHtml).
+  staticHtml: z
+    .record(ID, z.strictObject({ check: z.enum(STATIC_HTML_CHECK_KINDS), shipped: SHA256, unmarked: SHA256 }))
+    .refine((rows) => Object.keys(rows).length <= 400, 'At most 400 components can be checked for plain HTML.')
+    .optional(),
+  files: z.record(file, z.strictObject({ size: z.number().int().nonnegative(), sha256: SHA256 }))
 });

@@ -11,10 +11,11 @@
  * Without one, or with `--committed`, the committed releases are checked against the lock. Either way, a release of a
  * pack the app no longer ships (a removed theme) is taken out of both folders.
  *
- * The lock also records, for each release, the code of the components STATIC_HTML_CHECKS declares checked to render
- * the same without JavaScript (staticHtml), which the generator reads to serve pages as plain HTML. A refresh rewrites
- * it from the new releases, and stops before replacing anything when the code of an already checked component changed:
- * look at that code again, then refresh accepting each by name (or take the component out of STATIC_HTML_CHECKS).
+ * Each release's `pack.json` also records the code of the components STATIC_HTML_CHECKS declares checked to render
+ * the same without JavaScript (staticHtml), which the generator reads from the loaded release to serve pages as plain
+ * HTML. A refresh writes it into the new releases, and stops before replacing anything when the code of a component
+ * the committed release records as checked changed: look at that code again, then refresh accepting each by name (or
+ * take the component out of STATIC_HTML_CHECKS).
  *
  *   npm run build:packs                   refresh from builder-themes when there is a checkout, else check
  *   npm run build:packs -- --committed    never refresh: check the committed releases (dev, build, packaging)
@@ -38,6 +39,8 @@ import {
   findCheckout,
   refreshReleases,
   removeUnshipped,
+  staticHtmlRecord,
+  type LockedRelease,
   type StagedRelease
 } from './packs/locked-releases';
 
@@ -59,15 +62,20 @@ const acceptedStaticHtml = new Set(
 const started = Date.now();
 const ids = LOCKED_RELEASES.map((r) => r.id).join(', ');
 
-/** A release built into a staging folder in `dir`, the folder it goes in, loaded back as the app will load it. */
-async function stage(authored: AuthoredPack, fontRoot: string, dir: string): Promise<StagedRelease> {
+/**
+ * A release built into a staging folder in `dir`, the folder it goes in, recording `declared` as its components checked
+ * to render the same without JavaScript, loaded back as the app will load it.
+ */
+async function stage(authored: AuthoredPack, fontRoot: string, dir: string, declared: LockedRelease['staticHtml']): Promise<StagedRelease> {
   const built = buildPack(authored, fontRoot);
   // Every kit names the kinds of site it is for, which New project and the catalogue show kits by.
   const unsorted = packKitProblems(built.pack);
   if (unsorted.length) throw new Error(`The ${built.pack.id} pack has site kits without a site type:\n${unsorted.join('\n')}`);
   // The theme's sample pictures, made into the WebP files the release ships.
   const { media, bytes: mediaBytes } = await buildPackMedia(authored);
-  const pack = { ...built.pack, ...(media.length ? { media } : {}) };
+  const { record, problems } = await staticHtmlRecord(built.pack, declared);
+  if (problems.length) throw new Error(problems.join(' '));
+  const pack = { ...built.pack, ...(media.length ? { media } : {}), ...(Object.keys(record).length ? { staticHtml: record } : {}) };
   const files = built.files;
   // Each code component takes exactly the properties its manifest declares, with the defaults it declares.
   const disagree = await packManifestProblems(pack.components);
@@ -124,7 +132,7 @@ async function refresh(checkout: string): Promise<void> {
     root,
     commit,
     BUNDLED_THEMES,
-    (authored, dir) => stage(authored, checkout, dir),
+    (authored, dir, declared) => stage(authored, checkout, dir, declared),
     LOCKED_RELEASES,
     acceptedStaticHtml
   );

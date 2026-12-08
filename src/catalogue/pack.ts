@@ -108,10 +108,24 @@ export interface ThemePack extends ThemeContent {
    * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.
    */
   signed?: boolean;
+  /**
+   * Its components checked to render the same without JavaScript (#1754, #4980), by component ID: each one's check and
+   * the SHA-256 of its code as the release ships it and without the editor's markers. Written into `pack.json` when the
+   * release is built (scripts/packs/locked-releases.ts staticHtmlRecord), so the release's signature covers it. The
+   * generator honours it only from a release whose word it takes (attestsStaticHtml).
+   */
+  staticHtml?: Record<string, StaticHtmlRow>;
 }
 
+/**
+ * Whether the generator takes a loaded release's plain-HTML checks (ThemePack.staticHtml) as true: a release SiteOrigin
+ * signed, or one the app ships (committed in this repository, loaded from a checkout or its packaged copy). Any other
+ * release that claims checks has its pages rendered as ever, with their scripts.
+ */
+export const attestsStaticHtml = (pack: Pick<ThemePack, 'source' | 'signed'>): boolean => pack.source === 'bundled' || pack.signed === true;
+
 /** Everything a pack is made from except its components and built files. */
-export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media'> & {
+export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media' | 'staticHtml'> & {
   fonts: PackFontSource[];
   media?: PackMediaSource[];
 };
@@ -174,11 +188,13 @@ export const BUNDLED_PACK_IDS: readonly string[] = BUNDLED_PACKS.map((p) => p.id
  * `header` and `ticker` name Foundation's header and Logo strip contracts (src/generator/static-pages.ts).
  */
 export type StaticHtmlCheck = 'static' | 'header' | 'ticker';
+/** Every StaticHtmlCheck, as a release may record them. */
+export const STATIC_HTML_CHECK_KINDS: readonly [StaticHtmlCheck, ...StaticHtmlCheck[]] = ['static', 'header', 'ticker'];
 
 /**
- * A checked component as `resources/packs.lock.json` records it: its check and the SHA-256 of its source as the
- * release ships it and as both exports ship it, without the editor's markers. `npm run build:packs` writes it from
- * the release; nothing else does.
+ * A checked component as its release's `pack.json` records it (ThemePack.staticHtml): its check and the SHA-256 of its
+ * source as the release ships it and as both exports ship it, without the editor's markers. Building the release
+ * writes it; nothing else does.
  */
 export interface StaticHtmlRow {
   check: StaticHtmlCheck;
@@ -191,7 +207,7 @@ export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
 
 /** A release's manifest: the pack's data and the size and hash of every file it ships. */
-export interface PackManifest extends Omit<ThemePack, 'digest' | 'source'> {
+export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'signed'> {
   format: number;
   /** The document schema the component definitions are written in. */
   schemaVersion: number;
