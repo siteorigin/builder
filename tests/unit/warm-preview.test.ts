@@ -948,7 +948,8 @@ describe('the preview started while a project opens (#4396)', () => {
       release();
       expect((await opened).ok).toBe(true);
       await until(() => early.exiting, 'the early server to be stopped');
-      await new Promise((r) => setTimeout(r, 150));
+      // Long past its stop giving up, and long enough for a start of its own to make its checks.
+      for (let i = 0; i < 100 && forkedIn(dir).length === 1; i++) await new Promise((r) => setTimeout(r, 20));
       // Still exiting: nothing else is forked in its folder.
       expect(early.exited).toBe(false);
       expect(forkedIn(dir)).toHaveLength(1);
