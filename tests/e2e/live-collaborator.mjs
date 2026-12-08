@@ -2,7 +2,8 @@
 // relay in Cloudflare's local simulator. The host starts a session from Share; the second app, at its Welcome screen,
 // joins through the invite link the host shows and becomes a remote shell over the host's project once the host lets
 // it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas, and its pointer, shown at
-// Phone width, lands on the same spot of the same heading on the host's Desktop canvas (#4645); a visual edit it makes in
+// Phone width, lands on the same spot of the same heading on the host's Desktop canvas (#4645), with a remark it types
+// beside it after `/` (#4646), which reaches the host as it is typed and is kept nowhere; a visual edit it makes in
 // its Inspector is written to the host's project on disk, shows in the host's History as the collaborator's, which it
 // then undoes from its toolbar and redoes from its keyboard as steps of the host's History of its own (#4648), and
 // reaches a viewer in the same room (played over the relay's own socket, as a browser would join) as a reload of the
@@ -17,7 +18,7 @@
 //
 // Run with the repository's TypeScript loader, which the relay harness needs: node --import tsx tests/e2e/live-collaborator.mjs
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, openInspector, scratch, step, withTimeout } from './harness.mjs';
 import { joinGuest, startRelay } from '../unit/relay-harness.ts';
@@ -320,6 +321,55 @@ try {
     );
   });
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-cursor.png') });
+
+  step('the collaborator’s `/` opens a remark beside its pointer, which reaches the host as it is typed and leaves nothing behind (#4646)');
+  const historyBefore = (await hostSnap()).history.entries.length;
+  const remark = `Bigger heading here ${Date.now().toString(36)}?`;
+  // From the editor's own document, away from any field (the toolbar's Phone choice had the keyboard).
+  await gw.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await gw.keyboard.press('/');
+  const field = gw.getByTestId('own-cursor-chat').getByRole('textbox', { name: 'Say something beside your pointer' });
+  await field.waitFor({ timeout: 5000 });
+  await eventually(async () =>
+    assert.ok(await field.evaluate((el) => el === document.activeElement), 'the remark’s field has the keyboard')
+  );
+  assert.equal(await field.inputValue(), '', 'the `/` that opened it is not typed in');
+  const said = drawn.getByTestId('peer-cursor-chat');
+  // Open with nothing typed yet: the host sees it being typed.
+  await said.locator('.ov-cursor-dots').waitFor({ state: 'attached', timeout: 5000 });
+  await field.pressSequentially(remark.slice(0, 10));
+  await eventually(async () => assert.equal((await said.textContent()).trim(), remark.slice(0, 10), 'the host sees it as it is typed'));
+  await field.pressSequentially(remark.slice(10));
+  await field.press('Enter');
+  await eventually(async () => {
+    assert.equal((await said.textContent()).trim(), remark, 'the host sees the remark sent');
+    assert.equal(await said.locator('.ov-cursor-dots').count(), 0, 'no longer shown as being typed');
+  });
+  await eventually(async () =>
+    assert.equal(await hw.getByTestId('peer-chat-said').textContent(), `Ann says: ${remark}`, 'a screen reader hears it once sent')
+  );
+  await hw.screenshot({ path: join(SHOTS, 'live-collaborator-cursor-chat.png') });
+  // It goes by itself a moment later, from both canvases; the pointer stays on the host's.
+  await said.waitFor({ state: 'detached', timeout: 10000 });
+  await gw.getByTestId('own-cursor-chat').waitFor({ state: 'detached', timeout: 5000 });
+  await pointer.waitFor({ state: 'attached' });
+  // Escape takes one away at once.
+  await gw.keyboard.press('/');
+  await field.waitFor({ timeout: 5000 });
+  await field.pressSequentially('Never mind');
+  await eventually(async () => assert.equal((await said.textContent()).trim(), 'Never mind'));
+  await field.press('Escape');
+  await said.waitFor({ state: 'detached', timeout: 5000 });
+  // Nothing of either was kept: not in the host's History, nor in any file of the project.
+  assert.equal((await hostSnap()).history.entries.length, historyBefore, 'the host’s History has no step for a remark');
+  const holding = (folder) =>
+    readdirSync(folder, { withFileTypes: true }).flatMap((e) => {
+      const path = join(folder, e.name);
+      if (e.isDirectory()) return e.name === 'node_modules' ? [] : holding(path);
+      return statSync(path).size < 4_000_000 && readFileSync(path, 'utf8').includes(remark) ? [path] : [];
+    });
+  assert.deepEqual(holding(dir), [], 'no file of the host’s project holds the remark');
+
   // Off the collaborator's canvas: gone from the host's at once, not after the pointer has stood still a while.
   await gw.mouse.move(4, 4);
   await drawn.waitFor({ state: 'detached', timeout: 5000 });
