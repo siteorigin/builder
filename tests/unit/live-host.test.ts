@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence, LiveRun } from '../../src/shared/api';
+import type { AiEvent, ChatMessage, LiveElementLock, LiveHostState, LiveJoinRequest, LivePresence, LiveRun } from '../../src/shared/api';
 import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
@@ -104,6 +104,7 @@ function host(
   const states: LiveHostState[] = [];
   const requests: LiveJoinRequest[] = [];
   const presence: LivePresence[] = [];
+  const locks: LiveElementLock[] = [];
   const manager = new LiveHostManager(
     {
       opening: () => ({ workspaceKey: '/sites/acme#1', projectName: 'Acme' }),
@@ -121,7 +122,9 @@ function host(
           ? states.push(payload as LiveHostState)
           : channel === 'live:presence'
             ? presence.push(payload as LivePresence)
-            : requests.push(payload as LiveJoinRequest))
+            : channel === 'live:element-lock'
+              ? locks.push(payload as LiveElementLock)
+              : requests.push(payload as LiveJoinRequest))
     },
     {
       createSocket: (url) => {
@@ -135,7 +138,7 @@ function host(
   managers.push(manager);
   /** The manager's own deadlines, to change between connections. */
   const timings = (manager as unknown as { timings: LiveHostTimings }).timings;
-  return { manager, sockets, states, requests, presence, timings };
+  return { manager, sockets, states, requests, presence, locks, timings };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -2855,5 +2858,160 @@ describe('keepalive (#4649)', () => {
     const sent = socket.sent.length;
     await wait(60);
     expect(socket.sent.length).toBe(sent);
+  });
+});
+
+describe('soft edit locks (#4647)', () => {
+  const A = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const B = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_text' };
+  const ANN_HOLDS = { kind: 'guest' as const, guestId: 'g1', displayName: 'Ann' };
+  const claim = (socket: FakeSocket, requestId: string, claimId: string, ref: typeof A | null) =>
+    call(socket, requestId, 'live.elementLock', [{ kind: 'select', claimId, ref }]);
+  const lockEvents = (socket: FakeSocket) =>
+    socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'lock:changed') as Array<
+      Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }>
+    >;
+  const setProps = (nodeId: string) => ({ operations: [{ ...EDIT.operations[0], nodeId }] });
+
+  it('answers a collaborator’s claim and the host’s own with who edits the element: the first to select it', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    claim(socket, 'r1', 'c_ann_0001', A);
+    expect(await answerTo(socket, 'r1')).toMatchObject({
+      ok: true,
+      method: 'live.elementLock',
+      result: { claimId: 'c_ann_0001', ref: A, own: true, holder: null }
+    });
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A })).toMatchObject({
+      claimId: 'c_host_001',
+      own: false,
+      holder: ANN_HOLDS
+    });
+    // The host's own claim on another element is its own.
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: B })).toMatchObject({ own: true, holder: null });
+    // Nothing for a session that has ended or a command that is not one.
+    expect(h.manager.elementLock({ ...run, runId: 'another' }, { kind: 'select', claimId: 'c_host_003', ref: A })).toBeNull();
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'short', ref: A })).toBeNull();
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_003', ref: { ...A, extra: 1 } })).toBeNull();
+  });
+
+  it('takes an element over for the host, and tells the collaborator it was taken from, alone, who took it', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    claim(socket, 'r1', 'c_ann_0001', A);
+    await answerTo(socket, 'r1');
+    const waiting = h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A })!;
+    const taken = h.manager.elementLock(run, { kind: 'take', claimId: 'c_host_001', version: waiting.version })!;
+    expect(taken).toMatchObject({ own: true, holder: null });
+    expect(lockEvents(socket)).toEqual([
+      {
+        type: 'rpc:event',
+        event: 'lock:changed',
+        guestId: 'g1',
+        payload: {
+          view: { claimId: 'c_ann_0001', ref: A, own: false, holder: { kind: 'host' }, version: taken.version },
+          takenBy: { kind: 'host' }
+        }
+      }
+    ]);
+    // Ann takes it back: the host's editor is told on its own channel.
+    call(socket, 'r2', 'live.elementLock', [{ kind: 'take', claimId: 'c_ann_0001', version: taken.version }]);
+    expect((await answerTo(socket, 'r2')) as { result?: unknown }).toMatchObject({ ok: true, result: { own: true } });
+    expect(h.locks.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      change: { view: expect.objectContaining({ claimId: 'c_host_001', own: false, holder: ANN_HOLDS }), takenBy: ANN_HOLDS }
+    });
+  });
+
+  for (const [how, go] of [
+    ['moves away', async (h: ReturnType<typeof editor>, socket: FakeSocket) => claim(socket, 'r9', 'c_ann_0002', B)],
+    ['selects nothing', async (h: ReturnType<typeof editor>, socket: FakeSocket) => claim(socket, 'r9', 'c_ann_0002', null)],
+    ['is made a viewer', async (h: ReturnType<typeof editor>, _socket: FakeSocket, run: LiveRun) => h.manager.setRole(run, 'g1', 'viewer')],
+    [
+      'is made a copy editor',
+      async (h: ReturnType<typeof editor>, _s: FakeSocket, run: LiveRun) => h.manager.setRole(run, 'g1', 'copy-editor')
+    ],
+    ['is removed', async (h: ReturnType<typeof editor>, _socket: FakeSocket, run: LiveRun) => h.manager.kick(run, 'g1')],
+    [
+      'drops its connection',
+      async (_h: ReturnType<typeof editor>, socket: FakeSocket) =>
+        socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'collaborator', null, false)] })
+    ],
+    ['leaves', async (_h: ReturnType<typeof editor>, socket: FakeSocket) => socket.receive({ type: 'room:roster', participants: [] })]
+  ] as const)
+    it(`passes the element to the host waiting for it at once when the collaborator editing it ${how}`, async () => {
+      const h = editor();
+      const { socket, run } = await letIn(h);
+      claim(socket, 'r1', 'c_ann_0001', A);
+      await answerTo(socket, 'r1');
+      expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A })!.own).toBe(false);
+      await go(h, socket, run);
+      await until(() => h.locks.at(-1), 'the host told it edits the element');
+      expect(h.locks.at(-1)!.change).toEqual({ view: expect.objectContaining({ claimId: 'c_host_001', ref: A, own: true, holder: null }) });
+      expect(h.locks).toHaveLength(1);
+    });
+
+  it('forgets every collaborator’s claim when the host’s own connection drops, and the host edits what it waited for', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    claim(socket, 'r1', 'c_ann_0001', A);
+    await answerTo(socket, 'r1');
+    h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A });
+    socket.drop(1006);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    expect(h.locks.at(-1)!.change.view).toMatchObject({ claimId: 'c_host_001', own: true });
+    // The host goes on claiming while it is away.
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: B })).toMatchObject({ own: true });
+  });
+
+  it('refuses a collaborator’s claim it may not make: a viewer’s, a copy editor’s, or one that is not a claim', async () => {
+    for (const role of ['viewer', 'copy-editor'] as const) {
+      const h = editor();
+      const { socket } = await letIn(h, role);
+      claim(socket, 'r1', 'c_ann_0001', A);
+      expect(await answerTo(socket, 'r1'), role).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    }
+    const h = editor();
+    const { socket } = await letIn(h);
+    call(socket, 'r1', 'live.elementLock', [{ kind: 'select', claimId: 'c_ann_0001', ref: A, extra: 1 }]);
+    expect(await answerTo(socket, 'r1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    call(socket, 'r2', 'live.elementLock', []);
+    expect(await answerTo(socket, 'r2')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+  });
+
+  it('refuses a collaborator’s edit of what it selected while someone else edits it: taken over on its way, or selected just before', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    claim(socket, 'r1', 'c_ann_0001', A);
+    await answerTo(socket, 'r1');
+    // Ann edits what is hers; the edit is on its way when the host takes it over.
+    call(socket, 'r2', 'project.apply', [setProps('n_title')]);
+    await until(() => h.edits[0], 'the edit held');
+    const waiting = h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A })!;
+    h.manager.elementLock(run, { kind: 'take', claimId: 'c_host_001', version: waiting.version });
+    h.edits[0].release();
+    expect(await answerTo(socket, 'r2')).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', recoverable: true, message: expect.stringContaining('The host is editing this element now') }
+    });
+    // An edit of another element is made.
+    call(socket, 'r3', 'project.apply', [setProps('n_text')]);
+    await until(() => h.edits[1], 'the second edit held');
+    h.edits[1].release();
+    expect(await answerTo(socket, 'r3')).toMatchObject({ ok: true });
+    // Selected while the host edits it, and edited before its answer came: the claim arrived first, so it waits.
+    claim(socket, 'r4', 'c_ann_0002', B);
+    claim(socket, 'r5', 'c_ann_0003', A);
+    call(socket, 'r6', 'project.apply', [setProps('n_title')]);
+    await until(() => h.edits[2], 'the third edit held');
+    h.edits[2].release();
+    expect(await answerTo(socket, 'r6')).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+    // Once the host moves away, it is Ann's to edit again.
+    h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: null });
+    call(socket, 'r7', 'project.apply', [setProps('n_title')]);
+    await until(() => h.edits[3], 'the fourth edit held');
+    h.edits[3].release();
+    expect(await answerTo(socket, 'r7')).toMatchObject({ ok: true });
   });
 });

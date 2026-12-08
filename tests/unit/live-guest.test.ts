@@ -81,6 +81,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
   const presence: unknown[] = [];
   const ai: RemoteAi[] = [];
   const undone: unknown[] = [];
+  const locks: unknown[] = [];
   const redeemed: Array<{ origin: string; ticket: string }> = [];
   const preview = { started: 0, closed: 0, targets: [] as unknown[] };
   let redeemAnswer: (ticket: string) => Promise<{ ok: true; cookie: string } | { ok: false; message: string }> = async (ticket) => ({
@@ -96,6 +97,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
         if (channel === 'remote:presence') presence.push(payload);
         if (channel === 'remote:ai') ai.push(payload as RemoteAi);
         if (channel === 'remote:undone') undone.push(payload);
+        if (channel === 'remote:element-lock') locks.push(payload);
       }
     },
     {
@@ -126,6 +128,7 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
   managers.push(manager);
   return {
     undone,
+    locks,
     manager,
     sockets,
     states,
@@ -1971,5 +1974,74 @@ describe('keepalive (#4649)', () => {
       expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: {}, hostCursor: null, cursors: {} });
       if (!next) g.socket().receive({ type: 'host:availability', connected: true });
     }
+  });
+});
+
+describe('soft edit locks (#4647)', () => {
+  const A = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  const select = { kind: 'select' as const, claimId: 'c_mine_0001', ref: A };
+  const view = { claimId: 'c_mine_0001', ref: A, own: false, holder: { kind: 'host' as const }, version: 3 };
+
+  it('claims what this app selected at once, and gives back the host’s answer, or null for one it cannot read', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const asked = g.manager.elementLock(joinId, select);
+    const ask = g.socket().last('rpc:request')!;
+    expect(ask).toMatchObject({ method: 'live.elementLock', args: [select] });
+    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'live.elementLock', ok: true, result: view });
+    expect(await asked).toEqual(view);
+    const unread = g.manager.elementLock(joinId, select);
+    const second = g.socket().last('rpc:request')!;
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: second.requestId,
+      method: 'live.elementLock',
+      ok: true,
+      result: { ...view, holder: null }
+    });
+    expect(await unread).toBeNull();
+    const refused = g.manager.elementLock(joinId, select);
+    const third = g.socket().last('rpc:request')!;
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: third.requestId,
+      method: 'live.elementLock',
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: 'No.', recoverable: false }
+    });
+    expect(await refused).toBeNull();
+  });
+
+  it('asks nothing for another join, a claim that is not one, while the host is away, or as a viewer', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const sent = () => g.socket().sent.filter((f) => f.type === 'rpc:request' && f.method === 'live.elementLock').length;
+    expect(await g.manager.elementLock('another', select)).toBeNull();
+    expect(await g.manager.elementLock(joinId, { ...select, claimId: 'x' })).toBeNull();
+    g.socket().receive({ type: 'host:availability', connected: false });
+    expect(await g.manager.elementLock(joinId, select)).toBeNull();
+    expect(sent()).toBe(0);
+    const v = guest();
+    const viewerJoin = await inRoom(v, 'viewer');
+    expect(await v.manager.elementLock(viewerJoin, select)).toBeNull();
+    expect(v.socket().sent.filter((f) => f.type === 'rpc:request')).toEqual([]);
+  });
+
+  it('tells the editor its claim changed, while a collaborator, and passes over a payload that is not one', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const change = { view: { ...view, own: true, holder: null }, takenBy: undefined };
+    g.socket().receive({ type: 'rpc:event', event: 'lock:changed', payload: { view: change.view } });
+    g.socket().receive({ type: 'rpc:event', event: 'lock:changed', payload: { view, takenBy: { kind: 'host' } } });
+    for (const payload of [null, {}, { view: { ...view, holder: null } }, { view, takenBy: { kind: 'guest' } }])
+      g.socket().receive({ type: 'rpc:event', event: 'lock:changed', payload });
+    expect(g.locks).toEqual([
+      { joinId, change: { view: change.view } },
+      { joinId, change: { view, takenBy: { kind: 'host' } } }
+    ]);
+    const v = guest();
+    await inRoom(v, 'viewer');
+    v.socket().receive({ type: 'rpc:event', event: 'lock:changed', payload: { view } });
+    expect(v.locks).toEqual([]);
   });
 });

@@ -274,8 +274,13 @@ describe('role methods', () => {
       'notes.delete',
       'ai.send',
       'ai.stop',
-      'ai.answer'
+      'ai.answer',
+      'live.elementLock'
     ]);
+    // Only a collaborator claims what it selects to edit (#4647).
+    expect(canCall('collaborator', 'live.elementLock')).toBe(true);
+    expect(canCall('copy-editor', 'live.elementLock')).toBe(false);
+    expect(canCall('viewer', 'live.elementLock')).toBe(false);
     for (const role of ['viewer', 'copy-editor', 'collaborator'] as const) {
       expect(canCall(role, 'notes.list')).toBe(true);
       expect(canCall(role, 'notes.add')).toBe(true);
@@ -884,5 +889,27 @@ describe('checking an AI call (#769)', () => {
         error: { code: 'INVALID_ARGUMENT' }
       });
     expect(checkRpcRequest('viewer', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toMatchObject({ ok: false });
+  });
+});
+
+describe('claiming what a collaborator selected (#4647)', () => {
+  const ref = { owner: { kind: 'page', id: 'pg_home' }, instancePath: [], nodeId: 'n_title' };
+  it('takes one claim or take-over, exactly as the contract has it', () => {
+    const select = { kind: 'select', claimId: 'c_abcdefgh', ref };
+    expect(checkRpcRequest('collaborator', 'live.elementLock', [select])).toEqual({
+      ok: true,
+      value: { method: 'live.elementLock', args: [select] }
+    });
+    const take = { kind: 'take', claimId: 'c_abcdefgh', version: 2 };
+    expect(checkRpcRequest('collaborator', 'live.elementLock', [take])).toEqual({
+      ok: true,
+      value: { method: 'live.elementLock', args: [take] }
+    });
+    for (const args of [[], [select, select], [{ ...select, ref: { ...ref, extra: 1 } }], [{ kind: 'take', claimId: 'c_abcdefgh' }]])
+      expect(checkRpcRequest('collaborator', 'live.elementLock', args), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
+    expect(checkRpcRequest('copy-editor', 'live.elementLock', [select])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
   });
 });
