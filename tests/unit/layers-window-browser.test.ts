@@ -645,10 +645,19 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await settles(left).toBeLessThanOrEqual(0);
     await settles(aimed).toEqual([last]);
     expect(await page.evaluate<boolean>(`window.told.closest?.('[data-node="${last}"]') == null`)).toBe(true);
+    // Which of the row's places the held point names turns on the rows' heights: the drop must be the one shown.
+    const shown = /drop-(after|inside)/.exec((await row(last).getAttribute('class'))!)?.[0];
+    expect(shown).toBeDefined();
+    const landed = () =>
+      page.evaluate<string>(`(() => {
+        const p = window.store.getState().snapshot.state.pages[window.__page];
+        if (p.nodes[${JSON.stringify(last)}].children.includes(${JSON.stringify(moved)})) return 'drop-inside';
+        return p.rootIds.at(-1) === ${JSON.stringify(moved)} ? 'drop-after' : 'elsewhere';
+      })()`);
     await page.evaluate(
       `window.told.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.data, clientX: ${x}, clientY: ${y} }))`
     );
-    await settles(async () => (await order())[SECTIONS - 1]).toBe(moved);
+    await settles(landed).toBe(shown);
     await page.evaluate('window.release()');
     await page.mouse.up();
   });
