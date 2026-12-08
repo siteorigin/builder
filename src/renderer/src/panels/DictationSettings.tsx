@@ -348,8 +348,7 @@ function TryDictation({
           else if (e.type === 'text') {
             const words = applyVocabulary(e.text, dictationNow()).text;
             setText((t) => (t ? `${t} ${words}` : words));
-          }
-          else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
+          } else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
           else if (e.type === 'ended') {
             attempt.current = null;
             setPhase('idle');

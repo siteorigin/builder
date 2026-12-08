@@ -28,7 +28,6 @@ export const heardAsList = (text: string): string[] =>
     .map((h) => h.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
-
 /** Why `word` can't be saved at `at` in `list` (null for a new one), or null when it can. */
 export function termProblem(list: readonly DictationTerm[], word: string, at: number | null): string | null {
   const w = word.trim();
@@ -180,7 +179,9 @@ function TermForm({ list, at, done }: { list: readonly DictationTerm[]; at: numb
     void save((now) => {
       const list = now.vocabulary;
       const i = placeOf(list, (t) => dictationWordKey(t.word), was);
-      return termProblem(list, term.word, i < 0 ? null : i) ?? { vocabulary: i < 0 ? [...list, term] : list.map((t, j) => (j === i ? term : t)) };
+      return (
+        termProblem(list, term.word, i < 0 ? null : i) ?? { vocabulary: i < 0 ? [...list, term] : list.map((t, j) => (j === i ? term : t)) }
+      );
     }).then(done, () => {});
   };
   return (
@@ -233,9 +234,11 @@ function SnippetForm({ list, at, done }: { list: readonly DictationSnippet[]; at
     void save((now) => {
       const list = now.snippets;
       const i = placeOf(list, (x) => spokenKey(x.trigger), was);
-      return snippetProblem(list, snippet.trigger, snippet.text, i < 0 ? null : i) ?? {
-        snippets: i < 0 ? [...list, snippet] : list.map((x, j) => (j === i ? snippet : x))
-      };
+      return (
+        snippetProblem(list, snippet.trigger, snippet.text, i < 0 ? null : i) ?? {
+          snippets: i < 0 ? [...list, snippet] : list.map((x, j) => (j === i ? snippet : x))
+        }
+      );
     }).then(done, () => {});
   };
   return (
@@ -281,7 +284,13 @@ export function DictationWords() {
 }
 
 /** The Vocabulary and Snippets lists, for these words and snippets. */
-export function DictationWordLists({ vocabulary, snippets }: { vocabulary: readonly DictationTerm[]; snippets: readonly DictationSnippet[] }) {
+export function DictationWordLists({
+  vocabulary,
+  snippets
+}: {
+  vocabulary: readonly DictationTerm[];
+  snippets: readonly DictationSnippet[];
+}) {
   const removeTerm = (at: number) => {
     const gone = vocabulary[at]!;
     void save((now) => ({ vocabulary: now.vocabulary.filter((t) => dictationWordKey(t.word) !== dictationWordKey(gone.word)) })).then(

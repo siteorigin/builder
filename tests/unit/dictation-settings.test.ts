@@ -60,7 +60,12 @@ describe('dictation’s settings', () => {
     const { updateSettings } = await freshSettings(null);
     const vocabulary = [{ word: 'SiteOrigin', heardAs: ['sight origin'] }];
     const snippets = [{ trigger: 'my email', text: 'hello@example.com' }];
-    expect((await updateSettings({ dictation: { vocabulary, snippets } })).dictation).toEqual({ tier: 'balanced', language: '', vocabulary, snippets });
+    expect((await updateSettings({ dictation: { vocabulary, snippets } })).dictation).toEqual({
+      tier: 'balanced',
+      language: '',
+      vocabulary,
+      snippets
+    });
     // A list replaces the one saved; anything that is not a list changes nothing.
     const next = await updateSettings({
       dictation: { vocabulary: [{ word: 'Figma', heardAs: [] }, { word: '' }, 'Bad'] as never, snippets: 'nope' as never }
@@ -68,7 +73,9 @@ describe('dictation’s settings', () => {
     expect(next.dictation).toMatchObject({ vocabulary: [{ word: 'Figma', heardAs: [] }], snippets });
     const again = await freshSettings(JSON.parse(readFileSync(settingsFile, 'utf8')));
     expect((await again.loadSettings()).settings.dictation).toMatchObject({ vocabulary: [{ word: 'Figma', heardAs: [] }], snippets });
-    const odd = await freshSettings({ settings: { dictation: { vocabulary: [{ word: 7 }, { word: 'Webflow', heardAs: 'web flow' }], snippets: [{}] } } });
+    const odd = await freshSettings({
+      settings: { dictation: { vocabulary: [{ word: 7 }, { word: 'Webflow', heardAs: 'web flow' }], snippets: [{}] } }
+    });
     expect((await odd.loadSettings()).settings.dictation).toMatchObject({ vocabulary: [{ word: 'Webflow', heardAs: [] }], snippets: [] });
   });
 

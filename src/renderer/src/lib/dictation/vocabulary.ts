@@ -145,7 +145,7 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
       return c.exact.get(compact(key));
     });
 
-  for (let i = 0; i < tokens.length; ) {
+  for (let i = 0; i < tokens.length;) {
     const longest = reach(i);
     let n = longest;
     let done = false;
