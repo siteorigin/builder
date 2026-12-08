@@ -1056,6 +1056,15 @@ describe('loading a theme pack release', () => {
       /uses the field "colour" of "action"/
     ],
     [
+      'a field bound to a property of a type it cannot show (#4312)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { text?: unknown }).text = { $item: 'image' };
+        }),
+      /node "caption" shows a image property as its text, which needs a string or number or enum property/
+    ],
+    [
       'a style that follows a property the design does not have (issue #1801)',
       (d) =>
         edit(d, (m) => {
