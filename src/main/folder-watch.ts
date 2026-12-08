@@ -62,13 +62,14 @@ const fileStamp = (stat: fs.Stats | null) =>
   !stat || stat.isDirectory() ? null : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 
 /**
- * Changed at or after `since`, so not there yet when the watch began. Where a file system keeps whole seconds only, a
- * change made just after `since` is stamped with the second it fell in: anything stamped in that second is taken as
- * changed. (A change within a clock tick of `since` may be stamped just before it, and goes unreported: what was there
- * when the watch began must not be reported as new.)
+ * Changed after `since` (a time from Date.now()), so not as it was then. The clock gives whole milliseconds, rounded
+ * down, and a file's stamp finer ones: only from the next whole millisecond is a stamp surely later. Where a file system
+ * keeps whole seconds only, a change made just after `since` is stamped with the second it fell in, so anything stamped
+ * in that second is taken as changed. (A change within a clock tick of `since` may be stamped just before it and is not
+ * taken as changed: what was there before must not be reported as new.)
  */
 const changedSince = (stat: fs.Stats, since: number) =>
-  stat.ctimeMs % 1000 === 0 ? stat.ctimeMs >= Math.floor(since / 1000) * 1000 : stat.ctimeMs >= since;
+  stat.ctimeMs % 1000 === 0 ? stat.ctimeMs >= Math.floor(since / 1000) * 1000 : stat.ctimeMs >= since + 1;
 
 /** How long the tree rests between looks at every folder in it, counted from the end of the last look. */
 const POLL_MS = 2000;
@@ -78,7 +79,8 @@ const STAT_LIMIT = 32;
 
 /**
  * How many changes told by the watches may wait their turn one by one. Past it (a burst of thousands while a large
- * folder is read), a change is looked at as its whole folder read again, once per folder, so the queue stays small.
+ * folder is read), a change is looked at as its whole folder read again, once per folder, so the queue stays as small as
+ * the tree of watches itself.
  */
 const PENDING_LIMIT = 1000;
 
@@ -92,30 +94,31 @@ async function lstat(path: string): Promise<fs.Stats | null> {
   }
 }
 
-/** `look` at every item, at most `STAT_LIMIT` at a time, with the answers in the items' order. One failure fails it. */
-async function lookAtAll<T, R>(items: readonly T[], look: (item: T) => Promise<R>): Promise<R[]> {
+/**
+ * `look` at every item, at most `STAT_LIMIT` at a time, with the answers in the items' order. It starts no more once
+ * `stopped` says so or one has failed, and returns (or throws the first failure) only when every look begun has ended.
+ */
+async function lookAtAll<T, R>(items: readonly T[], look: (item: T) => Promise<R>, stopped: () => boolean): Promise<R[]> {
   const answers = new Array<R>(items.length);
   let next = 0;
-  let failed = false;
+  let failure: { error: unknown } | null = null;
   const worker = async () => {
-    while (!failed && next < items.length) {
+    while (!failure && !stopped() && next < items.length) {
       const i = next++;
       try {
         answers[i] = await look(items[i]);
-      } catch (e) {
-        failed = true;
-        throw e;
+      } catch (error) {
+        failure ??= { error };
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, items.length) }, worker));
+  if (failure) throw failure.error;
   return answers;
 }
 
 /** What a read of a folder reports: nothing (the first look), the subfolders new to the watch, or all it holds. */
 type Report = 'quiet' | 'new' | 'all';
-
-type Entry = { name: string; isDirectory(): boolean };
 
 /**
  * One non-recursive watch per folder of the tree. A folder that appears is watched and read, and what is already in it
@@ -125,12 +128,13 @@ type Entry = { name: string; isDirectory(): boolean };
  * Anything else that goes wrong (no inotify watches left, a folder that cannot be read) closes the whole watch and is
  * reported once as its `error`: what it would miss from then on is not known.
  *
- * Only the watched folder itself is looked at before the watch is returned. The tree below it is read off the main
- * thread's way, one step at a time: what a folder's watch tells is reported at once, and the looking it calls for (and
+ * Only the watched folder itself is looked at before the watch is returned. The tree below it is read without holding
+ * the event loop, one step at a time: what a folder's watch tells is reported at once, and the looking it calls for (and
  * every read of a folder, and each look of the poll) waits its turn in one queue, so no step ever sees another's half
  * done. Only closing touches the watch out of turn, so every step stops at its next look once the watch is closed.
- * A folder is watched only once its turn in that first read comes, so what changed in it after the watch began and
- * before then is reported by its stamp: a file by its own, and a folder (standing for whatever went from it) by its.
+ * A folder is watched only once its turn in that first read comes, so what changed in it after the watch began is
+ * reported by its stamp: a file by its own, and a folder (standing for whatever went from it) by its. The first read
+ * ends with a `ready` event: from then on every folder is watched.
  */
 class TreeWatch extends EventEmitter implements FolderWatch {
   /** Every watched folder, by absolute path, with what the folder its watch was made for is. */
@@ -141,21 +145,21 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private readonly files = new Map<string, Map<string, string>>();
   private readonly stamps = new Map<string, string>();
   private readonly root: string;
-  /** Folders whose own watch said they were moved or removed: watched afresh once the events read with that are handled. */
-  private readonly rearm = new Set<string>();
+  /**
+   * Folders whose own watch said they were moved or removed, with that watch: watched afresh once the events read with
+   * that are handled, unless a newer watch has been made for the folder meanwhile.
+   */
+  private readonly rearm = new Map<string, FSWatcher>();
   /** What a folder's watch told that is queued to be looked at and not begun, with the watch that told it: once each. */
   private readonly pending = new Map<string, FSWatcher>();
   /** The last step queued: the next one starts when it has finished. */
   private queue: Promise<void> = Promise.resolve();
-  /** The wait before the next poll, and the poll itself while it runs: one at a time, never two. */
+  /** The wait before the next poll; while a poll runs there is none, so one never starts before the last has ended. */
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private closed = false;
-  /**
-   * When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. The
-   * clock gives whole milliseconds, rounded down, and a file's stamp finer ones: the next whole one is when it began.
-   */
-  private readonly started = Date.now() + 1;
+  /** When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. */
+  private readonly started = Date.now();
 
   constructor(
     dir: string,
@@ -170,7 +174,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.folders.set(this.root, { watcher: this.watchOne(this.root), id: identity(stat) });
     void this.enqueue(async () => {
       await this.scan(this.root, 'quiet');
+      if (this.closed) return;
       this.pollLater();
+      this.emit('ready');
     });
   }
 
@@ -194,16 +200,18 @@ class TreeWatch extends EventEmitter implements FolderWatch {
    * error, never reaching the event loop; the promise returned settles when the step is done, and never fails.
    */
   private enqueue(step: () => Promise<void> | void): Promise<void> {
-    const run = this.queue.then(async () => {
-      if (this.closed) return;
-      try {
-        await step();
-      } catch (e) {
-        this.fail(e);
-      }
-    });
-    this.queue = run;
-    return run;
+    this.queue = this.queue
+      .then(async () => {
+        if (this.closed) return;
+        try {
+          await step();
+        } catch (e) {
+          this.fail(e);
+        }
+      })
+      // A `close` listener that throws while the watch fails must not stop the steps after it.
+      .catch(() => undefined);
+    return this.queue;
   }
 
   private fail(e: unknown) {
@@ -235,22 +243,28 @@ class TreeWatch extends EventEmitter implements FolderWatch {
 
   /** A folder's watch told of a change: it is reported now, and what it calls for looked at in turn. */
   private onEvent(dir: string, watcher: FSWatcher, current: () => boolean, event: string, name: string | null) {
-    this.report(event, name === null ? (dir === this.root ? null : dir) : join(dir, name));
-    // Too many waiting: the folder is read again instead, as for a change that does not say what changed. A folder's own
-    // move is still looked at as itself, since its watch is made again for it.
-    const look = this.pending.size >= PENDING_LIMIT && name !== basename(dir) ? null : name;
-    // The same change told again before its looking-at has begun needs no second look.
-    const key = JSON.stringify([dir, look === null ? '' : event, look]);
-    if (this.closed || this.pending.get(key) === watcher) return;
-    this.pending.set(key, watcher);
-    void this.enqueue(async () => {
-      if (this.pending.get(key) === watcher) this.pending.delete(key);
-      if (current()) await this.settle(dir, event, look);
-    });
+    try {
+      const told = Date.now();
+      this.report(event, name === null ? (dir === this.root ? null : dir) : join(dir, name));
+      // Too many waiting: the folder is read again instead, as for a change that does not say what changed. A folder's own
+      // move is still looked at as itself, since its watch is made again for it.
+      const look = this.pending.size >= PENDING_LIMIT && name !== basename(dir) ? null : name;
+      // The same change told again before its looking-at has begun needs no second look.
+      const key = JSON.stringify([dir, look === null ? '' : event, look]);
+      if (this.closed || this.pending.get(key) === watcher) return;
+      this.pending.set(key, watcher);
+      void this.enqueue(async () => {
+        if (this.pending.get(key) === watcher) this.pending.delete(key);
+        if (current()) await this.settle(dir, event, look, told);
+      });
+    } catch (e) {
+      // The listener's failure, as any other step's, ends the watch rather than reaching the event loop.
+      this.fail(e);
+    }
   }
 
-  /** Bring the watch up to date with a change a folder's watch told of. */
-  private async settle(dir: string, event: string, name: string | null) {
+  /** Bring the watch up to date with a change a folder's watch told of at `told`. */
+  private async settle(dir: string, event: string, name: string | null, told: number) {
     try {
       if (name === null) {
         // Something in this folder changed, but not what: it is read again.
@@ -258,6 +272,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         return;
       }
       const path = join(dir, name);
+      // The folder's watch now, before it is looked at: a new one made meanwhile need not be made again.
+      const watcher = this.folders.get(dir)?.watcher;
       await this.recheck(path, false);
       const stat = await lstat(path);
       if (this.closed) return;
@@ -267,17 +283,20 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         else entries.delete(name);
       }
       const files = this.files.get(dir);
+      const stamp = fileStamp(stat);
       if (files) {
-        const stamp = fileStamp(stat);
         if (stamp) files.set(name, stamp);
         else files.delete(name);
       }
+      // Changed again since it was told of, and perhaps read already: what is recorded now is that later change, which a
+      // poll would take as nothing new, so it is told of too.
+      if (stamp && stat && changedSince(stat, told)) this.report('change', path);
       // A watched folder's own change is told under its own name, as if about something in it: it is looked at too.
       if (name === basename(dir)) {
         await this.recheck(dir, false);
         // Moved or removed, it may be back already, even as a new folder given the old one's number: so its watch, which
         // may now be watching nothing, is made again.
-        if (event === 'rename' && dir !== this.root) this.rearmSoon(dir);
+        if (event === 'rename' && dir !== this.root && watcher) this.rearmSoon(dir, watcher);
       } else if (dir === this.root && !(await this.stillSame(dir)) && !this.closed) this.gone(dir);
     } catch (e) {
       // A failure below a folder that is no longer the one watched (moved, replaced) is its going, not the watch's end.
@@ -325,7 +344,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     const files = this.files.get(dir);
     if (!files?.size) return;
     const names = [...files.keys()];
-    const stamps = await lookAtAll(names, async (name) => fileStamp(await lstat(join(dir, name))));
+    const stamps = await lookAtAll(
+      names,
+      async (name) => fileStamp(await lstat(join(dir, name))),
+      () => this.closed
+    );
     for (const [i, name] of names.entries()) {
       // A listener told of one may have closed the watch.
       if (this.closed || this.files.get(dir) !== files) return;
@@ -338,14 +361,14 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /** Watch a folder afresh once the events read with this one are handled, once however many asked for it. */
-  private rearmSoon(dir: string) {
+  private rearmSoon(dir: string, watcher: FSWatcher) {
     if (this.closed) return;
     if (this.rearm.size === 0) setImmediate(() => void this.enqueue(() => this.rearmAll()));
-    this.rearm.add(dir);
+    if (!this.rearm.has(dir)) this.rearm.set(dir, watcher);
   }
 
   private async rearmAll() {
-    const dirs = [...this.rearm].sort((a, b) => a.length - b.length);
+    const dirs = [...this.rearm].sort(([a], [b]) => a.length - b.length);
     this.rearm.clear();
     // The tree may have been moved from under the watch meanwhile, with no event about the folder itself.
     if (!(await this.stillSame(this.root))) {
@@ -353,10 +376,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       return;
     }
     const done: string[] = [];
-    for (const d of dirs) {
+    for (const [d, watcher] of dirs) {
       if (this.closed) return;
-      // A folder made again is watched afresh with all it holds: what is below it needs nothing more.
-      if (!this.folders.has(d) || done.some((p) => d.startsWith(p + sep))) continue;
+      // A folder made again is watched afresh with all it holds: what is below it needs nothing more. One watched afresh
+      // since it asked (a folder put in its place, already read) is left as it is.
+      if (this.folders.get(d)?.watcher !== watcher || done.some((p) => d.startsWith(p + sep))) continue;
       done.push(d);
       try {
         await this.recheck(d, true);
@@ -396,38 +420,75 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     try {
       watcher = this.watchOne(dir);
     } catch (e) {
-      // Gone again already: its parent's watch tells of that, and its parent is read again at the next poll in case not.
-      if (!isGone(e)) throw e;
-      this.stamps.delete(dirname(dir));
-      return;
+      // Gone again already: its parent's watch tells of that, or failing that its stamp at the next poll.
+      if (isGone(e)) return;
+      throw e;
     }
+    // Registered before anything is awaited, so closing closes it.
     this.folders.set(dir, { watcher, id });
+    // Its path may now lead through a link put in place of the folder it was found in: then that folder has gone, and
+    // with it this one, whose watch would be of something outside the tree.
+    const parent = dirname(dir);
+    if (!(await this.stillSame(parent))) return this.closed ? undefined : this.gone(parent);
+    if (this.closed || this.folders.get(dir)?.watcher !== watcher) return;
     await this.scan(dir, report);
   }
 
-  /** Watch the folders in `dir` not watched yet, reporting what is found as `report` says. */
+  /**
+   * Watch the folders in `dir` not watched yet, reporting what is found as `report` says. A failure about a path, once
+   * the folder is no longer the one watched (replaced meanwhile, by a link perhaps), is its going.
+   */
   private async scan(dir: string, report: Report) {
+    try {
+      await this.read(dir, report);
+    } catch (e) {
+      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillSame(dir))) throw e;
+      if (!this.closed) this.gone(dir);
+    }
+  }
+
+  private async read(dir: string, report: Report) {
+    const known = () => !this.closed && this.folders.has(dir);
+    const same = (stat: fs.Stats | null) => !!stat?.isDirectory() && identity(stat) === this.folders.get(dir)?.id;
     // Its stamp is taken before it is read, so a change made while it is read still differs from it at the next poll.
     const before = await lstat(dir);
-    if (this.closed || !this.folders.has(dir)) return;
-    if (!before?.isDirectory() || identity(before) !== this.folders.get(dir)?.id) return this.gone(dir);
-    const entries = await this.list(dir);
-    if (this.closed || !this.folders.has(dir)) return;
-    if (!entries) return this.gone(dir);
-    const stats = await lookAtAll(entries, (entry) => lstat(join(dir, entry.name)));
-    if (this.closed || !this.folders.has(dir)) return;
+    if (!known()) return;
+    if (!same(before)) return this.gone(dir);
+    let names: string[] | null;
+    try {
+      names = await fs.promises.readdir(dir);
+    } catch (e) {
+      if (!isGone(e)) throw e;
+      names = null;
+    }
+    if (!known()) return;
+    if (!names) return this.gone(dir);
+    // Each entry is looked at by its own metadata (what the listing says an entry is may be of one replaced since).
+    const stats = await lookAtAll(
+      names,
+      (name) => lstat(join(dir, name)),
+      () => this.closed
+    );
+    if (!known()) return;
     // What was read is of the folder watched, not of one put in its place while it was read.
-    if (!(await this.stillSame(dir))) return this.closed ? undefined : this.gone(dir);
-    if (this.closed || !this.folders.has(dir)) return;
-    this.stamps.set(dir, folderStamp(before));
+    const after = await lstat(dir);
+    if (!known()) return;
+    if (!same(after)) return this.gone(dir);
+    this.stamps.set(dir, folderStamp(before!));
+    // Changed after the watch began and before it was read: what went from it no watch can have told of.
+    if (report === 'quiet' && changedSince(after!, this.started)) {
+      this.report(dir === this.root ? 'change' : 'rename', dir === this.root ? null : dir);
+      if (!known()) return;
+    }
     const previous = this.entries.get(dir) ?? new Set<string>();
     const previousFiles = this.files.get(dir) ?? new Map<string, string>();
-    const current = new Set(entries.map((entry) => entry.name));
+    const present = names.flatMap((name, i) => (stats[i] ? [{ name, stat: stats[i] }] : []));
+    const current = new Set(present.map((entry) => entry.name));
     const currentFiles = new Map<string, string>();
     this.entries.set(dir, current);
     if (report === 'new') {
       for (const name of previous) {
-        if (this.closed) return;
+        if (!known()) return;
         if (!current.has(name)) {
           const path = join(dir, name);
           this.report('rename', path);
@@ -435,56 +496,27 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         }
       }
     }
-    for (const [i, entry] of entries.entries()) {
-      if (this.closed || !this.folders.has(dir)) return;
-      const path = join(dir, entry.name);
-      const stat = stats[i];
-      if (!entry.isDirectory()) {
-        const stamp = fileStamp(stat);
-        if (stamp) currentFiles.set(entry.name, stamp);
-        if (report === 'all' || (report === 'new' && !previous.has(entry.name))) this.report('rename', path);
-        else if (report === 'new' && stamp && previousFiles.get(entry.name) !== stamp) this.report('change', path);
-        else if (report === 'quiet' && stat && changedSince(stat, this.started)) this.report('change', path);
+    for (const { name, stat } of present) {
+      if (!known()) return;
+      const path = join(dir, name);
+      if (!stat.isDirectory()) {
+        // A file, or a link (to a folder or not), which is not followed.
+        const stamp = fileStamp(stat)!;
+        currentFiles.set(name, stamp);
+        if (report === 'all' || (report === 'new' && !previous.has(name))) this.report('rename', path);
+        else if (report === 'new' && previousFiles.get(name) !== stamp) this.report('change', path);
+        else if (report === 'quiet' && changedSince(stat, this.started)) this.report('change', path);
         continue;
       }
-      // Not a folder (any more), or a link to one, which is not followed.
-      if (!stat?.isDirectory()) continue;
-      const known = this.folders.get(path);
-      if (known?.id === identity(stat)) continue;
+      const watched = this.folders.get(path);
+      if (watched?.id === identity(stat)) continue;
       // Another folder put in the place of one watched, whose own watch has not told of it (yet): watched in its place.
-      if (known) this.forget(path);
-      if (report !== 'quiet' || known || changedSince(stat, this.started)) this.report('rename', path);
-      await this.add(path, identity(stat), report === 'quiet' && !known ? 'quiet' : 'all');
+      if (watched) this.forget(path);
+      if (report !== 'quiet' || watched) this.report('rename', path);
+      await this.add(path, identity(stat), report === 'quiet' && !watched ? 'quiet' : 'all');
     }
-    if (this.closed || !this.folders.has(dir)) return;
+    if (!known()) return;
     this.files.set(dir, currentFiles);
-  }
-
-  /** What a watched folder holds, or null once it is no longer the folder watched. */
-  private async list(dir: string): Promise<Entry[] | null> {
-    try {
-      return await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch (e) {
-      if (!isGone(e)) throw e;
-    }
-    // Where the file system does not say what each entry is, Node looks, and fails when one just went: so the folder
-    // itself is looked at, and if it is still there its names are read and each looked at here, one gone just skipped.
-    if (this.closed || !(await this.stillSame(dir))) return null;
-    let names: string[];
-    try {
-      names = await fs.promises.readdir(dir);
-    } catch (e) {
-      if (!isGone(e) || (await this.stillSame(dir))) throw e;
-      return null;
-    }
-    const stats = await lookAtAll(names, (name) => lstat(join(dir, name)));
-    const entries: Entry[] = [];
-    for (const [i, name] of names.entries()) {
-      const folder = stats[i]?.isDirectory();
-      if (folder !== undefined) entries.push({ name, isDirectory: () => folder });
-    }
-    // Each was looked at by its path: had the folder been swapped meanwhile, they may be of another one.
-    return (await this.stillSame(dir)) ? entries : null;
   }
 
   /** A watched folder is gone: everything below it is forgotten, and the root going ends the watch. */
@@ -494,12 +526,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.close();
   }
 
-  /**
-   * Stop watching a folder and everything below it. Its parent is read again at the next poll: a folder put in its place
-   * may not have been told of, and the parent's stamp may have been taken with it already there.
-   */
+  /** Stop watching a folder and everything below it. */
   private forget(path: string) {
-    if (path !== this.root) this.stamps.delete(dirname(path));
     const below = path + sep;
     for (const [dir, { watcher }] of this.folders) {
       if (dir !== path && !dir.startsWith(below)) continue;
