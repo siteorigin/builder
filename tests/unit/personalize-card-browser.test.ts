@@ -236,12 +236,20 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await expect.poll(() => brief().count()).toBe(1);
     expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order a bag of beans');
     await expect
-      .poll(() => page.evaluate(() => document.activeElement?.closest('label')?.textContent ?? ''))
+      .poll(() => page.evaluate<string>("document.activeElement?.closest('label')?.textContent ?? ''"))
       .toContain('What do you do, and for whom?');
     expect((await t()).saved.at(-1)?.state.personalize).toEqual({
       doing: 'We roast coffee for cafés and home brewers',
       next: 'Order a bag of beans'
     });
+    // Redone: the draft is back, and so is its notice.
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true });
+    // History dropping the entry as it grows is no Undo: the words are still on the page.
+    await publish(5, []);
+    await page.waitForTimeout(100);
+    expect(await drafted()).toBe(1);
   });
 
   it('keeps its Undo when History refuses it, and offers Preview your site', async () => {
@@ -347,6 +355,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await expect.poll(async () => (await t()).applied.length).toBe(1);
     expect(await line('Writing the draft into your home page…')).toBe(1);
     expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Close Personalize with AI' }).count()).toBe(0);
     await page.evaluate(() => (globalThis as unknown as { t: { landApply(): void } }).t.landApply());
     await expect.poll(drafted).toBe(1);
   });

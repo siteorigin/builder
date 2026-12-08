@@ -144,6 +144,9 @@ describe('a reply', () => {
     expect(readPersonalizeDraft(`${decoy}${object}`, target)).toEqual(want);
     // Thinking whose opening tag was in the prompt.
     expect(readPersonalizeDraft(`Hmm.</think>${object}`, target)).toEqual(want);
+    // A tag in the answer's own words is just words.
+    const tagged = { ...DRAFT, lead: 'We say </think> and <think> here.' };
+    expect(readPersonalizeDraft(JSON.stringify(tagged), target)).toEqual(tagged);
   });
 
   it('is refused unfinished, wrapped in prose or a list, with a field missing, empty, not text or too long', () => {
@@ -299,6 +302,13 @@ describe('main’s request', () => {
     const model = createBundledModel();
     const p = createPersonalizer({ model, aiOn: () => true });
     expect(model.status()).toEqual({ state: 'unavailable' });
+    expect(await p.draft(session(), request, () => true)).toMatchObject({ ok: false, reason: 'unavailable' });
+    // A runtime that fails to open its model is the same: nothing sent, and an answer rather than a thrown error.
+    const broken = fakeRuntime(new FakeAdapter([]));
+    broken.open = () => {
+      throw new Error('The port closed.');
+    };
+    model.attach(broken);
     expect(await p.draft(session(), request, () => true)).toMatchObject({ ok: false, reason: 'unavailable' });
   });
 

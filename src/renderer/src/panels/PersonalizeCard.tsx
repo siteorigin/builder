@@ -11,7 +11,7 @@ import {
   type BundledModelStatus,
   type PersonalizeRecord
 } from '@shared/personalize';
-import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, undoAvailable, useStore, type UndoTarget } from '../store';
+import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -68,8 +68,11 @@ const closeForGood = () => keep({ closed: true });
 
 type Phase =
   | { kind: 'offer' }
-  /** `waiting`: the model wasn't ready when a draft was asked for, which is said only while it still isn't. */
-  | { kind: 'brief'; problem?: string; waiting?: boolean }
+  /**
+   * `waiting`: the model wasn't ready (when a draft was asked for, or it stopped while it wrote), which is said only
+   * while it still isn't. `undone`: the draft this brief came back from, which a Redo brings back.
+   */
+  | { kind: 'brief'; problem?: string; waiting?: boolean; undone?: UndoTarget }
   | { kind: 'drafting'; requestId: string }
   /** The draft is on its way to the project: nothing can stop it now, and its outcome is waited for. */
   | { kind: 'saving' }
@@ -77,7 +80,8 @@ type Phase =
 
 /** What the open brief says under its questions: why nothing was written, else that the model isn't ready yet. */
 function briefProblem(phase: Extract<Phase, { kind: 'brief' }>, ready: boolean): string | undefined {
-  return (phase.waiting ? undefined : phase.problem) ?? (ready ? undefined : NOT_READY);
+  if (phase.waiting) return ready ? undefined : (phase.problem ?? NOT_READY);
+  return phase.problem ?? (ready ? undefined : NOT_READY);
 }
 
 /** What the card says to a screen reader as its phase changes, from one live region that stays put. */
@@ -85,6 +89,8 @@ function phaseSaid(phase: Phase, ready: boolean): string {
   switch (phase.kind) {
     case 'drafting':
       return 'Drafting on this computer…';
+    case 'saving':
+      return 'Writing the draft into your home page…';
     case 'done':
       return 'Drafted on this computer. Nothing was sent online.';
     case 'brief':
@@ -149,20 +155,34 @@ export function PersonalizeCard() {
   useEffect(() => {
     if (shown && !seen) setSeen(true);
   }, [shown, seen]);
-  // Undone from History or anywhere else: the draft is gone, and the brief is offered again with its answers.
-  const undoGone = phase.kind === 'done' && !undoAvailable(phase.undo, snapshot ?? null);
+  // Undone, from the card or from History: the draft is gone, and the brief is offered again with its answers. Only an
+  // entry History shows unapplied counts: one it no longer lists (dropped as History grew) still has its words on the
+  // page. Redone: the draft is back.
+  const watched = phase.kind === 'done' ? phase.undo : phase.kind === 'brief' ? phase.undone : undefined;
+  const entry =
+    watched && snapshot?.workspaceKey === watched.workspaceKey && snapshot.revision >= watched.revision
+      ? snapshot.history.entries.find((e) => e.id === watched.entryId)
+      : undefined;
+  const undone = phase.kind === 'done' && entry?.applied === false;
+  const redone = phase.kind === 'brief' && !!phase.undone && entry?.applied === true;
   useEffect(() => {
-    if (!undoGone) return;
-    setPhase({ kind: 'brief' });
+    if (!undone || phase.kind !== 'done') return;
+    setPhase({ kind: 'brief', undone: phase.undo });
     if (!getState().personalize?.closed) keep({ doing, next });
-  }, [undoGone]);
-  // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in:
-  // never away from what they are editing elsewhere.
+  }, [undone]);
+  useEffect(() => {
+    if (!redone || phase.kind !== 'brief' || !phase.undone) return;
+    setPhase({ kind: 'done', undo: phase.undone });
+    if (!getState().personalize?.closed) keep({ doing, next, drafted: true });
+  }, [redone]);
+  // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in,
+  // and only while it is still in the card or nowhere: never away from what they are editing elsewhere.
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
     const explicit = focusBrief.current && phase.kind === 'brief';
     focusBrief.current = false;
-    if (!explicit && !(focusWasHere && document.activeElement === document.body)) return;
+    const free = document.activeElement === document.body || document.activeElement === null;
+    if (!(explicit && (focusWasHere || free)) && !(focusWasHere && free)) return;
     cardRef.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
   }, [phase.kind]);
 
@@ -191,7 +211,7 @@ export function PersonalizeCard() {
     if (asked.current !== requestId || !mounted.current) return;
     asked.current = null;
     if (!r.ok) {
-      setPhase({ kind: 'brief', problem: r.reason === 'cancelled' ? undefined : r.message });
+      setPhase({ kind: 'brief', problem: r.reason === 'cancelled' ? undefined : r.message, waiting: r.reason === 'unavailable' });
       return;
     }
     // Written only into the project as the draft found it: the same opening and revision, the opening section saying
@@ -333,7 +353,8 @@ export function PersonalizeCard() {
       <div className="personalize-head">
         <Sparkles aria-hidden="true" />
         <h2 id={titleId}>{LABEL}</h2>
-        {closeButton}
+        {/* Not while the draft is on its way to the project: its outcome, and its Undo, are still to be shown. */}
+        {phase.kind !== 'saving' && closeButton}
       </div>
       <div className="personalize-body">
         <p className="personalize-lead">

@@ -8,6 +8,7 @@
   /* A long site name wraps rather than running into Start. */
   .personalize-offer .canvas-notice-more {
     white-space: normal;
+    overflow-wrap: anywhere;
   }
   /* The brief never takes the canvas: its questions scroll under the heading, with Close in reach, and its action and
      status stay at its foot. */

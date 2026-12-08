@@ -186,10 +186,15 @@ const THINK_END = '</think>';
  * string says why the reply can't be used.
  */
 export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): PersonalizeDraft | string {
-  const thought = reply.indexOf(THINK_END);
-  let text = (thought < 0 ? reply : reply.slice(thought + THINK_END.length)).trim();
+  // Thinking comes before the answer (its opening tag may have been in the prompt): only a reply that doesn't open with
+  // the answer has any, so a tag inside the answer's own words is left alone.
+  let text = reply.trim();
+  if (!text.startsWith('{') && !text.startsWith('```')) {
+    const thought = text.indexOf(THINK_END);
+    if (thought >= 0) text = text.slice(thought + THINK_END.length).trim();
+  }
   // Thinking that never finished: whatever it drafted along the way is not the answer.
-  if (text.includes('<think>')) return 'The reply ended before its answer.';
+  if (text.startsWith('<think>')) return 'The reply ended before its answer.';
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
   if (fenced) text = fenced[1];
   if (!text.startsWith('{') || !text.endsWith('}')) return 'The reply wasn’t only the draft, as one JSON object.';

@@ -73,7 +73,12 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     try {
       if (!(await deps.aiOn())) return { ok: false, reason: 'unavailable', message: 'AI features are off.' };
       if (ctl.signal.aborted || !current()) return cancelled();
-      const opened = deps.model.open();
+      let opened: ReturnType<BundledModel['open']>;
+      try {
+        opened = deps.model.open();
+      } catch {
+        opened = null;
+      }
       if (!opened) return { ok: false, reason: 'unavailable', message: UNAVAILABLE };
       entry.opened = true;
       let result: Awaited<ReturnType<typeof draftPersonalization>>;
