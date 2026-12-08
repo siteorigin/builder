@@ -237,34 +237,39 @@ describe('an open list of options', () => {
     // A page that reloads is told to keep it, handed to the same revision, while the project chooses it.
     node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     expect(calls).toEqual([
       ['show', hold[1], hold[2], hold[3], true],
       ['handoff', hold[1], hold[2], 41]
     ]);
     // A canvas that cannot take it yet keeps it for the next page that can.
     accept = false;
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     accept = true;
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     expect(calls.map((c) => c[0])).toEqual(['show', 'handoff']);
     // Once the page lets it go it is told no more.
     variantReply({ id: hold[1], done: hold[2] });
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     expect(calls).toEqual([]);
   });
 
   it('lets a choice go that the project no longer makes when a page reloads (an Undo since)', async () => {
     const p = picker();
     await p.choose('two-columns', () => Promise.resolve({ ok: true, revision: 5 }));
+    // A project the editor has not yet had the save from is no word on it: kept and told.
     node.variants = {};
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 4 });
+    expect(calls.map((c) => c[0])).toEqual(['show', 'handoff']);
+    // One that has the save and chooses another option since: let go.
+    calls = [];
+    replayHolds({ state, revision: 6 });
     expect(calls).toEqual([]);
     node.variants = { layout: 'two-columns' };
-    replayHolds(state);
+    replayHolds({ state, revision: 6 });
     expect(calls).toEqual([]);
     p.close();
   });
@@ -282,7 +287,7 @@ describe('an open list of options', () => {
     expect(calls.at(-1)).toEqual(['clear', shows()[2][1], shows()[2][2]]);
     node.variants = { layout: 'default' };
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     expect(calls).toEqual([]);
     // A save that throws as it is sent takes its choice off too, and the error reaches the caller.
     expect(() =>
@@ -305,7 +310,7 @@ describe('an open list of options', () => {
     accept = true;
     node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds(state);
+    replayHolds({ state, revision: 41 });
     expect(calls).toEqual([]);
     p.close();
   });

@@ -158,17 +158,20 @@ function holdChoice(t: VariantTarget, option: string, show: VariantShow): ((save
 }
 
 /**
- * Tell a page that has just loaded the options still kept for their saves (it knows nothing of the last page's): only
- * those the project still chooses (one an Undo took back since is let go), each handed to its save's revision when it
- * has one. One the canvas cannot take now is kept for the next page that can, until its time is up.
+ * Tell a page that has just loaded the options still kept for their saves (it knows nothing of the last page's), each
+ * handed to its save's revision when it has one. One the project no longer chooses once it has that save (an Undo took
+ * it back since) is let go; one whose save the project has yet to show is kept, as is one the canvas cannot take now,
+ * for the next page that can, until its time is up.
  */
-export function replayHolds(state: ProjectState | null | undefined): void {
+export function replayHolds(snapshot: { state: ProjectState; revision: number } | null | undefined): void {
   for (const [id, h] of [...holds]) {
-    const node = state ? own(treeFor(state, h.target.owner)?.nodes, h.target.nodeId) : undefined;
-    const def = node?.kind === 'instance' ? own(state!.components, node.definitionId) : undefined;
-    if (!def || selectedVariants(def, node?.kind === 'instance' ? node.variants : undefined)[h.target.axis] !== h.option) {
-      endHold(id);
-      continue;
+    if (snapshot && h.until !== null && snapshot.revision >= h.until) {
+      const node = own(treeFor(snapshot.state, h.target.owner)?.nodes, h.target.nodeId);
+      const def = node?.kind === 'instance' ? own(snapshot.state.components, node.definitionId) : undefined;
+      if (node?.kind !== 'instance' || !def || selectedVariants(def, node.variants)[h.target.axis] !== h.option) {
+        endHold(id);
+        continue;
+      }
     }
     if (!sink?.show(id, h.seq, h.show, true)) continue;
     if (h.until !== null) sink.handoff(id, h.seq, h.until);

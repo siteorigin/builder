@@ -83,7 +83,11 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     await settle();
   };
   const inFrame = <T>(code: string) => page.evaluate<T>(`(() => { const win = frames[0]; const doc = win.document; ${code} })()`);
-  const cls = (id: string) => inFrame<string>(`return doc.getElementById(${JSON.stringify(id)})?.className ?? '';`);
+  /** An element's classes, without the mark the bridge gives one while an option shows on it. */
+  const cls = (id: string) =>
+    inFrame<string>(`return doc.getElementById(${JSON.stringify(id)})?.className.replace(/ ?so-variant-shown/, '') ?? '';`);
+  const marked = (id: string) =>
+    inFrame<boolean>(`return doc.getElementById(${JSON.stringify(id)}).classList.contains('so-variant-shown');`);
   const columns = () => inFrame<string>(`return getComputedStyle(doc.getElementById('grid')).columnCount;`);
   const show = (id: string, seq: number, option: string, hold = false) =>
     viaPort({ variant: true, id, seq, prefix: `${K}--layout-`, cls: `${K}--layout-${option}`, descs: DESCS, hold, navigationId: '' });
@@ -108,6 +112,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     expect(await cls('grid')).toBe(`so-n-grid ${K}--layout-two`);
     expect(await columns()).toBe('2');
     expect(await cls('media')).toBe(`so-code-root media ${K}--layout-two`);
+    expect(await marked('grid')).toBe(true);
     // Never a placement of the same design inside it, which chooses for itself.
     expect(await cls('inner')).toContain(`${K}--layout-default`);
     expect(await answers()).toEqual([{ variant: true, id: 'hover', answer: seq, shown: true }]);
@@ -118,6 +123,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     expect(await cls('root')).toBe(`so-n-root ${K}--tone-default ${K}--layout-default`);
     expect(await cls('grid')).toBe(`so-n-grid ${K}--layout-default`);
     expect(await cls('media')).toBe(`so-code-root media ${K}--layout-default`);
+    expect(await marked('grid')).toBe(false);
     expect(await columns()).toBe('3');
   });
 
@@ -146,9 +152,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
       const grid = doc.getElementById('grid');
       grid.className = 'so-n-grid ${K}--layout-default extra';
       return new Promise((resolve) => queueMicrotask(() => {
-        const first = doc.getElementById('grid').className;
+        const first = doc.getElementById('grid').className.replace(/ ?so-variant-shown/, '');
         grid.outerHTML = '<ul id="grid" class="so-n-grid ${K}--layout-default" data-so-ctx="page:p|cards" data-so-node="grid"></ul>';
-        queueMicrotask(() => resolve([first, doc.getElementById('grid').className]));
+        queueMicrotask(() => resolve([first, doc.getElementById('grid').className.replace(/ ?so-variant-shown/, '')]));
       }));`);
     expect(seen).toEqual([`so-n-grid extra ${K}--layout-two`, `so-n-grid ${K}--layout-two`]);
     await viaPort({ variant: true, id: 'hover', seq, clear: true });
@@ -209,6 +215,36 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     await viaPort({ variant: true, id: 'hover', seq, clear: true });
     expect(await columns()).toBe('2');
     expect(await cls('root')).toContain(`${K}--layout-two`);
+  });
+
+  it('keeps the page’s own option when the page writes the option shown into the element, a handoff coming late', async () => {
+    await show('hold', ++seq, 'two', true);
+    // The save's update writes the option into the grid in place, and a later change arrives before the save's answer
+    // hands the option over: it goes as the page renders it, which is the option chosen.
+    await inFrame(`doc.getElementById('grid').className = 'so-n-grid ${K}--layout-two';`);
+    await send('revision', { revision: revision + 1 });
+    await send('revision', { revision: revision + 2 });
+    await viaPort({ variant: true, id: 'hold', seq, handoff: revision + 1 });
+    expect(await columns()).toBe('2');
+    expect(await marked('grid')).toBe(false);
+  });
+
+  it('keeps the option an Undo writes into the element under the option pointed at, once the list closes', async () => {
+    await inFrame(`doc.getElementById('host').innerHTML = ${JSON.stringify(PLACEMENT('four'))};`);
+    await settle();
+    await show('hover', ++seq, 'two');
+    // An Undo renders the grid at two columns in place while two is pointed at.
+    await inFrame(`doc.getElementById('grid').className = 'so-n-grid ${K}--layout-two';`);
+    await settle();
+    await viaPort({ variant: true, id: 'hover', seq, clear: true });
+    expect(await columns()).toBe('2');
+    // A class a script of the site adds keeps the editor's option the editor's: it still goes back.
+    await show('hover', ++seq, 'four');
+    await inFrame(`doc.getElementById('grid').classList.add('is-in');`);
+    await settle();
+    await viaPort({ variant: true, id: 'hover', seq, clear: true });
+    expect(await columns()).toBe('2');
+    expect(await cls('grid')).toBe(`so-n-grid is-in ${K}--layout-two`);
   });
 
   it('takes a chosen option off when its save is refused', async () => {

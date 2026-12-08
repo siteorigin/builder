@@ -2566,7 +2566,7 @@ export function Canvas() {
   // A new frame is told the options chosen whose saves it has yet to show once it can take them (its page told them as
   // its port opened, before the canvas took it as ready).
   useEffect(() => {
-    if (ready) replayHolds(getState().snapshot?.state);
+    if (ready) replayHolds(getState().snapshot);
   }, [ready]);
   useEffect(
     () => () => {

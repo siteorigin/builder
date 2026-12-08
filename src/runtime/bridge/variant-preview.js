@@ -21,6 +21,12 @@ const shown = new Map();
  * class the page writes there itself since is the page's: read again, and never taken back.
  */
 const changed = new Map();
+/**
+ * A class an element carries while an option shows on it, and no rule names: the page writing its whole class list (as
+ * Svelte does) takes it away, a script adding or removing one class of its own leaves it. So a write that keeps the
+ * option's class is told apart: the page gave the option itself, or only changed another class.
+ */
+const MARK = 'so-variant-shown';
 /** How long a chosen option is kept at most, its save not handed over or never shown. */
 const HOLD_MS = 15000;
 /** How long one pointed at is kept at most, the editor never taking it off (it went): far past any list left open. */
@@ -69,6 +75,7 @@ function reconcile() {
       want.set(el, at);
     }
   let moved = false;
+  const touched = new Set([...changed.keys(), ...want.keys()]);
   for (const [el, at] of changed) {
     for (const [prefix, c] of at) {
       if (want.get(el)?.has(prefix)) continue;
@@ -100,23 +107,32 @@ function reconcile() {
       el.classList.add(cls);
       moved = true;
     }
+  // Marked while something of the editor's is on it, and only then.
+  for (const el of touched) {
+    const left = changed.get(el)?.size ?? 0;
+    if (!left) changed.delete(el);
+    if (left && !el.classList.contains(MARK)) el.classList.add(MARK);
+    else if (!left && el.classList.contains(MARK)) el.classList.remove(MARK);
+  }
   if (observer) observer.takeRecords();
   watch();
   if (moved) scheduleRects();
 }
 
 /**
- * The page wrote some elements' classes (Svelte writes an element's whole class list): an axis's classes it gave one
- * where an option shows are the page's now, unless they are still the option shown (another class of its changed).
+ * The page wrote some elements' classes. Where it wrote the whole list (the mark is gone: Svelte rendering it again),
+ * the axis's classes it has now are the page's, the option's own included. Where it only added or took away a class of
+ * its own (the mark stays), an axis's class still the option shown is the editor's, and any other is the page's.
  */
 function pageWrote(records) {
   for (const r of records) {
     if (r.type !== 'attributes') continue;
     const at = changed.get(r.target);
     if (!at) continue;
+    const whole = !r.target.classList.contains(MARK);
     for (const [prefix, c] of at) {
       const now = own(r.target, prefix);
-      if (!(now.length === 1 && now[0] === c.wrote)) at.set(prefix, { page: now, wrote: '' });
+      if (whole || !(now.length === 1 && now[0] === c.wrote)) at.set(prefix, { page: now, wrote: '' });
     }
   }
 }
