@@ -42,7 +42,7 @@ import { LANGUAGE_SELECTOR_MARKUP } from './language-selector';
 // static-pages imports ./index, which re-exports this module: what is read from it here (functions and constants) is read at generation time, never while loading.
 import { HEADER_MENU_SCRIPT, STATIC_HTML_DATA, staticHeaderPageIds } from './static-pages';
 import { siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
-import { shellMenus } from '@engine/tree';
+import { footerFollowsHeaderLogo, headerLogoValue, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { languageSwitch, type LanguageSwitch } from './language-switcher';
@@ -488,6 +488,7 @@ export function generateSavedPageView(state: ProjectState, file: string, page: P
   fctx.imports = hctx.imports;
   fctx.browseData = hctx.browseData ??= [];
   fctx.browseCount = hctx.browseCount;
+  if (footerFollowsHeaderLogo(state)) fctx.footerLogo = { value: headerLogoValue(state, language) };
   const footer = shown(fctx, 'footer');
   useImport(hctx, 'SoSavedPage', pageModule);
   hctx.usesEditing ||= fctx.usesEditing;
@@ -545,6 +546,20 @@ function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean):
     byLanguage,
     foreign: unmarked.length ? foreign : []
   };
+}
+
+/**
+ * The shared header's logo the layout hands a shared footer that shows it (#4082, EmitCtx.footerLogo): the site's
+ * header's, or on a site in more than one language each language's header's, by the language every page names.
+ */
+function footerLogoOf(state: ProjectState, multilingual: boolean): EmitCtx['footerLogo'] {
+  if (!footerFollowsHeaderLogo(state)) return undefined;
+  const site = siteLanguage(state.site);
+  if (!multilingual) return { value: headerLogoValue(state, site) };
+  const codes = new Set([site, ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
+  const byLanguage = Object.fromEntries([...codes].sort().map((code) => [code, headerLogoValue(state, code)]));
+  const values = new Set(Object.values(byLanguage).map((v) => JSON.stringify(v)));
+  return values.size === 1 ? { value: byLanguage[site.toLowerCase()] } : { byLanguage, site: site.toLowerCase() };
 }
 
 /** The component a shared part shown in another language than the page's goes in (ShellLanguage.svelte). */
@@ -628,6 +643,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   }
   // A site in more than one language: each page names its language, and the header and footer it shows follow it.
   const multilingual = languagesByRoute(state).length > 0;
+  fctx.footerLogo = footerLogoOf(state, multilingual);
   const headerSets = shellSets(state, 'header', multilingual);
   const footerSets = shellSets(state, 'footer', multilingual);
   // The language switcher's links end the menu of each header a page can show (see ./language-switcher).

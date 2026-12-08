@@ -31,7 +31,7 @@ import type {
 } from '@shared/types';
 import { isBinding, refKey, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
-import { logoUndescribed } from '@shared/header-logo';
+import { footerLogoNote, logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import {
@@ -1109,6 +1109,7 @@ export function InstanceInspector({
                               `Use the site name in ${subjectWords(state, here)}`
                             )
                         ) ??
+                        footerLogoNote(state, def, node.props, key) ??
                         detailHint(key))
                       )
                     }

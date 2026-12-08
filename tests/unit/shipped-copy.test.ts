@@ -89,8 +89,8 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     // The links are sorted into the columns their `column` names (#3274), each shown by its label as it is: rewording a
     // link never moves it to another column.
     'links.label': [
-      '“links” at line 50 is used in a CallExpression, not only repeated.',
-      '“links” at line 50 is used in a ConditionalExpression, not only repeated.'
+      '“links” at line 55 is used in a CallExpression, not only repeated.',
+      '“links” at line 55 is used in a ConditionalExpression, not only repeated.'
     ]
   },
   'pricing.menu': {
