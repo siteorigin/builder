@@ -539,7 +539,7 @@ export function entryTarget(text: string): { target: string; query?: string } {
 /** How a link to a collection's index is written as text: `collection:` and the collection's ID, which never changes. */
 export const COLLECTION_LINK_PREFIX = 'collection:';
 /** What names an author's archive after a collection's ID in a link's text form (`collection:posts/author/au_…`, #4339). */
-const AUTHOR_LINK_FOLDER = 'author';
+export const AUTHOR_LINK_FOLDER = 'author';
 
 /** How a link to a page of the Shopify storefront is written as text: `storefront:shop`, `storefront:products/{handle}`. */
 export const STOREFRONT_LINK_PREFIX = 'storefront:';

@@ -42,6 +42,7 @@ import {
   entryTarget,
   MAX_LINK_QUERY,
   isImageBlock,
+  AUTHOR_LINK_FOLDER,
   isListBlock,
   isRichBlock,
   isTelephone,
@@ -93,9 +94,10 @@ export interface LinkScope {
 function archiveAt(state: ProjectState, path: string): LinkValue | undefined {
   if (!path.startsWith('/') || path.startsWith('//')) return undefined;
   const wanted = `/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
-  // An author's archive (#4333) has no link kind of its own yet: its address is never taken for the collection's index.
-  const found = archivePages(state).find((p) => p.page === 1 && !p.authorId && p.route.toLowerCase() === wanted);
+  const found = archivePages(state).find((p) => p.page === 1 && p.route.toLowerCase() === wanted);
   if (!found) return undefined;
+  // An author's archive (#4339) is a link to the collection naming them.
+  if (found.authorId) return { type: 'collection', target: found.collectionId, authorId: found.authorId };
   return found.term
     ? { type: 'collection', target: found.collectionId, term: { taxonomy: found.term.taxonomy, id: found.term.id } }
     : { type: 'collection', target: found.collectionId };
@@ -160,6 +162,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
         .split('/')
         .map((x) => x.trim());
       if (taxonomy === undefined) return normalizeLink({ type: 'collection', target }, state, label, scope);
+      // An author's archive (#4339): `collection:posts/author/au_…`, as rich text writes it.
+      if (taxonomy === AUTHOR_LINK_FOLDER && term && !rest.length)
+        return normalizeLink({ type: 'collection', target, authorId: term }, state, label, scope);
       if (!target || !taxonomy || !term || rest.length)
         fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
       return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);

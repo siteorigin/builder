@@ -14,6 +14,8 @@ import { generateProject, generateSitemap } from '@generator/index';
 import { archiveFile } from '@generator/archive';
 import { languageSwitch } from '@generator/language-switcher';
 import { publishedState } from '@engine/published-state';
+import { normalizeLink } from '@engine/values';
+import { linkToTarget } from '@shared/richtext';
 import { liveRedirects } from '@shared/redirects';
 import { publishedDocProblem, withPublished } from '@shared/published';
 import { deliveredEntries, hasAuthorArchives, RESERVED_GROUPING_IDS } from '@shared/collections';
@@ -154,7 +156,15 @@ describe("an author's archive", () => {
     ).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
     // A page reading an author's archive's address back finds a link to it (#4339), as it does a term's.
     expect(linkRoutes(s)['/blog/author/ana/']).toEqual({ type: 'collection', target: 'posts', authorId: 'au_ana1' });
+    expect(linkRoutes(s)['/blog/author/sam/']).toEqual({ type: 'collection', target: 'posts', authorId: 'au_sam1' });
     expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/page/2/')).toBe(false);
+    // So does a link field, by its address or its text form, and what it reads back it writes back the same.
+    const toAna = { type: 'collection', target: 'posts', authorId: 'au_ana1' };
+    expect(normalizeLink('/blog/author/ana/', s, 'Link')).toEqual(toAna);
+    expect(normalizeLink('collection:posts/author/au_ana1', s, 'Link')).toEqual(toAna);
+    expect(normalizeLink(linkToTarget(normalizeLink('collection:posts/author/au_sam1', s, 'Link'), s.pages), s, 'Link')).toMatchObject({
+      authorId: 'au_sam1'
+    });
     expect(
       archiveWords(
         s,
@@ -725,9 +735,25 @@ describe("an author's archive's old addresses", () => {
     expect(() =>
       run(toSam, { type: 'redirect.add', from: '/blog/author/sam/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
     ).toThrow(/loop/);
-    // Nor changed to lead to one later.
+    // Nor round a longer loop, whether an old address added or one changed closes it.
+    const alias = (from: string, to: string) => ({ type: 'redirect.add', from, to, archiveOf: 'posts' }) as EditOperation;
+    const chain = run(blog(), alias('/blog/author/ana/', '/blog/author/sam/'), alias('/blog/author/sam/', '/blog/author/noor/'));
+    expect(() => run(chain, alias('/blog/author/noor/', '/blog/author/ana/'))).toThrow(
+      /loop of old addresses once the author pages are off/
+    );
+    const open = run(chain, alias('/blog/author/noor/', '/blog/'));
+    expect(() => run(open, { type: 'redirect.update', from: '/blog/author/noor/', to: '/blog/author/ana/' } as EditOperation)).toThrow(
+      /loop of old addresses once the author pages are off/
+    );
     expect(() =>
-      run(s, rename('jane'), { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation)
-    ).toThrow(/not an author's/);
+      run(open, { type: 'redirect.update', from: '/blog/author/noor/', to: '/blog/author/dee/' } as EditOperation)
+    ).not.toThrow();
+    // Changed later, one leads to an author's archive as one added does, and to no other page of theirs.
+    const moved = run(s, { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({ '/blog/author/jane/': '/blog/author/sam/' });
+    expect(moved.site.redirects?.find((r) => r.from === '/blog/author/jane/')?.archiveOf).toBe('posts');
+    expect(() => run(s, { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/page/2/' } as EditOperation)).toThrow(
+      /not another of its pages/
+    );
   });
 });

@@ -41,9 +41,11 @@ const post = (
   id: number,
   title: string,
   creator: string,
-  { status = 'publish', body = '<p>Text.</p>', home = 'https://old.example' } = {}
+  { status = 'publish', body = '<p>Text.</p>', home = 'https://old.example', meta = '' } = {}
 ) =>
-  `<item><title><![CDATA[${title}]]></title><link>${home}/2020/${id}/</link><dc:creator><![CDATA[${creator}]]></dc:creator><content:encoded><![CDATA[${body}]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_type>post</wp:post_type><wp:status>${status}</wp:status><wp:post_date>2020-01-0${id} 00:00:00</wp:post_date><wp:post_name>post-${id}</wp:post_name></item>`;
+  `<item><title><![CDATA[${title}]]></title><link>${home}/2020/${id}/</link><dc:creator><![CDATA[${creator}]]></dc:creator><content:encoded><![CDATA[${body}]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_type>post</wp:post_type><wp:status>${status}</wp:status><wp:post_date>2020-01-0${id} 00:00:00</wp:post_date><wp:post_name>post-${id}</wp:post_name>${meta}</item>`;
+const meta = (key: string, value: string) =>
+  `<wp:postmeta><wp:meta_key><![CDATA[${key}]]></wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
 
 /** The operations a plan makes, checked as the session checks them, applied to `state`. */
 function commit(state: ProjectState, plan: PostImportPlan): { ops: EditOperation[]; after: ProjectState } {
@@ -260,6 +262,58 @@ describe('WordPress authors as profiles (#4339)', () => {
     ]);
     const { after } = commit(renamed, plan);
     expect(resolveRedirects(after, 'website').live.find((r) => r.from === '/blog/author/jane/')?.to).toBe('/blog/author/jane-d/');
+  });
+
+  it('leaves an old author address another author’s archive here has, saying whose', async () => {
+    // A WordPress site at /blog/ imported into the collection at /blog/, whose directory already has a Jane of its own.
+    const s = applyOperations(site(), [
+      { type: 'author.create', authorId: 'au_local1', name: 'Jane Local', slug: 'jane' } as EditOperation
+    ]).state;
+    const at = 'https://old.example/blog';
+    const file = exportOf(at, AUTHORS.slice(0, 1), [post(1, 'First', 'jane', { home: at })]);
+    const plan = planPostImport(s, await read(s, file), '2026-12-08');
+    const made = plan.authors!.find((a) => a.create)!;
+    expect(made.slug).not.toBe('jane');
+    // Her old address is the other Jane's archive: no redirect could ever take it, so none is offered.
+    expect(plan.archiveRedirects.filter((r) => r.from.includes('/author/'))).toEqual([]);
+    expect(plan.archiveRedirectsLost).toEqual([
+      { from: '/blog/author/jane/', to: `/blog/author/${made.slug}/`, reason: 'it is the address of Jane Local’s archive' }
+    ]);
+    const { after } = commit(s, plan);
+    expect(sentTo(after)['/blog/author/jane/']).toBeUndefined();
+  });
+
+  it('keeps an author’s old address updating a post that already credits their profile', async () => {
+    const s = site();
+    const file = exportOf('https://old.example', AUTHORS.slice(0, 1), POSTS.slice(0, 1));
+    const { after: first } = commit(s, planPostImport(s, await read(s, file), '2026-12-08'));
+    // The old address taken away since: importing the post again puts it back, its profile already here.
+    const gone = applyOperations(first, [{ type: 'redirect.remove', from: '/author/jane/' } as EditOperation]).state;
+    const plan = planPostImport(gone, await read(gone, file), '2026-12-08');
+    // Updating the post brings it, as a term's archive is; skipping it brings nothing.
+    const update = selectPlan(plan, 'update');
+    expect(update.authors?.filter((a) => a.create)).toEqual([]);
+    expect(update.archiveRedirects.filter((r) => r.from === '/author/jane/')).toEqual([
+      { from: '/author/jane/', to: '/blog/author/jane/' }
+    ]);
+    expect(selectPlan(plan, 'skip').archiveRedirects.filter((r) => r.from === '/author/jane/')).toEqual([]);
+    const { after } = commit(gone, update);
+    expect(sentTo(after)['/author/jane/']).toBe('/blog/author/jane/');
+  });
+
+  it('keeps the author’s old address of a post whose text could not be read, waiting for it to be published', async () => {
+    const s = site();
+    const broken = post(1, 'Broken', 'jane', {
+      body: '',
+      meta: meta('_elementor_edit_mode', 'builder') + meta('_elementor_data', '[{"elType":')
+    });
+    const source = await read(s, exportOf('https://old.example', AUTHORS.slice(0, 1), [broken]));
+    expect(source.posts[0]).toMatchObject({ draft: true, author: 'Jane Doe', authorSlug: 'jane', wordpressAuthorId: '1' });
+    const plan = planPostImport(s, source, '2026-12-08');
+    expect(plan.authors?.map((a) => a.slug)).toEqual(['jane']);
+    expect(plan.archiveRedirects.filter((r) => r.from.startsWith('/author/'))).toEqual([
+      { from: '/author/jane/', to: '/blog/author/jane/', pending: true }
+    ]);
   });
 
   it('names a WordPress author without an email address', () => {

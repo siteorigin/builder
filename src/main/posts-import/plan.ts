@@ -903,10 +903,12 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   // A post's or page's key: the old posts page's address is kept with any of either (#4102).
   const bringing = (k: string) => keys.has(k) || pageKeys.has(k);
   // An author's old archive address only while a post the import brings credits the profile it goes to (#4339).
-  const profiles = new Set((authors ?? []).map((a) => a.authorId));
+  // A profile already in the directory is there either way; a new one only when this choice makes it.
+  const made = new Set((authors ?? []).map((a) => a.authorId));
+  const unmade = new Set((plan.authors ?? []).flatMap((a) => (a.create && !made.has(a.authorId) ? [a.authorId] : [])));
   const brought = (from: string) => {
     const source = plan.archiveSources[lower(from)];
-    return (source?.keys ?? []).some(bringing) && (!source?.authorId || profiles.has(source.authorId));
+    return (source?.keys ?? []).some(bringing) && !(source?.authorId && unmade.has(source.authorId));
   };
   const archiveRedirects = plan.archiveRedirects.flatMap((r) => {
     if (!brought(r.from)) return [];
@@ -2276,6 +2278,11 @@ export function planPostImport(
       posts.some((p) => (!p.existing || !p.existing.unread) && !p.draft && creditedTo(p).includes(id)) ||
       filed.some((e) => !updated.has(e.id) && entryAuthorIds(e).includes(id));
     const profileSlug = new Map((plannedAuthors ?? []).map((a) => [a.authorId, a.slug]));
+    // Every author whose archive the collection may make once the import is in: the directory's, and those it adds.
+    const slugHolders = [
+      ...Object.values(projectAuthors(state)).map((a) => ({ id: a.id, name: a.name, slug: a.slug })),
+      ...(plannedAuthors ?? []).filter((a) => a.create).map((a) => ({ id: a.authorId, name: a.name, slug: a.slug }))
+    ];
     // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them and the
     // profile they are credited to (#4339), whose archive their old address goes to.
     const byAuthor = new Map<string, { id: string; keys: string[]; authorId?: string }>();
@@ -2359,6 +2366,10 @@ export function planPostImport(
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
       if (lower(to) === k) return null;
+      // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.
+      const shelf = authorsOn ? authorArchiveTail(route, from) : null;
+      const owner = shelf?.page === 1 ? slugHolders.find((a) => a.id !== author && lower(a.slug) === shelf.slug) : undefined;
+      if (owner) return lose(`it is the address of ${owner.name}’s archive`);
       // The collection's own index, which the import makes there or which is there already.
       if (tax && k === lower(route).replace(/\/?$/, '/')) return lose(`it is the address of the ${name} collection`);
       // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive

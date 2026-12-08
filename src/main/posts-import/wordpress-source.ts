@@ -290,6 +290,11 @@ export async function wordpressSource(
   const authorSlugs = new Map(
     site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)])
   );
+  /** A post's byline with the slug of its author's old archive, which a draft whose text could not be read keeps too (#4339). */
+  const credit = (login: string): { author?: string; wordpressAuthorId?: string; authorSlug?: string } => {
+    const slug = login ? (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login)) : '';
+    return { ...byline(login), ...(slug ? { authorSlug: slug } : {}) };
+  };
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const folders = wordpressFolders(site.options);
   const nested = categoryPaths(site.terms);
@@ -911,7 +916,7 @@ export async function wordpressSource(
       add({
         ...failed,
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
-        ...byline(item.author),
+        ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
         ...shared.keys,
         ...custom,
@@ -938,10 +943,7 @@ export async function wordpressSource(
       draft: status.draft || !date,
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
-      ...byline(login),
-      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login))
-        ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) }
-        : {}),
+      ...credit(login),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
         const shown = about.excerpt || teaser(item.content);
