@@ -428,12 +428,12 @@
     width: 64px;
   }
   /* Nine points to centre on, in a square: the chosen one filled. */
-  .gradient-centre-wrap {
+  .gradient-center-wrap {
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
-  .gradient-centre {
+  .gradient-center {
     position: relative;
     display: grid;
     grid-template-columns: repeat(3, 16px);
@@ -443,7 +443,7 @@
     background: var(--panel);
     box-shadow: 0 0 0 1px var(--border-control);
   }
-  .gradient-centre-custom {
+  .gradient-center-custom {
     position: absolute;
     width: 10px;
     height: 10px;
@@ -453,7 +453,7 @@
     box-shadow: 0 0 0 2px var(--panel);
     pointer-events: none;
   }
-  .gradient-centre-point {
+  .gradient-center-point {
     width: 16px;
     height: 16px;
     padding: 0;
@@ -462,7 +462,7 @@
     background: none;
     cursor: pointer;
   }
-  .gradient-centre-point::before {
+  .gradient-center-point::before {
     content: '';
     display: block;
     width: 6px;
@@ -471,16 +471,16 @@
     border-radius: 50%;
     background: var(--text-3);
   }
-  .gradient-centre-point:hover::before {
+  .gradient-center-point:hover::before {
     background: var(--text);
   }
-  .gradient-centre-point[aria-checked='true']::before {
+  .gradient-center-point[aria-checked='true']::before {
     width: 10px;
     height: 10px;
     margin: 3px;
     background: var(--accent);
   }
-  .gradient-centre-point:focus-visible {
+  .gradient-center-point:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 0;
   }
@@ -592,7 +592,7 @@
     .gradient-sample,
     .gradient-bar::before,
     .gradient-dial,
-    .gradient-centre {
+    .gradient-center {
       outline: 1px solid CanvasText;
     }
     .gradient-stop.chosen,

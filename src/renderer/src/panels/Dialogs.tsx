@@ -3619,6 +3619,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
  */
 function TurnReview({
   entryId,
+  items,
   snap,
   locked,
   focusRef,
@@ -3626,6 +3627,8 @@ function TurnReview({
   onRevert
 }: {
   entryId: string;
+  /** The turn's changes the review is of, by their keys (#4549): those its card could not undo on their own. */
+  items?: string[];
   snap: ProjectSnapshot;
   locked: boolean;
   focusRef: (el: HTMLElement | null) => void;
@@ -3652,11 +3655,11 @@ function TurnReview({
   });
   const entries = snap.history.entries;
   // Worked out again whenever the project or History moves: what was shown before is never acted on.
-  const key = `${snap.workspaceKey}|${entryId}|${snap.revision}|${entries.map((e) => `${e.id}:${e.applied ? 1 : 0}`).join(',')}`;
+  const key = `${snap.workspaceKey}|${entryId}|${items?.join('\n') ?? ''}|${snap.revision}|${entries.map((e) => `${e.id}:${e.applied ? 1 : 0}`).join(',')}`;
   const [got, setGot] = useState<{ key: string; review?: AiTurnReview; message?: string } | null>(null);
   useEffect(() => {
     let live = true;
-    api.project.reviewAiTurn(entryId, snap.workspaceKey).then(
+    api.project.reviewAiTurn(entryId, snap.workspaceKey, items).then(
       (r) =>
         live && setGot({ key, ...(r.ok && r.review ? { review: r.review } : { message: r.message ?? 'This turn can’t be reviewed.' }) }),
       (e: unknown) => live && setGot({ key, message: errorText(e) })
@@ -3672,7 +3675,9 @@ function TurnReview({
   const current = got?.key === key && (!review || review.revision === snap.revision);
   const plan = review ? reviewPlan(review, entries) : null;
   const off = locked || !current;
-  const name = review ? turnName(review.label) : '';
+  // Of some of the turn's changes only (#4549): named by them.
+  const some = review?.items;
+  const name = some?.length ? some.map((i) => i.name).join(', ') : review ? turnName(review.label) : '';
   return (
     <section
       className="turn-review"
@@ -3682,7 +3687,8 @@ function TurnReview({
       onKeyDown={(e) => e.repeat && (e.key === 'Enter' || e.key === ' ') && e.preventDefault()}
     >
       <h3 id={headId} ref={head} tabIndex={-1} data-autofocus>
-        <Sparkles aria-hidden="true" /> {review ? `AI turn: ${name}` : 'AI turn'}
+        <Sparkles aria-hidden="true" />{' '}
+        {review ? `${some?.length ? (some.length === 1 ? 'AI change' : 'AI changes') : 'AI turn'}: ${name}` : 'AI turn'}
       </h3>
       {!got ? (
         <p className="muted">Looking at what this turn changed…</p>
@@ -3756,7 +3762,8 @@ function TurnReview({
                       onRevert({ revision: review.revision, history: review.history }, `Undid “${name}” on its own.`)
                     )}
                   >
-                    <Undo2 /> Undo this turn only
+                    <Undo2 />{' '}
+                    {some?.length ? (some.length === 1 ? 'Undo this change only' : 'Undo these changes only') : 'Undo this turn only'}
                   </button>
                   <p id={revertNote}>
                     {plan.revert.text}
@@ -3882,6 +3889,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const reviewing = useStore((s) =>
     s.modal?.kind === 'history' && s.modal.review && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.entryId : undefined
   );
+  // Of some of the turn's changes, when its card asked about those (#4549).
+  const reviewItems = useStore((s) => (s.modal?.kind === 'history' && s.modal.review ? s.modal.items : undefined));
   const all = snap?.history.entries ?? [];
   const cursor = appliedCount(all);
   // Newest first, each with its place in History, which is oldest first.
@@ -4307,7 +4316,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
             locked={locked}
             focusRef={start}
             onStep={go}
-            onRevert={(reviewed, done) => act((at) => revertAiTurn(reviewing, reviewed, at), done)}
+            items={reviewItems}
+            onRevert={(reviewed, done) => act((at) => revertAiTurn(reviewing, reviewed, at, reviewItems), done)}
           />
         )}
         {entries.length === 0 ? (

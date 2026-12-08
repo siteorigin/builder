@@ -157,9 +157,11 @@ describe('showing what a fix changes (#4118)', () => {
     const many = Array.from({ length: 100 }, (_, i) => `x${i}`).join('\n');
     const { lines, more } = fixLines('', many);
     expect(lines).toHaveLength(80);
-    expect(more).toBe(21);
-    expect(fixLines('', many, Infinity)).toMatchObject({ more: 0 });
-    expect(fixLines('', many, Infinity).lines).toHaveLength(101);
+    expect(more).toBe(20);
+    expect(fixLines('', many, Infinity)).toMatchObject({ more: 0, added: 100, removed: 0 });
+    // No code before is no lines, not one empty line taken out (#4549).
+    expect(fixLines('', many, Infinity).lines).toHaveLength(100);
+    expect(fixLines('', many, Infinity).lines.every((l) => l.kind === 'added')).toBe(true);
   });
 
   it('says when the code is too long to compare line by line', () => {

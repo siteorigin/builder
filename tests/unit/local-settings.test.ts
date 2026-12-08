@@ -69,7 +69,7 @@ describe('the context size in Settings', () => {
     for (const bad of [
       { ai: { local: { toolMode: 1n } } },
       { ai: { local: { toolMode: 'json', allowRemote: 'false', baseURL: { toString: null } } } },
-      { ai: { models: { openai: 42, local: ['m'] }, provider: 'other', sendOnEnter: 'yes' } },
+      { ai: { models: { openai: 42, local: ['m'] }, provider: 'other', sendOnEnter: 'yes', askToKeepChanges: 'yes' } },
       { appearance: 'blue', developerMode: 1, gitSnapshots: 'true', unknownSetting: 'x' }
     ])
       expect(await updateSettings(bad as never)).toEqual(now);
@@ -80,11 +80,15 @@ describe('the context size in Settings', () => {
       ai: {
         models: { openai: 'gpt-x' },
         local: { allowRemote: false, modelsByServer: { 'http://127.0.0.1:8080/v1': 'llama' } },
-        sendOnEnter: false
+        sendOnEnter: false,
+        askToKeepChanges: true
       }
     });
     expect(good.ai.models.openai).toBe('gpt-x');
     expect(good.ai.sendOnEnter).toBe(false);
+    // Ask me to keep AI changes (#4549), off until the author turns it on.
+    expect(now.ai.askToKeepChanges).toBe(false);
+    expect(good.ai.askToKeepChanges).toBe(true);
     expect(Object.values(good.ai.local.modelsByServer)).toContain('llama');
   });
 });

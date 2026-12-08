@@ -5004,12 +5004,12 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'chat:Yes, allow changes across the whole site',
       'chat:No, only change the selection',
-      'chat:Undo turn',
+      'chat:Undo all',
       'chat:Stop and undo',
       'chat:Stop'
     ],
     outcome:
-      'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo turn reverts both changes and the card says so; Stop ends the run stopped and its change is gone',
+      'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo all reverts both changes and the card says so; Stop ends the run stopped and its change is gone',
     scenario: 'business-v1 · scripted',
     proof: [
       {
@@ -5019,7 +5019,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a wider change, approved: the same change lands' },
       { test: 'tests/unit/composer-scope.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Undo turn reverts both changes, and the card says so' },
+      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Undo all reverts both changes, and the card says so' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Stop and undo: the run ends stopped, and its change is gone' },
       { test: 'tests/unit/ai-turn-review.test.ts', kind: 'unit' }
     ],

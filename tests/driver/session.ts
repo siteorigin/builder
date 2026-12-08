@@ -1446,7 +1446,7 @@ export class Session {
               status: card.status,
               summary: card.summary,
               changes: card.changes ?? [],
-              canUndo: card.buttons.includes('Undo turn'),
+              canUndo: card.buttons.includes('Undo all'),
               ...(card.status === 'partial' ? { incomplete: true } : {})
             }
           };

@@ -398,7 +398,7 @@ export function Chat() {
   // pressed). Continue and Try again carry on from the request before the turn, as it is when they are pressed.
   const turnActions = useRef<TurnActions | null>(null);
   const onUndoTurn = useCallback((runId: string) => void turnActions.current?.undoTurn(runId), []);
-  const onReviewTurn = useCallback((entryId: string) => turnActions.current?.reviewTurn(entryId), []);
+  const onReviewTurn = useCallback((entryId: string, items?: string[]) => turnActions.current?.reviewTurn(entryId, items), []);
   const onContinueTurn = useCallback(
     (id: string) =>
       turnActions.current?.continueRequest(
@@ -721,7 +721,7 @@ export function Chat() {
   const headroomId = useId();
   const freshing = useRef(false);
   const answerElsewhere = !!(asking && inFlight && next && (routed || !sameRecipient(inFlight, next)));
-  // Undo turn is offered only while that turn is the newest step in the project's undo history: history
+  // Undo all is History's own Undo only while that turn is the newest step in the project's undo history: history
   // undoes in order, so any later edit (manual or AI) makes an older turn's Undo fail.
   const undoableId = undoableTurn(msgs, history);
   // Work that has been undone is not continued from (its card offers a fresh attempt instead): History says which.
@@ -853,10 +853,15 @@ export function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Open History at an earlier turn's step, with what it changed and what came after it (issue 164). */
+  /**
+   * Open History at an earlier turn's step, with what it changed and what came after it (issue 164): of its changes
+   * `items` only, when its card could not undo those on their own (#4549).
+   */
   // Only in the opening it was asked in: a review left open across a reopen never acts on another opening.
-  const reviewTurn = (entryId: string) =>
-    setState({ modal: { kind: 'history', entryId, review: true, opening: getState().snapshot?.workspaceKey } });
+  const reviewTurn = (entryId: string, items?: string[]) =>
+    setState({
+      modal: { kind: 'history', entryId, review: true, ...(items?.length ? { items } : {}), opening: getState().snapshot?.workspaceKey }
+    });
 
   /** Undo a turn, then say so: the card shows it as undone once project history reports it. */
   const undoTurn = async (runId: string) => {

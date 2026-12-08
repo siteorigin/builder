@@ -272,7 +272,16 @@ export type Modal =
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
   | { kind: 'set-home'; pageId: string }
   | { kind: 'add-translation'; pageId: string }
-  | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string }
+  | {
+      kind: 'history';
+      entryId?: string;
+      tab?: 'versions';
+      review?: boolean;
+      /** With `review`: the AI turn's changes it is of, by their keys (#4549), when it is of some of them only. */
+      items?: string[];
+      versionId?: string;
+      opening?: string;
+    }
   | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
   | {
       kind: 'new-component';
@@ -2529,9 +2538,10 @@ export function stepHistory(entryId: string, direction: 'undo' | 'redo', count: 
 export function revertAiTurn(
   entryId: string,
   reviewed: { revision: number; history: string },
-  snap: ProjectSnapshot
+  snap: ProjectSnapshot,
+  items?: string[]
 ): Promise<ApplyResult> {
-  return trackHistory(() => api.project.revertAiTurn(entryId, reviewed, snap.workspaceKey));
+  return trackHistory(() => api.project.revertAiTurn(entryId, reviewed, snap.workspaceKey, items));
 }
 
 /** Zoom the preview and remember it for this project. */

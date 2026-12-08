@@ -5,7 +5,7 @@
 // (each run by its own conversation, message and run IDs), the preview, or the saved project.
 //
 // A read-only question with an attached image; an edit of a selected element whose target stays frozen when the
-// selection changes mid-run, landing as one Undo step that Undo turn reverts; a wider-scope request declined and
+// selection changes mid-run, landing as one Undo step that Undo all reverts; a wider-scope request declined and
 // then approved; a two-question interview answered with a choice and a typed answer; a thread switch
 // mid-run, a new thread opened and the way back taken, with the dock switched away and back; Stop and undo; a provider
 // failure and Edit and try again;
@@ -221,10 +221,10 @@ try {
   );
   assert.equal(await homeProp('cta', 'heading'), CTA, 'and none on what was selected meanwhile');
   assert.equal(await applied(), historyBeforeEdit + 1, 'both changes are one step in History');
-  assert.ok(edited.shown.reply.result.buttons.includes('Undo turn'));
+  assert.ok(edited.shown.reply.result.buttons.includes('Undo all'));
 
-  step('Undo turn reverts both changes, and the card says so');
-  await click('button', 'Undo turn');
+  step('Undo all reverts both changes, and the card says so');
+  await click('button', 'Undo all');
   await previewHas('heading', HERO);
   await eventually(async () => {
     const reply = (await shown()).messages.find((m) => m.runId === edit.runId);

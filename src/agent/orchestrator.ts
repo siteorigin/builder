@@ -2325,17 +2325,19 @@ export class Orchestrator extends ConversationStore {
           // A run stopped at its budget lists what it already did, so "continue" picks up where it left off: only while
           // those changes are known to be in the site.
           const done =
-            r?.incomplete && r.canUndo && r.changes.length && turn?.standing === 'applied'
+            r?.incomplete && r.canUndo && r.changes.length && turn?.standing === 'applied' && !turn.partlyUndone
               ? ` Changes made so far: ${r.changes.map((c) => c.label).join('; ')}.`
               : '';
           const unsure = !!r?.incomplete && r.canUndo && turn?.standing === 'unknown' && !turn.undoneEarlier;
           const standing = undone
             ? ' These changes were undone afterwards.'
-            : turn?.undoneEarlier
-              ? ' These changes were undone afterwards, and may have been redone since.'
-              : unsure
-                ? ' Whether these changes are still in the site is not known.'
-                : '';
+            : turn?.partlyUndone
+              ? ' Some of these changes were undone afterwards, and the rest kept.'
+              : turn?.undoneEarlier
+                ? ' These changes were undone afterwards, and may have been redone since.'
+                : unsure
+                  ? ' Whether these changes are still in the site is not known.'
+                  : '';
           const summary = turn ? summaryNow(turn) : '';
           const said = summary || h.text ? (summary || h.text) + done + standing : '';
           const text = [said, ...unanswered].filter(Boolean).join(' ');

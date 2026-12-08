@@ -455,7 +455,7 @@ try {
   await log().getByText('The Home hero now uses the warm photo, with its description.').waitFor();
   const turn = log().locator('.result-card').last();
   assert.equal((await turn.locator('.result-title').innerText()).trim(), 'Completed');
-  assert.equal(await turn.getByRole('button', { name: 'Undo turn' }).count(), 1, 'the applied change can still be undone from its turn');
+  assert.equal(await turn.getByRole('button', { name: 'Undo all' }).count(), 1, 'the applied change can still be undone from its turn');
   assert.equal(await card().count(), 0, 'nothing is waiting for an answer');
   assert.deepEqual((await hero()).props.image, { assetId: warm, alt: ALT }, 'the change is still applied');
   await previewHeroIs(after.nodeId, library[warm], ALT);

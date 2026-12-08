@@ -567,7 +567,7 @@ await openConversation('Where do I change the phone number');
 await shot('answer', '.chat-log .locations button');
 await openConversation('Make the brand colour');
 await markUndoable('r_seed21');
-await shot('undo-available', '.result-foot >> text=Undo turn');
+await shot('undo-available', '.turn-changes-actions >> text=Undo all');
 // The follow-ups thread, with its one change still the newest step in undo history.
 await openConversation('Can you make that button not solid green');
 await markUndoable('r_seed62');

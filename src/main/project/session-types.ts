@@ -50,6 +50,17 @@ export interface HistoryEntry {
    * entry is applied, that run's turn reads as undone. Never on the AI run's own entry, which `runId` names.
    */
   revertsRunId?: string;
+  /**
+   * The changes of an AI run's step this entry took back on their own (#4549), by their keys (turn-review.ts turnRows),
+   * keeping the run's other changes: while this entry is applied, those changes read as undone. The entry that takes
+   * back the last of them takes back the whole run, and has `revertsRunId` too.
+   */
+  revertsItems?: { runId: string; keys: string[] };
+  /**
+   * On an AI run's step, the changes of it the author chose to keep when asked to review them (#4549), by their keys.
+   * Only a record of that choice: it changes nothing in the project, and no Undo or Redo changes it.
+   */
+  kept?: string[];
   /** The live-session guest who made this change, by the name the host let them in under (#765); on an AI step, the guest the AI ran for (#769). */
   guestName?: string;
   /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
@@ -121,8 +132,11 @@ export interface HistoryFile {
   revision?: number;
 }
 
-/** Where an AI run's step stood when History let it go: still in the site, or undone. */
-export type DroppedRun = 'applied' | 'undone';
+/**
+ * Where an AI run's step stood when History let it go: still in the site, or undone; `partly` in the site with some
+ * of its changes undone on their own (#4549), as a step History let go applied had taken them back.
+ */
+export type DroppedRun = 'applied' | 'undone' | 'partly';
 
 /** The AI run holding the project (ProjectSession.activeRun): its checkpoint, and what it has written. */
 export interface ActiveRunInfo {
@@ -209,6 +223,8 @@ export interface CommitOptions {
   history?: boolean;
   /** The AI run this change takes back on its own (see HistoryEntry.revertsRunId). */
   revertsRunId?: string;
+  /** The changes of an AI run this change takes back on their own (see HistoryEntry.revertsItems). */
+  revertsItems?: { runId: string; keys: string[] };
   /** The live-session guest the change is from (see HistoryEntry.guestName), and their admission (HistoryEntry.guestGrant). */
   guestName?: string;
   guestGrant?: string;

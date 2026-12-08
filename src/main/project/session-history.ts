@@ -144,7 +144,11 @@ function noteDropped(h: HistoryFile, dropped: Array<HistoryEntry | null | undefi
   const runs = dropped.flatMap((e): Array<[string, DroppedRun]> => {
     if (!e || typeof e !== 'object') return [];
     if (typeof e.runId === 'string' && e.runId) return [[e.runId, status]];
-    return status === 'applied' && typeof e.revertsRunId === 'string' && e.revertsRunId ? [[e.revertsRunId, 'undone']] : [];
+    if (status !== 'applied') return [];
+    if (typeof e.revertsRunId === 'string' && e.revertsRunId) return [[e.revertsRunId, 'undone']];
+    // One that took some of a run back (#4549) leaves the rest of it in the site.
+    const part = e.revertsItems;
+    return part && typeof part === 'object' && typeof part.runId === 'string' && part.runId ? [[part.runId, 'partly']] : [];
   });
   if (!runs.length) return;
   const map: Record<string, DroppedRun> = { ...h.droppedRuns };
@@ -336,6 +340,9 @@ export function recordStep(
       coalesceKey: opts.coalesceKey,
       runId: opts.runId,
       ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
+      ...(opts.revertsItems?.keys.length
+        ? { revertsItems: { runId: opts.revertsItems.runId, keys: [...opts.revertsItems.keys].sort() } }
+        : {}),
       ...(opts.guestName ? { guestName: opts.guestName } : {}),
       ...(opts.guestName && opts.guestGrant ? { guestGrant: opts.guestGrant } : {}),
       ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: structuredClone(opts.guestAccess) } : {}),
@@ -980,6 +987,8 @@ export function historyInfo(session: HistoryHost) {
       applied: i < h.cursor,
       runId: e.runId,
       ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}),
+      ...(e.revertsItems ? { revertsItems: { runId: e.revertsItems.runId, keys: [...e.revertsItems.keys] } } : {}),
+      ...(e.source === 'ai' && e.kept?.length ? { kept: [...e.kept] } : {}),
       ...(e.guestName ? { guestName: e.guestName } : {}),
       ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {})
     })),

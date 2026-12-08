@@ -701,7 +701,10 @@ export function readChat(): ShownChat {
     if (card) {
       const qualifiers = text(card.querySelector('.result-qualifiers'));
       const standing = text(card.querySelector('.result-standing'));
-      const changes = all(card, 'ul.changes > li, ul[aria-label="Changes that were reverted"] > li').map(text);
+      // A turn's changes are one row each, named, while History holds them (#4549); otherwise as the turn said them.
+      const changes = all(card, 'ul.changes > li, ul[aria-label="Changes that were reverted"] > li, ul.turn-rows > li .turn-row-name').map(
+        text
+      );
       m.result = {
         status: classes(card).find((c) => c !== 'result-card' && c !== 'settled' && c !== 'reverted') ?? '',
         heading: text(card.querySelector('.result-title')),
@@ -709,8 +712,8 @@ export function readChat(): ShownChat {
         summary: text(card.querySelector('.result-summary')),
         ...(standing ? { standing } : {}),
         ...(changes.length ? { changes } : {}),
-        // What the card offers, whether or not its panel is in sight.
-        buttons: all(card, '.result-foot button').map(text)
+        // What the card offers, whether or not its panel is in sight: Undo all and Keep all over its changes too.
+        buttons: all(card, '.turn-changes-actions button, .result-foot button').map(text)
       };
     }
     // A turn that only answered has no card: its words lead, and its outcome is the line under them.

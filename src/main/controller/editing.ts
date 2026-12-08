@@ -5,6 +5,7 @@
 import { app } from 'electron';
 import type {
   AiTurnCaptures,
+  AiTurnChanges,
   AiTurnReview,
   SavedInsertPlace,
   SavedInsertResult,
@@ -324,10 +325,26 @@ export class EditingCoordinator {
   }
 
   /** What an AI turn's History step changed and what came after it (see ProjectSession.reviewAiEntry), in the opening `key`. */
-  async reviewAiTurn(entryId: string, key: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
+  async reviewAiTurn(entryId: string, key: string, items?: string[]): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
-    return s.reviewAiEntry(entryId);
+    return s.reviewAiEntry(entryId, items);
+  }
+
+  /** AI turn `entryId`'s changes, one row each (see ProjectSession.aiTurnChanges), in the opening `key` only (#4549). */
+  async aiTurnChanges(entryId: string, key: string): Promise<AiTurnChanges> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { state: 'unavailable', message: 'That project is no longer open.' };
+    return s.aiTurnChanges(entryId);
+  }
+
+  /** Keep AI turn `entryId`'s changes `items` (see ProjectSession.keepAiItems), in the opening `key` only (#4549). */
+  async keepAiTurnChanges(entryId: string, items: string[], key: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
+    if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    return s.keepAiItems(entryId, items);
   }
 
   /**
@@ -345,7 +362,7 @@ export class EditingCoordinator {
   }
 
   /** Take an AI turn back on its own as reviewed (see ProjectSession.revertAiEntry), in the opening `key` only. */
-  revertAiTurn(entryId: string, expected: { revision: number; history: string }, key: string): Promise<ApplyResult> {
+  revertAiTurn(entryId: string, expected: { revision: number; history: string }, key: string, items?: string[]): Promise<ApplyResult> {
     if (!this.context.session || !key || this.peers.lifecycle.workspaceKey !== key)
       return Promise.resolve({
         ok: false,
@@ -359,7 +376,7 @@ export class EditingCoordinator {
         revision: this.context.session.revision,
         error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true }
       });
-    return this.context.session.revertAiEntry(entryId, expected);
+    return this.context.session.revertAiEntry(entryId, expected, items);
   }
 
   /**

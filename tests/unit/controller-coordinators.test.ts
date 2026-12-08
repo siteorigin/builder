@@ -198,6 +198,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'redo',
       'undoEntry',
       'reviewAiTurn',
+      'aiTurnChanges',
+      'keepAiTurnChanges',
       'aiTurnCaptures',
       'revertAiTurn',
       'stepHistory',
