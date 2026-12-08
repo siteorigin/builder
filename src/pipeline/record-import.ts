@@ -2,7 +2,8 @@
  * Records from a spreadsheet or JSON file, into a collection (#1917), and a collection's entries out to a spreadsheet.
  *
  * The author maps each of the file's columns to an entry's title, slug, excerpt, status (published or draft),
- * publication or revision date or author, to one of the collection's groupings (its terms named between commas, each
+ * publication or revision date or byline (its credits between semicolons, the site's authors as `@` and their ID or
+ * slug), to one of the collection's groupings (its terms named between commas, each
  * matched by name or ID and made when the grouping has none of that name), or to one of the collection's custom fields
  * that holds text a spreadsheet can carry (text, a number, a yes or no, a choice, a date, a link, formatted text
  * written in Markdown, or the entries a reference field names, by slug or ID); pictures and galleries are chosen in the editor. A record whose slug cell names
@@ -16,11 +17,12 @@
  * record and column, before anything changes.
  */
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
+import { AUTHOR_ID_RE, authorWithSlug, entryCreditsProblem, isProfileCredit, projectAuthors } from '@shared/authors';
 import type {
   Collection,
   CollectionFieldSchema,
   CollectionTaxonomy,
+  EntryAuthorCredit,
   EntryDoc,
   LinkValue,
   ProjectState,
@@ -278,8 +280,11 @@ function termsText(taxonomy: CollectionTaxonomy, entry: EntryDoc, taxonomyId: st
  * quote of its own) when its closing quote ends it. Anything else (an unclosed quote, text after the closing one) is
  * taken as written, up to the next comma.
  */
-function splitTerms(text: string): string[] {
-  const names: string[] = [];
+const splitTerms = (text: string): string[] => splitQuoted(text, ',').map((p) => p.text);
+
+/** The parts of `text` between `sep`s, as splitTerms reads them, each saying whether it was in double quotes. */
+function splitQuoted(text: string, sep: string): Array<{ text: string; quoted: boolean }> {
+  const parts: Array<{ text: string; quoted: boolean }> = [];
   const space = (i: number) => i < text.length && /\s/.test(text[i]);
   let i = 0;
   while (i <= text.length) {
@@ -294,19 +299,82 @@ function splitTerms(text: string): string[] {
       }
       let k = j + 1;
       while (space(k)) k++;
-      if (j < text.length && (k >= text.length || text[k] === ',')) {
-        names.push(name.trim());
+      if (j < text.length && (k >= text.length || text[k] === sep)) {
+        parts.push({ text: name.trim(), quoted: true });
         i = k + 1;
         continue;
       }
     }
-    const comma = text.indexOf(',', i);
-    const end = comma < 0 ? text.length : comma;
-    names.push(text.slice(i, end).trim());
+    const at = text.indexOf(sep, i);
+    const end = at < 0 ? text.length : at;
+    parts.push({ text: text.slice(i, end).trim(), quoted: false });
     i = end + 1;
   }
-  return names;
+  return parts;
 }
+
+/** Between two credits of a byline's cell. */
+const CREDIT_JOIN = '; ';
+
+/**
+ * An entry's byline as a spreadsheet's cell holds it (#4334): its credits in order, between semicolons, an author of
+ * the site's directory as `@` and their ID (`@au_ana12345`, which a renamed author or a changed slug keeps), a name
+ * written out as it is written ("Smith, Jane" one name). A name that would read as something else (one with a semicolon
+ * or a double quote in it, or starting with `@` or an apostrophe) is written in double quotes, a quote in it doubled.
+ * Reading the cell back (bylineCredits) gives the same credits.
+ */
+function bylineCell(entry: EntryDoc): string {
+  const credits: unknown[] = Array.isArray(entry.authors) ? entry.authors : [];
+  return credits
+    .flatMap((c) => {
+      if (isProfileCredit(c)) return [`@${c.authorId}`];
+      const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
+      const name = typeof credit === 'string' ? credit.trim() : '';
+      if (!name) return [];
+      return [/[;"]/.test(name) || /^[@']/.test(name) ? `"${name.replace(/"/g, '""')}"` : name];
+    })
+    .join(CREDIT_JOIN);
+}
+
+/**
+ * The credits a byline's cell gives (#4334), as bylineCell writes them: between semicolons, `@` and an author's ID or
+ * their slug (as typed by hand: `@ana-ruiz`) for an author of the site's directory, and anything else (in double quotes
+ * taken whole) a name written out. An author the directory lacks is refused, never added; one the entry already
+ * credits reads back as it is, even when the directory has lost them (a hand edit Project health names). A quote left
+ * open, or text after a closing one, is refused rather than read as some other names, and so is a cell of semicolons
+ * alone: a blank cell is the one that credits no one.
+ */
+function bylineCredits(state: ProjectState, text: string, current: readonly unknown[]): EntryAuthorCredit[] {
+  const authors = projectAuthors(state);
+  const credits: EntryAuthorCredit[] = [];
+  for (const part of splitQuoted(text, ';')) {
+    const said = part.text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+    if (!said) continue;
+    if (!part.quoted && said.startsWith('"'))
+      return refuse(`in “${said.slice(0, 40)}”, a name in double quotes needs its closing quote just before the next semicolon`);
+    if (!part.quoted && said.startsWith('@') && said.length > 1) {
+      const ref = said.slice(1).trim();
+      const credited = current.some((c) => isProfileCredit(c) && c.authorId === ref);
+      const id = AUTHOR_ID_RE.test(ref) && (Object.hasOwn(authors, ref) || credited) ? ref : authorWithSlug(authors, ref)?.id;
+      if (!id)
+        return refuse(
+          `the site’s author directory has no author ${AUTHOR_ID_RE.test(ref) ? ref : `with the slug “${ref.slice(0, 40)}”`}: write a name starting with @ in double quotes`
+        );
+      credits.push({ authorId: id });
+      continue;
+    }
+    if (said.length > AUTHOR_MAX) return refuse(`the author “${said.slice(0, 40)}…” is longer than ${AUTHOR_MAX} characters`);
+    credits.push({ credit: said });
+  }
+  if (!credits.length) return refuse('it names no one between its semicolons: leave the cell blank to credit no one');
+  const problem = entryCreditsProblem(credits);
+  if (problem) return refuse(problem.charAt(0).toLowerCase() + problem.slice(1).replace(/\.$/, ''));
+  return credits;
+}
+
+/** Whether two bylines credit the same, in the same order. */
+const sameCredits = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a.length === b.length && a.every((c, i) => JSON.stringify(c) === JSON.stringify(b[i]));
 
 /**
  * Collection `collectionId`'s entries as a spreadsheet's rows: a header row (`slug`, `title`, `excerpt`, `status`,
@@ -335,8 +403,8 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
     e.draft === false ? 'published' : 'draft',
     e.publishedAt ?? '',
     e.updatedAt ?? '',
-    // Its byline as one line (#4327), which reads back as it is: the same cell changes nothing.
-    asText(entryByline(state, e)),
+    // Its byline, credit by credit (#4334), which reads back as it is: the same cell changes nothing.
+    asText(bylineCell(e)),
     ...taxonomies.map(([id, t]) => asText(termsText(t, e, id))),
     ...fields.map(([name, schema]) => cell(schema, own(e.values ?? {}, name)))
   ]);
@@ -857,29 +925,21 @@ export function planRecordImport(
       const day = reading(columnOf('publishedAt'), () => dayValue(publishedCell));
       if (day !== undefined && day !== entry?.publishedAt) op.publishedAt = day;
     }
-    // The revision date and the author: a blank one clears what the entry has.
+    // The revision date: a blank one clears what the entry has.
     const updatedCell = cell(columnOf('updatedAt'));
     if (updatedCell !== undefined) {
       const day = isBlank(updatedCell) ? '' : reading(columnOf('updatedAt'), () => dayValue(updatedCell));
       if (day !== undefined && day !== (entry?.updatedAt ?? '')) op.updatedAt = day || null;
     }
-    // The byline is one name written out (#4327). One that credits an author of the site's directory, or several
-    // names, reads back as the file wrote it, changing nothing; any other cell would lose who each one is.
+    // The byline, credit by credit as bylineCell writes it (#4334): a blank cell credits no one, and the credits the
+    // entry already gives, in its order, change nothing.
     const authorCell = cell(columnOf('author'));
     if (authorCell !== undefined) {
-      const read = isBlank(authorCell) ? '' : reading(columnOf('author'), () => textCell(authorCell, 'the author is text'));
-      const author = read?.replace(/\s+/g, ' ').trim();
-      // Compared as the sheet shows it: its byline as one line, so a cell exported unchanged reads back as no change.
-      const shown = entry ? entryByline(state, entry) : '';
-      if (author !== undefined && entry && soleWrittenCredit(entry) === null) {
-        if (author !== shown)
-          problem(
-            columnOf('author'),
-            'the entry credits an author of the site’s author directory or several names, which the Author column cannot change. Leave the cell as it was exported, or leave the column out'
-          );
-      } else if (author !== undefined && author.length > AUTHOR_MAX)
-        problem(columnOf('author'), `the author is longer than ${AUTHOR_MAX} characters`);
-      else if (author !== undefined && author !== shown) op.authors = writtenCredits(author);
+      const current: unknown[] = entry && Array.isArray(entry.authors) ? entry.authors : [];
+      const credits = isBlank(authorCell)
+        ? []
+        : reading(columnOf('author'), () => bylineCredits(state, textCell(authorCell, 'the author is text'), current));
+      if (credits !== undefined && !sameCredits(credits, current)) op.authors = credits.length ? credits : null;
     }
     // A new entry from a record is credited only as the record says, never to its collection's default author.
     if (!entry && op.authors === undefined) op.authors = null;

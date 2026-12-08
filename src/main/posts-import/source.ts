@@ -30,6 +30,15 @@ export interface SourceTerm {
   slug?: string;
 }
 
+/**
+ * One name of a post's byline as the source writes it, with the ID of the site's author the source says it is
+ * (a Markdown copy's `siteorigin_author_profiles`, #4334): the plan credits that author only when the site has them.
+ */
+export interface SourceCredit {
+  name: string;
+  authorId?: string;
+}
+
 /** A link in a post's text to another post of the same import: its target is the other post's key. */
 export const POST_LINK_PREFIX = 'post:';
 /** A link in a post's or page's text to a page of the same import (#1847): its target is that page's key. */
@@ -80,7 +89,13 @@ export interface SourcePost {
   draftReason?: string;
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
+  /** Its author's name, for a source that gives one (WordPress). */
   author?: string;
+  /**
+   * Its byline in order, for a source that gives several names (a Markdown file's `author` or `authors`, #4334): each
+   * name as written, with the ID of the site author the file says it is, when it says so.
+   */
+  credits?: SourceCredit[];
   /** A WordPress author's slug, which their archive's address (`/author/<slug>/`) spells. */
   authorSlug?: string;
   /** YYYY-MM-DD it was last revised, when the source says. */

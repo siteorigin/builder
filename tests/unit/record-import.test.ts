@@ -1214,7 +1214,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
       'Row 2, status: “maybe” is not published or draft.',
       'Row 2, publishedAt: “03/02/2025” is not a date written YYYY-MM-DD, such as 2026-11-18.',
       'Row 2, updatedAt: “2025-02-30” is not a date written YYYY-MM-DD, such as 2026-11-18.',
-      'Row 2, author: the author is longer than 80 characters.',
+      `Row 2, author: the author “${'x'.repeat(40)}…” is longer than 80 characters.`,
       `Row 2, categories: “${'y'.repeat(40)}…” is longer than 80 characters, the most a term’s name can have.`,
       'Row 3, status: “yes” is not published or draft.'
     ]);

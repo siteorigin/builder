@@ -274,7 +274,10 @@ describe('an entry’s byline', () => {
     expect(generateRssFeed(s)).toContain(`<dc:creator>${xmlText(byline)}</dc:creator>`);
     expect(generateRssFeed(s)).not.toContain('<Studio>');
     expect(entryMetadata(s, 'posts', 'en_one')?.author).toBe(byline);
-    expect(entryMarkdown(s, 'posts', 'en_one')?.text).toContain(`author: ${yamlString(byline)}`);
+    // The Markdown copy lists each name, and says apart which is the site's author (#4334).
+    expect(entryMarkdown(s, 'posts', 'en_one')?.text).toContain(
+      `authors:\n  - "Ana Ruiz"\n  - ${yamlString('Bell & "Co" <Studio>')}\nsiteorigin_author_profiles:\n  - "1 ${A} Ana Ruiz"\n`
+    );
   });
 
   it('is written as one name from a single line, and read back as one only when it is one name written out', () => {
@@ -464,16 +467,27 @@ describe('a spreadsheet of a collection’s records', () => {
   };
   const authorColumn = (rows: string[][]) => rows[0].indexOf('author');
 
-  it('reads back its own export as no change to anyone’s byline, however long or credited', () => {
+  it('reads back its own export as no change to anyone’s byline, however long or credited (#4334)', () => {
     const s = talks();
     const sheet = collectionSheet(s, 'talks');
+    // Each credit in order between semicolons, an author as @ and their ID (the cell guarded as text), a name as written.
     expect(sheet.slice(1).map((r) => r[authorColumn(sheet)])).toEqual(
-      expect.arrayContaining(['Ana Ruiz', `Ana Ruiz, ${'x'.repeat(80)}`, ''])
+      expect.arrayContaining(['Ana  Ruiz', `'@${A}; ${'x'.repeat(80)}`, ''])
     );
     const p = plan(s, sheet);
     expect(p.problems).toEqual([]);
     expect(p.records.filter((r) => 'authors' in r.op)).toEqual([]);
-    // A name changed in its cell is written as one name.
+    // Into the same collection emptied, every byline comes back as it was, in its order.
+    const empty = structuredClone(s);
+    empty.collections.talks.entries = {};
+    delete empty.collections.talks.settings.entryOrder;
+    const made = applyOperations(
+      empty,
+      plan(empty, sheet).records.map((r) => r.op)
+    ).state;
+    const bySlug = (state: ProjectState, slug: string) => Object.values(state.collections.talks.entries).find((e) => e.slug === slug)!;
+    for (const slug of ['spaced', 'mixed', 'unsigned']) expect(bySlug(made, slug).authors, slug).toEqual(bySlug(s, slug).authors);
+    // A name changed in its cell is written as that name.
     const col = authorColumn(sheet);
     const row = sheet.findIndex((r) => r.includes('spaced'));
     const renamed = plan(
@@ -485,15 +499,56 @@ describe('a spreadsheet of a collection’s records', () => {
     ]);
   });
 
-  it('refuses a changed or emptied byline that credits an author, and credits a new record only as it says', () => {
+  it('reorders, clears and credits the site’s authors as a cell says, never adding one (#4334)', () => {
     const s = talks();
     const sheet = collectionSheet(s, 'talks');
     const col = authorColumn(sheet);
     const row = sheet.findIndex((r) => r.includes('mixed'));
-    for (const cell of ['Ana Ruiz', '']) {
-      const edited = sheet.map((r, i) => (i === row ? r.map((c, j) => (j === col ? cell : c)) : r));
-      expect(plan(s, edited).problems.join(' '), JSON.stringify(cell)).toMatch(/credits an author of the site’s author directory/);
-    }
+    const withCell = (cell: string) =>
+      plan(
+        s,
+        sheet.map((r, i) => (i === row ? r.map((c, j) => (j === col ? cell : c)) : r))
+      );
+    const credits = (cell: string) => {
+      const p = withCell(cell);
+      expect(p.problems, cell).toEqual([]);
+      return p.records.find((r) => r.op.type === 'entry.update' && 'authors' in r.op && r.op.entryId === 'en_mixed')?.op;
+    };
+    const long = 'x'.repeat(80);
+    expect(credits(`${long}; @${A}`)).toMatchObject({ authors: [{ credit: long }, { authorId: A }] });
+    // Blank clears the byline; an author typed by their slug, in any case, is that author.
+    expect(credits('')).toMatchObject({ authors: null });
+    expect(credits('@Ben-Ong;  Smith, Jane ; @ana-ruiz')).toMatchObject({
+      authors: [{ authorId: B }, { credit: 'Smith, Jane' }, { authorId: A }]
+    });
+    // A name that starts with @, or holds a semicolon or quotes, is written in double quotes and read back whole.
+    expect(credits('"@nobody"; "Bell; ""Co"""; \'Tis')).toMatchObject({
+      authors: [{ credit: '@nobody' }, { credit: 'Bell; "Co"' }, { credit: "'Tis" }]
+    });
+    const back = structuredClone(s);
+    back.collections.talks.entries.en_mixed.authors = [{ credit: '@nobody' }, { credit: 'Bell; "Co"' }, { credit: "''=1" }];
+    const exported = collectionSheet(back, 'talks');
+    expect(exported[row][col]).toBe('"@nobody"; "Bell; ""Co"""; "\'\'=1"');
+    expect(plan(back, exported).records.filter((r) => 'authors' in r.op)).toEqual([]);
+    // An author the directory lacks, a credit twice and more than an entry takes are each refused, by row and column.
+    const said = (cell: string) => withCell(cell).problems.join(' ');
+    expect(said('@nobody')).toMatch(/Row \d+, author: the site’s author directory has no author with the slug “nobody”/);
+    expect(said('@au_zzzz9999')).toMatch(/has no author au_zzzz9999/);
+    expect(said(`@${A}; @ana-ruiz`)).toMatch(/credits au_aaaa1111 twice/);
+    expect(said('Ana; ana')).toMatch(/credits “ana” twice/);
+    // A quote left open, or a cell of semicolons alone, is refused rather than read as other names, or as no one.
+    expect(said('"Bell; Co')).toMatch(/in “"Bell”, a name in double quotes needs its closing quote/);
+    expect(said('"Bell" Co; Ana')).toMatch(/needs its closing quote/);
+    expect(said(' ; ;')).toMatch(/names no one between its semicolons: leave the cell blank/);
+    // An author the directory has lost (a hand edit) reads back as the entry credits them, and nowhere else.
+    const lost = structuredClone(s);
+    delete lost.authors!.authors[A];
+    const unchanged = plan(lost, collectionSheet(lost, 'talks'));
+    expect(unchanged.problems).toEqual([]);
+    expect(unchanged.records.filter((r) => 'authors' in r.op)).toEqual([]);
+    const elsewhere = sheet.map((r, i) => (r.includes('spaced') ? r.map((c, j) => (j === col ? `'@${A}` : c)) : r));
+    expect(plan(lost, elsewhere).problems.join(' ')).toMatch(/has no author au_aaaa1111/);
+    expect(said(Array.from({ length: 17 }, (_, i) => `Writer ${i}`).join('; '))).toMatch(/at most 16 authors/);
     // A new record with no author is credited to no one, never to the collection's default.
     const fresh = [sheet[0], sheet[0].map((h) => (h === 'title' ? 'Fresh record' : h === 'slug' ? 'fresh-record' : ''))];
     const made = plan(s, fresh);
@@ -505,6 +560,9 @@ describe('a spreadsheet of a collection’s records', () => {
     const created = Object.values(after.collections.talks.entries).find((e) => e.slug === 'fresh-record')!;
     expect(created).toBeDefined();
     expect(created.authors).toBeUndefined();
+    // Without the column, no byline changes.
+    const noAuthor = sheet.map((r) => r.filter((_, j) => j !== col));
+    expect(plan(s, noAuthor).records.filter((r) => 'authors' in r.op && r.op.type === 'entry.update')).toEqual([]);
   });
 });
 

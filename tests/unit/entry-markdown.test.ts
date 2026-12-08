@@ -66,6 +66,47 @@ describe('entryMarkdown', () => {
     expect(mediaOmitted).toBe(false);
   });
 
+  it('writes several credits in their order as `authors`, and which are the site’s authors apart (#4334)', () => {
+    const ana = (state: ProjectState) => {
+      state.authors = {
+        schemaVersion: 1,
+        authors: { au_ana12345: { id: 'au_ana12345', name: 'Ana  Ruiz', slug: 'ana-ruiz', retired: true } }
+      };
+      return state;
+    };
+    const mixed = ana(withEntry({ authors: [{ credit: '@handle; "Co"' }, { authorId: 'au_ana12345' }, { credit: 'Ana  Ruiz' }] }));
+    const many = front(copy({}, mixed).text);
+    // An author by the name the byline gives them; a name written out exactly as written.
+    const expected = { authors: ['@handle; "Co"', 'Ana Ruiz', 'Ana  Ruiz'], siteorigin_author_profiles: ['2 au_ana12345 Ana Ruiz'] };
+    expect(many.yaml).toMatchObject(expected);
+    expect(many.builder).toMatchObject(expected);
+    expect(many.yaml).not.toHaveProperty('author');
+    // One credit is `author`, an author's said apart all the same.
+    const one = front(copy({}, ana(withEntry({ authors: [{ authorId: 'au_ana12345' }] }))).text);
+    expect(one.yaml).toMatchObject({ author: 'Ana Ruiz', siteorigin_author_profiles: ['1 au_ana12345 Ana Ruiz'] });
+    expect(one.builder).toMatchObject({ author: 'Ana Ruiz', siteorigin_author_profiles: ['1 au_ana12345 Ana Ruiz'] });
+    // An author the directory has lost is left out, and the places count the names written.
+    const lost = front(
+      copy({}, ana(withEntry({ authors: [{ authorId: 'au_gone0000' }, { credit: 'Ben' }, { authorId: 'au_ana12345' }] }))).text
+    );
+    expect(lost.yaml).toMatchObject({ authors: ['Ben', 'Ana Ruiz'], siteorigin_author_profiles: ['2 au_ana12345 Ana Ruiz'] });
+    // Two authors of one name are each said at their own place.
+    const twins = withEntry({ authors: [{ authorId: 'au_alex1111' }, { authorId: 'au_alex2222' }] });
+    twins.authors = {
+      schemaVersion: 1,
+      authors: {
+        au_alex1111: { id: 'au_alex1111', name: 'Alex', slug: 'alex', retired: false },
+        au_alex2222: { id: 'au_alex2222', name: 'Alex', slug: 'alex-2', retired: false }
+      }
+    };
+    expect(front(copy({}, twins).text).builder).toMatchObject({
+      authors: ['Alex', 'Alex'],
+      siteorigin_author_profiles: ['1 au_alex1111 Alex', '2 au_alex2222 Alex']
+    });
+    // No site author, no list of them.
+    expect(front(copy({ authors: [{ credit: 'Ben' }, { credit: 'Cy' }] }).text).yaml).not.toHaveProperty('siteorigin_author_profiles');
+  });
+
   it('marks a draft, and leaves out what is not set', () => {
     const { yaml, builder } = front(copy({ draft: true }).text);
     expect(yaml).toEqual({ title: 'Copy me', slug: 'copy-me', date: '2026-03-04', draft: true });
