@@ -72,6 +72,22 @@ describe('dictation’s vocabulary', () => {
   });
 });
 
+describe('dictation’s vocabulary, at its edges', () => {
+  it('keeps apostrophes, symbols and marks: “She’ll” is not “Shell”, “C++” is never part of “C#”', () => {
+    expect(apply("She'll build it in the shell.", [{ word: 'Shell', heardAs: [] }])).toBe("She'll build it in the Shell.");
+    expect(apply('Use C++. Try C#.', [{ word: 'C#', heardAs: ['c'] }])).toBe('Use C++. Try C#.');
+    expect(apply('Add किरण now.', [{ word: 'Kiran', heardAs: ['किरण'] }])).toBe('Add Kiran now.');
+    expect(apply('Visit the cafe\u0301 page', [{ word: 'Café', heardAs: [] }])).toBe('Visit the Café page');
+  });
+
+  it('runs a word together from as many words as it was split into, and a trigger as long as it is', () => {
+    expect(apply('Open visual studio code', [{ word: 'VisualStudioCode', heardAs: [] }])).toBe('Open VisualStudioCode');
+    const trigger = 'please add the latest version of the terms of service to this page now';
+    expect(apply(`${trigger}.`, [], [{ trigger, text: 'TOS' }])).toBe('TOS');
+    expect(apply('two xboxes', [{ word: 'Xbox', heardAs: [] }])).toBe('two Xboxes');
+  });
+});
+
 describe('dictation’s snippets', () => {
   const snippets = [
     { trigger: 'my email', text: 'hello@example.com' },
@@ -82,12 +98,15 @@ describe('dictation’s snippets', () => {
     expect(apply('My email.', [], snippets)).toBe('hello@example.com');
     expect(apply('Make it blue. My email.', [], snippets)).toBe('Make it blue. hello@example.com');
     expect(apply('Make it blue, sign off', [], snippets)).toBe('Make it blue, Thanks,\nThe team');
+    expect(apply('My email?', [], snippets)).toBe('hello@example.com');
   });
 
   it('writes one after “insert” or “paste” anywhere, and leaves a trigger inside a sentence as words', () => {
     expect(apply('Insert my email.', [], snippets)).toBe('hello@example.com');
     expect(apply('Then paste sign off', [], snippets)).toBe('Then Thanks,\nThe team');
     expect(apply('Reply to paste my email now.', [], snippets)).toBe('Reply to hello@example.com now.');
+    // In the middle of a sentence, the sentence's full stop stays.
+    expect(apply('Reply to paste my email.', [], snippets)).toBe('Reply to hello@example.com.');
     expect(apply('Reply to my email.', [], snippets)).toBe('Reply to my email.');
     expect(apply('Insert the header', [], snippets)).toBe('Insert the header');
   });
@@ -96,6 +115,7 @@ describe('dictation’s snippets', () => {
     expect(applyVocabulary('Insert my email.', words([], snippets))).toEqual({ text: 'hello@example.com', exactStart: true });
     expect(applyVocabulary('iphone app', words([{ word: 'iPhone', heardAs: [] }]))).toEqual({ text: 'iPhone app', exactStart: true });
     expect(applyVocabulary('An iphone', words([{ word: 'iPhone', heardAs: [] }]))).toEqual({ text: 'An iPhone', exactStart: false });
+    expect(applyVocabulary(' iphone app', words([{ word: 'iPhone', heardAs: [] }]))).toEqual({ text: ' iPhone app', exactStart: true });
   });
 
   it('applies snippets and the vocabulary in one pass: what one writes is never changed by another', () => {
@@ -161,5 +181,13 @@ describe('a correction saved to the vocabulary', () => {
     ]);
     expect(addCorrection(v, 'elementer', 'Elementor')[1]).toEqual({ word: 'Elementor', heardAs: ['site oregon', 'elementer'] });
     expect(addCorrection([], 'jason', 'JSON')).toEqual([{ word: 'JSON', heardAs: ['jason'] }]);
+  });
+
+  it('keeps the newest mishearings when a word is heard as the most it can be', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `heard ${i}`);
+    const [term] = addCorrection([{ word: 'SiteOrigin', heardAs: many }], 'sight origin', 'SiteOrigin');
+    expect(term!.heardAs).toHaveLength(20);
+    expect(term!.heardAs.at(-1)).toBe('sight origin');
+    expect(term!.heardAs[0]).toBe('heard 1');
   });
 });

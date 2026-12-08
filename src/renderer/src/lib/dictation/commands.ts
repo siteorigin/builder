@@ -34,6 +34,9 @@ const normal = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** Whether `text` said on its own is a spoken command ("new line", "send"): a snippet can't be triggered by it (#4537). */
+export const isSpokenCommand = (text: string): boolean => COMMANDS.has(normal(text));
+
 /**
  * A clause ends at these: what a pause becomes in Whisper's text. Only before a space or the end, so a decimal ("0.5")
  * or an address ("example.com") stays whole.
@@ -91,12 +94,13 @@ export function parseDictation(text: string): DictationPart[] {
  * capitals and punctuation are kept.
  */
 export function joinDictated(before: string, words: string, after = '', keepCase = false): string {
-  let out = words.trim();
-  if (!out) return '';
+  // Spaces at the ends go (the spacing is worked out here); line breaks a snippet's text begins or ends with stay.
+  let out = words.replace(/^[^\S\n]+|[^\S\n]+$/g, '');
+  if (!out.trim()) return '';
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
   if (startsSentence && !keepCase) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
-  if (before !== '' && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
-  if (after !== '' && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
+  if (before !== '' && !out.startsWith('\n') && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
+  if (after !== '' && !out.endsWith('\n') && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;
 }

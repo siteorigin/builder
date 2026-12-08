@@ -184,18 +184,23 @@ export const DICTATION_SNIPPETS_MAX = 200;
 export const DICTATION_PHRASE_MAX = 80;
 export const DICTATION_SNIPPET_TEXT_MAX = 4000;
 
-/** A word or phrase as dictation compares it: lower case, letters and digits only, single spaces. */
+/** A word or phrase as dictation compares it: lower case, letters (with their marks) and digits only, single spaces. */
 export const spokenKey = (text: string): string =>
   text
+    .normalize('NFC')
     .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 
 /**
  * A vocabulary word as told apart from another: lower case, without its spaces and hyphens, its symbols kept ("C#" and
  * "C++" are two words; "Site Origin" and "siteorigin" are one).
  */
-export const dictationWordKey = (word: string): string => word.toLocaleLowerCase().replace(/[\s\-–]+/gu, '');
+export const dictationWordKey = (word: string): string =>
+  word
+    .normalize('NFC')
+    .toLocaleLowerCase()
+    .replace(/[\s\-–]+/gu, '');
 
 /** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
 const phrase = (v: unknown): string | null => {

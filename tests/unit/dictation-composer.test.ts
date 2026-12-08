@@ -81,6 +81,9 @@ describe('spoken commands', () => {
     expect(joinDictated("It's", 'blue')).toBe(' blue');
     expect(joinDictated('Make the', 'heading', 'bigger')).toBe(' heading ');
     expect(joinDictated('Make the', 'heading', '.')).toBe(' heading');
+    // A snippet's line breaks at its ends are kept, with no space put before or after them (#4537).
+    expect(joinDictated('Hi', '\n\nThanks,\nThe team\n\n', 'P.S.', true)).toBe('\n\nThanks,\nThe team\n\n');
+    expect(joinDictated('', '   ')).toBe('');
   });
 });
 

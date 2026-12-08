@@ -73,7 +73,8 @@ describe('a speech model’s row in Settings › Dictation', () => {
 });
 
 // @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
-const { DictationWordLists, heardAsList, snippetProblem, termProblem } = await import('../../src/renderer/src/panels/DictationWords');
+const { DictationWordLists, heardAsList, mergedHeardAs, snippetProblem, termProblem } =
+  await import('../../src/renderer/src/panels/DictationWords');
 
 describe('Settings › Dictation’s vocabulary and snippets (#4537)', () => {
   const lists = (dictation: object) => renderToStaticMarkup(createElement(DictationWordLists, dictation));
@@ -111,5 +112,46 @@ describe('Settings › Dictation’s vocabulary and snippets (#4537)', () => {
     expect(snippetProblem(snippets, 'sign off', '  ', null)).toMatch(/Type the text/);
     expect(snippetProblem(snippets, 'sign off', 'Thanks', null)).toBeNull();
     expect(heardAsList(' sight origin,, site  oregon ,')).toEqual(['sight origin', 'site oregon']);
+  });
+});
+
+describe('a vocabulary or snippet form saved after the lists changed (#4537)', () => {
+  it('keeps mishearings added to the word since the form opened, and drops only those the form took out', () => {
+    expect(mergedHeardAs(['site oregon'], [], ['sight origin'])).toEqual(['site oregon', 'sight origin']);
+    expect(mergedHeardAs(['b'], ['a', 'b'], ['a', 'b', 'c'])).toEqual(['b', 'c']);
+  });
+
+  it('refuses a spoken command as a trigger, and more mishearings than a word keeps', () => {
+    expect(snippetProblem([], 'New line', '<br>', null)).toBe('“New line” is a spoken command in the chat. Choose other words.');
+    expect(snippetProblem([], 'send', 'x', null)).toMatch(/spoken command/);
+    const many = Array.from({ length: 21 }, (_, i) => `h${i}`);
+    expect(termProblem([], 'SiteOrigin', null, many)).toMatch(/at most 20/);
+  });
+});
+
+describe('a mishearing Settings refuses, and a correction already known (#4537)', () => {
+  it('refuses a mishearing that is another word, or another word’s mishearing', () => {
+    const vocabulary = [
+      { word: 'Kristen', heardAs: [] },
+      { word: 'SiteOrigin', heardAs: ['sight origin'] }
+    ];
+    expect(termProblem(vocabulary, 'Kristin', null, ['kristen'])).toBe(
+      '“kristen” is a word in your vocabulary, so it can’t be a mishearing too.'
+    );
+    expect(termProblem(vocabulary, 'Site', null, ['Sight Origin'])).toBe('“Sight Origin” is already a mishearing of “SiteOrigin”.');
+    expect(termProblem(vocabulary, 'SiteOrigin', 1, ['sight origin', 'site oregon'])).toBeNull();
+  });
+
+  it('knows a correction dictation already makes, of a vocabulary word, or of a snippet’s words it was written with', async () => {
+    const { correctionKnown } = await import('../../src/renderer/src/lib/dictation/words');
+    const now = {
+      vocabulary: [{ word: 'JSON', heardAs: ['jason'] }],
+      snippets: [{ trigger: 'office', text: 'Jasonville office' }]
+    };
+    expect(correctionKnown({ heard: 'jason', word: 'JSON', written: 'Add jason.' }, now)).toBe(true);
+    const none = { vocabulary: [], snippets: now.snippets };
+    // An unrelated snippet holding the same letters says nothing about this phrase.
+    expect(correctionKnown({ heard: 'jason', word: 'JSON', written: 'Add jason.' }, none)).toBe(false);
+    expect(correctionKnown({ heard: 'Jasonville', word: 'Jacksonville', written: ' Jasonville office' }, none)).toBe(true);
   });
 });

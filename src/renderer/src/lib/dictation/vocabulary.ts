@@ -13,7 +13,7 @@
  * A run of words never reaches across a pause's punctuation, and a word with symbols in it ("C#", "C++") is matched
  * only by its mishearings, since its letters alone say another word.
  */
-import { dictationWordKey, spokenKey, type DictationSnippet, type DictationTerm } from '@shared/dictation';
+import { DICTATION_HEARD_AS_MAX, dictationWordKey, spokenKey, type DictationSnippet, type DictationTerm } from '@shared/dictation';
 
 export interface DictationWords {
   vocabulary: readonly DictationTerm[];
@@ -29,29 +29,34 @@ export interface VocabularyResult {
 /** The words "insert" and "paste" before a trigger: said to make it plain a snippet is wanted. */
 const PREFIXES = new Set(['insert', 'paste']);
 
-/** A word as Whisper writes one: letters and digits, joined by an apostrophe, hyphen, dot, @, underscore or plus. */
-const WORD = /[\p{L}\p{N}]+(?:['’\-.@_+][\p{L}\p{N}]+)*/gu;
+/**
+ * A word as Whisper writes one: letters (with their marks) and digits, joined by an apostrophe, hyphen, dot, @,
+ * underscore or plus, and the symbols a name can end with ("C++", "C#"), which keep it whole.
+ */
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\-.@_+][\p{L}\p{M}\p{N}]+)*[#+]*/gu;
 /** What may come between the words of one run: spaces and hyphens, never a pause's punctuation or a line break. */
 const JOIN = /^[ \t\-–]*$/u;
 /** Punctuation that ends a clause, as Whisper writes a pause. */
 const CLAUSE = /[.!?;:,…。！？]|\n/u;
 /** The full stop, question or exclamation mark ending a clause, taken with a snippet said as the whole of it. */
 const FULL_STOP = /^[.!?…。！？]+(?=\s|$)/u;
-/** A word written only with letters, digits, spaces, hyphens, apostrophes and dots: found by its letters alone. */
-const PLAIN = /^[\p{L}\p{N}\s\-–'’.]+$/u;
+/**
+ * Text of only letters, digits, spaces, hyphens, apostrophes and dots: a word written so is found with other capitals
+ * and spacing, and only words heard so are put right (never "C++", an address, or part of one).
+ */
+const PLAIN = /^[\p{L}\p{M}\p{N}\s\-–'’.]+$/u;
 /** Possessive and plural endings kept on a word put right, the longest first. */
 const ENDINGS = ["'s", '’s', 'es', 's'];
 
 interface Compiled {
   snippets: Map<string, string>;
   heard: Map<string, string>;
-  /** Each plain word by its letters and digits alone, lower case. */
+  /** Each plain word by its key without spaces or hyphens (dictationWordKey: "She'll" is not "Shell"). */
   exact: Map<string, string>;
   /** The most words a run can have and still be something here. */
   longest: number;
 }
 
-const compact = (key: string) => key.replace(/ /g, '');
 const wordCount = (key: string) => (key ? key.split(' ').length : 0);
 
 const compiled = new WeakMap<DictationWords, Compiled>();
@@ -70,10 +75,11 @@ function compile(v: DictationWords): Compiled {
   for (const t of v.vocabulary) {
     const key = spokenKey(t.word);
     if (!key) continue;
-    if (PLAIN.test(t.word) && !c.exact.has(compact(key))) {
-      c.exact.set(compact(key), t.word);
-      // Heard in as many words as it has, or split into one more ("SiteOrigin" as "site origin").
-      fit(wordCount(key) + 1);
+    const exact = dictationWordKey(t.word);
+    if (PLAIN.test(t.word) && !c.exact.has(exact)) {
+      c.exact.set(exact, t.word);
+      // Heard in as many words as it has, or split into a few more ("VisualStudioCode" as "visual studio code").
+      fit(wordCount(key) + 3);
     }
     for (const h of t.heardAs) {
       const hk = spokenKey(h);
@@ -83,7 +89,6 @@ function compile(v: DictationWords): Compiled {
       }
     }
   }
-  c.longest = Math.min(c.longest, 12);
   compiled.set(v, c);
   return c;
 }
@@ -134,16 +139,19 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
   };
 
   /** The word the run of `n` words from the `i`th is a mishearing or near miss of, or null. */
-  const word = (i: number, n: number): string | null =>
-    withEnding(said(i, n), (r) => {
+  const word = (i: number, n: number): string | null => {
+    const run = said(i, n);
+    if (!PLAIN.test(run)) return null;
+    return withEnding(run, (r) => {
       const key = spokenKey(r);
       if (!key) return null;
       const heard = c.heard.get(key);
       if (heard !== undefined) return heard;
       // Words run together only from words of two letters or more: "a part" is not "apart".
       if (n > 1 && key.split(' ').some((w) => w.length < 2)) return null;
-      return c.exact.get(compact(key));
+      return c.exact.get(dictationWordKey(r));
     });
+  };
 
   for (let i = 0; i < tokens.length;) {
     const longest = reach(i);
@@ -176,7 +184,8 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
 
 /**
  * The vocabulary with `heard` saved as a mishearing of `word` (#4537): added to the word when it is there (whatever
- * its capitals or spacing), else a new word; and no longer a mishearing of any other word.
+ * its capitals or spacing), else a new word; and no longer a mishearing of any other word. A word heard as many things
+ * already lets its oldest go, so the newest is always kept.
  */
 export function addCorrection(vocabulary: readonly DictationTerm[], heard: string, word: string): DictationTerm[] {
   const hk = spokenKey(heard);
@@ -186,7 +195,7 @@ export function addCorrection(vocabulary: readonly DictationTerm[], heard: strin
     const heardAs = t.heardAs.filter((h) => spokenKey(h) !== hk);
     if (dictationWordKey(t.word) !== wk) return heardAs.length === t.heardAs.length ? t : { ...t, heardAs };
     found = true;
-    return { ...t, heardAs: [...heardAs, heard] };
+    return { ...t, heardAs: [...heardAs, heard].slice(-DICTATION_HEARD_AS_MAX) };
   });
   return found ? next : [...next, { word, heardAs: [heard] }];
 }

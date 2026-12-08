@@ -25,6 +25,8 @@ export interface Correction {
   heard: string;
   /** The words as the author corrected them. */
   word: string;
+  /** The whole phrase as dictation wrote it, the corrected words among it. */
+  written: string;
 }
 
 export interface LearnerHost {
@@ -32,6 +34,11 @@ export interface LearnerHost {
   offer(c: Correction): () => void;
   /** Whether nothing would be learned from `c`: dictation writes it so already, or the words were the author's own. */
   known(c: Correction): boolean;
+  /**
+   * The conversation and the box's text now, when the learner is about to offer: a box changed meanwhile by other
+   * means (a queued message put back in it) holds none of the words it watched.
+   */
+  current?: () => { scope: string; text: string };
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => () => void;
 }
@@ -117,11 +124,13 @@ export function correctionOf(written: string, now: string): Correction | null {
   if (!h || !w) return null;
   // One more or fewer of a thing ("page" into "pages"): a change of mind, not of spelling.
   if (h !== w && ENDINGS.some((e) => h === w + e || w === h + e)) return null;
-  const termLike = /[\p{Lu}\p{N}]|[^\p{L}\p{N}\s'’]/u.test(word) || heardWords.length !== wordWords.length;
+  // A number changed ("8080" into "8081") is a value changed, never a word misheard.
+  if (!/\p{L}/u.test(heard) || !/\p{L}/u.test(word)) return null;
+  const termLike = /[\p{Lu}\p{N}]|[^\p{L}\p{M}\p{N}\s'’]/u.test(word) || heardWords.length !== wordWords.length;
   if (!termLike) return null;
   // Spelled much as it was heard: at most half its letters different ("sight origin" and "SiteOrigin", not "blue" and "Red").
   if (distance(h, w) > Math.max(1, Math.floor(Math.max(h.length, w.length) / 2))) return null;
-  return { heard, word };
+  return { heard, word, written };
 }
 
 export class CorrectionLearner {
@@ -130,20 +139,39 @@ export class CorrectionLearner {
   private scope: string | null = null;
   private watches: Watch[] = [];
   private timer: (() => void) | null = null;
+  /** An IME is composing in the box: what it shows is not yet typed, so nothing is offered until it ends. */
+  private composing = false;
 
   constructor(private readonly host: LearnerHost) {}
 
   /**
-   * Dictation changed the box from `prev` to `next`: wrote `written` (where it is in `next`), or took words out (a
-   * "scratch that"). Phrases it wrote inside are no longer as written; those after move along.
+   * Dictation changed the box from `prev` to `next`, putting `edit.text` in place of `[edit.start, edit.end)` of
+   * `prev`: words it wrote (watched from now), or words it took out (a "scratch that", `edit.text` empty). Phrases it
+   * changed inside are no longer as written; those after move along. Where the edit was is told, never worked out from
+   * the texts, which can't say which of two phrases the same an insertion went before.
    */
-  dictated(scope: string, prev: string, next: string, written?: { start: number; end: number; text: string }): void {
+  dictated(scope: string, prev: string, next: string, edit: { start: number; end: number; text: string }): void {
     this.follow(scope, prev);
-    const change = textChange(prev, next);
-    if (change) this.move(change, false);
+    const told = prev.slice(0, edit.start) + edit.text + prev.slice(edit.end) === next;
+    const change = told ? { start: edit.start, end: edit.end, nextEnd: edit.start + edit.text.length } : textChange(prev, next);
+    if (change && (change.end > change.start || change.nextEnd > change.start)) this.move(change, false);
     this.text = next;
-    if (written && written.text.trim())
-      this.watches.push({ start: written.start, end: written.end, written: written.text, at: this.now(), touched: false, withdraw: null });
+    if (told && edit.text.trim())
+      this.watches.push({
+        start: edit.start,
+        end: edit.start + edit.text.length,
+        written: edit.text,
+        at: this.now(),
+        touched: false,
+        withdraw: null
+      });
+  }
+
+  /** An IME's composing in the box began or ended: a correction is looked at once it ends. */
+  compose(on: boolean): void {
+    this.composing = on;
+    if (on) this.clearTimer();
+    else if (this.watches.some((w) => w.touched && !w.withdraw)) this.wait();
   }
 
   /**
@@ -156,10 +184,11 @@ export class CorrectionLearner {
       return;
     }
     const change = textChange(prev, next, caret);
-    this.text = next;
     if (!change) return;
+    // Moved against the text before the edit, where the phrases still are.
     if (history) this.move(change, false);
-    else if (this.move(change, true)) this.wait();
+    else if (this.move(change, true, next.slice(change.start, change.nextEnd)) && !this.composing) this.wait();
+    this.text = next;
   }
 
   /** The message is being sent: a correction made is looked at now, not after the pause. */
@@ -202,18 +231,24 @@ export class CorrectionLearner {
    * Moves the watched phrases for `change`. By hand (`byHand`), one inside a phrase (or at its edge, once the phrase is
    * being corrected) corrects it; otherwise it lets the phrase go. Whether one was corrected.
    */
-  private move(change: TextChange, byHand: boolean): boolean {
+  private move(change: TextChange, byHand: boolean, inserted = ''): boolean {
     const { start, end, nextEnd } = change;
     const delta = nextEnd - start - (end - start);
     let corrected = false;
     // Past the minute, a phrase not being corrected never will be.
     const now = this.now();
     this.watches = this.watches.filter((w) => w.touched || now - w.at <= LEARN_WINDOW_MS);
+    const text = this.text ?? '';
     for (const w of [...this.watches]) {
       const insertion = start === end;
-      const edge = insertion && (start === w.start || start === w.end);
-      const before = insertion ? start < w.start || (start === w.start && !(byHand && w.touched)) : end <= w.start;
-      const after = insertion ? start > w.end || (start === w.end && !(byHand && w.touched)) : start >= w.end;
+      // Typed at a phrase's edge, it goes on with the phrase's words when no space comes between: at its start once it
+      // is being corrected (a first word retyped), at its end also when it ends in a word ("Element" made "Elementor").
+      // Words typed after a space ("Then add a logo.") are words of their own.
+      const atStart = byHand && w.touched && !/\s$/u.test(inserted);
+      const atEnd = byHand && !/^\s/u.test(inserted) && (w.touched || /[\p{L}\p{M}\p{N}]$/u.test(text.slice(w.start, w.end)));
+      const edge = insertion && ((start === w.start && atStart) || (start === w.end && atEnd));
+      const before = insertion ? start < w.start || (start === w.start && !atStart) : end <= w.start;
+      const after = insertion ? start > w.end || (start === w.end && !atEnd) : start >= w.end;
       if (before) {
         w.start += delta;
         w.end += delta;
@@ -251,7 +286,13 @@ export class CorrectionLearner {
   /** Each phrase corrected and not yet offered: its correction offered, when it is one to learn. */
   private look(): void {
     const text = this.text;
-    if (text === null) return;
+    if (text === null || this.composing) return;
+    const now = this.host.current?.();
+    if (now && (now.scope !== this.scope || now.text !== text)) {
+      // The box was changed by other means since: none of what was watched is there as the learner knows it.
+      this.watches = [];
+      return;
+    }
     for (const w of this.watches) {
       if (!w.touched || w.withdraw) continue;
       const c = correctionOf(w.written, text.slice(w.start, w.end));

@@ -701,7 +701,8 @@ export function Chat() {
           });
           return () => dismissToast(id);
         },
-        known: (c) => correctionKnown(c)
+        known: (c) => correctionKnown(c),
+        current: () => ({ scope: getState().conversation?.id ?? '', text: shownDraft(selectChatDraft(getState())).text })
       })
   );
   useEffect(() => () => learner.dispose(), [learner]);
@@ -3607,9 +3608,12 @@ export function Chat() {
       const at = dictationPoint(shown);
       const words = make(shown.text.slice(0, at), shown.text.slice(at));
       if (!words || !dictatedEdit(at, at, words)) return null;
-      const written = { start: at, end: at + words.length, text: words };
-      learner.dictated(conversation?.id ?? '', shown.text, shownDraft(selectChatDraft(getState())).text, written);
-      return written;
+      learner.dictated(conversation?.id ?? '', shown.text, shownDraft(selectChatDraft(getState())).text, {
+        start: at,
+        end: at,
+        text: words
+      });
+      return { start: at, end: at + words.length, text: words };
     },
     before: () => {
       const shown = shownDraft(selectChatDraft(getState()));
@@ -3622,7 +3626,7 @@ export function Chat() {
       const shown = shownDraft(now).text;
       if (shown.slice(range.start, range.end) !== range.text) return false;
       if (!dictatedEdit(range.start, range.end, '')) return false;
-      learner.dictated(conversation?.id ?? '', shown, shownDraft(selectChatDraft(getState())).text);
+      learner.dictated(conversation?.id ?? '', shown, shownDraft(selectChatDraft(getState())).text, { ...range, text: '' });
       return true;
     },
     submit: () => {
@@ -3638,8 +3642,10 @@ export function Chat() {
     },
     submitNow: () => {
       if (asking) return;
-      if (!configured && !slashCommand(selectChatDraft(getState())))
-        return void toast('Connect an AI provider to send your message.', 'info');
+      // A spoken "send" sends a message: a command in the box (a snippet's text, say, #4537) runs only from the keyboard.
+      if (slashCommand(selectChatDraft(getState())))
+        return void toast('Saying “send” sends a message. To run the command, press Enter.', 'info');
+      if (!configured) return void toast('Connect an AI provider to send your message.', 'info');
       submitComposer();
     }
   };
@@ -4592,8 +4598,15 @@ export function Chat() {
                 if (!dictationWriting.current) dictation.edited();
                 if (!asking) mentionBox.input(e);
               }}
-              onCompositionStart={(e) => !asking && mentionBox.compositionStart(e)}
-              onCompositionEnd={() => mentionBox.compositionEnd()}
+              onCompositionStart={(e) => {
+                // What an IME shows while composing is not yet typed: no correction is offered from it (#4537).
+                learner.compose(true);
+                if (!asking) mentionBox.compositionStart(e);
+              }}
+              onCompositionEnd={() => {
+                mentionBox.compositionEnd();
+                learner.compose(false);
+              }}
               onCopy={(e) => !asking && mentionBox.copy(e, false)}
               onCut={(e) => !asking && mentionBox.copy(e, true)}
               onPaste={(e) => {
