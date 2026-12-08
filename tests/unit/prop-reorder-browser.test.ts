@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://prop-reorder.test';
@@ -106,6 +106,8 @@ describe.skipIf(!browserInstalled)('reordering in the Properties tab (#4532)', {
     await page.goto(`${SITE}/`);
     await page.locator('.schema-editor').waitFor();
   });
+  // A test that fails mid-drag must not leave the button down for the next.
+  afterEach(() => page.mouse.up());
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
@@ -135,7 +137,7 @@ describe.skipIf(!browserInstalled)('reordering in the Properties tab (#4532)', {
   it('moves a property by its grip, showing where it lands, as one change', async () => {
     await carry('Cards', '.schema-rows > .schema-row:first-child', 'top');
     await expect
-      .poll(() => page.locator('.schema-rows > .schema-row.drop-before .schema-row-title').allTextContents())
+      .poll(() => page.locator('.schema-rows > .schema-row.drop-before > .schema-row-head .schema-row-title').allTextContents())
       .toEqual(['Heading']);
     expect(await changes()).toBe(0);
     await page.mouse.up();
@@ -148,7 +150,9 @@ describe.skipIf(!browserInstalled)('reordering in the Properties tab (#4532)', {
 
   it('moves a property down to the end, with the line under the last row', async () => {
     await carry('Heading', '.schema-rows > .schema-row:last-child', 'bottom');
-    await expect.poll(() => page.locator('.schema-rows > .schema-row.drop-after .schema-row-title').allTextContents()).toEqual(['Cards']);
+    await expect
+      .poll(() => page.locator('.schema-rows > .schema-row.drop-after > .schema-row-head .schema-row-title').allTextContents())
+      .toEqual(['Cards']);
     await page.mouse.up();
     await expect.poll(names).toEqual(['size', 'cards', 'heading']);
     expect(await changes()).toBe(1);
