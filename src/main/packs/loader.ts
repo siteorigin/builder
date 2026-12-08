@@ -807,8 +807,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   const signed = read.signed;
   // SiteOrigin's own release: committed to this repository, or installed with a valid SiteOrigin release signature.
   const firstParty = root.source === 'bundled' || (root.source === 'user' && signed);
-  if (!licenseAllowed(m.license))
-    refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
+  if (!licenseAllowed(m.license)) refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
   await checkComponents(m, root.source, reviewed, signed);
   checkStaticHtml(m);
