@@ -19,6 +19,8 @@ export interface ColumnGridSettings {
   opacity: number;
   /** Each column's number at its top. */
   numbers: boolean;
+  /** Whether the canvas's resize and split handles snap to the columns (#4895): kept here for them to read. */
+  snap: boolean;
 }
 
 export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
@@ -28,7 +30,8 @@ export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
   maxWidth: null,
   color: '#ff4d6d',
   opacity: 12,
-  numbers: false
+  numbers: false,
+  snap: false
 };
 
 /** What each setting may be. A size is in CSS pixels at the page's own scale, whatever the zoom. */
@@ -71,7 +74,8 @@ export function parseColumnGridSettings(raw: unknown): ColumnGridSettings {
       typeof o.opacity === 'number' && Number.isFinite(o.opacity)
         ? Math.min(max, Math.max(min, Math.round(o.opacity)))
         : COLUMN_GRID_DEFAULTS.opacity,
-    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers
+    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers,
+    snap: typeof o.snap === 'boolean' ? o.snap : COLUMN_GRID_DEFAULTS.snap
   };
 }
 

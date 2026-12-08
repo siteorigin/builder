@@ -89,14 +89,15 @@ describe('the column grid', () => {
     expect(parseColumnGridSettings(null)).toEqual(COLUMN_GRID_DEFAULTS);
     expect(parseColumnGridSettings('nonsense')).toEqual(COLUMN_GRID_DEFAULTS);
     expect(
-      parseColumnGridSettings({ columns: 99, gutter: -5, margin: 12.6, maxWidth: 'wide', color: '#ABCDEF', opacity: 0, numbers: true })
-    ).toEqual({ columns: 24, gutter: 0, margin: 13, maxWidth: null, color: '#abcdef', opacity: 5, numbers: true });
+      parseColumnGridSettings({ columns: 99, gutter: -5, margin: 12.6, maxWidth: 'wide', color: '#ABCDEF', opacity: 0, numbers: true, snap: true })
+    ).toEqual({ columns: 24, gutter: 0, margin: 13, maxWidth: null, color: '#abcdef', opacity: 5, numbers: true, snap: true });
     expect(parseColumnGridSettings({ maxWidth: 50 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.min);
     expect(parseColumnGridSettings({ maxWidth: 1e9 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.max);
-    expect(parseColumnGridSettings({ color: 'red', opacity: Number.NaN, numbers: 'yes' })).toMatchObject({
+    expect(parseColumnGridSettings({ color: 'red', opacity: Number.NaN, numbers: 'yes', snap: 1 })).toMatchObject({
       color: COLUMN_GRID_DEFAULTS.color,
       opacity: COLUMN_GRID_DEFAULTS.opacity,
-      numbers: false
+      numbers: false,
+      snap: false
     });
   });
 });
@@ -139,8 +140,8 @@ describe('the column grid’s settings on this computer', () => {
   });
 
   it('are kept as they change, cleaned of anything out of range', () => {
-    store.setColumnGrid({ gutter: 16, opacity: 400, numbers: true });
-    const now = { ...COLUMN_GRID_DEFAULTS, columns: 6, gutter: 16, opacity: 100, numbers: true };
+    store.setColumnGrid({ gutter: 16, opacity: 400, numbers: true, snap: true });
+    const now = { ...COLUMN_GRID_DEFAULTS, columns: 6, gutter: 16, opacity: 100, numbers: true, snap: true };
     expect(store.getState().columnGrid).toEqual(now);
     expect(JSON.parse(kept.get('siteorigin.columnGrid')!)).toEqual(now);
     // Emptied back to the site's own.
