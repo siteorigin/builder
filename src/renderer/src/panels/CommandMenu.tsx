@@ -1937,8 +1937,10 @@ export function CommandMenu() {
     });
     if (!inView.length) return;
     setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
-    // The row now highlighted is the one Enter runs, and the one kept when the site's content joins the list.
+    // The row now highlighted is the one Enter runs, and the one kept when the site's content joins the list: an Enter
+    // held for the answer is let go, as a choice with the keys lets it go.
     setChosen(true);
+    heldEnter.current = null;
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
