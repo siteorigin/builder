@@ -253,25 +253,13 @@ describe('what a link comes to against the connected accounts', () => {
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [])])).toMatchObject({ state: 'not-found' });
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [], true)])).toMatchObject({ state: 'unchecked' });
     expect(matchHostingLink(vercel, 'static', [null])).toMatchObject({ state: 'unchecked' });
-    // A sign-in that may not list Workers: the Worker may be there unseen, never said to be missing, and checking again
-    // can't change that: allowing it can.
+    // A sign-in that may not list Workers: the Worker may be there unseen, never said to be missing.
     expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [site('shop', 'acc_b', 'pages')], false, ['worker'])])).toMatchObject({
-      state: 'permission',
+      state: 'unchecked',
       targets: []
     });
     // One that may not list Pages projects says nothing of a Worker.
     expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], false, ['pages'])])).toMatchObject({ state: 'not-found' });
-    // An account's own refusal counts for that account alone: not one the file doesn't name.
-    const refusing = (accountId: string): HostingLinkListing => ({
-      connectionId: 'hc_c',
-      accounts: [{ id: accountId, name: accountId, denied: ['worker'] }],
-      sites: []
-    });
-    expect(matchHostingLink(cfAccount, 'full', [refusing('acc_other')])).toMatchObject({ state: 'not-found' });
-    expect(matchHostingLink(cfAccount, 'full', [refusing('acc_b')])).toMatchObject({ state: 'permission' });
-    // A listing that failed may find it when checked again, whatever another refused.
-    expect(matchHostingLink(cfAccount, 'full', [null, refusing('acc_b')])).toMatchObject({ state: 'unchecked' });
-    expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], true), refusing('acc_b')])).toMatchObject({ state: 'unchecked' });
     // A Worker takes a full site alone.
     expect(matchHostingLink(cfAccount, 'static', [listing('hc_b', [site('shop', 'acc_b', 'worker')])])).toMatchObject({
       state: 'other-mode',

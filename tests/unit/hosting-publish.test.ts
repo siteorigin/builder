@@ -7275,6 +7275,20 @@ describe('a hosting link already in the project (#4561)', () => {
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: other.site.id } });
   });
 
+  it('never says a linked site is missing when an account may not list sites of its kind', async () => {
+    const { c, dir, host } = await site();
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    link(dir, '.netlify/state.json', JSON.stringify({ siteId: 'site-unseen' }));
+    expect(await c.hostingDetectLinks('static')).toMatchObject({ ok: true, links: [{ state: 'not-found' }] });
+    // The host lists no sites of the kind in an account the token may not use for them.
+    const real = host.adapter.listSites.bind(host.adapter);
+    host.adapter.listSites = async (token, signal) => {
+      const listed = await real(token, signal);
+      return { ...listed, accounts: listed.accounts.map((a) => (a.id === 'team_books' ? { ...a, denied: ['site' as const] } : a)) };
+    };
+    expect(await c.hostingDetectLinks('static')).toMatchObject({ ok: true, links: [{ state: 'unchecked', targets: [] }] });
+  });
+
   it('never gives a link file’s site to a project other than the one it was found in', async () => {
     const { c, dir } = await site();
     expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });

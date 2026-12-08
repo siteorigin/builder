@@ -141,10 +141,7 @@ export interface HostingLinkListing {
   accounts: HostingAccount[];
   sites: HostingSite[];
   partial?: boolean;
-  /**
-   * The kinds of target its sign-in could not list, for want of a permission (a Cloudflare sign-in that allows Pages
-   * alone). An account's own refusal is in `accounts[].denied`, and counts for that account alone.
-   */
+  /** The kinds of target it could not list, for want of a permission (a Cloudflare sign-in that allows Pages alone). */
   denied?: HostingTargetKind[];
 }
 
@@ -180,14 +177,9 @@ export function matchHostingLink(
       });
     }
   }
-  // A listing that failed or was cut short may have the site unseen: checked again, it may be found. Else one that may
-  // not list this kind (the sign-in's, or the account the file names) is said so: allowing it at the host finds it.
-  // Only then is the site said to be missing.
-  const denies = (l: HostingLinkListing): boolean =>
-    !!l.denied?.includes(hint.kind) ||
-    l.accounts.some((a) => a.denied?.includes(hint.kind) && (hint.accountId === undefined || a.id === hint.accountId));
-  if (!targets.length)
-    return none(!listings.every((l) => l && !l.partial) ? 'unchecked' : listings.some((l) => l && denies(l)) ? 'permission' : 'not-found');
+  // A listing that failed, was cut short, or may not list this kind may have the site unseen: never said to be missing.
+  const complete = listings.every((l) => l && !l.partial && !l.denied?.includes(hint.kind));
+  if (!targets.length) return none(complete ? 'not-found' : 'unchecked');
   // One site, through one connection, in the account the file names (Netlify's site ID names its account): imported
   // as it is. Otherwise the author says which, or confirms the one found without the account the file left out.
   const settled = targets.length === 1 && (hint.provider === 'netlify' || hint.accountId !== undefined);

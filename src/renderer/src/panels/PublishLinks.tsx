@@ -50,9 +50,7 @@ function linkLine(link: HostingDetectedLink, mode: HostingPublishMode): string {
     case 'not-found':
       return `${links}, which none of the ${host} accounts connected here has. Connect the account it is in, or choose another site below.`;
     case 'unchecked':
-      return `${links}, but ${host}’s sites couldn’t all be read, so it wasn’t found. Check again in a moment.`;
-    case 'permission':
-      return `${links}, but your ${host} sign-in doesn’t allow listing ${hostingKindNoun(link.hint.kind)}s, so it wasn’t found. Allow it under ${host} below, then check again.`;
+      return `${links}, but ${host}’s ${hostingKindNoun(link.hint.kind)}s couldn’t all be listed, so it wasn’t found. If your ${host} sign-in doesn’t allow listing them, allow it under ${host} below, then check again.`;
     case 'other-mode':
       return `${links}. A ${hostingKindNoun(link.hint.kind)} takes ${mode === 'full' ? 'a static site' : 'a site with a server'} only, so it can’t be used for this one.`;
   }
@@ -138,14 +136,14 @@ function LinkOffer({
           </button>
         </div>
       )}
-      {(link.state === 'not-connected' || link.state === 'not-found' || link.state === 'permission') && (
+      {(link.state === 'not-connected' || link.state === 'not-found' || link.state === 'unchecked') && (
         <div className="publish-link-actions">
           <button type="button" className="link-btn" disabled={disabled} onClick={() => onShowHost(link.hint.provider)}>
             Show {HOSTING_PROVIDER_LABELS[link.hint.provider]}
           </button>
         </div>
       )}
-      {(link.state === 'unchecked' || link.state === 'permission') && (
+      {link.state === 'unchecked' && (
         <div className="publish-link-actions">
           <button type="button" className="link-btn" disabled={disabled} onClick={onRecheck}>
             Check again

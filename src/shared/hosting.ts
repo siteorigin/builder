@@ -1491,12 +1491,11 @@ export interface HostingLinkHint {
  *   no account): the author chooses, or confirms the one, before anything is saved.
  * - `not-connected`: no account is connected to the provider here.
  * - `not-found`: no connected account has the site.
- * - `unchecked`: a listing failed or was cut short, so the site may be there unseen.
- * - `permission`: a connected account may not list targets of the kind (a Cloudflare sign-in allowing Pages alone), so
- *   the site may be there unseen until that is allowed at the host.
+ * - `unchecked`: a listing failed or was cut short, or a connected account may not list targets of the kind (a
+ *   Cloudflare sign-in allowing Pages alone), so the site may be there unseen: never said to be missing.
  * - `other-mode`: the target takes the other way of publishing (a Pages project a static site, a Worker a full one).
  */
-export type HostingLinkState = 'ready' | 'confirm' | 'not-connected' | 'not-found' | 'unchecked' | 'permission' | 'other-mode';
+export type HostingLinkState = 'ready' | 'confirm' | 'not-connected' | 'not-found' | 'unchecked' | 'other-mode';
 
 /** A link file found in the project, as Publish offers it: the targets it matches, each chosen as a listed site is. */
 export interface HostingDetectedLink {

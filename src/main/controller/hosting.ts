@@ -1664,10 +1664,12 @@ export class HostingPublishing {
               if (this.context.session !== s) return null;
               const r = await this.hostingListSites(provider, c.id).catch(() => null);
               if (!r?.ok) return null;
-              // The kinds its sign-in couldn't list for want of a permission: a site of one may be there unseen. (An
-              // account's own refusal is in its accounts, for the matcher to read for that account alone.)
+              // The kinds it couldn't list for want of a permission, the sign-in's or an account's: a site of one may be there
+              // unseen. (An account refused every kind is left out of the listing altogether, so any refusal counts.)
               const denied = HOSTING_PROVIDER_KINDS[provider].filter(
-                (k) => !!r.permissions?.some((need) => need.feature === HostingPublishing.kindFeature(k))
+                (k) =>
+                  r.accounts.some((a) => a.denied?.includes(k)) ||
+                  !!r.permissions?.some((need) => need.feature === HostingPublishing.kindFeature(k))
               );
               return {
                 connectionId: r.connectionId,
