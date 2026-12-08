@@ -651,9 +651,11 @@ describe('where a padding handle is drawn (#905)', () => {
     // A handle that drags across (.x) is the same square, not resized.
     expect(css).not.toMatch(/\.ov-space-handle\.x \{[^}]*(width|height):/);
     // A bar (padding, margin, gap) runs LONG_HALF either side along its length, as handle placement (hitHalves) sizes it;
-    // a column divider and a max width stay square.
-    expect(css).toMatch(new RegExp(`\\.ov-space-handle\\.y:not\\(\\.split, \\.width\\) \\{\\s+width: ${LONG_HALF * 2}px;\\s+\\}`));
-    expect(css).toMatch(new RegExp(`\\.ov-space-handle\\.x:not\\(\\.split, \\.width\\) \\{\\s+height: ${LONG_HALF * 2}px;\\s+\\}`));
+    // a column divider, a max width and a grid item's span edge stay square.
+    expect(css).toMatch(new RegExp(`\\.ov-space-handle\\.y:not\\(\\.split, \\.width, \\.span\\) \\{\\s+width: ${LONG_HALF * 2}px;\\s+\\}`));
+    expect(css).toMatch(
+      new RegExp(`\\.ov-space-handle\\.x:not\\(\\.split, \\.width, \\.span\\) \\{\\s+height: ${LONG_HALF * 2}px;\\s+\\}`)
+    );
   });
 
   it('keeps a grip that would stand past the page’s edge on the page, so it can still be dragged', () => {

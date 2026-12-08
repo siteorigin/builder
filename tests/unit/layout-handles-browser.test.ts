@@ -33,6 +33,16 @@ body{margin:0;font:16px/20px sans-serif}
 #hole{display:grid;grid-template-columns:100px 0px 100px 100px;column-gap:20px}
 #span{display:grid;grid-template-columns:100px 100px;grid-auto-rows:40px;gap:10px}
 #span i{display:block}
+#six{display:grid;grid-template-columns:repeat(6,100px);column-gap:20px;row-gap:10px;grid-auto-rows:50px;width:720px}
+#six > i,#rtl3 > i{display:block}
+#rtl3{display:grid;direction:rtl;grid-template-columns:repeat(3,100px);column-gap:20px;grid-auto-rows:40px;width:340px}
+#narrow,#scroll,#fullw{display:grid;grid-template-columns:repeat(6,100px);grid-auto-rows:30px}
+#narrow > i,#scroll > i,#zero > i{display:block}
+#scroll{width:300px;overflow-x:auto}
+#zero{display:grid;grid-template-columns:100px 100px}
+#fitrows{display:grid;grid-template-columns:100px 100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px}
+#over{display:grid;grid-template-columns:100px 100px 100px;grid-auto-rows:30px}
+#over > i,#fitrows > i{display:block}
 /* A page rule that would size anything put straight into the document: the bridge's measuring box keeps its own size. */
 html > :not(head):not(body){max-width:300px;padding:7px}
 </style><style id="site"></style></head><body><div id="wrap">
@@ -41,6 +51,18 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="pct" data-so-ctx="page:p" data-so-node="pct"><i>a</i><i>b</i></div>
 <div id="fit" data-so-ctx="page:p" data-so-node="fit"><i>a</i><i>b</i></div>
 <div id="span" data-so-ctx="page:p" data-so-node="span"><div style="display:contents"><i style="grid-column:span 2">a</i></div><i style="position:absolute">x</i><i>b</i><i>c</i></div>
+<div id="six"><i>a</i><div style="display:contents"><i data-so-ctx="page:p" data-so-node="wide" style="grid-column-end:span 4">w</i></div><i data-so-ctx="page:p" data-so-node="pinned" style="grid-column-start:3;grid-row:span 2/span 2">p</i></div>
+<div id="rtl3"><i>a</i><i data-so-ctx="page:p" data-so-node="rtlitem" style="grid-column-end:span 2">r</i></div>
+<div id="narrow"><i data-so-ctx="page:p" data-so-node="narrow" style="grid-column-end:span 3;justify-self:end;width:40px">n</i></div>
+<div id="scroll"><i style="grid-column-end:span 2">a</i><i data-so-ctx="page:p" data-so-node="scrolled" style="grid-column-end:span 2">b</i><i style="grid-column-end:span 2">c</i></div>
+<div id="fullw"><i data-so-ctx="page:p" data-so-node="fullw" style="grid-column:1 / -1;justify-self:end;width:40px">w</i></div>
+<div id="over"><i data-so-ctx="page:p" data-so-node="over" style="grid-column-start:2;min-width:150px">o</i><i data-so-ctx="page:p" data-so-node="implicitfull" style="grid-column:1 / -1">f</i><i style="grid-column-start:4">x</i></div>
+<div id="tallzero" style="display:grid;grid-template-columns:100px;grid-template-rows:100px 100px 0px;row-gap:20px"><i data-so-ctx="page:p" data-so-node="tallzero" style="display:block;grid-row:span 3/span 3;align-self:start;height:30px">t</i></div>
+<div id="fitend" style="display:grid;grid-template-columns:100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px"><i data-so-ctx="page:p" data-so-node="fitend" style="display:block;grid-row:span 2/span 2;align-self:end;height:30px">e</i></div>
+<div id="fullstart" style="display:grid;grid-template-columns:repeat(3,100px)"><i data-so-ctx="page:p" data-so-node="fullstart" style="display:block;grid-column:1 / -1;justify-self:start;width:100px">s</i></div>
+<div id="lastzero" style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:100px 80px 0px"><i style="display:block">a</i><i style="display:block">b</i><i data-so-ctx="page:p" data-so-node="lastzero" style="display:block;grid-row:span 2 / span 2">z</i></div>
+<div id="fitrows"><i data-so-ctx="page:p" data-so-node="fitrows" style="display:block">f</i></div>
+<div id="zero"><i style="height:80px">tall</i><i data-so-ctx="page:p" data-so-node="short" style="grid-row:span 2/span 2">short</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
 <div id="flat" data-so-ctx="page:p" data-so-node="flat"><span>1</span><div style="display:contents"><span>2</span><span style="position:fixed">f</span><span>3</span></div></div>
 <div id="tall" data-so-ctx="page:p" data-so-node="tall"><i>a</i><i>b</i></div>
@@ -148,6 +170,109 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // The first item spans both columns: their gutter shows only from the row gap down, between the other two.
     expect(at(column.rect)).toEqual({ x: 100, y: 40, width: 10, height: 50 });
     expect(column.pieces!.map(at)).toEqual([{ x: 100, y: 40, width: 10, height: 50 }]);
+  });
+
+  it('reports the grid a selected item sits in and the tracks it covers, auto placed or on its own lines (#4897)', async () => {
+    await send('track', { selected: sel('wide'), hovered: null });
+    const wide = layoutOf((await lastReply('rects')).spacing.layout)!;
+    const cell = wide.cell!;
+    // Six 100px columns 20px apart, past the wrapper laid out as its children; three 50px rows, two of them implicit.
+    expect(cell.cols.map(([from, size]) => [Math.round(from - cell.cols[0][0]), size])).toEqual(
+      [0, 120, 240, 360, 480, 600].map((x) => [x, 100])
+    );
+    expect(cell.rows.map(([from, size]) => [Math.round(from - cell.rows[0][0]), size])).toEqual([
+      [0, 50],
+      [60, 50],
+      [120, 50]
+    ]);
+    // Auto placed after the first item, four columns wide: its start is where the page put it.
+    expect(cell).toMatchObject({ col: [2, 4], row: [1, 1], rtl: false });
+    expect(Math.round(wide.box.x - cell.cols[1][0])).toBe(0);
+    // Its own start line, and two rows below the row the wide item fills.
+    await send('track', { selected: sel('pinned'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 1], row: [2, 2] });
+    // A grid laid out right to left counts its columns from the right.
+    await send('track', { selected: sel('rtlitem'), hovered: null });
+    const rtl = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(rtl).toMatchObject({ col: [2, 2], row: [1, 1], rtl: true });
+    expect(rtl.cols[0][0]).toBeGreaterThan(rtl.cols[1][0]);
+    // A box that is no grid's item reports none.
+    await send('track', { selected: sel('grid'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+  });
+
+  it('reports no tracks for an item its box cannot place, and places one in a scrolled grid or over a row with no height', async () => {
+    // Three columns wide but 40px across at the end of them: it sits in column 3 of runs 1–3, 2–4 and 3–5 alike.
+    await send('track', { selected: sel('narrow'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+    // Scrolled 100px along, the second pair of columns is still columns 3 and 4.
+    await inFrame(`doc.getElementById('scroll').scrollLeft = 100;`);
+    await send('track', { selected: sel('scrolled'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 2], autoRow: 30 });
+    // Its added second row has no height beside a taller first: it still spans both.
+    await send('track', { selected: sel('short'), hovered: null });
+    const zero = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(zero.row).toEqual([1, 2]);
+    expect(zero.rows.map(([, size]) => Math.round(size))).toEqual([80, 0]);
+    // Full width, though its box is 40px at the end: its lines say all six columns.
+    await send('track', { selected: sel('fullw'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.col).toEqual([1, 6]);
+    // An auto-fit grid's collapsed rows are no stops: one row, and the grid's own 20px gap.
+    await send('track', { selected: sel('fitrows'), hovered: null });
+    const fit = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(fit.rows).toHaveLength(1);
+    expect(fit).toMatchObject({ row: [1, 1], rowGap: 20 });
+    // Wider than the column its line puts it in, it is still there.
+    await send('track', { selected: sel('over'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.col).toEqual([2, 1]);
+    // Full width with an implicit fourth column after the grid's three: its box fills three, but a narrow box at the
+    // start could fill fewer, so it gets no tracks rather than a count that may be wrong.
+    await send('track', { selected: sel('implicitfull'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+    // A real empty row it spans, though its box stops short of it, stays one of its rows.
+    await send('track', { selected: sel('tallzero'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.row).toEqual([1, 3]);
+    // Two rows of an auto-fit grid, end-aligned: read without the collapsed third row.
+    await send('track', { selected: sel('fitend'), hovered: null });
+    const end = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(end.row).toEqual([1, 2]);
+    expect(end.rows).toHaveLength(2);
+    // Rows 2 and 3, the last with no height: read with it, not as the run of rows 1 and 2 that holds its box.
+    await send('track', { selected: sel('lastzero'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.row).toEqual([2, 2]);
+    // Full width but one column wide at the start: it could be three columns or one, so it gets no tracks.
+    await send('track', { selected: sel('fullstart'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+  });
+
+  it('previews a grid item’s lines and spans as a span drag writes them, and nothing else', async () => {
+    const placed = () =>
+      inFrame<string[]>(
+        `const s = getComputedStyle(doc.querySelector('[data-so-node="wide"]')); return [s.gridColumnStart, s.gridColumnEnd, s.gridRowStart, s.gridRowEnd];`
+      );
+    await send('track', { selected: sel('wide'), hovered: null });
+    await preview('d', 'wide', [['grid-column-end', 'span 5']]);
+    expect((await placed())[1]).toBe('span 5');
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [2, 5] });
+    await preview('d', 'wide', [
+      ['grid-column-start', '3'],
+      ['grid-column-end', 'span 2'],
+      ['grid-row-start', 'span 2'],
+      ['grid-row-end', 'span 2']
+    ]);
+    expect(await placed()).toEqual(['3', 'span 2', 'span 2', 'span 2']);
+    // Lines a drag never writes: past twelve, counted from the end, a named line, or a span with no count.
+    for (const [k, v] of [
+      ['grid-column-end', 'span 13'],
+      ['grid-column-start', '-1'],
+      ['grid-column-start', '0'],
+      ['grid-row-start', 'span 0'],
+      ['grid-row-end', '1 / 3'],
+      ['grid-column', '1 / -1']
+    ]) {
+      await preview('d', 'wide', [[k, v]]);
+      expect(await previews()).toBe(0);
+    }
   });
 
   it('reports a stack’s items in flow, and margins of a length as not centring it', async () => {

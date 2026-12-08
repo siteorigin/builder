@@ -60,6 +60,20 @@ import {
   type Spot,
   type SplitPlan
 } from '../lib/layout-drag';
+import {
+  planSpan,
+  spanArea,
+  spanDecls,
+  spanMedia,
+  spanPlaceOf,
+  spanReach,
+  spanText,
+  spanTravel,
+  spanUnchanged,
+  spanValue,
+  spanWrites,
+  trackBoxes
+} from '../lib/span-drag';
 
 /** Screen pixels a press must travel before it is a drag rather than a click. */
 const DRAG_START = 3;
@@ -120,6 +134,10 @@ interface Grip {
   text: (v: DragValue) => string;
   /** A column divider's columns as they were when it was drawn. */
   split?: SplitPlan;
+  /** The edits a value saves, where it sets more than `property` alone (a grid item's start edge sets its start and span). */
+  ops?: (value: StyleValue) => Array<{ property: string; value: StyleValue }>;
+  /** The box a value would give a grid item, drawn while it is dragged there. */
+  area?: (value: StyleValue) => Rect | null;
 }
 
 interface Drag {
@@ -172,7 +190,8 @@ export function SpacingHandles({
   onDragging,
   focusCanvas,
   pageBehind,
-  applied
+  applied,
+  avoid = []
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -191,6 +210,9 @@ export function SpacingHandles({
   pageBehind: () => boolean;
   /** Counts the revisions the page has shown, so what is measured on it is measured again as each one lands. */
   applied: number;
+  /** The centres of the selection's own Add buttons on the overlay, which stand over the handles: layout handles keep
+   *  clear of them, so each can still be pressed. */
+  avoid?: Array<{ x: number; y: number }>;
 }) {
   // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
   const chosen = useStore((s) => s.styleScope);
@@ -589,6 +611,77 @@ export function SpacingHandles({
         );
       }
     }
+    // A grid item's edges: its columns' start and end, and its bottom, each snapping to the grid's track lines.
+    const cell = layout.cell;
+    for (const edge of ['start', 'end', 'bottom'] as const) {
+      const plan = planSpan(state, selection, t, scope, shown, cell, edge);
+      if (!plan || !cell) continue;
+      const rows = edge === 'bottom';
+      const side = rows ? 'bottom' : (edge === 'start') !== cell.rtl ? 'left' : 'right';
+      const keepX = (x: number) => (frame ? Math.max(GRIP_HALF, Math.min(x, frame.width - GRIP_HALF)) : x);
+      const placeOf = spanPlaceOf;
+      // A start edge is a slider of the line the item starts on; the others, of how many tracks it covers.
+      const start = edge === 'start';
+      const last = plan.place.first + plan.place.count - 1;
+      const amount = start ? plan.place.first : plan.place.count;
+      put(
+        {
+          id: `layout-span-${edge}`,
+          kind: 'span',
+          label: plan.label,
+          where: `${side} edge`,
+          property: plan.property,
+          axis: rows ? 'y' : 'x',
+          bands: trackBoxes(cell, rows).map(onScreen),
+          scale: null,
+          start: 0,
+          rest: spanText(plan, plan.place),
+          // Larger toward the end of the row for a start line, outward for a span.
+          dir: rows ? 1 : start ? (side === 'left' ? 1 : -1) : side === 'right' ? 1 : -1,
+          now: amount,
+          least: 1,
+          most: plan.most,
+          amount,
+          stopsAt: () => Array.from({ length: plan.most }, (_, k) => k + 1),
+          travelFor: (n) => spanTravel(plan, start ? last - n + 1 : n, cell.rtl) * z,
+          reach: (travel, zm) => {
+            const place = spanReach(plan, travel / (zm > 0 ? zm : 1), cell.rtl);
+            return { value: spanValue(place), px: start ? place.first : place.count };
+          },
+          decls: (v) => {
+            const place = placeOf(v);
+            return place ? spanDecls(plan, place) : [];
+          },
+          media: spanMedia(scope),
+          unchanged: (v) => spanUnchanged(plan, placeOf(v)),
+          text: (v) => {
+            const place = placeOf(v.value);
+            return place ? spanText(plan, place) : plan.label;
+          },
+          ops: (v) => {
+            const place = placeOf(v);
+            return place ? spanWrites(plan, place) : [];
+          },
+          // Only where the item stays put: one the grid places may move as its span changes, and the page shows where.
+          ...(plan.anchored
+            ? {
+                area: (v: StyleValue) => {
+                  const place = placeOf(v);
+                  return place ? onScreen(spanArea(cell, plan, place)) : null;
+                }
+              }
+            : {})
+        },
+        rows
+          ? { x: box.left + box.width / 2, y: box.top + box.height }
+          : { x: keepX(side === 'left' ? box.left : box.left + box.width), y: box.top + box.height / 2 },
+        // Along its edge, or a grip's length past either corner: a short or narrow item's padding handles can take its
+        // whole edge.
+        rows
+          ? { along: 'x', from: box.left - 2 * GRIP_HALF, to: box.left + box.width + 2 * GRIP_HALF }
+          : { along: 'y', from: box.top - 2 * GRIP_HALF, to: box.top + box.height + 2 * GRIP_HALF }
+      );
+    }
     // The handle being dragged goes first, where it is shown: across its drag where it was pressed, along it where its
     // gutter or edge is now (a divider stepped from the keyboard moves along the box's top). Padding and margin keep
     // clear of it, then the rest, in order (dividers, gaps, widths).
@@ -604,14 +697,22 @@ export function SpacingHandles({
     }
     const reserved = heldLayout(heldAt);
     placeSpacing(reserved);
-    const placed: Spot[] = [...reserved, ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))];
+    const placed: Spot[] = [
+      ...reserved,
+      ...avoid.map((a): Spot => ({ ...a, axis: 'x', kind: 'add' })),
+      ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))
+    ];
     if (mine && heldAt) out.push({ ...mine.grip, at: heldAt });
     for (const w of wanted) {
       if (w === mine) continue;
-      const at = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])].reduce<Spot | null>(
-        (got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
-        null
-      );
+      const options = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])];
+      const first = (taken: Spot[]) =>
+        options.reduce<Spot | null>(
+          (got, o) => got ?? freeSpot(taken, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
+          null
+        );
+      // Clear of the selection's Add buttons where there is room, and under one rather than not at all.
+      const at = first(placed) ?? first(placed.filter((p) => p.kind !== 'add'));
       if (!at) continue;
       placed.push(at);
       out.push({ ...w.grip, at: { x: at.x, y: at.y } });
@@ -727,7 +828,14 @@ export function SpacingHandles({
       const label = st
         ? forLabel(st, `Set ${d.grip.label.toLowerCase()}`, refTo(owner, nodeId), partName(st, owner, nodeId, partId))
         : `Set ${d.grip.label.toLowerCase()}`;
-      const r = await commitOps([spacingOp(d.target, d.scope, property, v.value)], label, undefined, d.revision);
+      const writes = d.grip.ops ? d.grip.ops(v.value) : [{ property, value: v.value }];
+      if (!writes.length) return clear();
+      const r = await commitOps(
+        writes.map((w) => spacingOp(d.target, d.scope, w.property, w.value)),
+        label,
+        undefined,
+        d.revision
+      );
       if (r?.ok) post('spacingPreview', { drag: d.id, handoff: r.revision });
       else clear();
     } catch {
@@ -998,6 +1106,13 @@ export function SpacingHandles({
     if (g.kind === 'split' && (k === 'ArrowLeft' || k === 'ArrowRight'))
       return void step(e.currentTarget, g, (w[0] * (rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
     if (g.kind === 'split' && (k === 'ArrowUp' || k === 'ArrowDown')) return;
+    // A grid item's edge moves the way the arrow points along it, a track at a time; the arrows across it do nothing.
+    if (g.kind === 'span' && k.startsWith('Arrow')) {
+      const arrows: Record<string, 1 | -1> = g.axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
+      const along = arrows[k];
+      if (along) void step(e.currentTarget, g, (along * g.dir) as 1 | -1, 1, false);
+      return;
+    }
     void step(e.currentTarget, g, w[0], w[1], e.altKey);
   };
 
@@ -1148,7 +1263,10 @@ export function SpacingHandles({
       'gap y': [rightOfBox, leftOfBox, overBox, underBox, right, left],
       'width left': [leftOfBox, overBox, underBox, below],
       'width right': [rightOfBox, overBox, underBox, below],
-      split: [overBox, underBox, below]
+      split: [overBox, underBox, below],
+      'span left': [leftOfBox, overBox, underBox, below],
+      'span right': [rightOfBox, overBox, underBox, below],
+      'span bottom': [underBox, rightOfBox, leftOfBox, below]
     };
     const key = g.kind === 'split' ? 'split' : g.kind === 'gap' ? `gap ${g.axis}` : `${g.kind} ${g.where.split(' ')[0]}`;
     const spots = order[key] ?? [right, left, below, above];
@@ -1202,6 +1320,13 @@ export function SpacingHandles({
   const exactKey = active?.kind === 'split' ? 'any split' : 'exact pixels';
   return (
     <>
+      {live &&
+        active?.area &&
+        drag.current?.value &&
+        (() => {
+          const r = active.area(drag.current.value.value);
+          return r && <div className="ov-space-band span-area" style={r} aria-hidden="true" data-testid="span-area" />;
+        })()}
       {active?.bands.map((b, i) => {
         // A side with no space (padding of 0, or a moving edge) is drawn as a line along that edge.
         const edge = b.width < 2 ? { ...b, left: b.left - 1, width: 2 } : b.height < 2 ? { ...b, top: b.top - 1, height: 2 } : null;
@@ -1233,7 +1358,7 @@ export function SpacingHandles({
               }
               aria-valuetext={keyed ? live!.text : g.rest}
               onPointerDown={(e) => begin(e, g)}
-              aria-describedby={descId + (g.kind === 'split' ? 'split' : 'value')}
+              aria-describedby={descId + (g.kind === 'split' || g.kind === 'span' ? g.kind : 'value')}
               onPointerEnter={() => {
                 stay();
                 setHot(g.id);
@@ -1253,6 +1378,9 @@ export function SpacingHandles({
         })}
         <span id={`${descId}value`} hidden>
           Arrow keys step through the site's styles, {altName} with an arrow by one pixel. Enter saves, Escape cancels.
+        </span>
+        <span id={`${descId}span`} hidden>
+          Arrow keys move the edge to the next grid line. Enter saves, Escape cancels.
         </span>
         <span id={`${descId}split`} hidden>
           Left and right arrow keys move the divider to the next clean split, {altName} with an arrow by one percent. Enter saves, Escape
@@ -1292,7 +1420,8 @@ export function SpacingHandles({
             </span>
           )}
           {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
-          {peek === 'focus' && (
+          {peek === 'focus' && active.kind === 'span' && <span className="hint">Arrow keys move the edge a track</span>}
+          {peek === 'focus' && active.kind !== 'span' && (
             <span className="hint">
               Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
             </span>

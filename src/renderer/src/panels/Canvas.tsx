@@ -5528,6 +5528,7 @@ export function Canvas() {
                   focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
                   pageBehind={pageBehind}
                   applied={applied}
+                  avoid={placedAdds.filter((a) => a.own).map(({ at }) => ({ x: at.left, y: at.top }))}
                 />
               )}
               {reorder?.refused &&

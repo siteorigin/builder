@@ -1,7 +1,8 @@
 // Gap, max width and column handles on the canvas (#385): the Split hero's Actions gap dragged on the page snaps to a
 // spacing style as it moves and is saved as one edit on release, taken back by one Undo; its Container's max width,
 // dragged by one edge, moves both edges and snaps to Reading width, and Escape mid-drag puts it back; and a two-column
-// layout's divider resizes its columns to 1fr 2fr for All sizes, which phones leave alone.
+// layout's divider resizes its columns to 1fr 2fr for All sizes, which phones leave alone; and a grid item's edges
+// change its Column span, Column start and Row span across twelve columns (#4897).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -317,6 +318,105 @@ try {
   step('one Undo takes the column sizes back');
   await win.locator('[aria-label^="Undo"]').first().click();
   await landed(splitSaved, (s) => assert.equal(homeNodes(s)[gridId].styles?.base?.gridTemplate, undefined));
+
+  step('a grid item in twelve columns: start, end and bottom edges on its box (#4897)');
+  await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
+  const cellId = await win.evaluate(async (id) => {
+    const s = await window.builder.project.snapshot();
+    const home = s.state.site.homePageId;
+    const owner = { kind: 'page', id: home };
+    const [first] = s.state.pages[home].nodes[id].children;
+    const r = await window.builder.project.apply(
+      {
+        operations: [
+          { type: 'node.setStyle', owner, nodeId: id, scope: 'desktop', property: 'columns', value: 12 },
+          { type: 'node.setStyle', owner, nodeId: first, scope: 'base', property: 'columnSpan', value: '4' }
+        ]
+      },
+      { label: 'Twelve columns' }
+    );
+    if (!r.ok) throw new Error(r.error?.message);
+    return first;
+  }, gridId);
+  const cell = frame.locator(`[data-so-node="${cellId}"]`).first();
+  const placement = () =>
+    cell.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { start: s.gridColumnStart, end: s.gridColumnEnd, rows: s.gridRowEnd };
+    });
+  await eventually(async () => assert.equal((await tracks()).length, 12, 'twelve columns on desktop'), 15000);
+  await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Column 1' }).first().click();
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Column 1/));
+  await cell.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  for (const id of ['layout-span-start', 'layout-span-end', 'layout-span-bottom']) await win.getByTestId(id).waitFor();
+  const cellBox = await onScreen(cell);
+  const endAt = await centre('layout-span-end');
+  assert.ok(
+    Math.abs(endAt.x - cellBox.right) < 2,
+    `the end edge's handle sits on the item's right edge: ${JSON.stringify([cellBox, endAt])}`
+  );
+  const track = await grid.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return Number.parseFloat(s.gridTemplateColumns) + Number.parseFloat(s.columnGap);
+  });
+  const beforeSpan = await snap();
+
+  step('drag the end edge two columns right: the page shows 6 columns and the grid’s tracks, and release saves Column span 6');
+  await dragBy('layout-span-end', track * 2);
+  // Placed by the grid, it could move as it grows: the readout says how many columns, and the page shows where.
+  await eventually(async () => assert.match(await hud.innerText(), /Column span\s*6 columns/));
+  await eventually(async () => assert.equal((await placement()).end, 'span 6', 'the page shows the wider item while dragging'));
+  assert.equal(await win.locator('.ov-space-band.span').count(), 12, 'every column of the grid is marked');
+  assert.equal(await win.locator('.ov-space-band.span-area').count(), 0, 'and no area is promised for an item the grid places');
+  assert.equal((await snap()).revision, beforeSpan.revision, 'nothing is saved mid-drag');
+  await win.screenshot({ path: join(OUT, 'span-drag.png') });
+  await win.mouse.up();
+  const spanSaved = await landed(beforeSpan, (s) => assert.equal(homeNodes(s)[cellId].styles?.base?.columnSpan, '6'));
+  assert.equal(applied(spanSaved).length, applied(beforeSpan).length + 1, 'one history entry');
+  await eventually(async () => assert.equal(await previews(), 0, 'the preview is handed over to the saved span'), 15000);
+  assert.equal((await placement()).end, 'span 6');
+
+  step('drag the start edge one column right: Column start 2 and Column span 5 in one edit, the end column kept');
+  const rightBefore = (await onScreen(cell)).right;
+  await dragBy('layout-span-start', track);
+  await eventually(async () => assert.match(await hud.innerText(), /Column start\s*Columns 2–6 \(5 columns\)/));
+  assert.equal(await win.locator('.ov-space-band.span-area').count(), 1, 'its start set, the area it will cover is marked');
+  await eventually(async () => assert.equal((await placement()).start, '2', 'the page shows the new start while dragging'));
+  await win.mouse.up();
+  const startSaved = await landed(spanSaved, (s) =>
+    assert.deepEqual([homeNodes(s)[cellId].styles?.base?.columnStart, homeNodes(s)[cellId].styles?.base?.columnSpan], ['2', '5'])
+  );
+  assert.equal(applied(startSaved).length, applied(spanSaved).length + 1, 'one history entry for both');
+  await eventually(async () => assert.ok(Math.abs((await onScreen(cell)).right - rightBefore) < 2, 'its right edge stayed'), 15000);
+
+  await eventually(async () => assert.equal(await previews(), 0, 'the page shows the saved start on its own'), 15000);
+
+  step('the bottom edge from the keyboard: Down then Enter saves Row span 2');
+  await win.getByTestId('layout-span-bottom').focus();
+  await win.keyboard.press('ArrowDown');
+  await eventually(async () => assert.equal((await placement()).rows, 'span 2'));
+  await win.keyboard.press('Enter');
+  const rowsSaved = await landed(startSaved, (s) => assert.equal(homeNodes(s)[cellId].styles?.base?.rowSpan, '2'));
+  assert.equal(applied(rowsSaved).length, applied(startSaved).length + 1);
+
+  step('Escape mid-drag puts the span back and saves nothing');
+  await dragBy('layout-span-end', -track * 2);
+  await eventually(async () => assert.equal((await placement()).end, 'span 3'));
+  await win.keyboard.press('Escape');
+  await eventually(async () => assert.equal((await placement()).end, 'span 5'));
+  await win.mouse.up();
+  await win.waitForTimeout(500);
+  assert.equal((await snap()).revision, rowsSaved.revision, 'nothing is saved');
+
+  step('one Undo takes the row span back');
+  await win.locator('[aria-label^="Undo"]').first().click();
+  await landed(rowsSaved, (s) => assert.equal(homeNodes(s)[cellId].styles?.base?.rowSpan, undefined));
+
+  step('on a phone the grid stacks: no column edges to drag, and the bottom edge sets the phone’s own Row span');
+  await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
+  await eventually(async () => assert.equal((await tracks()).length, 1, 'one column on a phone'), 15000);
+  await win.getByTestId('layout-span-bottom').waitFor();
+  for (const id of ['layout-span-start', 'layout-span-end']) assert.equal(await win.getByTestId(id).count(), 0, `no ${id} on a phone`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nlayout-handles: ok');
