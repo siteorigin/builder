@@ -200,14 +200,14 @@ await shot('insert-variants-pressed', '.insert-variants[aria-pressed="true"]', {
 await variants.click();
 await pause(300);
 
-// ---- Assets: the density toggle, off and pressed ----
+// ---- Assets: the View menu (#4637), closed and open ----
 await openRail('Assets');
-await win.locator('.asset-density').waitFor();
-await shot('assets-tools', '.asset-density', { area: ['.asset-tools', '.asset-density'], pad: 12 });
-await win.locator('.asset-density').click();
+await win.locator('.asset-view').waitFor();
+await shot('assets-tools', '.asset-view', { area: ['.asset-tools', '.asset-view'], pad: 12 });
+await win.locator('.asset-view').click();
 await pause(400);
-await shot('assets-tools-compact', '.asset-density[aria-pressed="true"]', { area: ['.asset-tools', '.asset-density'], pad: 12 });
-await win.locator('.asset-density').click();
+await shot('assets-tools-view-menu', '.asset-view[aria-expanded="true"]', { area: ['.asset-tools', '.asset-view'], pad: 12 });
+await win.keyboard.press('Escape');
 await pause(300);
 
 // ---- Visitor text: All | Changed, with wording of the author's own ----

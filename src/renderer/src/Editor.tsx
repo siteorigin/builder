@@ -82,6 +82,7 @@ import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
+import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
 import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
@@ -276,7 +277,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   if (s.leaving) return true;
   // What is selected on the page under the post writer or the SEO view is out of sight: no key changes it, copies it or
   // asks the AI about it until that page shows again (#578, #700).
-  const hidden = canvasCovered(activeWorkspace(s));
+  // Assets widened over the canvas (#4637) puts it out of sight the same way.
+  const hidden = canvasCovered(activeWorkspace(s)) || assetsExpandedShown(s);
   // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach of every key
   // that changes or copies it, as Component Studio's board does. What is selected there still shows in the Inspector,
   // so Edit with AI is still about it.
@@ -401,7 +403,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     }
     // Site settings is left the same way, back to where it was opened from (#2894).
     else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
-    else if (covered) return true;
+    // Assets widened over the canvas goes back to the sidebar (#4637), keeping the page's selection under it.
+    else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) {
+      assetsCollapsing();
+      setState({ assetsExpanded: null });
+    } else if (covered) return true;
     // Comment pin mode (#4547): the open pin's editor closes, putting back what was kept; then the mode ends.
     else if (commentModeOn(s)) {
       if (s.openPin) closePin(true);
@@ -950,7 +956,10 @@ export function Editor() {
   const seoing = workspace === 'seo';
   const siteSetting = workspace === 'site';
   const siteOffered = leftTabs.some((t) => t.id === 'site');
-  const covered = canvasCovered(workspace);
+  // Assets widened over the canvas (#4637): the sidebar keeps its room, and its Assets view reaches across to the right
+  // side, over the canvas, which stays loaded underneath and out of reach as under the SEO view.
+  const assetsWide = useStore(assetsExpandedShown);
+  const covered = canvasCovered(workspace) || assetsWide;
   // Focus writing mode (#3028): the rails and the side panels are out of sight, still mounted and as they were, and the
   // writer takes the window's width.
   const focusing = useStore(focusWritingShown);
@@ -1670,12 +1679,17 @@ export function Editor() {
             it cannot show (lib/hideable). */}
         <aside
           id="editor-sidebar"
-          className={`side-panel${shown.left < 250 ? ' narrow' : ''}`}
+          className={`side-panel${shown.left < 250 && !assetsWide ? ' narrow' : ''}${assetsWide ? ' assets-wide' : ''}`}
           style={{ width: shown.left, display: leftTab ? undefined : 'none' }}
           aria-label="Sidebar"
         >
           {leftTabs.map(({ id: t, label }) => (
-            <div key={t} className="side-panel-view" hidden={leftTab !== t}>
+            <div
+              key={t}
+              className="side-panel-view"
+              hidden={leftTab !== t}
+              style={t === 'assets' && assetsWide ? { insetInlineStart: RAIL_WIDTH, insetInlineEnd: RAIL_WIDTH + shown.right } : undefined}
+            >
               {/* Each view fails on its own (#3887): the others, the canvas and the right side carry on. */}
               <PanelFailure name={label} resetKey={opening}>
                 {timedPanel(
@@ -1691,7 +1705,7 @@ export function Editor() {
                       {t === 'layers' && <LayersPanel />}
                       {t === 'insert' && <InsertPanel />}
                       {t === 'components' && <ComponentsPanel />}
-                      {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
+                      {t === 'assets' && <AssetsPanel narrow={shown.left < 240 && !assetsWide} />}
                       {t === 'seo' && <SeoPanel />}
                       {t === 'site' && <SiteSettingsPanel />}
                     </Hideable>
@@ -1702,13 +1716,18 @@ export function Editor() {
             </div>
           ))}
         </aside>
-        <Seam
-          side="left"
-          width={shown.left}
-          max={panelMax('left', windowWidth, prefs)}
-          at={RAIL_WIDTH + shown.left}
-          restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })}
-        />
+        {/* Assets widened over the canvas has no edge here to drag: it goes back to the sidebar to be resized. */}
+        {!assetsWide && (
+          <Seam
+            side="left"
+            width={shown.left}
+            max={panelMax('left', windowWidth, prefs)}
+            at={RAIL_WIDTH + shown.left}
+            restore={() =>
+              setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })
+            }
+          />
+        )}
         {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <PanelFailure name="Canvas" resetKey={opening}>

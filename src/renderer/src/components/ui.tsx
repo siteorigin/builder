@@ -1720,10 +1720,10 @@ export function ChoiceField<T extends string>({
  * A line of short facts about one thing ("1024 × 1280", "185 KB", "WebP"), told apart by spacing rather than a
  * character between them (docs/ui-copy.md). A screen reader hears a comma between each, and empty facts are left out.
  */
-export function Facts({ children, className }: { children: ReactNode; className?: string }) {
+export function Facts({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   const facts = Children.toArray(children).filter((c) => c !== '');
   return (
-    <span className={className ? `facts ${className}` : 'facts'}>
+    <span id={id} className={className ? `facts ${className}` : 'facts'}>
       {facts.map((f, i) => (
         <span key={i} className="fact">
           {f}
