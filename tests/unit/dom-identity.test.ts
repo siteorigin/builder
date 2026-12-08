@@ -84,9 +84,7 @@ describe('expectSameElement', () => {
       'Expected the focused button to be <button#save.primary.wide>, but it was <button.secondary>'
     );
     expect(() => expectDifferentElement(save, cancel)).not.toThrow();
-    expect(thrown(() => expectDifferentElement(save, save)).message).toBe(
-      'Expected the element not to be <button#save.primary.wide>'
-    );
+    expect(thrown(() => expectDifferentElement(save, save)).message).toBe('Expected the element not to be <button#save.primary.wide>');
   });
 
   it('describes text, documents, empty values and plain objects without reading anything else', () => {
@@ -98,7 +96,12 @@ describe('expectSameElement', () => {
     expect(describeElement(element('div', '', 'a b c d e f'))).toBe('<div.a.b.c.d> (+2 classes)');
     // A property that throws when read is never touched: only the named ones are.
     const trap = element('span', 'x');
-    Object.defineProperty(trap, '__reactFiber$trap', { enumerable: true, get: () => { throw new Error('walked'); } });
+    Object.defineProperty(trap, '__reactFiber$trap', {
+      enumerable: true,
+      get: () => {
+        throw new Error('walked');
+      }
+    });
     expect(describeElement(trap)).toBe('<span#x>');
   });
 

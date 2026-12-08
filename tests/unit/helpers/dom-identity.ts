@@ -52,7 +52,10 @@ export function describeElement(value: unknown): string {
   if (typeof node.tagName === 'string') {
     const id = typeof node.id === 'string' && node.id ? `#${node.id}` : '';
     const classes = classesOf(node);
-    const shown = classes.slice(0, MAX_CLASSES).map((name) => `.${name}`).join('');
+    const shown = classes
+      .slice(0, MAX_CLASSES)
+      .map((name) => `.${name}`)
+      .join('');
     const more = classes.length > MAX_CLASSES ? ` (+${classes.length - MAX_CLASSES} classes)` : '';
     return `<${node.tagName.toLowerCase()}${clip(id, MAX_TEXT)}${shown}>${more}`;
   }

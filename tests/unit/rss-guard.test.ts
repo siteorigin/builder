@@ -8,22 +8,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  DEFAULT_LIMIT_MB,
-  describeBreach,
-  limitFrom,
-  parsePs,
-  suiteOf,
-  supported,
-  treeOf,
-  watchRss
-} from '../../scripts/rss-guard.mjs';
+import { DEFAULT_LIMIT_MB, describeBreach, limitFrom, parsePs, suiteOf, supported, treeOf, watchRss } from '../../scripts/rss-guard.mjs';
 
 const MB = 1024 * 1024;
 
 /** A `ps` listing: [pid, ppid, RSS in MiB] rows, in `ps`'s KiB. */
-const listing = (rows: [number, number, number][]) =>
-  rows.map(([pid, ppid, mb]) => `  ${pid}  ${ppid}  ${mb * 1024}`).join('\n');
+const listing = (rows: [number, number, number][]) => rows.map(([pid, ppid, mb]) => `  ${pid}  ${ppid}  ${mb * 1024}`).join('\n');
 
 /** Runs the guard over a script of `ps` listings, one per sample, and returns what it did. */
 async function guardOver(samples: string[], options: { limitMb: number; markerDir?: string; fail?: boolean }) {
@@ -57,7 +47,15 @@ describe('rss-guard', () => {
   });
 
   it('parses ps and walks the tree under a root', () => {
-    const table = parsePs(`${listing([[100, 1, 50], [101, 100, 10], [102, 100, 20], [103, 102, 30], [9, 1, 1]])}\nbad line\n`);
+    const table = parsePs(
+      `${listing([
+        [100, 1, 50],
+        [101, 100, 10],
+        [102, 100, 20],
+        [103, 102, 30],
+        [9, 1, 1]
+      ])}\nbad line\n`
+    );
     expect(table.get(103)).toEqual({ pid: 103, ppid: 102, rss: 30 * MB });
     expect(treeOf(table, 100).sort()).toEqual([100, 101, 102, 103]);
     expect(treeOf(table, 404)).toEqual([]);
@@ -73,9 +71,24 @@ describe('rss-guard', () => {
       // Worker 102 and its Chromium (103, 104) grow until together they pass 1000 MiB; no one of them does.
       const { killed, breaches } = await guardOver(
         [
-          listing([[100, 1, 200], [101, 100, 300], [102, 100, 300], [103, 102, 300], [104, 103, 300]]),
-          listing([[100, 1, 200], [101, 100, 300], [102, 100, 400], [103, 102, 400], [104, 103, 400]]),
-          listing([[100, 1, 200], [101, 100, 300]])
+          listing([
+            [100, 1, 200],
+            [101, 100, 300],
+            [102, 100, 300],
+            [103, 102, 300],
+            [104, 103, 300]
+          ]),
+          listing([
+            [100, 1, 200],
+            [101, 100, 300],
+            [102, 100, 400],
+            [103, 102, 400],
+            [104, 103, 400]
+          ]),
+          listing([
+            [100, 1, 200],
+            [101, 100, 300]
+          ])
         ],
         { limitMb: 1000, markerDir }
       );
@@ -91,7 +104,17 @@ describe('rss-guard', () => {
 
   it('measures Vitest itself alone, and kills the whole run when it passes the ceiling', async () => {
     const { killed, breaches } = await guardOver(
-      [listing([[100, 1, 900], [101, 100, 900]]), listing([[100, 1, 1100], [101, 100, 900], [102, 101, 10]])],
+      [
+        listing([
+          [100, 1, 900],
+          [101, 100, 900]
+        ]),
+        listing([
+          [100, 1, 1100],
+          [101, 100, 900],
+          [102, 101, 10]
+        ])
+      ],
       { limitMb: 1000 }
     );
     expect(killed).toEqual([102, 101, 100]);
@@ -99,9 +122,22 @@ describe('rss-guard', () => {
   });
 
   it('kills nothing under the ceiling, keeps each worker’s peak and says when ps keeps failing', async () => {
-    const quiet = await guardOver([listing([[100, 1, 100], [101, 100, 600], [102, 101, 300]]), listing([[100, 1, 100], [101, 100, 200]])], {
-      limitMb: 1000
-    });
+    const quiet = await guardOver(
+      [
+        listing([
+          [100, 1, 100],
+          [101, 100, 600],
+          [102, 101, 300]
+        ]),
+        listing([
+          [100, 1, 100],
+          [101, 100, 200]
+        ])
+      ],
+      {
+        limitMb: 1000
+      }
+    );
     expect(quiet.killed).toEqual([]);
     expect(quiet.peaks.get(101)).toBe(900 * MB);
     const failing = await guardOver([], { limitMb: 1000, fail: true });
