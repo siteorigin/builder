@@ -1008,7 +1008,7 @@ along each time (`token`, from the press; any colour of the scrub counts as its 
 drawn after the final revision's commit as stale); the first scrub must rewrite a stylesheet (the probe's own check that
 it watches the files a site style is written to), and `tokens.json` on disk must end on the colour last saved.
 `insertLatency`, in each of 20 rounds, with the home hero selected in Layers, inserts a Paragraph from the command menu
-(`insert`, from the click on *Insert Paragraph Element*: a section of its own after the hero), duplicates that section
+(`insert`, from the click on _Insert Paragraph Element_: a section of its own after the hero), duplicates that section
 with ⌘D (`duplicate`), drags the copy by its chip's grip past the section after it on the canvas and lets it go there
 (`reorder`, from the release; a drop line must show first), and deletes the copy from its row in Layers with Backspace
 (`delete`); then deletes the inserted section, untimed, and checks the home page's sections are as they were. The frame

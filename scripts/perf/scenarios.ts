@@ -9828,7 +9828,10 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
   const clock = (await win.evaluate(PING_CLOCK)) as { rtt: number; offset: number } | null;
   expect(clock, `the preview frame did not answer the clock's pings before ${what}`);
   const clockErr = clock.rtt / 2 + 0.5;
-  expect(clockErr <= LATENCY_CLOCK_MS, `the preview frame's clock is known to ${clockErr.toFixed(1)} ms before ${what}, not ${LATENCY_CLOCK_MS}`);
+  expect(
+    clockErr <= LATENCY_CLOCK_MS,
+    `the preview frame's clock is known to ${clockErr.toFixed(1)} ms before ${what}, not ${LATENCY_CLOCK_MS}`
+  );
   await frame.locator('html').evaluate(WATCH_LATENCY_FRAMES(spec.read));
   const from = (await ctx.waitTrace(() => true, 0)).records.at(-1)?.t ?? 0;
   await win.evaluate((arm) => {
@@ -9848,8 +9851,7 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
   try {
     await spec.act();
     const input = (await win.evaluate(() => (globalThis as unknown as { __soLatencyInput?: number | null }).__soLatencyInput ?? null)) as
-      | number
-      | null;
+      number | null;
     expect(typeof input === 'number', `the editor saw no ${spec.arm.type} for ${what}`);
     const revision = await spec.revision();
     const t = await ctx.waitTrace(
@@ -10176,7 +10178,9 @@ export const styleLatency: Scenario = {
       }
     }
     await win.keyboard.press('Escape');
-    const onDisk = JSON.parse(readFileSync(join(projectDir, 'siteorigin', 'tokens.json'), 'utf8')) as { overrides?: Record<string, unknown> };
+    const onDisk = JSON.parse(readFileSync(join(projectDir, 'siteorigin', 'tokens.json'), 'utf8')) as {
+      overrides?: Record<string, unknown>;
+    };
     const last = await snapshotOf(win);
     expect(
       last && onDisk.overrides?.[BRAND] === last.state.tokens.overrides[BRAND],
@@ -10356,7 +10360,12 @@ export const insertLatency: Scenario = {
       const view = await win.locator('.canvas-scroll').boundingBox();
       expect(view, 'the canvas has no box');
       const mid = await pointInPage(win, target, 0.5, 0.5);
-      await win.locator('.canvas-scroll').evaluate((el, dy) => (el as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, dy), mid.y - (view.y + view.height / 2));
+      await win
+        .locator('.canvas-scroll')
+        .evaluate(
+          (el, dy) => (el as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, dy),
+          mid.y - (view.y + view.height / 2)
+        );
       await sleep(300);
       // The toolbar's grip, or the one on the outline when the toolbar is laid along the canvas's top (OutlineGrip).
       const grips = win.locator('.ov-chip .icon-btn.grip, [data-testid="canvas-move-grip"]').first();

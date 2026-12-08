@@ -49,7 +49,16 @@ describe('frameLatency', () => {
 
   it('times the first frame that showed the edit, and counts the stale frames from the commit on', () => {
     // Input at 100, the editor's commit at 140: the page shows the change at 166, saved and clean from 199.
-    const frames = [f(83, 'old'), f(116, 'old'), f(133, 'old'), f(150, 'old'), f(166, 'new', false), f(183, 'new', false), f(199, 'new'), f(216, 'new')];
+    const frames = [
+      f(83, 'old'),
+      f(116, 'old'),
+      f(133, 'old'),
+      f(150, 'old'),
+      f(166, 'new', false),
+      f(183, 'new', false),
+      f(199, 'new'),
+      f(216, 'new')
+    ];
     expect(frameLatency(frames, 100, 140)).toEqual({ firstVisual: 166, clean: 199, stale: 1 });
   });
 
