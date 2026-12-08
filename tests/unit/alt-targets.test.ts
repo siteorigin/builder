@@ -20,15 +20,22 @@ import {
   rowPictureWords
 } from '../../src/renderer/src/lib/alt-targets';
 
-/** Content mode's check as the project runs it, counted, and refusing with `refuse` when set. */
-const checked = vi.hoisted(() => ({ calls: 0, refuse: undefined as string | undefined }));
+/** Content mode's checks as the project runs them, counted, and refusing with `refuse` when set. */
+const checked = vi.hoisted(() => ({ planned: 0, ops: [] as Array<{ type: string }>, refuse: undefined as string | undefined }));
 vi.mock('@pipeline/content-mode', async (actual) => {
   const real = await actual<typeof import('@pipeline/content-mode')>();
   return {
     ...real,
     contentModeRefusal: (...args: Parameters<typeof real.contentModeRefusal>) => {
-      checked.calls++;
-      return checked.refuse ? { message: checked.refuse, operationIndex: 0 } : real.contentModeRefusal(...args);
+      checked.planned++;
+      return real.contentModeRefusal(...args);
+    },
+    contentModeChecker: (state: Parameters<typeof real.contentModeChecker>[0]) => {
+      const check = real.contentModeChecker(state);
+      return (op: Parameters<ReturnType<typeof real.contentModeChecker>>[0]) => {
+        checked.ops.push(op);
+        return checked.refuse ?? check(op);
+      };
     }
   };
 });
@@ -248,8 +255,8 @@ describe('the image a row about missing alt text is about (#4270)', () => {
     expect(altFieldHeld(synced, diagnosticAltField(synced, p)!)).toMatch(/synced/);
   });
 
-  it('checks an element image’s edit with Content mode once while the element stays, and never an entry’s', () => {
-    const { state, owner, nodeId } = site();
+  it('asks Content mode about an element image’s one edit as its row shows, without planning it, and never an entry’s', () => {
+    const { state, nodeId } = site();
     const s = structuredClone(state);
     s.manifest.editingMode = 'content';
     const own = diagnosticAltField(
@@ -260,40 +267,22 @@ describe('the image a row about missing alt text is about (#4270)', () => {
       s,
       missing(s).find((x) => x.owner?.kind === 'entry')!
     )!;
-    checked.calls = 0;
+    checked.planned = 0;
+    checked.ops = [];
     expect(altFieldHeld(s, own)).toBeUndefined();
     expect(altFieldHeld(s, post)).toBeUndefined();
-    expect(checked.calls).toBe(1);
-    // A save elsewhere arrives as a new project: the element's answer holds without planning its edit again.
-    const next = structuredClone(s);
-    expect(
-      altFieldHeld(
-        next,
-        diagnosticAltField(
-          next,
-          missing(next).find((x) => x.nodeId === nodeId)!
-        )!
-      )
-    ).toBeUndefined();
-    expect(checked.calls).toBe(1);
-    // Once the element changes, its edit is checked again, and what Content mode says is the row's reason.
-    const node = next.pages[owner.id].nodes[nodeId];
-    next.pages[owner.id].nodes[nodeId] = { ...node, name: 'Tide photo' };
+    expect(checked.ops).toEqual([
+      { type: 'node.setContent', owner: own.owner, nodeId, field: 'image', value: { assetId: 'a_tide', alt: 'Alt text' } }
+    ]);
+    expect(checked.planned).toBe(0);
+    // What Content mode says of that edit is the row's reason.
     checked.refuse = 'That is part of the design.';
     try {
-      expect(
-        altFieldHeld(
-          next,
-          diagnosticAltField(
-            next,
-            missing(next).find((x) => x.nodeId === nodeId)!
-          )!
-        )
-      ).toBe('That is part of the design.');
+      expect(altFieldHeld(s, own)).toBe('That is part of the design.');
     } finally {
       checked.refuse = undefined;
     }
-    expect(checked.calls).toBe(2);
+    expect(checked.planned).toBe(0);
   });
 
   it('finds the uses a replacement left to check by their place', () => {

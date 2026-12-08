@@ -9,10 +9,11 @@ import { treeFor } from '@shared/model';
 import { validateOperation } from '@shared/ops';
 import { contentModeOn } from '@shared/content-mode';
 import type { AltReview, OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { displayName } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
-import { contentModeRefusal } from '@pipeline/content-mode';
+import { contentModeChecker, contentModeRefusal } from '@pipeline/content-mode';
 import { THEME_HELD } from './alt-text-list';
 import { rowWords } from './image-placement';
 
@@ -181,25 +182,36 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
 }
 
 /**
- * What Content mode says of the edit giving an element's image alt text. The answer turns on the element and its
- * component alone, so it is kept for as long as they stay as they are: a row's save leaves the other rows' answers.
+ * What Content mode says of the edit giving an element's image alt text, asked as each row shows: the one operation the
+ * edit comes to, checked against the project as it is, with no plan or trial run of it. A field of another shape is
+ * checked with its planned edit. The save is checked again with the edit it plans.
  */
 function contentModeHeld(state: ProjectState, f: ContentField): string | undefined {
-  const tree = treeFor(state, f.owner as OwnerRef);
-  const node = tree && Object.hasOwn(tree.nodes, f.nodeId) ? tree.nodes[f.nodeId] : undefined;
-  const def =
-    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-  const at = JSON.stringify([f.key, node ?? null, def ?? null]);
-  if (contentChecked.has(at)) return contentChecked.get(at);
-  const message = contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
-  if (contentChecked.size >= CONTENT_CHECKED_MAX) contentChecked.delete(contentChecked.keys().next().value!);
-  contentChecked.set(at, message);
-  return message;
+  let check = contentCheckers.get(state);
+  if (!check) contentCheckers.set(state, (check = contentModeChecker(state)));
+  const s = f.source;
+  const owner = f.owner as OwnerRef;
+  const value = { ...(f.alt?.image ?? {}), alt: 'Alt text' };
+  const op: EditOperation | undefined =
+    s?.kind === 'node' && s.field === 'image'
+      ? { type: 'node.setContent', owner, nodeId: f.nodeId, field: 'image', value }
+      : s?.kind === 'prop' && !f.defNodeId
+        ? {
+            type: 'instance.setProp',
+            owner,
+            nodeId: f.nodeId,
+            prop: s.prop,
+            ...(s.itemId !== undefined ? { itemId: s.itemId } : {}),
+            ...(s.field !== undefined ? { field: s.field } : {}),
+            value
+          }
+        : undefined;
+  if (op) return check(op) ?? undefined;
+  return contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
 }
 
-/** What Content mode said of each element image's edit, by the element and its component as they were. */
-const contentChecked = new Map<string, string | undefined>();
-const CONTENT_CHECKED_MAX = 500;
+/** Content mode's checker for each revision of the project. */
+const contentCheckers = new WeakMap<ProjectState, (op: EditOperation) => string | null>();
 
 /** The words of the row an entry's gallery photo or list row picture is in (a caption), to describe it with. */
 export function rowPictureWords(state: ProjectState, f: ContentField): string | undefined {
