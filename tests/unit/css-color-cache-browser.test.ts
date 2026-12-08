@@ -82,6 +82,8 @@ describe.skipIf(!browserInstalled)('colours the browser resolves are kept', { ti
     'color-mix(in srgb, color-mix(in lab, hsl(120 50% 50%), white), transparent 50%)',
     'color(display-p3 1 0.5 0 / 50%)',
     'hwb(0.25turn 10% 20%)',
+    'color-mix(in srgb, red 5e1%, blue)',
+    'rgb(from #336699 r g b / 4e-7)',
     'rgb(from #336699 calc(r * 0.5) g b / alpha)'
   ])('asks about %s once', async (value) => {
     const first = await resolveColor(value);
@@ -95,6 +97,11 @@ describe.skipIf(!browserInstalled)('colours the browser resolves are kept', { ti
     const half = { r: expect.closeTo(127.5, 3), g: 0, b: expect.closeTo(127.5, 3), a: 1 };
     expect(await resolveColor('color-mix(in srgb, #ff0000, #0000ff)')).toEqual(half);
     expect(await resolveColor('color-mix(in srgb, #ff0000, #0000ff)')).toEqual(half);
+  });
+
+  it('keeps the opacity', async () => {
+    expect((await resolveColor('color(display-p3 1 0.5 0 / 50%)'))?.a).toBe(0.5);
+    expect((await resolveColor('color(display-p3 1 0.5 0 / 50%)'))?.a).toBe(0.5);
   });
 
   it('hands out copies, so a caller cannot change the kept answer', async () => {

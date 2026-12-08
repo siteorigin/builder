@@ -14,7 +14,7 @@ const LITERAL_WORDS = new Set(
 );
 const HEX = /^#[0-9a-f]+$/;
 /** A number, as a percentage or an angle at most: any other unit (`em`, `vw`) is measured against the page. */
-const AMOUNT = /^-?(\d+(\.\d+)?|\.\d+)(%|deg|grad|rad|turn)?$/;
+const AMOUNT = /^-?(\d+(\.\d+)?|\.\d+)(e-?\d+)?(%|deg|grad|rad|turn)?$/;
 
 /**
  * Whether every part of the text means the same wherever it is used. Anything not listed (system colours,
