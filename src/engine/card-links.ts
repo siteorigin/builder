@@ -6,7 +6,7 @@
 import type { ComponentDefinition, ElementNode, GraphNode, LinkValue, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isBinding, slotChildren, slotFallback } from '@shared/types';
 import { spanRuns, toRichText, type RichSpan } from '@shared/richtext';
-import { allTrees } from '@engine/tree';
+import { allTrees, elementKind, isEmptyLayout } from '@engine/tree';
 import { boundSchema } from '@engine/schema';
 
 /** Elements that are controls in their own right. */
@@ -46,6 +46,16 @@ export function isCardLink(n: GraphNode): boolean {
  */
 export function isCarouselTrack(n: GraphNode): boolean {
   return n.kind === 'element' && n.carousel === true && n.tag === 'ul' && !isCardLink(n);
+}
+
+/**
+ * The name the editor writes in an empty container's frame while editing (see isEmptyLayout): its own name, such as a
+ * Columns cell's "Column 1", or else its kind, as Layers names it. Null for anything else, and for a carousel's track,
+ * which has a helper of its own.
+ */
+export function emptyFrameLabel(n: GraphNode | undefined): string | null {
+  if (!isEmptyLayout(n) || isCarouselTrack(n)) return null;
+  return n.name?.trim() || elementKind(n);
 }
 
 /** Where a card is: the tree that owns it (a page, the shell or a definition) and its node. */

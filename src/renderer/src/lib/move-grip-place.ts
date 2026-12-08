@@ -112,3 +112,19 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
   }
   return null;
 }
+
+/** The name the editor writes in an empty container's frame (the bridge's `[data-so-empty-layout]::before`), in page
+ *  pixels: its font, and its padding inside the frame's leading top corner. */
+export const EMPTY_LABEL = { font: '600 12px system-ui, -apple-system, sans-serif', padX: 10 } as const;
+
+/**
+ * What keeps the grip off the name written in an empty container's frame (#4942), for `avoid`: the frame itself, so the
+ * grip never hangs inside it over the name (or a long name's second line), and the stretch of its top edge above the
+ * name, so a grip standing on that edge moves along it past the name rather than sitting on top of it. `textWidth` is
+ * the name's width in page pixels, `z` the canvas's scale; the name is at the leading edge, the right in a
+ * right-to-left box.
+ */
+export function emptyLabelAvoid(b: AddBox, textWidth: number, z: number, rtl = false): AddBox[] {
+  const width = Math.min(b.width, (EMPTY_LABEL.padX * 2 + textWidth) * z);
+  return [b, { left: rtl ? b.left + b.width - width : b.left, top: b.top - MOVE_GRIP, width, height: MOVE_GRIP }];
+}

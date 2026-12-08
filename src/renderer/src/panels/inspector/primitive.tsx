@@ -55,13 +55,17 @@ import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibili
 import { GroupScope, OwnerScope } from './scopes';
 import {
   AddExpandableButton,
+  AddInsideButton,
   AddSlideButton,
   carouselOffered,
   CarouselSwitch,
   DividerShapeFields,
   EntryNoteSection,
   GroupSwitch,
-  UnstyledStructure
+  tagName,
+  tagNeedsFixing,
+  UnstyledStructure,
+  useAddInside
 } from './element-controls';
 import { nodeAlive } from './edits';
 
@@ -102,6 +106,8 @@ export function PrimitiveInspector({
   const title = refLabel(state, selection);
   const kind = elementKind(node);
   const iconId = useId();
+  const addInside = useAddInside(owner, node);
+  const tagField = node.kind === 'element' && <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />;
   // A plain-text heading can reveal its words; one left with it after it stopped being a heading can still clear it.
   const headingEntrance =
     node.kind === 'text' &&
@@ -316,15 +322,16 @@ export function PrimitiveInspector({
         {node.kind === 'divider' && <DividerShapeFields node={node} onChange={(field, v) => content(field, v)} />}
         {node.kind === 'element' && (
           <>
-            {!isBinding(node.tag) && <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />}
+            {/* How to fill it leads (#4942); its tag and Interaction group are under Advanced, unless the tag needs putting right. */}
+            {addInside && <AddInsideButton />}
+            <p className="faint insp-note">
+              A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}.
+              {addInside ? '' : ' With it selected, add elements inside it from Insert.'}
+            </p>
+            {!isBinding(node.tag) && tagNeedsFixing(node) && tagField}
             {carouselOffered(node) && <CarouselSwitch state={state} owner={owner} node={node} />}
             <AddSlideButton state={state} owner={owner} node={node} />
             <AddExpandableButton state={state} owner={owner} node={node} />
-            <GroupSwitch owner={owner} node={node} />
-            <p className="faint insp-note">
-              A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}. With it selected, add elements inside it
-              from Insert.
-            </p>
           </>
         )}
       </Section>
@@ -395,6 +402,8 @@ export function PrimitiveInspector({
         level={LEVEL}
         scope={
           [
+            node.kind === 'element' && !isBinding(node.tag) && !tagNeedsFixing(node) && node.tag !== 'div' && tagName(node.tag),
+            node.kind === 'element' && node.interactionGroup === true && 'Interaction group',
             node.anchor && `#${node.anchor}`,
             (node.kind === 'element' || node.kind === 'image' || headingEntrance) &&
               appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)
@@ -403,6 +412,8 @@ export function PrimitiveInspector({
             .join(', ') || undefined
         }
       >
+        {node.kind === 'element' && !isBinding(node.tag) && !tagNeedsFixing(node) && tagField}
+        {node.kind === 'element' && <GroupSwitch owner={owner} node={node} />}
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>

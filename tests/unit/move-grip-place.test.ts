@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MOVE_GRIP, placeMoveGrip } from '../../src/renderer/src/lib/move-grip-place';
+import { EMPTY_LABEL, MOVE_GRIP, emptyLabelAvoid, placeMoveGrip } from '../../src/renderer/src/lib/move-grip-place';
 
 const S = MOVE_GRIP;
 const view = { left: 0, top: 0, right: 1000, bottom: 800 };
@@ -126,6 +126,37 @@ describe('the grip on the selection’s outline', () => {
     // As wide and tall as the page, with a header over all of it.
     const all = { left: 0, top: 0, width: 1000, height: 800 };
     expect(placeMoveGrip(all, view, false, [all])).toBeNull();
+  });
+
+  describe('on an empty container, whose frame the editor names (#4942)', () => {
+    // A 2 columns layout's empty Column 1 at 55%: its name, 52px wide in page pixels, at the frame's leading top corner.
+    const b = { left: 100, top: 300, width: 320, height: 40 };
+    const z = 0.55;
+    const name = (EMPTY_LABEL.padX * 2 + 52) * z;
+
+    it('stands on the top edge past the name, rather than on top of it', () => {
+      expect(placeMoveGrip(b, view)).toEqual({ left: 100, top: 300 - S, side: 'above' });
+      expect(placeMoveGrip(b, view, false, emptyLabelAvoid(b, 52, z))).toEqual({ left: 100 + name, top: 300 - S, side: 'above' });
+      // Right to left, the name is at the right, and the grip stops short of it.
+      expect(placeMoveGrip(b, view, true, emptyLabelAvoid(b, 52, z, true))).toEqual({
+        left: 420 - name - S,
+        top: 300 - S,
+        side: 'above'
+      });
+    });
+
+    it('never hangs inside the frame over the name: beside it, with no room above', () => {
+      const top = { ...view, top: 300 };
+      const tall = { ...b, height: 120 };
+      expect(placeMoveGrip(tall, top)?.side).toBe('inside');
+      expect(placeMoveGrip(tall, top, false, emptyLabelAvoid(tall, 52, z))).toEqual({ left: 100 - S, top: 300, side: 'start' });
+    });
+
+    it('keeps off all of the top edge a name too long for the frame covers', () => {
+      const narrow = { left: 100, top: 300, width: 90, height: 120 };
+      expect(emptyLabelAvoid(narrow, 400, 1)[1]).toEqual({ left: 100, top: 300 - S, width: 90, height: S });
+      expect(placeMoveGrip(narrow, view, false, emptyLabelAvoid(narrow, 400, 1))?.side).toBe('start');
+    });
   });
 
   it('is offered by the same rule as the toolbar’s grip, and calls the same pickup', () => {
