@@ -620,7 +620,7 @@ function FileList({
             // A video's file on the preview server, while there is one to show.
             const clip = video && !gone && typeof a.file === 'string' ? assetUrl(devUrl, a.file) : null;
             // Links never move to a document whose own file is missing: they would go nowhere too.
-            const others = docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original);
+            const others = expanded ? docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original) : [];
             const { editable, synced } = linkChanges(expanded && used > 0 ? placesOf(state, a.id) : []);
             return (
               <li key={a.id} className={`doc-item${expanded ? ' open' : ''}`} data-document={a.id}>

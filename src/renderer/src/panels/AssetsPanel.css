@@ -1510,6 +1510,10 @@
     background: #000;
     object-fit: contain;
   }
+  /* `nofullscreen` only greys the button, and one that can never be pressed is left out. */
+  .doc-video::-webkit-media-controls-fullscreen-button {
+    display: none;
+  }
   .doc-file {
     color: var(--text);
     overflow-wrap: anywhere;
