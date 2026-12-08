@@ -165,7 +165,8 @@ describe('a publication named and searched on the task threads', () => {
     expect(status.ok).toBe(true);
     expect(seen.reads.sort()).toEqual(files.map((f) => f.path).sort());
     expect(seen.most).toBeGreaterThan(1);
-    expect(seen.most).toBeLessThanOrEqual(8);
+    // A slow file each: the window fills, eight at once and no more.
+    expect(seen.most).toBe(8);
     // A file only named carries none of the secrets.
     seen = gated();
     await publicationContents(files, { secrets: undefined });
@@ -237,7 +238,10 @@ describe('a publication named and searched on the task threads', () => {
       const named = await publicationContents(await listed(root), { secrets: [] });
       if (!named.ok) throw new Error(named.message);
       const page = named.files.find((f) => f.path === 'src/routes/+page.svelte')!;
-      expect(Buffer.from(await page.read()).toString()).toBe(WEBSITE['src/routes/+page.svelte']);
+      const bytes = await page.read();
+      expect(Buffer.from(bytes).toString()).toBe(WEBSITE['src/routes/+page.svelte']);
+      // A buffer of its own, exactly its size: handed to the Git worker as it is, never copied first.
+      expect(bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength).toBe(true);
       change(root);
       await expect(page.read()).rejects.toMatchObject({
         code: 'changed',
@@ -250,7 +254,7 @@ describe('a publication named and searched on the task threads', () => {
     const root = site({ ...WEBSITE, 'src/lib/db.js': CREDENTIAL });
     const files = await listed(root);
     // Refused (too large for their memory) or failed: the same work done here.
-    for (const code of ['too-large', 'worker-failed'] as const) {
+    for (const code of ['too-large', 'queue-full', 'worker-failed'] as const) {
       let asked = 0;
       setPublicationFileRunner(async () => {
         asked++;

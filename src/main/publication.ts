@@ -35,9 +35,8 @@ import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { createMainLane, eachInOrder } from './file-work';
-import { openRegularFile, readAtMost } from './regular-file';
+import { openRegularFile } from './regular-file';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
-import { dedicatedBytes } from './thread-protocol';
 import {
   blobOid,
   publicationFileWork,
@@ -857,7 +856,7 @@ function workBytes(size: number, searched: boolean, secrets: readonly string[]):
 
 /**
  * The bytes of the staged file `f`, still the file listed, a plain file of the size it was listed at and with the same
- * mode, reached through no link, read into a buffer of their own to move to a task thread.
+ * mode, reached through no link, read into a buffer of their own to move to a task thread or the Git worker.
  */
 async function readStaged(f: StagedFile): Promise<{ bytes: Uint8Array; length: number }> {
   const opened = await openRegularFile(f.abs).catch(() => null);
@@ -866,12 +865,17 @@ async function readStaged(f: StagedFile): Promise<{ bytes: Uint8Array; length: n
     const { stat, handle } = opened;
     if (stat.size !== f.size || stat.ino !== f.ino || stat.dev !== f.dev || executableMode(stat.mode) !== f.executable)
       throw new PublicationStop(changedMessage(f.path));
-    const read = await readAtMost(handle, f.size, f.size);
-    // Grown or cut short while it was read.
-    if (!read || read.length !== f.size) throw new PublicationStop(changedMessage(f.path));
-    // The whole of the buffer read into, as it is moved; the task takes its first `length` bytes.
-    const bytes = read.byteOffset === 0 ? new Uint8Array(read.buffer) : dedicatedBytes(read);
-    return { bytes, length: read.length };
+    // A buffer of its own, exactly its size, so it moves to a thread or the Git worker as it is, never copied.
+    const bytes = new Uint8Array(f.size);
+    for (let n = 0; n < f.size;) {
+      const { bytesRead } = await handle.read(bytes, n, f.size - n, n);
+      // Cut short while it was read.
+      if (bytesRead === 0) throw new PublicationStop(changedMessage(f.path));
+      n += bytesRead;
+    }
+    // Grown while it was read.
+    if ((await handle.read(new Uint8Array(1), 0, 1, f.size)).bytesRead > 0) throw new PublicationStop(changedMessage(f.path));
+    return { bytes, length: f.size };
   } finally {
     await opened.handle.close().catch(() => undefined);
   }
@@ -883,8 +887,7 @@ async function readStaged(f: StagedFile): Promise<{ bytes: Uint8Array; length: n
  */
 async function readForCommit(f: StagedFile): Promise<Uint8Array> {
   try {
-    const { bytes, length } = await readStaged(f);
-    return bytes.subarray(0, length);
+    return (await readStaged(f)).bytes;
   } catch (e) {
     if (e instanceof PublicationStop) throw new GitError('changed', `${f.path} changed while the publication was being prepared.`);
     throw e;
