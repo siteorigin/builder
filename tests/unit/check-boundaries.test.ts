@@ -232,6 +232,7 @@ describe('import boundaries', () => {
         content: [
           "const all = import.meta.glob(['../../../*/index.ts', '!../../../main/*'], { eager: true });",
           "const own = import.meta.glob('../*.ts');",
+          "const pages = import.meta.glob('../../../ma?n/*.{tsx,ts}');",
           "const worker = new Worker(new URL('../../../main/job.ts', import.meta.url), { type: 'module' });",
           "const page = new URL('../../../main/page.html', 'https://example.com/');",
           ''
@@ -240,9 +241,12 @@ describe('import boundaries', () => {
     ]);
     expect(edges(violations)).toEqual([
       ['src/renderer/src/lib/load.ts', 1, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main']
+      ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main']
     ]);
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
+    expect(violations[1].message).toContain('resolves to src/main/index.ts');
+    expect(violations[2].message).toContain('resolves to src/main/job.ts');
   });
 
   it('exits non-zero, naming the forbidden edge, on a tree that breaks a boundary', () => {

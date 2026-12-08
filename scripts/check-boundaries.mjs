@@ -116,12 +116,24 @@ const within = (path, folder) => path === folder || path.startsWith(`${folder}/`
 const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
 const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
+const escape = (text) => text.replace(/[.+?^${}()|[\]\\*]/g, '\\$&');
+
 /** An `import.meta.glob` pattern (already a repository path) as a test on repository paths. */
 const globMatch = (pattern) =>
   new RegExp(
     `^${pattern
-      .split(/(\*\*\/|\*)/)
-      .map((part) => (part === '**/' ? '(?:.*/)?' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+      .split(/(\*\*\/|\*|\?|\{[^{}]*\})/)
+      .map((part) =>
+        part === '**/'
+          ? '(?:.*/)?'
+          : part === '*'
+            ? '[^/]*'
+            : part === '?'
+              ? '[^/]'
+              : part.startsWith('{') && part.endsWith('}')
+                ? `(?:${part.slice(1, -1).split(',').map(escape).join('|')})`
+                : escape(part)
+      )
       .join('')}$`
   );
 
@@ -139,7 +151,8 @@ function repositoryPath(from, bare, aliases) {
  * `[{ kind: 'electron' }]` or `[{ kind: 'package' }]`. A path is the file it resolves to when there is one.
  */
 function classify(from, { specifier, glob }, aliases, files) {
-  const bare = specifier.replace(/[?#].*$/, '');
+  // A glob's `?` matches a character; Vite takes its query from the options instead.
+  const bare = glob ? specifier : specifier.replace(/[?#].*$/, '');
   const path = repositoryPath(from, bare, aliases);
   if (path !== undefined) {
     if (glob) {
