@@ -131,7 +131,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   const offered =
     desc && desc.bind && typeof wantRich === 'boolean' && bridge.offeredTexts ? bridge.offeredTexts.get(`${desc.bind} ${wantRich}`) : null;
   const el =
-    clicked || (offered && inScope.includes(offered) && ok(offered) ? offered : null) || inScope.find(ok) || all.find(ok) || all[0];
+    clicked ||
+    (offered && inScope.includes(offered) && ok(offered) && offered.classList.contains('so-rich') === wantRich ? offered : null) ||
+    inScope.find(ok) ||
+    all.find(ok) ||
+    all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
