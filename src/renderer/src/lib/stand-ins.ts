@@ -10,6 +10,7 @@
  */
 import { applyOperations } from '@pipeline/apply';
 import { elementKind, findParent, isEmptyLayout } from '@engine/tree';
+import { hearingSave, type Pending } from './early-selection';
 import { pageNodesCss } from '@generator/style-rules';
 import { pageNodeClass } from '@shared/component-names';
 import { ICONS, type IconElement } from '@shared/icons';
@@ -17,6 +18,8 @@ import { descOf, treeFor, type BridgeDesc } from '@shared/model';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import { richTextToPlain } from '@shared/richtext';
 import { isBinding, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState } from '@shared/types';
+
+export { earlyDesc, earlyPending, selectedEarly, selectEarly } from './early-selection';
 
 /** An element the page builds as a stand-in: its tag and classes as the site renders it, its text, its own elements. */
 export interface StandInEl {
@@ -295,26 +298,6 @@ export function shownDesc(entries: readonly StandInEntry[] | null, nodeId: strin
   return null;
 }
 
-/**
- * Selections made of new elements as the canvas shows them, before the project has them (their save on its way), with
- * where the canvas shows each and the save it waits for: the Inspector waits for one quietly (selectedEarly), the
- * canvas outlines its stand-in (earlyDesc), and a snapshot that does not have it yet keeps it while that save is on its
- * way and the page still shows it (earlyPending).
- */
-interface Pending {
-  /** Its save is on its way, and the page has not taken its stand-ins away. */
-  live: boolean;
-}
-const early = new WeakMap<ElementRef, { desc: BridgeDesc; save: Pending }>();
-/** The save whose `shown` is being told what the page shows: a selection made in it waits for that save. */
-let hearing: Pending | null = null;
-export function selectEarly<T extends ElementRef | null>(ref: T, desc: BridgeDesc): T {
-  if (ref) early.set(ref, { desc, save: hearing ?? { live: false } });
-  return ref;
-}
-export const selectedEarly = (ref: ElementRef | null | undefined): boolean => !!ref && early.has(ref);
-export const earlyDesc = (ref: ElementRef | null | undefined): BridgeDesc | null => (ref && early.get(ref)?.desc) || null;
-export const earlyPending = (ref: ElementRef | null | undefined): boolean => !!ref && !!early.get(ref)?.save.live;
 
 /** The canvas's way to its page's bridge (Canvas.tsx sets it while it shows a page in Edit). */
 export interface StandInSink {
@@ -373,13 +356,7 @@ export async function saveWithStandIns<R extends Pick<ApplyResult, 'ok' | 'revis
         heard.delete(id);
         return gone?.();
       }
-      const before = hearing;
-      hearing = pending;
-      try {
-        shown?.(entries.filter((_, i) => at.includes(i)));
-      } finally {
-        hearing = before;
-      }
+      hearingSave(pending, () => shown?.(entries.filter((_, i) => at.includes(i))));
     });
   let r: R | null = null;
   try {

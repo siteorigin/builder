@@ -72,7 +72,7 @@ import {
   type Workspace
 } from './lib/workspace';
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
-import { earlyPending } from './lib/stand-ins';
+import { earlyPending } from './lib/early-selection';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { parseColumnGridSettings, type ColumnGridSettings } from './lib/column-grid';
