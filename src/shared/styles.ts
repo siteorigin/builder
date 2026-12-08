@@ -3,6 +3,7 @@ import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
+import { parseRatioPair } from './ratio';
 import type {
   ComponentDefinition,
   ContainerScope,
@@ -493,12 +494,17 @@ export const STYLE_PROPS: StylePropDef[] = [
     group: 'size',
     kind: 'ratio',
     options: [
-      { value: 'auto', label: 'Original' },
-      { value: '1/1', label: 'Square' },
-      { value: '4/3', label: '4:3' },
-      { value: '3/2', label: '3:2' },
+      { value: 'auto', label: 'Auto' },
+      { value: '2.39/1', label: 'Cinema 2.39:1' },
+      { value: '2/1', label: '2:1' },
       { value: '16/9', label: '16:9' },
-      { value: '3/4', label: 'Portrait 3:4' }
+      { value: '3/2', label: '3:2' },
+      { value: '4/3', label: '4:3' },
+      { value: '1/1', label: 'Square' },
+      { value: '4/5', label: 'Portrait 4:5' },
+      { value: '3/4', label: 'Portrait 3:4' },
+      { value: '2/3', label: 'Portrait 2:3' },
+      { value: '9/16', label: 'Portrait 9:16' }
     ]
   },
   {
@@ -507,8 +513,11 @@ export const STYLE_PROPS: StylePropDef[] = [
     group: 'size',
     kind: 'enum',
     options: [
-      { value: 'cover', label: 'Fill (crop)' },
-      { value: 'contain', label: 'Fit (no crop)' }
+      { value: 'cover', label: 'Cover' },
+      { value: 'contain', label: 'Contain' },
+      { value: 'fill', label: 'Stretch' },
+      { value: 'none', label: 'Original size' },
+      { value: 'scale-down', label: 'Scale down' }
     ]
   },
   {
@@ -1097,6 +1106,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'height',
         'minHeight',
         'maxHeight',
+        'aspectRatio',
         'marginInline',
         'overflow',
         'textAlign',
@@ -2328,7 +2338,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         ? null
         : `${def.label} must be one of: ${def.options!.map((o) => o.value).join(', ')}.`;
     case 'ratio':
-      return /^(auto|\d+(\.\d+)?\s*\/\s*\d+(\.\d+)?)$/.test(s) ? null : `${def.label} must look like 16/9.`;
+      return s === 'auto' || parseRatioPair(s) ? null : `${def.label} must be auto, or two numbers above zero such as 16/9.`;
     case 'focus':
       return typeof value === 'string' && isFocusValue(s)
         ? null
@@ -2397,6 +2407,7 @@ function cssValue(v: StyleValue): string {
 
 /** Fixed-grammar properties: a hand-edited document that breaks the grammar writes nothing. */
 const CHECKED_AT_OUTPUT = new Set([
+  'aspectRatio',
   'containerType',
   'gridTemplate',
   'gridAutoFlow',

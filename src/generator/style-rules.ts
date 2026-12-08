@@ -873,13 +873,54 @@ const PARALLAX_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
  * framed (any other style) leaves every file that asked where they are as it was.
  */
 function findParallaxNodes(state: ProjectState): readonly string[] {
+  return findStyledNodes(state, setsParallax);
+}
+
+/** Whether some rule shows a picture at its own size: Original size or Scale down, at any size or state. */
+const setsOwnSize = (styles: ResponsiveStyles | undefined): boolean =>
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.values(styles).some((props) => {
+    const v = !!props && typeof props === 'object' ? props.objectFit : undefined;
+    return typeof v === 'string' && (v.trim() === 'none' || v.trim() === 'scale-down');
+  });
+
+/** The nodes shown at their own size. A rule on a placement inside a design lands on the root of what it places. */
+function findOwnSizeNodes(state: ProjectState): readonly string[] {
+  const out = new Set(findStyledNodes(state, setsOwnSize));
+  // A set visits what is added to it, so placements of placements are followed to the end, each once.
+  for (const key of out) {
+    const [defId, nodeId] = key.split('/');
+    const node = state.components[defId]?.tree?.nodes[nodeId];
+    const tree = node?.kind === 'instance' ? state.components[node.definitionId]?.tree : undefined;
+    if (node?.kind === 'instance' && tree) out.add(`${node.definitionId}/${tree.rootIds[0]}`);
+  }
+  return [...out].sort();
+}
+
+/**
+ * Whether some style anywhere shows this image at its own size (see `imageSizes`): its own rules, a variant option's,
+ * or any placement's for its part.
+ */
+export function showsAtOwnSize(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode): boolean {
+  // Read from what is being written too: a design converted to code is generated under an ID the project has not got.
+  if ('styles' in node && setsOwnSize(node.styles)) return true;
+  if (def && axesOf(def).some(([, axis]) => Object.values(axis.options).some((o) => setsOwnSize(o.styles?.[node.id])))) return true;
+  const keys = isTracked(state) ? derived(state, 'ownSizeNodes', findOwnSizeNodes) : perRun(state, 'ownSizeNodes', findOwnSizeNodes);
+  return keys.includes(`${def?.id ?? ''}/${node.id}`);
+}
+
+/**
+ * The nodes some style anywhere in the project passes `sets`, keyed as `parallaxNodes` keys them, sorted.
+ */
+function findStyledNodes(state: ProjectState, sets: (styles: ResponsiveStyles | undefined) => boolean): readonly string[] {
   const out = new Set<string>();
   const placed = (n: InstanceNode) => {
     const placedDef = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
     if (!placedDef) return;
     const design = designCalled(state, placedDef);
     const mark = (partId: string, styles: ResponsiveStyles | undefined, item = false) => {
-      if (!setsParallax(styles)) return;
+      if (!sets(styles)) return;
       const def = calledFor(placedDef, design, partId);
       // A code component's part is framed by its own code, told per placement (see codeParallaxFrame); never per item.
       if (def.kind === 'code') {
@@ -899,7 +940,7 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
     for (const id of Object.keys(tree.nodes ?? {})) {
       const n = tree.nodes[id];
       if (n.kind === 'instance') placed(n);
-      else if ('styles' in n && setsParallax(n.styles)) out.add(`${defId}/${id}`);
+      else if ('styles' in n && sets(n.styles)) out.add(`${defId}/${id}`);
     }
   };
   for (const { tree } of treeOwners(state)) walk(tree);
@@ -911,7 +952,7 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
     walk(def.tree, def.id);
     for (const [, axis] of axesOf(def))
       for (const option of Object.values(axis.options))
-        for (const nodeId of Object.keys(option.styles ?? {})) if (setsParallax(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
+        for (const nodeId of Object.keys(option.styles ?? {})) if (sets(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
   }
   return [...out].sort();
 }

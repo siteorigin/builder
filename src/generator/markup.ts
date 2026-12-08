@@ -3,6 +3,7 @@
  * tree, its interactive controls (tabs, disclosures, pressed buttons, items and dialogs), and the editor's
  * instrumentation, which only the instrumented variant carries.
  */
+import { parseRatioPair } from '@shared/ratio';
 import type {
   AppearDelay,
   AppearFrom,
@@ -123,6 +124,7 @@ import {
   loopEmptyMessage,
   sortedBrokenCards,
   parallaxFrame,
+  showsAtOwnSize,
   CHOICE_GROUP_CLASS,
   BAND_PATHS,
   shownClasses,
@@ -1991,6 +1993,11 @@ const SIZING_PROPS = [
  * grid's share or the image's own width counts.
  */
 export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
+  const asset =
+    node.kind === 'image' && !isBinding(node.image) && node.image?.assetId ? ctx.state.assets.assets[node.image.assetId] : undefined;
+  // Shown at its own size, a picture is as wide as `sizes` says it is, whatever copy the browser picks: only its real
+  // width draws it right (see also `ownWidthSizes`).
+  if (showsAtOwnSize(ctx.state, ctx.def, node)) return asset?.width ? `${asset.width}px` : null;
   const tokens = effectiveTokens(ctx.state);
   /** A length as a number and unit (px, vw or %); a token resolves to its value; 0 is 0px. */
   const length = (v: unknown): { n: number; unit: string } | null => {
@@ -2047,8 +2054,6 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     box.some(({ styles }) => CONTAINER_SCOPES.some((scope) => props.some((prop) => styles[scope]?.[prop] !== undefined)));
   if (boxes.some((box) => inContainer(box, SIZING_PROPS)) || inContainer(boxes[0], CROP_PROPS)) return null;
   // A cropped picture (cover) fills its box both ways, so it can need more width than the box has.
-  const asset =
-    node.kind === 'image' && !isBinding(node.image) && node.image?.assetId ? ctx.state.assets.assets[node.image.assetId] : undefined;
   const aspect = asset?.width && asset.height ? asset.width / asset.height : null;
   let gridded = false;
   let ownBound = false;
@@ -2143,9 +2148,9 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         if (px(h) === null) return null;
         floor = Math.max(floor, aspect * px(h)!);
       }
-      const ratio = String(ratioValue ?? '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?\s*$/);
+      const ratio = parseRatioPair(ratioValue);
       if (ratio && height === undefined) {
-        const crop = Math.max(1, aspect / (Number(ratio[1]) / Number(ratio[2] ?? 1)));
+        const crop = Math.max(1, aspect / (ratio.w / ratio.h));
         [share, cap] = [share * crop, cap * crop];
       }
     }
@@ -2271,12 +2276,15 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       // The first section's images (outside lists) are usually the largest content: load them eagerly.
       const eager = ctx.def ? (ctx.items.length ? '' : ' eager={so_eager}') : ctx.firstSection ? ' eager' : '';
       const sizes = imageSizes(ctx, node);
+      // A bound picture's own width is known only as the page renders.
+      const own =
+        !sizes && showsAtOwnSize(ctx.state, ctx.def, node) ? ` sizes={(${val})?.width ? \`\${(${val}).width}px\` : undefined}` : '';
       const fallback = node.fallbackAlt !== undefined ? ` fallbackAlt={${bindExpr(ctx, node.fallbackAlt)}}` : '';
       // A picture that drifts in its frame sits in one, which takes the image's classes and attributes.
       const frame = parallaxFrame(ctx.state, ctx.def, node) === 'image' ? ' frame' : '';
       // So does one that zooms with nothing around it to clip it, so the picture scales inside its own edges (#4096).
       const zoom = node.zoomFrame === true ? ' zoom' : '';
-      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : ''}${fallback}${frame}${zoom} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
+      return `${p}<SoImage image={${val}}${eager}${sizes ? ` sizes=${js(sizes)}` : own}${fallback}${frame}${zoom} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
     }
     case 'link': {
       useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);

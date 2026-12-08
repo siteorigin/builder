@@ -102,6 +102,24 @@ const studio = await editableImage('Editable focus media');
 await studio.waitFor({ timeout: 30000 });
 await selectPart(studio, 'Editable focus media');
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'All sizes', exact: true }).click();
+// A custom ratio and another fit (#4606), before the changes the Undo steps count.
+await styleRow('Aspect ratio').locator('select').selectOption('custom');
+const ratioWidth = win.getByRole('textbox', { name: 'Aspect ratio width' });
+const ratioHeight = win.getByRole('textbox', { name: 'Aspect ratio height' });
+// Custom starts from the part's 4:3, set here.
+await eventually(() => assert.match(siteCss(), /aspect-ratio: 4\/3/, 'Custom sets the ratio it starts from'));
+// The height is typed before the width's save has answered: both are kept.
+await ratioWidth.fill('21');
+await ratioWidth.press('Tab');
+await ratioHeight.fill('8');
+await ratioHeight.press('Enter');
+await eventually(() => assert.match(siteCss(), /aspect-ratio: 21\/8/, 'the custom ratio is generated'));
+const fits = win.getByRole('radiogroup', { name: 'Image fit' });
+await fits.getByRole('radio', { name: 'Contain', exact: true }).click();
+await eventually(async () => assert.equal(await studio.evaluate((el) => getComputedStyle(el).objectFit), 'contain', 'the canvas shows it'));
+await styleRow('Aspect ratio').scrollIntoViewIfNeeded();
+await win.screenshot({ path: join(OUT, 'focus-00-ratio.png') });
+await fits.getByRole('radio', { name: 'Cover', exact: true }).click();
 await styleRow('Aspect ratio').locator('select').selectOption('1/1');
 await eventually(async () =>
   assert.match(

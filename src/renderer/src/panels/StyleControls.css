@@ -402,6 +402,42 @@
   .style-control .select {
     min-width: 0;
   }
+  .ratio-control,
+  .fit-control {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* Width over height reads left to right whichever way the editor does. */
+  .ratio-fields {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+  }
+  .ratio-fields > .input {
+    flex: 1;
+    width: 0;
+  }
+  .ratio-colon,
+  .fit-shows {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .ratio-error {
+    margin: 0;
+  }
+  /* Five pictures share the control column: no padding of their own, or the last one leaves the tray. */
+  .fit-control .segmented button {
+    min-width: 0;
+    padding: 0;
+  }
+  .fit-control .segmented button svg {
+    width: 18px;
+    height: 18px;
+  }
   .style-source {
     grid-column: 2;
     display: flex;

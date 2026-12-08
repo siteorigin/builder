@@ -97,6 +97,12 @@ export function coverCrop(sourceRatio: number, boxRatio: number, focus: FocalPoi
   return { x: (1 - w) * (p.x / 100), y: 0, w, h: 1 };
 }
 
+/**
+ * Whether an image fit cuts the picture to its box the way `coverCrop` draws it. Contain, Stretch and Scale down show
+ * the whole picture, and what Original size cuts off depends on the box's size in pixels, which no ratio says.
+ */
+export const fitCrops = (fit: unknown): boolean => fit !== 'contain' && fit !== 'fill' && fit !== 'none' && fit !== 'scale-down';
+
 /** Which way a crop cuts the picture: across (sides lost), down (top and bottom lost), or not at all. */
 export function cropAxis(sourceRatio: number, boxRatio: number): 'x' | 'y' | null {
   if (!(sourceRatio > 0) || !(boxRatio > 0)) return null;

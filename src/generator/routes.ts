@@ -86,7 +86,7 @@ import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
 import { preloadUploadedFontFiles } from './tokens';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { appearPlumbing, SCRIPTS_CLASS } from './style-rules';
+import { appearPlumbing, SCRIPTS_CLASS, showsAtOwnSize } from './style-rules';
 import {
   type EmitCtx,
   emitNodes,
@@ -247,7 +247,8 @@ function heroImage(ctx: EmitCtx, root: string): HeroPicture | null {
         if (actionImages(owner, card).length > 1) return true;
         image = thumbnailOf(image);
       }
-      hero = { image, sizes: imageSizes(owner, n) ?? '100vw' };
+      const width = showsAtOwnSize(state, owner.def, n) && typeof image.width === 'number' ? `${image.width}px` : null;
+      hero = { image, sizes: imageSizes(owner, n) ?? width ?? '100vw' };
       return true;
     },
     (def, props) => {
