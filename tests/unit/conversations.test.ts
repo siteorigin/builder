@@ -348,10 +348,13 @@ async function setup() {
   sessions.push(session);
   const adapter = new Adapter();
   const events: AiEvent[] = [];
+  /** The share of the window at which a request compacts its conversation first, as Settings has it (#4543). */
+  const settings = { autoCompact: null as number | null };
   const make = () =>
     new Orchestrator({
       session: () => session,
       adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+      autoCompact: async () => settings.autoCompact,
       emit: (e: AiEvent) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
@@ -389,7 +392,7 @@ async function setup() {
     mkdirSync(chatDir, { recursive: true });
     writeFileSync(file(c.id), JSON.stringify(c));
   };
-  return { dir, session, adapter, orch, make, ctx, file, stored, ask, write, chatDir };
+  return { dir, session, adapter, orch, make, ctx, file, stored, ask, write, chatDir, settings, events };
 }
 
 const thread = (id: string, prompts: Array<[string, string]>): Conversation => ({
@@ -1152,6 +1155,65 @@ describe('compacting a conversation (#4543)', () => {
     expect(env.stored(id).compactions).toBeUndefined();
     // Once it has ended, the exchanges before the newest are compacted.
     expect((await env.orch.compactConversation(id)).compactions).toHaveLength(1);
+  });
+
+  it('a request past the share chosen in Settings compacts the conversation before it goes, once it would come out smaller', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    // Under the share: nothing changes.
+    env.settings.autoCompact = 99;
+    env.adapter.seen = [];
+    await env.ask('First follow-up');
+    expect(env.stored(id).compactions).toBeUndefined();
+    for (const i of [0, 1, 2, 3]) expect(said(env.adapter.seen[0])).toContain(pasted(i));
+
+    // Past it (every request here takes more than a tenth of the fake model's window): the exchanges before the newest
+    // earlier one go into the summary before the first step is sent, and the editor hears where.
+    env.settings.autoCompact = 10;
+    env.adapter.seen = [];
+    env.events.length = 0;
+    await env.ask('Second follow-up');
+    const messages = env.stored(id).messages;
+    const newest = messages.length - 4;
+    expect(env.stored(id).compactions).toEqual([{ throughId: messages[newest - 1].id, time: expect.any(String) }]);
+    const first = said(env.adapter.seen[0]);
+    expect(first[0]).toContain('Summary of the earlier conversation');
+    for (const i of [0, 1, 2, 3]) expect(first).not.toContain(pasted(i));
+    expect(first).toContain('First follow-up');
+    expect(env.events.filter((e) => e.kind === 'compacted')).toEqual([
+      expect.objectContaining({ conversationId: id, compactions: env.stored(id).compactions })
+    ]);
+    // A request whose summary would be no shorter leaves it as it is.
+    env.events.length = 0;
+    await env.ask('Third');
+    expect(env.stored(id).compactions).toHaveLength(1);
+    expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
+  });
+
+  it('no request starts while a compaction is being saved, and one whose save is skipped is put back', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 3; i++) id = await env.ask(pasted(i));
+    let release = hold(env.orch);
+    const compacting = env.orch.compactConversation(id);
+    expect(await env.orch.send('Too soon', env.ctx, id)).toMatchObject({ ok: false, message: expect.stringMatching(/being compacted/) });
+    await expect(env.orch.compactConversation(id)).rejects.toThrow(/already being compacted/);
+    release();
+    await compacting;
+    expect(env.stored(id).compactions).toHaveLength(1);
+
+    // Deleted before its save's turn came: nothing is compacted, and nothing reports it was.
+    await env.ask(pasted(3));
+    release = hold(env.orch);
+    const gone = env.orch.deleteConversation(id);
+    const late = env.orch.compactConversation(id);
+    release();
+    await expect(late).rejects.toThrow(/not compacted/);
+    await gone;
+    expect(existsSync(env.file(id))).toBe(false);
   });
 
   it('a compaction whose save fails leaves the conversation as its file has it', async () => {

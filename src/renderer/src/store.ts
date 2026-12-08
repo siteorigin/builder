@@ -4567,6 +4567,11 @@ export function applyAiEvent(e: AiEvent) {
     if (opening && still()) editorOpener?.(opening, still);
     return;
   }
+  if (e.kind === 'compacted') {
+    // The request compacted the conversation before it went (#4543): the log marks where.
+    if (Array.isArray(e.compactions)) setState({ conversation: { ...conv, compactions: e.compactions } });
+    return;
+  }
   if (e.kind === 'message' && e.message) {
     const msgs = [...conv.messages];
     const i = msgs.findIndex((m) => m.id === e.message!.id);

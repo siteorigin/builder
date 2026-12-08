@@ -1197,6 +1197,7 @@ const orchestrator = new Orchestrator({
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
   routes: routeOptions,
+  autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
     controller.send('ai:event', e);

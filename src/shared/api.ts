@@ -2567,7 +2567,7 @@ export interface ConversationSummary {
 export interface AiEvent {
   runId: string;
   conversationId: string;
-  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message' | 'open-page' | 'open-editor';
+  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message' | 'open-page' | 'open-editor' | 'compacted';
   status?: RunStatus;
   /** With a status: what kind of request is running. A question never holds the project, so editing goes on. */
   mode?: ChatMode;
@@ -2590,6 +2590,8 @@ export interface AiEvent {
   pageId?: string;
   /** With `open-editor`: the entry, section or editor view the author asked the request to open (#1406). */
   opening?: EditorOpening;
+  /** With `compacted`: the conversation's compactions now, the request having compacted it before it went (#4543). */
+  compactions?: Compaction[];
 }
 
 /**

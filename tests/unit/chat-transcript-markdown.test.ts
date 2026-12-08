@@ -42,6 +42,9 @@ describe('transcriptMarkdown', () => {
     expect(markdown.indexOf('First reply')).toBeLessThan(markdown.indexOf(COMPACTED_NOTE));
     expect(markdown.indexOf(COMPACTED_NOTE)).toBeLessThan(markdown.indexOf('Second ask'));
     expect(transcriptMarkdown(chat(messages)).markdown).not.toContain(COMPACTED_NOTE);
+    // After the second reply, the note follows it, not the first.
+    const later = transcriptMarkdown({ ...chat(messages), compactions: [{ throughId: 'a2', time }] }).markdown;
+    expect(later.indexOf(COMPACTED_NOTE)).toBeGreaterThan(later.indexOf('Second reply'));
   });
 
   it('writes the dialogue in order with attachments by name, leaving steps and tool output out', () => {

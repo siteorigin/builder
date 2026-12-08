@@ -274,7 +274,15 @@ import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
-import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
+import {
+  compactionPoint,
+  planReplay,
+  readCompactions,
+  replayStart,
+  summarizeEarlier,
+  summaryText,
+  type EarlierSummary
+} from '@shared/earlier-summary';
 import {
   type ActiveRun,
   type AuthorSave,
@@ -541,6 +549,8 @@ export class Orchestrator extends ConversationStore {
     if (this.closing) return { ok: false, message: 'The project is closing.' };
     const clearing = { ok: false, message: 'The conversation history is being cleared. Send your message again in a moment.' };
     if (this.clearing) return clearing;
+    const compacting = { ok: false, message: 'The conversation is being compacted. Send your message again in a moment.' };
+    if (this.compacting) return compacting;
     const session = this.deps.session();
     if (!session) return { ok: false, message: 'Open a project first.' };
     // A project another app is editing can still be asked about: a question writes nothing. A newer format is
@@ -552,6 +562,7 @@ export class Orchestrator extends ConversationStore {
       // Checked again: a request or a clear may have started while the list was loading.
       if (this.run) return { ok: false, message: 'The AI is already working on a request.' };
       if (this.clearing) return clearing;
+      if (this.compacting) return compacting;
     }
     const conv = this.conversation!;
     if (conversationId !== undefined && conv.id !== conversationId)
@@ -852,6 +863,8 @@ export class Orchestrator extends ConversationStore {
     // otherwise ask the model to repeat.
     // Nor does the author's request hear a guest's turns: a guest's words are never replayed as the author's own, to a
     // run with the author's reach.
+    // A compaction started while this request was being checked is saved, or put back, before any request goes (#4543).
+    if (this.compacting) return compacting;
     const earlier = delegation ? conv.messages.filter((m) => m.guest?.id === delegation.grantId) : conv.messages.filter((m) => !m.guest);
     // The author's compactions (#4543) start the replayed window later; a collaborator's requests have none of their own.
     const replay = delegation ? { summary: null, start: replayStart(earlier) } : planReplay(earlier, conv.earlierSummary, conv.compactions);
@@ -1124,7 +1137,9 @@ export class Orchestrator extends ConversationStore {
         handedOff: null
       };
       try {
-        await this.attempt(runId, userMsg, msg, earlier, summary, start, request, requestTask, ctl);
+        // A handed-off attempt hears the conversation as the first left it, compacted or not (#4543).
+        const replay = run.replay ?? { summary, start };
+        await this.attempt(runId, userMsg, msg, earlier, replay.summary, replay.start, request, requestTask, ctl);
       } finally {
         // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
         // left held (an attempt that ended cleanly has let go already, and this does nothing).
@@ -4550,6 +4565,28 @@ export class Orchestrator extends ConversationStore {
       if (carriedOut() !== carried) requestItem.text = requestMessage();
       return true;
     };
+    /**
+     * Compact the conversation before the run's first request goes (#4543), as Compact conversation does, once that
+     * request takes `threshold` percent of the model's window or more: the exchanges before the newest earlier one go
+     * into the summary, and stay there for later requests. Only when the request comes out smaller. The conversation
+     * keeps the compaction, saved with the turn, and the editor is told at once.
+     */
+    const compactFirst = (threshold: number, windowTokens: number, measure: () => number): void => {
+      const conv = run.transcript.conv;
+      const before = measure();
+      if ((before / windowTokens) * 100 < threshold) return;
+      const point = compactionPoint(earlier, conv.compactions, summary);
+      const at = point ? earlier.findIndex((m) => m.id === point.throughId) + 1 : 0;
+      if (!point || at <= replayFrom) return;
+      const was = { replayFrom, summary };
+      restoreHistory({ replayFrom: at, summary: summarizeEarlier(earlier, at, summary) });
+      // Measured as it goes out: a summary longer than the messages it stands for gains nothing.
+      if (measure() >= before) return restoreHistory(was);
+      conv.compactions = [...readCompactions(conv.compactions), { throughId: point.throughId, time: new Date().toISOString() }];
+      if (summary) conv.earlierSummary = summary;
+      run.replay = { summary, start: replayFrom };
+      this.deps.emit({ runId, conversationId: run.conversationId, kind: 'compacted', compactions: structuredClone(conv.compactions) });
+    };
     /** Put the earlier conversation back as it was before `foldHistory` summarised more of it. */
     const restoreHistory = (to: { replayFrom: number; summary: EarlierSummary | null }) => {
       const carried = carriedOut();
@@ -4639,6 +4676,16 @@ export class Orchestrator extends ConversationStore {
           minimal
         );
         const caps = ad.adapter.capabilities();
+        // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
+        // weighed once a run, on the first request as it would go out, against this model's window.
+        if (!run.compactWeighed && !run.delegation) {
+          run.compactWeighed = true;
+          const threshold = await this.deps.autoCompact?.().catch(() => null);
+          if (threshold && caps.contextWindowTokens > 0)
+            compactFirst(threshold, caps.contextWindowTokens, () =>
+              estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas)
+            );
+        }
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) =>
           applyContextBudget(items, {

@@ -738,7 +738,9 @@ export function Chat() {
   // It is about the next message, so while a run is under way it waits until something is written for that message.
   // A chat that routes (#3866) sends each request where it suits, so it says only what may leave this computer.
   const notice =
-    asking || (pending && !draft.trim() && !images.length && !textFiles.length && !shots.length) ? null : chatNotice(msgs, next, routed);
+    asking || (pending && !draft.trim() && !images.length && !textFiles.length && !shots.length)
+      ? null
+      : chatNotice(msgs, next, routed, compactions);
   const noticeId = useId();
   const headroomId = useId();
   const freshing = useRef(false);
@@ -1060,8 +1062,8 @@ export function Chat() {
 
   /** The starters last shown, which a hidden panel keeps (see `suggestions`). */
   const shownStarters = useRef<Array<{ text: string; kind: string }>>([]);
-  /** The context ring's last reading (#4543), for a message that compacts the conversation first (autoCompact). */
-  const meterNow = useRef<{ conversationId: string; ratio: number } | null>(null);
+  /** A compaction asked for and not answered yet (#4543): a second press asks nothing more. */
+  const compactingNow = useRef(false);
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
@@ -1153,9 +1155,15 @@ export function Chat() {
   // How full the next request leaves the model's context window (#4543): the ring at the composer's foot.
   const meterOn = configured && settings && !!conversation ? meterWindow(next, provider, settings.ai.local, reportedWindow) : null;
   const meterUsed = meterOn
-    ? estimatedContext({ window: meterOn, pageTools, pageOnly, site: wide, history: meterReplay.words, draft: asking ? '' : draft })
+    ? estimatedContext({
+        window: meterOn,
+        pageTools,
+        pageOnly,
+        site: wide || chosen === 'site',
+        history: meterReplay.words,
+        draft: asking ? '' : draft
+      })
     : 0;
-  meterNow.current = meterOn && conversation ? { conversationId: conversation.id, ratio: meterUsed / meterOn.tokens } : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
   // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
@@ -2474,13 +2482,13 @@ export function Chat() {
   // render would both see `sending` unset.
   /**
    * Compact the open conversation (#4543): its older messages reach the model as a summary from the next request on,
-   * and the log marks where. `quiet`: a message sending compacts it first (autoCompact), so only a failure that stops
-   * nothing is left unsaid.
+   * and the log marks where.
    */
-  const compactConversation = async (quiet = false): Promise<boolean> => {
-    if (!conversation || compacting) return false;
+  const compactConversation = async (): Promise<boolean> => {
+    if (!conversation || compactingNow.current) return false;
     const id = conversation.id;
     const opening = snap.workspaceKey;
+    compactingNow.current = true;
     setCompacting(true);
     try {
       const r = await api.ai.compactConversation(id, opening);
@@ -2493,13 +2501,14 @@ export function Chat() {
           ...(r.earlierSummary ? { earlierSummary: r.earlierSummary } : {})
         }
       });
-      if (!quiet) setAnnounce('Conversation compacted. Its earlier messages now reach the AI as a summary.');
+      setAnnounce('Conversation compacted. Its earlier messages now reach the AI as a summary.');
       return true;
     } catch (e) {
-      if (!quiet && getState().snapshot?.workspaceKey === opening)
+      if (getState().snapshot?.workspaceKey === opening)
         toast(e instanceof Error && e.message ? e.message : 'Could not compact the conversation.', 'error');
       return false;
     } finally {
+      compactingNow.current = false;
       setCompacting(false);
     }
   };
@@ -2600,12 +2609,6 @@ export function Chat() {
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
     }
-    // Past the share of the window chosen in Settings, the conversation is compacted before the message goes (#4543), as
-    // Compact conversation does. Nothing to compact, or a compaction that fails, sends it all the same.
-    const autoCompact = getState().settings?.ai.autoCompact ?? null;
-    const reading = meterNow.current;
-    if (autoCompact !== null && reading?.conversationId === conversationId && reading.ratio * 100 >= autoCompact && meterReplay.compactable)
-      await compactConversation(true);
     // Sent for the model the composer names now: if Settings or the local server would send it elsewhere by the time it
     // runs, nothing is sent and the turn says so.
     let r: Awaited<ReturnType<typeof api.ai.send>>;
@@ -2856,7 +2859,7 @@ export function Chat() {
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
     if (!destination) return holdQueued(queued, 'The AI is not set up. Connect a provider, then send it.');
-    if (!sameDestination(queued, destination) || !!chatNotice(msgs, next, routed) || (msgs.length > 0 && next?.id == null))
+    if (!sameDestination(queued, destination) || !!chatNotice(msgs, next, routed, compactions) || (msgs.length > 0 && next?.id == null))
       return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
     sendQueued(queued, true);
     // `send` reads the state it needs when it runs; `next` is compared by what it names.

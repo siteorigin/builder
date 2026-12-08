@@ -42,8 +42,9 @@ export function ContextMeter(props: ContextMeterProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const ratio = total > 0 ? used / total : 0;
-  const level = usageLevel(ratio);
   const pct = usagePercent(ratio);
+  // The colour follows the share as it is shown, so 70% is never neutral nor 90% amber.
+  const level = usageLevel(pct / 100);
   // Another conversation's count is not this one's: the popover goes with the conversation it was opened in.
   useEffect(() => setOpen(false), [conversationId]);
   const fill = Math.min(1, Math.max(0, ratio));
@@ -166,6 +167,19 @@ function ContextPopover({
         if (e.key === 'Escape') {
           e.preventDefault();
           close.current(true);
+          return;
+        }
+        // Tab past its last control, or back past its first, returns to the ring, so the keyboard goes on from there
+        // rather than from the end of the window, where the popover is drawn.
+        if (e.key === 'Tab') {
+          const stops = [...(box.current?.querySelectorAll<HTMLElement>('button, [tabindex]') ?? [])].filter(
+            (el) => el.tabIndex >= 0 && el !== box.current
+          );
+          const at = stops.indexOf(document.activeElement as HTMLElement);
+          if ((e.shiftKey && at <= 0) || (!e.shiftKey && at === stops.length - 1)) {
+            e.preventDefault();
+            close.current(true);
+          }
         }
       }}
       onBlur={(e) => {

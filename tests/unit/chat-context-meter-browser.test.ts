@@ -20,7 +20,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { applyAiEvent, useStore } from ${src('renderer/src/store')};`,
   "const provider = { id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A', contextWindow: 200000 }, { id: 'gpt-small', label: 'GPT Small', contextWindow: 64000 }] };",
   "window.mount = (state, messages, model = 'gpt-a', extra = {}) => {",
   "  const settings = { ai: { enabled: true, provider: 'openai', routing: 'fixed', frontier: null, models: { siteorigin: '', openai: model, anthropic: '', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'auto', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true, autoCompact: null }, developerMode: false };",
@@ -34,7 +34,9 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
   "window.busy = (on) => flushSync(() => useStore.setState({ runStatus: on ? 'running' : null, activeRunId: on ? 'run_x' : null, runConversationId: on ? 'c_other' : null }));",
-  'window.compactions = () => useStore.getState().conversation.compactions;'
+  'window.compactions = () => useStore.getState().conversation.compactions;',
+  // As main tells the editor a request compacted the conversation before it went.
+  "window.compacted = (compactions) => applyAiEvent({ runId: 'run_x', conversationId: 'c_1', kind: 'compacted', compactions });"
 ].join('\n');
 
 /** The preload bridge: settings and providers, and a compaction that answers as main does; it records every call. */
@@ -98,6 +100,7 @@ type Win = {
   mount(s: unknown, m: unknown, model?: string, extra?: unknown): void;
   busy(on: boolean): void;
   compactions(): unknown;
+  compacted(c: unknown): void;
   bridge: { calls: Calls };
 };
 
@@ -173,12 +176,14 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     ]);
     const marker = page.locator('.chat-compacted');
     expect(await marker.textContent()).toContain('Conversation compacted');
-    expect(
-      await marker.evaluate((el) => {
-        const reply = document.querySelector('[data-message-id="a1"]');
-        return !!reply && !!(reply.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-      })
-    ).toBe(true);
+    // Right after the reply it took in last, before the next request.
+    const around = (side: 'previousElementSibling' | 'nextElementSibling') =>
+      marker.evaluate((el, side) => {
+        const row = el[side];
+        return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? null;
+      }, side);
+    expect(await around('previousElementSibling')).toBe('a1');
+    expect(await around('nextElementSibling')).toBe('u2');
   });
 
   it('turns amber from 70% and red from 90% of a small window', async () => {
@@ -205,7 +210,13 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     expect(await popover.textContent()).toContain('nothing older in this conversation to compact');
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
-    expect(await ring().evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await ring().evaluate((el) => el.matches(':focus'))).toBe(true);
+    // Tab past its last control returns to the ring too.
+    await ring().click();
+    await popover.getByRole('radio', { name: '90%' }).focus();
+    await page.keyboard.press('Tab');
+    await expect.poll(() => popover.count()).toBe(0);
+    expect(await ring().evaluate((el) => el.matches(':focus'))).toBe(true);
 
     // While a request runs, in this thread or another, it waits for the AI.
     await page.evaluate(() => (globalThis as unknown as Win).busy(true));
@@ -221,14 +232,35 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     await mount(messages);
     await ring().click();
     const popover = page.getByRole('dialog', { name: 'Context window' });
-    await popover.getByRole('radio', { name: '80%' }).click();
+    const eighty = popover.getByRole('radio', { name: '80%' });
+    await eighty.click();
     await expect
       .poll(async () => (await page.evaluate(() => (globalThis as unknown as Win).bridge.calls)).filter((c) => c[0] === 'app.setSettings'))
       .toEqual([['app.setSettings', { ai: { autoCompact: 80 } }]]);
+    // The choice shows as saved.
+    await expect.poll(() => eighty.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('marks a compaction the conversation was saved with', async () => {
-    await mount(messages, undefined, { compactions: [{ throughId: 'a1', time }] });
+  it('marks each compaction the conversation was saved with, after the message it took in last', async () => {
+    await mount(messages, undefined, {
+      compactions: [
+        { throughId: 'a0', time },
+        { throughId: 'a1', time }
+      ]
+    });
+    await expect.poll(() => page.locator('.chat-compacted').count()).toBe(2);
+    const after = await page.locator('.chat-compacted').evaluateAll((els) =>
+      els.map((el) => {
+        const row = el.previousElementSibling;
+        return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? '';
+      })
+    );
+    expect(after).toEqual(['a0', 'a1']);
+  });
+
+  it('marks a compaction the request made before it went', async () => {
+    await mount(messages);
+    await page.evaluate(() => (globalThis as unknown as Win).compacted([{ throughId: 'a1', time: '2026-12-08T00:00:00.000Z' }]));
     await expect.poll(() => page.locator('.chat-compacted').count()).toBe(1);
   });
 });

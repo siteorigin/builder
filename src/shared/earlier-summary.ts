@@ -305,10 +305,13 @@ export function replayedWords(
       const said = typeof m.text === 'string' ? m.text : '';
       if (m.role === 'user') return [said];
       // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
+      // A question never answered goes without its choices, as the assistant replays it.
       const asked = turnQuestions(m).flatMap((q) =>
-        typeof q?.text === 'string'
-          ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : '']
-          : []
+        typeof q?.text !== 'string'
+          ? []
+          : typeof q.answered === 'string'
+            ? [q.text, ...replayedChoices(q), q.answered.slice(0, MAX_REPLAYED_ANSWER)]
+            : [q.text]
       );
       return [...asked, said];
     })

@@ -39,6 +39,8 @@ export abstract class ConversationStore {
    * rename, a delete, a clear): each runs after the one before, so it reads and writes what those left.
    */
   protected saving: Promise<void> = Promise.resolve();
+  /** A compaction is being saved (#4543): no request starts until it is, or is put back. */
+  protected compacting = false;
   /** Conversations a delete has been asked for and not finished: nothing new may open or rename them meanwhile. */
   protected removing = new Set<string>();
   /** Conversations deleted in this opening of the project: a read that raced the delete never brings one back. */
@@ -362,27 +364,31 @@ export abstract class ConversationStore {
     const author = conv.messages.filter((m) => !m.guest);
     const point = compactionPoint(author, conv.compactions, conv.earlierSummary);
     if (!point) throw new Error('There’s nothing older in this conversation to compact yet.');
+    if (this.compacting) throw new Error('The conversation is already being compacted.');
     const before = { compactions: conv.compactions, earlierSummary: conv.earlierSummary };
     const compactions = [...readCompactions(conv.compactions), { throughId: point.throughId, time: new Date().toISOString() }];
     const { summary } = planReplay(author, conv.earlierSummary, compactions);
-    // Changed in memory before anything is awaited: a request sent from here on hears the conversation compacted.
     conv.compactions = compactions;
     if (summary) conv.earlierSummary = summary;
     else delete conv.earlierSummary;
     const held = this.unsaved.get(id);
+    // No request starts until it is saved, or put back: one sent meanwhile would carry a compaction that may not last.
+    this.compacting = true;
     try {
       // Written whole: it holds whatever a request's save left unsaved.
       const write = this.transcriptWrite({ opening: this.opening, session, dir, conv, deleted: this.deleted, names: this.names });
-      if (write && (await this.queueFileChange(write)) && held && this.unsaved.get(id) === held) this.unsaved.delete(id);
+      // Not written (the conversation was deleted, or the project closed or taken over, meanwhile) is not compacted.
+      if (!write || !(await this.queueFileChange(write))) throw new Error('The conversation changed, so it was not compacted.');
+      if (held && this.unsaved.get(id) === held) this.unsaved.delete(id);
     } catch (e) {
       // Not saved, so not compacted: the next request hears the conversation as its file has it.
-      if (conv.compactions === compactions) {
-        if (before.compactions) conv.compactions = before.compactions;
-        else delete conv.compactions;
-        if (before.earlierSummary) conv.earlierSummary = before.earlierSummary;
-        else delete conv.earlierSummary;
-      }
+      conv.compactions = before.compactions;
+      if (!before.compactions) delete conv.compactions;
+      conv.earlierSummary = before.earlierSummary;
+      if (!before.earlierSummary) delete conv.earlierSummary;
       throw e;
+    } finally {
+      this.compacting = false;
     }
     return { id, compactions, ...(conv.earlierSummary ? { earlierSummary: conv.earlierSummary } : {}) };
   }

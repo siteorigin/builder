@@ -268,6 +268,9 @@ describe('compacting the conversation (#4543)', () => {
     // The newest of several counts; one that names no message here (a collaborator's, say) counts for nothing.
     expect(replayStart(msgs, [{ throughId: msgs[3].id, time: t }, ...compactions, { throughId: 'gone', time: t }])).toBe(6);
     expect(replayStart(msgs, [{ throughId: 'gone', time: t }])).toBe(0);
+    // A compaction older than the usual window counts for nothing: the window starts where it always would.
+    const long = Array.from({ length: 10 }, (_, i) => wordy(i)).flat();
+    expect(replayStart(long, [{ throughId: long[1].id, time: t }])).toBe(long.length - REPLAYED_MESSAGES);
     // A malformed stored list reads as none.
     expect(replayStart(msgs, 'nonsense')).toBe(0);
     expect(replayStart(msgs, [null, { throughId: 3 }])).toBe(0);

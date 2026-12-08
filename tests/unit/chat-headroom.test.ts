@@ -402,6 +402,11 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: qwen.profile.contextWindow,
       assumed: true
     });
+    // The server's size, when it is the smaller.
+    expect(meterWindow({ provider: 'local', id }, undefined, { contextWindow: 16_384, toolMode: 'native' }, 8192)).toMatchObject({
+      tokens: 8192,
+      assumed: false
+    });
   });
 
   it('adds what comes before the messages, the conversation replayed and the message being written', () => {
@@ -410,5 +415,7 @@ describe("the context ring's estimate (#4543)", () => {
     expect(empty).toBe(FULL_OVERHEAD_TOKENS);
     expect(estimatedContext({ window, pageTools: true, history: [a(1000)], draft: a(500) })).toBe(FULL_OVERHEAD_TOKENS + 1500);
     expect(estimatedContext({ window, pageTools: false, history: [], draft: '' })).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(estimatedContext({ window, pageTools: true, history: [a(300), a(200)], draft: a(70) })).toBe(FULL_OVERHEAD_TOKENS + 570);
+    expect(estimatedContext({ window, pageTools: true, site: true, history: [], draft: '' })).toBe(SITE_OVERHEAD_TOKENS);
   });
 });
