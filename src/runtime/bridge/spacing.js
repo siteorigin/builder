@@ -224,8 +224,8 @@ function slackOf(copies, shape) {
   return {
     narrower: cramped ? 0 : Math.min(TRY, (x - 1) / n, (y - 1) / (n * shape)),
     shorter: Math.min(TRY, (y - 1) / n),
-    // How much shorter each may be made at most, for a try that finds how short it can be.
-    deep: (y - 1) / n,
+    // How much shorter all of them together may be made, for a try that finds how short they can be.
+    room: y - 1,
     wider: !down && !side
   };
 }
@@ -262,6 +262,9 @@ function shiftsOf(el, desc) {
   if (!copies.includes(el) || copies.length > TRY_COPIES) return NOTHING;
   const shape = Math.max(1, r0.height / Math.max(1, r0.width));
   const slack = slackOf(copies, shape);
+  // All of them, as tall as they are: the most the try that makes them as short as they can be takes from the page.
+  const all = copies.reduce((sum, c) => sum + boxOf(c).height, 0);
+  const deep = slack.room >= all;
   const key = [
     sel,
     bridge.revision,
@@ -272,7 +275,7 @@ function shiftsOf(el, desc) {
     pr ? [pr.width, pr.height, r0.left - pr.left, r0.top - pr.top] : '',
     ps ? [ps.display, ps.flexDirection, ps.flexWrap, ps.justifyContent, ps.alignItems] : '',
     // How far it could be tried: scrolled away from the end of a box it sits in, it is tried again.
-    [Math.floor(slack.narrower), Math.floor(slack.shorter), slack.wider]
+    [Math.floor(slack.narrower), Math.floor(slack.shorter), slack.wider, deep]
   ].join('|');
   if (tried && tried.el === el && tried.key === key) return tried.out;
   const keep = (out) => {
@@ -325,7 +328,7 @@ function shiftsOf(el, desc) {
       ? pxOf(cs[`padding${a}`]) + pxOf(cs[`padding${b}`]) + pxOf(cs[`border${a}Width`]) + pxOf(cs[`border${b}Width`])
       : 0;
   // Longer still by all of them, for the try that makes them as short as they can be.
-  const longer = roomY + innerHeight + copies.reduce((sum, c) => sum + c.getBoundingClientRect().height, 0);
+  const longer = roomY + innerHeight + all;
   // A try's share, and whether the box changed by just what was asked (where its container squeezes or stretches it,
   // a drag's size is not the size it shows).
   const tryAt = (decl, d, across) => {
@@ -393,15 +396,22 @@ function shiftsOf(el, desc) {
       const [w, h] = [r0.width - ex, r0.height - ey];
       if (!(w > 2) || !(h > 1)) return { rise: null, least: null };
       const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
-      const rise = both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
+      const less = shorter ? Math.max(shorter, 1 - h) : 0;
+      const rise = both(less ? shaped(less) : undefined, shaped(TRY));
       if (rise === null || rise === undefined) return { rise: null, least: null };
-      // How short a shape of its own can make it: asked as flat as it may be tried, it stops where what it holds (an
-      // aspect ratio's automatic minimum), its min height, padding and border, or its container keep it. Where a box
-      // it sits in leaves no room to try, as tall as it is.
-      const deepest = Math.min(h - 1, slack.deep);
-      if (!(deepest >= 1)) return { rise, least: r0.height };
-      trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${h - deepest}!important}`);
-      return { rise, least: boxOf(el).height };
+      // How short a shape of its own can make it: asked as flat as it can be, it stops where what it holds (an aspect
+      // ratio's automatic minimum), its min height, padding and border, or its container keep it. Shorter only where it
+      // shows just the height a shape asks of it down to there: a little shorter, it is as tall as asked or as that
+      // (not where its container shares out what it gives up, as a row of boxes that grow does), and where a box it
+      // sits in leaves room to try it so.
+      const tall = (hh) => {
+        trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${hh}!important}`);
+        return boxOf(el).height;
+      };
+      if (!deep || !less) return { rise, least: r0.height };
+      const least = tall(1);
+      const near = tall(h + less);
+      return { rise, least: Math.abs(near - Math.max(r0.height + less, least)) <= 1 ? least : r0.height };
     };
     const shaping = ratio();
     return keep({

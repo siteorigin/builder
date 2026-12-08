@@ -32,6 +32,8 @@ ul{margin:0;padding:0}
   <div id="padded" class="so-part--padded sq" style="padding:30px 0;overflow:hidden"><div style="height:500px"></div></div>
   <div id="layer" class="so-part--layer sq" style="position:relative"><div style="position:absolute;inset:0"></div></div>
   <div style="display:flex;flex-direction:column;height:300px"><div id="pulled" class="so-part--pulled sq" style="flex:1 0 auto;min-height:0"></div></div>
+  <div style="display:flex;flex-direction:column;height:300px"><div id="shared" class="so-part--shared sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
+  <div id="scroller" style="height:200px;overflow:auto"><div style="height:100px"></div><div id="kept" class="so-part--kept sq"></div><div style="height:400px"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -146,8 +148,16 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(await least('held')).toEqual(['top', 290]);
     expect(await least('padded')).toEqual(['top', 60]);
     expect(await least('layer')).toEqual(['top', 1]);
-    // Its container stretching it back as tall as it is: it only grows.
+    // Its container stretching it back as tall as it is, or sharing out what it gives up with another box: it only grows.
     expect(await least('pulled')).toEqual(['top', 300]);
+    expect(await least('shared')).toEqual(['top', 300]);
+    // In a box scrolled down with less room left below than it is tall, it is not tried as short as it can be (that would
+    // lose the box's place): it only grows. With the room, it is.
+    await page.evaluate(`frames[0].document.getElementById('scroller').scrollTop = 350`);
+    expect(await least('kept')).toEqual(['top', 300]);
+    await page.evaluate(`frames[0].document.getElementById('scroller').scrollTop = 1`);
+    expect(await least('kept')).toEqual(['top', 1]);
+    expect(await page.evaluate<number>(`frames[0].document.getElementById('scroller').scrollTop`)).toBe(1);
     await send('track', { selected: null, hovered: null });
   });
 
