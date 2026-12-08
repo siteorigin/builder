@@ -173,9 +173,26 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
     if (lock) return `It is in “${displayName(state, lock)}”, which is locked. Unlock it to change its alt text.`;
   }
   const held = rowPicture(f) ? undefined : fieldHeld(state, f);
-  if (held || !contentModeOn(state)) return held;
-  // Content mode keeps the site's layouts as they are: the edit is checked as the project would check it.
+  // Content mode keeps the site's layouts and designs as they are: only a page's, a shared part's and an entry's own
+  // content is changed. The edit itself is checked as the project would check it when it is saved.
+  if (held || !contentModeOn(state) || f.entry || f.owner.kind === 'page' || f.owner.kind === 'shell') return held;
   return contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
+}
+
+/** The words of the row an entry's gallery photo or list row picture is in (a caption), to describe it with. */
+export function rowWords(state: ProjectState, f: ContentField): string | undefined {
+  if (f.alt?.item === undefined || !f.entry?.valueName) return undefined;
+  const c = Object.hasOwn(state.collections ?? {}, f.entry.collectionId) ? state.collections[f.entry.collectionId] : undefined;
+  const entry = c?.entries && Object.hasOwn(c.entries, f.entry.entryId) ? c.entries[f.entry.entryId] : undefined;
+  const name = f.entry.valueName;
+  const stored: unknown = entry && Object.hasOwn(entry.values ?? {}, name) ? entry.values[name] : c?.settings.fields?.[name]?.default;
+  const rowId = f.alt.item.split('|')[0];
+  const row = Array.isArray(stored) ? (stored as Array<Record<string, unknown>>).find((r) => !!r && r.id === rowId) : undefined;
+  if (!row) return undefined;
+  const words = Object.entries(row)
+    .filter(([k, v]) => k !== 'id' && typeof v === 'string' && v.trim())
+    .map(([, v]) => v as string);
+  return words.length ? words.join('\n') : undefined;
 }
 
 /**

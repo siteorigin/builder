@@ -58,7 +58,8 @@ const BRIDGE = `
       if (path === 'on') return () => {};
       if (path === 'project.apply') {
         window.applies.push({ batch: args[0], opts: args[1] });
-        return Promise.resolve(window.applied);
+        // Answered in turn from window.answers when the test queues them, else with window.applied.
+        return Promise.resolve(window.answers?.length ? window.answers.shift() : window.applied);
       }
       if (path === 'ai.describerChoice') return Promise.resolve({ ok: false, unavailable: 'no-vision-model', message: 'No model.' });
       if (path === 'ai.describeImage')
@@ -302,6 +303,46 @@ describe.skipIf(!browserInstalled)('Write with AI from a row about missing alt t
       ],
       expectedRevision: 2
     });
+  });
+
+  it('plans a save refused as stale again once the project catches up, unless the picture’s file changed meanwhile', async () => {
+    const { state, owner, nodeId } = site();
+    const stale = { ok: false, revision: 2, error: { code: 'STALE_REVISION', message: 'Stale', recoverable: true } };
+    const write = async (moved: ProjectState) => {
+      await page.evaluate((q) => Object.assign(globalThis, { answers: q }), [stale, { ok: true, revision: 3 }]);
+      await row()
+        .getByRole('button', { name: /^Write with AI/ })
+        .click();
+      await answer({ ok: true, description: { kind: 'alt', text: 'Rock pools at low tide' }, by });
+      await expect.poll(async () => (await applies()).length).toBeGreaterThan(0);
+      // Another edit had moved the project on: it comes back, and the description is planned on it.
+      await call('receive', moved, { revision: 2, diagnostics: alts(moved) });
+    };
+    await call('health', state, { revision: 1, diagnostics: alts(state) });
+    const renamed = applyOperations(state, [{ type: 'site.update', name: 'Coastline' }]).state;
+    await write(renamed);
+    await expect.poll(applies).toHaveLength(2);
+    expect((await applies()).map((a) => a.batch.expectedRevision)).toEqual([1, 2]);
+    expect((await applies())[1].batch.operations).toEqual([
+      { type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_tide', alt: 'Rock pools at low tide' } }
+    ]);
+
+    // Cropped in that moment: the same image ID with another file is not the picture described.
+    await page.evaluate(() => Object.assign(globalThis, { applies: [] }));
+    await call('receive', state, { revision: 1, diagnostics: alts(state) });
+    const cropped = structuredClone(state);
+    cropped.assets.assets.a_tide.hash = 'cropped';
+    await write(cropped);
+    // The row shows the picture as it is now, ready to describe it afresh, and nothing more is saved.
+    await expect
+      .poll(() =>
+        row()
+          .getByRole('button', { name: /^Write with AI/ })
+          .isEnabled()
+      )
+      .toBe(true);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    expect(await applies()).toHaveLength(1);
   });
 
   it('opens the image of a warning that names no field, and says why a locked element’s can’t be changed', async () => {

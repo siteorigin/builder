@@ -11,7 +11,14 @@ import { validateState } from '@pipeline/validate';
 import { planAltText } from '@shared/find-content';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState, RichText } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import { altFieldHeld, diagnosticAltField, planRowAlt, reviewAltField, reviewAltHeld } from '../../src/renderer/src/lib/alt-targets';
+import {
+  altFieldHeld,
+  diagnosticAltField,
+  planRowAlt,
+  reviewAltField,
+  reviewAltHeld,
+  rowWords
+} from '../../src/renderer/src/lib/alt-targets';
 
 const image = (id: string, altSuggestion?: string): AssetRecord => ({
   id,
@@ -125,8 +132,8 @@ describe('the image a row about missing alt text is about (#4270)', () => {
         title: 'Shore',
         values: {
           photos: [
-            { id: 'g1', image: { assetId: 'a_tide', alt: '' } },
-            { id: 'g2', image: { assetId: 'a_mussels', alt: '' } }
+            { id: 'g1', image: { assetId: 'a_tide', alt: '' }, caption: 'The shelf at dawn' },
+            { id: 'g2', image: { assetId: 'a_mussels', alt: '' }, caption: 'Mussels by the steps' }
           ]
         }
       }
@@ -141,12 +148,14 @@ describe('the image a row about missing alt text is about (#4270)', () => {
     const f = reviewAltField(s, use)!;
     expect(f.alt).toMatchObject({ item: 'g2', image: { assetId: 'a_mussels' } });
     expect(altFieldHeld(s, f)).toBeUndefined();
+    // Described with its own caption, not its neighbour's.
+    expect(rowWords(s, f)).toBe('Mussels by the steps');
     const plan = planRowAlt(s, f, 'Mussels packed on a dark rock');
     expect(plan.error).toBeUndefined();
     const after = applyOperations(s, plan.operations).state;
     expect(after.collections.trips.entries.en_shore.values.photos).toMatchObject([
-      { id: 'g1', image: { assetId: 'a_tide', alt: '' } },
-      { id: 'g2', image: { assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' } }
+      { id: 'g1', image: { assetId: 'a_tide', alt: '' }, caption: 'The shelf at dawn' },
+      { id: 'g2', image: { assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' }, caption: 'Mussels by the steps' }
     ]);
   });
 

@@ -4,7 +4,8 @@ import { pageShowing } from '@shared/page-shell';
 import type { ProjectState } from '@shared/types';
 import { commitOps, getState, useStore } from '../store';
 import { useAltWriter, type AltNow } from './AltWriter';
-import { altFieldHeld, planRowAlt } from '../lib/alt-targets';
+import { altFieldHeld, planRowAlt, rowWords } from '../lib/alt-targets';
+import { contentModeRefusal } from '@pipeline/content-mode';
 import { entryRequest, placementRequest, type PlacementRequest } from '../lib/image-placement';
 import { savePostIfOpen } from '../lib/post-draft';
 
@@ -18,12 +19,16 @@ export interface RowAltWriter {
 
 const NOTHING: AltNow = { assetId: null, alt: '', decorative: false, typing: false };
 
-/** Once the project is past `revision` (or a few seconds on, when it never is). */
-function newer(revision: number): Promise<void> {
+/** Once opening `workspaceKey` is at `revision` or later (or a few seconds on, when it never is, or it closed). */
+function reached(workspaceKey: string, revision: number): Promise<void> {
+  const there = () => {
+    const snap = getState().snapshot;
+    return !snap || snap.workspaceKey !== workspaceKey || snap.revision >= revision;
+  };
   return new Promise((done) => {
-    if ((getState().snapshot?.revision ?? 0) > revision) return done();
-    const stop = useStore.subscribe((s) => {
-      if ((s.snapshot?.revision ?? 0) <= revision) return;
+    if (there()) return done();
+    const stop = useStore.subscribe(() => {
+      if (!there()) return;
       stop();
       clearTimeout(timer);
       done();
@@ -34,6 +39,9 @@ function newer(revision: number): Promise<void> {
     }, 5000);
   });
 }
+
+/** An image's file as a row reads it: a picture in a post's text also carries the revision it was read at. */
+const fileOf = (hash: string | undefined) => hash?.replace(/@\d+$/, '');
 
 /**
  * Write with AI for an image listed in a row away from its field (#4270): a Project health warning, or a use an image
@@ -83,7 +91,8 @@ export function useRowAltWriter(find: (state: ProjectState) => ContentField | nu
         ? snap.state.collections[fl.entry.collectionId]
         : undefined;
       const entry = c?.entries && Object.hasOwn(c.entries, fl.entry.entryId) ? c.entries[fl.entry.entryId] : undefined;
-      return entry ? entryRequest(fl.entry.collectionId, entry) : null;
+      // A gallery's photo or a list row's picture: its row's own words (a caption) first.
+      return entry ? entryRequest(fl.entry.collectionId, entry, rowWords(snap.state, fl)) : null;
     }
     const d = fl.destination;
     if (d?.kind !== 'prop') return null;
@@ -96,29 +105,37 @@ export function useRowAltWriter(find: (state: ProjectState) => ContentField | nu
     const was = read();
     const first = live();
     if (!first) return 'That image is no longer on the site.';
+    const opening = first.snap.workspaceKey;
+    const key = first.field.key;
     // A post open in the writer is saved first, so its words and this change don't overtake each other.
     const entry = first.field.entry;
     const positional = entry?.field === 'pictureAlt';
     if (entry && !(await savePostIfOpen({ collectionId: entry.collectionId, entryId: entry.entryId }).catch(() => false)))
       return 'The post open in the writer could not be saved, so the description was not written. Try again.';
     // Saved against the project it was planned on. Another row's description saved just before moves the project on:
-    // once that has come back, it is planned again, as long as this image is still the one described and still has none.
+    // once that has come back, it is planned again, as long as this is still the image described, its file the same,
+    // and still without alt text.
     for (let attempt = 0; ; attempt++) {
       const l = live();
       const now = read();
-      if (!l || now.assetId !== was.assetId || now.alt.trim() || now.decorative)
+      if (!l || l.snap.workspaceKey !== opening || l.field.key !== key) return 'That image is no longer on the site.';
+      if (now.assetId !== was.assetId || fileOf(now.hash) !== fileOf(was.hash) || now.alt.trim() || now.decorative)
         return 'The image changed meanwhile, so the description wasn’t used.';
+      // A picture in a post's text is known only by its place, which any change to the post since may have moved.
+      if (positional && l.snap.revision !== first.snap.revision)
+        return 'The post changed while the description was written, so it wasn’t used. Write it again.';
       const plan = planRowAlt(l.snap.state, l.field, alt);
       if (plan.error) return plan.error;
       if (!plan.operations.length) return;
+      const refused = contentModeRefusal(l.snap.state, plan.operations);
+      if (refused) return refused.message;
       const done = await commitOps(plan.operations, `Write the alt text of ${name(l.field)}`, undefined, l.snap.revision, {
         replanStale: true
       });
       if (done?.ok) return;
-      // A picture in a post's text is known only by its place, which the edit that moved the project on may have moved.
-      if (!done || done.error?.code !== 'STALE_REVISION' || positional || attempt > 0)
+      if (!done || done.error?.code !== 'STALE_REVISION' || positional || attempt >= 2)
         return 'The description could not be saved. Try again.';
-      await newer(l.snap.revision);
+      await reached(opening, done.revision);
     }
   };
   const writer = useAltWriter({
