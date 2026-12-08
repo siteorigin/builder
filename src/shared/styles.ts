@@ -3019,11 +3019,31 @@ export const COLUMN_START_DECL = `grid-column-start: var(${COLUMN_FULL_VAR}, var
 /**
  * How many columns a grid that matches the site's (#4902) has at the width shown, which its items read to keep their
  * start and span inside it: the site may have fewer columns than an item asks for, and a grid adds columns of its own
- * for an item that reaches past its last, pulling every track off the site's. Set by Match site grid alone; any grid
- * with a column count or sizes of its own starts it again beneath its rules (styleFallbackCss), so a grid inside one
- * is not held to the site's columns.
+ * for an item that reaches past its last, pulling every track off the site's. The grid sets it on its items alone, in
+ * a rule beside each of its own that sets columns (gridCapCss, gridItemsSelector), so it follows whichever columns
+ * win at each size; tokens.css registers it as not inherited, so it never reaches an item's own content, nor the grid
+ * itself as an item of another.
  */
 export const GRID_CAP_VAR = '--_so-grid-cap';
+/** tokens.css's registration of GRID_CAP_VAR: any value, set on an element alone. */
+export const GRID_CAP_PROPERTY = `@property ${GRID_CAP_VAR} {\n\tsyntax: '*';\n\tinherits: false;\n}`;
+
+/**
+ * The declaration a grid's columns set on its items (see GRID_CAP_VAR): the site's count for Match site grid, and
+ * none for a count or sizes of its own, over a weaker rule's. Null for any other property, or a value not written.
+ */
+export function gridCapCss(propId: string, raw: StyleValue): string | null {
+  if (propId !== 'columns' && propId !== 'gridTemplate') return null;
+  const [decl] = styleToCss(propId, raw);
+  if (!decl) return null;
+  return `${GRID_CAP_VAR}: ${decl === `grid-template-columns: ${SITE_GRID_TRACKS}` ? SITE_GRID_COUNT : 'initial'}`;
+}
+
+/**
+ * The items of the element `selector` names: its children, and in the editor the root inside each code component's
+ * `display: contents` wrapper, which a property that is not inherited would otherwise stop at.
+ */
+export const gridItemsSelector = (selector: string): string => `:is(${selector}) > *, :is(${selector}) > [data-so-code] > *`;
 /** The number an item's start line clamps to, for its span to end by the grid's last line: unset for no number. */
 const COLUMN_FROM_VAR = '--_so-column-from';
 /** A start line `n` no further than the matched grid's last column. Unclamped in any other grid. */
@@ -3041,8 +3061,12 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
   const read = (v: StyleValue | undefined) => String(v ?? '').trim();
   const span = read(won.columnSpan);
   const line = Number(read(won.columnStart)) || undefined;
-  if (prop === 'columnStart') return [`grid-column-start: ${span === 'full' ? 1 : (line ?? 'auto')}`];
-  return [span === 'full' ? 'grid-column: 1 / -1' : `grid-column: ${line ?? `span ${Number(span)}`} / span ${Number(span)}`];
+  // Held inside a grid that matches the site's, as the composed form is.
+  const start = line === undefined ? undefined : clampedLine(line);
+  if (prop === 'columnStart') return [`grid-column-start: ${span === 'full' ? 1 : (start ?? 'auto')}`];
+  const n = Number(span);
+  const end = `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - ${start ?? 1}))`;
+  return [span === 'full' ? 'grid-column: 1 / -1' : `grid-column: ${start ?? `span min(${n}, var(${GRID_CAP_VAR}, ${n}))`} / ${end}`];
 }
 
 /**
@@ -3091,8 +3115,7 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       const parsed = parseGridTemplate(v);
       if (typeof parsed === 'string') return [];
       // The site's grid is its columns and the gutter between them: the gutter comes with them (#4902).
-      if (parsed.css === SITE_GRID_TRACKS)
-        return [`grid-template-columns: ${parsed.css}`, `column-gap: ${SITE_GRID_GAP}`, `${GRID_CAP_VAR}: ${SITE_GRID_COUNT}`];
+      if (parsed.css === SITE_GRID_TRACKS) return [`grid-template-columns: ${parsed.css}`, `column-gap: ${SITE_GRID_GAP}`];
       return [`grid-template-columns: ${parsed.css}`];
     }
     case 'gridAutoFlow':
@@ -3402,8 +3425,6 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   // taking it back at no weight would undo a theme's own display, or lose to whichever stylesheet comes later.
   if (propId === 'truncate') return typeof raw === 'string' && raw.trim() === 'ellipsis' ? ['display: flow-root', 'max-width: 100%'] : [];
   // Neither comes from a grid item around this one.
-  // A grid with columns of its own holds its items to none of the site's around it; Match site grid sets its own over this.
-  if (propId === 'columns' || propId === 'gridTemplate') return [`${GRID_CAP_VAR}: initial`];
   if (propId === 'columnStart' || propId === 'columnSpan')
     return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FROM_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];

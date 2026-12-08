@@ -34,6 +34,8 @@ import { INTERACTION_GROUP_CLASS, groupLookup, partInInteractionGroup } from '@s
 import {
   CONTAINER_QUERIES,
   MEDIA_QUERIES,
+  gridCapCss,
+  gridItemsSelector,
   containerStyleError,
   REDUCED_MOTION_QUERY,
   MOTION_OK_QUERY,
@@ -530,6 +532,10 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const quiet = wrap(`:where(${raw})`);
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
+  const itemsRule = (decls: string[]) =>
+    `${gridItemsSelector(selector)} {\n${lastCopies(decls)
+      .map((d) => `\t${opts.important ? important(d) : d};`)
+      .join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
   // A link paints no layers, but its own clip is replayed after its background as a box's is.
   const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
@@ -548,6 +554,9 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     if (!props) continue;
     const decls: string[] = shown ? [`display: ${shown}`] : [];
     const wide: string[] = [];
+    // What the columns set here hold the grid's items to (#4902), on the items, at the same size and strength.
+    const items: string[] = [];
+    const wideItems: string[] = [];
     const fallback: string[] = [];
     const reduced: string[] = [];
     // Composite text styles first so explicit typography wins; visibility last so it can override display.
@@ -563,6 +572,8 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
+      const cap = safe.length ? gridCapCss(k, props[k]) : null;
+      if (cap) (target === wide ? wideItems : items).push(cap);
       // The background shorthand resets the layers' longhands: they paint them again, from wherever they are set.
       if (media && k === 'background' && safe.length) target.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
       // A clip of the element's own, for each of those repaints to cut to.
@@ -578,6 +589,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
           .join('\n')}\n}`
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    if (items.length) rules[scope].push(itemsRule(items));
     const edge =
       (opts.link || opts.edge) && decls.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), decls, opts.important) : null;
     if (edge) rules[scope].push(edge);
@@ -604,6 +616,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     // Custom CSS has the last word in the wide range too, where these values land after the base rule.
     if (wide.length && props.customCss !== undefined) wide.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
     if (wide.length) rules.wide.push(rule(oneStartLine(wide)));
+    if (wideItems.length) rules.wide.push(itemsRule(wideItems));
     const wideEdge =
       (opts.link || opts.edge) && wide.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), wide, opts.important) : null;
     if (wideEdge) rules.wide.push(wideEdge);

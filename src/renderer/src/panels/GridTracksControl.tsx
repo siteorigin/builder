@@ -240,16 +240,15 @@ export function GridTracksControl({
 
   const presetValue = options?.find((o) => o.value === shownText && here !== undefined)?.value ?? '';
   const textMode = custom || asText;
-  const count =
-    site && !asText
-      ? 'Site grid'
-      : !list
-        ? 'Custom'
-        : list.autoFit
-          ? `As many ${many} as fit`
-          : list.tracks.length
-            ? `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
-            : `No ${many}`;
+  const count = site
+    ? 'Site grid'
+    : !list
+      ? 'Custom'
+      : list.autoFit
+        ? `As many ${many} as fit`
+        : list.tracks.length
+          ? `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
+          : `No ${many}`;
   const inherited = here === undefined && (under !== undefined || fromFallback);
   const blockedAdd = addBlocked(list);
   return (

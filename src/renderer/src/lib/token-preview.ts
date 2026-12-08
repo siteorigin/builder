@@ -12,6 +12,7 @@
  * style that follows the one changed follows it on the page too, through its var(). A change of font shows nothing
  * early: a family the page does not use yet has no face on it until the save adds one.
  */
+import { GRID_COLUMNS } from '@shared/site-grid';
 import type { ProjectState, TokenGroup } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import { TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
@@ -60,7 +61,10 @@ type FontRule = 'refuse' | 'skip' | 'show';
 
 /** The names a style is declared as: one custom property, or a text style's metrics (its family only with `family`). */
 function declaredNames(t: { id: string; group: TokenGroup }, metrics: readonly string[] = TEXT_METRICS, family = false): string[] {
-  return t.group === 'text' ? metrics.filter((k) => family || k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
+  if (t.group === 'text') return metrics.filter((k) => family || k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`);
+  // The site's column count also declares its count on a tablet and a phone (#4902), shown together with it.
+  if (t.id === GRID_COLUMNS) return [tokenVar(t.id), `${tokenVar(t.id)}-tablet`, `${tokenVar(t.id)}-phone`];
+  return [tokenVar(t.id)];
 }
 
 /**

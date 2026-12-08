@@ -2,6 +2,7 @@
 import type { ProjectState, TextStyleValue, TokenDef, TokenValue } from '@shared/types';
 import {
   isSafeCssValue,
+  GRID_CAP_PROPERTY,
   MEDIA_QUERIES,
   linkOf,
   TEXT_VAR_SUFFIXES,
@@ -305,6 +306,8 @@ export function generateTokensCss(state: ProjectState): string {
   if (settings.length) lines.push('body {', ...(settings as string[]), '}', '');
   const grid = siteGridWidthCss(root);
   if (grid) lines.push(grid.trimEnd(), '');
+  // What a grid that matches the site's holds its items to, set on each item alone (#4902).
+  lines.push(GRID_CAP_PROPERTY, '');
   // Values come from validated documents, but a hand-edited document must still not break out of :root (safeDecl).
   const css = lines.join('\n');
   return dark ? css + darkPaletteCss(mode as 'system' | 'toggle', dark) : css;
