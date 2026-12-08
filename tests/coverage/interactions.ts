@@ -2356,6 +2356,16 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'release: one Max width edit' },
       { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'with Shift the corner goes free' },
       { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'its bottom edge drags its min height' },
+      {
+        test: 'tests/e2e/grid-sections.mjs',
+        kind: 'e2e',
+        step: 'the Split hero’s Copy: its end edge drags the columns it spans, saved as one edit that one Undo takes back'
+      },
+      {
+        test: 'tests/e2e/grid-sections.mjs',
+        kind: 'e2e',
+        step: 'the Split hero’s Image container: its bottom edge drags its height, saved as one edit that one Undo takes back'
+      },
       { test: 'tests/unit/layout-drag.test.ts', kind: 'unit' },
       { test: 'tests/unit/layout-handles-browser.test.ts', kind: 'unit' }
     ]
