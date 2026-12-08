@@ -28,10 +28,16 @@ const ENTRY = [
   `import { SiteStyles } from ${src('renderer/src/panels/SiteStyles')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
+  `import { setTokenPreviewSink } from ${src('renderer/src/lib/token-preview')};`,
   'registerPacks(window.__packs);',
+  // What the canvas is told of the looks pointed at and chosen (#4594): each message, with the brand colour it shows.
+  'window.told = [];',
+  "const brand = (rules) => rules.flatMap((r) => r.decls).find(([n]) => n === '--so-color-brand')?.[1] ?? null;",
+  "setTokenPreviewSink({ show: (id, seq, rules, pointed) => (window.told.push(['show', id, seq, brand(rules), !!pointed]), true), handoff: (id, seq, revision) => window.told.push(['handoff', id, seq, revision]), clear: (id, seq) => window.told.push(['clear', id, seq]) });",
   'let revision = 0;',
   'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  'window.busy = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, aiBusy: true } })));',
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
 
@@ -42,10 +48,13 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
+      // Saves are recorded, and answered as window.answer says (nothing, by default).
+      if (path === 'project.apply') return (window.applied.push(args[0]), Promise.resolve(window.answer));
       return Promise.resolve(undefined);
     }
   });
   window.builder = any('');
+  window.applied = [];
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -170,5 +179,101 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     await expect.poll(pressed).toEqual(['Foundation default']);
     await call('show', edit(terracotta, [{ type: 'theme.applyVariation', variationId: 'night' }]));
     await expect.poll(pressed).toEqual(['Night']);
+  });
+
+  describe('pointed at or chosen, shown on the canvas before its save (#4594)', () => {
+    type Told = [string, string, number, ...unknown[]];
+    const told = () => page.evaluate(() => (window as unknown as { told: Told[] }).told);
+    const applied = () => page.evaluate(() => (window as unknown as { applied: unknown[] }).applied.length);
+    /** The look the canvas shows now, by the brand colour of the last message of each kind. */
+    const showing = async () => {
+      const shown = new Map<string, Told>();
+      for (const m of await told()) {
+        const key = `${m[1]}#${m[2]}`;
+        if (m[0] === 'show') shown.set(key, m);
+        else if (m[0] === 'clear') shown.delete(key);
+      }
+      return [...shown.values()].map((m) => [m[1], m[3]]);
+    };
+    const brandOf = (variation: string) =>
+      listThemes()
+        .find((t) => t.id === 'foundation')!
+        .styleVariations!.find((v) => v.id === variation)!.tokens['color.brand'];
+
+    it('shows a tile’s look while the pointer is on it, and takes it off as it leaves, saving nothing', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await tile('Night').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
+      expect((await told())[0][4]).toBe(true);
+      await tile('Terracotta').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('terracotta')]]);
+      await page.mouse.move(390, 890);
+      await expect.poll(showing).toEqual([]);
+      // The look the site has shows nothing.
+      await tile('Foundation default').hover();
+      await page.waitForTimeout(100);
+      expect(await showing()).toEqual([]);
+      expect(await applied()).toBe(0);
+    });
+
+    it('shows the tile the keys move to, and Escape puts the page back while focus stays', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await tile('Foundation default').focus();
+      await page.keyboard.press('Tab');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Night/);
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
+      // The first Escape is the one that puts it back, a tooltip open over the tile or not.
+      await page.keyboard.press('Escape');
+      await expect.poll(showing).toEqual([]);
+      await page.keyboard.press('Tab');
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('terracotta')]]);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('terracotta')]]);
+      expect(await applied()).toBe(0);
+    });
+
+    it('keeps the look chosen on the canvas, shown before the one pointed at comes off, and hands it to its save', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await page.evaluate(() => ((window as unknown as { answer: unknown }).answer = { ok: true, revision: 41, workspaceKey: 'w1' }));
+      await tile('Night').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
+      await tile('Night').click();
+      await expect.poll(applied).toBe(1);
+      const after = (await told()).slice(1);
+      // Chosen shown first, then the look pointed at off: the page never shows the old look between them.
+      expect(after.slice(0, 2).map((m) => [m[0], m[1]])).toEqual([
+        ['show', 'variation:chosen'],
+        ['clear', 'variation:pointed']
+      ]);
+      expect(after[0][3]).toBe(brandOf('night'));
+      await expect.poll(async () => (await told()).at(-1)).toEqual(['handoff', 'variation:chosen', after[0][2], 41]);
+      // The pointer still on the tile shows nothing more until it moves.
+      await tile('Night').hover({ position: { x: 5, y: 5 } });
+      await page.waitForTimeout(100);
+      expect(await showing()).toEqual([['variation:chosen', brandOf('night')]]);
+    });
+
+    it('takes a look chosen off when its save is refused', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await tile('Night').click();
+      await expect.poll(applied).toBe(1);
+      await expect.poll(async () => (await told()).at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:chosen']);
+      await page.mouse.move(390, 890);
+      await expect.poll(showing).toEqual([]);
+    });
+
+    it('shows nothing while the assistant is changing the project', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await page.evaluate('window.busy()');
+      await tile('Night').hover();
+      await page.waitForTimeout(100);
+      expect(await told()).toEqual([]);
+    });
   });
 });
