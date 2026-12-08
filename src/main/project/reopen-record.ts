@@ -156,7 +156,11 @@ const HASH = /^[0-9a-f]{64}$/;
 const STAMP = /^-?\d+:\d+:\d+:-?\d+:-?\d+$/;
 /** A project-relative path as the generator writes one: parts joined by `/`, none empty, `.` or `..`. */
 const plainPath = (p: unknown): p is string =>
-  typeof p === 'string' && p.length > 0 && !p.includes('\0') && !p.includes('\\') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+  typeof p === 'string' &&
+  p.length > 0 &&
+  !p.includes('\0') &&
+  !p.includes('\\') &&
+  p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 
 function entries(v: unknown): Record<string, Entry> | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
@@ -344,7 +348,12 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
     const pass = new FolderPass();
     const found = [
       ...clean.map(([path, e]) => ({ path, table: 'clean' as const, at: ownFile(host.dir, path, pass), e })),
-      ...Object.entries(rec.dev).map(([path, e]) => ({ path, table: 'dev' as const, at: ownFile(host.dir, `${local}/dev/${path}`, pass), e }))
+      ...Object.entries(rec.dev).map(([path, e]) => ({
+        path,
+        table: 'dev' as const,
+        at: ownFile(host.dir, `${local}/dev/${path}`, pass),
+        e
+      }))
     ];
     return found.every((f) => f.at) ? (found as Output[]) : null;
   };

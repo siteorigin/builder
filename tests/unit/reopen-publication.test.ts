@@ -19,14 +19,17 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative as nativeRelative, sep } from 'node:path';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { applyOperations } from '@pipeline/apply';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { yieldsToOwnFile } from '@generator/host-redirects';
 import { ProjectSession } from '../../src/main/project/session';
 import { stateToAuthoredSources } from '../../src/main/project/documents';
 import { sha } from '../../src/main/project/fsutil';
 import { REOPEN_RECORD, ReopenMemo, reopenKey, setReopenRecords } from '../../src/main/project/reopen-record';
-import { setSiteIconRenderer, type SiteIconRenderer } from '../../src/main/project/site-icons';
+import { setSiteIconRenderer, SITE_ICON_PATHS, type SiteIconRenderer } from '../../src/main/project/site-icons';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
@@ -66,15 +69,21 @@ const manifest = (dir: string) =>
     pending?: Record<string, string>;
   };
 
-/** A project made and saved once, then closed: its record written by that save's publication. */
+/**
+ * A project made, closed, then opened once its files were left alone (the clock moved on) and closed again: that
+ * opening's full publication, reading every file, keeps the record the next opening takes. (A project as a starter
+ * makes it holds its pages and components in another order than it reads them back in, so the first opening after it
+ * was made is always a full one.)
+ */
 async function project(state: ProjectState = createStarterState('business', 'Reopen', false)) {
   const dir = tmp();
   const s = await ProjectSession.create(dir, state);
-  // Files here were all written moments ago; waiting seconds for them to settle would only slow the test down.
-  s.settleMs = 0;
-  await new Promise((r) => setTimeout(r, 5));
-  expect((await s.apply({ operations: [{ type: 'site.update', name: 'Reopened' }] }, { label: 'Rename' })).ok).toBe(true);
   await s.close();
+  later(5_000);
+  const opened = await open(dir);
+  expect(opened.generated).toBeGreaterThan(0);
+  await opened.s.close();
+  sessions.splice(sessions.indexOf(opened.s), 1);
   return dir;
 }
 
@@ -108,7 +117,8 @@ async function open(dir: string) {
   sessions.push(s);
   const generated = generate.mock.calls.length;
   for (const m of [generate, spy, readSpy]) m.mockRestore();
-  const website = (p: string) => p.startsWith('src/') || p.startsWith('static/') || (p.startsWith('dev:') && p !== 'dev:.clean-hashes.json');
+  const website = (p: string) =>
+    p.startsWith('src/') || p.startsWith('static/') || (p.startsWith('dev:') && p !== 'dev:.clean-hashes.json');
   return { s, generated, reads: reads.filter(website) };
 }
 
@@ -131,36 +141,60 @@ function pageModule(dir: string): string {
   return found!;
 }
 
+/** The business starter with a landing page that asks for plain HTML, which it gets: nothing on it needs scripts. */
+function landing(): ProjectState {
+  const page = { kind: 'page' as const, id: 'pg_landing' };
+  return applyOperations(createStarterState('business', 'Plain Studio', false), [
+    { type: 'page.create', pageId: page.id, title: 'Landing', route: '/landing/' },
+    { type: 'node.insert', owner: page, componentId: 'hero.centered', index: 0 } as EditOperation,
+    { type: 'page.update', pageId: page.id, showHeader: false, preferStaticHtml: true }
+  ]).state;
+}
+
 /** A page of the site, by its generated file. */
 const pageOf = (dir: string) => Object.keys(manifest(dir).files).find((p) => /^src\/routes\/.+\/\+page\.svelte$/.test(p))!;
 
 describe('reopening a settled project (#4395)', () => {
   it('takes its website files as the last publication left them, generating nothing and reading none back', async () => {
     const dir = await project();
-    // Opened again once every file has been left alone: the files the last save wrote are read once, since their stats
-    // were too new to stand for them, and nothing is generated.
+    const record = readFileSync(join(dir, '.siteorigin', 'cache', REOPEN_RECORD), 'utf8');
     later(10_000);
     const first = await open(dir);
     expect(first.generated).toBe(0);
+    expect(first.reads).toEqual([]);
     expect(first.s.conflicts).toEqual([]);
+    expect(first.s.keptPageModules).toEqual([]);
+    expect(first.s.siteIconsPublished).not.toBeNull();
     expectFullOutput(dir, first.s);
+    // What the preview reads is the session's, unwritten: a server started as the project opened is taken over.
     expect(first.s.cleanRecord).toBe(readFileSync(join(devRoot(dir), '.clean-hashes.json'), 'utf8'));
+    expect(readFileSync(join(dir, '.siteorigin', 'cache', REOPEN_RECORD), 'utf8')).toBe(record);
+    // An edit's publication writes a few files, whose stats are too new to stand for them yet: the next opening reads
+    // those (and only those) once, and still generates nothing.
+    first.s.settleMs = 0;
+    const page = Object.values(first.s.state.pages).find((p) => p.title !== 'Home') ?? Object.values(first.s.state.pages)[0];
+    expect(
+      (await first.s.apply({ operations: [{ type: 'page.update', pageId: page.id, title: 'Renamed page' }] }, { label: 'Rename' })).ok
+    ).toBe(true);
     await first.s.close();
-    // The next opening takes every file by its stat alone.
     later(20_000);
     const second = await open(dir);
     expect(second.generated).toBe(0);
-    expect(second.reads).toEqual([]);
-    expect(second.s.conflicts).toEqual([]);
-    expect(second.s.keptPageModules).toEqual(first.s.keptPageModules);
-    expect(second.s.siteIconsPublished).toBe(first.s.siteIconsPublished);
+    const files = Object.keys(manifest(dir).files).length;
+    expect(second.reads.length).toBeGreaterThan(0);
+    expect(second.reads.length).toBeLessThan(files / 2);
+    expectFullOutput(dir, second.s);
+    await second.s.close();
+    // Their stats, read then, went in: the next opening reads none.
+    later(30_000);
+    const third = await open(dir);
+    expect(third.generated).toBe(0);
+    expect(third.reads).toEqual([]);
   });
 
   it('leaves the first edit after it working as ever, reading and writing only what the edit changes', async () => {
     const dir = await project();
     later(10_000);
-    await (await open(dir)).s.close();
-    later(20_000);
     const { s, generated } = await open(dir);
     expect(generated).toBe(0);
     s.settleMs = 0;
@@ -178,10 +212,11 @@ describe('reopening a settled project (#4395)', () => {
     vi.restoreAllMocks();
     expect(s.conflicts).toEqual([]);
     expectFullOutput(dir, s);
-    // Only files whose generated bytes changed are read before they are replaced: never every file of the site.
+    // Only files whose generated bytes changed are read before they are replaced, never every file of the site; and
+    // the icons, once, to take them as the drawing the record of them names (recallSiteIcons).
     const after = manifest(dir).files;
     const changed = Object.keys(after).filter((p) => after[p] !== before[p]);
-    const generatedReads = reads.map((p) => relative(dir, p)).filter((p) => Object.hasOwn(before, p) && !p.startsWith('.'));
+    const generatedReads = reads.map((p) => relative(dir, p)).filter((p) => Object.hasOwn(before, p) && !SITE_ICON_PATHS.includes(p));
     expect(generatedReads.length).toBeLessThan(Object.keys(before).length / 2);
     for (const p of generatedReads) expect(changed).toContain(p);
   });
@@ -193,7 +228,10 @@ describe('reopening a settled project (#4395)', () => {
     const was = statSync(file);
     // The same size, its modification time put back: only its change time says it changed.
     const text = readFileSync(file, 'utf8');
-    writeFileSync(file, text.replace(/[a-z]/, (c) => (c === 'x' ? 'y' : 'x')));
+    writeFileSync(
+      file,
+      text.replace(/[a-z]/, (c) => (c === 'x' ? 'y' : 'x'))
+    );
     utimesSync(file, was.atime, was.mtime);
     later(10_000);
     const { s, generated } = await open(dir);
@@ -220,7 +258,7 @@ describe('reopening a settled project (#4395)', () => {
   });
 
   it('falls back to the full publication for a route loader or server hook of the project’s own added while it was closed', async () => {
-    const dir = await project();
+    const dir = await project(landing());
     const module = pageModule(dir);
     // A loader beside a page served as plain HTML: the page runs as it says, and the generated module goes.
     writeFileSync(join(dir, dirname(module), '+page.server.js'), 'export const load = () => ({});\n');
@@ -230,21 +268,32 @@ describe('reopening a settled project (#4395)', () => {
     expect(opened.s.keptPageModules).toEqual([module]);
     expect(existsSync(join(dir, module))).toBe(false);
     await opened.s.close();
+    // Taken as it is by the next opening, the loader with it.
+    later(20_000);
+    opened = await open(dir);
+    expect(opened.generated).toBe(0);
+    expect(opened.s.keptPageModules).toEqual([module]);
+    await opened.s.close();
     // A server hook of the project's own: SvelteKit runs one, so the generated one goes.
     expect(manifest(dir).files['src/hooks.server.js']).toBeDefined();
-    writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = ({ event, resolve }) => resolve(event);\n');
-    later(20_000);
+    const hook = 'export const handle = ({ event, resolve }) => resolve(event);\n';
+    writeFileSync(join(dir, 'src/hooks.server.ts'), hook);
+    later(30_000);
     opened = await open(dir);
     expect(opened.generated).toBeGreaterThan(0);
     expect(existsSync(join(dir, 'src/hooks.server.js'))).toBe(false);
     await opened.s.close();
-    // That hook replaced by one at the generated hook's own path, which the app does not claim now: still the project's.
+    later(40_000);
+    opened = await open(dir);
+    expect(opened.generated).toBe(0);
+    await opened.s.close();
+    // That hook replaced by one at the generated hook's own path, which the app no longer claims: the project's own.
     rmSync(join(dir, 'src/hooks.server.ts'));
-    writeFileSync(join(dir, 'src/hooks.server.js'), 'export const handle = ({ event, resolve }) => resolve(event);\n');
-    later(30_000);
+    writeFileSync(join(dir, 'src/hooks.server.js'), hook);
+    later(50_000);
     opened = await open(dir);
     expect(opened.generated).toBeGreaterThan(0);
-    expect(readFileSync(join(dir, 'src/hooks.server.js'), 'utf8')).toContain('resolve(event)');
+    expect(readFileSync(join(dir, 'src/hooks.server.js'), 'utf8')).toBe(hook);
     expect(manifest(dir).files['src/hooks.server.js']).toBeUndefined();
   });
 
@@ -280,6 +329,52 @@ describe('reopening a settled project (#4395)', () => {
     expect(manifest(dir).pending).toBeUndefined();
     expectFullOutput(dir, s);
   });
+
+  it('falls back to the full publication once a file of the project’s own it gave way to becomes what it generates', async () => {
+    const dir = await project();
+    const m = manifest(dir);
+    const path = Object.keys(m.files).find(yieldsToOwnFile);
+    expect(path).toBeDefined();
+    const file = join(dir, path!);
+    const generatedText = readFileSync(file, 'utf8');
+    // The project's own file there, which the app does not claim: given way to, unnamed.
+    writeFileSync(file, '# The project’s own\n');
+    const { [path!]: _gone, ...rest } = m.files;
+    void _gone;
+    writeFileSync(join(dir, 'siteorigin', 'generated-manifest.json'), JSON.stringify({ ...m, files: rest }, null, 2) + '\n');
+    later(10_000);
+    let opened = await open(dir);
+    expect(opened.generated).toBeGreaterThan(0);
+    expect(opened.s.conflicts).toEqual([]);
+    expect(manifest(dir).files[path!]).toBeUndefined();
+    await opened.s.close();
+    later(20_000);
+    opened = await open(dir);
+    expect(opened.generated).toBe(0);
+    await opened.s.close();
+    // Now exactly what the app generates there: the full publication claims it as its own again.
+    writeFileSync(file, generatedText);
+    later(30_000);
+    opened = await open(dir);
+    expect(opened.generated).toBeGreaterThan(0);
+    expect(manifest(dir).files[path!]).toBe(sha(generatedText));
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'falls back to the full publication when the record the preview reads became a link, even to the same text',
+    async () => {
+      const dir = await project();
+      const record = join(devRoot(dir), '.clean-hashes.json');
+      const outside = join(tmp(), 'clean-hashes.json');
+      writeFileSync(outside, readFileSync(record));
+      rmSync(record);
+      symlinkSync(outside, record);
+      later(10_000);
+      const { s, generated } = await open(dir);
+      expect(generated).toBeGreaterThan(0);
+      expect(s.cleanRecord).toBe(readFileSync(record, 'utf8'));
+    }
+  );
 
   it('takes no record it cannot prove this app wrote, or whose icons it cannot recall', async () => {
     const dir = await project();
