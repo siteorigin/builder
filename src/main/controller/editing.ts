@@ -338,8 +338,8 @@ export class EditingCoordinator {
     return s.aiTurnChanges(entryId);
   }
 
-  /** Keep AI turn `entryId`'s changes `items` (see ProjectSession.keepAiItems), in the opening `key` only (#4549). */
-  async keepAiTurnChanges(entryId: string, items: string[], key: string): Promise<{ ok: boolean; message?: string }> {
+  /** Keep AI turn `entryId`'s changes `items`, or all of them (null), as ProjectSession.keepAiItems does, in the opening `key` only (#4549). */
+  async keepAiTurnChanges(entryId: string, items: string[] | null, key: string): Promise<{ ok: boolean; message?: string }> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).

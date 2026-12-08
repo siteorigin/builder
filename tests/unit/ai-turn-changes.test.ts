@@ -259,9 +259,17 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     // An undone change isn't kept.
     await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
     expect(await s.keepAiItems(entryId, [pagePath(aboutId(s))])).toEqual({ ok: false, message: 'That change was undone.' });
+    // Keep all: every change not undone, in one write however many the turn made.
+    const rows = ((await s.aiTurnChanges(entryId)) as Extract<AiTurnChanges, { state: 'found' }>).rows.map((r) => r.key);
+    const all = rows.filter((k) => k !== pagePath(aboutId(s))).sort();
+    expect(all.length).toBeGreaterThan(2);
+    const steps = s.historyInfo().entries.length;
+    expect(await s.keepAiItems(entryId, null)).toEqual({ ok: true });
+    expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual(all);
+    expect(s.historyInfo().entries.length).toBe(steps);
     await s.close();
     const s2 = await reopen(dir);
-    expect(s2.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual([pagePath(FAQ), pagePath(homeId(s2))].sort());
+    expect(s2.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual(all);
   });
 });
 
@@ -473,5 +481,52 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     expect(seoTitle(s, aboutId(s))).not.toBe('About, by AI');
     expect(standing(s)).toBe('applied');
     expect(card(s)?.partlyUndone).toBe(true);
+  });
+
+  it('keeps a component an API endpoint made since imports, whether its change or its whole turn is undone', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun(RUN)).toBeNull();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'page.update', pageId: aboutId(s), seoTitle: 'About, by AI' },
+            { type: 'component.createCode', name: 'Receipt', source: '<p>receipt</p>\n' }
+          ]
+        },
+        { label: 'AI', source: 'ai', runId: RUN, history: false }
+      )
+    );
+    expect(await s.completeRun('AI: Add a receipt')).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === RUN)!.id;
+    const receiptDef = Object.values(s.state.components).find((d) => d.name === 'Receipt')!;
+    const got = (await s.aiTurnChanges(entryId)) as Extract<AiTurnChanges, { state: 'found' }>;
+    const receipt = got.rows.find((r) => r.kind === 'code')!;
+    // A later turn's endpoint renders it on the server.
+    const api = 'src/routes/api/receipt/+server.ts';
+    const file = receiptDef.sourcePath!.split('/').at(-1)!;
+    expect(await s.beginRun('run_api')).toBeNull();
+    expect(
+      await s.writeRunFiles('run_api', [
+        {
+          path: api,
+          expected: null,
+          next: `import { render } from 'svelte/server';\nimport Receipt from '#lib/siteorigin/custom/${file}';\nexport const GET = () => new Response(render(Receipt).body);\n`
+        }
+      ])
+    ).toEqual({ ok: true });
+    expect(await s.completeRun('AI: Receipt endpoint')).toBe(true);
+    for (const keys of [[receipt.key], undefined])
+      expect(await s.revertAiEntry(entryId, reviewed(s), keys)).toMatchObject({
+        ok: false,
+        error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} imports “Receipt”`) }
+      });
+    expect(s.state.components[receiptDef.id]).toBeDefined();
+    // Its other change still goes back on its own.
+    await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
+    // Once nothing names it, it goes too.
+    rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
+    await ok(s.revertAiEntry(entryId, reviewed(s), [receipt.key]));
+    expect(s.state.components[receiptDef.id]).toBeUndefined();
   });
 });

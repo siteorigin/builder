@@ -82,6 +82,23 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
 }
 
 /**
+ * The first of the project's own endpoint files that names one of `names` (a component file's own name, as
+ * `/Receipt.svelte`), the way codeNeeds reads a code component's source for what it imports: so a component one of them
+ * may import for its server is not taken away from under it (#4549). Null when none does; a file that cannot be read
+ * is passed over.
+ */
+export async function endpointNaming(dir: string, names: readonly string[]): Promise<{ file: string; name: string } | null> {
+  if (!names.length) return null;
+  const { files } = await endpointFiles(dir, { all: true });
+  for (const file of files) {
+    const text = await readEndpointText(dir, file).catch(() => null);
+    const name = text === null ? undefined : names.find((n) => text.includes(n));
+    if (name) return { file, name };
+  }
+  return null;
+}
+
+/**
  * The paths of the project's own endpoint files, in the order the walk met them (see endpointInventory), and whether
  * that is all of them.
  */

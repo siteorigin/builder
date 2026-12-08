@@ -3474,7 +3474,7 @@ export class ProjectSession extends EventEmitter {
   aiTurnChanges(entryId: string): Promise<AiTurnChanges> {
     return savedVersions.aiTurnChanges(this.host, entryId);
   }
-  keepAiItems(entryId: string, keys: readonly string[]): Promise<{ ok: boolean; message?: string }> {
+  keepAiItems(entryId: string, keys: readonly string[] | null): Promise<{ ok: boolean; message?: string }> {
     return savedVersions.keepAiItems(this.host, entryId, keys);
   }
   private stepVersions(entry: HistoryEntry): Promise<DocVersions[] | null> {

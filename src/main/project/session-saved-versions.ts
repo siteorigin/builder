@@ -88,6 +88,7 @@ import { atomicWrite, removeDurable, RenameConflict, safeJoin, sha, toJson, Writ
 import { isRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
+import { endpointNaming } from './endpoints';
 import {
   ASSETS_DOC,
   DOC_DIR,
@@ -3230,14 +3231,15 @@ export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Prom
 }
 
 /**
- * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them: on the step, in
- * History's file, with no change to the project and no step of its own. Refused, recording nothing, while a request
- * holds the project, for a change that is not one of the step's, or one already undone.
+ * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them, or with null
+ * every one of them not undone (Keep all, however many a turn made), in one write: on the step, in History's file, with
+ * no change to the project and no step of its own. Refused, recording nothing, while a request holds the project, for a
+ * change that is not one of the step's, or one already undone.
  */
 export function keepAiItems(
   session: SavedVersionsHost,
   entryId: string,
-  keys: readonly string[]
+  asked: readonly string[] | null
 ): Promise<{ ok: boolean; message?: string }> {
   return session.serialize(async () => {
     if (session.activeRun) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
@@ -3252,8 +3254,9 @@ export function keepAiItems(
     if (!versions) return { ok: false, message: 'History no longer holds what this turn changed.' };
     const flagged = versions.filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
     const { rows } = await turnPlan(session, entry, versions, new Set(flagged.length < versions.length ? flagged : []));
-    if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
     const undone = itemsUndone(h, entry.runId);
+    const keys = asked ?? rows.filter((r) => !undone.has(r.key)).map((r) => r.key);
+    if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
     if (keys.some((k) => undone.has(k))) return { ok: false, message: 'That change was undone.' };
     // Written again even when nothing is new, so a retry after a write that failed records what it said it would.
     const kept = [...new Set([...(entry.kept ?? []), ...keys])].sort();
@@ -3718,6 +3721,17 @@ export async function aiTurnReview(
     if (next.components[id]) continue;
     const needs = Object.values(next.components).find((d) => codeNeeds(session.state, d, id));
     if (needs) return problem(`“${needs.name}” needs “${session.state.components[id].name}”, which this turn added.`);
+  }
+  // Nor an API endpoint, which the project's state does not hold, that names one: made in a later turn or by hand, it
+  // may import it for its server (#4549). A turn that wrote endpoints of its own is not taken back here (above).
+  const gone = Object.keys(session.state.components).filter((id) => !next.components[id]);
+  if (gone.length) {
+    const fileName = (id: string) => `/${defFile(session.state.components[id]).split('/').pop()}`;
+    const named = await endpointNaming(session.dir, gone.map(fileName));
+    if (named) {
+      const id = gone.find((g) => fileName(g) === named.name)!;
+      return problem(`the API endpoint ${named.file} imports “${session.state.components[id].name}”, which this turn added.`);
+    }
   }
   // Code the turn changed comes back as it was, and must still build with the components there are now: one it
   // imported may have been deleted since. Only the site's own components are looked for; the rest of src/lib is

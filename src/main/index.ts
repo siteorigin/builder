@@ -2141,7 +2141,7 @@ function registerIpc() {
       : { state: 'unavailable', message: 'Nothing to show.' }
   );
   handle('project:keepAiTurnChanges', (entryId: unknown, items: unknown, key: unknown) =>
-    typeof entryId === 'string' && typeof key === 'string' && isKeyList(items) && items.length
+    typeof entryId === 'string' && typeof key === 'string' && (items === null || (isKeyList(items) && items.length))
       ? controller.keepAiTurnChanges(entryId, items, key)
       : { ok: false, message: 'Nothing to keep.' }
   );

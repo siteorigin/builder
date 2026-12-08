@@ -547,9 +547,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await list.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
     expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
     await list.getByRole('button', { name: 'Keep all' }).click();
-    await expect
-      .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
-      .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w']]);
+    await expect.poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")')).toEqual([['h_live', null, 'w']]);
     await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
     await list.getByText('Kept', { exact: true }).waitFor();
     expect(await list.getByRole('button', { name: /^Keep/ }).count()).toBe(0);
