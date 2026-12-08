@@ -130,6 +130,35 @@ export function containerUnder({ prop, range, preview, styles, layers, ownLayer,
   return { value: win.value, from: !mine ? 'design' : win.scope === 'base' ? 'all-sizes' : 'size' };
 }
 
+/**
+ * Editing a look, whether a stronger layer (a placement's own change) sets this corner in a rule that applies to what
+ * is being edited, so the look's own Corner radius is not what shows. `layers` give each corner its shorthand's value
+ * (see cornerRules). A size's rule says nothing about All sizes.
+ */
+export function cornerOverruled({
+  layers,
+  ownLayer,
+  prop,
+  scope,
+  state,
+  preview
+}: {
+  layers: StyleLayer[];
+  /** Which of `layers` is being edited; -1 when it is the strongest. */
+  ownLayer: number;
+  prop: string;
+  scope: StyleScope;
+  state: StyleState | null;
+  preview: Exclude<ResponsiveScope, 'base'>;
+}): boolean {
+  if (ownLayer < 0) return false;
+  const scopes: StyleScope[] = ['base', ...(isContainerScope(scope) ? [preview, scope] : scope === 'base' ? [] : [scope])];
+  // A selected rule is heavier than every resting rule, whatever layer either is in: only another selected rule beats it.
+  const states = state === 'selected' ? [state] : state ? [undefined, state] : [undefined];
+  const keys = scopes.flatMap((s) => states.map((st) => styleScopeKey(s, st)));
+  return layers.some((l) => l.strength > layers[ownLayer].strength && keys.some((k) => l.styles?.[k]?.[prop] !== undefined));
+}
+
 /** How many changes a set of styles holds in one interactive state, at every size. */
 export const stateChangeCount = (styles: ResponsiveStyles | undefined, state: StyleState) =>
   Object.entries(styles ?? {}).reduce((n, [k, v]) => n + (parseStyleScopeKey(k)?.state === state ? Object.keys(v ?? {}).length : 0), 0);

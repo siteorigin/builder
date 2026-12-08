@@ -16,7 +16,7 @@ import type {
   LinkValue
 } from '@shared/types';
 import { isBinding, isCollectionLoop, styleScopeKey, parseStyleScopeKey } from '@shared/types';
-import { STYLE_BINDING_KINDS, STATE_WORDS, cascadeStyles, ownStatesOf, styleSetFor, partStyleControls } from '@shared/styles';
+import { STYLE_BINDING_KINDS, STATE_WORDS, cascadeStyles, ownStatesOf, styleSetFor, partStyleControls, withRadiusCorners } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
 import { catalogueComponent } from '@catalogue/index';
 import { instancesOf, entranceCapable } from '@engine/tree';
@@ -528,7 +528,7 @@ export function DefinitionNodeInspector({
                 tokens={tokens}
                 allowed={
                   node.kind === 'instance'
-                    ? (placedDef?.parts.root?.styleControls ?? styleSetFor(node))?.filter((c) => c !== 'parallax')
+                    ? withRadiusCorners(placedDef?.parts.root?.styleControls ?? styleSetFor(node) ?? []).filter((c) => c !== 'parallax')
                     : styleSetFor(node)
                 }
                 gridChild={gridChild}

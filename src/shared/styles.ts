@@ -148,6 +148,38 @@ const edge = (
   containerTokens?: string[]
 ): StylePropDef => ({ id, label, group, kind, tokenGroup, ...(containerTokens ? { containerTokens } : {}), placeholder, advanced: true });
 
+/**
+ * One corner's own radius, listed under Corner radius. Logical like the sides, so a corner stays against its border
+ * on a right-to-left page.
+ */
+export const RADIUS_CORNERS = ['radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd'];
+/** Corner radius and its corners, as a list of controls offers them together. */
+const RADII = ['radius', ...RADIUS_CORNERS];
+
+/** A list of controls with the corners after Corner radius, wherever it offers that. */
+export function withRadiusCorners(list: string[]): string[] {
+  const at = list.indexOf('radius');
+  if (at < 0) return list;
+  return [...list.slice(0, at + 1), ...RADIUS_CORNERS.filter((c) => !list.includes(c)), ...list.slice(at + 1)];
+}
+
+/**
+ * Rules with each Corner radius also given to the corners its rule leaves alone, as the one CSS shorthand sets them,
+ * so a corner can be looked up through the cascade like any property. A corner `beside` sets in the same rule (a
+ * design's original under its changes) keeps it.
+ */
+export function cornerRules(styles: ResponsiveStyles | undefined, beside?: ResponsiveStyles): ResponsiveStyles | undefined {
+  if (!styles) return styles;
+  return Object.fromEntries(
+    Object.entries(styles).map(([key, rule]) => {
+      if (rule?.radius === undefined) return [key, rule];
+      const kept = (beside as Record<string, StyleProps | undefined> | undefined)?.[key];
+      const given = RADIUS_CORNERS.filter((c) => rule[c] === undefined && kept?.[c] === undefined);
+      return [key, { ...rule, ...Object.fromEntries(given.map((c) => [c, rule.radius!])) }];
+    })
+  ) as ResponsiveStyles;
+}
+
 export const STYLE_PROPS: StylePropDef[] = [
   {
     id: 'layout',
@@ -523,6 +555,10 @@ export const STYLE_PROPS: StylePropDef[] = [
   edge('borderInlineStart', 'Border left', 'appearance', 'border', 'border', '1px solid #ddd'),
   edge('borderInlineEnd', 'Border right', 'appearance', 'border', 'border', '1px solid #ddd'),
   { id: 'radius', label: 'Corner radius', group: 'appearance', kind: 'length', tokenGroup: 'radius', placeholder: '8px' },
+  edge('radiusStartStart', 'Top left corner', 'appearance', 'length', 'radius', '8px'),
+  edge('radiusStartEnd', 'Top right corner', 'appearance', 'length', 'radius', '8px'),
+  edge('radiusEndStart', 'Bottom left corner', 'appearance', 'length', 'radius', '8px'),
+  edge('radiusEndEnd', 'Bottom right corner', 'appearance', 'length', 'radius', '8px'),
   { id: 'shadow', label: 'Shadow', group: 'appearance', kind: 'shadow', tokenGroup: 'shadow', options: [{ value: 'none', label: 'None' }] },
   { id: 'opacity', label: 'Opacity', group: 'appearance', kind: 'number', min: 0, max: 1, step: 0.05 },
   {
@@ -877,9 +913,9 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   const borders = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
   const outline = ['outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
   const effects = ['filter', 'mixBlendMode', ...outline];
-  const appearance = ['color', 'background', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur', ...effects];
+  const appearance = ['color', 'background', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // A box that holds content can show a picture behind it.
-  const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur', ...effects];
+  const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // How an item sits inside a grid or stack parent.
   const child = ['columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', 'inset', 'zIndex'];
@@ -916,7 +952,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'aspectRatio',
         'objectFit',
         'objectPosition',
-        'radius',
+        ...RADII,
         'shadow',
         ...borders,
         ...margins,
@@ -941,7 +977,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'color',
         'background',
         ...borders,
-        'radius',
+        ...RADII,
         'shadow',
         'backdropBlur',
         ...effects,
@@ -951,7 +987,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         ...end
       ];
     case 'icon':
-      return ['color', 'fontSize', 'background', 'radius', ...effects, ...margins, ...child, ...placed, ...end];
+      return ['color', 'fontSize', 'background', ...RADII, ...effects, ...margins, ...child, ...placed, ...end];
     case 'element':
       return [
         'layout',
@@ -1003,8 +1039,8 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
  */
 export function partStyleControls(def: StyleControlsDef, partId: string): string[] | undefined {
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
-  const list = part?.styleControls;
-  if (!part || !list?.length) return list;
+  if (!part || !part.styleControls?.length) return part?.styleControls;
+  const list = withRadiusCorners(part.styleControls);
   const node = def.tree && Object.hasOwn(def.tree.nodes, part.nodeId) ? def.tree.nodes[part.nodeId] : undefined;
   const after = (list: string[], prop: string, add: string) => {
     const at = list.indexOf(prop);
@@ -1033,7 +1069,7 @@ const CODE_PART_CONTROLS = [
   'background',
   'color',
   'border',
-  'radius',
+  ...RADII,
   'shadow',
   'opacity',
   'backdropBlur',
@@ -1302,7 +1338,7 @@ const NON_NEGATIVE_LENGTHS = new Set([
   'maxWidth',
   'minHeight',
   'maxHeight',
-  'radius',
+  ...RADII,
   'fontSize',
   'lineHeight'
 ]);
@@ -1779,7 +1815,8 @@ const CUSTOM_CSS_FUNCTIONS = new Set([
 const CUSTOM_CSS_PROPS = new Set(
   (
     'accent-color align-content align-items align-self aspect-ratio backdrop-filter background-blend-mode background-color ' +
-    'background-image background-position background-repeat background-size border-color border-radius border-style border-width ' +
+    'background-image background-position background-repeat background-size border-color border-end-end-radius ' +
+    'border-end-start-radius border-radius border-start-end-radius border-start-start-radius border-style border-width ' +
     'box-shadow caret-color clip-path color column-count column-gap columns display filter flex flex-basis flex-direction flex-flow ' +
     'flex-grow flex-shrink flex-wrap font-size font-stretch font-style font-variant font-variant-numeric font-weight gap ' +
     'grid-auto-columns grid-auto-flow grid-auto-rows grid-column grid-column-end grid-column-start grid-row grid-template-columns grid-template-rows height hyphens ' +
@@ -2455,6 +2492,14 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`border-inline-end: ${v}`];
     case 'radius':
       return [`border-radius: ${v}`];
+    case 'radiusStartStart':
+      return [`border-start-start-radius: ${v}`];
+    case 'radiusStartEnd':
+      return [`border-start-end-radius: ${v}`];
+    case 'radiusEndStart':
+      return [`border-end-start-radius: ${v}`];
+    case 'radiusEndEnd':
+      return [`border-end-end-radius: ${v}`];
     case 'shadow':
       return [`box-shadow: ${v}`];
     case 'opacity':
@@ -2874,12 +2919,17 @@ export function styleWinnerInRange(
  * desktop only.
  */
 export function cascadeStyles(layers: StyleLayer[]): ResponsiveStyles {
-  const { winners } = cascadeOf(layers);
+  const { winners, beats } = cascadeOf(layers);
   const values = (list: CascadeDecl[]) => Object.fromEntries(list.map((d) => [d.prop, d.value]));
+  // A corner a Corner radius beats is left out: the shorthand alone sets that corner there.
+  const unbeaten = (list: CascadeDecl[]) => {
+    const whole = list.find((d) => d.prop === 'radius');
+    return list.filter((d) => !whole || !RADIUS_CORNERS.includes(d.prop) || !beats(whole, d));
+  };
   const out: ResponsiveStyles = {};
   const shown = new Set<CascadeDecl>();
   for (const size of CASCADE_SIZES) {
-    const at = winners(appliesAt(size));
+    const at = unbeaten(winners(appliesAt(size)));
     at.forEach((d) => shown.add(d));
     if (at.length) out[size] = values(at);
   }
@@ -2929,7 +2979,8 @@ const SHORTHANDS: Record<string, string[]> = {
   paddingBlock: ['paddingBlockStart', 'paddingBlockEnd'],
   paddingInline: ['paddingInlineStart', 'paddingInlineEnd'],
   marginInline: ['marginInlineStart', 'marginInlineEnd'],
-  border: ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd']
+  border: ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'],
+  radius: RADIUS_CORNERS
 };
 
 /** The CSS properties one style property's declarations set (custom properties left out). */
@@ -2983,6 +3034,18 @@ const paintedApart = (a: string, b: string) =>
 
 /** A column start and a column span both write the start line, composed so that neither undoes the other. */
 const placedApart = (a: string, b: string) => (a === 'columnStart' && b === 'columnSpan') || (a === 'columnSpan' && b === 'columnStart');
+
+/** A single corner's own CSS property. */
+const CORNER_CSS = /^border-[a-z]+-[a-z]+-radius$/;
+/**
+ * Borders and corners are compared as families when states and container widths are folded, so a side, a colour or a
+ * physical edge never slips past its shorthand. Two different corners set nothing in common.
+ */
+function sameFamily(a: string, b: string): boolean {
+  if (CORNER_CSS.test(a) && CORNER_CSS.test(b)) return a === b;
+  const family = (n: string) => (n.includes('radius') ? 'radius' : n.startsWith('border') ? 'border' : n);
+  return family(a) === family(b);
+}
 
 /** Whether two sets of CSS properties set any property in common. */
 const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => x === y || covers(x, y) || covers(y, x)));
@@ -3201,7 +3264,6 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
   const meet = (a: Decl, b: Decl) => a.scope === 'base' || b.scope === 'base' || a.scope === b.scope;
   // Whether two rules can set something in common. Borders and corners are compared as families, so a side, a
   // colour or a physical edge never slips past its shorthand.
-  const family = (n: string) => (n.includes('radius') ? 'radius' : n.startsWith('border') ? 'border' : n);
   // The two shift axes write one translate through a variable each, so one never overrides the other.
   const axes = (a: Decl, b: Decl) =>
     (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
@@ -3209,7 +3271,7 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
     !axes(a, b) &&
     !paintedApart(a.prop, b.prop) &&
     !placedApart(a.prop, b.prop) &&
-    (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y))));
+    (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => sameFamily(x, y))));
   const order = (d: Decl) => STYLE_STATES.indexOf(d.state!);
   const own = (d: Decl) => d.index >= beneath;
   for (const a of states) {
@@ -3248,10 +3310,13 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
       }
       const props: StyleProps = {};
       for (const [prop, d] of best) if (d.state && d.index >= beneath) props[prop] = d.value;
-      // One rule writes a border before its sides, so a side a later border overrode here goes.
-      const border = best.get('border');
-      if (border)
-        for (const edge of SHORTHANDS.border) if (best.has(edge) && later(rank(border), rank(best.get(edge)!))) delete props[edge];
+      // One rule writes a border before its sides and a radius before its corners, so a side or corner a later
+      // shorthand overrode here goes.
+      for (const short of ['border', 'radius']) {
+        const whole = best.get(short);
+        if (whole)
+          for (const edge of SHORTHANDS[short]) if (best.has(edge) && later(rank(whole), rank(best.get(edge)!))) delete props[edge];
+      }
       bySize[size] = props;
       if (Object.keys(props).length) any = true;
     }
@@ -3351,7 +3416,6 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
   });
   const ranged = decls.filter((d) => isContainerScope(d.scope));
   if (!ranged.length) return {};
-  const family = (n: string) => (n.includes('radius') ? 'radius' : n.startsWith('border') ? 'border' : n);
   const axes = (a: Decl, b: Decl) =>
     (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
   // Custom CSS is compared by the declarations it writes, not by its name: two that set nothing in common both apply.
@@ -3360,7 +3424,7 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
     (!axes(a, b) &&
       !paintedApart(a.prop, b.prop) &&
       !placedApart(a.prop, b.prop) &&
-      (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y)))));
+      (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => sameFamily(x, y)))));
   const stateRank = (d: Decl) => (d.state ? 1 + STYLE_STATES.indexOf(d.state) : 0);
   const own = (d: Decl) => d.index >= beneath;
   const order = (a: number[], b: number[]) => later(a, b);
@@ -3382,6 +3446,12 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
       // Custom CSS is left out only where the winner sets everything it does.
       const covered = c.prop !== 'customCss' || c.names.every((n) => r.names.includes(n));
       if (sameRule && own(r) && own(c)) {
+        // A Corner radius that won over a corner sets all the corner did, so the corner is simply left out.
+        const [whole, one] = r.prop === 'radius' ? [r, c] : [c, r];
+        if (whole.prop === 'radius' && RADIUS_CORNERS.includes(one.prop) && before(whole, one)) {
+          left.add(one);
+          continue;
+        }
         // Two properties in one rule are written in a fixed order (a shorthand before its own longhands): the one written
         // later wins there, which must be the one that won.
         if (r.prop !== c.prop) {

@@ -1136,6 +1136,11 @@ describe('what a constrained local run sends first (#364)', () => {
    */
   const EFFECT_BYTES = 800;
   const PART_EFFECT_BYTES = 300;
+  /**
+   * The four corner radii (#4521): four more property names in the style tool's grammar and brief, 128 bytes measured on
+   * the section and part runs.
+   */
+  const CORNER_BYTES = 130;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1245,7 +1250,8 @@ describe('what a constrained local run sends first (#364)', () => {
         HEADING_ENTRANCE_BYTES +
         PARALLAX_BYTES +
         THEME_MOTION_BYTES +
-        EFFECT_BYTES,
+        EFFECT_BYTES +
+        CORNER_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1268,7 +1274,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
-      effects: EFFECT_BYTES
+      effects: EFFECT_BYTES + CORNER_BYTES
     },
     part: {
       code: false,
@@ -1284,7 +1290,8 @@ describe('what a constrained local run sends first (#364)', () => {
         EASING_BYTES +
         START_BYTES +
         REQUEST_TOOLS_BYTES +
-        PART_EFFECT_BYTES,
+        PART_EFFECT_BYTES +
+        CORNER_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1307,7 +1314,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
       parallax: 0,
-      effects: PART_EFFECT_BYTES
+      effects: PART_EFFECT_BYTES + CORNER_BYTES
     },
     ask: {
       code: false,

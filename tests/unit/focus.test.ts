@@ -18,7 +18,7 @@ import {
   parseRatio,
   type FocusState
 } from '@shared/focus';
-import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
+import { RADIUS_CORNERS, MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateComponentsCss, generateProject, generateSiteCss } from '@generator/index';
@@ -331,7 +331,14 @@ describe('where Image focus is offered', () => {
     };
     // The stored list is what the issue saw: no focus control.
     expect(def('hero.split').parts.media.styleControls).toEqual(['aspectRatio', 'radius', 'shadow']);
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', 'shadow']);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual([
+      'aspectRatio',
+      'objectPosition',
+      'parallax',
+      'radius',
+      ...RADIUS_CORNERS,
+      'shadow'
+    ]);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     // The repeated pictures are image parts inside a list, and offer focus as a single picture does.
     for (const [componentId, part] of [
@@ -349,7 +356,7 @@ describe('where Image focus is offered', () => {
         repeated.some((r) => under(r.id)),
         `${componentId}: ${part} inside its list`
       ).toBe(true);
-      expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
+      expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS]);
     }
   });
 
@@ -364,6 +371,7 @@ describe('where Image focus is offered', () => {
       'objectPosition',
       'parallax',
       'radius',
+      ...RADIUS_CORNERS,
       'shadow'
     ]);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
@@ -372,6 +380,7 @@ describe('where Image focus is offered', () => {
       'objectFit',
       'objectPosition',
       'radius',
+      ...RADIUS_CORNERS,
       'scale',
       'transition',
       'transitionDuration',
@@ -382,6 +391,7 @@ describe('where Image focus is offered', () => {
       'objectFit',
       'objectPosition',
       'radius',
+      ...RADIUS_CORNERS,
       'scale',
       'transition',
       'transitionDuration',
@@ -394,6 +404,7 @@ describe('where Image focus is offered', () => {
       'objectPosition',
       'parallax',
       'radius',
+      ...RADIUS_CORNERS,
       'shadow',
       'hidden'
     ]);
@@ -435,7 +446,13 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
     // Parallax is listed by the manifest itself (#3504), so it stays wherever the manifest goes.
-    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(['aspectRatio', 'parallax', 'radius', 'shadow']);
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual([
+      'aspectRatio',
+      'parallax',
+      'radius',
+      ...RADIUS_CORNERS,
+      'shadow'
+    ]);
   });
 
   it('still offers a background image on a release photo section whose root also names an aspect ratio', () => {
@@ -452,7 +469,15 @@ describe('where Image focus is offered', () => {
     const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
     expect(copy.owner).toBe('project');
     expect(copy.kind).toBe('code');
-    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow']);
+    expect(partStyleControls(copy, 'media')).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'parallax',
+      'radius',
+      ...RADIUS_CORNERS,
+      'shadow'
+    ]);
     // The other parts keep the lists the release gave them.
     expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
     const placed = instanceOf(made.state, 'Home', copy.componentId);
@@ -469,7 +494,7 @@ describe('where Image focus is offered', () => {
     expect(partStyleControls(hero, 'missing')).toBeUndefined();
     // An image part with no aspect ratio to crop to is unchanged; one that already offers focus and fit is too.
     const media = { ...hero.parts.media, styleControls: ['radius'] };
-    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media } }, 'media')).toEqual(['radius']);
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media } }, 'media')).toEqual(['radius', ...RADIUS_CORNERS]);
     const offered = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio', 'objectFit'] };
     expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: offered } }, 'media')).toEqual([
       'objectPosition',
@@ -645,11 +670,21 @@ describe("the picture a release section's part shows", () => {
       expect(offered.indexOf('objectFit'), componentId).toBe(offered.indexOf('aspectRatio') + 1);
       expect(offered.indexOf('objectPosition'), componentId).toBe(offered.indexOf('objectFit') + 1);
     }
-    expect(partStyleControls(defOf(s, 'content.media'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius']);
+    expect(partStyleControls(defOf(s, 'content.media'), 'media')).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'radius',
+      ...RADIUS_CORNERS
+    ]);
     // A picture with no aspect ratio to crop to gains neither, even one that offers a fit.
     const hero = defOf(s, 'hero.split');
     const fitOnly = { ...hero.parts.media, styleControls: ['objectFit', 'radius'] };
-    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: fitOnly } }, 'media')).toEqual(['objectFit', 'radius']);
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: fitOnly } }, 'media')).toEqual([
+      'objectFit',
+      'radius',
+      ...RADIUS_CORNERS
+    ]);
   });
 
   it('shows a whole gallery photo where the code crops it', () => {
