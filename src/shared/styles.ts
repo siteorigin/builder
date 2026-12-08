@@ -3038,13 +3038,18 @@ export function gridCapCss(propId: string, raw: StyleValue): string | null {
 
 /**
  * The items of the element `raw` names, each selector made whole by `wrap` (a converted component's `:global()`): its
- * children, and the boxes inside the `display: contents` ones a property that is not inherited would otherwise stop
- * at: a responsive picture's image, and on the editor's canvas (`editor`) the root inside a code component's wrapper.
+ * children, and a responsive picture's image inside the `display: contents` picture a property that is not inherited
+ * would otherwise stop at.
  */
-export function gridItemsSelector(raw: string, wrap: (sel: string) => string = (sel) => sel, editor = false): string {
-  const inside = ['*', 'picture > img'];
-  return [...inside, ...(editor ? inside.map((i) => `[data-so-code] > ${i}`) : [])].map((i) => wrap(`${raw} > ${i}`)).join(', ');
-}
+export const gridItemsSelector = (raw: string, wrap: (sel: string) => string = (sel) => sel): string =>
+  [`${raw} > *`, `${raw} > picture > img`].map(wrap).join(', ');
+
+/**
+ * On the editor's canvas only, where each code component sits in a `display: contents` wrapper of its own: what a grid
+ * holds the wrapper to passes on to the component's root, wherever the wrapper is written (a page, a design, a slot of
+ * converted code). At no weight, and never in the website, which has no wrappers.
+ */
+export const GRID_CAP_THROUGH_CODE_CSS = `:where([data-so-code]) > *,\n:where([data-so-code]) > picture > img {\n\t${GRID_CAP_VAR}: inherit;\n}`;
 /** The number an item's start line clamps to, for its span to end by the grid's last line: unset for no number. */
 const COLUMN_FROM_VAR = '--_so-column-from';
 /** A start line `n` no further than the matched grid's last column. Unclamped in any other grid. */

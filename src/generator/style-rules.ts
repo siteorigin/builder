@@ -35,6 +35,7 @@ import {
   CONTAINER_QUERIES,
   MEDIA_QUERIES,
   gridCapCss,
+  GRID_CAP_THROUGH_CODE_CSS,
   gridItemsSelector,
   containerStyleError,
   REDUCED_MOTION_QUERY,
@@ -532,7 +533,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const itemsRule = (decls: string[]) =>
-    `${gridItemsSelector(raw, wrap, rules.editor)} {\n${lastCopies(decls)
+    `${gridItemsSelector(raw, wrap)} {\n${lastCopies(decls)
       .map((d) => `\t${opts.important ? important(d) : d};`)
       .join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
@@ -680,7 +681,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       );
     if (items.length)
       list.push(
-        `${gridItemsSelector(raw, wrap, rules.editor)} {\n${lastCopies(items)
+        `${gridItemsSelector(raw, wrap)} {\n${lastCopies(items)
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );
@@ -1802,8 +1803,10 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
+  // The canvas's code wrappers passing a matched grid's hold on to what they wrap (#4902).
+  const wrappers = instrument ? `\n${GRID_CAP_THROUGH_CODE_CSS}\n` : '';
   return withScrimProperty(
-    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
+    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${wrappers}${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
   );
 }
 
