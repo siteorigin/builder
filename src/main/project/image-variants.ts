@@ -20,7 +20,15 @@ import {
   type VariantRequest
 } from './media-client';
 import { imageInfo, imageProblem, isAnimatedPng } from './media';
-import { cleanPhoto, copyColourProfile, creditText, pngWithProfile, type CreditText } from './photo-metadata';
+import {
+  cleanPhoto,
+  copyColourProfile,
+  creditText,
+  pngWithProfile,
+  tiffCredits,
+  type CreditText,
+  type PhotoCredits
+} from './photo-metadata';
 import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
 import { stampOf } from './stable-read';
 import { sanitizeSvg } from './svg';
@@ -305,6 +313,8 @@ export interface WebCopy {
   mime: 'image/jpeg' | 'image/png';
   width: number;
   height: number;
+  /** A TIFF's author and copyright, read with its copy: no caller can read them without parsing it (tiffCredits). */
+  credits?: PhotoCredits;
 }
 
 /**
@@ -909,7 +919,12 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
         id: m.id,
         ok: true,
         variants: [],
-        web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) }
+        web: {
+          ...web,
+          data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength),
+          // Read here, where a packet made to be slow to filter ends with the request's time limit, not the editor.
+          ...(m.mime === 'image/tiff' ? { credits: tiffCredits(buf) } : {})
+        }
       };
     }
     if (m.check && !(await isReadable(buf, m.mime, tally)))

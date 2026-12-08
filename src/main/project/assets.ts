@@ -57,7 +57,6 @@ import {
   creditText,
   sniffImageType,
   textCreditsAsTiff,
-  tiffCredits,
   tiffFile,
   type PhotoCredits,
   type PhotoMetadata
@@ -889,7 +888,7 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
     if (p.buf.length > MAX_BYTES) throw refuse('even a web-sized copy of it is larger than 25 MB.');
     return p;
   }
-  const p = preparedCopy(sourcePath, c.kind === 'tiff' ? tiffCredits(buf) : cleanPhoto(buf)?.credits, result.copy);
+  const p = preparedCopy(sourcePath, c.kind === 'tiff' ? result.copy.credits : cleanPhoto(buf)?.credits, result.copy);
   if (p.buf.length > MAX_BYTES) throw refuse('even a web-sized copy of it is larger than 25 MB.');
   return p;
 }

@@ -831,19 +831,17 @@ export function tiffFile(buf: Buffer): TiffFile | null {
   }
 }
 
-/** The largest XMP or IPTC field read for credits: far past any real one, and quick to filter. */
-const MAX_TIFF_METADATA = 4 * 1024 * 1024;
-
 /**
  * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
- * photo's: the credits its converted copy is given. Nothing else in the file is carried over.
+ * photo's: the credits its converted copy is given. Nothing else in the file is carried over. Its fields can be as large
+ * as the file, so it is read in the media worker.
  */
 export function tiffCredits(buf: Buffer): PhotoCredits {
   const credits: PhotoCredits = {};
   try {
     const t = new Tiff(buf);
     const fields = t.ifd(t.u32(4));
-    const field = (tag: number) => fields.find((f) => f.tag === tag && f.value.length && f.value.length <= MAX_TIFF_METADATA);
+    const field = (tag: number) => fields.find((f) => f.tag === tag && f.value.length);
     const exif = filterExif(buf).credits;
     if (exif) credits.tiff = exif;
     const xmp = field(0x02bc);

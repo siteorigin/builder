@@ -1513,7 +1513,9 @@ describe('importing a TIFF image (#4639)', () => {
     expect(IMPORT_IMAGE_EXTENSIONS).toEqual(expect.arrayContaining(['tif', 'tiff']));
     for (const [name, le, orientation] of [
       ['scan.tif', true, 6],
-      ['SCAN.TIFF', false, 5]
+      ['SCAN.TIFF', false, 5],
+      ['scan.tif', false, 7],
+      ['scan.tif', true, 8]
     ] as const) {
       const bytes = tiffImage({ width: 3000, height: 200 }, [short(le, 0x0112, orientation)], { le });
       expect(bytes.toString('latin1', 0, 4)).toBe(le ? 'II*\0' : 'MM\0*');
@@ -1571,6 +1573,7 @@ describe('importing a TIFF image (#4639)', () => {
   it(
     'keeps a see-through TIFF a PNG, with its IPTC credits written where a PNG has them, and makes an opaque one a JPEG',
     async () => {
+      // The top rows see-through by `alpha`, the rest solid.
       const rgba = (alpha: number) =>
         Buffer.from(Array.from({ length: 64 * 48 }, (_, i) => [200, 40, 40, i < 64 * 24 ? alpha : 255]).flat());
       const clear = tiffImage({ width: 64, height: 48, channels: 4, data: rgba(0) }, [iptcTag('Ana Field', 'Cape Town', '(c) Ana')]);
@@ -1579,6 +1582,9 @@ describe('importing a TIFF image (#4639)', () => {
       expect(png.record.mime).toBe('image/png');
       const { data } = await sharp(png.bytes).raw().toBuffer({ resolveWithObject: true });
       expect([data[3], data[64 * 40 * 4 + 3]]).toEqual([0, 255]);
+      const half = tiffImage({ width: 64, height: 48, channels: 4, data: rgba(100) });
+      const soft = (await importedBytes(temp('project'), sourceFile('soft.tif', half))).bytes;
+      expect((await sharp(soft).raw().toBuffer())[3]).toBe(100);
       expect(png.bytes.includes('Ana Field')).toBe(true);
       expect(png.bytes.includes('(c) Ana')).toBe(true);
       expect(png.bytes.includes('Cape Town')).toBe(false);
@@ -1598,9 +1604,25 @@ describe('importing a TIFF image (#4639)', () => {
       const { record, bytes: written } = await importedBytes(temp('project'), sourceFile('wide.tif', bytes));
       expect(record).toMatchObject({ mime: 'image/jpeg', width: 120, height: 80 });
       // The source's own profile as a copy carries one: its colours, with nothing about who or what made it.
-      expect((await sharp(written).metadata()).icc).toEqual(copyColourProfile((await sharp(bytes).metadata()).icc!));
+      const source = (await sharp(bytes).metadata()).icc!;
+      const kept = (await sharp(written).metadata()).icc;
+      expect(kept).toEqual(copyColourProfile(source));
+      expect(kept).not.toEqual(source);
       const shown = await pixel(written, 60, 40);
       expect(Math.abs(shown.r - 200) + Math.abs(shown.g - 50) + Math.abs(shown.b - 50)).toBeLessThan(15);
+    },
+    IMAGE_WORK_MS
+  );
+
+  it(
+    'reads IPTC credits a writer stored as little-endian words',
+    async () => {
+      const bare = (iptcTag('Word Packed', 'Cape Town', '(c) Words') as { value: Buffer }).value;
+      const words = Buffer.concat([bare, Buffer.alloc((4 - (bare.length % 4)) % 4)]).swap32();
+      const bytes = tiffImage({ width: 8, height: 8 }, [{ tag: 0x83bb, type: 4, count: words.length / 4, value: words }]);
+      const { bytes: written } = await importedBytes(temp('project'), sourceFile('words.tif', bytes));
+      expect(written.includes('Word Packed')).toBe(true);
+      expect(written.includes('Cape Town')).toBe(false);
     },
     IMAGE_WORK_MS
   );
@@ -1621,6 +1643,11 @@ describe('importing a TIFF image (#4639)', () => {
       ['poster.tif', tiffImage({ width: 20_000, height: 6_000, data: Buffer.alloc(4) }), /^it is over 100 megapixels/],
       ['raw.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x00fe, 1)]), /^its first image is only a small preview/],
       ['spot.tif', tiffImage({ width: 8, height: 8, channels: 4 }, [short(true, 0x0152, 0)]), /^it has extra channels/],
+      [
+        'spots.tif',
+        tiffImage({ width: 8, height: 8, channels: 4 }, [{ tag: 0x0152, type: 3, count: 2, value: Buffer.from([2, 0, 0, 0]) }]),
+        /^it has extra channels/
+      ],
       ['float.tif', tiffImage({ width: 8, height: 8 }, [short(true, 0x0153, 3)]), /^it stores its colors as 32-bit/],
       ['deep.tif', tiffImage({ width: 8, height: 8, channels: 1 }, [short(true, 0x0102, 32)]), /^it stores its colors as 32-bit/]
     ];
