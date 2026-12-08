@@ -230,7 +230,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await expect.poll(transforms).toEqual(['scale(1.5)', 'scale(1.5)', 'scale(1.5)']);
     expect(await zoomIn.getAttribute('aria-disabled')).toBe('true');
     await zoomIn.press('Enter');
-    expect(await zoomIn.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Zoom in');
     expect((await transforms())[0]).toBe('scale(1.5)');
     for (let i = 0; i < 3; i++) await zoombar.getByRole('button', { name: 'Zoom out' }).press('Enter');
     await expect.poll(transforms).toEqual(['scale(0.75)', 'scale(0.75)', 'scale(0.75)']);

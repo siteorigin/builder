@@ -161,7 +161,6 @@ export function StudioBoard({
   useEffect(
     () =>
       holdBoardZoom((command) => {
-        if (typeof command === 'number') return setZoom(command);
         if (command === 'zoom-fit') return setZoom('fit');
         if (command === 'zoom-100') return setZoom(1);
         const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
