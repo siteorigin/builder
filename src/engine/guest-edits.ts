@@ -82,27 +82,26 @@ export function guestDestinationChange(
 }
 
 /**
- * The name of the first contact form `next` has on a page or in the header or footer that `now` lacks (one an Undo
- * brings back) whose design decides where it sends from other settings than in `then` (`next` with its designs as
- * they were when the form was taken away), or from other values of them; null when each sends as it did. The host may
- * change any design since: a form brought back sends as it did when the guest took it away, or only the host brings it
- * back.
+ * The name of the design of the first placement an Undo brings back (on a page or in the header or footer: in `next`,
+ * the project the Undo would leave, and not in `now`) that takes part in where a contact form sends its messages
+ * (formDestinationProps: a form, or a design that passes a setting on to one, however deep), once any design that
+ * takes part has changed since the guest took it away (`then`: `next` with its designs as they were then); null when
+ * none has, or the Undo brings back no such placement. Whatever the host changed of those designs, a form brought back
+ * by a guest must send as it did, which only an unchanged design guarantees; so after such a change only the host
+ * brings it back. A design that has nothing to do with forms changes freely.
  */
 export function reroutedForm(now: ProjectState, next: ProjectState, then: ProjectState): string | null {
-  const [is, was] = [formDestinationProps(next), formDestinationProps(then)];
+  const routing = new Set([...formDestinationProps(next).keys(), ...formDestinationProps(then).keys()]);
+  if ([...routing].every((id) => sameValue(own(next.components, id), own(then.components, id)))) return null;
   const shown = (kind: OwnerKind) => kind === 'page' || kind === 'shell';
   const present = new Set<string>();
   for (const { owner, tree } of allTrees(now))
     if (shown(owner.kind)) for (const id of Object.keys(tree.nodes)) present.add(`${owner.kind}:${owner.id}:${id}`);
   for (const { owner, tree } of allTrees(next)) {
     if (!shown(owner.kind)) continue;
-    for (const n of Object.values(tree.nodes)) {
-      if (n.kind !== 'instance' || present.has(`${owner.kind}:${owner.id}:${n.id}`)) continue;
-      const props = is.get(n.definitionId) ?? new Set<string>();
-      const old = was.get(n.definitionId) ?? new Set<string>();
-      if (props.size === old.size && [...props].every((p) => old.has(p) && valueOf(next, n, p) === valueOf(then, n, p))) continue;
-      return next.components[n.definitionId]?.name ?? 'a contact form';
-    }
+    for (const n of Object.values(tree.nodes))
+      if (n.kind === 'instance' && routing.has(n.definitionId) && !present.has(`${owner.kind}:${owner.id}:${n.id}`))
+        return own(next.components, n.definitionId)?.name ?? 'a contact form';
   }
   return null;
 }

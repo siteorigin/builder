@@ -583,7 +583,9 @@ export class SnapshotFeed {
     // An Undo's `before` is the project as it would leave it, `after` the project now.
     const form = then && reroutedForm(edit.after, edit.before, then);
     if (form)
-      return denied(reason(`the host has changed how “${form}” sends its messages since you removed it, so only the host can undo that.`));
+      return denied(
+        reason(`the host has changed a contact form’s design since you removed “${form}”, so only the host can bring it back.`)
+      );
     if (guest.role !== 'copy-editor') return null;
     const copy = copyEditorBatchProblem(edit.before, edit.after, entry.guestAccess!.operations!);
     return copy ? denied(reason(copy.message)) : null;

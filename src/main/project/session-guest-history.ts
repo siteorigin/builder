@@ -223,8 +223,8 @@ const isDesign = (path: string) => path.startsWith(`${DOC_DIR}/components/`) || 
 
 /**
  * The project an Undo of `entry` would leave (`docs`, as `next`), with every design a step applied since has changed
- * (its definition or code) as the guest's edit found it, or null when none has changed: each such document as the first
- * of those steps found it. A guest never changes a design, so that is how the edit left it, and found it.
+ * (its definition or code) as the guest's edit left it, or null when none has changed: each such document as the first
+ * of those steps found it. A step the host has undone is not applied, and changes nothing here.
  */
 async function designsThen(
   session: SavedVersionsHost,

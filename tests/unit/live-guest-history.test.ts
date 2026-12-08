@@ -269,6 +269,11 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(then.pages[home].nodes.n_b).toBeDefined();
     expect(Object.hasOwn(then.components[box].properties, 'tagline')).toBe(false);
     expect(Object.hasOwn(s.state.components[box].properties, 'tagline')).toBe(true);
+    // Once the host has taken that change back, no design has changed since.
+    const top = s.historyInfo().entries.at(-1)!;
+    expect((await s.undo({ entryId: top.id, revision: top.revision })).ok).toBe(true);
+    expect(await step('Ann', 'undo', undefined, asked)).toMatchObject({ ok: false, error: no });
+    expect(seen[2]).toBeNull();
   });
 
   it('takes a page it made away whole, puts it back as it was, and refuses once someone else changed it', async () => {
