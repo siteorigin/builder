@@ -210,8 +210,9 @@ describe('gated entrances read per placement', () => {
     expect(usesAppear(s)).toBe(true);
     // A long tag with no preset is read at once, not one way after another.
     const long = `<Panel ${Array.from({ length: 40 }, (_, i) => `p${i}={${i}}`).join(' ')} {...{ a: { b: 1 } }} />\n<script>const gap =${' '.repeat(60_000)}0;</script>`;
-    s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${long}`, dependencies: undefined };
     expectWithinMs(200, () => {
+      // A new definition per attempt, so a retry scans the source again instead of reading the cached answer.
+      s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${long}`, dependencies: undefined };
       expect(usesAppear(s)).toBe(false);
     });
     // Comparing with it, or saying the word in text, passes nothing.
