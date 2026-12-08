@@ -1234,7 +1234,8 @@ export function StyleControls({
                   style={String(own.fontStyle ?? shownUnder('fontStyle') ?? '') === 'italic' ? 'italic' : 'normal'}
                   weight={Number.isFinite(weight) ? weight : 400}
                   // Clearing what is in effect from elsewhere saves "normal", so it stays cleared here.
-                  onSet={(v) => onSet(p.id, v ?? (inEffect !== undefined ? 'normal' : null), undefined, state ?? undefined)}
+                  clearTo={inEffect !== undefined ? 'normal' : null}
+                  onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
                   // A drag let go where it began shows what is in effect again.
                   onLive={
                     onPreview && !state

@@ -118,7 +118,16 @@ describe('OpenType feature and variation settings (#4527)', () => {
     });
     expect(familyTypography(family, 'normal', 700)?.features).toEqual(['liga']);
     expect(familyTypography(family, 'normal', 600)?.features).toEqual(['liga']);
+    // 500 looks heavier first, but only up to 500: 700 is past that, so 400 draws it.
     expect(familyTypography(family, 'normal', 500)?.features).toEqual(['smcp', 'tnum']);
+    // Between faces, CSS's order: from 400 to 500 the nearest heavier up to 500, then lighter; above 500 heavier first;
+    // below 400 lighter first.
+    const faces = (...ws: string[]) => ({ faces: ws.map((w) => at(w, [`w${w.padStart(3, '0')}`])) });
+    expect(familyTypography(faces('500', '800'), 'normal', 600)?.features).toEqual(['w800']);
+    expect(familyTypography(faces('300', '500', '700'), 'normal', 450)?.features).toEqual(['w500']);
+    expect(familyTypography(faces('300', '600'), 'normal', 450)?.features).toEqual(['w300']);
+    expect(familyTypography(faces('200', '500'), 'normal', 300)?.features).toEqual(['w200']);
+    expect(familyTypography(faces('500', '900'), 'normal', 300)?.features).toEqual(['w500']);
     // A variable face draws every weight in its range.
     expect(familyTypography({ faces: [at('100 900', ['ss01']), at('400', ['zero'])] }, 'normal', 650)?.features).toEqual(['ss01']);
   });

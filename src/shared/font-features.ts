@@ -172,16 +172,56 @@ export function unsupportedTags(settings: Settings, kind: 'features' | 'variatio
   return Object.keys(settings).filter((tag) => !have.has(tag));
 }
 
-/** How far a face's weight (`400`, or a variable range `100 900`) is from a weight: 0 when it draws it. */
-function weightDistance(face: string, weight: number): number {
+/** A face's weight (`400`, or a variable range `100 900`) as its lowest and highest. */
+function weightRange(face: string): [number, number] | null {
   const [low, high = low] = face.trim().split(/\s+/).map(Number);
-  if (!Number.isFinite(low) || !Number.isFinite(high)) return Infinity;
-  return weight < low ? low - weight : weight > high ? weight - high : 0;
+  return Number.isFinite(low) && Number.isFinite(high) ? [low, high] : null;
+}
+
+/**
+ * The faces the browser draws `weight` with, as CSS matches weights: those that cover it; else, for a weight from 400
+ * to 500, the nearest heavier up to 500, then the nearest lighter, then the nearest heavier; for a lighter weight, the
+ * nearest lighter then heavier; for a heavier one, the nearest heavier then lighter.
+ */
+function facesAtWeight<F extends { weight: string }>(faces: F[], weight: number): F[] {
+  const ranged = faces.map((f) => ({ f, r: weightRange(f.weight) }));
+  const known = ranged.filter((x): x is { f: F; r: [number, number] } => !!x.r);
+  if (!known.length) return faces;
+  const covering = known.filter(({ r }) => r[0] <= weight && weight <= r[1]);
+  if (covering.length) return covering.map((x) => x.f);
+  const heavier = known.filter(({ r }) => r[0] > weight);
+  const lighter = known.filter(({ r }) => r[1] < weight);
+  const nearest = (list: typeof known, edge: (r: [number, number]) => number) => {
+    if (!list.length) return [];
+    const best = Math.min(...list.map(({ r }) => Math.abs(edge(r) - weight)));
+    return list.filter(({ r }) => Math.abs(edge(r) - weight) === best).map((x) => x.f);
+  };
+  const up = () => nearest(heavier, (r) => r[0]);
+  const down = () => nearest(lighter, (r) => r[1]);
+  const order =
+    weight >= 400 && weight <= 500
+      ? [
+          () =>
+            nearest(
+              heavier.filter(({ r }) => r[0] <= 500),
+              (r) => r[0]
+            ),
+          down,
+          up
+        ]
+      : weight < 400
+        ? [down, up]
+        : [up, down];
+  for (const pick of order) {
+    const found = pick();
+    if (found.length) return found;
+  }
+  return faces;
 }
 
 /**
  * What a family offers text set in `style` at `weight` (#4527): the files the browser would draw it with, as one. Those
- * are the faces in that style (all of them when it has none) nearest the weight, as CSS matches faces, each of them one
+ * are the faces in that style (all of them when it has none) at the weight, as CSS matches faces, each of them one
  * subset of the family's characters. A feature any of them lists is offered, since each subset lists what its
  * characters need; an axis is offered over the range every face that has it shares, so a value never lands outside one
  * of them, and not at all when they share none. Null when none of those files could be read: then nothing can be said
@@ -195,9 +235,7 @@ export function familyTypography(
   if (!family) return null;
   const inStyle = family.faces.filter((f) => f.style === style);
   const styled = inStyle.length ? inStyle : family.faces;
-  const nearest = Math.min(...styled.map((f) => weightDistance(f.weight, weight)));
-  const drawn = styled.filter((f) => weightDistance(f.weight, weight) === nearest || nearest === Infinity);
-  const read = drawn.flatMap((f) => (f.typography ? [f.typography] : []));
+  const read = facesAtWeight(styled, weight).flatMap((f) => (f.typography ? [f.typography] : []));
   if (!read.length) return null;
   const features = new Set<string>();
   const axes = new Map<string, FontAxis | null>();
@@ -212,7 +250,11 @@ export function familyTypography(
       if (!had) continue;
       const min = Math.max(had.min, a.min);
       const max = Math.min(had.max, a.max);
-      axes.set(a.tag, min < max ? { ...had, min, max, default: Math.min(max, Math.max(min, had.default)) } : null);
+      const hidden = had.hidden || a.hidden;
+      axes.set(
+        a.tag,
+        min < max ? { ...had, min, max, default: Math.min(max, Math.max(min, had.default)), ...(hidden ? { hidden } : {}) } : null
+      );
     }
   }
   return { features: [...features].sort(), axes: [...axes.values()].filter((a): a is FontAxis => !!a) };

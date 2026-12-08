@@ -843,7 +843,8 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
       t.writeInt32BE(Math.round(min * 65536), a + 4);
       t.writeInt32BE(Math.round(def * 65536), a + 8);
       t.writeInt32BE(Math.round(max * 65536), a + 12);
-      t.writeUInt16BE(hidden ? 1 : 0, a + 16);
+      // Bit 0 is the hidden flag; the others are reserved, and a font may set them.
+      t.writeUInt16BE(hidden ? 3 : 2, a + 16);
       t.writeUInt16BE(nameId ?? 0, a + 18);
     });
     return t;
@@ -936,7 +937,10 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
     v2.writeUInt16BE(2, 0);
     const overlapping = layout(['smcp']);
     overlapping.writeUInt16BE(4, 6);
-    for (const GSUB of [v2, overlapping])
+    // Version 1.1's header is 14 bytes: a list at 10 would start inside it.
+    const v11 = layout(['smcp']);
+    v11.writeUInt16BE(1, 2);
+    for (const GSUB of [v2, overlapping, v11])
       expect(
         await fontTypography(
           woff([

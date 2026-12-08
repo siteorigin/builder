@@ -813,8 +813,9 @@ const MAX_AXES = 64;
 function layoutFeatures(table: Buffer | undefined): string[] {
   if (!table || table.length < 10 || table.readUInt16BE(0) !== 1) return [];
   const list = table.readUInt16BE(6);
-  // The list sits after the table's header, never inside it.
-  if (list < 10 || list + 2 > table.length) return [];
+  // The list sits after the table's header (version 1.1's is four bytes longer), never inside it.
+  const header = table.readUInt16BE(2) >= 1 ? 14 : 10;
+  if (list < header || list + 2 > table.length) return [];
   const count = Math.min(table.readUInt16BE(list), MAX_FEATURE_RECORDS);
   const out = new Set<string>();
   for (let k = 0; k < count; k++) {
@@ -826,13 +827,19 @@ function layoutFeatures(table: Buffer | undefined): string[] {
   return [...out];
 }
 
-/** A font's name records by ID, read once: the first a Windows or Unicode record gives, else a Macintosh one. */
+/** The most of one name string read: an axis's name is a word or two. */
+const MAX_NAME_BYTES = 200;
+
+/**
+ * A font's name records by ID, found once and decoded only when asked for: the first a Windows or Unicode record gives,
+ * else a Macintosh one, at most MAX_NAME_BYTES of it.
+ */
 function nameIndex(name: Buffer | undefined): (id: number) => string | null {
-  const byId = new Map<number, string>();
   if (!name || name.length < 6) return () => null;
   const count = Math.min(name.readUInt16BE(2), Math.floor((name.length - 6) / 12));
   const strings = name.readUInt16BE(4);
-  const mac = new Map<number, string>();
+  const unicode = new Map<number, [number, number]>();
+  const mac = new Map<number, [number, number]>();
   for (let k = 0; k < count; k++) {
     const r = 6 + k * 12;
     const platform = name.readUInt16BE(r);
@@ -840,14 +847,19 @@ function nameIndex(name: Buffer | undefined): (id: number) => string | null {
     const length = name.readUInt16BE(r + 8);
     const offset = strings + name.readUInt16BE(r + 10);
     if (offset + length > name.length) continue;
-    const raw = name.subarray(offset, offset + length);
-    if ((platform === 3 || platform === 0) && !byId.has(id) && length % 2 === 0) {
-      const swapped = Buffer.from(raw);
-      swapped.swap16();
-      byId.set(id, swapped.toString('utf16le').trim());
-    } else if (platform === 1 && !mac.has(id)) mac.set(id, raw.toString('latin1').trim());
+    if ((platform === 3 || platform === 0) && !unicode.has(id) && length % 2 === 0) unicode.set(id, [offset, length]);
+    else if (platform === 1 && !mac.has(id)) mac.set(id, [offset, length]);
   }
-  return (id) => byId.get(id) ?? mac.get(id) ?? null;
+  return (id) => {
+    const u = unicode.get(id);
+    if (u) {
+      const raw = Buffer.from(name.subarray(u[0], u[0] + Math.min(u[1], MAX_NAME_BYTES)));
+      raw.swap16();
+      return raw.toString('utf16le').trim();
+    }
+    const m = mac.get(id);
+    return m ? name.toString('latin1', m[0], m[0] + Math.min(m[1], MAX_NAME_BYTES)).trim() : null;
+  };
 }
 
 /**

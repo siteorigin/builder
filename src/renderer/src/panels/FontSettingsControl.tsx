@@ -74,7 +74,12 @@ function useFontTypography(family: string | null, style: 'normal' | 'italic', we
  * change made before the first save lands is made to the first. A save that comes back, or anything else changing the
  * saved value (an undo, another editor), lets go of those sent before it.
  */
-function useSettings(value: string | undefined, kind: 'features' | 'variations', onSet: (v: string | null) => unknown) {
+function useSettings(
+  value: string | undefined,
+  kind: 'features' | 'variations',
+  onSet: (v: string | null) => unknown,
+  clearTo: 'normal' | null
+) {
   const saved = value ?? '';
   const sent = useRef<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
@@ -87,10 +92,19 @@ function useSettings(value: string | undefined, kind: 'features' | 'variations',
   const settings = useMemo(() => (shown ? (parseSettings(shown, kind) ?? {}) : {}), [shown, kind]);
   const save = (next: Settings) => {
     if (sameSettings(next, settings)) return;
-    const css = Object.keys(next).length ? formatSettings(next) : '';
+    // What the saved value will read once this lands: an empty list is saved as nothing, or as "normal" where that is
+    // what keeps settings from elsewhere out.
+    const css = Object.keys(next).length ? formatSettings(next) : (clearTo ?? '');
     sent.current = [...sent.current, css];
     setPending(css);
-    void onSet(css || null);
+    // A change refused (the AI working, say) is let go, so it neither shows nor rides along with the next.
+    void Promise.resolve(onSet(css || null)).then((r) => {
+      if (r !== null && r !== false) return;
+      const at = sent.current.lastIndexOf(css);
+      if (at < 0) return;
+      sent.current = [...sent.current.slice(0, at), ...sent.current.slice(at + 1)];
+      setPending(sent.current.at(-1) ?? null);
+    });
   };
   return { settings, save };
 }
@@ -128,9 +142,12 @@ function FontFeaturesControl({
   value,
   font,
   fontName,
+  clearTo,
   onSet
 }: {
   id?: string;
+  /** What no features at all is saved as: nothing, or "normal" where settings from elsewhere would otherwise show. */
+  clearTo: 'normal' | null;
   label: string;
   /** The saved font-feature-settings value, or undefined for none. */
   value: string | undefined;
@@ -141,7 +158,7 @@ function FontFeaturesControl({
   /** The new value, or null for none. */
   onSet: (v: string | null) => unknown;
 }) {
-  const { settings: saved, save } = useSettings(value, 'features', onSet);
+  const { settings: saved, save } = useSettings(value, 'features', onSet, clearTo);
   const toggle = (tag: string, on: boolean) => {
     const next = { ...saved };
     const def = featureDef(tag);
@@ -221,14 +238,18 @@ function AxisSlider({
   // The drag's value, read when it ends: pointer up, a key let go and leaving the slider can each end one, and only the
   // first commits it.
   const dragging = useRef<number | null>(null);
-  // A save (or an undo) arriving ends the drag's draft.
-  useEffect(() => setDraft(null), [value]);
+  // A save (or an undo, or another editor's change) arriving ends the drag and its draft: it is not committed over it.
+  useEffect(() => {
+    dragging.current = null;
+    setDraft(null);
+  }, [value]);
   const shown = draft ?? value ?? axis.default;
   const commit = () => {
     const n = dragging.current;
     dragging.current = null;
     if (n === null) return;
-    if (n !== value) onCommit(n);
+    // Let go where it started (the font's default, for an axis not set) is no change.
+    if (n !== (value ?? axis.default)) onCommit(n);
     else {
       setDraft(null);
       onLive?.(null);
@@ -286,10 +307,12 @@ function FontVariationsControl({
   value,
   font,
   fontName,
+  clearTo,
   onSet,
   onLive
 }: {
   id?: string;
+  clearTo: 'normal' | null;
   label: string;
   value: string | undefined;
   font: FontTypography | null | undefined;
@@ -298,7 +321,7 @@ function FontVariationsControl({
   /** The value while an axis is dragged, before its save; null when the drag ends where it began. */
   onLive?: (v: string | null) => void;
 }) {
-  const { settings: saved, save } = useSettings(value, 'variations', onSet);
+  const { settings: saved, save } = useSettings(value, 'variations', onSet, clearTo);
   const withAxis = (tag: string, n: number | null) => {
     const next = { ...saved };
     if (n === null) delete next[tag];
@@ -384,6 +407,7 @@ export function FontSettingsField({
   stack,
   style = 'normal',
   weight = 400,
+  clearTo = null,
   onSet,
   onLive
 }: {
@@ -397,6 +421,8 @@ export function FontSettingsField({
   style?: 'normal' | 'italic';
   /** The weight the text is drawn at, which picks the font's file among its weights. */
   weight?: number;
+  /** What no settings at all is saved as: nothing (null), or "normal" where settings from elsewhere would otherwise show. */
+  clearTo?: 'normal' | null;
   onSet: (v: string | null) => unknown;
   onLive?: (v: string | null) => void;
 }) {
@@ -404,8 +430,17 @@ export function FontSettingsField({
   const font = useFontTypography(family, style, Number.isFinite(weight) ? weight : 400);
   const fontName = stack ? familyName(stack) : 'The font';
   return kind === 'features' ? (
-    <FontFeaturesControl id={id} label={label} value={value} font={font} fontName={fontName} onSet={onSet} />
+    <FontFeaturesControl id={id} label={label} value={value} font={font} fontName={fontName} clearTo={clearTo} onSet={onSet} />
   ) : (
-    <FontVariationsControl id={id} label={label} value={value} font={font} fontName={fontName} onSet={onSet} onLive={onLive} />
+    <FontVariationsControl
+      id={id}
+      label={label}
+      value={value}
+      font={font}
+      fontName={fontName}
+      clearTo={clearTo}
+      onSet={onSet}
+      onLive={onLive}
+    />
   );
 }
