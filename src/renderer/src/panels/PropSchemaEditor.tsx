@@ -10,6 +10,7 @@ import {
   Copy,
   CircleDot,
   Clapperboard,
+  GripVertical,
   Hash,
   Image,
   Info,
@@ -26,7 +27,8 @@ import {
   Trash2,
   TriangleAlert,
   Type,
-  Undo2
+  Undo2,
+  X
 } from 'lucide-react';
 import { checkPropName } from '@engine/schema';
 import { declaredTokens } from '@engine/tokens';
@@ -38,14 +40,20 @@ import { CutTip } from '../components/CutTip';
 import { Tooltip } from '../components/Tooltip';
 import { DisclosureMark, DraftInput, Field, SwitchRow, useMenu } from '../components/ui';
 import { tableSnippet } from '../lib/default-table';
+import { useListDrag } from '../lib/list-drag';
+import { movedList } from '../lib/reorder';
 import './PropSchemaEditor.css';
 import {
   MAX_ITEM_FIELDS,
+  OPTION_LIMITS,
   RANGE_PROBLEM,
   addItemField,
   itemFieldNote,
-  optionsText,
-  parseOptions,
+  newOption,
+  optionProblem,
+  optionRows,
+  optionText,
+  optionValueFrom,
   removeItemField,
   renameNote,
   retype,
@@ -56,6 +64,8 @@ import {
   toCodeName,
   typeChoice,
   typeOptions,
+  withOptions,
+  type OptionRow,
   type PropType,
   type TypeChoice,
   type SchemaRow
@@ -67,7 +77,9 @@ export { hiddenEdits, propertiesFromRows, renamesFromRows, rowsFromProperties, s
  * The editable property schema (manifest) of a code component, in the visual language of a collection's fields
  * (CollectionSchemaDialog): each property is a card closed to one line (its label, its type and what its settings
  * hold, its code name, then its move buttons) that opens to everything about it, with Remove at the foot. A list's
- * item fields are hairline rows of the same kind inside it. The engine validates the whole schema when it is saved.
+ * item fields are hairline rows of the same kind inside it, and a choice's options are rows of a label and a value.
+ * All three are reordered by dragging a row's grip or with Up and Down on it. The engine validates the whole schema
+ * when it is saved.
  */
 
 /** Told whether a text setting holds typed text it has not committed yet, so Save is ready before the field is left. */
@@ -89,6 +101,8 @@ interface RowsApi {
    * brings focus back to the row keyed `focusKey` (an item field), else to the property.
    */
   change: (next: SchemaRow, undo?: string, focusKey?: string) => void;
+  /** Say where a moved row now stands. */
+  moved: (title: string, to: number, count: number) => void;
 }
 const RowsContext = createContext<RowsApi | null>(null);
 /** Each type's glyph, from the icons Layers already uses for the same kinds of content where there is one. */
@@ -300,7 +314,7 @@ function settingsSummary(s: Record<string, unknown>, tokens: TokenDef[], fieldCo
       return [{ value: plural(options.length, 'option') }, ...(chosen ? [{ key: 'Default', value: chosen.label, long: true }] : [])];
     }
     case 'choices':
-      return [{ value: plural(Array.isArray(s.options) ? s.options.length : 0, 'option') }];
+      return [{ value: plural(Array.isArray(s.default) ? s.default.length : 0, 'option') }];
     case 'icon':
       return [s.default ? { key: 'Default', value: String(s.default) } : { value: 'No default', quiet: true }];
     case 'token': {
@@ -378,6 +392,12 @@ interface RowProps {
   count: number;
   /** Move the row one place up (-1) or down (1). */
   onMove: (step: -1 | 1) => void;
+  /** The same, from its grip, which keeps focus. */
+  onGripMove: (step: -1 | 1) => void;
+  /** Dragging by the grip (lib/list-drag.ts), and the classes the row takes while one is under way. */
+  drag: ReturnType<typeof useListDrag>;
+  /** A change that threw something away, offered back by the editor's Undo with these words. */
+  onDiscard: (r: SchemaRow, message: string) => void;
 }
 
 function RowEditor({
@@ -394,7 +414,10 @@ function RowEditor({
   siblings,
   index,
   count,
-  onMove
+  onMove,
+  onGripMove,
+  drag,
+  onDiscard
 }: RowProps) {
   const s = row.schema;
   const type = String(s.type) as PropType;
@@ -539,14 +562,18 @@ function RowEditor({
   ) : null;
   return (
     <fieldset
-      className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${firstProblem ? ' invalid' : ''}`}
+      className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${firstProblem ? ' invalid' : ''}${drag.rowClass(index)}`}
       data-row-key={row.key}
+      data-reorder
     >
       {/* The label people know it by, then its code name: rows are told apart even when two share a code name. */}
       <legend className="sr-only">{`${list ? `${listTitle ?? list} field ` : ''}${label && label !== own ? `${label} (${own})` : own}`}</legend>
       {/* Closed, a row is one line, as a collection's field is: what it is called, its type and what its settings
           hold, and the code name the source reads, then its move buttons. */}
       <div className="schema-row-head" ref={headRef}>
+        {!readOnly && (
+          <Grip id={row.key} name={title} index={index} count={count} drag={drag.grip(row.key, '.schema-row-head')} onStep={onGripMove} />
+        )}
         <CutTip text={summaryWords} within=".schema-summary">
           <button
             type="button"
@@ -823,46 +850,15 @@ function RowEditor({
             )}
             {(type === 'enum' || type === 'choices') && (
               <>
-                <Field
-                  label="Options"
-                  hint={
-                    <>
-                      One per line, as <code>value</code> or <code>value | Label</code>.
-                    </>
-                  }
-                  error={drafts.options?.message}
-                >
-                  <DraftInput
-                    multiline
-                    rows={3}
-                    className="textarea mono"
-                    value={shown('options', optionsText(s.options))}
-                    onLive={live(shown('options', optionsText(s.options)))}
-                    onCommit={(v) => {
-                      const options = parseOptions(v);
-                      if (!options.length) return refuse('options', v, 'Add at least one option.');
-                      if (options.length > 50) return refuse('options', v, 'A choice can have up to 50 options.');
-                      if (options.some((o) => !o.value)) return refuse('options', v, 'Each option needs a value before its | Label.');
-                      const long = options.find((o) => o.value.length > 60);
-                      if (long)
-                        return refuse('options', v, `“${long.value.slice(0, 24)}…” is too long. Option values can be up to 60 characters.`);
-                      const repeated = options.find((o, i) => options.findIndex((x) => x.value === o.value) !== i);
-                      if (repeated) return refuse('options', v, `“${repeated.value}” is listed twice. Each option needs its own value.`);
-                      // A choice keeps a default among its options; several choices keep the chosen ones still offered.
-                      accept(
-                        'options',
-                        type === 'enum'
-                          ? { options, default: options.some((o) => o.value === s.default) ? s.default : options[0]?.value }
-                          : {
-                              options,
-                              default: Array.isArray(s.default) ? s.default.filter((v) => options.some((o) => o.value === v)) : undefined
-                            }
-                      );
-                    }}
-                    ariaLabel={named('options')}
-                    id={settingId(row.key, 'options')}
-                  />
-                </Field>
+                <OptionsEditor
+                  row={row}
+                  type={type}
+                  named={named}
+                  title={title}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                  onDiscard={onDiscard}
+                />
                 {type === 'enum' && (
                   <Field label="Default">
                     <select
@@ -954,6 +950,212 @@ function RowEditor({
   );
 }
 
+/** A row's handle: dragged to move it, or moved a place at a time with Up and Down while it is focused. */
+function Grip({
+  id,
+  name,
+  index,
+  count,
+  drag,
+  onStep
+}: {
+  id: string;
+  name: string;
+  index: number;
+  count: number;
+  drag: ReturnType<ReturnType<typeof useListDrag>['grip']>;
+  onStep: (step: -1 | 1) => void;
+}) {
+  return (
+    <Tooltip label="Drag to reorder" state="Or press Up and Down">
+      <button
+        type="button"
+        className="icon-btn sm schema-grip"
+        aria-label={`Reorder ${name}, ${index + 1} of ${count}`}
+        data-grip={id}
+        {...drag}
+        onKeyDown={(e) => {
+          if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+          e.preventDefault();
+          onStep(e.key === 'ArrowUp' ? -1 : 1);
+        }}
+      >
+        <GripVertical aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The options of a choice, or the choices several-choice fields start with: one row each, a label and a value. */
+function OptionsEditor({
+  row,
+  type,
+  named,
+  title,
+  readOnly,
+  onChange,
+  onDiscard
+}: {
+  row: SchemaRow;
+  type: 'enum' | 'choices';
+  named: (what: string) => string;
+  title: string;
+  readOnly?: boolean;
+  onChange: (r: SchemaRow) => void;
+  onDiscard: (r: SchemaRow, message: string) => void;
+}) {
+  const rows = useContext(RowsContext)!;
+  const typing = useContext(TypingContext);
+  const uid = useId();
+  const list = optionRows(row);
+  const word = type === 'choices' ? 'choice' : 'option';
+  const error = row.drafts?.options?.message;
+  const problem = error ? optionProblem(type, list) : null;
+  const called = (o: OptionRow) => o.label || o.value || `Untitled ${word}`;
+  const at = (key: string) => `[data-option="${key}"]`;
+  const commit = (next: OptionRow[]) => onChange(withOptions(row, next));
+  const replace = (i: number, patch: Partial<OptionRow>) => commit(list.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const move = (from: number, to: number, focus: string) => {
+    if (to < 0 || to >= list.length || from === to) return;
+    rows.focus(focus);
+    rows.moved(called(list[from]), to, list.length);
+    commit(movedList(list, from, to));
+  };
+  const drag = useListDrag(
+    list.map((o) => o.key),
+    (from, to) => move(from, to, `[data-grip="${list[from].key}"]`)
+  );
+  const add = () => {
+    const option = newOption(type, list);
+    rows.autoNamed.add(option.key);
+    rows.focus(`${at(option.key)} .schema-option-label`);
+    commit([...list, option]);
+  };
+  // As for a property: removed by keyboard, focus goes to Undo; by pointer, to the neighbouring option.
+  const remove = (i: number, byKeyboard: boolean) => {
+    const after = list.filter((_, j) => j !== i);
+    const neighbour = after[i] ?? after[i - 1];
+    rows.focus(
+      byKeyboard ? '.schema-undo .btn' : neighbour ? `${at(neighbour.key)} .schema-option-label` : `[data-add-option="${row.key}"]`
+    );
+    onDiscard(withOptions(row, after), `Removed the ${word} “${called(list[i])}” from “${title}”.`);
+  };
+  /** The field the options' problem is in, which the problems button goes to. */
+  const field = (i: number, which: 'label' | 'value') =>
+    problem && problem.index === i && problem.field === which
+      ? { id: settingId(row.key, 'options'), 'aria-invalid': true, 'aria-describedby': `${uid}-error` }
+      : {};
+  // A choice keeps at least one option; several choices may start empty.
+  const fixed = type === 'enum' && list.length < 2;
+  return (
+    <div className="schema-options" role="group" aria-label={named('options')}>
+      <span className="field-label">{type === 'choices' ? 'Starting choices' : 'Options'}</span>
+      {list.length > 0 && (
+        <div className={`schema-option-cols${readOnly ? ' fixed' : ''}`} aria-hidden="true">
+          <span>Label</span>
+          <span>Value</span>
+        </div>
+      )}
+      <div className="schema-option-list" {...drag.list}>
+        {list.map((o, i) => (
+          <div key={o.key} className={`schema-option${readOnly ? ' fixed' : ''}${drag.rowClass(i)}`} data-option={o.key} data-reorder>
+            {!readOnly && (
+              <Grip
+                id={o.key}
+                name={called(o)}
+                index={i}
+                count={list.length}
+                drag={drag.grip(o.key, '.schema-option')}
+                onStep={(step) => move(i, i + step, `[data-grip="${o.key}"]`)}
+              />
+            )}
+            <DraftInput
+              className="input schema-option-label"
+              value={o.label}
+              onLive={(text) => typing(text !== o.label)}
+              onCommit={(text) => {
+                const label = optionText(type, text);
+                // A new option's value follows its label until it is typed; any other keeps the value it has.
+                const value = rows.autoNamed.has(o.key)
+                  ? optionValueFrom(
+                      type,
+                      label,
+                      list.filter((x) => x !== o).map((x) => x.value)
+                    )
+                  : null;
+                replace(i, { label, ...(value ? { value } : {}) });
+              }}
+              ariaLabel={named(`${word} ${i + 1} label`)}
+              {...field(i, 'label')}
+            />
+            <DraftInput
+              className="input mono schema-option-value"
+              value={o.value}
+              onLive={(text) => typing(text !== o.value)}
+              onCommit={(text) => {
+                const value = optionText(type, text);
+                if (value !== o.value) rows.autoNamed.delete(o.key);
+                replace(i, { value });
+              }}
+              ariaLabel={named(`${word} ${i + 1} value`)}
+              {...field(i, 'value')}
+            />
+            {!readOnly && (
+              <span className="schema-option-tools">
+                <Tooltip label="Move up" state={i === 0 ? `It is the first ${word}` : undefined}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`Move ${called(o)} up`}
+                    disabled={i === 0}
+                    data-move={`${o.key}:up`}
+                    onClick={() => move(i, i - 1, moveFocus(o.key, i - 1, list.length, -1))}
+                  >
+                    <ArrowUp />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Move down" state={i === list.length - 1 ? `It is the last ${word}` : undefined}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`Move ${called(o)} down`}
+                    disabled={i === list.length - 1}
+                    data-move={`${o.key}:down`}
+                    onClick={() => move(i, i + 1, moveFocus(o.key, i + 1, list.length, 1))}
+                  >
+                    <ArrowDown />
+                  </button>
+                </Tooltip>
+                <Tooltip label={`Remove ${word}`} state={fixed ? 'A choice needs at least one option' : undefined}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`Remove ${word} ${called(o)}`}
+                    aria-disabled={fixed || undefined}
+                    onClick={(e) => !fixed && remove(i, e.detail === 0)}
+                  >
+                    <X />
+                  </button>
+                </Tooltip>
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {error && (
+        <div className="field-error" id={`${uid}-error`}>
+          {error}
+        </div>
+      )}
+      {!readOnly && list.length < OPTION_LIMITS[type].count && (
+        <button type="button" className="btn btn-sm btn-ghost schema-add-option" data-add-option={row.key} onClick={add}>
+          <Plus aria-hidden="true" /> Add {word}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * What a code component receives for a table property, and a start to copy: the site runtime's Table shows it in
  * full, with its links already resolved.
@@ -1020,17 +1222,19 @@ function ItemFields({ row, onChange, readOnly }: { row: SchemaRow; onChange: (r:
       fields[i].key
     );
   };
-  const move = (i: number, step: -1 | 1) => {
-    const j = i + step;
-    if (j < 0 || j >= fields.length) return;
-    const next = [...fields];
-    [next[i], next[j]] = [next[j], next[i]];
-    rows.focus(moveFocus(fields[i].key, j, fields.length, step));
-    onChange({ ...row, fields: next });
+  const move = (from: number, to: number, focus: string) => {
+    if (to < 0 || to >= fields.length || from === to) return;
+    rows.focus(focus);
+    rows.moved(named(fields[from]), to, fields.length);
+    onChange({ ...row, fields: movedList(fields, from, to) });
   };
+  const drag = useListDrag(
+    fields.map((f) => f.key),
+    (from, to) => move(from, to, `[data-grip="${fields[from].key}"]`)
+  );
   const listProblems = listOwnProblems(row);
   return (
-    <div className="schema-fields" role="group" aria-label={`${listTitle} item fields`}>
+    <div className="schema-fields" role="group" aria-label={`${listTitle} item fields`} {...drag.list}>
       <div className="schema-fields-head">
         <span className="schema-fields-title">Item fields</span>
         <span className="badge" aria-label={plural(fields.length, 'field')}>
@@ -1062,7 +1266,10 @@ function ItemFields({ row, onChange, readOnly }: { row: SchemaRow; onChange: (r:
           readOnly={readOnly}
           index={i}
           count={fields.length}
-          onMove={(step) => move(i, step)}
+          onMove={(step) => move(i, i + step, moveFocus(f.key, i + step, fields.length, step))}
+          onGripMove={(step) => move(i, i + step, `[data-grip="${f.key}"]`)}
+          drag={drag}
+          onDiscard={(next, message) => rows.change(setItemField(row, i, next), message, f.key)}
           onToggle={() => rows.toggle(f.key)}
           onChange={(next) => onChange(setItemField(row, i, next))}
           onRetype={(next, lost) =>
@@ -1199,7 +1406,8 @@ export function PropSchemaEditor({
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   // The last change that threw something away. It can be undone until the next edit, so undoing never loses work.
   const [undo, setUndo] = useState<{ message: string; before: SchemaRow[]; after: SchemaRow[]; key: string; parent?: string } | null>(null);
-  const undoable = undo && undo.after === rows ? undo : null;
+  // Not while the rows are locked (a save under way holds the ones it is writing).
+  const undoable = !readOnly && undo && undo.after === rows ? undo : null;
   const pendingFocus = useRef<string | null>(null);
   const autoNamed = useRef(new Set<string>()).current;
   /** Where focus goes when `pendingFocus` finds nothing: the row the problem is in. */
@@ -1246,10 +1454,12 @@ export function PropSchemaEditor({
     const el = root.current?.querySelector<HTMLElement>(selector) ?? (fallback ? root.current?.querySelector<HTMLElement>(fallback) : null);
     if (!el) return;
     // A problem is brought into view itself, since an open row can be taller than the list.
-    // A setting comes into view with its label and its message.
-    const target = el.matches('[aria-invalid="true"], .schema-list-problem')
-      ? (el.closest<HTMLElement>('.schema-name-field') ?? el.closest<HTMLElement>('.field') ?? el)
-      : (el.closest<HTMLElement>('.schema-row') ?? el);
+    // A setting comes into view with its label and its message; an option, as its own line.
+    const target =
+      el.closest<HTMLElement>('.schema-option') ??
+      (el.matches('[aria-invalid="true"], .schema-list-problem')
+        ? (el.closest<HTMLElement>('.schema-name-field') ?? el.closest<HTMLElement>('.field') ?? el)
+        : (el.closest<HTMLElement>('.schema-row') ?? el));
     target.scrollIntoView({ block: 'nearest' });
     el.focus({ preventScroll: true });
     clearOfHead(target);
@@ -1281,13 +1491,23 @@ export function PropSchemaEditor({
         })),
       'Problems to fix'
     );
-  const move = (i: number, step: -1 | 1) => {
-    const j = i + step;
-    if (j < 0 || j >= rows.length) return;
-    const next = [...rows];
-    [next[i], next[j]] = [next[j], next[i]];
-    pendingFocus.current = moveFocus(rows[i].key, j, rows.length, step);
-    onChange(next);
+  /** Where the last moved row stands, said aloud. */
+  const [said, setSaid] = useState('');
+  const moved = (title: string, to: number, count: number) => setSaid(`${title} moved to ${to + 1} of ${count}.`);
+  const move = (from: number, to: number, focus: string) => {
+    if (to < 0 || to >= rows.length || from === to) return;
+    pendingFocus.current = focus;
+    moved(rowTitle(rows[from]), to, rows.length);
+    onChange(movedList(rows, from, to));
+  };
+  const drag = useListDrag(
+    rows.map((r) => r.key),
+    (from, to) => move(from, to, `[data-grip="${rows[from].key}"]`)
+  );
+  const discard = (i: number, next: SchemaRow, message: string) => {
+    const after = rows.map((x, j) => (j === i ? next : x));
+    setUndo({ message, before: rows, after, key: next.key });
+    onChange(after);
   };
   const add = () => {
     const used = new Set(rows.map((r) => r.name));
@@ -1334,6 +1554,7 @@ export function PropSchemaEditor({
     autoNamed,
     lastNamed,
     toggle,
+    moved,
     open: (key) => setOpen((o) => new Set(o).add(key)),
     focus: (selector) => {
       pendingFocus.current = selector;
@@ -1363,7 +1584,7 @@ export function PropSchemaEditor({
       <RowsContext.Provider value={rowsApi}>
         {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
         <div
-          className="schema-editor"
+          className={`schema-editor${readOnly ? '' : ' reorderable'}`}
           ref={root}
           onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
           onBlur={() => typing(false)}
@@ -1395,6 +1616,9 @@ export function PropSchemaEditor({
             <span className="sr-only" role="status">
               {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
             </span>
+            <span className="sr-only" role="status">
+              {said}
+            </span>
             {/* What was undone is said aloud on its own; the bar shows it beside its button, which names it too. */}
             <span className="sr-only" role="status">
               {undoable?.message ?? ''}
@@ -1422,7 +1646,7 @@ export function PropSchemaEditor({
             <span className="schema-head-rule" aria-hidden="true" />
           </div>
           {rows.length > 0 && (
-            <div className="schema-rows">
+            <div className="schema-rows" {...drag.list}>
               {rows.map((r, i) => (
                 <RowEditor
                   key={r.key}
@@ -1433,7 +1657,10 @@ export function PropSchemaEditor({
                   readOnly={readOnly}
                   index={i}
                   count={rows.length}
-                  onMove={(step) => move(i, step)}
+                  onMove={(step) => move(i, i + step, moveFocus(r.key, i + step, rows.length, step))}
+                  onGripMove={(step) => move(i, i + step, `[data-grip="${r.key}"]`)}
+                  drag={drag}
+                  onDiscard={(next, message) => discard(i, next, message)}
                   onToggle={() => toggle(r.key)}
                   onChange={(next) => onChange(rows.map((x, j) => (j === i ? next : x)))}
                   onRetype={(next, lost) => retyped(i, next, lost)}

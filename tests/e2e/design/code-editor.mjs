@@ -481,7 +481,7 @@ await toggleRow('Seats per sitting');
 // A choice: its options and the one it starts on.
 await toggleRow('Layout');
 await bringToTop('Layout');
-await shot('props-choice', ['.modal .schema-row.open textarea']);
+await shot('props-choice', ['.modal .schema-row.open .schema-options']);
 await toggleRow('Layout');
 
 // A list, with one of its item fields open inside it.

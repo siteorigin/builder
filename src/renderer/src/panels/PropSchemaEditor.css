@@ -142,10 +142,68 @@
     padding-block: 0 6px;
     padding-inline: calc(4px + 6px) calc(6px + 50px + 4px + 8px);
   }
+  /* A grip leads each line, so the column head starts past it. */
+  .schema-editor.reorderable .schema-cols {
+    padding-inline-start: calc(1px + 4px + 24px + 4px + 6px);
+  }
+  .schema-editor.reorderable .schema-field-cols {
+    padding-inline-start: calc(4px + 24px + 4px + 6px);
+  }
   .schema-rows {
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .schema-grip {
+    flex: none;
+    color: var(--text-3);
+    cursor: grab;
+  }
+  .schema-grip:active {
+    cursor: grabbing;
+  }
+  .schema-grip:focus-visible {
+    outline-offset: -2px;
+  }
+  .schema-row-head > .schema-grip {
+    margin-top: 4px;
+  }
+  /* A drag: the row carried is faded where it was, and a line shows where it would land. */
+  .schema-row,
+  .schema-option {
+    position: relative;
+  }
+  .schema-row.is-dragging,
+  .schema-option.is-dragging {
+    opacity: 0.5;
+  }
+  .schema-row.drop-before::before,
+  .schema-row.drop-after::after,
+  .schema-option.drop-before::before,
+  .schema-option.drop-after::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 4;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .schema-row.drop-before::before {
+    top: -5px;
+  }
+  .schema-row.drop-after::after {
+    bottom: -5px;
+  }
+  .schema-row.schema-field.drop-before::before,
+  .schema-option.drop-before::before {
+    top: -2px;
+  }
+  .schema-row.schema-field.drop-after::after,
+  .schema-option.drop-after::after {
+    bottom: -2px;
   }
   .schema-row {
     min-width: 0;
@@ -418,8 +476,50 @@
     grid-column: span 3;
   }
   .schema-settings:is(.t-icon, .t-token, .t-list) > .field,
-  .schema-settings.t-enum > .field + .field {
+  .schema-settings.t-enum > .schema-options + .field {
     grid-column: span 4;
+  }
+  /* A choice's options: a line each of a grip, the label, the value the code receives, then move and remove. */
+  .schema-options,
+  .schema-option-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .schema-option-cols,
+  .schema-option {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 76px;
+    align-items: center;
+    column-gap: 6px;
+  }
+  .schema-option-cols {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .schema-option-cols > :first-child {
+    grid-column: 2;
+  }
+  .schema-option.fixed,
+  .schema-option-cols.fixed {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .schema-option-cols.fixed > :first-child {
+    grid-column: 1;
+  }
+  .schema-option > * {
+    min-width: 0;
+  }
+  .schema-option .input {
+    width: 100%;
+  }
+  .schema-option-tools {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .schema-add-option {
+    align-self: flex-start;
   }
   .schema-body-grid .textarea {
     min-height: 56px;
@@ -642,19 +742,16 @@
     .schema-ident > *,
     .schema-settings > .field,
     .schema-settings:is(.t-icon, .t-token) > .field,
-    .schema-settings.t-enum > .field + .field {
+    .schema-settings.t-enum > .schema-options + .field {
       grid-column: span 6;
     }
     /* A list's item name and most items share the row beside its type. */
     .schema-settings.t-list > .field {
       grid-column: span 3;
     }
-    /* A number's four stay together, on a row of their own, and so do a choice's options and default. */
+    /* A number's four stay together, on a row of their own. */
     .schema-settings.t-number > .field:first-child {
       grid-column: 1 / span 3;
-    }
-    .schema-settings.t-enum > .field:first-child {
-      grid-column: 1 / span 6;
     }
     /* Rich text's default and form take the whole width: a paragraph to type, and a hint to read. */
     .schema-settings.t-richtext > .field {
@@ -697,9 +794,18 @@
       grid-column: 1 / span 6;
     }
     .schema-settings > .field,
-    .schema-settings.t-enum > .field:first-child,
-    .schema-settings.t-enum > .field + .field {
+    .schema-settings.t-enum > .schema-options + .field {
       grid-column: 1 / -1;
+    }
+    /* An option's move and remove buttons take a line of their own under its fields. */
+    .schema-option:not(.fixed),
+    .schema-option-cols:not(.fixed) {
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+      row-gap: 4px;
+    }
+    .schema-option-tools {
+      grid-column: 2 / -1;
+      justify-self: end;
     }
   }
   @container schema (max-width: 339.98px) {

@@ -3306,6 +3306,12 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'the source editor saves an edited schema' },
+      { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'moved properties save as one undo step, and the Inspector follows (#4532)' },
+      {
+        test: 'tests/unit/prop-reorder-browser.test.ts',
+        kind: 'unit',
+        step: 'edits options as rows: a label keeps its value, and rows move, are added, removed and undone'
+      },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'a schema that changes under unsaved rows is not overwritten by them (#103)' },
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'a rename is saved only onto the project it was made against' },
       { test: 'tests/unit/engine.test.ts', kind: 'unit' }
