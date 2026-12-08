@@ -81,6 +81,8 @@ describe('import boundaries', () => {
           "import { ipcRenderer } from 'electron';",
           "const later = () => import('../main/later');",
           "import os = require('os');",
+          "export * as http from '_http_agent';",
+          "type Win = import('../main/window').Win;",
           ''
         ].join('\n')
       }
@@ -92,7 +94,9 @@ describe('import boundaries', () => {
       ['src/shared/a.ts', 4, 'src/shared -> node'],
       ['src/shared/a.ts', 5, 'src/shared -> electron'],
       ['src/shared/a.ts', 6, 'src/shared -> src/main'],
-      ['src/shared/a.ts', 7, 'src/shared -> node']
+      ['src/shared/a.ts', 7, 'src/shared -> node'],
+      ['src/shared/a.ts', 8, 'src/shared -> node'],
+      ['src/shared/a.ts', 9, 'src/shared -> src/main']
     ]);
     expect(formatViolation(violations[0])).toBe(
       "src/shared/a.ts:1: [import-boundary] forbidden import edge src/shared -> src/engine: '@engine/tree' resolves to src/engine/tree"
@@ -115,12 +119,17 @@ describe('import boundaries', () => {
   it('reports src/renderer importing src/main, a Node built-in or Electron', () => {
     const violations = check([
       {
+        path: 'src/renderer/src/News.tsx',
+        content: "export const News = () => <p>What's new?</p>;\nexport const load = () => import('../../main/news');\n"
+      },
+      {
         path: 'src/renderer/src/lib/a.ts',
         content:
           "import type { Api } from '../../../main/api';\nimport { readFile } from 'fs/promises';\nimport { b } from 'node:buffer';\nimport 'electron';\n"
       }
     ]);
     expect(edges(violations)).toEqual([
+      ['src/renderer/src/News.tsx', 2, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/a.ts', 1, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/a.ts', 2, 'src/renderer -> node'],
       ['src/renderer/src/lib/a.ts', 3, 'src/renderer -> node'],
@@ -133,7 +142,7 @@ describe('import boundaries', () => {
       {
         path: 'src/shared/emit.ts',
         content:
-          "// import fs from 'node:fs';\nexport const code = `import { app } from 'electron';\\nimport x from '../main/x';`;\nexport const line = \"import y from '@engine/tree';\";\n"
+          "// import fs from 'node:fs';\nexport const code = `import { app } from 'electron';\\nimport x from '../main/x';`;\nexport const line = \"import y from '@engine/tree';\";\nexport const re = /import x from 'electron'/;\n"
       },
       {
         path: 'src/generator/Card.svelte',
@@ -151,7 +160,12 @@ describe('import boundaries', () => {
   it('reports an allowed edge that no longer occurs, so the list only shrinks', () => {
     const violations = check([{ path: 'src/shared/a.ts', content: 'export const a = 1;\n' }], ['src/shared/a.ts -> src/engine/tree']);
     expect(violations.map((v) => [v.file, v.rule])).toEqual([['src/shared/a.ts', 'import-boundary']]);
-    expect(violations[0].message).toContain('no longer imported; remove it');
+    expect(violations[0].message).toContain('that import no longer exists; remove it from the list');
+  });
+
+  it('reports an allowed edge whose importer is gone', () => {
+    const violations = check([{ path: 'src/shared/b.ts', content: 'export const b = 1;\n' }], ['src/shared/renamed.ts -> src/engine/tree']);
+    expect(violations.map((v) => v.file)).toEqual(['src/shared/renamed.ts']);
   });
 
   it('exits non-zero, naming the forbidden edge, on a tree that breaks a boundary', () => {

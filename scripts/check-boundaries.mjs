@@ -9,8 +9,8 @@
  * - `src/renderer/` imports nothing from `src/main/`, no Node built-ins and no Electron: it runs in the browser.
  *
  * Every import, export, `require` and dynamic `import()` counts, type-only ones included, whether it is written
- * relative or through a path alias (tsconfig.base.json). Imports are read with TypeScript's scanner, so an import
- * written inside a string or comment (code the generator emits) is not one. A `.svelte` file is read by its script
+ * relative or through a path alias (tsconfig.base.json). Imports are read with TypeScript's parser, so an import
+ * written inside a string, comment or regular expression (code the generator emits) is not one. A `.svelte` file is read by its script
  * blocks.
  *
  * `ALLOWED` lists the edges `src/shared/` had when the rule arrived: each is a module still to be moved to the layer it
@@ -21,7 +21,7 @@
  * there is any.
  */
 import { readFileSync, realpathSync } from 'node:fs';
-import { builtinModules } from 'node:module';
+import { isBuiltin } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -29,7 +29,6 @@ import { listFiles, readAliases } from './check-policy.mjs';
 
 const CODE = /\.(?:[cm]?[jt]sx?|svelte)$/;
 const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
-const BUILTINS = new Set(builtinModules.filter((name) => !name.startsWith('_')));
 
 /**
  * The layers the rule covers, each with what it may not import. `only`: the one folder repository modules may come
@@ -111,24 +110,52 @@ const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
 /** What a specifier names: `{ kind: 'path', path }` in the repository, `{ kind: 'node' }`, `{ kind: 'electron' }` or `{ kind: 'package' }`. */
 function classify(from, specifier, aliases) {
   const bare = specifier.replace(/[?#].*$/, '');
-  if (bare.startsWith('.') || bare.startsWith('/')) return { kind: 'path', path: posix.normalize(posix.join(posix.dirname(from), bare)) };
+  if (bare.startsWith('.')) return { kind: 'path', path: posix.normalize(posix.join(posix.dirname(from), bare)) };
+  // Vite's root-relative form.
+  if (bare.startsWith('/src/')) return { kind: 'path', path: posix.normalize(bare.slice(1)) };
   const alias = Object.keys(aliases).find((a) => bare === a || bare.startsWith(`${a}/`));
   if (alias) return { kind: 'path', path: posix.normalize(aliases[alias] + bare.slice(alias.length)) };
   if (bare === 'electron' || bare.startsWith('electron/')) return { kind: 'electron' };
-  if (bare.startsWith('node:') || BUILTINS.has(bare) || BUILTINS.has(bare.split('/')[0])) return { kind: 'node' };
+  if (isBuiltin(bare)) return { kind: 'node' };
   return { kind: 'package' };
 }
 
-/** The specifiers a file imports, each with its line: `[{ specifier, line }]`. */
+/**
+ * The specifiers a file imports, each with its line: `[{ specifier, line }]`. Imports and re-exports (types too),
+ * `import x = require()`, `import()` as a call or in a type, `require()`, and `import.meta.glob` patterns.
+ */
 export function importsOf(path, text) {
   const chunks = path.endsWith('.svelte')
     ? [...text.matchAll(SCRIPT_BLOCK)].map((m) => ({ code: m[1], offset: m.index + m[0].indexOf(m[1]) }))
     : [{ code: text, offset: 0 }];
   const out = [];
   for (const { code, offset } of chunks) {
-    for (const f of ts.preProcessFile(code, true, true).importedFiles) {
-      out.push({ specifier: f.fileName, line: text.slice(0, offset + f.pos).split('\n').length });
-    }
+    const kind = /\.[cm]?jsx$/.test(path)
+      ? ts.ScriptKind.JSX
+      : /\.[cm]?js$/.test(path)
+        ? ts.ScriptKind.JS
+        : /x$/.test(path)
+          ? ts.ScriptKind.TSX
+          : ts.ScriptKind.TS;
+    const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
+    const name = (node) => {
+      if (node && ts.isStringLiteralLike(node))
+        out.push({ specifier: node.text, line: text.slice(0, offset + node.getStart(source)).split('\n').length });
+    };
+    const visit = (node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) name(node.moduleSpecifier);
+      else if (ts.isExternalModuleReference(node)) name(node.expression);
+      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal);
+      else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+      )
+        name(node.arguments[0]);
+      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob')
+        for (const arg of node.arguments) (ts.isArrayLiteralExpression(arg) ? arg.elements : [arg]).forEach(name);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
   return out;
 }
@@ -150,7 +177,6 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
   const violations = [];
   const allowance = new Set(allowed);
   const used = new Set();
-  const checked = new Set();
   for (const { path } of files) {
     const rule = layerOf(path);
     if (!rule || !CODE.test(path)) continue;
@@ -160,7 +186,6 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
     } catch {
       continue;
     }
-    checked.add(path);
     for (const { specifier, line } of importsOf(path, text)) {
       const hit = forbidden(rule, path, specifier, aliases);
       if (!hit) continue;
@@ -174,12 +199,12 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
   }
   for (const key of allowance) {
     const file = key.split(' -> ')[0];
-    if (checked.has(file) && !used.has(key)) {
+    if (!used.has(key)) {
       violations.push({
         file,
         line: 1,
         rule: 'import-boundary',
-        message: `\`${key}\` is listed in ALLOWED (scripts/check-boundaries.mjs) but no longer imported; remove it`
+        message: `\`${key}\` is listed in ALLOWED (scripts/check-boundaries.mjs) but that import no longer exists; remove it from the list`
       });
     }
   }
