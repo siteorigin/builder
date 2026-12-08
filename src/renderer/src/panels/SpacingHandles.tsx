@@ -64,10 +64,14 @@ import {
   sizeDecls,
   sizeKind,
   splitDecls,
+  gridWidthLabel,
   splitDragValue,
+  splitGridValue,
+  splitLabel,
   splitMedia,
   widthDecls,
   widthDragValue,
+  widthGridValue,
   widthReach,
   widthSizeValue,
   type HandleKind,
@@ -88,6 +92,7 @@ import {
   spanWrites,
   trackBoxes
 } from '../lib/span-drag';
+import type { ColumnGridLayout } from '../lib/column-grid';
 
 /** Screen pixels a press must travel before it is a drag rather than a click. */
 const DRAG_START = 3;
@@ -139,8 +144,9 @@ interface Grip {
   amount: number;
   stopsAt: (stops: SpaceStop[]) => number[];
   travelFor: (amount: number) => number;
-  /** Where a drag of `travel` screen pixels along its axis gets to; null for nothing to show. */
-  reach: (travel: number, zoom: number, stops: SpaceStop[], exact: boolean) => DragValue | null;
+  /** Where a drag of `travel` screen pixels along its axis gets to; null for nothing to show. `grid`: the column grid
+   *  a width or divider snaps to (#4901), on a pointer drag with the grid shown and Snap to grid on. */
+  reach: (travel: number, zoom: number, stops: SpaceStop[], exact: boolean, grid?: ColumnGridLayout | null) => DragValue | null;
   /** A corner's: where a drag of `dx` and `dy` screen pixels gets to, its shape kept unless `free` (Shift). A pointer
    *  drags it both ways; the keyboard steps it along its axis by `reach`, its shape kept. */
   reach2?: (dx: number, dy: number, zoom: number, exact: boolean, free: boolean) => DragValue | null;
@@ -211,7 +217,8 @@ export function SpacingHandles({
   pageBehind,
   applied,
   avoid = [],
-  adds = []
+  adds = [],
+  snapGrid = null
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -235,6 +242,9 @@ export function SpacingHandles({
   /** The centres of the selection's own Add buttons on the overlay, which stand over the handles: layout handles keep
    *  clear of them, so each can still be pressed. */
   avoid?: Array<{ x: number; y: number }>;
+  /** The column grid as drawn, in frame pixels, while it is shown with Snap to grid on (#4901): widths and dividers
+   *  dragged by the pointer snap to its lines, Alt or Option aside. Null otherwise. */
+  snapGrid?: ColumnGridLayout | null;
 }) {
   // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
   const chosen = useStore((s) => s.styleScope);
@@ -255,6 +265,9 @@ export function SpacingHandles({
   /** The readout's size as last drawn, so it can be kept on the page and off what it measures. */
   const [hudSize, setHudSize] = useState({ w: 0, h: 0, hint: 0 });
   const drag = useRef<Drag | null>(null);
+  /** The grid a drag snaps to, as drawn now: read as the drag moves, so one shown or hidden mid-drag counts. */
+  const gridNow = useRef(snapGrid);
+  gridNow.current = snapGrid;
   /** Each scale as the page last measured it for this box, with what it was measured for. */
   const known = useRef<Partial<Record<Scale, { sig: string; stops: SpaceStop[] }>>>({});
   /** What a scale is measured for: the site styles it is made of, and the width a percentage of them is taken of. */
@@ -448,6 +461,8 @@ export function SpacingHandles({
     const onScreen = (r: FrameRect): Rect => ({ left: sx(r.x), top: sy(r.y), width: r.width * z, height: r.height * z });
     const edges = { padding: pd, border: bd };
     const all = gutters(layout, edges, rtl);
+    // The selected box's border box across the page, in frame pixels: what lines up with the column grid (#4901).
+    const border = { left: layout.box.x, right: layout.box.x + layout.box.width };
     // Each layout handle takes the nearest place along its gutter or edge that leaves every handle already drawn
     // reachable: the one being dragged first, then padding and margin, then dividers, gaps and widths. One with no
     // room left is not drawn.
@@ -497,14 +512,28 @@ export function SpacingHandles({
             stopsAt: () => [MIN_SPLIT, ...RATIO_STOPS, 1 - MIN_SPLIT],
             // The first column's share of the pair, as the pointer would set it: its edge, moved across.
             travelFor: (f) => (f * (a + b) - a) * z * (rtl ? -1 : 1),
-            reach: (travel, zm, _stops, exact) => {
-              const v = splitDragValue(split.shares, i, a, b, travel / (zm > 0 ? zm : 1), exact, rtl);
+            reach: (travel, zm, _stops, exact, grid) => {
+              const t = travel / (zm > 0 ? zm : 1);
+              // On the column grid's gutter centres where one is near (#4901), from the first column's start edge.
+              const on =
+                grid && !exact && layout.columnGap !== null
+                  ? splitGridValue(
+                      grid,
+                      split.shares,
+                      i,
+                      { from: rtl ? cols[i].x + cols[i].width : cols[i].x, a, b, gap: layout.columnGap },
+                      t,
+                      rtl
+                    )
+                  : null;
+              if (on) return { value: on.value, px: 0, grid: on.grid };
+              const v = splitDragValue(split.shares, i, a, b, t, exact, rtl);
               return v && { value: v.value, px: 0 };
             },
             decls: (v) => splitDecls(String(v.value)),
             media: splitMedia(scope),
             unchanged: (v) => sameSplit(gridTemplateShares(v.value), split.shares),
-            text: (v) => sharesPercent(gridTemplateShares(v.value) ?? []),
+            text: (v) => splitLabel(gridTemplateShares(v.value) ?? [], v.grid),
             split
           },
           { x: r.left + r.width / 2, y: r.top + 12 },
@@ -611,11 +640,17 @@ export function SpacingHandles({
             // Centred: both edges move, so the pointer goes half as far as the width changes.
             travelFor: (px) => ((px - wr.start) * z * grow) / 2,
             // Centred: both edges move, so the width changes twice as far as the pointer goes.
-            reach: (travel, zm, stops, exact) => widthDragValue(draggedSize(wr.start, travel * 2, zm, grow), stops, exact, wr),
+            reach: (travel, zm, stops, exact, grid) => {
+              const px = draggedSize(wr.start, travel * 2, zm, grow);
+              // Both edges move, so only an even span about its centre lands both on the column grid (#4901).
+              const on =
+                grid && !exact ? widthGridValue(grid, border, wr.start, side, 2, px, { least: 0, most: wr.most, short: true }) : null;
+              return on ?? widthDragValue(px, stops, exact, wr);
+            },
             decls: (v) => widthDecls(v.value),
             media: previewMedia(scope),
             unchanged: (v) => sameStyleValue(storedSpacing(t, scope, width.property), v.value),
-            text: dragLabel
+            text: (v) => gridWidthLabel(v, dragLabel)
           },
           // On its edge, kept on the page so the whole target can be reached.
           {
@@ -761,12 +796,23 @@ export function SpacingHandles({
               .filter((v) => v >= sizeW.least && v <= sizeW.most)
               .sort((m, n) => m - n),
           travelFor: (px) => ((px - sizeW.start) * z * grow) / sizeW.factor,
-          reach: (travel, zm, stops, exact) =>
-            widthSizeValue(sizeW, draggedSize(sizeW.start, travel * sizeW.factor, zm, grow), stops, exact),
+          reach: (travel, zm, stops, exact, grid) => {
+            const px = draggedSize(sizeW.start, travel * sizeW.factor, zm, grow);
+            // Its moving edge on a column's edge where one is near (#4901); a max width short of its container.
+            const on =
+              grid && !exact
+                ? widthGridValue(grid, border, sizeW.start, sizeW.side, sizeW.factor, px, {
+                    least: sizeW.least,
+                    most: sizeW.most,
+                    short: sizeW.property === 'maxWidth'
+                  })
+                : null;
+            return on ?? widthSizeValue(sizeW, px, stops, exact);
+          },
           decls: (v) => sizeDecls(sizeW.property, v),
           media: previewMedia(scope),
           unchanged: stored(sizeW.property, sizeW.start, true),
-          text: dragLabel
+          text: (v) => gridWidthLabel(v, dragLabel)
         },
         { x: onPageX(edgeX), y: box.top + Math.min(box.height / 4, 40) },
         onPage('y', box.top - 2 * LONG_HALF, bottom + 2 * LONG_HALF, LONG_HALF)
@@ -954,7 +1000,7 @@ export function SpacingHandles({
     const v =
       d.grip.reach2 && !d.keyboard
         ? d.grip.reach2(d.at.x - d.x, d.at.y - d.y, d.zoom, d.at.exact, d.at.free)
-        : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact);
+        : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact, d.keyboard ? null : gridNow.current);
     if (!v) {
       // Nowhere this drag can go (a column with no share left): the page goes back, and a release saves nothing.
       if (d.value && !d.value.keep) post('spacingPreview', { drag: d.id, clear: true });
@@ -1544,6 +1590,19 @@ export function SpacingHandles({
           const r = active.area(drag.current.value.value);
           return r && <div className="ov-space-band span-area" style={r} aria-hidden="true" data-testid="span-area" />;
         })()}
+      {/* The column grid line a width or divider snapped to (#4901), the height of the page, in frame pixels at the zoom
+          as the grid is drawn. */}
+      {live &&
+        frame &&
+        drag.current?.value?.grid?.lines.map((x, i) => (
+          <div
+            key={`guide-${i}`}
+            className="ov-grid-guide"
+            style={{ left: x * z - 1, height: frame.height }}
+            aria-hidden="true"
+            data-testid="grid-guide"
+          />
+        ))}
       {active?.bands.map((b, i) => {
         // A side with no space (padding of 0, or a moving edge) is drawn as a line along that edge.
         const edge = b.width < 2 ? { ...b, left: b.left - 1, width: 2 } : b.height < 2 ? { ...b, top: b.top - 1, height: 2 } : null;

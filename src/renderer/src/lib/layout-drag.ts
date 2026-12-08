@@ -8,6 +8,8 @@ import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@s
 import { STYLE_PROP_MAP, cascadeStyles, gridTemplateShares, styleToCss, tokenVar, type StyleLayer } from '@shared/styles';
 import { designLayers } from '@shared/variants';
 import type { FrameLayout, FrameRect, FrameSides } from './payload';
+import type { ColumnGridLayout } from './column-grid';
+import { colsText, snapSplit, snapWidth } from './grid-snap';
 import { treeFor } from '@shared/model';
 import {
   GRIP_HALF,
@@ -357,6 +359,39 @@ export function widthDragValue(
   const whole = step > most ? Math.floor(most) : step < least ? Math.ceil(least - 1e-6) : step;
   return { value: whole === 0 ? '0' : `${whole}px`, px: whole };
 }
+
+/**
+ * What a width drag to `px` writes where its edge snaps to the column grid (#4901): the box's border box when the
+ * press began (`border`, frame pixels), its width then in the box the property sizes (`start`), the edge that moves
+ * and whether both do (`factor` 2). The width that puts the edge on a column's edge within GRID_MAGNET, in whole
+ * pixels between `least` and `most`; with `short`, only one narrower than `most` (a max width out at its container's
+ * width leaves the box as it is). Null where no column edge is that near, so the drag snaps as it would without a grid.
+ */
+export function widthGridValue(
+  grid: ColumnGridLayout,
+  border: { left: number; right: number },
+  start: number,
+  side: 'left' | 'right',
+  factor: 1 | 2,
+  px: number,
+  reach: { least: number; most: number; short?: boolean }
+): DragValue | null {
+  if (!finite(px) || !finite(start)) return null;
+  // The border box is wider than the box the property sizes by its padding and border, where those are left out.
+  const extra = Math.max(0, border.right - border.left - start);
+  const least = Math.ceil(reach.least - 1e-6);
+  const most = reach.short ? reach.most - 0.5 : Math.floor(reach.most + 1e-6);
+  const s = snapWidth(grid, border, side, factor, px + extra, { least: least + extra, most: most + extra });
+  if (!s) return null;
+  const whole = Math.round(s.width - extra);
+  if (whole < least || whole > most) return null;
+  return { value: whole === 0 ? '0' : `${whole}px`, px: whole, grid: { lines: s.lines, cols: s.cols } };
+}
+
+/** The HUD's words for a width: the columns it spans where it snapped to the grid ("5 cols (486 px)"), else as `plain`
+ *  says it. */
+export const gridWidthLabel = (v: DragValue, plain: (v: DragValue) => string): string =>
+  v.grid?.cols.length === 1 ? `${colsText(v.grid.cols[0])} (${Math.round(v.px)} px)` : plain(v);
 
 export const widthDecls = (value: StyleValue): Array<[string, string]> => [['max-width', cssOf(value)]];
 
@@ -914,17 +949,63 @@ export function splitDragValue(
   const f = Math.min(1 - MIN_SPLIT, Math.max(MIN_SPLIT, (a + d) / (a + b)));
   const pick = exact ? f : [...RATIO_STOPS, from].reduce((best, s) => (Math.abs(s - f) < Math.abs(best - f) ? s : best));
   if (exact ? Math.abs(d) < 0.5 : pick === from) return { value: sharesText(shares), shares: [...shares] };
+  return splitAt(shares, index, pick, round2);
+}
+
+/** The shares with the pair after `index` split at `pick` (the first's part of the two): see splitDragValue. */
+function splitAt(
+  shares: number[],
+  index: number,
+  pick: number,
+  round: (n: number) => number
+): { value: string; shares: number[] } | null {
   const pair = shares[index] + shares[index + 1];
   let next = [...shares];
   if (shares.length === 2 && pair >= 1) {
     const r = pick / (1 - pick);
-    next = r >= 1 ? [round2(r), 1] : [1, round2(1 / r)];
+    next = r >= 1 ? [round(r), 1] : [1, round(1 / r)];
   } else {
     const left = roundIn(pair * pick, pair);
     next[index] = left;
     next[index + 1] = roundIn(pair - left, pair);
   }
   return next.every((n) => n > 0) ? { value: sharesText(next), shares: next } : null;
+}
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+/**
+ * Where dragging the divider after column `index` gets to where it snaps to the column grid (#4901): the columns `a`
+ * and `b` pixels wide with `gap` between them, the first starting at `from` (its left edge, or on a right-to-left page
+ * its right edge), dragged `travel` frame pixels. The divider goes to the nearest gutter centre of the grid within
+ * GRID_MAGNET, written to four places so the columns stay on the grid's lines. Null where no gutter centre is that
+ * near, so the drag snaps as it would without a grid.
+ */
+export function splitGridValue(
+  grid: ColumnGridLayout,
+  shares: number[],
+  index: number,
+  pair: { from: number; a: number; b: number; gap: number },
+  travel: number,
+  rtl: boolean
+): { value: string; shares: number[]; grid: { lines: number[]; cols: number[] } } | null {
+  const { a, b } = pair;
+  if (index < 0 || index + 1 >= shares.length || !(a + b > 0)) return null;
+  const d = (finite(travel) ? travel : 0) * (rtl ? -1 : 1);
+  const s = snapSplit(grid, { ...pair, rtl }, (a + d) / (a + b), MIN_SPLIT);
+  if (!s) return null;
+  const snap = { lines: s.lines, cols: s.cols };
+  // Already on that line: the columns stay as they are.
+  if (Math.abs(s.share * (a + b) - a) < 0.5) return { value: sharesText(shares), shares: [...shares], grid: snap };
+  const next = splitAt(shares, index, s.share, round4);
+  return next && { ...next, grid: snap };
+}
+
+/** The HUD's words for column sizes: the grid's columns either side where the divider snapped to them ("5 and 7 cols
+ *  (42%, 58%)"), else each column's part of the row. */
+export function splitLabel(shares: number[], grid?: { cols: number[] }): string {
+  const parts = sharesPercent(shares);
+  return grid?.cols.length === 2 ? `${grid.cols[0]} and ${colsText(grid.cols[1])} (${parts})` : parts;
 }
 
 /** Whether two splits lay columns out alike: the same parts, and (where they do not fill the grid) the same total. */
