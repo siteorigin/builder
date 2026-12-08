@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { decodeEntities } from '@shared/html-entities';
 import { slugify } from '@shared/routes';
+import { sourceUrlProblem } from '@shared/sources';
 import { FEED_ITEMS, MAX_FEED_LINKS, type FeedFormat, type FeedLink, type FeedSlugFrom } from '@shared/feed-source';
 import { parseXml, XmlError, type XmlElement, type XmlLimits } from '../posts-import/xml';
 
@@ -33,14 +34,17 @@ export interface FeedRecord {
   image?: string;
   enclosure?: string;
   enclosureType?: string;
-  /** The entry's address, made as the settings say, unique within the feed. */
+  /**
+   * What a new entry's address is made from, as the settings say (its link's last step, its GUID, or its title). A
+   * sync numbers it past any address already held when the entry is made, and never changes it after.
+   */
   slug: string;
 }
 
 export interface ReadFeed {
   format: FeedFormat;
   title?: string;
-  /** Its items, at most as many as were asked for: the newest when every item is dated, else the first. */
+  /** Its items, at most as many as were asked for: the first the feed lists, which a feed lists newest first. */
   records: FeedRecord[];
 }
 
@@ -321,7 +325,10 @@ function firstPicture(html: string | undefined, base: string): string | undefine
 
 /** An XHTML element written back out as HTML, prefixes dropped. */
 function xhtml(n: Node): string {
+  // Each address against the base where it is written, which an element's own xml:base changes.
   const attrs = Object.entries(n.attrs)
+    .map(([k, v]) => [k, URL_ATTRS.has(k) ? (linkInText(v, n.base) ?? null) : v] as const)
+    .filter((a): a is readonly [string, string] => a[1] !== null)
     .map(([k, v]) => ` ${k}="${escapeAttr(v)}"`)
     .join('');
   const inner = n.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c))).join('');
@@ -477,7 +484,8 @@ function rssItem(item: Node, rdf: boolean): Item {
     .map((e) => ({ url: webUrl(e.attrs.url, e.base), type: e.attrs.type?.trim() || undefined }))
     .filter((e): e is { url: string; type: string | undefined } => !!e.url);
   const picture = enclosures.find((e) => /^image\//i.test(e.type ?? ''));
-  const file = enclosures.find((e) => e !== picture) ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
+  // A picture sent as the item's enclosure is its picture, and still its enclosure.
+  const file = enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
   const itunesImage = kids(item, [ITUNES], 'image')
     .map((n) => webUrl(n.attrs.href, n.base))
     .find(Boolean);
@@ -511,7 +519,7 @@ function atomItem(entry: Node, feedAuthor: string | undefined): Item {
     .filter((e): e is { url: string; type: string | undefined } => !!e.url);
   const picture = enclosures.find((e) => /^image\//i.test(e.type ?? ''));
   const media = mediaOf(entry);
-  const file = enclosures.find((e) => e !== picture) ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
+  const file = enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
   const guid = kidText(entry, ATOM_NS, 'id') || undefined;
   const contentNode = kid(entry, ATOM_NS, 'content');
   const summaryNode = kid(entry, ATOM_NS, 'summary');
@@ -572,31 +580,6 @@ function slugOf(r: Item, from: FeedSlugFrom): string {
   return made || slugify(r.title) || 'entry';
 }
 
-/**
- * Each record's address, made as `from` says (falling back to its title), unique within the feed: a second the same
- * gets `-2`, then `-3`. The oldest keeps the plain address, so a newer post never takes an older one's.
- */
-function withSlugs(items: Array<Item & { id: string }>, from: FeedSlugFrom): FeedRecord[] {
-  const order = items.map((r, i) => ({ r, i }));
-  order.sort((a, b) => {
-    const da = a.r.published ?? a.r.updated;
-    const db = b.r.published ?? b.r.updated;
-    if (da && db && da !== db) return Date.parse(da) - Date.parse(db);
-    // Undated, or dated alike: a feed lists its newest first.
-    return b.i - a.i;
-  });
-  const taken = new Set<string>();
-  const slugs = new Array<string>(items.length);
-  for (const { r, i } of order) {
-    const base = slugOf(r, from);
-    let slug = base;
-    for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
-    taken.add(slug);
-    slugs[i] = slug;
-  }
-  return items.map((r, i) => ({ ...r, slug: slugs[i] }));
-}
-
 // ---------------------------------------------------------------------------
 // Feeds
 // ---------------------------------------------------------------------------
@@ -608,16 +591,43 @@ const madeId = (r: Item) =>
     .digest('hex')
     .slice(0, 32)}`;
 
-/** Whether `text` begins as an RSS, RDF or Atom document, by its root element (after any declaration or comment). */
+/** The name of a document's root element, past its declaration, comments, processing instructions and DTD. */
+function rootName(text: string): string | null {
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const end = Math.min(text.length, 65_536);
+  while (i < end) {
+    const lt = text.indexOf('<', i);
+    if (lt < 0 || lt >= end) return null;
+    if (text.startsWith('<!--', lt)) {
+      const e = text.indexOf('-->', lt + 4);
+      if (e < 0) return null;
+      i = e + 3;
+    } else if (text.startsWith('<?', lt)) {
+      const e = text.indexOf('?>', lt + 2);
+      if (e < 0) return null;
+      i = e + 2;
+    } else if (text.startsWith('<!', lt)) {
+      const e = text.indexOf('>', lt + 2);
+      if (e < 0) return null;
+      i = e + 1;
+    } else {
+      const m = /^<([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)/.exec(text.slice(lt, lt + 200));
+      return m ? m[2] : null;
+    }
+  }
+  return null;
+}
+
+/** Whether `text` is an RSS, RDF or Atom document by its root element (not by anything a comment holds). */
 export function looksLikeFeed(text: string): boolean {
-  const head = text.slice(0, 4096).replace(/^﻿/, '');
-  const root = /<(?!\?|!)([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)/.exec(head);
-  return !!root && ['rss', 'RDF', 'feed'].includes(root[2]);
+  const root = rootName(text);
+  return root === 'rss' || root === 'RDF' || root === 'feed';
 }
 
 /**
- * A feed's text as records, from `url` (where it was read, which its relative addresses are read against), at most
- * `maxItems` of them. Throws FeedError, saying why, for anything that is not an RSS, RDF or Atom feed.
+ * A feed's text as records, from `url` (where it was read, which its relative addresses are read against): the first
+ * `maxItems` items it lists, each once. Throws FeedError, saying why, for anything that is not an RSS, RDF or Atom
+ * feed, a channel-less RSS document included: a feed with no items is read as having none, so every entry would go.
  */
 export function readFeed(text: string, url: string, opts: { maxItems?: number; slugFrom?: FeedSlugFrom } = {}): ReadFeed {
   let doc: XmlElement;
@@ -630,48 +640,49 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
   const root = named(doc, new Map([['xml', XML_NS]]), url);
   let format: FeedFormat;
   let title: string | undefined;
-  let items: Item[];
+  let nodes: Node[];
+  let read: (n: Node) => Item;
   if (root.local === 'rss' && (RSS_NS as readonly string[]).includes(root.ns)) {
     format = 'rss';
     const channel = kid(root, RSS_NS, 'channel');
+    if (!channel) throw new FeedError('its RSS feed has no channel, so its items can’t be read');
     title = kidText(channel, RSS_NS, 'title') || undefined;
     // RSS 0.91 and some 2.0 feeds put their items beside the channel rather than in it.
-    items = [...kids(channel, RSS_NS, 'item'), ...kids(root, RSS_NS, 'item')].map((n) => rssItem(n, false));
+    nodes = [...kids(channel, RSS_NS, 'item'), ...kids(root, RSS_NS, 'item')];
+    read = (n) => rssItem(n, false);
   } else if (root.local === 'RDF' && root.ns === RDF) {
     format = 'rdf';
-    title = kidText(kid(root, [RSS1, RSS090], 'channel'), [RSS1, RSS090], 'title') || undefined;
-    items = kids(root, [RSS1, RSS090], 'item').map((n) => rssItem(n, true));
+    const channel = kid(root, [RSS1, RSS090], 'channel');
+    if (!channel) throw new FeedError('its RSS feed has no channel, so its items can’t be read');
+    title = kidText(channel, [RSS1, RSS090], 'title') || undefined;
+    nodes = kids(root, [RSS1, RSS090], 'item');
+    read = (n) => rssItem(n, true);
   } else if (root.local === 'feed' && (ATOM_NS as readonly string[]).includes(root.ns)) {
     format = 'atom';
     title = atomText(kid(root, ATOM_NS, 'title')) || undefined;
     const feedAuthor = kids(root, ATOM_NS, 'author')
       .map((a) => kidText(a, ATOM_NS, 'name'))
       .find(Boolean);
-    items = kids(root, ATOM_NS, 'entry').map((n) => atomItem(n, feedAuthor));
+    nodes = kids(root, ATOM_NS, 'entry');
+    read = (n) => atomItem(n, feedAuthor);
   } else throw new FeedError('the address sent XML that isn’t an RSS or Atom feed');
 
   const max = Math.min(Math.max(opts.maxItems ?? FEED_ITEMS.default, FEED_ITEMS.min), FEED_ITEMS.max);
-  // Each known by its GUID, else its link, else what it holds; a second of the same is the feed repeating itself.
+  const from = opts.slugFrom ?? 'link';
+  // The first the feed lists, each once, read no further than that: a feed lists its newest first. Each is known by
+  // its GUID, else its link, else what it holds; a second of the same is the feed repeating itself.
   const seen = new Set<string>();
-  const known: Array<Item & { id: string }> = [];
-  for (const r of items) {
-    const titled = r.title ? r : { ...r, title: r.summary ? htmlAsText(r.summary).slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
+  const records: FeedRecord[] = [];
+  for (const n of nodes) {
+    if (records.length >= max) break;
+    const r = read(n);
+    const titled = r.title ? r : { ...r, title: r.summary ? r.summary.slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
     const id = r.guid || r.link || madeId(titled);
     if (seen.has(id)) continue;
     seen.add(id);
-    known.push({ ...titled, id });
+    records.push({ ...titled, id, slug: slugOf(titled, from) });
   }
-  // The newest are kept: by their dates when every one has one, else as the feed lists them (newest first).
-  const dated = known.every((r) => r.published ?? r.updated);
-  const kept = dated
-    ? known
-        .map((r, i) => ({ r, i, t: Date.parse((r.published ?? r.updated)!) }))
-        .sort((a, b) => b.t - a.t || a.i - b.i)
-        .slice(0, max)
-        .sort((a, b) => a.i - b.i)
-        .map((x) => x.r)
-    : known.slice(0, max);
-  return { format, ...(title ? { title: title.slice(0, 200) } : {}), records: withSlugs(kept, opts.slugFrom ?? 'link') };
+  return { format, ...(title ? { title: title.slice(0, 200) } : {}), records };
 }
 
 // ---------------------------------------------------------------------------
@@ -685,6 +696,14 @@ const FEED_TYPES: Record<string, FeedFormat> = {
   'application/x.atom+xml': 'atom',
   'application/x-atom+xml': 'atom'
 };
+
+/** An address as a source's settings may keep it (sourceUrlProblem), its `#` part, which no server reads, left off. */
+function savable(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const u = new URL(url);
+  u.hash = '';
+  return sourceUrlProblem(u.href) ? undefined : u.href;
+}
 
 /**
  * The feeds a web page names in `<link rel="alternate">` with an RSS, Atom or RDF type, each once, in the order it
@@ -731,7 +750,7 @@ export function discoverFeeds(html: string, pageUrl: string): FeedLink[] {
     const rels = (attr('rel') ?? '').toLowerCase().split(/\s+/);
     const format = FEED_TYPES[(attr('type') ?? '').toLowerCase().split(';')[0].trim()];
     if (!rels.includes('alternate') || !format) continue;
-    const url = webUrl(attr('href'), base);
+    const url = savable(webUrl(attr('href'), base));
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const title = attr('title')?.replace(/\s+/g, ' ').slice(0, 200);

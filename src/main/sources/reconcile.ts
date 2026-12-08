@@ -11,6 +11,7 @@ import type { Collection, EntrySource, ProjectState, SourceDoc } from '@shared/t
 import type { EditOperation } from '@shared/ops';
 import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
+import { freeEntrySlug } from '@engine/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash } from './hash';
 import { oneLine } from './mapping';
@@ -57,7 +58,16 @@ export interface SyncPlan {
    * their records, then those it no longer has but keeps, in the order they had.
    */
   order: string[] | null;
+  /**
+   * A record's slug is only what a new entry's address is made from (a feed's, #4557), numbered past any address held
+   * when the entry is made, and never changed after: a feed's window moving on would otherwise hand one entry's address
+   * to another.
+   */
+  slugStems?: true;
 }
+
+/** Whether `source`'s records give their slugs as stems: a feed read by its own default mapping. */
+const givesSlugStems = (source: SourceDoc) => source.adapter === 'feed' && !source.converter && (source.mapping?.slug ?? 'slug') === 'slug';
 
 /** Whether the plan changes nothing at all. */
 export const planIsEmpty = (p: SyncPlan) =>
@@ -134,7 +144,8 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     kept: 0,
     images: new Map(),
     provenance: {},
-    order: null
+    order: null,
+    ...(givesSlugStems(source) ? { slugStems: true as const } : {})
   };
   const planned = new Set<string>();
   const seen = new Set<string>();
@@ -290,11 +301,25 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   const collectionId = plan.collectionId;
   // Surviving entries first, so a link one no longer holds never stops a removal; new entries last, so an address a
   // removed one gave up is free for them.
-  for (const p of plan.updates) ops.push({ type: 'entry.update', collectionId, entryId: p.entryId, ...fields(p.record) } as EditOperation);
+  // A slug that is a stem is a new entry's alone: an entry keeps the address it was made with.
+  const stems = plan.slugStems === true;
+  const taken = new Set<string>();
+  const withSlug = (p: PlannedEntry, create: boolean) => {
+    const { slug, ...rest } = fields(p.record);
+    if (!stems) return slug === undefined ? rest : { ...rest, slug };
+    if (!create || slug === undefined) return rest;
+    // Numbered past every address held now and past the new entries before it, so two posts alike both get one.
+    const free = freeEntrySlug(state, collectionId, slug, p.entryId, taken);
+    taken.add(free.toLowerCase());
+    return { ...rest, slug: free };
+  };
+  for (const p of plan.updates)
+    ops.push({ type: 'entry.update', collectionId, entryId: p.entryId, ...withSlug(p, false) } as EditOperation);
   for (const p of plan.republish) ops.push({ type: 'entry.update', collectionId, entryId: p.entryId, draft: p.record.draft === true });
   for (const id of plan.unpublish) ops.push({ type: 'entry.update', collectionId, entryId: id, draft: true });
   for (const id of plan.remove) ops.push({ type: 'entry.remove', collectionId, entryId: id });
-  for (const p of plan.creates) ops.push({ type: 'entry.create', collectionId, entryId: p.entryId, ...fields(p.record) } as EditOperation);
+  for (const p of plan.creates)
+    ops.push({ type: 'entry.create', collectionId, entryId: p.entryId, ...withSlug(p, true) } as EditOperation);
   // Last, once every entry it lists is there and every one it leaves out is gone.
   if (plan.order) ops.push({ type: 'entry.reorder', collectionId, entryIds: plan.order });
   return ops;

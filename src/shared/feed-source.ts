@@ -26,12 +26,11 @@ export interface FeedLink {
 }
 
 /**
- * What a Test of a website's address found (#4557): the page's feeds, and which one was read (`read`, its address),
- * so the author can choose another, which is then saved in its place.
+ * What a Test of a website's address found (#4557): the address its page was read at, and the feeds it names, for
+ * the author to choose one, which is then saved in the website's place.
  */
 export interface FeedChoice {
   page: string;
-  read: string;
   feeds: FeedLink[];
 }
 
@@ -52,7 +51,6 @@ export function isFeedChoice(v: unknown): v is FeedChoice {
   const c = v as Partial<FeedChoice>;
   return (
     isWebUrl(c.page) &&
-    isWebUrl(c.read) &&
     Array.isArray(c.feeds) &&
     c.feeds.length > 0 &&
     c.feeds.length <= MAX_FEED_LINKS &&
@@ -63,15 +61,13 @@ export function isFeedChoice(v: unknown): v is FeedChoice {
         isWebUrl(f.url) &&
         FORMATS.has(f.format) &&
         (f.title === undefined || (typeof f.title === 'string' && f.title.length <= 200))
-    ) &&
-    c.feeds.some((f) => f.url === c.read)
+    )
   );
 }
 
 /** A FeedChoice copied to plain data, keeping nothing else it carried. */
 export const copyFeedChoice = (c: FeedChoice): FeedChoice => ({
   page: c.page,
-  read: c.read,
   feeds: c.feeds.map((f) => ({ url: f.url, format: f.format, ...(f.title !== undefined ? { title: f.title } : {}) }))
 });
 

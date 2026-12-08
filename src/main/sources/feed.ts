@@ -1,13 +1,13 @@
 /**
- * A blog or news feed as a source (#4557), read in the sync worker: an RSS or Atom feed's address, or a website's,
- * whose page names its feeds in `<link rel="alternate">`. It signs in with nothing, so like a sheet (csv.ts) it reads
- * through safe-fetch, every address on the way (redirects, and the feed a page names) checked as public by what its
- * name resolves to and connected to only where it was checked: a link never has the app read this computer or the
- * local network. A website's first feed is read, and a Test tells which feeds its page names, so the author can choose
- * another, which is then saved in the website's place.
+ * A blog or news feed as a source (#4557), read in the sync worker: an RSS or Atom feed's address. It signs in with
+ * nothing, so like a sheet (csv.ts) it reads through safe-fetch, every address on the way checked as public by what its
+ * name resolves to and connected to only where it was checked: a link never has the app read this computer or the local
+ * network. A redirect may lead to another server (FeedBurner, a blog moved to its own name), but never from https to
+ * http. A website's address is no feed: a Test of one tells the feeds its page names, for the author to choose one,
+ * which is then saved in its place; a sync of one stops before any entry is touched.
  */
 import type { SafeFetch, SafeFetchFailure, SafeFetchSuccess } from '../safe-fetch';
-import { FEED_ITEMS, type FeedChoice, type FeedSlugFrom } from '@shared/feed-source';
+import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
 import { AdapterError, type SourceAdapter } from './registry';
 import { discoverFeeds, FeedError, looksLikeFeed, readFeed } from './feed-read';
 import { linkBase } from './richtext';
@@ -20,6 +20,9 @@ export const FEED_TIMEOUT_MS = 45_000;
 
 const ACCEPT = 'application/rss+xml,application/atom+xml,application/rdf+xml;q=0.9,application/xml;q=0.8,text/xml;q=0.8,text/html;q=0.5,*/*;q=0.3';
 
+/** What a redirect from https to http is refused with: what was read privately is never read in the open. */
+const DOWNGRADE = 'downgrade';
+
 /** Why a feed did not arrive, as a reader's error. */
 function fetchError(f: SafeFetchFailure): AdapterError {
   switch (f.code) {
@@ -27,9 +30,10 @@ function fetchError(f: SafeFetchFailure): AdapterError {
       return new AdapterError('failed', 'its address leads to this computer or a private network, which a sync never reads');
     case 'blocked-port':
       return new AdapterError('failed', 'its address names a port a sync never reads from');
+    case 'refused':
+      return new AdapterError('failed', f.message === DOWNGRADE ? 'its address redirects from https to http, which a sync never follows' : 'its address cannot be read');
     case 'invalid-url':
     case 'credentials':
-    case 'refused':
       return new AdapterError('failed', 'its address cannot be read');
     case 'unverifiable':
       return new AdapterError('network', 'its server could not be checked as public from this network');
@@ -88,9 +92,10 @@ async function fetchText(safeFetch: SafeFetch, url: string, signal: AbortSignal 
     maxBytes: MAX_FEED_BYTES,
     timeoutMs: FEED_TIMEOUT_MS,
     signal,
-    maxUrlLength: 4096,
+    maxUrlLength: 2048,
     ports: 'web',
     accept: ACCEPT,
+    checkHop: (to, from) => (from?.protocol === 'https:' && to.protocol === 'http:' ? DOWNGRADE : null),
     expect: ['text', 'html', 'xml']
   });
   if (!got.ok) throw fetchError(got);
@@ -116,21 +121,20 @@ export const feed: SourceAdapter = {
   pageOf: (item) => linkBase(readPath(item, 'link')),
   async items({ config, signal, safeFetch, feeds }) {
     if (!safeFetch) throw new AdapterError('adapter-unavailable');
-    let read = await fetchText(safeFetch, config.url ?? '', signal);
+    const read = await fetchText(safeFetch, config.url ?? '', signal);
     if (isPage(read.got, read.text)) {
-      // A website: the feeds its page names, the first of them read.
+      // A website: the feeds its page names, for a Test to offer. None is read until one is chosen and saved.
       const found = discoverFeeds(read.text, read.got.url);
       if (!found.length)
         throw new AdapterError(
           'invalid',
-          'the address is a web page that names no RSS or Atom feed: use the feed’s own address, which a blog usually shows as RSS or Feed'
+          'the address is a web page that names no RSS or Atom feed: use the feed’s own address, which a blog usually links as RSS or Feed'
         );
-      const page = read.got.url;
-      read = await fetchText(safeFetch, found[0].url, signal);
-      const choice: FeedChoice = { page, read: found[0].url, feeds: found };
-      feeds?.(choice);
-      if (isPage(read.got, read.text))
-        throw new AdapterError('invalid', 'the feed the website names sent a web page, not a feed: choose another of its feeds');
+      feeds?.({ page: read.got.url, feeds: found });
+      throw new AdapterError(
+        'invalid',
+        `the address is a website, not a feed: its page names ${found.length === 1 ? 'a feed' : `${found.length} feeds`}. Choose one in the source’s settings`
+      );
     }
     try {
       return readFeed(read.text, read.got.url, {
