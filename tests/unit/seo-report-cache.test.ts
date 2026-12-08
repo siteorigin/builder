@@ -17,6 +17,7 @@ import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
 import type { FromWorker, QueryHandler, Stamp } from '../../src/renderer/src/lib/project-worker/protocol';
 import { seoReport } from '../../src/renderer/src/lib/project-worker/queries/seo-report';
 import seoReportAnswer from '../../src/renderer/src/lib/project-worker/queries/seo-report.worker-query';
+import { BASELINE_SEO_RULES } from '@pipeline/seo-rules';
 import { auditSite, copy, run, seoSite } from './fixtures/seo-site';
 
 // The cache as the editor has it, beside its store: renderer code outside this test project's types, loaded by a path
@@ -43,6 +44,7 @@ interface Cache {
   snapshot(): { opening: string | null; current: Shown | null; pending: boolean };
   want(): () => void;
   settled(): Promise<Shown | null>;
+  live(shown: Shown): boolean;
   count(fn: (() => void) | null): void;
 }
 const { createSeoReportCache } = (await load('../../src/renderer/src/lib/seo-report-cache')) as {
@@ -77,11 +79,11 @@ describe('the SEO report', () => {
     expect(structuredClone(report)).toEqual(report);
   });
 
-  it('is worked out a part at a time, so the worker takes a change of the project between them', () => {
+  it('is worked out a part at a time, the audit a rule at a time, so the worker takes a change of the project between them', () => {
     const steps = seoReportSteps(auditSite().state, DAY);
     let parts = 1;
     while (!steps.next().done) parts++;
-    expect(parts).toBe(3);
+    expect(parts).toBe(BASELINE_SEO_RULES.length + 3);
   });
 
   it('is the worker’s answer to its question, from the copy of the project it holds', () => {
@@ -156,6 +158,10 @@ function editor() {
     packs(n: number) {
       packs = n;
     },
+    /** The clock passes midnight with no word to the cache yet. */
+    today(day: string) {
+      today = day;
+    },
     midnight(day: string) {
       today = day;
       for (const t of [...timers]) (timers.delete(t), t.fn());
@@ -175,6 +181,7 @@ describe('the SEO report’s cache', () => {
     await e.settle();
     expect(e.asks).toHaveLength(0);
     expect(e.listeners.size).toBe(0);
+    expect(e.timers.size).toBe(0);
     expect(e.cache.snapshot()).toEqual({ opening: null, current: null, pending: false });
   });
 
@@ -272,8 +279,72 @@ describe('the SEO report’s cache', () => {
     expect(e.asks.map((a) => a.day)).toEqual([DAY, '2026-12-09']);
     expect(e.cache.snapshot()).toMatchObject({ current: null, pending: true });
     done();
-    // Wanted by none, it follows neither the store nor the clock.
+    // Wanted by none, it follows the clock no more, and asks nothing of the project's changes; it lets go of a report
+    // of a state the editor no longer holds.
     expect(e.timers.size).toBe(0);
-    expect(e.listeners.size).toBe(0);
+    e.hold(stateOf('three'));
+    expect(e.asks).toHaveLength(2);
+    expect(e.cache.snapshot()).toEqual({ opening: 'a', current: null, pending: false });
+  });
+
+  it('takes an answer worked out for a day that has since ended as no answer, and asks again for today', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    e.today('2026-12-09');
+    e.asks[0].resolve(fake(1));
+    await e.settle();
+    expect(e.cache.snapshot().current).toBeNull();
+    expect(e.asks.map((a) => a.day)).toEqual([DAY, '2026-12-09']);
+    done();
+  });
+
+  it('never works out a project that closed while its question was out, wanted or not', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    done();
+    e.hold(null);
+    e.asks[0].reject(new ProjectQueryError('closed', 'The project closed before its question was answered.'));
+    await e.settle();
+    expect(e.computed).toEqual([]);
+    expect(e.cache.snapshot()).toEqual({ opening: null, current: null, pending: false });
+  });
+
+  it('works a failed report out once, and hands it to a surface that asks meanwhile without asking the worker again', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    e.asks[0].reject(new ProjectQueryError('failed', 'The project worker stopped.'));
+    await Promise.resolve();
+    await Promise.resolve();
+    const receipt = e.cache.settled();
+    expect(e.asks).toHaveLength(1);
+    await e.settle();
+    expect(e.computed).toHaveLength(1);
+    expect(await receipt).toBe(e.cache.snapshot().current);
+    done();
+  });
+
+  it('says a report is on its way again when a surface wants it again before it comes', () => {
+    const e = editor();
+    e.cache.want()();
+    expect(e.cache.snapshot().pending).toBe(false);
+    const done = e.cache.want();
+    expect(e.cache.snapshot().pending).toBe(true);
+    expect(e.asks).toHaveLength(1);
+    done();
+  });
+
+  it('calls a report the project’s own only while the project, its themes and the day are still what it was worked out from', async () => {
+    const e = editor();
+    const done = e.cache.want();
+    e.asks[0].resolve(fake(1));
+    await e.settle();
+    const shown = e.cache.snapshot().current!;
+    expect(e.cache.live(shown)).toBe(true);
+    done();
+    e.packs(2);
+    expect(e.cache.live(shown)).toBe(false);
+    e.packs(1);
+    e.today('2026-12-09');
+    expect(e.cache.live(shown)).toBe(false);
   });
 });

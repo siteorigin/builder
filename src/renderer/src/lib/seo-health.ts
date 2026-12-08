@@ -6,7 +6,7 @@
 import type { ProjectState } from '@shared/types';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
-import { runSeoAudit } from '@pipeline/seo-audit';
+import { auditSeoSteps } from '@pipeline/seo-audit';
 import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
@@ -27,8 +27,18 @@ export type SeoAuditResult = { ok: true; findings: SeoFinding[] } | { ok: false;
 
 /** The audit as the project's Project health rules have it (#4553): a check turned off is gone, one changed is at its level. */
 export function auditForHealth(state: ProjectState): SeoAuditResult {
+  const steps = auditForHealthSteps(state);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** auditForHealth a rule at a time, as the editor's project worker works it out (lib/seo-report.ts). */
+export function* auditForHealthSteps(state: ProjectState): Generator<void, SeoAuditResult, void> {
   try {
-    return { ok: true, findings: applyHealthRules(runSeoAudit(state), healthRulesOf(state.manifest)) };
+    const { findings } = yield* auditSeoSteps(state);
+    return { ok: true, findings: applyHealthRules(findings, healthRulesOf(state.manifest)) };
   } catch (e) {
     return { ok: false, message: (e as Error)?.message || String(e) };
   }

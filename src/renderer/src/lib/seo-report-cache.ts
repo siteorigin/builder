@@ -74,6 +74,8 @@ export interface SeoReportCache {
   want(): () => void;
   /** The report of the project as it is now, or as it next is once ready; null if the project closes first. */
   settled(): Promise<SeoReportShown | null>;
+  /** Whether `shown` is the report of the project as the editor holds it now, with today's date and the themes loaded now. */
+  live(shown: SeoReportShown): boolean;
   /** Told of every report worked out, for the editor's timing marks (lib/perf-panels.tsx). */
   count(fn: (() => void) | null): void;
 }
@@ -99,6 +101,16 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
 
   const demanded = () => wanted > 0 || waiters.length > 0;
 
+  /** The key the editor's project has now, read afresh: today's date and the themes loaded now included. */
+  const liveKey = (): Key | null => {
+    const project = source.project();
+    return project ? { opening: project.opening, state: project.state, packs: source.packs(), day: source.day() } : null;
+  };
+  const isLive = (k: Key) => {
+    const now = liveKey();
+    return !!now && sameKey(k, now);
+  };
+
   const emit = () => {
     const next: SeoReportSnapshot = { opening: key?.opening ?? null, current, pending: !!key && !current && demanded() };
     if (next.opening === snapshot.opening && next.current === snapshot.current && next.pending === snapshot.pending) return;
@@ -113,17 +125,29 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   };
 
   const settle = (k: Key, report: SeoReport) => {
-    if (!key || !sameKey(k, key)) return;
+    // The first answer for a key is the one every surface reads.
+    if (!key || !sameKey(k, key) || current) return;
+    // Worked out for a day that has since ended (answered after midnight, before the clock's own check): asked again.
+    if (source.day() !== k.day) {
+      day = source.day();
+      refresh();
+      return;
+    }
     current = { state: k.state, report };
     retries = 0;
     release(current);
     emit();
   };
 
-  /** Worked out here: the worker could not answer, and the project is still as it was asked of. */
-  const fallback = (k: Key) =>
+  /**
+   * Worked out here: the worker could not answer, and the project is still as it was asked of. Never for a project the
+   * editor no longer holds (closed, or changed while no surface wanted a report), nor for one already answered.
+   */
+  const fallback = (k: Key) => {
+    asking = k;
     source.later(() => {
-      if (!key || !sameKey(k, key) || current) return;
+      if (asking === k) asking = null;
+      if (!key || !sameKey(k, key) || current || !isLive(k)) return;
       let report: SeoReport;
       try {
         report = source.compute(k.state, k.day);
@@ -133,6 +157,7 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
       }
       settle(k, report);
     });
+  };
 
   const ask = () => {
     if (!key || current || !demanded() || (asking && sameKey(asking, key))) return;
@@ -152,8 +177,12 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
       },
       (error) => {
         if (asking === k) asking = null;
-        // A newer state asks for its own report.
+        // A newer state asks for its own report; a project since closed asks nothing.
         if (!key || !sameKey(k, key)) return;
+        if (!isLive(k)) {
+          refresh();
+          return;
+        }
         if (error instanceof ProjectQueryError && error.reason === 'stale' && retries < STALE_RETRIES) {
           retries++;
           // The themes may have changed with no change to the store: the key is read again before asking again.
@@ -192,21 +221,22 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
       : null;
   };
 
-  /** Following the editor's store while anything wants a report, and not otherwise. */
+  /**
+   * Following the editor's store from the first time a report is wanted (so a report of a project since closed or
+   * changed is let go at once), and the clock while anything wants one.
+   */
   const follow = () => {
+    unsubscribe ??= source.subscribe(refresh);
     if (demanded()) {
-      if (!unsubscribe) unsubscribe = source.subscribe(refresh);
       if (!cancelTimer) armMidnight();
       day = source.day();
       refresh();
       ask();
     } else {
-      unsubscribe?.();
-      unsubscribe = null;
       cancelTimer?.();
       cancelTimer = null;
-      emit();
     }
+    emit();
   };
 
   return {
@@ -236,6 +266,7 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
         follow();
       }).finally(() => follow());
     },
+    live: (shown) => !!key && shown === current && isLive(key),
     count(fn) {
       counter = fn;
     }
@@ -276,17 +307,17 @@ export function countSeoReports(count: (() => void) | null): void {
  */
 export function useSeoReport(shown = true): SeoReportShown | null {
   const snap = useSyncExternalStore(seoReports.subscribe, seoReports.snapshot);
-  // The project as the editor holds it: the cache follows it only while a surface wants a report, so one it last had
-  // may be of a state since replaced.
+  // Drawn again as the editor's project changes, so a report taken up is always the project's as it is now (with
+  // today's date and the themes loaded now): one the cache had before is never shown for the first time.
   const opening = useStore((s) => (s.snapshot ? (s.snapshot.workspaceKey ?? '') : null));
-  const state = useStore((s) => s.snapshot?.state);
+  useStore((s) => s.snapshot?.state);
   useEffect(() => (shown ? seoReports.want() : undefined), [shown]);
   const held = useRef<{ opening: string | null; shown: SeoReportShown } | null>(null);
   const wasShown = useRef(shown);
   if (shown && !wasShown.current) held.current = null;
   wasShown.current = shown;
   if (shown) {
-    if (snap.current && snap.opening === opening && snap.current.state === state) held.current = { opening, shown: snap.current };
+    if (snap.current && snap.opening === opening && seoReports.live(snap.current)) held.current = { opening, shown: snap.current };
     else if (held.current && held.current.opening !== opening) held.current = null;
   }
   return held.current?.shown ?? null;

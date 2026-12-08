@@ -1371,7 +1371,16 @@ export function ExportModal() {
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   // `refused`: the field whose refused text stopped the export before it started (#4098), to go back to.
-  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[]; refused?: Refocusable }) | null>(null);
+  const [result, setResult] = useState<
+    | (ExportResult & {
+        report: string;
+        fixesListed?: FixLine[];
+        /** The SEO report the lines read is still being worked out: they are added once it is ready (#4300). */
+        fixesPending?: true;
+        refused?: Refocusable;
+      })
+    | null
+  >(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
@@ -1737,18 +1746,34 @@ export function ExportModal() {
       // What the dialog lists to fix beside the export's own notes, said with its result in the dialog's words. It is
       // read once the export returns, from the project as it is then, so an edit made while the folder was being chosen
       // or the edits were saving (which the export carries) is never contradicted. Its search and AI findings are the
-      // shared report of the project as it is then (#4300), waited for when it is still being worked out.
-      const seo = r.ok && r.message ? await seoReports.settled() : null;
+      // shared report of the project as it is then (#4300): when that is still being worked out, the result is said at
+      // once and its lines are added once the report is ready, never "Nothing to fix" meanwhile.
       const now = getState();
+      const fixesFor = (seo: SeoReportShown | null) => {
+        const at = getState();
+        return at.snapshot && at.snapshot.workspaceKey === opening
+          ? listedFixes(seo?.state ?? at.snapshot.state, at.keptSamples, at.snapshot.diagnostics, neverPublished(at.snapshot), seo)
+          : undefined;
+      };
+      const ready = seoReports.snapshot().current;
+      const seoNow = ready && seoReports.live(ready) ? ready : null;
+      const report = newReportId();
+      const listing = r.ok && !!now.snapshot && !!r.message;
       if (r.message)
         setResult({
           ...r,
-          report: newReportId(),
-          fixesListed:
-            r.ok && now.snapshot && now.snapshot.workspaceKey === opening
-              ? listedFixes(seo?.state ?? now.snapshot.state, now.keptSamples, now.snapshot.diagnostics, neverPublished(now.snapshot), seo)
-              : undefined
+          report,
+          fixesListed: listing && seoNow ? fixesFor(seoNow) : undefined,
+          ...(listing && !seoNow ? { fixesPending: true as const } : {})
         });
+      if (listing && !seoNow)
+        void seoReports
+          .settled()
+          .then((seo) =>
+            setResult((was) =>
+              was?.report === report ? { ...was, fixesListed: seo ? fixesFor(seo) : undefined, fixesPending: undefined } : was
+            )
+          );
       settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
       settle.current = 'result';
@@ -2678,7 +2703,7 @@ export function ExportModal() {
                 <span className="sr-only">
                   {shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}
                 </span>
-              ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
+              ) : !shown.fixesPending && nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
                 <span className="export-clean">Nothing to fix.</span>
               ) : (
                 shown.warnings.map((w, i) => (

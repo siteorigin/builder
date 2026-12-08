@@ -9,7 +9,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { inGenerationDay } from '@shared/generation-day';
-import { auditForHealth, type SeoAuditResult } from './seo-health';
+import { auditForHealthSteps, type SeoAuditResult } from './seo-health';
 import { seoOverview, type SeoOverviewRow } from './seo-overview';
 import { seoDocuments, type SeoDocumentGroup } from './seo-view';
 
@@ -22,12 +22,22 @@ export interface SeoReport {
   overview: SeoOverviewRow[];
 }
 
+/** `steps` run a part at a time, each part read on `day`: a day is never held across a yield, when other work may run. */
+function* onDay<T>(day: string, steps: Generator<void, T, void>): Generator<void, T, void> {
+  for (;;) {
+    const step = inGenerationDay(day, () => steps.next());
+    if (step.done) return step.value;
+    yield;
+  }
+}
+
 /**
  * The report of `state` as it reads on `day` (an index listing entries by date lists others on another, #4227), a part
- * at a time: each part is worked out whole, and the worker may take a change of the project between two of them.
+ * at a time (the audit a rule at a time): each part is worked out whole, and the worker may take a change of the
+ * project between two of them, letting a report no longer wanted go.
  */
 export function* seoReportSteps(state: ProjectState, day: string): Generator<void, SeoReport, void> {
-  const audit = inGenerationDay(day, () => auditForHealth(state));
+  const audit = yield* onDay(day, auditForHealthSteps(state));
   yield;
   const documents = inGenerationDay(day, () => seoDocuments(state));
   yield;

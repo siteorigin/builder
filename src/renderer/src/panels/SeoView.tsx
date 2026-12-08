@@ -175,7 +175,7 @@ export function SeoPanel() {
           tabIndex={d.key === stop ? 0 : -1}
           aria-current={d.key === chosen || undefined}
           onFocus={() => setFocused(d.key)}
-          onClick={() => setState({ seoSubject: d.subject })}
+          onClick={() => seoDocument(getState().snapshot?.state, d.subject) && setState({ seoSubject: d.subject })}
         >
           <span className="seo-row-title">
             {d.home && <House role="img" aria-label="Home page" />}
@@ -1184,10 +1184,14 @@ function SeoViewDocument({
     [settingsLocked, shown, typed]
   );
   // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it: from the
-  // project's SEO report (#4300), held as it was while the view is put away, as `seen` is. None until the project's
-  // own is ready, never one of before; while the next is worked out, the one shown stays.
+  // project's SEO report (#4300), held as it was while the view is put away, as `seen` is. Only the report of the
+  // project as it shows (`seen`): one of the project before a save never stands beside the previews of what it saved,
+  // so its findings and its all-clear wait for the next.
   const report = useSeoReport(shown);
-  const row = useMemo(() => report?.report.overview.find((r) => r.key === doc.key), [report, doc.key]);
+  const row = useMemo(
+    () => (report?.state === seen ? report.report.overview.find((r) => r.key === doc.key) : undefined),
+    [report, seen, doc.key]
+  );
   // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
   // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
   // yet. Warnings first, then notes, each in its own order.
@@ -1416,9 +1420,12 @@ function SeoViewArchive({
     () => (archive ? previewArchive(shownState, archive, !!archiveOwnDescription(shownState, subject)) : null),
     [shownState, archive, subject]
   );
-  // From the project's SEO report (#4300), as a page's and a post's are.
+  // From the project's SEO report of the project as it shows (#4300), as a page's and a post's are.
   const report = useSeoReport(shown);
-  const row = useMemo(() => report?.report.overview.find((r) => r.key === doc.key), [report, doc.key]);
+  const row = useMemo(
+    () => (report?.state === seen ? report.report.overview.find((r) => r.key === doc.key) : undefined),
+    [report, seen, doc.key]
+  );
   const findings = row ? docFindings(row, docWords(seen)) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
@@ -2023,6 +2030,8 @@ export function SeoView({ shown }: { shown: boolean }) {
                       lastOverviewRow.current = { workspaceKey, key };
                     }}
                     onOpen={(r) => {
+                      // A row of the report shown while the next is worked out may be of a document gone since.
+                      if (!seoDocument(getState().snapshot?.state, r.subject)) return;
                       lastOverviewRow.current = { workspaceKey, key: r.key };
                       opened.current = true;
                       setState({ seoSubject: r.subject });
