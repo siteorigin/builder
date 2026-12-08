@@ -15,6 +15,7 @@
 import type { ElementRef, GraphNode, OwnerRef, ProjectState, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
 import { isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import {
+  backgroundImageLayers,
   canonicalStyleValue,
   isStylePropRef,
   MEDIA_QUERIES,
@@ -28,7 +29,10 @@ import {
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
-import { overrideWeight, restingDecls, ruleFrame } from '@generator/style-rules';
+import { designMedia, isBorderDecl, mayDrawLink, overrideWeight, restingDecls, ruleFrame } from '@generator/style-rules';
+import { safeDecl } from '@generator/tokens';
+import { paintDecls } from '@generator/background';
+import { hasBackgroundImage } from '@shared/background-image';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { treeFor } from '@shared/model';
 import { sendingHeldPicks } from './pick-gate';
@@ -36,10 +40,11 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
 
 /**
  * The properties shown before their save. Colour and type, whose CSS is plain declarations that follow the site's
- * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). And the
+ * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). The
  * box's layout, spacing, size and resting transforms, whose CSS is plain declarations too (a shift also starts both
- * axes at zero beneath every rule, as the saved stylesheet does). Anything the generator writes with more than that
- * (backgrounds, columns, visibility, motion) waits for its save.
+ * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
+ * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Anything the generator
+ * writes with more than that (background pictures, columns, visibility, motion) waits for its save.
  */
 export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'clipPath',
@@ -81,8 +86,32 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'translateX',
   'translateY',
   'scale',
-  'rotate'
+  'rotate',
+  'background',
+  'border',
+  'borderBlockStart',
+  'borderBlockEnd',
+  'borderInlineStart',
+  'borderInlineEnd',
+  'radius',
+  'radiusStartStart',
+  'radiusStartEnd',
+  'radiusEndStart',
+  'radiusEndEnd',
+  'shadow'
 ]);
+
+/** The style each side or corner is written after, and so over. */
+const WHOLE_OF: Record<string, string> = {
+  borderBlockStart: 'border',
+  borderBlockEnd: 'border',
+  borderInlineStart: 'border',
+  borderInlineEnd: 'border',
+  radiusStartStart: 'radius',
+  radiusStartEnd: 'radius',
+  radiusEndStart: 'radius',
+  radiusEndEnd: 'radius'
+};
 
 /** The most declarations one preview carries (a text style writes six). */
 export const MAX_PREVIEW_DECLS = 12;
@@ -121,8 +150,16 @@ export interface StyleShow {
   important: boolean;
   /** The class it names: an element that carries another placement style's class may take that one's rule instead. */
   cls: string;
-  /** Where the site's stylesheet keeps the saved rule: the query of the size it is for, null for All sizes. */
-  rule: string | null;
+  /**
+   * It writes a border where a secondary button may be drawn: the saved rule has a copy for that button hovered, which
+   * the theme's own hover border would otherwise beat (see the generator's secondaryHoverRule).
+   */
+  edge?: boolean;
+  /**
+   * Where the site's stylesheet keeps the saved rule: the query of the size it is for, null for All sizes. Left out
+   * where the rule's declarations cannot be read back one by one: the page then compares what it shows with and without.
+   */
+  rule?: string | null;
 }
 
 /** A declaration's property and value, split as `styleToCss` writes it ("color: var(--so-color-accent)"). */
@@ -134,6 +171,31 @@ function split(decl: string): [string, string] | null {
   return /^(--)?[a-z_-]+$/.test(prop) && value ? [prop, value] : null;
 }
 
+const EDGES = ['block-start', 'block-end', 'inline-start', 'inline-end'];
+const CORNERS = ['start-start', 'start-end', 'end-start', 'end-end'];
+/**
+ * The logical edges and corners each name covers. A physical left or right (code, custom CSS) is either inline edge, as
+ * the text may run either way.
+ */
+const EDGE_NAMES: Record<string, string[]> = {
+  block: ['block-start', 'block-end'],
+  inline: ['inline-start', 'inline-end'],
+  top: ['block-start'],
+  bottom: ['block-end'],
+  left: ['inline-start', 'inline-end'],
+  right: ['inline-start', 'inline-end']
+};
+const CORNER_NAMES: Record<string, string[]> = {
+  'top-left': ['start-start', 'start-end'],
+  'top-right': ['start-start', 'start-end'],
+  'bottom-left': ['end-start', 'end-end'],
+  'bottom-right': ['end-start', 'end-end']
+};
+const BORDER_PROP =
+  /^border(?:-(block-start|block-end|inline-start|inline-end|block|inline|top|bottom|left|right))?(?:-(width|style|color))?$/;
+const RADIUS_PROP = /^border(?:-(start-start|start-end|end-start|end-end|top-left|top-right|bottom-left|bottom-right))?-radius$/;
+const BACKGROUND_LONGHANDS = ['color', 'image', 'position', 'size', 'repeat', 'attachment', 'origin', 'clip'].map((k) => `background-${k}`);
+
 /** The properties a shorthand the named styles write sets: two rules collide when they set the same one. */
 const LONGHANDS: Record<string, string[]> = {
   gap: ['row-gap', 'column-gap'],
@@ -142,12 +204,25 @@ const LONGHANDS: Record<string, string[]> = {
   'margin-block': ['margin-block-start', 'margin-block-end'],
   'margin-inline': ['margin-inline-start', 'margin-inline-end']
 };
-const longhands = (prop: string) => LONGHANDS[prop] ?? [prop];
+function longhands(prop: string): string[] {
+  if (prop === 'background') return BACKGROUND_LONGHANDS;
+  const radius = RADIUS_PROP.exec(prop);
+  if (radius) return (radius[1] ? (CORNER_NAMES[radius[1]] ?? [radius[1]]) : CORNERS).map((c) => `border-${c}-radius`);
+  const border = BORDER_PROP.exec(prop);
+  if (border) {
+    const edges = border[1] ? (EDGE_NAMES[border[1]] ?? [border[1]]) : EDGES;
+    return edges.flatMap((e) => (border[2] ? [border[2]] : ['width', 'style', 'color']).map((k) => `border-${e}-${k}`));
+  }
+  return LONGHANDS[prop] ?? [prop];
+}
 
-/** The CSS a stored style writes, as [property, value], or null when it could write anything (custom CSS). */
-function writes(property: string, value: unknown): Array<[string, string]> | null {
+/**
+ * The CSS a stored style writes, as [property, value] (through a link's or button's variables with `link`), or null
+ * when it could write anything (custom CSS).
+ */
+function writes(property: string, value: unknown, link = false): Array<[string, string]> | null {
   if (property === 'customCss') return null;
-  return styleToCss(property, value as StyleValue).flatMap((d) => {
+  return restingDecls(undefined, link, property, value as StyleValue).flatMap((d) => {
     const s = split(d);
     return s ? [s] : [];
   });
@@ -182,6 +257,10 @@ interface Target {
   frame: () => ReturnType<typeof ruleFrame>;
   /** A link or button, which the stylesheet paints through its variables (see restingDecls). */
   link: boolean;
+  /** It may draw a button, so the stylesheet writes a border again for a secondary one hovered. */
+  edge: () => boolean;
+  /** The rule can carry a background picture, so a background colour in it paints the picture again (see mediaFor). */
+  picture: () => boolean;
 }
 
 function previewTarget(p: StylePick): Target | null {
@@ -200,7 +279,9 @@ function previewTarget(p: StylePick): Target | null {
       important: false,
       cls: pageNodeClass(node.id),
       frame: () => ruleFrame(p.state, undefined, node),
-      link: node.kind === 'link'
+      link: node.kind === 'link',
+      edge: () => node.kind === 'link',
+      picture: () => node.kind !== 'link' && hasBackgroundImage(node.styles)
     };
   }
   const partId = p.partId;
@@ -228,7 +309,9 @@ function previewTarget(p: StylePick): Target | null {
           cls: overrideClass(node.id, partId),
           code: def,
           frame: () => ruleFrame(p.state, def, undefined, node, partId),
-          link: false
+          link: false,
+          edge: () => true,
+          picture: () => hasBackgroundImage(node.overrides?.[partId])
         }
       : null;
   }
@@ -245,7 +328,9 @@ function previewTarget(p: StylePick): Target | null {
     cls: overrideClass(node.id, partId),
     code: important ? codeAt(p.state, at) : undefined,
     frame: () => ruleFrame(p.state, def, at, node, partId),
-    link: at.kind === 'link'
+    link: at.kind === 'link',
+    edge: () => mayDrawLink(def, nodeId),
+    picture: () => at.kind !== 'link' && (designMedia(p.state, def, nodeId) || hasBackgroundImage(node.overrides?.[partId]))
   };
 }
 
@@ -276,7 +361,13 @@ export function stylePreview(p: StylePick): StyleShow | null {
   // As the stylesheet writes them for the element's box: a picture in a frame of its own is laid out at its content's
   // width where it would be auto (see framedDecls).
   const frame = styleToCss(p.property, value).includes('width: auto') ? t.frame() : undefined;
-  const decls = restingDecls(frame, t.link, p.property, value).map(split);
+  const written = restingDecls(frame, t.link, p.property, value);
+  // The background shorthand resets a picture's longhands, so its rule paints them again (see the generator's addRules).
+  const repaints = p.property === 'background' && written.length > 0 && t.picture();
+  if (repaints) written.push(...paintDecls(backgroundImageLayers(value)));
+  // What the stylesheet leaves out is never shown.
+  if (!written.every(safeDecl)) return null;
+  const decls = written.map(split);
   const base = fallback.map(split);
   if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d) || base.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
@@ -294,7 +385,7 @@ export function stylePreview(p: StylePick): StyleShow | null {
   // The value being replaced, where it writes something the new one does not: shown over it, that would stay.
   const was = Object.hasOwn(styles, own) ? styles[own as keyof ResponsiveStyles]?.[p.property] : undefined;
   if (was !== undefined) {
-    const old = writes(p.property, was);
+    const old = writes(p.property, was, t.link);
     if (!old || old.some(([k]) => !longhands(k).every((x) => mine.has(x)))) return null;
   }
   // Nothing else in these styles writes the same CSS where the canvas is: another property of the same size (a size
@@ -310,7 +401,14 @@ export function stylePreview(p: StylePick): StyleShow | null {
     if (!active) continue;
     for (const [k, v] of Object.entries(props)) {
       if (!at.state && at.scope === p.scope && k === p.property) continue;
-      const theirs = writes(k, v);
+      // All sizes' value of this style, or of the whole border or radius it is a side or corner of, is written before a
+      // size's rule; the whole is written before its side in one rule too.
+      const under = !at.state && at.scope === 'base' && p.scope === p.size;
+      if (under && (k === p.property || k === WHOLE_OF[p.property])) continue;
+      if (!at.state && at.scope === p.scope && k === WHOLE_OF[p.property]) continue;
+      // A link's state background also paints through the variables, over whatever the resting one shows.
+      if (at.state && t.link && k === 'background' && p.property === 'background') return null;
+      const theirs = writes(k, v, t.link);
       if (!theirs || collide(pairs, theirs)) return null;
     }
   }
@@ -322,7 +420,9 @@ export function stylePreview(p: StylePick): StyleShow | null {
     times: t.times,
     important: t.important,
     cls: t.cls,
-    rule: p.scope === 'base' ? null : MEDIA_QUERIES[p.scope as keyof typeof MEDIA_QUERIES]
+    ...(written.some(isBorderDecl) && t.edge() ? { edge: true } : {}),
+    // A shorthand with longhands after it in one rule reads back as nothing.
+    ...(repaints ? {} : { rule: p.scope === 'base' ? null : MEDIA_QUERIES[p.scope as keyof typeof MEDIA_QUERIES] })
   };
 }
 
@@ -496,9 +596,11 @@ function awaited(p: StylePick): boolean {
   return [...onTheWay].some(
     (o) =>
       o.target === way.target &&
-      (framed
-        ? !(o.scope === p.scope && !o.inState && o.property === p.property)
-        : comesAfter(o, p) && (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k))))
+      // A picture being set or taken away, at any size, changes what a background's rule writes beside the colour.
+      ((p.property === 'background' && o.property === 'backgroundImage') ||
+        (framed
+          ? !(o.scope === p.scope && !o.inState && o.property === p.property)
+          : comesAfter(o, p) && (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k)))))
   );
 }
 

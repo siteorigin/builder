@@ -488,11 +488,102 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
   });
 
+  it('shows a box’s background, border, corners and shadow, and steps aside for the saved shorthands', async () => {
+    const decls: Array<[string, string]> = [
+      ['background', 'var(--so-color-accent)'],
+      ['border', '2px dashed rgb(255, 0, 0)'],
+      ['border-radius', '12px'],
+      ['box-shadow', '0px 4px 12px 0px rgb(0 0 0 / 0.15), inset 0px 0px 2px #000000']
+    ];
+    await showOwn('a', 1, 'box', decls);
+    expect(await css('box', 'background-color')).toBe('rgb(0, 0, 255)');
+    expect(await css('box', 'border-top-style')).toBe('dashed');
+    expect(await css('box', 'border-top-left-radius')).toBe('12px');
+    expect(await css('box', 'box-shadow')).toContain('inset');
+    await send('stylePreview', { id: 'a', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    expect(await shown()).toBe(2);
+    await inFrame(
+      `doc.getElementById('site').textContent = ${JSON.stringify(`.so-n-box { ${decls.map(([k, v]) => `${k}: ${v};`).join(' ')} }`)};`
+    );
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'border-top-style')).toBe('dashed');
+  });
+
+  it('paints a button’s background through its variables, and takes a refused one off', async () => {
+    await inFrame(`doc.getElementById('global').textContent = 'a.so-btn { background: var(--so-btn-bg, rgb(1, 1, 1)) }';`);
+    const decls: Array<[string, string]> = [
+      ['--so-btn-bg', 'linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255))'],
+      ['--so-btn-bg-hover', 'initial']
+    ];
+    await showOwn('a', 1, 'go', decls);
+    expect(await css('go', 'background-image')).toContain('linear-gradient');
+    await send('stylePreview', { id: 'a', seq: 1, clear: true });
+    expect(await shown()).toBe(0);
+    expect(await css('go', 'background-color')).toBe('rgb(1, 1, 1)');
+    await showOwn('b', 1, 'go', decls);
+    await send('stylePreview', { id: 'b', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    await inFrame(
+      `doc.getElementById('site').textContent = ${JSON.stringify(`.so-n-go { ${decls.map(([k, v]) => `${k}: ${v};`).join(' ')} }`)};`
+    );
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('go', 'background-image')).toContain('linear-gradient');
+  });
+
+  it('keeps a picture under a background shown over it, and steps aside by what the page shows', async () => {
+    const rule = (colour: string) =>
+      `.so-n-box { --_so-bg-image: linear-gradient(rgb(1, 1, 1), rgb(2, 2, 2)); background: ${colour}; background-image: var(--_so-bg-image, none); background-size: var(--_so-bg-size, auto); background-position: var(--_so-bg-position, 0% 0%); background-repeat: var(--_so-bg-repeat, repeat); }`;
+    await inFrame(`doc.getElementById('site').textContent = ${JSON.stringify(rule('rgb(9, 9, 9)'))};`);
+    await showOwn(
+      'a',
+      1,
+      'box',
+      [
+        ['background', 'var(--so-color-accent)'],
+        ['background-image', 'var(--_so-bg-image, none)'],
+        ['background-size', 'var(--_so-bg-size, auto)'],
+        ['background-position', 'var(--_so-bg-position, 0% 0%)'],
+        ['background-repeat', 'var(--_so-bg-repeat, repeat)']
+      ],
+      { rule: undefined }
+    );
+    expect(await css('box', 'background-color')).toBe('rgb(0, 0, 255)');
+    expect(await css('box', 'background-image')).toContain('linear-gradient');
+    await send('stylePreview', { id: 'a', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    expect(await shown()).toBe(2);
+    await inFrame(`doc.getElementById('site').textContent = ${JSON.stringify(rule('var(--so-color-accent)'))};`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'background-color')).toBe('rgb(0, 0, 255)');
+  });
+
+  it('shows a secondary button’s border while it is hovered, over the theme’s hover border', async () => {
+    await inFrame(`
+      doc.getElementById('go').classList.add('so-btn--secondary');
+      const theme = doc.createElement('style');
+      theme.id = 'theme';
+      theme.textContent = ':is(a, button).so-btn--secondary:hover { border-color: rgb(1, 1, 1) }';
+      doc.getElementById('site').before(theme);
+    `);
+    try {
+      await page.frames()[1].hover('#go');
+      await showOwn('a', 1, 'go', [['border', '4px solid rgb(255, 0, 0)']], { edge: true });
+      expect(await css('go', 'border-top-color')).toBe('rgb(255, 0, 0)');
+    } finally {
+      await page.mouse.move(1090, 590);
+      await inFrame(`doc.getElementById('go').classList.remove('so-btn--secondary'); doc.getElementById('theme').remove();`);
+    }
+  });
+
   it('shows nothing it cannot be sure of: another width, a property or value it does not show, a rule it cannot weigh', async () => {
     const strong = { base: [], times: 3, important: true, cls: 'so-o-hero-heading' };
     const rejected: Array<[number, unknown]> = [
       [1, { ...strong, desc: part('heading'), decls: [['color', 'rgb(255, 0, 0)']], media: '(max-width: 767.98px)' }],
-      [2, { ...strong, desc: part('heading'), decls: [['background-color', 'rgb(255, 0, 0)']], media: WIDE }],
+      [2, { ...strong, desc: part('heading'), decls: [['backdrop-filter', 'blur(4px)']], media: WIDE }],
       [3, { ...strong, desc: part('heading'), decls: [['color', 'url(x)']], media: WIDE }],
       [4, { ...strong, desc: part('heading'), decls: [['color', 'red; background: red']], media: WIDE }],
       [5, { desc: { ctx: 'page:p', node: 'hero', items: '' }, decls: [['color', 'red']], media: WIDE }],
@@ -504,7 +595,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       [11, { ...strong, desc: part('heading'), decls: [['padding', '5px']], media: WIDE }],
       [12, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, important: 'yes' }],
       [13, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px /*']], media: WIDE }],
-      [14, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px */']], media: WIDE }]
+      [14, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px */']], media: WIDE }],
+      [15, { ...strong, desc: part('heading'), decls: [['background', 'url(x.png)']], media: WIDE }],
+      [16, { ...strong, desc: part('heading'), decls: [['--so-btn-bg', 'var(--x, url(x.png))']], media: WIDE }]
     ];
     for (const [seq, p] of rejected) {
       await send('stylePreview', { id: `x${seq}`, seq, ...(p as object) });
