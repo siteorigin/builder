@@ -87,6 +87,7 @@ import {
   type DamagedFile
 } from '../project/documents';
 import { startFreshSite } from '@engine/fresh-site';
+import { frozen } from '@engine/draft';
 import { generateProject } from '@generator/index';
 import { releaseMediaWorkers } from '../project/assets';
 import { stopPostReads } from '../posts-import/process';
@@ -1004,7 +1005,18 @@ export class ProjectLifecycle {
    */
   changeEpochs = new WeakMap<ProjectSession, number>();
 
-  localState: LocalWorkspaceState = {};
+  private workspaceState: LocalWorkspaceState = {};
+
+  /**
+   * The open project's workspace state. Replaced whole on each change, never changed in place: what is set is frozen
+   * through and through, so the editor's feed turns its unchanged parts into text once, not on each snapshot (#4291).
+   */
+  get localState(): LocalWorkspaceState {
+    return this.workspaceState;
+  }
+  set localState(state: LocalWorkspaceState) {
+    this.workspaceState = frozen(state);
+  }
 
   /**
    * Alt text checks Locate file kept with the workspace that no save from the editor has named yet (#1864): a save it

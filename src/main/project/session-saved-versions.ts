@@ -31,6 +31,7 @@ import type {
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName, instancesOf } from '@engine/tree';
+import { frozen } from '@engine/draft';
 import { lockedChange } from '@engine/locks';
 import { findRemoval, restoreRemoval } from '@engine/restore';
 import { revertedReview, reviewOnlyChange, settleTranslationReview, withReview } from '@engine/translation-review';
@@ -401,6 +402,8 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
     ...(pending ? { sizesPending: true as const } : {})
   };
   timing();
+  // Frozen, so the editor's feed turns it into text once, not on each snapshot (#4291).
+  frozen(info);
   session.versionsShown = { store, versions: store.versions, problem: store.problem, sizes: store.sizesChanged, info };
   return info;
 }

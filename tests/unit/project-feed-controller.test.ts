@@ -218,6 +218,57 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     expect(editor.reader.snapshot!.state).toBe(state);
   });
 
+  it('turns none of History, the versions or Project health into text again when only the AI changed (#4291)', async () => {
+    const { c, session, editor } = await openProject();
+    expect((await c.apply({ operations: [setText(session.state, 'A step in History')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(true);
+    await settled(c, editor.reader);
+    const shown = c.snapshot()!;
+    expect(shown.history.entries.length).toBeGreaterThan(0);
+    expect(shown.versions.list.length).toBeGreaterThan(0);
+    // What each is made of, by what names it: History's steps, the saved versions and the problems found.
+    const steps = new Set(shown.history.entries.map((e) => e.id));
+    const versions = new Set(shown.versions.list.map((v) => v.id));
+    const problems = new Set(shown.diagnostics.map((d) => `${d.code}:${d.message}`));
+    const named = (v: unknown) => {
+      if (typeof v !== 'object' || v === null) return false;
+      const o = v as { id?: unknown; code?: unknown; message?: unknown; entries?: unknown; list?: unknown };
+      return (
+        (typeof o.id === 'string' && (steps.has(o.id) || versions.has(o.id))) ||
+        (typeof o.code === 'string' && problems.has(`${o.code}:${String(o.message)}`)) ||
+        Array.isArray(o.entries) ||
+        Array.isArray(o.list)
+      );
+    };
+    const from = editor.changes.length;
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      c.aiBusy = () => true;
+      c.aiRunId = () => 'run_1';
+      c.broadcast();
+      expect(stringify.mock.calls.filter(([v]) => named(v))).toEqual([]);
+    } finally {
+      stringify.mockRestore();
+      c.aiBusy = () => false;
+      c.aiRunId = () => null;
+    }
+    expect(editor.changes.slice(from)).toEqual([expect.objectContaining({ fields: { aiBusy: true, aiRunId: 'run_1' } })]);
+    // An AI run starting in the session is a change to History's Undo: that is still sent.
+    const history = session.shownHistory();
+    expect(session.shownHistory()).toBe(history);
+    (session as unknown as { activeRun: object | null }).activeRun = { runId: 'run_1' };
+    try {
+      expect(session.shownHistory()).not.toBe(history);
+      expect(session.shownHistory().canUndo).toBe(false);
+      c.broadcast();
+      expect(editor.reader.snapshot!.history.canUndo).toBe(false);
+    } finally {
+      (session as unknown as { activeRun: object | null }).activeRun = null;
+    }
+    c.broadcast();
+    expect(editor.reader.snapshot!.history.canUndo).toBe(true);
+    await settled(c, editor.reader);
+  });
+
   it('sends another window the project whole, and the next change whole after a send that failed', async () => {
     const { c, session } = await openProject();
     delete (c as unknown as { send?: unknown }).send;
