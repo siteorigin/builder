@@ -536,6 +536,16 @@ describe('a spreadsheet of a collection’s records', () => {
     expect(said('@au_zzzz9999')).toMatch(/has no author au_zzzz9999/);
     expect(said(`@${A}; @ana-ruiz`)).toMatch(/credits au_aaaa1111 twice/);
     expect(said('Ana; ana')).toMatch(/credits “ana” twice/);
+    // A quote left open, or a cell of semicolons alone, is refused rather than read as other names, or as no one.
+    expect(said('"Bell; Co')).toMatch(/in “"Bell”, a name in double quotes needs its closing quote/);
+    expect(said('"Bell" Co; Ana')).toMatch(/needs its closing quote/);
+    expect(said(' ; ;')).toMatch(/names no one between its semicolons: leave the cell blank/);
+    // An author the directory has lost (a hand edit) reads back as the entry credits them, and nowhere else.
+    const lost = structuredClone(s);
+    delete lost.authors!.authors[A];
+    expect(plan(lost, collectionSheet(lost, 'talks')).records.filter((r) => 'authors' in r.op)).toEqual([]);
+    const elsewhere = sheet.map((r, i) => (r.includes('spaced') ? r.map((c, j) => (j === col ? `'@${A}` : c)) : r));
+    expect(plan(lost, elsewhere).problems.join(' ')).toMatch(/has no author au_aaaa1111/);
     expect(said(Array.from({ length: 17 }, (_, i) => `Writer ${i}`).join('; '))).toMatch(/at most 16 authors/);
     // A new record with no author is credited to no one, never to the collection's default.
     const fresh = [sheet[0], sheet[0].map((h) => (h === 'title' ? 'Fresh record' : h === 'slug' ? 'fresh-record' : ''))];

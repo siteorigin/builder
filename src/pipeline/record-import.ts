@@ -340,7 +340,9 @@ function bylineCell(entry: EntryDoc): string {
  * The credits a byline's cell gives (#4334), as bylineCell writes them: between semicolons, `@` and an author's ID or
  * their slug (as typed by hand: `@ana-ruiz`) for an author of the site's directory, and anything else (in double quotes
  * taken whole) a name written out. An author the directory lacks is refused, never added; one the entry already
- * credits reads back as it is, even when the directory has lost them (a hand edit Project health names).
+ * credits reads back as it is, even when the directory has lost them (a hand edit Project health names). A quote left
+ * open, or text after a closing one, is refused rather than read as some other names, and so is a cell of semicolons
+ * alone: a blank cell is the one that credits no one.
  */
 function bylineCredits(state: ProjectState, text: string, current: readonly unknown[]): EntryAuthorCredit[] {
   const authors = projectAuthors(state);
@@ -348,6 +350,8 @@ function bylineCredits(state: ProjectState, text: string, current: readonly unkn
   for (const part of splitQuoted(text, ';')) {
     const said = part.text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
     if (!said) continue;
+    if (!part.quoted && said.startsWith('"'))
+      return refuse(`in “${said.slice(0, 40)}”, a name in double quotes needs its closing quote just before the next semicolon`);
     if (!part.quoted && said.startsWith('@') && said.length > 1) {
       const ref = said.slice(1).trim();
       const credited = current.some((c) => isProfileCredit(c) && c.authorId === ref);
@@ -362,7 +366,8 @@ function bylineCredits(state: ProjectState, text: string, current: readonly unkn
     if (said.length > AUTHOR_MAX) return refuse(`the author “${said.slice(0, 40)}…” is longer than ${AUTHOR_MAX} characters`);
     credits.push({ credit: said });
   }
-  const problem = credits.length ? entryCreditsProblem(credits) : null;
+  if (!credits.length) return refuse('it names no one between its semicolons: leave the cell blank to credit no one');
+  const problem = entryCreditsProblem(credits);
   if (problem) return refuse(problem.charAt(0).toLowerCase() + problem.slice(1).replace(/\.$/, ''));
   return credits;
 }

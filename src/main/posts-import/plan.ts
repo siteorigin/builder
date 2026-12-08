@@ -202,7 +202,8 @@ export interface PlannedPost {
    * (see selectPlan). `existing.draft` is the entry's own; `draft` is what updating leaves it: a WordPress post takes
    * its status at the source (#2276), a Markdown file's post stays a draft that is one. `unread`: its text could not
    * be read this time, so it is never put over the entry. `keepCredits`: its byline credits an author of the site's
-   * directory or several names (#4327), which a source giving one name written out, or none, never replaces (#4334).
+   * directory or several names (#4327), which a source giving one name written out, or none, never replaces, or a byline
+   * the source gives that couldn't be credited as given (#4334).
    */
   existing?: { draft: boolean; unread?: true; keepCredits?: true };
   /** Its featured picture was not found: an update leaves the entry's own as it is. */
@@ -528,22 +529,25 @@ const richCredits = (credits: readonly EntryAuthorCredit[]): boolean => credits.
  * A post's byline as its entry is credited (#4334): each name the source gives, in order (WordPress's one name read as
  * one line), as written, its line breaks spaces and cut to the longest a credit may be; a name the source says is one
  * of the site's authors credited as that author when this site has them, and as written when it does not. A name or an
- * author given twice is credited once, and no more than an entry can credit are; each of those is said.
+ * author given again, a name that is another once cut, and any past the most an entry credits are left out, each said;
+ * `altered` says the byline is not the one the source gives, which a post already here never takes over its own.
  */
-function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): EntryAuthorCredit[] {
+function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { credits: EntryAuthorCredit[]; altered: boolean } {
   const authors = projectAuthors(state);
   const given: SourceCredit[] = p.credits ?? (p.author ? [{ name: p.author.replace(/\s+/g, ' ') }] : []);
   const out: EntryAuthorCredit[] = [];
-  const seen = new Set<string>();
+  // Each credit's key, with the name as the source wrote it.
+  const seen = new Map<string, string>();
   const unknown: string[] = [];
   let cut = false;
-  let twice = 0;
+  let again = 0;
+  let merged = 0;
   for (const c of given) {
     const name = c.name.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
     if (c.authorId && Object.hasOwn(authors, c.authorId)) {
-      if (seen.has(c.authorId)) twice++;
+      if (seen.has(c.authorId)) again++;
       else {
-        seen.add(c.authorId);
+        seen.set(c.authorId, name);
         out.push({ authorId: c.authorId });
       }
       continue;
@@ -553,11 +557,12 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): En
     const clipped = clip(name, TEXT_LIMITS.entryCredit);
     cut ||= clipped.cut;
     const key = `credit:${creditKey(clipped.text)}`;
-    if (seen.has(key)) twice++;
-    else {
-      seen.add(key);
+    const was = seen.get(key);
+    if (was === undefined) {
+      seen.set(key, name);
       out.push({ credit: clipped.text });
-    }
+    } else if (creditKey(was) === creditKey(name)) again++;
+    else merged++;
   }
   if (cut) notes.push('Its author’s name was shortened to 80 characters.');
   if (unknown.length)
@@ -566,12 +571,17 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): En
         ? `“${clip(unknown[0], 80).text}” is credited as written: this site has no author profile the file names for them.`
         : `${unknown.length} names are credited as written: this site has no author profiles the file names for them.`
     );
-  if (twice) notes.push(`Its byline names ${twice === 1 ? 'someone' : `${twice} people`} twice: each is credited once.`);
-  if (out.length > MAX_ENTRY_AUTHORS) {
+  if (again) notes.push(`Its byline gives ${again === 1 ? 'a name' : `${again} names`} it already gave: each is credited once.`);
+  if (merged)
+    notes.push(
+      `${merged === 1 ? 'A name in its byline is' : `${merged} names in its byline are`} the same as another once shortened to 80 characters: only the first is credited.`
+    );
+  const over = out.length > MAX_ENTRY_AUTHORS;
+  if (over) {
     notes.push(`Its byline gives ${out.length} names, more than a post credits: the first ${MAX_ENTRY_AUTHORS} are credited.`);
     out.length = MAX_ENTRY_AUTHORS;
   }
-  return out;
+  return { credits: out, altered: again > 0 || merged > 0 || over };
 }
 
 /** Text cut to `max` characters at a word, ending in an ellipsis when it was cut. */
@@ -1584,7 +1594,9 @@ export function planPostImport(
     if (title.cut) notes.push('Its title was shortened to 200 characters.');
     const excerpt = p.excerpt ? clip(p.excerpt, 320) : undefined;
     if (excerpt?.cut) notes.push('Its excerpt was shortened to 320 characters.');
-    const credits = plannedCredits(state, p, notes);
+    const { credits, altered } = plannedCredits(state, p, notes);
+    // A byline the source gives that can't be credited as it is never replaces the one a post already here has.
+    if (was && altered) notes.push('Updating the post keeps its own byline.');
     // A post already here takes those the source gives over its own when it is updated (#2276), and keeps the rest.
     const seo = p.seo && !(was && p.unread) ? plannedSeo(p.seo, notes) : undefined;
     const { blocks: body, cut } = texts[i];
@@ -1749,7 +1761,7 @@ export function planPostImport(
             existing: {
               draft: was.draft,
               ...(p.unread ? { unread: true as const } : {}),
-              ...(soleWrittenCredit(was) === null && !richCredits(credits) ? { keepCredits: true as const } : {})
+              ...((soleWrittenCredit(was) === null && !richCredits(credits)) || altered ? { keepCredits: true as const } : {})
             }
           }
         : {}),

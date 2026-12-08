@@ -404,22 +404,22 @@ const text = (v: FrontValue | undefined): string | undefined => {
 
 /**
  * A post's byline (#4334): every name its `authors` gives (Hugo's, and a Markdown copy's of several), else its `author`
- * (one name, or a list), in order; a YAML null is no one. A name is the site's author only where the file's
- * `siteorigin_author_profiles` (a Markdown copy's, AUTHOR_PROFILES_KEY) names that author at its place in the byline,
- * under the name it has there: a byline edited since, its names moved or changed, is credited by name, and said to be.
+ * (one name, or a list), in order; `author: null` is no one. A name is the site's author only where the file's
+ * `siteorigin_author_profiles` (a Markdown copy's, AUTHOR_PROFILES_KEY) names that author at its place in the list as
+ * written, under the name it has there: a byline edited since, its names moved or changed, is credited by name, and
+ * said to be.
  */
 function bylineOf(data: Record<string, FrontValue>, notes: string[]): SourceCredit[] {
+  // A list's places as written, so a name a copy wrote as "null" keeps the place its line counts.
   const names = (v: FrontValue | undefined): string[] =>
-    (typeof v === 'string' ? [v] : Array.isArray(v) ? v : [])
-      .map((n) => n.trim().slice(0, FIELD_CHARS))
-      .filter((n) => n && !/^(?:null|~)$/i.test(n));
+    typeof v === 'string' ? (/^(?:null|~)$/i.test(v.trim()) ? [] : [v]) : Array.isArray(v) ? v : [];
   const listed = names(data.authors);
-  const credits: SourceCredit[] = (listed.length ? listed : names(data.author)).map((name) => ({ name }));
+  const slots: SourceCredit[] = (listed.length ? listed : names(data.author)).map((name) => ({ name: name.trim().slice(0, FIELD_CHARS) }));
   const profiles = data[AUTHOR_PROFILES_KEY];
   let unmatched = 0;
   for (const line of typeof profiles === 'string' ? [profiles] : Array.isArray(profiles) ? profiles : []) {
     const said = readAuthorProfileNote(line);
-    const at = said ? credits[said.position - 1] : undefined;
+    const at = said ? slots[said.position - 1] : undefined;
     if (said && at && !at.authorId && creditKey(at.name) === creditKey(said.name)) at.authorId = said.authorId;
     else unmatched++;
   }
@@ -429,7 +429,7 @@ function bylineOf(data: Record<string, FrontValue>, notes: string[]): SourceCred
         ? `A line of its ${AUTHOR_PROFILES_KEY} setting no longer matches a name in its byline, and was left out: the name is credited as written.`
         : `${unmatched} lines of its ${AUTHOR_PROFILES_KEY} setting no longer match names in its byline, and were left out: the names are credited as written.`
     );
-  return credits;
+  return slots.filter((c) => c.name);
 }
 
 const FULL_MONTHS = [

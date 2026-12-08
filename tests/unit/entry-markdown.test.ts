@@ -90,6 +90,19 @@ describe('entryMarkdown', () => {
       copy({}, ana(withEntry({ authors: [{ authorId: 'au_gone0000' }, { credit: 'Ben' }, { authorId: 'au_ana12345' }] }))).text
     );
     expect(lost.yaml).toMatchObject({ authors: ['Ben', 'Ana Ruiz'], siteorigin_author_profiles: ['2 au_ana12345 Ana Ruiz'] });
+    // Two authors of one name are each said at their own place.
+    const twins = withEntry({ authors: [{ authorId: 'au_alex1111' }, { authorId: 'au_alex2222' }] });
+    twins.authors = {
+      schemaVersion: 1,
+      authors: {
+        au_alex1111: { id: 'au_alex1111', name: 'Alex', slug: 'alex', retired: false },
+        au_alex2222: { id: 'au_alex2222', name: 'Alex', slug: 'alex-2', retired: false }
+      }
+    };
+    expect(front(copy({}, twins).text).builder).toMatchObject({
+      authors: ['Alex', 'Alex'],
+      siteorigin_author_profiles: ['1 au_alex1111 Alex', '2 au_alex2222 Alex']
+    });
     // No site author, no list of them.
     expect(front(copy({ authors: [{ credit: 'Ben' }, { credit: 'Cy' }] }).text).yaml).not.toHaveProperty('siteorigin_author_profiles');
   });
