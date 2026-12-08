@@ -4668,7 +4668,7 @@ export function applyAiEvent(e: AiEvent) {
     if (i >= 0) msgs[i] = e.message;
     else msgs.push(e.message);
     shownWhole?.add(e.message.id);
-    setState({ conversation: { ...conv, messages: msgs } });
+    setState({ conversation: { ...conv, messages: msgs, ...(typeof e.title === 'string' && e.title ? { title: e.title } : {}) } });
   } else if (e.kind === 'text') {
     // A request that has ended sent its text whole in its final message: nothing after that is a piece of it.
     if (endedRuns.includes(e.runId)) return;

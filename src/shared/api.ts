@@ -2661,6 +2661,8 @@ export interface AiEvent {
   at?: number;
   activity?: ChatActivity;
   message?: ChatMessage;
+  /** With `message`: the conversation's title, when that message (its first request with words) gave it one. */
+  title?: string;
   /** With `open-page`: the page the author asked the request to go to, for the editor to show (#1357). */
   pageId?: string;
   /** With `open-editor`: the entry, section or editor view the author asked the request to open (#1406). */

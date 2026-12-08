@@ -827,7 +827,15 @@ export function bindingProblem(
         }
       }
   }
-  // Every field the property type decides is checked the same way, on load as on every edit.
+  // Every field the property type decides is checked the same way, on load as on every edit: a property passed on
+  // to a nested component must be of the type it takes there.
+  if (field === 'prop' && node.kind === 'instance') {
+    const nested = state.components[node.definitionId];
+    const to = nested && site.prop !== undefined && Object.hasOwn(nested.properties, site.prop) ? nested.properties[site.prop] : undefined;
+    return to && to.type !== schema.type
+      ? `passes a ${schema.type} ${what} to “${to.label}” of “${nested!.name}”, which takes a ${to.type}.`
+      : null;
+  }
   const ok = acceptedTypes(node, field, undefined);
   if (!ok) return null;
   if (!ok.includes(schema.type)) return `shows a ${schema.type} ${what} as its ${field}, which needs a ${ok.join(' or ')} ${what}.`;

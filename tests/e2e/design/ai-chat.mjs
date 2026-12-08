@@ -162,6 +162,10 @@ const heroConversation = {
             { label: `Edited Intro content on ${home.title}`, pageId: home.id }
           ],
           validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+          checks: [
+            { status: 'pass', text: 'Project structure, links and references are valid.' },
+            { status: 'pass', text: 'All components build without errors.' }
+          ],
           canUndo: true
         }
       )
@@ -171,6 +175,10 @@ const heroConversation = {
       ...result('completed', 'Done. The hero button now reads “Book a consultation” and still links to the Contact page.', {
         changes: [{ label: `Edited Button content on ${home.title}`, pageId: home.id }],
         validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+        checks: [
+          { status: 'pass', text: 'Project structure, links and references are valid.' },
+          { status: 'pass', text: 'All components build without errors.' }
+        ],
         canUndo: true
       })
     }),
@@ -199,6 +207,12 @@ const heroConversation = {
             'Content is wider than the screen at tablet width.',
             'Project structure, links and references are valid.',
             'All components build without errors.'
+          ],
+          checks: [
+            { status: 'pass', text: 'Fits the screen at phone width.' },
+            { status: 'issue', text: 'Content is wider than the screen at tablet width.' },
+            { status: 'pass', text: 'Project structure, links and references are valid.' },
+            { status: 'pass', text: 'All components build without errors.' }
           ],
           canUndo: true
         }
@@ -264,6 +278,10 @@ const colourConversation = {
     ...result('completed', 'Your brand colour is now deep navy (#1f2f5c). Buttons, links and accents across every page use it.', {
       changes: [{ label: 'Updated site colour Brand' }],
       validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+      checks: [
+        { status: 'pass', text: 'Project structure, links and references are valid.' },
+        { status: 'pass', text: 'All components build without errors.' }
+      ],
       canUndo: true
     })
   })
@@ -358,6 +376,10 @@ const longConversation = {
         ? result('completed', `Done. ${change} on ${home.title}, and everything else is as it was.`, {
             changes: [{ label: `${change} on ${home.title}`, pageId: home.id }],
             validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+            checks: [
+              { status: 'pass', text: 'Project structure, links and references are valid.' },
+              { status: 'pass', text: 'All components build without errors.' }
+            ],
             canUndo: true
           })
         : result(
@@ -815,6 +837,7 @@ await emit({
       summary: 'The AI provider rejected the API key. Update it in Settings.',
       changes: [],
       validation: [],
+      checks: [],
       canUndo: false,
       error: 'Incorrect API key provided.'
     }

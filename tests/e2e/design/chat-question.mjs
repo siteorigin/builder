@@ -167,6 +167,7 @@ const conversation = {
         summary: 'I put the two photos that are still in Assets into the gallery, with the one you chose first.',
         changes: [{ label: `Edited Gallery content on ${home.title}`, pageId: home.id }],
         validation: ['Project structure, links and references are valid.'],
+        checks: [{ status: 'pass', text: 'Project structure, links and references are valid.' }],
         canUndo: true
       }
     }

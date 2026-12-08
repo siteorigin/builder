@@ -1388,6 +1388,39 @@ describe('gallery items that open a full image or a link (#75)', () => {
     ]);
   });
 
+  it('refuses on load a property passed to a nested component that takes another type (#4312)', () => {
+    const s = fresh();
+    const inner = addDef(s, {
+      componentId: 'test.inner-photo',
+      name: 'Inner photo',
+      properties: { pic: P.image('Picture') },
+      parts: {},
+      build: (b) => b.el('root', 'figure', {}, [b.image('pic', prop('pic'))])
+    });
+    const outer = addDef(s, {
+      componentId: 'test.outer-photo',
+      name: 'Outer photo',
+      properties: { caption: P.str('Caption', 'A caption'), pic: P.image('Picture') },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
+    const pass = (from: string) => {
+      const node = makeInstance(inner, {});
+      node.props = { ...node.props, pic: { $prop: from } };
+      const tree = s.components[outer.id].tree!;
+      tree.nodes[node.id] = node;
+      (tree.nodes[tree.rootIds[0]] as { children: string[] }).children = [node.id];
+    };
+    pass('pic');
+    expect(errors(s).filter((d) => d.owner?.id === outer.id)).toEqual([]);
+    pass('caption');
+    expect(
+      errors(s)
+        .filter((d) => d.code === 'BINDING_INVALID' && d.owner?.id === outer.id)
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/passes a string property to “Picture” of “Inner photo”, which takes a image/)]);
+  });
+
   it('checks a hand-edited choice without its options, bound to plain text, without failing to load (#4312)', () => {
     const s = fresh();
     const def = addDef(s, {

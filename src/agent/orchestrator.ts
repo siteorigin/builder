@@ -475,10 +475,16 @@ export class Orchestrator extends ConversationStore {
     return this.run?.id === runId ? this.run.conversationId : '';
   }
 
-  private emitMessage(m: ChatMessage, runId = '') {
+  private emitMessage(m: ChatMessage, runId = '', title?: string) {
     // The editor's copy of the message is this one now, its text included.
     if (m.role === 'assistant') this.sentText = { id: m.id, text: m.text };
-    this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'message', message: structuredClone(m) });
+    this.deps.emit({
+      runId,
+      conversationId: this.eventConversation(runId),
+      kind: 'message',
+      message: structuredClone(m),
+      ...(title !== undefined ? { title } : {})
+    });
   }
 
   /**
@@ -1004,7 +1010,8 @@ export class Orchestrator extends ConversationStore {
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.run = active;
     this.deps.onBusyChange(true);
-    this.emitMessage(userMsg, runId);
+    // The first request with words names the conversation: the editor's header shows that name at once.
+    this.emitMessage(userMsg, runId, !titled && text.trim() ? conv.title : undefined);
     this.emitMessage(assistant, runId);
     // The editor learns the request is running, and in which thread, from its status: sent at once, before the model
     // is set up (a local server can take a while), so it can be shown and stopped from the start.
