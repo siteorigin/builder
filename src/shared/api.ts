@@ -138,7 +138,8 @@ import type { FontCoverage } from './font-scripts';
 import type { FamilyTypography } from './font-features';
 import type { Recipient, TurnModel } from './turn-model';
 import type { ServiceCheck } from './siteorigin-ai';
-import type { EarlierSummary } from './earlier-summary';
+import type { Compaction, EarlierSummary } from './earlier-summary';
+import type { AutoCompactThreshold } from './context-usage';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
 import type { Cursor, ElementTarget, LiveHistoryState, Participant, Presence, Spotlight } from './live/messages';
@@ -286,6 +287,11 @@ export interface AppSettings {
      * it. Off, the default, a change is shown applied, with Undo beside it. The changes land either way.
      */
     askToKeepChanges: boolean;
+    /**
+     * The share of the context window, in percent, at which sending a message compacts the conversation first (#4543),
+     * as Compact conversation does. Null: only when the author asks.
+     */
+    autoCompact: AutoCompactThreshold | null;
   };
 }
 
@@ -402,7 +408,8 @@ export interface ProviderStatus {
   source: 'stored' | 'session' | 'environment' | null;
   /** Keys live in a local file for this user account, encrypted while CredentialProtection is on. */
   storage: 'local-file';
-  models: Array<{ id: string; label: string; note?: string }>;
+  /** The models it lists, with the context window each takes when the app knows it (#4543). */
+  models: Array<{ id: string; label: string; note?: string; contextWindow?: number }>;
   /** Why the saved keys could not be read (encrypted and locked, say): no key is known then, and none can be saved. */
   keysProblem?: string;
   /** Shown wherever the user decides what to send: project content would leave this computer. */
@@ -2516,6 +2523,18 @@ export interface Conversation {
    * shared/earlier-summary). Saved with the conversation, so it goes when the conversation is deleted or cleared.
    */
   earlierSummary?: EarlierSummary;
+  /**
+   * Where the author compacted it (#4543), oldest first: the messages up to each reach the model through the summary
+   * from then on, and the transcript shows a marker after the last of them.
+   */
+  compactions?: Compaction[];
+}
+
+/** What compacting a conversation changed (#4543): its compactions and summary as they now stand. */
+export interface CompactedConversation {
+  id: string;
+  compactions: Compaction[];
+  earlierSummary?: EarlierSummary;
 }
 
 /** A stored conversation as Earlier conversations lists it (see shared/conversations). */
@@ -2548,7 +2567,7 @@ export interface ConversationSummary {
 export interface AiEvent {
   runId: string;
   conversationId: string;
-  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message' | 'open-page' | 'open-editor';
+  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message' | 'open-page' | 'open-editor' | 'compacted';
   status?: RunStatus;
   /** With a status: what kind of request is running. A question never holds the project, so editing goes on. */
   mode?: ChatMode;
@@ -2571,6 +2590,8 @@ export interface AiEvent {
   pageId?: string;
   /** With `open-editor`: the entry, section or editor view the author asked the request to open (#1406). */
   opening?: EditorOpening;
+  /** With `compacted`: the conversation's compactions now, the request having compacted it before it went (#4543). */
+  compactions?: Compaction[];
 }
 
 /**
@@ -4987,6 +5008,11 @@ export interface BuilderApi {
     deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
     /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */
     clearHistory(workspaceKey?: string): Promise<Conversation>;
+    /**
+     * Compact the open conversation (#4543): its messages before the newest exchange reach the model through the summary
+     * from then on. Refused while a request runs, and when it would leave nothing shorter.
+     */
+    compactConversation(id: string, workspaceKey: string): Promise<CompactedConversation>;
     /**
      * `conversationId` is the conversation the message was written in; main refuses it if another one is open.
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.

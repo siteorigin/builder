@@ -11,7 +11,7 @@ import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/ap
 import { createStarterState } from '@catalogue/starters';
 import { mentionToken, plainMentions } from '@shared/chat-mentions';
 import { Orchestrator } from '@agent/orchestrator';
-import type { AgentModelAdapter, ModelEvent } from '@agent/types';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { ProjectSession } from '../../src/main/project/session';
 import { activityHint, activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
@@ -296,6 +296,8 @@ class Adapter implements AgentModelAdapter {
   fail = false;
   /** Turns answered as written, before any default one. */
   script: ModelEvent[][] = [];
+  /** Every request the model was sent, in order. */
+  seen: CanonicalModelRequest[] = [];
   private gates: Array<() => void> = [];
   capabilities() {
     return {
@@ -313,7 +315,8 @@ class Adapter implements AgentModelAdapter {
   release() {
     this.gates.splice(0).forEach((r) => r());
   }
-  async *streamTurn(): AsyncIterable<ModelEvent> {
+  async *streamTurn(request: CanonicalModelRequest): AsyncIterable<ModelEvent> {
+    this.seen.push(request);
     const scripted = this.script.shift();
     if (scripted) return yield* scripted;
     yield { type: 'text', delta: 'Done.' };
@@ -345,10 +348,13 @@ async function setup() {
   sessions.push(session);
   const adapter = new Adapter();
   const events: AiEvent[] = [];
+  /** The share of the window at which a request compacts its conversation first, as Settings has it (#4543). */
+  const settings = { autoCompact: null as number | null };
   const make = () =>
     new Orchestrator({
       session: () => session,
       adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+      autoCompact: async () => settings.autoCompact,
       emit: (e: AiEvent) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
@@ -386,7 +392,7 @@ async function setup() {
     mkdirSync(chatDir, { recursive: true });
     writeFileSync(file(c.id), JSON.stringify(c));
   };
-  return { dir, session, adapter, orch, make, ctx, file, stored, ask, write, chatDir };
+  return { dir, session, adapter, orch, make, ctx, file, stored, ask, write, chatDir, settings, events };
 }
 
 const thread = (id: string, prompts: Array<[string, string]>): Conversation => ({
@@ -1089,5 +1095,157 @@ describe('runLabel', () => {
     expect(runLabel('a', { status: 'stopping', conversationId: 'a' })).toBe('Stopping');
     expect(runLabel('b', { status: 'running', conversationId: 'a' })).toBeNull();
     expect(runLabel('a', { status: null, conversationId: null })).toBeNull();
+  });
+});
+
+describe('compacting a conversation (#4543)', () => {
+  const pasted = (i: number) => `Rewrite section ${i} with this copy: ${'lorem ipsum dolor sit amet '.repeat(60)}end`;
+  const said = (r: CanonicalModelRequest) => r.items.flatMap((i) => (i.kind === 'user' ? [i.text] : []));
+
+  it('summarizes the older exchanges for the next request, keeps the newest in full, and saves where', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    const messages = env.stored(id).messages;
+    const revision = env.session.revision;
+
+    const r = await env.orch.compactConversation(id);
+    expect(r).toMatchObject({ id, compactions: [{ throughId: messages[5].id, time: expect.any(String) }] });
+    expect(r.earlierSummary).toMatchObject({ covered: 6, throughId: messages[5].id });
+    await until(() => env.stored(id).compactions?.length === 1, 'the compaction to be saved');
+    expect(env.stored(id)).toMatchObject({ compactions: r.compactions, earlierSummary: { covered: 6 } });
+    // Every message stays in the transcript, and the site is untouched.
+    expect(env.stored(id).messages).toEqual(messages);
+    expect(env.session.revision).toBe(revision);
+
+    // The next request hears the first three exchanges through the summary, and the fourth in full.
+    env.adapter.seen = [];
+    await env.ask('Now tighten the headings');
+    const first = said(env.adapter.seen[0]);
+    expect(first[0]).toContain('Summary of the earlier conversation');
+    expect(first).toContain(pasted(3));
+    for (const i of [0, 1, 2]) expect(first).not.toContain(pasted(i));
+    // Nothing older than that newest exchange is left in full now, so there is nothing more to compact until another follows.
+    expect(env.stored(id).compactions).toEqual(r.compactions);
+
+    // Kept across a reopen, and the next compaction adds to it.
+    const reopened = env.make();
+    expect((await reopened.loadConversations()).active).toMatchObject({ id, compactions: r.compactions });
+    const again = await reopened.compactConversation(id);
+    expect(again.compactions).toHaveLength(2);
+    expect(again.compactions[1].throughId).toBe(env.stored(id).messages[7].id);
+  });
+
+  it('refuses while a request runs, with nothing older to compact, and for a conversation that is not open', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    const id = await env.ask(pasted(0));
+    // One exchange: nothing before it.
+    await expect(env.orch.compactConversation(id)).rejects.toThrow(/nothing older/);
+    await env.ask(pasted(1));
+    await expect(env.orch.compactConversation('c_elsewhere')).rejects.toThrow(/no longer open/);
+    await expect(env.orch.compactConversation('../escape')).rejects.toThrow(/Unknown conversation/);
+    env.adapter.hold = true;
+    expect(await env.orch.send('Keep going', env.ctx, id)).toMatchObject({ ok: true });
+    await until(() => env.adapter.waiting, 'the request to stream');
+    await expect(env.orch.compactConversation(id)).rejects.toThrow(/Wait for the AI to finish before compacting/);
+    env.adapter.release();
+    await until(() => !env.orch.busy, 'the request to finish');
+    expect(env.stored(id).compactions).toBeUndefined();
+    // Once it has ended, the exchanges before the newest are compacted.
+    expect((await env.orch.compactConversation(id)).compactions).toHaveLength(1);
+  });
+
+  it('a request past the share chosen in Settings compacts the conversation before it goes, once it would come out smaller', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    // Under the share: nothing changes.
+    env.settings.autoCompact = 99;
+    env.adapter.seen = [];
+    await env.ask('First follow-up');
+    expect(env.stored(id).compactions).toBeUndefined();
+    for (const i of [0, 1, 2, 3]) expect(said(env.adapter.seen[0])).toContain(pasted(i));
+
+    // Past it (every request here takes more than a tenth of the fake model's window): the exchanges before the newest
+    // earlier one go into the summary before the first step is sent, and the editor hears where.
+    env.settings.autoCompact = 10;
+    env.adapter.seen = [];
+    env.events.length = 0;
+    await env.ask('Second follow-up');
+    const messages = env.stored(id).messages;
+    const newest = messages.length - 4;
+    expect(env.stored(id).compactions).toEqual([{ throughId: messages[newest - 1].id, time: expect.any(String) }]);
+    const first = said(env.adapter.seen[0]);
+    expect(first[0]).toContain('Summary of the earlier conversation');
+    for (const i of [0, 1, 2, 3]) expect(first).not.toContain(pasted(i));
+    expect(first).toContain('First follow-up');
+    expect(env.events.filter((e) => e.kind === 'compacted')).toEqual([
+      expect.objectContaining({ conversationId: id, compactions: env.stored(id).compactions })
+    ]);
+    // A request whose summary would be no shorter leaves it as it is.
+    env.events.length = 0;
+    await env.ask('Third');
+    expect(env.stored(id).compactions).toHaveLength(1);
+    expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
+  });
+
+  it('a question in a project open read-only, which keeps no change to its conversations, compacts nothing', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    env.settings.autoCompact = 10;
+    env.session.readOnly = { reason: 'Another app is editing this project.', canUnlock: true } as typeof env.session.readOnly;
+    env.adapter.seen = [];
+    env.events.length = 0;
+    expect(await env.orch.send('Read-only question', { ...env.ctx, mode: 'ask' }, id)).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the question to finish');
+    expect(env.events.some((e) => e.kind === 'compacted')).toBe(false);
+    expect((await env.orch.loadConversations()).active.compactions).toBeUndefined();
+    for (const i of [0, 1, 2, 3]) expect(said(env.adapter.seen[0])).toContain(pasted(i));
+  });
+
+  it('no request starts while a compaction is being saved, and one whose save is skipped is put back', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 3; i++) id = await env.ask(pasted(i));
+    let release = hold(env.orch);
+    const compacting = env.orch.compactConversation(id);
+    expect(await env.orch.send('Too soon', env.ctx, id)).toMatchObject({ ok: false, message: expect.stringMatching(/being compacted/) });
+    await expect(env.orch.compactConversation(id)).rejects.toThrow(/already being compacted/);
+    release();
+    await compacting;
+    expect(env.stored(id).compactions).toHaveLength(1);
+
+    // Deleted before its save's turn came: nothing is compacted, and nothing reports it was.
+    await env.ask(pasted(3));
+    release = hold(env.orch);
+    const gone = env.orch.deleteConversation(id);
+    const late = env.orch.compactConversation(id);
+    release();
+    await expect(late).rejects.toThrow(/not compacted/);
+    await gone;
+    expect(existsSync(env.file(id))).toBe(false);
+  });
+
+  it('a compaction whose save fails leaves the conversation as its file has it', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    let id = '';
+    for (let i = 0; i < 3; i++) id = await env.ask(pasted(i));
+    const spy = vi.spyOn(fsPromises, 'rename').mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    await expect(env.orch.compactConversation(id)).rejects.toThrow(/disk full/);
+    spy.mockRestore();
+    expect(env.stored(id).compactions).toBeUndefined();
+    expect((await env.orch.loadConversations()).active.compactions).toBeUndefined();
+    // The next request hears every exchange in full, as before.
+    env.adapter.seen = [];
+    await env.ask('Next');
+    const first = said(env.adapter.seen[0]);
+    for (const i of [0, 1, 2]) expect(first).toContain(pasted(i));
   });
 });

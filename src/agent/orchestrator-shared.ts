@@ -1,3 +1,4 @@
+import type { EarlierSummary } from '@shared/earlier-summary';
 import type { PaletteScheme } from '@shared/color-scheme';
 import {
   type SavedComponent,
@@ -364,6 +365,11 @@ export interface OrchestratorDeps {
    * no routing, and a chat that asks for it sends to its own model.
    */
   routes?(): Promise<RouteOptions>;
+  /**
+   * The share of the context window, in percent, at which an author's request compacts its conversation before its
+   * first step goes (#4543), as Settings has it; null or absent: never.
+   */
+  autoCompact?(): Promise<number | null>;
   emit(e: AiEvent): void;
   compileAll(): Promise<Diagnostic[]>;
   /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
@@ -495,6 +501,13 @@ export const guestRunLabel = (label: string, guestName: string) => label.replace
 
 export interface ActiveRun {
   id: string;
+  /**
+   * Where the run left the conversation's replay once it compacted it (#4543): a later attempt (a routed handoff) starts
+   * from there.
+   */
+  replay?: { summary: EarlierSummary | null; start: number };
+  /** The share of the window, in percent, past which its first request compacts the conversation; undefined once weighed. */
+  compactAt?: number | null;
   /** The collaborator the run is for (RunDelegation), or null for the author's own. */
   delegation: RunDelegation | null;
   /** ask: a read-only question, which never holds the project; edit: a request that may change it. */

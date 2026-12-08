@@ -1,11 +1,10 @@
-import { replayedChoices, turnQuestions, type ChatMessage } from '@shared/api';
+import type { ProviderId, ProviderStatus } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
 import { localModelProfile, localWindow } from '@shared/local-models';
 import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
-import { MAX_REPLAYED_ANSWER } from '@shared/turn-model';
-import { planReplay, summaryText } from '@shared/earlier-summary';
+import { replayedWords } from '@shared/earlier-summary';
 
 /**
  * Whether a message, such as a page's copy pasted whole, may be too long for a local model's context, said in the
@@ -109,28 +108,7 @@ export function smallToolsCover(state: ProjectState, ref: ElementRef): boolean {
   return !!node && ['text', 'image', 'link', 'icon'].includes(node.kind);
 }
 
-/**
- * The words a request replays of the conversation before it, as the assistant replays them: the summary of its older
- * messages, then the last messages, and in each earlier turn the questions it asked with their answers (a long answer
- * cut short) before its reply.
- */
-export function replayedWords(messages: readonly ChatMessage[]): string[] {
-  const { summary, recent } = planReplay(messages);
-  return [
-    ...(summary ? [summaryText(summary)] : []),
-    ...recent.flatMap((m) => {
-      const said = typeof m.text === 'string' ? m.text : '';
-      if (m.role === 'user') return [said];
-      // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
-      const asked = turnQuestions(m).flatMap((q) =>
-        typeof q?.text === 'string'
-          ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : '']
-          : []
-      );
-      return [...asked, said];
-    })
-  ];
-}
+export { replayedWords };
 
 const n = (t: number) => t.toLocaleString('en-US');
 
@@ -167,4 +145,79 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
         : // The assistant makes room by summarising more of the earlier messages; the author may want them kept in full.
           `With this conversation's earlier messages, this message may not fit ${context}, so the assistant will shorten more of them to a summary. To keep them in full, send the copy a few sections at a time or start a new conversation.`;
   return { kind, draftTokens, historyTokens, roomTokens, windowTokens, assumed, text };
+}
+
+/**
+ * About what the instructions, the full set of page tools and the editor context take before the messages: a hosted
+ * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
+ * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest).
+ */
+export const FULL_OVERHEAD_TOKENS = 34_816;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. */
+export const SITE_OVERHEAD_TOKENS = 84_992;
+
+/** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
+export function requestOverhead(
+  windowTokens: number,
+  toolMode: 'native' | 'constrained-json',
+  pageTools = true,
+  pageOnly = false,
+  site = false
+): number {
+  if (!pageTools) return SMALL_OVERHEAD_TOKENS;
+  if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
+  if (windowTokens >= FOCUSED_WINDOW_TOKENS) return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
+  return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
+}
+
+/** The context window the composer's ring measures against (#4543), and the tools the next request would get. */
+export interface MeterWindow {
+  tokens: number;
+  /** No size is known for the model: its profile's, or a hosted custom model's usual one, is assumed. */
+  assumed: boolean;
+  toolMode: 'native' | 'constrained-json';
+}
+
+/** A hosted model the app does not list is taken to have this window, as the assistant takes it (agent/models.ts). */
+export const UNLISTED_MODEL_WINDOW = 128_000;
+
+/**
+ * The window of the model the next message goes to: a listed hosted model's own, the free tier's for a chat that routes
+ * automatically (whose recipient is that tier until it sends), and for a local model the smaller of the size set in
+ * Settings and the one its server reports, or its profile's.
+ */
+export function meterWindow(
+  next: { provider: ProviderId; id: string | null } | null,
+  provider: Pick<ProviderStatus, 'models'> | undefined,
+  local: { contextWindow: number | null; toolMode: LocalToolMode },
+  reportedWindow: number | null
+): MeterWindow | null {
+  if (!next) return null;
+  if (next.provider === 'local') {
+    const profile = localModelProfile(next.id ?? '');
+    const { tokens, known } = localWindow(localContextWindow(local.contextWindow), reportedWindow, profile);
+    return { tokens, assumed: !known, toolMode: local.toolMode === 'auto' ? profile.toolCalling : local.toolMode };
+  }
+  const listed = provider?.models.find((m) => m.id === next.id) ?? (next.id === null ? provider?.models[0] : undefined);
+  const tokens = listed?.contextWindow;
+  return typeof tokens === 'number' && tokens > 0
+    ? { tokens, assumed: next.id === null, toolMode: 'native' }
+    : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native' };
+}
+
+/** About the tokens the next request would take before its reply: what comes before the messages, the replay and the draft. */
+export function estimatedContext(input: {
+  window: MeterWindow;
+  pageTools: boolean;
+  pageOnly?: boolean;
+  /** It may change the whole site, and carries the general tools. */
+  site?: boolean;
+  history: readonly string[];
+  draft: string;
+}): number {
+  return (
+    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly, input.site) +
+    input.history.reduce((sum, m) => sum + estimateTokens(m), 0) +
+    estimateTokens(input.draft)
+  );
 }

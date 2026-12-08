@@ -2,6 +2,7 @@ import { turnQuestions, type ChatMessage, type Conversation } from '@shared/api'
 import { plainMentions } from '@shared/chat-mentions';
 import { readTextFile } from '@shared/chat-text-files';
 import { contentSearch } from '@shared/find-content';
+import { readCompactions } from '@shared/earlier-summary';
 import { summaryNow, turnState, type TurnHistory } from '@shared/turns';
 import { summaryOf } from '../../lib/result';
 
@@ -12,6 +13,8 @@ import { summaryOf } from '../../lib/result';
 export const CHAT_MARKDOWN_MAX_BYTES = 512 * 1024;
 
 /** Said at the end of a copy that stops short of the whole conversation. */
+/** Where the conversation was compacted (#4543), as the log says it. */
+export const COMPACTED_NOTE = '_Conversation compacted: the AI hears the messages above as a summary._';
 export const TRUNCATED_NOTICE = '_This copy stops here: the rest of the conversation is too long to copy at once._';
 
 const encoder = new TextEncoder();
@@ -122,12 +125,14 @@ function atWord(cut: string): string {
  * returns is never longer than `maxBytes`.
  */
 export function transcriptMarkdown(
-  conversation: Pick<Conversation, 'title' | 'messages'>,
+  conversation: Pick<Conversation, 'title' | 'messages'> & Partial<Pick<Conversation, 'compactions'>>,
   history?: TurnHistory | null,
   maxBytes = CHAT_MARKDOWN_MAX_BYTES
 ): { markdown: string; truncated: boolean } {
   const title = typeof conversation.title === 'string' && conversation.title.trim() ? conversation.title : 'AI conversation';
   const sections = [`# ${escapeName(title)}`];
+  // Where it was compacted (#4543), marked as the log marks it.
+  const compactedAfter = new Set(readCompactions(conversation.compactions).map((c) => c.throughId));
   for (const m of Array.isArray(conversation.messages) ? conversation.messages : []) {
     if (!m || typeof m !== 'object') continue;
     if (m.role === 'user') sections.push(requestSection(m));
@@ -136,6 +141,7 @@ export function transcriptMarkdown(
       // A turn that has said nothing yet adds only its heading: it is left out until it has words.
       if (s !== '## Assistant') sections.push(s);
     }
+    if (compactedAfter.has(m.id)) sections.push(COMPACTED_NOTE);
   }
   const whole = `${sections.join('\n\n')}\n`;
   if (bytesOf(whole) <= maxBytes) return { markdown: whole, truncated: false };

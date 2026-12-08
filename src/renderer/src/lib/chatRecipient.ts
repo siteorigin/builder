@@ -1,6 +1,6 @@
 import type { ChatMessage, ProviderId, ProviderStatus } from '@shared/api';
 import { leavesComputer, readTurnModel, turnModelText, turnModelTexts, type TurnModel } from '@shared/turn-model';
-import { sentMessages } from '@shared/earlier-summary';
+import { planReplay, sentMessages } from '@shared/earlier-summary';
 import { localModelName } from '@shared/local';
 
 /**
@@ -115,11 +115,13 @@ export interface SwitchNotice {
  * count, and a turn that names no model may have been for anyone, so both keep the notice. A live-session guest's
  * turns are never replayed to the author's requests, so they neither keep nor end it.
  */
-export function switchNotice(messages: readonly ChatMessage[], next: NextRecipient | null): SwitchNotice | null {
+export function switchNotice(messages: readonly ChatMessage[], next: NextRecipient | null, compactions?: unknown): SwitchNotice | null {
   if (!next) return null;
   const earlier: TurnModel[] = [];
   let unknown = false;
-  for (const m of [...sentMessages(authorMessages(messages))].reverse()) {
+  // Where the author compacted the conversation (#4543), its older exchanges may have left the summary for good.
+  const mine = authorMessages(messages);
+  for (const m of [...sentMessages(mine, planReplay(mine, undefined, compactions))].reverse()) {
     if (m.role !== 'assistant') continue;
     const turn = turnRecipient(m);
     if (!turn) {
@@ -139,8 +141,13 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
  * suits it, so a model it has not used lately is no news in itself; recent messages a model on this computer handled
  * that may now go to a hosted one still are, and are said.
  */
-export function chatNotice(messages: readonly ChatMessage[], next: NextRecipient | null, routed: boolean): SwitchNotice | null {
-  const n = switchNotice(messages, next);
+export function chatNotice(
+  messages: readonly ChatMessage[],
+  next: NextRecipient | null,
+  routed: boolean,
+  compactions?: unknown
+): SwitchNotice | null {
+  const n = switchNotice(messages, next, compactions);
   if (!routed) return n;
   return n?.leavesComputer ? { ...n, routed: true } : null;
 }

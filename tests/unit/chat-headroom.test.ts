@@ -8,10 +8,16 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { selectionTarget, selectionTools } from '@agent/selection';
 import type { ElementRef, InstanceNode } from '@shared/types';
-import { LOCAL_MODEL_PROFILES } from '@shared/local-models';
+import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
 import {
+  estimatedContext,
+  FULL_OVERHEAD_TOKENS,
   headroomWarning,
   LOCAL_OVERHEAD_TOKENS,
+  meterWindow,
+  requestOverhead,
+  SITE_OVERHEAD_TOKENS,
+  UNLISTED_MODEL_WINDOW,
   messageRoom,
   replayedWords,
   SMALL_OVERHEAD_TOKENS,
@@ -33,7 +39,8 @@ async function overhead(caps: Partial<ModelCapabilities>, route: string, selecte
     version: 1,
     category: 'page',
     prompt: 'x',
-    ...(selected ? { selection: select } : { pageScope: route }),
+    // '*': no page and nothing selected, as a whole-site request is sent.
+    ...(selected ? { selection: select } : route === '*' ? {} : { pageScope: route }),
     grade: () => [],
     script: () => []
   };
@@ -192,7 +199,8 @@ describe('composer headroom for a local model', () => {
         ]
       })
     ]);
-    // A long answer is replayed cut short; an unanswered question still says what it asked.
+    // A long answer is replayed cut short; an unanswered question still says what it asked, without its choices, as the
+    // assistant replays it.
     expect(words).toEqual([
       'Build the services page',
       'Which services?',
@@ -200,7 +208,6 @@ describe('composer headroom for a local model', () => {
       'Checks',
       answer.slice(0, 4000),
       'And the order?',
-      '',
       'Built it.'
     ]);
     // The messages a request replays count in full, and the older ones as the summary it sends before them.
@@ -328,5 +335,87 @@ describe('composer headroom for a local model', () => {
     expect(tiny.text).toBe(
       "The assistant's instructions fill most of the local model's 8,192-token context, so a request may not fit. To use it, load the model with a larger context and match that size in AI settings."
     );
+  });
+});
+
+describe("the context ring's estimate (#4543)", () => {
+  it("charges a hosted model's request what its instructions, full tools and editor context take, and not much more", async () => {
+    const used = await Promise.all(
+      ['/', '/about/'].map((route) => overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, route))
+    );
+    // Home has the most sections of the starter's pages, so the most editor context: the estimate holds it, and is not
+    // far over it.
+    expect(Math.max(...used), used.join(', ')).toBeLessThanOrEqual(FULL_OVERHEAD_TOKENS);
+    expect(FULL_OVERHEAD_TOKENS - Math.max(...used), used.join(', ')).toBeLessThan(2048);
+    // A whole-site request carries the general tools.
+    const site = await overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, '*');
+    expect(site).toBeLessThanOrEqual(SITE_OVERHEAD_TOKENS);
+    expect(SITE_OVERHEAD_TOKENS - site).toBeLessThan(2048);
+  }, 60000);
+
+  it('charges each request the tools it would get, as the length warning does', () => {
+    expect(requestOverhead(200_000, 'native')).toBe(FULL_OVERHEAD_TOKENS);
+    expect(requestOverhead(200_000, 'native', false)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(200_000, 'native', true, false, true)).toBe(SITE_OVERHEAD_TOKENS);
+    // Under the focused cutoff a whole-site request gets the small set too.
+    expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.focused);
+    expect(requestOverhead(32_768, 'constrained-json')).toBe(LOCAL_OVERHEAD_TOKENS.constrained);
+    expect(requestOverhead(20_000, 'native')).toBe(LOCAL_OVERHEAD_TOKENS.focused);
+    expect(requestOverhead(12_288, 'native', true, true)).toBe(LOCAL_OVERHEAD_TOKENS.compactPage);
+  });
+
+  it('measures against the window of the model the next message goes to', () => {
+    const local = { contextWindow: null, toolMode: 'auto' as const };
+    const openai = {
+      models: [
+        { id: 'gpt-a', label: 'A', contextWindow: 400_000 },
+        { id: 'gpt-b', label: 'B', contextWindow: 272_000 }
+      ]
+    };
+    expect(meterWindow({ provider: 'openai', id: 'gpt-b' }, openai, local, null)).toEqual({
+      tokens: 272_000,
+      assumed: false,
+      toolMode: 'native'
+    });
+    // No model chosen: the provider's first, which a request goes to; a custom ID has the usual hosted window, assumed.
+    expect(meterWindow({ provider: 'openai', id: null }, openai, local, null)).toMatchObject({ tokens: 400_000, assumed: true });
+    expect(meterWindow({ provider: 'openai', id: 'custom' }, openai, local, null)).toEqual({
+      tokens: UNLISTED_MODEL_WINDOW,
+      assumed: true,
+      toolMode: 'native'
+    });
+    expect(meterWindow(null, openai, local, null)).toBeNull();
+    // A local model: the smaller of the size set in Settings and the one its server reports, else its profile's.
+    const id = 'qwen3.5:2b';
+    const qwen = { profile: localModelProfile(id) };
+    expect(meterWindow({ provider: 'local', id }, undefined, local, 16_384)).toEqual({
+      tokens: 16_384,
+      assumed: false,
+      toolMode: qwen.profile.toolCalling
+    });
+    expect(meterWindow({ provider: 'local', id }, undefined, { contextWindow: 8192, toolMode: 'native' }, 16_384)).toEqual({
+      tokens: 8192,
+      assumed: false,
+      toolMode: 'native'
+    });
+    expect(meterWindow({ provider: 'local', id }, undefined, local, null)).toMatchObject({
+      tokens: qwen.profile.contextWindow,
+      assumed: true
+    });
+    // The server's size, when it is the smaller.
+    expect(meterWindow({ provider: 'local', id }, undefined, { contextWindow: 16_384, toolMode: 'native' }, 8192)).toMatchObject({
+      tokens: 8192,
+      assumed: false
+    });
+  });
+
+  it('adds what comes before the messages, the conversation replayed and the message being written', () => {
+    const window = { tokens: 200_000, assumed: false, toolMode: 'native' as const };
+    const empty = estimatedContext({ window, pageTools: true, history: [], draft: '' });
+    expect(empty).toBe(FULL_OVERHEAD_TOKENS);
+    expect(estimatedContext({ window, pageTools: true, history: [a(1000)], draft: a(500) })).toBe(FULL_OVERHEAD_TOKENS + 1500);
+    expect(estimatedContext({ window, pageTools: false, history: [], draft: '' })).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(estimatedContext({ window, pageTools: true, history: [a(300), a(200)], draft: a(70) })).toBe(FULL_OVERHEAD_TOKENS + 570);
+    expect(estimatedContext({ window, pageTools: true, site: true, history: [], draft: '' })).toBe(SITE_OVERHEAD_TOKENS);
   });
 });
