@@ -2675,8 +2675,9 @@ export class ProjectLifecycle {
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
     void this.firstAssetCheck(session);
-    // Nor is what the saved versions take on disk (#4398): the list shows their sizes once they are measured.
-    void this.firstVersionSizes(session, opening);
+    // Nor is what the saved versions take on disk (#4398): the list shows their sizes once they are measured. A new
+    // project's are known from the start, so there is nothing to tell.
+    if (!session.versions.sizesKnown) void this.firstVersionSizes(session, opening);
     return opening;
   }
 
