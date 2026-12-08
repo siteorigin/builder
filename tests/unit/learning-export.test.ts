@@ -8,7 +8,7 @@ import { toolsDigest } from '@agent/teacher';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { ASK_LOCATE_NUDGE, UNAPPLIED_EDIT_NUDGE } from '@agent/orchestrator-prompts';
-import { linesOf, parseExportArgs, runLearningExport } from '../../scripts/learning/export';
+import { parseExportArgs, readLines, runLearningExport } from '../../scripts/learning/export';
 
 const TEACHER_SYSTEM = 'FULL focused instructions for the teacher.';
 const STUDENT_SYSTEM = 'Minimal instructions for the student.';
@@ -880,10 +880,16 @@ describe('learning:export files', () => {
     return { root, dir, unchanged };
   }
 
-  it('reads a recording line by line, keeping a line cut off at its end', () => {
-    expect(linesOf(Buffer.from('{"a":1}\n{"b":"é"}\n'))).toEqual(['{"a":1}', '{"b":"é"}']);
-    expect(linesOf(Buffer.from('{"a":1}\n{"b":'))).toEqual(['{"a":1}', '{"b":']);
-    expect(linesOf(Buffer.from(''))).toEqual([]);
+  it('reads a recording line by line, keeping a line cut off at its end', async () => {
+    const dir = tmp();
+    const read = (text: string) => {
+      const path = join(dir, `${Math.random()}.jsonl`);
+      writeFileSync(path, text);
+      return readLines(path);
+    };
+    expect(await read('{"a":1}\n{"b":"é"}\n')).toEqual(['{"a":1}', '{"b":"é"}']);
+    expect(await read('{"a":1}\n{"b":')).toEqual(['{"a":1}', '{"b":']);
+    expect(await read('')).toEqual([]);
   });
 
   it('reads the command line', () => {

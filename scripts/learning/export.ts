@@ -6,7 +6,8 @@
  * they are in, or inside it, so the app writing its next recording there never sees an export, and the next export never
  * reads one.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
@@ -55,17 +56,13 @@ const within = (folder: string, path: string) => {
 };
 
 /**
- * A file's lines, each decoded on its own: a recording only ever grows, and may be more than one string can hold. The
- * text after the last newline is a line of its own (one cut off part way); a file ending with a newline has none after.
+ * A file's lines, read a piece at a time: a recording only ever grows, and may be more than one string, or one read,
+ * can hold. The text after the last newline is a line of its own (one cut off part way).
  */
-export function linesOf(bytes: Buffer): string[] {
+export async function readLines(file: string): Promise<string[]> {
   const lines: string[] = [];
-  let start = 0;
-  for (let at = bytes.indexOf(0x0a); at >= 0; at = bytes.indexOf(0x0a, start)) {
-    lines.push(bytes.toString('utf8', start, at));
-    start = at + 1;
-  }
-  if (start < bytes.length) lines.push(bytes.toString('utf8', start));
+  const reader = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+  for await (const line of reader) lines.push(line);
   return lines;
 }
 
@@ -103,7 +100,9 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   if (existsSync(out) && (!statSync(out).isDirectory() || readdirSync(out).length))
     throw new Error(`${out} already exists and is not an empty folder. Name a new one, so no earlier export is overwritten.`);
 
-  const { examples, report } = exportHostedTeacher(unique.map((file) => ({ file, jsonl: linesOf(readFileSync(file)) })));
+  const inputs = [];
+  for (const file of unique) inputs.push({ file, jsonl: await readLines(file) });
+  const { examples, report } = exportHostedTeacher(inputs);
   // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
   // recordings are (src/main/learning.ts): the examples hold whole chats.
   if (!existsSync(out)) {
