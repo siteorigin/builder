@@ -59,6 +59,17 @@ const sectionName = await eventually(async () => {
 });
 assert.equal(await placeShown.innerText(), home.title, 'the toolbar names Home');
 
+step('Close on the Content workspace gives the page back (#4932)');
+await win.locator('.rail [aria-label="Content"]').click();
+const closeContent = win.locator('.post-writer').getByRole('button', { name: 'Close Content', exact: true });
+await closeContent.click();
+await eventually(async () => {
+  assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer is gone');
+  assert.equal(await win.locator('.canvas-holder').getAttribute('inert'), null, 'the page takes input again');
+  assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-rail')), 'posts', 'focus is on Content’s rail button');
+  assert.equal(await inspected.innerText(), sectionName, 'the page’s selection is as it was');
+});
+
 step('the Content tab starts the blog in one click, and a new post opens the writer');
 await win.locator('.rail [aria-label="Content"]').click();
 await eventually(async () =>
@@ -280,6 +291,22 @@ assert.deepEqual(
 );
 assert.deepEqual(saved[5], { type: 'p', spans: [{ text: 'Thanks for coming.' }] });
 assert.deepEqual(saved[4], { type: 'image', assetId: photoId, alt: 'The kiln, glowing orange', caption: 'First firing of the year.' });
+
+step('words typed just before Close are saved (#4932)');
+await win.locator('.rail [aria-label="Content"]').click();
+await body.locator('p').last().click();
+await win.keyboard.press('End');
+await win.keyboard.type(' See you soon.');
+await closeContent.click();
+await eventually(
+  () => assert.match(words(entryFile(entryId).body), /Thanks for coming\. See you soon\./, 'the words reach the file'),
+  20000
+);
+// Put back for the steps below.
+await win.locator('.rail [aria-label="Content"]').click();
+await win.keyboard.press(`${MOD}+z`);
+await eventually(() => assert.doesNotMatch(words(entryFile(entryId).body), /See you soon/, 'Undo takes them out'), 20000);
+await win.locator('.rail [aria-label="Assets"]').click();
 
 step('Assets lists the picture as a use, and opens the post at it');
 await win.locator(`[data-asset="${photoId}"]`).click();

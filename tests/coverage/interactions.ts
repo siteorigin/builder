@@ -5721,12 +5721,16 @@ export const INTERACTIONS: Interaction[] = [
       'item:Posts:Open *',
       'item:Posts:Open (already open)',
       'item:Posts:Duplicate as draft',
-      'item:Posts:Delete *…'
+      'item:Posts:Delete *…',
+      'panel:Posts › Close Content'
     ],
     outcome:
-      'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step',
+      'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step; Close gives the page back from any state of Content, saving what was typed',
     scenario: 'Business starter · none',
     proof: [
+      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'Close on the Content workspace gives the page back (#4932)' },
+      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'words typed just before Close are saved (#4932)' },
+      { test: 'tests/unit/content-close-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the Content tab starts the blog in one click, and a new post opens the writer' },
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'writing: paragraphs, a section heading, a list and a link to a page' },
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the last words, then straight to Assets: nothing typed is lost' },
