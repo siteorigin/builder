@@ -324,6 +324,39 @@ describe('loading a theme pack release', () => {
       /depends on "studio\.nope", which the pack does not have/
     ],
     ['a newer release format', (d) => edit(d, (m) => (m.format = 3)), /release format 3; this app reads format 2/],
+    // The site grid's count is a whole number of columns in range, the theme's own and a variation's (#4899).
+    ...(
+      [
+        ['no columns', '0'],
+        ['too many columns', '25'],
+        ['part of a column', '8.5'],
+        ['a column count with a unit', '12px']
+      ] as const
+    ).map(
+      ([what, count]): [string, (dir: string) => void, RegExp] => [
+        `a site grid of ${what}`,
+        (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = count)),
+        /is not a column count for Grid columns\. Use a whole number from 1 to 24/
+      ]
+    ),
+    [
+      'a site grid count that follows another style',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),
+      /Grid columns needs a column count/
+    ],
+    [
+      'a style variation that gives the site grid too many columns',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [{ id: 'wide', name: 'Wide', description: 'Many columns.', tokens: { 'grid.columns': '30' } }];
+        }),
+      /"30" is not a column count for style variation Wide/
+    ],
+    [
+      'a site grid gutter filed as a corner',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.gutter')!.group = 'radius')),
+      /files grid\.gutter with its radius styles; it is a spacing size/
+    ],
     ['a missing name', (d) => edit(d, (m) => delete (m as Partial<PackManifest>).name), /malformed at name/],
     // Theme content names components by their ID in the pack: a project's definition could be one the project lacks.
     [
