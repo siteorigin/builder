@@ -50,6 +50,7 @@ import {
   commitOps,
   dismissToast,
   getState,
+  saveInLane,
   setState,
   shownAt,
   toast,
@@ -1550,7 +1551,13 @@ export function SiteStyles() {
    * its own picks. Resolves to the save's result, or null when it was refused.
    */
   const send = (op: Op<'token.set'>, label: string, key?: string, by?: 'picker') =>
-    sendTokens(getState().snapshot?.state, [op], () => commitOps([op], label, key), by !== 'picker');
+    sendTokens(
+      getState().snapshot?.state,
+      [op],
+      // One site style's saves go one at a time, the newest waiting (saveInLane): a font axis tapped never queues them.
+      () => saveInLane(`token:${tokenPreviewId(op)}`, () => commitOps([op], label, key)) as ReturnType<typeof commitOps>,
+      by !== 'picker'
+    );
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */
   const set = (id: string, value: unknown, by?: 'picker') =>
     send({ type: 'token.set', tokenId: id, value }, `Change ${byId(id)?.label ?? id}`, by ? `token:${id}:${by}` : `token:${id}`, by);

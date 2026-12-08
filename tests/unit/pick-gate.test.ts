@@ -3,9 +3,9 @@
  * them is saved once it has been answered (#970). Without the gate every step was saved in turn, and the page showed
  * them one after another long after the drag.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appliesLanded, resetPendingForTests, savesInFlight } from '../../src/renderer/src/lib/pending';
-import { pickGate, sendHeldPicks } from '../../src/renderer/src/lib/pick-gate';
+import { LANE_PACE, laneCount, pickGate, sendHeldPicks, sendInLane } from '../../src/renderer/src/lib/pick-gate';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -170,5 +170,146 @@ describe('a colour picker’s drag', () => {
     await tick();
     expect(landed).toBe(true);
     expect(savesInFlight()).toBe(0);
+  });
+});
+
+describe('a control lane: a style or site style stepped with the keys (#4596)', () => {
+  afterEach(() => vi.useRealTimers());
+  const quiet = LANE_PACE.quiet!;
+  const most = LANE_PACE.most!;
+  /** Let `ms` pass, with the saves answered as they are sent when `answer` says so. */
+  const pass = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+  };
+  /** Answer the oldest save waiting, letting the clock (fake or not) run the answer through. */
+  const answer = async (p: ReturnType<typeof project>, r?: unknown) => {
+    const landed = p.land(r);
+    if (vi.isFakeTimers()) await pass(0);
+    await landed;
+  };
+
+  it('saves a burst of steps as its first step and the value it ends on, one save on its way at a time', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    const answers: unknown[] = [];
+    // Twenty arrow presses, 30ms apart: each step's save answered quickly, well before the next press.
+    for (let i = 1; i <= 20; i++) {
+      void sendInLane('style:top', p.save(`${i}px`)).then((r) => answers.push(r));
+      await pass(5);
+      while (p.waiting().length) await answer(p, { ok: true, revision: p.sent.length });
+      await pass(25);
+    }
+    expect(p.sent).toEqual(['1px']);
+    // The keys pause: the value they ended on is saved, and nothing more.
+    await pass(quiet);
+    expect(p.sent).toEqual(['1px', '20px']);
+    await answer(p, { ok: true, revision: 2 });
+    await pass(quiet);
+    expect(p.sent).toEqual(['1px', '20px']);
+    expect(p.most()).toBe(1);
+    // Every step heard an answer: the first its own, each overtaken one the save that took its place.
+    expect(answers).toHaveLength(20);
+    expect(answers[0]).toEqual({ ok: true, revision: 1 });
+    expect(answers.slice(1)).toEqual(Array(19).fill({ ok: true, revision: 2 }));
+    expect(laneCount()).toBe(0);
+  });
+
+  it('keeps a long burst saving as often as its pace allows, never two of its saves at once', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    // A key held for six seconds, a step every 30ms; each save takes 400ms.
+    const land = () => setTimeout(() => void p.land(), 400);
+    let sent = 0;
+    for (let t = 0; t < 6000; t += 30) {
+      void sendInLane('style:width', p.save(`${t}px`));
+      if (p.sent.length > sent) (sent = p.sent.length), land();
+      await pass(30);
+    }
+    await pass(quiet + 1000);
+    if (p.sent.length > sent) (sent = p.sent.length), land();
+    await pass(1000);
+    expect(p.most()).toBe(1);
+    // About one every `most` milliseconds, and the last: far fewer than the 200 steps, close enough together for History
+    // to keep them one Undo step (four seconds apart at most).
+    expect(p.sent.length).toBeGreaterThanOrEqual(3);
+    expect(p.sent.length).toBeLessThanOrEqual(Math.ceil(6000 / most) + 2);
+    expect(p.sent.at(-1)).toBe('5970px');
+    await pass(quiet);
+    expect(laneCount()).toBe(0);
+  });
+
+  it('keeps each lane to itself: another style or element saves at once', () => {
+    const p = project();
+    void sendInLane('style:a:top', p.save('a1'));
+    void sendInLane('style:a:top', p.save('a2'));
+    void sendInLane('style:a:left', p.save('l1'));
+    void sendInLane('style:b:top', p.save('b1'));
+    expect(p.sent).toEqual(['a1', 'l1', 'b1']);
+  });
+
+  it('sends the held step ahead of an edit made elsewhere, an Undo or the AI, in the order it was taken', async () => {
+    const p = project();
+    void sendInLane('style:ahead', p.save('1px'));
+    void sendInLane('style:ahead', p.save('2px'));
+    void sendInLane('style:ahead', p.save('3px'));
+    const colour = pickGate();
+    colour.pick(p.save('#100000'));
+    colour.pick(p.save('#200000'));
+    expect(p.sent).toEqual(['1px', '#100000']);
+    // Anything else about to reach the project sends what each lane holds first, oldest first.
+    sendHeldPicks();
+    expect(p.sent).toEqual(['1px', '#100000', '3px', '#200000']);
+    for (let i = 0; i < 4; i++) await p.land();
+    await tick();
+    expect(p.sent).toHaveLength(4);
+  });
+
+  it('sends a step taken while held steps go ahead of an edit after the one its lane held, never before it', () => {
+    const p = project();
+    void sendInLane('style:background', p.save('red'));
+    void sendInLane('style:background', p.save('green'));
+    // A colour swatch's held step, sent ahead of an edit, saves through the same lane.
+    const swatch = pickGate();
+    swatch.pick(p.save('#000000'));
+    swatch.pick(() => sendInLane('style:background', p.save('blue')));
+    sendHeldPicks();
+    expect(p.sent).toEqual(['red', '#000000', 'green', 'blue']);
+  });
+
+  it('answers a step overtaken while it waited with the refusal of the step that took its place', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    const first = sendInLane('token:color.primary', p.save('a'));
+    const second = sendInLane('token:color.primary', p.save('b'));
+    const third = sendInLane('token:color.primary', p.save('c'));
+    await answer(p, { ok: true, revision: 2 });
+    expect(await first).toEqual({ ok: true, revision: 2 });
+    // Sent once the steps pause.
+    expect(p.sent).toEqual(['a']);
+    await pass(quiet);
+    expect(p.sent).toEqual(['a', 'c']);
+    await answer(p, null);
+    expect(await second).toBeNull();
+    expect(await third).toBeNull();
+  });
+
+  it('keeps a settle waiting for a step held until the keys pause', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    void sendInLane('style:settle', p.save('1px'));
+    await answer(p);
+    void sendInLane('style:settle', p.save('2px'));
+    let landed = false;
+    void appliesLanded().then(() => (landed = true));
+    await pass(0);
+    // Taken right after the first: held until the keys pause, and the settle waits for it.
+    expect(p.sent).toEqual(['1px']);
+    expect(landed).toBe(false);
+    await pass(quiet);
+    expect(p.sent).toEqual(['1px', '2px']);
+    expect(landed).toBe(false);
+    await answer(p);
+    await pass(0);
+    expect(landed).toBe(true);
   });
 });

@@ -168,6 +168,13 @@ export class FocusCommits {
   private queue: Promise<void> = Promise.resolve();
   private waiting = 0;
   private accepted: { text: string; until: number } | null = null;
+  /** The change queued behind the one on its way, not yet built: a newer change of the same kind joins it (see send). */
+  private next: {
+    make: (base: FocalPoint) => string;
+    apply: (text: string, expectedRevision?: number) => unknown;
+    guard?: 'base' | number;
+    run: Promise<{ text: string; made?: number }>;
+  } | null = null;
 
   constructor(private readonly read: () => FocusState | null) {}
 
@@ -184,17 +191,33 @@ export class FocusCommits {
    * project's answer (an object with the `revision` the change made, or null when refused). Resolves to what was
    * sent and the revision it made (undefined when refused). Sent at once when nothing is on its way, so the save
    * keeps the context it was made in (a typed edit's check against an AI run).
+   *
+   * At most one change waits behind the one on its way: a newer one with the same guard joins it, built on what it
+   * builds (Across then Down, held arrows), and both resolve to that one save (#4596). So a burst of steps saves its
+   * first and the point it ends on, never each step in turn.
    */
   send(
     make: (base: FocalPoint) => string,
     apply: (text: string, expectedRevision?: number) => unknown,
     guard?: 'base' | number
   ): Promise<{ text: string; made?: number }> {
+    const queued = this.next;
+    if (queued && queued.guard === guard) {
+      const first = queued.make;
+      queued.make = (base) => {
+        const was = first(base);
+        return make(parseFocus(was) ?? base);
+      };
+      queued.apply = apply;
+      return queued.run;
+    }
+    const entry: NonNullable<FocusCommits['next']> = { make, apply, guard, run: undefined as never };
     const go = async () => {
+      if (this.next === entry) this.next = null;
       const b = this.base();
       if (!b) return { text: '', made: undefined };
-      const text = make(b.point);
-      const result = await Promise.resolve(apply(text, guard === 'base' ? b.revision : guard)).catch(() => null);
+      const text = entry.make(b.point);
+      const result = await Promise.resolve(entry.apply(text, guard === 'base' ? b.revision : guard)).catch(() => null);
       const made =
         result && typeof result === 'object' && typeof (result as { revision?: unknown }).revision === 'number'
           ? (result as { revision: number }).revision
@@ -203,6 +226,8 @@ export class FocusCommits {
       return { text, made };
     };
     const run = this.waiting === 0 ? go() : this.queue.then(go);
+    entry.run = run;
+    if (this.waiting > 0) this.next = entry;
     this.waiting++;
     this.queue = run.then(() => void this.waiting--);
     return run;
