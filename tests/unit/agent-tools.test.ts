@@ -4979,6 +4979,40 @@ describe('review regressions', () => {
   });
 });
 
+describe('the footer’s newsletter sign-up (#4131)', () => {
+  it('points a sign-up for every page at the footer’s slot, where one form reaches every page', async () => {
+    const { session, adapter, run } = await setup([
+      () => [
+        call('n1', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [
+            {
+              type: 'node.insert',
+              owner: { kind: 'shell', id: 'footer' },
+              parentId: session.state.site.shell.footer.rootIds[0],
+              slot: 'newsletter',
+              componentId: 'block.signup'
+            }
+          ]
+        })
+      ],
+      () => finish('Added a newsletter sign-up to the footer.')
+    ]);
+    const pages = session.state.site.pageOrder.map((id) => session.state.pages[id].rootIds.length);
+    const { result } = await run('Add a newsletter sign-up to every page');
+    expect(result?.status).toBe('completed');
+    expect(adapter.requests[0].system).toContain(
+      'A sign-up for every page is a Signup form ("block.signup") in the footer\'s "newsletter" slot'
+    );
+    expect(adapter.requests[0].system).toContain('then set "headingLevel" to "h2"');
+    const footer = session.state.site.shell.footer;
+    const held = (footer.nodes[footer.rootIds[0]] as InstanceNode).slots?.newsletter ?? [];
+    expect(held).toHaveLength(1);
+    expect(session.state.components[(footer.nodes[held[0]] as InstanceNode).definitionId].componentId).toBe('block.signup');
+    expect(session.state.site.pageOrder.map((id) => session.state.pages[id].rootIds.length)).toEqual(pages);
+  });
+});
+
 describe('the header notice (#269)', () => {
   const NOTICE = 'Studio closed on Friday for repairs';
   const END_DATE_RULE =

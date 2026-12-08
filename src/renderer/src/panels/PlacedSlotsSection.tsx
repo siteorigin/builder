@@ -15,6 +15,7 @@ import { treeFor } from '@shared/model';
 import { dropRefusal, savingProblems } from '../lib/insert-drop';
 import { moveOutRefusal, slotOverviews, slotTally, type SlotOverview } from '../lib/slot-overview';
 import { QuickInsert } from './QuickInsert';
+import { FOOTER_NEWSLETTER_SLOT, footerNewsletter } from '@shared/footer-newsletter';
 
 interface Props {
   state: ProjectState;
@@ -29,10 +30,12 @@ interface Props {
 
 /**
  * The slots of the selected placement (#654), in the order its component declares them: what each takes and holds,
- * an Add for what it takes, and the way to what is in it. Nothing for a component that declares none.
+ * an Add for what it takes, and the way to what is in it. Nothing for a component that declares none. The shared
+ * footer's newsletter sign-up has a switch of its own (FooterNewsletterSection), so it is not listed again here.
  */
 export function PlacedSlotsSection({ level, ...props }: Props) {
-  const rows = slotOverviews(props.state, props.owner, props.node);
+  const switched = footerNewsletter(props.state, props.owner, props.node) !== null;
+  const rows = slotOverviews(props.state, props.owner, props.node).filter((r) => !(switched && r.slot === FOOTER_NEWSLETTER_SLOT));
   if (!rows.length) return null;
   return (
     <Section title="Slots" id="instance-slots" level={level} scope={rows.length === 1 ? '1 slot' : `${rows.length} slots`}>

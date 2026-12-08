@@ -138,6 +138,7 @@ import {
 } from './style-rules';
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
+import { FOOTER_NEWSLETTER_SLOT, declaresFooterNewsletter } from '@shared/footer-newsletter';
 
 /**
  * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
@@ -2996,8 +2997,13 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
         // component shows there of its own: a code component's `{#if slot_x}…{:else}…`, a design's fallback.
         // Component Studio's preview of a design shows that fallback while editing too, where it is edited.
         const studio = ctx.fallbackShown === node.id && designFallback(def, slotName);
+        // The shared footer's newsletter sign-up is turned on in the footer's Inspector, not filled on the canvas, so it
+        // leaves no box in the footer of every page while it is off (#4131).
+        const switched = !ctx.def && ctx.ctxExpr === 'shell:footer' && slotName === FOOTER_NEWSLETTER_SLOT && declaresFooterNewsletter(def);
         const marker =
-          ctx.instrument && !studio ? emptySlotMarker(def.slots[slotName], slotName, ctx.def ? '' : slotAddress(ctx, node.id)) : '';
+          ctx.instrument && !studio && !switched
+            ? emptySlotMarker(def.slots[slotName], slotName, ctx.def ? '' : slotAddress(ctx, node.id))
+            : '';
         if (!marker) continue;
         // Given only while editing, so Preview shows what visitors see.
         ctx.usesEditing = true;
