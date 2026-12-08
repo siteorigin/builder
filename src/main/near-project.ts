@@ -39,7 +39,7 @@ const field = (text: string | null, key: string): string | null => {
  * be told (its manifest is there but could not be read). A damaged manifest is still that project's: opening it
  * explains the damage.
  */
-async function projectName(dir: string): Promise<string | null | undefined> {
+export async function projectName(dir: string): Promise<string | null | undefined> {
   let text: string | null;
   try {
     text = await readRegular(join(dir, MANIFEST_FILE));
@@ -97,12 +97,11 @@ async function childProjects(dir: string): Promise<{ found: NearbyProject[]; com
 }
 
 /**
- * Why a chosen folder (or a file in one) is not a project, and the project it was most likely meant to be (#1433): the
- * project it is inside (its `siteorigin/` or `src/` folder, say), else the one project it holds (the folder projects are
- * kept in). An exported website is said to be one. Nothing is changed. A project is offered only when it is the one
- * there could be: never one of several, nor one found in a folder that could not be looked through whole.
+ * What a chosen folder (or a file in one) is said to be before anything inside it is looked at: an exported website, or
+ * part of the project it is inside (its `siteorigin/` or `src/` folder, say), which is offered; null for neither. `dir`:
+ * the folder looked at, by its real path.
  */
-export async function notAProject(chosen: string): Promise<{ message: string; nearby?: NearbyProject }> {
+export async function aroundChosen(chosen: string): Promise<{ dir: string; said: { message: string; nearby?: NearbyProject } | null }> {
   // A file chosen in the macOS picker (a page's index.html, the project's package.json) speaks for the folder it is in,
   // which may be the project itself.
   const file = await isFile(chosen);
@@ -110,7 +109,7 @@ export async function notAProject(chosen: string): Promise<{ message: string; ne
   // another name, is then the same folder.
   const dir = await fs.realpath(file ? dirname(chosen) : chosen).catch(() => (file ? dirname(chosen) : chosen));
   // A website says which project it was exported from nowhere, wherever it is kept: none is guessed for it.
-  if ((await isFile(join(dir, 'index.html'))) && (await isDirectory(join(dir, '_app')))) return { message: WEBSITE_FOLDER };
+  if ((await isFile(join(dir, 'index.html'))) && (await isDirectory(join(dir, '_app')))) return { dir, said: { message: WEBSITE_FOLDER } };
   // The project above: the nearest folder up that is one, however deep the chosen folder is inside it, up to (and not
   // including) the home folder or the top of the disk, where a stray manifest is no project anyone keeps work in.
   const home = await fs.realpath(homedir()).catch(() => homedir());
@@ -124,9 +123,21 @@ export async function notAProject(chosen: string): Promise<{ message: string; ne
     if (name === undefined) break;
     if (name === null) continue;
     const nearby = { dir: up, name };
-    if (up === dir) return { message: `That file is part of the project “${name}”, in ${up}.`, nearby };
-    return { message: `That folder is inside the project “${name}”, whose folder is ${up}.`, nearby };
+    if (up === dir) return { dir, said: { message: `That file is part of the project “${name}”, in ${up}.`, nearby } };
+    return { dir, said: { message: `That folder is inside the project “${name}”, whose folder is ${up}.`, nearby } };
   }
+  return { dir, said: null };
+}
+
+/**
+ * Why a chosen folder (or a file in one) is not a project, and the project it was most likely meant to be (#1433): the
+ * project it is inside (aroundChosen), else the one project it holds (the folder projects are kept in). An exported
+ * website is said to be one. Nothing is changed. A project is offered only when it is the one there could be: never
+ * one of several, nor one found in a folder that could not be looked through whole.
+ */
+export async function notAProject(chosen: string): Promise<{ message: string; nearby?: NearbyProject }> {
+  const { dir, said } = await aroundChosen(chosen);
+  if (said) return said;
   let children: Awaited<ReturnType<typeof childProjects>>;
   try {
     children = await childProjects(dir);

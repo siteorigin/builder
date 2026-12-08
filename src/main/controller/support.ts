@@ -4,7 +4,7 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { DamagedProject, NearbyProject, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { DamagedProject, NearbyProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory, FontSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -53,6 +53,8 @@ export type OpenResult = {
   damaged?: DamagedProject;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
+  /** A folder dropped, handed to the app or chosen that holds projects or websites further down (#4563), to choose from. */
+  sites?: SiteDiscovery;
   /** Asked for from Open Recent (`recent`), the listed folder holds no project any more: it was moved, renamed or
    *  deleted since it was listed, and nothing was opened or said (#4146). */
   missing?: true;
