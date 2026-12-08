@@ -1256,7 +1256,8 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
       // The whole of it can't go back (a component's code, a file behind a link), but a page, an entry or a file of it
       // may on its own.
       const read = await savedSite(session, v, 'restored');
-      const items = read.ok ? await reviewItems(session, read.state, stateToDocs(read.state), await filesOnTheirOwn(session, v)) : [];
+      const files = await filesOnTheirOwn(session, v);
+      const items = await reviewItems(session, read.ok ? read.state : null, read.ok ? stateToDocs(read.state) : new Map(), files);
       return { ok: true, review: { ...review, problem: plan.message, restorable: items } };
     }
     const title = (s: ProjectState, pageId: string) => s.pages[pageId]?.title?.trim() || 'Untitled page';
@@ -1472,13 +1473,14 @@ export function versionDiff(session: SavedVersionsHost, id: string, path: string
  */
 async function reviewItems(
   session: SavedVersionsHost,
-  saved: ProjectState,
+  saved: ProjectState | null,
   docs: Map<string, string>,
   files: ReadonlyArray<{ path: string; replaces: boolean }>
 ): Promise<VersionRestoreItem[]> {
   const items: VersionRestoreItem[] = [];
-  for (const [p, text] of docs) {
-    if (session.docs.get(p) === text) continue;
+  // Its documents can't be read (null): only its files, which are read one by one, are offered.
+  for (const [p, text] of saved ? docs : []) {
+    if (!saved || session.docs.get(p) === text) continue;
     const pageId = p.match(PAGE_DOC)?.[1];
     const at = pageId === undefined ? collectionPathOf(p) : null;
     const item =
@@ -1673,12 +1675,15 @@ async function restoreDocItem(session: SavedVersionsHost, v: SavedVersion, targe
     else delete doc.translationReview;
     if (was && sameValue(was, doc)) return { ok: true, unchanged: true, revision: session.revision };
     next = { ...state, pages: { ...state.pages, [pageId]: doc } };
-    // Back at an address it had: an old address kept working there (for it, after it moved, or for another page) is
-    // taken over, and the address it leaves is kept working for it, as moving it there (page.update) does.
-    if (doc.route !== was?.route) {
+    // Back at an address it had, or published there again: an old address kept working there (for it, after it moved,
+    // or for another page) is taken over, and one it leaves is kept working for it, as moving it there or publishing it
+    // (page.update) does. A draft leaves an old address kept at its own working.
+    const moved = was !== undefined && doc.route !== was.route;
+    const claims = !isDraftPage(next, doc) && (!was || isDraftPage(state, was));
+    if (moved || claims) {
       next.site = { ...state.site, ...(Array.isArray(state.site.redirects) ? { redirects: [...state.site.redirects] } : {}) };
-      if (was) movePages(next, [{ pageId, from: was.route, to: doc.route }]);
-      else if (!isDraftPage(next, doc)) claimRoute(next, doc.route);
+      if (moved) movePages(next, [{ pageId, from: was.route, to: doc.route }]);
+      else claimRoute(next, doc.route);
     }
     // Gone since: listed again where a new page at its address goes, inside the page above it, and with the pages
     // inside it that stayed after it, as the Pages list has them.
@@ -1777,7 +1782,8 @@ async function restoreMediaItem(session: SavedVersionsHost, v: SavedVersion, tar
   try {
     abs = safeJoin(session.dir, path);
   } catch (e) {
-    return refuse(`${path} can’t be put back: ${(e as Error).message}`);
+    // Out of the project (a link on the way that leads out of it now): the review offered none such.
+    return { ...ITEM_STALE, message: `${path} can’t be put back: ${(e as Error).message}` };
   }
   // Never through a link inside the project, which could lead into its own `.git` or `.siteorigin`. The review offered
   // none reached so: one there now is a change since.

@@ -36,7 +36,9 @@ const ENTRY = [
   'window.bump = (revision, extra) => flushSync(() => useStore.setState({ snapshot: snapshot(revision, extra) }));',
   'window.question = () => getConfirm()?.title ?? null;',
   'window.answer = (ok) => getConfirm()?.resolve(ok);',
-  'window.toasts = () => useStore.getState().toasts.map((t) => [t.kind, t.text, !!t.action]);'
+  'window.toasts = () => useStore.getState().toasts.map((t) => [t.kind, t.text, !!t.action]);',
+  // Another version's review asked for from elsewhere (Site settings' "Restore original handover…"), over the one shown.
+  "window.reviewOf = (id) => flushSync(() => useStore.setState({ modal: { kind: 'history', tab: 'versions', versionId: id, opening: 'w1' } }));"
 ].join('\n');
 
 /** The main process: the review the test sets (window.review), and each item restore recorded and answered as set. */
@@ -181,7 +183,10 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
   const state = createStarterState('blank', 'Saved items', false);
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   const versions = {
-    list: [{ id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 2, bytes: 1000, missing: [] }]
+    list: [
+      { id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 2, bytes: 1000, missing: [] },
+      { id: 'v2', name: 'First draft', time: '2026-11-10T09:00:00.000Z', auto: false, pages: 2, bytes: 1000, missing: [] }
+    ]
   };
 
   beforeAll(async () => {
@@ -318,11 +323,12 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true }, 'w1']]);
   });
 
-  it('takes the question back when the review gives way to the version’s pages', async () => {
+  it('takes the question back when another version’s review takes its place', async () => {
     await open();
     await button('Restore file logo.png').click();
     await expect.poll(() => run('window.question()')).toBe('Replace this file?');
-    await run(`document.querySelector('[data-testid="review-view"]').click()`);
+    await run("window.reviewOf('v2')");
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').map((c) => c[1])).toEqual(['v1', 'v2']);
     await expect.poll(() => run('window.question()')).toBeNull();
     expect(await restores()).toEqual([]);
   });

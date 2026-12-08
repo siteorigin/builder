@@ -614,7 +614,16 @@ export function SavedVersionsPanel({
           {r && refreshFailed ? (
             <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
               The site changed, and what restoring it would change now could not be worked out: {refreshFailed}{' '}
-              <button type="button" className="link" onClick={() => (setRefreshFailed(null), void review(open.version, null, true))}>
+              {/* Out of date, Restore waits while it is tried again; up to date as far as the revision goes (a file put back),
+                  the failure stays, and holds Restore, until the review has landed. */}
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  if (stale) setRefreshFailed(null);
+                  void review(open.version, null, true);
+                }}
+              >
                 Try again
               </button>
             </HistoryNote>

@@ -405,6 +405,21 @@ describe('restoring one item of a saved version (#4619)', () => {
     expect((s.state.site.redirects ?? []).map((r) => r.from)).not.toContain('/pricing/');
   });
 
+  both('takes over an old address kept at a draft’s own when it goes back to being published there', async () => {
+    const { s } = await make();
+    await edit(s, 'Pricing', { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' });
+    const saved = await ok(s.saveVersion('V1'));
+    // A draft now, at an address that still sends visitors on, as a draft leaves it.
+    await edit(s, 'Draft pricing', { type: 'page.update', pageId: 'pg_pricing', route: '/plans/', draft: true });
+    await edit(s, 'Keep pricing working', { type: 'redirect.add', from: '/pricing/', to: '/' });
+    await edit(s, 'Pricing again', { type: 'page.update', pageId: 'pg_pricing', route: '/pricing/' });
+    expect((s.state.site.redirects ?? []).map((r) => r.from)).toContain('/pricing/');
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    await ok(s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath('pg_pricing'))!));
+    expect(s.state.pages.pg_pricing.draft).toBeUndefined();
+    expect((s.state.site.redirects ?? []).map((r) => r.from)).not.toContain('/pricing/');
+  });
+
   both('refuses an edit made outside the app and not loaded yet, even one that already holds the version’s page', async () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
