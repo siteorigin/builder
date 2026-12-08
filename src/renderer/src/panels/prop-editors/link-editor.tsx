@@ -17,6 +17,7 @@ import { hasDetailPages, findEntry } from '@shared/collections';
 import { listedInFeed, RSS_HREF } from '@shared/rss-files';
 import { siteFeedGap } from '@generator/rss';
 import { linkIndexes, linkTerms } from '../../lib/link-indexes';
+import { archiveAuthorName, linkShown } from '@shared/archives';
 import { linkableEntries } from '../../lib/linkable-entries';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
@@ -894,6 +895,11 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
           .flatMap((g) => g.terms)
           .find((t) => t.taxonomy === v.term!.taxonomy && t.id === v.term!.id)
       : undefined;
+    // An author's archive (#4339), by the author's name, while the website has it.
+    if (!term && v.authorId) {
+      const shown = linkShown(state)(v);
+      return shown ? `goes to ${archiveAuthorName(state, v.authorId)}’s archive` : 'goes nowhere';
+    }
     return term ? (term.route ? `goes to the ${term.label} archive` : 'goes nowhere') : `goes to the ${index.name} index`;
   }
   if (v.type === 'entry') {
