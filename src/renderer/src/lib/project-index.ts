@@ -19,33 +19,41 @@ interface Read {
   files: string[];
   packages: string[];
   classes: ClassHint[];
+  /** Read, rather than still being read. */
+  done: boolean;
 }
 
-const NOTHING: Read = { files: [], packages: [], classes: [] };
+const NOTHING: Read = { files: [], packages: [], classes: [], done: false };
 
 /** Each stylesheet's classes, by opening, path and size; read again when the app regains focus. */
 const sheets = new Map<string, string[]>();
 /** The last read, and the read under way, of each opening and Developer mode (which decides what is listed). */
 let last: { key: string; read: Read; at: number } | null = null;
 const pending = new Map<string, Promise<Read>>();
-/** Each opening's read generation: a read started before the latest fresh one keeps nothing it found. */
-const generations = new Map<string, number>();
+/** Moved on by every change to what is known: a read started before it keeps none of the stylesheets it found. */
+let era = 0;
 /** Heard by every open index when the project's files change. */
 const STALE = 'siteorigin:project-index-stale';
 
-/** Says the project's files changed (made, renamed, removed), so every open index reads them again. */
-export function staleProjectIndex(): void {
+/**
+ * Says the project's files changed (made, renamed, removed, or `changed` saved), so every open index lists them again
+ * rather than joining a read that started before, and a saved stylesheet is read again whatever its size.
+ */
+export function staleProjectIndex(changed?: string): void {
+  era++;
   last = null;
+  pending.clear();
+  if (changed) for (const k of sheets.keys()) if (k.split('\u0000')[1] === changed) sheets.delete(k);
   window.dispatchEvent(new Event(STALE));
 }
 
 async function read(opening: string, fresh: boolean): Promise<Read> {
   if (fresh) {
-    generations.set(opening, (generations.get(opening) ?? 0) + 1);
+    era++;
     // What was kept may be out of date: nothing of this opening's is reused, so a failed read is not covered up.
     for (const k of sheets.keys()) if (k.startsWith(`${opening}\u0000`)) sheets.delete(k);
   }
-  const generation = generations.get(opening) ?? 0;
+  const started = era;
   const [listed, packages] = await Promise.all([
     api.project.codeFiles(opening).catch(() => null),
     api.project.packages().catch(() => null)
@@ -63,12 +71,12 @@ async function read(opening: string, fresh: boolean): Promise<Read> {
       const got = await api.project.readCodeFile(opening, f.path).catch(() => null);
       names = got?.ok === true && typeof got.text === 'string' ? stylesheetClasses(got.text) : undefined;
       // Only a read that worked is kept: a failed one is tried again next time.
-      if (names && generations.get(opening) === generation) sheets.set(key, names);
+      if (names && era === started) sheets.set(key, names);
     }
     for (const name of names ?? []) classes.push({ name, source: f.path });
   }
   const declared = Array.isArray(packages?.packages) ? packages.packages.flatMap((p) => (typeof p?.name === 'string' ? [p.name] : [])) : [];
-  return { files: entries.map((f) => f.path), packages: declared, classes };
+  return { files: entries.map((f) => f.path), packages: declared, classes, done: true };
 }
 
 /** One read of `key` at a time: a second asks for the one under way, unless it must be fresh and that one is not. */
@@ -147,7 +155,8 @@ export function useProjectIndex(on: boolean): ProjectIndex {
       variables,
       classes: [...classes.values()],
       files: [...new Set([...read.files, ...componentFiles])],
-      packages: read.packages
+      packages: read.packages,
+      ready: read.done
     };
   }, [on, variables, siteClasses, read, componentFiles]);
 }

@@ -434,7 +434,9 @@ export function CodeEditor({
   const completing = !readOnly && !!completeFor;
   const index = useProjectIndex(completing);
   const hints = useRef<ProjectHints | null>(null);
-  hints.current = completing && completeFor ? { index, importer: completeFor } : null;
+  /** A path asked for before the project's files were read: where the caret was, to ask again once they are. */
+  const missed = useRef<EditorState | null>(null);
+  hints.current = completing && completeFor ? { index, importer: completeFor, missed: (s) => (missed.current = s) } : null;
   const live = !readOnly && (checked || smart);
   const asker = useRef(intel);
   asker.current = intel;
@@ -763,9 +765,15 @@ export function CodeEditor({
 
   // The project's index changed (a file added, a stylesheet read): a list on screen is asked for again, so it never
   // keeps filtering what was there before.
+  // A path asked for while they were still being read is asked again once they are, if nothing has moved since.
   useEffect(() => {
     const v = view.current;
-    if (v && completing && completionStatus(v.state) === 'active') startCompletion(v);
+    const waiting = missed.current;
+    if (index.ready) missed.current = null;
+    if (!v || !completing) return;
+    if (completionStatus(v.state) === 'active') startCompletion(v);
+    else if (index.ready && waiting && waiting.doc === v.state.doc && waiting.selection.eq(v.state.selection) && v.hasFocus)
+      startCompletion(v);
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A property added, renamed or removed changes what the code is held to: check it again.

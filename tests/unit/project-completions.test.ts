@@ -80,6 +80,9 @@ describe('where the caret is', () => {
     // An at-rule's block holds selectors again.
     expect(spot('css', '@media (width > 600px) { .ca|rd {} }')).toMatchObject({ kind: 'class', from: 26 });
     expect(spot('css', '@supports (display: grid) { .ca| }')).toMatchObject({ kind: 'class' });
+    // @scope's condition names selectors, and an at-rule in a comment is none.
+    expect(spot('css', '@scope (.ca|rd) { .x {} }')).toMatchObject({ kind: 'class' });
+    expect(spot('css', '/* @media */ .ca|rd {}')).toMatchObject({ kind: 'class' });
     // One long line costs no more than a short one.
     const long = `.a { --message: "${'a'.repeat(50000)}|" }`;
     const started = performance.now();
@@ -100,6 +103,8 @@ describe('where the caret is', () => {
     // Nor do braces in the expression's strings.
     expect(spot('svelte', `<div class="a {ok ? '}' : ac|}"></div>`)).toEqual({ kind: 'none' });
     expect(spot('svelte', `<div class="a {ok ? '{' : ''} ca|rd"></div>`)).toMatchObject({ kind: 'class', where: 'markup' });
+    // Nor do quotes in its comments.
+    expect(spot('svelte', `<div class="a {ok /* don't */ ? 'b' : ''} ca|rd"></div>`)).toMatchObject({ kind: 'class', where: 'markup' });
     // An attribute's own `>` does not end the tag.
     expect(spot('svelte', '<div title="1 > 0" class:|></div>')).toMatchObject({ kind: 'class', where: 'markup' });
     // `class:` with no name yet, on a line of its own in a tag over several lines.
@@ -151,6 +156,14 @@ describe('the site’s variables', () => {
       ['--d', 'red']
     ]);
     // A string's own semicolons and names are its text.
+    // An unfinished url() costs one pass, however many there are.
+    const started = performance.now();
+    expect(declaredVariables(`:root { --a: 1; } .x { background: ${'url('.repeat(30000)} }`)).toEqual([['--a', '1']]);
+    expect(performance.now() - started).toBeLessThan(300);
+    expect(declaredVariables(':root { --icon: url(icons\\);v=1.svg); --b: 1 }')).toEqual([
+      ['--icon', 'url(icons\\);v=1.svg)'],
+      ['--b', '1']
+    ]);
     expect(declaredVariables(':root { --i: url(data:image/png;base64,AA); --b: 1 }')).toEqual([
       ['--i', 'url(data:image/png;base64,AA)'],
       ['--b', '1']
@@ -188,6 +201,14 @@ describe('the site’s variables', () => {
       ['--b', 'var(--a, blue)']
     ]);
     expect(resolveValue('var(--b)', cyclic)).toBe('blue');
+    // Its own declaration is invalid, so it is shown as written; and a fallback that is never used still makes a loop.
+    expect(resolveValue('var(--a, red)', cyclic, new Set(['--a']))).toBe('var(--a, red)');
+    const unused = new Map([
+      ['--c', 'red'],
+      ['--a', 'var(--c, var(--a))'],
+      ['--b', 'var(--a, blue)']
+    ]);
+    expect(resolveValue('var(--b)', unused)).toBe('blue');
     // A bracket in a fallback's string does not end it.
     expect(resolveValue('var(--missing, "a)b")', vars)).toBe('"a)b"');
   });
@@ -204,7 +225,19 @@ describe('the site’s variables', () => {
     const missing = new Map([['--v0', 'var(--missing)']]);
     for (let i = 1; i <= 30; i++) missing.set(`--v${i}`, `var(--v${i - 1}) var(--v${i - 1})`);
     expect(resolveValue('var(--v30)', missing)).toBe('var(--v30)');
-    expect(performance.now() - started).toBeLessThan(200);
+    // A thousand variables in one loop, each shown in a list: found to be a loop once, not once for each.
+    const ring = new Map<string, string>();
+    for (let i = 0; i < 1000; i++) ring.set(`--r${i}`, `var(--r${(i + 1) % 1000}, red)`);
+    const shared = new Map<string, string | null>();
+    for (const [name, value] of ring) expect(resolveValue(value, ring, new Set([name]), shared)).toBe(value);
+    expect(resolveValue('var(--r5, blue)', ring)).toBe('blue');
+    // A chain a thousand long, followed once.
+    const chain = new Map<string, string>([['--c0', 'red']]);
+    for (let i = 1; i < 1000; i++) chain.set(`--c${i}`, `var(--c${i - 1})`);
+    const kept = new Map<string, string | null>();
+    for (const [name, value] of chain) resolveValue(value, chain, new Set([name]), kept);
+    expect(resolveValue('var(--c999)', chain, new Set(), kept)).toBe('red');
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it('lists the theme’s tokens and the project’s own with their values, then the theme stylesheet’s and Custom CSS’s', () => {
@@ -251,11 +284,18 @@ describe('classes', () => {
     const here = completionSpot(state, pos);
     expect(here).toMatchObject({ kind: 'class', from: 12, to: 16 });
     expect(documentClasses(state, here as { from: number; to: number }).sort()).toEqual(['big', 'open', 'tag', 'title']);
+    // A long class list is read once, not once for each of its words.
+    const long = at('svelte', `<div class="${'a '.repeat(39500)}"></div><style>.|</style>`);
+    ensureSyntaxTree(long.state, long.state.doc.length, 5000);
+    const started = performance.now();
+    expect(documentClasses(long.state, { from: long.pos, to: long.pos })).toEqual(['a']);
+    expect(performance.now() - started).toBeLessThan(300);
   });
 });
 
 describe('paths', () => {
   const index: ProjectIndex = {
+    ready: true,
     variables: [],
     classes: [],
     files: [

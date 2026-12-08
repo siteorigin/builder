@@ -1206,6 +1206,8 @@ function ProjectFileEditor({
         setFile({ ...file, text: wrote, hash: r.hash });
         setEdit((e) => (e === wrote ? null : e));
         setSaved(true);
+        // A stylesheet's classes are read again even when its size has not changed.
+        staleProjectIndex(path);
         onSaved();
         return;
       }

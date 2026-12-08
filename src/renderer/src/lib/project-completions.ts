@@ -55,9 +55,11 @@ export interface ProjectIndex {
   files: string[];
   /** The packages its package.json declares. */
   packages: string[];
+  /** Whether the project's files have been read yet: until then, a path finds nothing because nothing is known. */
+  ready: boolean;
 }
 
-export const EMPTY_INDEX: ProjectIndex = { variables: [], classes: [], files: [], packages: [] };
+export const EMPTY_INDEX: ProjectIndex = { variables: [], classes: [], files: [], packages: [], ready: false };
 
 // --- Where the caret is ------------------------------------------------------------------------------------------------
 
@@ -103,12 +105,15 @@ function stringSpot(state: EditorState, node: SyntaxNode, pos: number) {
 
 /** Whether the caret is in an at-rule's condition (`@media (…)`, `@supports (…)`), not in the block that follows it. */
 function inPrelude(node: SyntaxNode, back: string): boolean {
+  const plain = masked(back);
+  // `@scope (.card) to (.content)` names selectors in its condition.
+  if (/@scope\b[^{};]*$/.test(plain)) return false;
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
     if (n.name === 'Block') return false;
     if (/Statement$/.test(n.name) || n.name === 'AtRule') return true;
   }
   // Parsed as nothing yet: an at-rule whose block has not started.
-  return /@[\w-]+\b[^{};]*$/.test(back);
+  return /@[\w-]+\b[^{};]*$/.test(plain);
 }
 
 /** How far back a statement is read for what the caret is in: a declaration or call split over lines. */
@@ -162,20 +167,39 @@ function scriptSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
   return spot ? { kind: 'path', ...spot, host: 'script' } : { kind: 'none' };
 }
 
-/** How deep in `{…}` expressions the end of a class attribute's text is, braces in the expressions' strings aside. */
-function expressionDepth(text: string): number {
+/**
+ * A class attribute's text read once: its plain words (outside `{…}` expressions), and how deep in expressions its end
+ * is. An expression's own strings, template literals and comments are its text, braces and quotes in them included.
+ */
+function classWords(text: string): { words: Array<{ index: number; word: string }>; depth: number } {
+  const words: Array<{ index: number; word: string }> = [];
   let depth = 0;
-  let quote = '';
+  let start = -1;
+  const end = (i: number) => {
+    if (start >= 0) words.push({ index: start, word: text.slice(start, i) });
+    start = -1;
+  };
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (quote) {
-      if (ch === '\\') i++;
-      else if (ch === quote) quote = '';
-    } else if (depth && (ch === '"' || ch === "'" || ch === '`')) quote = ch;
-    else if (ch === '{') depth++;
-    else if (ch === '}') depth = Math.max(0, depth - 1);
+    if (depth) {
+      if (ch === '"' || ch === "'" || ch === '`') {
+        for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === '\\') i++;
+      } else if (ch === '/' && text[i + 1] === '*') {
+        const close = text.indexOf('*/', i + 2);
+        i = close < 0 ? text.length : close + 1;
+      } else if (ch === '/' && text[i + 1] === '/') {
+        const close = text.indexOf('\n', i);
+        i = close < 0 ? text.length : close;
+      } else if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+    } else if (ch === '{') {
+      end(i);
+      depth = 1;
+    } else if (/[\s"'}]/.test(ch)) end(i);
+    else if (start < 0) start = i;
   }
-  return depth;
+  end(text.length);
+  return { words, depth };
 }
 
 function markupSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionSpot | null {
@@ -192,7 +216,7 @@ function markupSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
     const before = state.sliceDoc(start, pos);
     // Inside an expression (`class="card {active ? 'on' : ''}"`), however deeply its own braces nest: what it holds is
     // the script's, not a class list.
-    if (expressionDepth(before)) return { kind: 'none' };
+    if (classWords(before).depth) return { kind: 'none' };
     const word = /[^\s"'{}]*$/.exec(before)?.[0] ?? '';
     return { kind: 'class', from: pos - word.length, to: pos + after(state, pos, /^[^\s"'{}]*/), where: 'markup' };
   }
@@ -218,16 +242,44 @@ export function completionSpot(state: EditorState, pos: number): CompletionSpot 
 
 // --- Variables -----------------------------------------------------------------------------------------------------------
 
-/** Text with its comments and what its strings hold blanked out, the same length, so offsets still point into it. */
-const masked = (css: string) =>
-  css.replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\burl\([^"')]*\)/gi, (m) =>
-    m.startsWith('/*')
-      ? m.replace(/[^\n]/g, ' ')
-      : // An unquoted url() (`url(data:image/png;base64,…)`) is one token, its semicolons included.
-        m[0] === '"' || m[0] === "'"
-        ? m[0] + m.slice(1, -1).replace(/[^\n]/g, ' ') + m.slice(-1)
-        : m.slice(0, 4) + m.slice(4, -1).replace(/[^\n]/g, ' ') + ')'
-  );
+/**
+ * Text with its comments, what its strings hold, and what an unquoted `url(…)` holds blanked out, the same length, so
+ * offsets still point into it. Read in one pass: an unfinished comment, string or url() runs to the end, escapes
+ * included (`\\)`, a backslash before a line break).
+ */
+const masked = (css: string): string => {
+  let out = '';
+  let at = 0;
+  const blank = (from: number, to: number) => {
+    out += css.slice(at, from) + css.slice(from, to).replace(/[^\n]/g, ' ');
+    at = to;
+  };
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      const end = close < 0 ? css.length : close + 2;
+      blank(i, end);
+      i = end - 1;
+    } else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== ch && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1;
+      const end = Math.min(j, css.length);
+      blank(i + 1, end);
+      i = end;
+    } else if ((ch === 'u' || ch === 'U') && /^url\(/i.test(css.slice(i, i + 4)) && !/[\w-]/.test(css[i - 1] ?? '')) {
+      let j = i + 4;
+      while (j < css.length && /\s/.test(css[j])) j++;
+      // A quoted url() is a string, read as one above.
+      if (css[j] === '"' || css[j] === "'") continue;
+      while (j < css.length && css[j] !== ')') j += css[j] === '\\' ? 2 : 1;
+      const end = Math.min(j, css.length);
+      blank(i + 4, end);
+      i = end;
+    }
+  }
+  return out + css.slice(at);
+};
 
 /** The custom properties a stylesheet declares, in order, with their values (a string in a value kept whole). */
 export function declaredVariables(css: string): Array<[name: string, value: string]> {
@@ -253,21 +305,88 @@ function closing(text: string, open: number): number {
 /** The longest value shown: one that grows past it (variables that each read the last twice) is shown as written. */
 const LONGEST_VALUE = 400;
 
-/** What following variables shares: what each came to, those found in a loop, and how much work is left. */
+/** What following variables shares: what each came to, those in a loop, and how much work is left. */
 interface Following {
   memo: Map<string, string | null>;
-  looped: Set<string>;
+  looped: ReadonlySet<string>;
   work: number;
 }
 
 /** How many variables one value may follow before it is shown as written. */
 const MOST_WORK = 2000;
 
+/** The variables each variable's value reads, its fallbacks' included. */
+const reads = (value: string) => [...masked(value).matchAll(/\bvar\(\s*(--[\w-]+)/gi)].map((m) => m[1]);
+
+const loopsOf = new WeakMap<ReadonlyMap<string, string>, ReadonlySet<string>>();
+
+/**
+ * The variables that are part of a loop, counting every var() a value reads, its fallbacks' included, as a browser
+ * does: each is invalid wherever it is read. Found once for each set of variables (Tarjan's strongly connected
+ * components, walked without recursion so a long chain cannot overflow the stack).
+ */
+export function looped(vars: ReadonlyMap<string, string>): ReadonlySet<string> {
+  const known = loopsOf.get(vars);
+  if (known) return known;
+  const out = new Set<string>();
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const on = new Set<string>();
+  const edges = new Map<string, string[]>();
+  const next = (n: string) => {
+    let e = edges.get(n);
+    if (!e) edges.set(n, (e = reads(vars.get(n) ?? '').filter((r) => vars.has(r))));
+    return e;
+  };
+  let counter = 0;
+  for (const root of vars.keys()) {
+    if (index.has(root)) continue;
+    const work: Array<{ n: string; i: number }> = [{ n: root, i: 0 }];
+    index.set(root, counter);
+    low.set(root, counter++);
+    stack.push(root);
+    on.add(root);
+    while (work.length) {
+      const top = work[work.length - 1];
+      const e = next(top.n);
+      if (top.i < e.length) {
+        const m = e[top.i++];
+        if (!index.has(m)) {
+          index.set(m, counter);
+          low.set(m, counter++);
+          stack.push(m);
+          on.add(m);
+          work.push({ n: m, i: 0 });
+        } else if (on.has(m)) low.set(top.n, Math.min(low.get(top.n)!, index.get(m)!));
+        continue;
+      }
+      work.pop();
+      if (work.length) {
+        const parent = work[work.length - 1].n;
+        low.set(parent, Math.min(low.get(parent)!, low.get(top.n)!));
+      }
+      if (low.get(top.n) !== index.get(top.n)) continue;
+      const component: string[] = [];
+      let m: string;
+      do {
+        m = stack.pop()!;
+        on.delete(m);
+        component.push(m);
+      } while (m !== top.n);
+      if (component.length > 1 || next(top.n).includes(top.n)) for (const c of component) out.add(c);
+    }
+  }
+  loopsOf.set(vars, out);
+  return out;
+}
+
 /**
  * `value` with each `var()` it reads replaced by that variable's value, followed as far as it goes. A variable that is
  * unknown, or part of a loop (which makes every variable in it invalid, as a browser has it), takes the fallback given
- * where it is read; with none, it is left as written. Each variable is followed once (`memo`), and a value that grows
- * too long or takes too much following is shown as written.
+ * where it is read; with none, it is left as written. `seen` names the variables whose declaration `value` is: when
+ * one is in a loop, the declaration is invalid and shown as written. Each variable is followed once (`memo`), and a
+ * value that grows too long or takes too much following is shown as written.
  */
 export function resolveValue(
   value: string,
@@ -275,7 +394,9 @@ export function resolveValue(
   seen: ReadonlySet<string> = new Set(),
   memo: Map<string, string | null> = new Map()
 ): string {
-  const got = resolved(value, vars, seen, { memo, looped: new Set(), work: MOST_WORK });
+  const loops = looped(vars);
+  for (const n of seen) if (loops.has(n)) return value;
+  const got = resolved(value, vars, seen, { memo, looped: loops, work: MOST_WORK });
   return got === null || got === TOO_LONG ? value : got;
 }
 
@@ -284,19 +405,14 @@ const TOO_LONG = '\u0000';
 
 /** What a variable comes to, or null when it comes to nothing (unknown, in a loop, or reading such a variable). */
 function variable(name: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, f: Following): string | null {
-  if (seen.has(name)) {
-    // Every variable from the first `name` on is in the loop.
-    const chain = [...seen];
-    for (const n of chain.slice(chain.indexOf(name))) f.looped.add(n);
-    return null;
-  }
+  // In a loop, or (with `seen` naming a declaration that was not in `vars`) reading itself.
+  if (f.looped.has(name) || seen.has(name)) return null;
   if (f.memo.has(name)) return f.memo.get(name) ?? null;
   if (--f.work < 0) return TOO_LONG;
   const own = vars.get(name);
-  let got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), f);
-  if (f.looped.has(name)) got = null;
-  // A loop entered from elsewhere is settled once its first variable is left: only then is the answer kept.
-  if (!seen.size || !f.looped.has(name)) f.memo.set(name, got);
+  // Out of loops, what a variable comes to never depends on where it was reached from: it is kept for every reader.
+  const got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), f);
+  f.memo.set(name, got);
   return got;
 }
 
@@ -411,8 +527,7 @@ export function documentClasses(state: EditorState, skip: { from: number; to: nu
         if (!nameNode || state.sliceDoc(nameNode.from, nameNode.to) !== 'class') return;
         const text = state.sliceDoc(n.from, n.to);
         // Only the plain words: what an expression in braces gives is not known here.
-        for (const m of text.matchAll(/[^\s"'{}]+/g))
-          if (!expressionDepth(text.slice(0, m.index))) add(n.from + m.index, n.from + m.index + m[0].length, m[0]);
+        for (const { index, word } of classWords(text).words) add(n.from + index, n.from + index + word.length, word);
       }
     }
   });

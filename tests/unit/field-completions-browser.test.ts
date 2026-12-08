@@ -222,6 +222,20 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     expect(await list().count()).toBe(0);
   });
 
+  it('puts the list away when the panel around it scrolls, but not when the list scrolls itself', async () => {
+    await mount('');
+    await field().click();
+    await page.keyboard.type('.a { color: var(--');
+    await options().first().waitFor();
+    await page.evaluate(`document.querySelector('.field-completions').dispatchEvent(new Event('scroll'))`);
+    expect(await list().count()).toBe(1);
+    await page.evaluate(`document.dispatchEvent(new Event('scroll'))`);
+    await list().waitFor({ state: 'detached' });
+    // Enter now starts a line, as the field's own Enter does, and picks nothing.
+    await page.keyboard.press('Enter');
+    expect(await field().inputValue()).toBe('.a { color: var(--\n');
+  });
+
   it('opens nowhere a name is not being written: an ordinary property, a value, a number', async () => {
     await mount('');
     await field().click();

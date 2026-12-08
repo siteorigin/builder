@@ -4,6 +4,7 @@
  * and the files and packages an import may name. Asked for synchronously, from what the project index holds.
  */
 import type { Completion, CompletionContext, CompletionResult, CompletionSection } from '@codemirror/autocomplete';
+import type { EditorState } from '@codemirror/state';
 import { resolveCssColor } from '../lib/color';
 import {
   completionSpot,
@@ -20,6 +21,8 @@ export interface ProjectHints {
   index: ProjectIndex;
   /** Where the text is saved (or will be): relative paths are read from its folder. */
   importer: string;
+  /** Told when a path found nothing because the project's files were not read yet, so it can be asked again. */
+  missed?: (state: EditorState) => void;
 }
 
 /** A variable's entry, with the colour its swatch shows. */
@@ -135,6 +138,7 @@ export function projectCompletions(hints: () => ProjectHints | null, { typescrip
     // A name no declared package starts is left to TypeScript, which knows the rest (`svelte/store`, a package's paths).
     const bare = typescript && spot.host === 'script' && spot.typed && !/^[.#]/.test(spot.typed);
     if (bare && !options.some((o) => o.label.startsWith(spot.typed))) return undefined;
+    if (!options.length && !got.index.ready) got.missed?.(ctx.state);
     return options.length ? { from: spot.from, to: spot.to, options } : null;
   };
 }

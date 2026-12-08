@@ -39,6 +39,8 @@ interface Open {
   /** Below the caret's line, from the box's top; or above it, from the box's bottom, when there is no room below. */
   top?: number;
   bottom?: number;
+  /** The tallest it may be. */
+  height: number;
   options: Option[];
   active: number;
   left: number;
@@ -87,6 +89,8 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
 
     const options = (text: string, spot: Extract<CompletionSpot, { kind: 'variable' | 'class' }>): Option[] => {
       const typed = text.slice(spot.from, spot.to);
+      // The whole name being declared, the part after the caret included (`--ac|cent: red`).
+      const declared = /^--[\w-]*/.exec(text.slice(spot.from))?.[0];
       const { variables, classes } = indexRef.current;
       if (spot.kind === 'variable') {
         // What the field declares as it stands is the field's own: the saved Custom CSS is the site's older copy of it.
@@ -101,7 +105,7 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         };
         // The name being declared is not offered to itself; one being read still is, and still counts for the others.
         const own = [...drafted]
-          .filter(([name]) => !(spot.declaring && name === typed))
+          .filter(([name]) => !(spot.declaring && name === declared))
           .map(([name, value]) => option(name, value, 'Custom CSS'));
         const site = variables
           .filter((v) => v.source !== 'Custom CSS' && !drafted.has(v.name))
@@ -153,14 +157,15 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     };
 
     /** Below the line starting at `line` (in the box), or above it when what scrolls the field has no room below. */
-    const place = (line: number, b: DOMRect): { top?: number; bottom?: number } => {
+    const place = (line: number, b: DOMRect): { top?: number; bottom?: number; height: number } => {
       let view: Element | null = el.parentElement;
       while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
       const v = view?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
       const below = v.bottom - (b.top + line + LINE);
       const above = b.top + line - v.top;
-      if (below < LIST_HEIGHT && above > below) return { bottom: b.height - line + 2 };
-      return { top: line + LINE + 2 };
+      // As tall as the side it opens on has room for, so no entry it can pick is ever out of sight.
+      if (below < LIST_HEIGHT && above > below) return { bottom: b.height - line + 2, height: Math.max(LINE * 2, above - 4) };
+      return { top: line + LINE + 2, height: Math.max(LINE * 2, below - 4) };
     };
 
     const accept = (i: number) => {
@@ -254,6 +259,11 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     el.addEventListener('compositionend', composeEnd);
     el.addEventListener('blur', close);
     el.addEventListener('scroll', close);
+    // Scrolled away with the panel around it, it would still take Enter: any scroll but the list's own puts it away.
+    const scrolled = (e: Event) => {
+      if (openRef.current && !(e.target instanceof Node && host.current?.contains(e.target))) close();
+    };
+    document.addEventListener('scroll', scrolled, true);
     const list = host.current;
     list?.addEventListener('mousedown', pressed);
     return () => {
@@ -264,6 +274,7 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       el.removeEventListener('compositionend', composeEnd);
       el.removeEventListener('blur', close);
       el.removeEventListener('scroll', close);
+      document.removeEventListener('scroll', scrolled, true);
       list?.removeEventListener('mousedown', pressed);
     };
   }, [input]);
@@ -301,7 +312,7 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
           role="listbox"
           id={listId}
           aria-label="Suggestions"
-          style={{ top: open.top, bottom: open.bottom, left: open.left }}
+          style={{ top: open.top, bottom: open.bottom, left: open.left, maxHeight: Math.min(LIST_HEIGHT, open.height) }}
         >
           {open.options.map((o, i) => (
             <li key={o.label} id={`${listId}-${i}`} role="option" aria-selected={i === open.active} data-index={i}>
