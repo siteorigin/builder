@@ -246,12 +246,12 @@ function gridCell(el, s, box, parent, ps) {
   const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;
   const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
-  // Empty rows at the end may be an auto-fit grid's collapsed ones, gutters and all: its rows are read without them
-  // first, then with them where it covers one. Rows a span would add are placed from the grid's own size and gap.
+  // Empty rows at the end may be an auto-fit grid's collapsed ones, gutters and all: where its rows are ambiguous with
+  // them, they are read without them. Rows a span would add are placed from the grid's own size and gap.
   let last = rows.length;
   while (last > 1 && rows[last - 1][1] === 0) last--;
   const row = (rowsOf) => coveredTracks(rowsOf, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
-  const placed = row(rows.slice(0, last)) ?? (last < rows.length ? row(rows) : null);
+  const placed = row(rows) ?? (last < rows.length ? row(rows.slice(0, last)) : null);
   if (!col || !placed) return null;
   rows.length = Math.max(last, placed[0] + placed[1] - 1);
   // The size of a row a span adds past the last, where the grid gives its added rows one size in pixels.

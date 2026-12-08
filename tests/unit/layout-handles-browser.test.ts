@@ -60,6 +60,7 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="tallzero" style="display:grid;grid-template-columns:100px;grid-template-rows:100px 100px 0px;row-gap:20px"><i data-so-ctx="page:p" data-so-node="tallzero" style="display:block;grid-row:span 3/span 3;align-self:start;height:30px">t</i></div>
 <div id="fitend" style="display:grid;grid-template-columns:100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px"><i data-so-ctx="page:p" data-so-node="fitend" style="display:block;grid-row:span 2/span 2;align-self:end;height:30px">e</i></div>
 <div id="fullstart" style="display:grid;grid-template-columns:repeat(3,100px)"><i data-so-ctx="page:p" data-so-node="fullstart" style="display:block;grid-column:1 / -1;justify-self:start;width:100px">s</i></div>
+<div id="lastzero" style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:100px 80px 0px"><i style="display:block">a</i><i style="display:block">b</i><i data-so-ctx="page:p" data-so-node="lastzero" style="display:block;grid-row:span 2 / span 2">z</i></div>
 <div id="fitrows"><i data-so-ctx="page:p" data-so-node="fitrows" style="display:block">f</i></div>
 <div id="zero"><i style="height:80px">tall</i><i data-so-ctx="page:p" data-so-node="short" style="grid-row:span 2/span 2">short</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
@@ -236,6 +237,9 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     const end = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
     expect(end.row).toEqual([1, 2]);
     expect(end.rows).toHaveLength(2);
+    // Rows 2 and 3, the last with no height: read with it, not as the run of rows 1 and 2 that holds its box.
+    await send('track', { selected: sel('lastzero'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.row).toEqual([2, 2]);
     // Full width but one column wide at the start: it could be three columns or one, so it gets no tracks.
     await send('track', { selected: sel('fullstart'), hovered: null });
     expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
