@@ -42,6 +42,7 @@ import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
 import { useEditorDirection } from '../lib/i18n';
+import { holdBoardZoom } from '../lib/board-zoom';
 
 /** The narrowest a frame is drawn on screen. */
 const MIN_CARD = 180;
@@ -71,7 +72,7 @@ export function boardZoomStep(scale: number, dir: 1 | -1): number | null {
   return next ?? null;
 }
 
-/** The backdrops the board offers (StudioView.boardSurface), by name; "studio" is what the studio shows (unset). */
+/** The backdrops the board offers (StudioView.boardSurface), by name, after "studio": what the canvas shows (unset). */
 const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
   ['site', 'Site default'],
   ['light', 'Light'],
@@ -89,13 +90,19 @@ export function openStudioBoard(axis: string) {
 }
 
 /**
- * Compare `axis` down the board's side: in a grid, the variant across gives way to the one the side showed when it is
- * the one chosen, so the grid keeps two variants.
+ * Compare `axis` down the board's side. In a grid (its axis across `across`), the variant across gives way to the one
+ * the side showed when it is the one chosen, so the grid keeps two variants; in rows, no axis across is kept, so none
+ * left from an earlier grid turns the board into one later.
  */
-function setBoardRows(view: { board?: string; boardAcross?: string }, axis: string) {
-  const across = view.boardAcross === axis ? view.board : view.boardAcross;
-  setStudioView({ board: axis, boardPage: undefined, boardAcross: across });
+function setBoardRows(down: string, axis: string, across: string | undefined) {
+  setStudioView({ board: axis, boardPage: undefined, boardAcross: across === undefined ? undefined : across === axis ? down : across });
 }
+
+/** A frame's key: its options on each axis, whichever is down the side, so swapping a grid's axes keeps its previews. */
+const frameKey = (axis: string, f: StudioBoardFrame, across?: string) =>
+  JSON.stringify(
+    [[axis, f.option], ...(across === undefined ? [] : [[across, f.across]])].sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))
+  );
 
 /**
  * A select's name inside its control opens the list, as a click on its value does (the preview row's choices and the
@@ -147,8 +154,22 @@ export function StudioBoard({
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
-  // The board's own zoom, Fit as it opens: the canvas's stays as the author left it.
+  // The board's own zoom, Fit as it opens: the canvas's stays as the author left it, and the zoom keys are the board's
+  // while it shows (lib/board-zoom), stepping from the scale it draws at now.
   const [zoom, setZoom] = useState<BoardZoom>('fit');
+  const drawn = useRef(1);
+  useEffect(
+    () =>
+      holdBoardZoom((command) => {
+        if (command === 'zoom-fit') return setZoom('fit');
+        if (command === 'zoom-100') return setZoom(1);
+        const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
+        if (next !== null) setZoom(next);
+      }),
+    []
+  );
+  /** The frames' columns last drawn: a step of the zoom that changes how many there are moves the frames at once. */
+  const drawnColumns = useRef(0);
   const project = useStore((s) => s.snapshot?.state);
   const revision = useStore((s) => s.snapshot?.revision);
   // A placement's content is read from the project as it is now; with none chosen, the project does not change a frame's request.
@@ -194,6 +215,23 @@ export function StudioBoard({
   }, []);
   /** The axis of the frame chosen, if the board closes for that. */
   const chosenAxis = useRef<string | null>(null);
+  // Focus on something of the board's that goes (a grid's frame as an Undo leaves one variant, the pager's last run)
+  // stays on the board rather than falling to the page, where a key like Delete would act on the layer it covers.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const lost = (e: FocusEvent) => {
+      if (e.relatedTarget) return;
+      const from = e.target;
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (el.isConnected && from instanceof Node && !from.isConnected && (at === document.body || at === null))
+          el.focus({ preventScroll: true });
+      });
+    };
+    el.addEventListener('focusout', lost);
+    return () => el.removeEventListener('focusout', lost);
+  }, [shown]);
   if (!view || !board) return null;
   const n = board.frames.length;
   const grid = board.grid;
@@ -211,6 +249,11 @@ export function StudioBoard({
   const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
   const scale = zoom === 'fit' ? fitScale : zoom;
   const percent = Math.round(scale * 100);
+  drawn.current = scale;
+  // A change in the number of columns lays the frames out again at once: their cards cannot grow with them then, so
+  // the scale is not animated either, and no frame is cut off on the way.
+  const reflow = drawnColumns.current !== 0 && drawnColumns.current !== columns;
+  drawnColumns.current = columns;
   const zoomIn = boardZoomStep(scale, 1);
   const zoomOut = boardZoomStep(scale, -1);
   // Each frame is drawn at the editor's width, a page as tall as the board's room holds at Fit, and shows only as much
@@ -237,14 +280,14 @@ export function StudioBoard({
   // named after their page, while the canvas shows them; the site's own surface otherwise).
   const pageSurround = takenSurround(view);
   const studioShowsPage = !!studioSurround(view, palette);
-  const surface = view.boardSurface ?? (studioShowsPage ? 'studio' : 'site');
+  const surface = view.boardSurface ?? 'studio';
   const choose = (f: StudioBoardFrame) => {
     chosenAxis.current = board.axis;
     chooseBoardFrame(def.id, board.axis, f.option, grid && f.across !== undefined ? { axis: grid.axis, option: f.across } : undefined);
   };
   const frame = (f: StudioBoardFrame) => (
     <li
-      key={`${board.axis}:${f.option}${grid ? `:${grid.axis}:${f.across}` : ''}`}
+      key={frameKey(board.axis, f, grid?.axis)}
       className={`studio-board-card${f.current ? ' current' : ''}`}
       data-studio-board-option={f.option}
       data-studio-board-across={f.across}
@@ -301,7 +344,7 @@ export function StudioBoard({
                 className="select sm"
                 data-studio-board-axis
                 value={board.axis}
-                onChange={(e) => setBoardRows(view, e.target.value)}
+                onChange={(e) => setBoardRows(board.axis, e.target.value, grid?.axis)}
               >
                 {axes.map(([axis, a]) => (
                   <option key={axis} value={axis}>
@@ -399,7 +442,7 @@ export function StudioBoard({
               setStudioView({ boardSurface: e.target.value === 'studio' ? undefined : (e.target.value as StudioBoardSurface) })
             }
           >
-            {pageSurround && studioShowsPage && <option value="studio">As on {pageSurround.label}</option>}
+            <option value="studio">{pageSurround && studioShowsPage ? `As on ${pageSurround.label}` : 'Same as the canvas'}</option>
             {SURFACES.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -421,8 +464,10 @@ export function StudioBoard({
         className={`studio-board-row${grid ? ' studio-board-grid' : ''}`}
         ref={rowRef}
         data-zoomed={zoom === 'fit' ? undefined : ''}
+        data-reflow={reflow ? '' : undefined}
         style={{
           gap: GAP,
+          scrollPaddingBottom: BAR_ROOM,
           padding: `${GAP}px ${GAP}px ${GAP + BAR_ROOM}px`,
           gridTemplateColumns: grid ? `${ROW_HEAD}px repeat(${columns}, ${card}px)` : `repeat(${columns}, ${card}px)`
         }}

@@ -108,7 +108,10 @@ describe('Component Studio: the board of a variant axis', () => {
   });
 });
 
-/** The services grid with a Tone axis of `tones` options and a Size axis of `sizes` (the first of each the default). */
+/**
+ * The services grid with a Tone axis of `tones` options, a Size axis of `sizes` and a Shape axis of two (the first of
+ * each the default).
+ */
 function withAxes(tones: number, sizes: number): ComponentDefinition {
   const def = servicesGrid();
   const opts = (prefix: string, n: number) =>
@@ -117,7 +120,8 @@ function withAxes(tones: number, sizes: number): ComponentDefinition {
     ...def,
     variantAxes: {
       tone: { label: 'Tone', default: 't0', options: opts('t', tones) },
-      size: { label: 'Size', default: 's0', options: opts('s', sizes) }
+      size: { label: 'Size', default: 's0', options: opts('s', sizes) },
+      shape: { label: 'Shape', default: 'h0', options: opts('h', 2) }
     }
   };
 }
@@ -125,7 +129,14 @@ function withAxes(tones: number, sizes: number): ComponentDefinition {
 describe('Component Studio: the board as a grid of two axes (#4534)', () => {
   it('shows a frame for each pair of options, row by row, each the studio’s own request at both', () => {
     const def = withAxes(3, 2);
-    const view: StudioView = { ...NEW_STUDIO, sample: 'long', variants: { tone: 't1', size: 's1' }, board: 'tone', boardAcross: 'size' };
+    // A third variant off its default goes with every frame.
+    const view: StudioView = {
+      ...NEW_STUDIO,
+      sample: 'long',
+      variants: { tone: 't1', size: 's1', shape: 'h1' },
+      board: 'tone',
+      boardAcross: 'size'
+    };
     const board = studioBoard(def, view)!;
     expect(board.grid).toMatchObject({ axis: 'size', label: 'Size', hiddenRows: 0, hiddenColumns: 0 });
     expect(board.grid!.rows.map((r) => [r.option, r.current])).toEqual([
@@ -145,7 +156,10 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
       ['t2', 's0', false],
       ['t2', 's1', false]
     ]);
-    board.frames.forEach((f) => expect(f.spec).toStrictEqual(studioSpec(def, { ...view, variants: { tone: f.option, size: f.across! } })));
+    board.frames.forEach((f) =>
+      expect(f.spec).toStrictEqual(studioSpec(def, { ...view, variants: { tone: f.option, size: f.across!, shape: 'h1' } }))
+    );
+    expect(board.frames.every((f) => f.spec.variants?.shape === 'h1')).toBe(true);
     expect([board.hidden, board.total, board.pages, board.pinned]).toEqual([0, 6, 1, false]);
   });
 
@@ -164,6 +178,11 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
     const first = studioBoard(def, { ...view, variants: { tone: 't1', size: 's2' } })!;
     expect(first.grid!.rows.map((r) => r.option)).toEqual(['t0', 't1', 't2']);
     expect(first.grid!.columns.map((c) => c.option)).toEqual(['s0', 's1', 's2']);
+    // One axis past the bound and the other within it: only that one is cut, and the pairs it leaves out counted.
+    const tall = studioBoard(withAxes(7, 2), { ...view, variants: { tone: 't5' }, boardPage: 1 })!;
+    expect(tall.grid!.rows.map((r) => r.option)).toEqual(['t0', 't1', 't5']);
+    expect(tall.grid!.columns.map((c) => c.option)).toEqual(['s0', 's1']);
+    expect([tall.grid!.hiddenRows, tall.grid!.hiddenColumns, tall.hidden, tall.total, tall.pages]).toEqual([4, 0, 8, 14, 1]);
   });
 
   it('compares in rows while the axis across is unset, gone, the board’s own, or has one option', () => {
@@ -175,6 +194,9 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
     }
     expect(studioBoardAcross(withAxes(3, 1), { ...view, boardAcross: 'size' })).toBeNull();
     expect(studioBoardAcross(def, { ...view, boardAcross: 'size' })).toBe('size');
+    // Either way round.
+    expect(studioBoardAcross(def, { ...view, board: 'size', boardAcross: 'tone' })).toBe('tone');
+    expect(studioBoard(def, { ...view, board: 'size', boardAcross: 'tone' })!.grid!.rows.map((r) => r.option)).toEqual(['s0', 's1']);
   });
 
   it('lets a look styled on either axis give way to each frame’s options', () => {
@@ -183,12 +205,17 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
     const board = studioBoard(def, view, { definitionId: def.id, axis: 'size', variant: 's1' })!;
     expect(board.frames.map((f) => f.spec.variants?.size ?? 's0')).toEqual(['s0', 's1', 's0', 's1']);
     expect(board.frames.filter((f) => f.current).map((f) => [f.option, f.across])).toEqual([['t0', 's1']]);
+    // A look styled on the axis down the side gives way too; one styled on a third axis stays on every frame.
+    const down = studioBoard(def, view, { definitionId: def.id, axis: 'tone', variant: 't1' })!;
+    expect(down.frames.map((f) => f.spec.variants?.tone ?? 't0')).toEqual(['t0', 't0', 't1', 't1']);
+    const third = studioBoard(def, view, { definitionId: def.id, axis: 'shape', variant: 'h1' })!;
+    expect(third.frames.every((f) => f.spec.variants?.shape === 'h1')).toBe(true);
   });
 
   it('returns to editing the chosen pair of options, with the board closed', () => {
-    const view: StudioView = { ...NEW_STUDIO, variants: { tone: 't0' }, board: 'tone', boardAcross: 'size' };
+    const view: StudioView = { ...NEW_STUDIO, variants: { tone: 't0', shape: 'h1' }, board: 'tone', boardAcross: 'size' };
     expect(studioBoardChoice(view, 'tone', 't2', { axis: 'size', option: 's1' })).toStrictEqual({
-      variants: { tone: 't2', size: 's1' },
+      variants: { tone: 't2', shape: 'h1', size: 's1' },
       board: undefined
     });
   });
@@ -205,6 +232,8 @@ describe('Component Studio: the board’s backdrop (#4534)', () => {
     // Surroundings taken in the other palette are not shown, on the board as on the canvas.
     expect(boardSurround(taken, 'dark')).toBeUndefined();
     expect(boardSurround({ ...NEW_STUDIO, board: 'tone' })).toBeUndefined();
+    // The site's own surface chosen for the canvas holds on the board too.
+    expect(boardSurround({ ...taken, surface: 'site' }, 'light')).toBeUndefined();
   });
 
   it('replaces a page’s surroundings whole with the backdrop chosen, and drops them for the site’s own', () => {
@@ -215,14 +244,19 @@ describe('Component Studio: the board’s backdrop (#4534)', () => {
       const board = studioBoard(def, { ...taken, boardSurface: surface }, undefined, undefined, 'light')!;
       for (const f of board.frames) {
         expect(f.spec.surround).toBeDefined();
-        // Nothing of the page's is left over: no custom properties, and its own surface replaced.
+        // Nothing of the page's is left over: no custom properties or type, and its own surface replaced. The
+        // component keeps the site's palette and type on every backdrop.
         expect(f.spec.surround!.vars).toBeUndefined();
+        expect(f.spec.surround!.text).toBeUndefined();
         expect(f.spec.surround!.surface!['background-color']).not.toBe('rgb(10, 20, 30)');
         // The preview takes it as it is: nothing in it is trimmed away.
         expect(previewSurround(f.spec.surround)).toEqual(f.spec.surround);
       }
     }
-    expect(boardSurround({ ...taken, boardSurface: 'dark' })!.text).toMatchObject({ 'color-scheme': 'dark' });
+    const colour = (surface: 'light' | 'dark') => boardSurround({ ...taken, boardSurface: surface })!.surface!;
+    expect(colour('light')['background-color']).not.toBe(colour('dark')['background-color']);
+    // A page's picture or gradient is cleared by a plain backdrop.
+    expect([colour('light')['background-image'], colour('dark')['background-image']]).toEqual(['none', 'none']);
     expect(boardSurround({ ...taken, boardSurface: 'checker' })!.surface!['background-image']).toMatch(/conic-gradient/);
     // The canvas's own preview keeps the page's surroundings: the backdrop is the board's alone.
     expect(studioSpec(def, { ...taken, boardSurface: 'dark' }, undefined, undefined, 'light').surround).toEqual(BAND);

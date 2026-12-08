@@ -160,8 +160,8 @@
   .studio-board-badge {
     flex: none;
   }
-  /* A grid's names: the variant across over its columns, the one down the side at the start of each row, kept in view
-     while the grid scrolls. */
+  /* A grid's names: the variant across over its columns, the one down the side at the start of each row. They scroll
+     with the frames, so none covers a frame's own name, which stays in view (and names both options) when panned. */
   .studio-board-corner,
   .studio-board-colhead,
   .studio-board-rowhead {
@@ -181,9 +181,6 @@
     color: var(--text);
   }
   .studio-board-rowhead {
-    position: sticky;
-    left: 0;
-    z-index: 2;
     align-self: start;
     padding-top: calc(30px + 4px);
     font-weight: 600;
@@ -245,6 +242,11 @@
   }
   .studio-board-frame iframe {
     transition: transform 180ms ease;
+  }
+  .studio-board-row[data-reflow],
+  .studio-board-row[data-reflow] .studio-board-frame,
+  .studio-board-row[data-reflow] .studio-board-frame iframe {
+    transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .studio-board-row,

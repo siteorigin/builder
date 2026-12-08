@@ -241,7 +241,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     for (const i of [0, 1, 2]) await answer(i);
     await expect.poll(() => frames().count()).toBe(3);
     const backdrop = page.getByLabel('Backdrop');
-    expect(await backdrop.inputValue()).toBe('site');
+    // As the canvas shows it until one is chosen: with no page's surroundings, that is the site's own surface.
+    expect(await backdrop.inputValue()).toBe('studio');
+    expect(await backdrop.locator('option:checked').textContent()).toBe('Same as the canvas');
     await backdrop.selectOption('checker');
     await expect.poll(async () => (await asked()).length).toBe(6);
     const checker = (
@@ -278,5 +280,16 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.evaluate('window.store.getState().definitionMode.studio.variants')).toEqual({ tone: 'o1', size: 'lg' });
     // The look styled on Tone gives way to the option chosen there.
     expect(await page.evaluate('window.store.getState().variantStyle')).toBeNull();
+  });
+
+  it('keeps focus on the board when the frame it was on goes (#4534)', async () => {
+    await open();
+    await page.getByRole('radio', { name: 'Grid' }).click();
+    await page.getByRole('button', { name: /^Show Soft, Large on the canvas/ }).focus();
+    // Back to rows (as an Undo leaving one variant does): the grid's frames go, the one focused with them.
+    await page.evaluate(
+      'window.store.setState((s) => ({ definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, boardAcross: undefined } } }))'
+    );
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("data-testid")')).toBe('studio-board');
   });
 });
