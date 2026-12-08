@@ -86,6 +86,7 @@ import {
   TOOLBAR_PUBLISH_STATE_ROOM,
   TOOLBAR_SHARE_LABEL_ROOM
 } from '../lib/layout';
+import { componentPreviewShown } from '../lib/component-open';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -156,7 +157,8 @@ export function Toolbar() {
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
-  const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board);
+  // Component Studio's board on screen (a theme component shown over it unmounts it): it zooms its own frames.
+  const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
   // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
   const fitScale = useStore((s) => s.fitScale);
   const previewScheme = useStore((s) => s.previewScheme);
