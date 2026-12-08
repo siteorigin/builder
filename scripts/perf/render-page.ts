@@ -107,9 +107,13 @@ let navigation = '';
 async function apply(batch: EditBatch): Promise<ApplyResult> {
   await tick();
   const snap = useStore.getState().snapshot;
-  if (!snap) return { ok: false, revision: 0, error: { code: 'NO_PROJECT', message: 'No project is open.' } } as ApplyResult;
+  if (!snap) throw new Error('No project is open.');
   if (batch.expectedRevision !== undefined && batch.expectedRevision !== snap.revision)
-    return { ok: false, revision: snap.revision, error: { code: 'STALE_REVISION', message: 'The project has moved on.' } } as ApplyResult;
+    return {
+      ok: false,
+      revision: snap.revision,
+      error: { code: 'STALE_REVISION', message: 'The project has moved on.', recoverable: true }
+    };
   const r = applyOperations(snap.state, batch.operations);
   const next: ProjectSnapshot = {
     ...snap,
