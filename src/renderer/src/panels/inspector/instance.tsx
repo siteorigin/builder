@@ -86,6 +86,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { FormServiceText, SiteDetailsNote } from '../../components/LinkedText';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
 import { VariantField } from './variant-field';
+import { FooterNewsletterSection } from './footer-newsletter';
 import { contentMode } from '../../lib/content-mode';
 import { usePanelHidden } from '../../lib/hideable';
 import { contentModeOn } from '@shared/content-mode';
@@ -1270,6 +1271,7 @@ export function InstanceInspector({
           </FieldHome>
         </CountsLinks.Provider>
       </Section>
+      <FooterNewsletterSection state={state} owner={owner} node={node} level={LEVEL} />
       <PlacedSlotsSection state={state} owner={owner} node={node} selection={selection} onSelect={selectAndFocus} level={LEVEL} />
       <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onShownStyle} />
       {axes.length > 0 && (

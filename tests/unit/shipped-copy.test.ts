@@ -89,8 +89,8 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     // The links are sorted into the columns their `column` names (#3274), each shown by its label as it is: rewording a
     // link never moves it to another column.
     'links.label': [
-      '“links” at line 55 is used in a CallExpression, not only repeated.',
-      '“links” at line 55 is used in a ConditionalExpression, not only repeated.'
+      '“links” at line 57 is used in a CallExpression, not only repeated.',
+      '“links” at line 57 is used in a ConditionalExpression, not only repeated.'
     ]
   },
   'pricing.menu': {
@@ -763,7 +763,11 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
   });
 
   it('grants exactly these layouts’ slots', () => {
-    expect(SHIPPED_ONCE_SLOTS).toEqual({ 'layout.section': ['content'], 'layout.split': ['primary', 'secondary'] });
+    expect(SHIPPED_ONCE_SLOTS).toEqual({
+      'layout.section': ['content'],
+      'layout.split': ['primary', 'secondary'],
+      'shell.footer': ['newsletter']
+    });
   });
 
   it('counts none for a layout changed from what the app ships, or a section that is not a listed layout', () => {

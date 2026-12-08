@@ -40,6 +40,7 @@ import { PROVIDER_LABELS } from '@shared/turn-model';
 import { checkLocalBaseURL } from '@shared/local';
 import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguages } from '@shared/shell-languages';
+import { FOOTER_NEWSLETTER_HEADING, FOOTER_NEWSLETTER_SLOT, NEWSLETTER_FORM, declaresFooterNewsletter } from '@shared/footer-newsletter';
 
 /** The most library images and documents one request can carry. */
 export const MAX_ATTACHED_IMAGES = 4;
@@ -825,6 +826,17 @@ function headerDefinition(state: ProjectState) {
  * Where a notice for every page goes. A project keeps its own copy of the header, so one installed before the
  * header had a notice (or a customised copy) has no such fields until its theme components are updated.
  */
+/**
+ * How a newsletter sign-up for every page is added, when the site's footer has a place for one (#4131): a Signup form in
+ * its Newsletter sign-up slot, not a section on each page.
+ */
+function footerNewsletterGuidance(state: ProjectState): string {
+  const tree = state.site.shell.footer;
+  const node = tree.rootIds.map((id) => tree.nodes[id]).find((n) => n?.kind === 'instance');
+  if (node?.kind !== 'instance' || !declaresFooterNewsletter(state.components[node.definitionId])) return '';
+  return ` A newsletter or mailing-list sign-up on every page is a Signup form in the footer's "${FOOTER_NEWSLETTER_SLOT}" slot: node.insert with owner { kind: "shell", id: "footer" }, parentId the footer's node ID, slot "${FOOTER_NEWSLETTER_SLOT}" and componentId "${NEWSLETTER_FORM}", then set its "headingLevel" to "${FOOTER_NEWSLETTER_HEADING}"; node.remove takes it away. The slot holds one. Never add a page section for it, which shows on that page only.`;
+}
+
 function headerNoticeGuidance(state: ProjectState, tools: RunTools['tools']): string {
   const def = headerDefinition(state);
   const never = 'Never add a page section for it, which shows on that page only.';
@@ -1412,7 +1424,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
 How the website is modeled:
 - Pages (IDs like "pg_…") have a route and an ordered list of sections. Most sections are component instances: { kind: "instance", componentId, props, variants } (variants holds one option per axis, such as tone and layout, and they combine).
 - Props are typed. Lists (cards, FAQs, plans, links) have items with stable "id" values; edit one item with instance.setProp using itemId + field, add with instance.listInsert, remove with instance.listRemove.
-- The shared header and footer are owned by { kind: "shell", id: "header" | "footer" }. Each already has its component instance (its node ID is in the project summary's "shell" section). Never insert, remove or replace them: edit that instance with instance.setProp / instance.listInsert. Navigation links live in the header's "links" list and the footer's "links" list.${shellLanguageGuidance(state)} ${headerNoticeGuidance(state, run.tools)} Each page shows or hides the header and the footer on its own: page.update showHeader / showFooter (false hides it on that page only).
+- The shared header and footer are owned by { kind: "shell", id: "header" | "footer" }. Each already has its component instance (its node ID is in the project summary's "shell" section). Never insert, remove or replace them: edit that instance with instance.setProp / instance.listInsert. Navigation links live in the header's "links" list and the footer's "links" list.${shellLanguageGuidance(state)} ${headerNoticeGuidance(state, run.tools)}${footerNewsletterGuidance(state)} Each page shows or hides the header and the footer on its own: page.update showHeader / showFooter (false hides it on that page only).
 - A component may have named slots, where each placement holds content of its own. currentPage and read_page list them as slotInfo, empty ones included: by slot name, its label, how many children it holds and, when restricted, a contract (it takes any of the listed categories, componentIds or primitives, at most max; read_component lists the IDs moreComponentIds counts). Fill one with node.insert, parentId = that placement's node ID and slot = the slot name, plus a componentId, definitionId or primitive; node.move and node.copy take the same parentId and slot. A plain container (an element) takes parentId without slot. So build columns and card layouts from a component with slots, or a container, holding subcomponents.
 - Links are objects: { "type": "page", "target": "<pageId>" } for internal pages (never use a URL for an internal page), { "type": "url", "target": "https://…" }, { "type": "email", "target": "name@example.com" }, { "type": "tel", "target": "+1…" }, { "type": "collection", "target": "<collectionId>" } for a collection's index, such as the blog's list of posts, and { "type": "feed", "target": "/rss.xml" } for the site's RSS feed. A "url" or "document" link with "count": {} records each click as an event in the site's analytics, named by the link's own words, or { "event": "Book a call" } names it; send the link without count to stop counting.
 - Images are { "assetId": "<asset id>" | null, "alt": "…" }. You cannot see images: use an image the user attached by its assetId, choose by name/description, or let the user pick between images by sight with request_clarification assetIds. Two images can share a name; the assetId tells them apart. An image's description is a private note: never write it as alt text (start from altSuggestion).

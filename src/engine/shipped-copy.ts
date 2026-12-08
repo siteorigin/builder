@@ -155,11 +155,13 @@ export function rendersAsShipped(def: ComponentDefinition): boolean {
  * By component ID, the slots each layout Foundation ships shows once: its markup renders the slot's snippet in one
  * place, inside plain elements, and nowhere else. tests/unit/shipped-copy.test.ts reads each release's Svelte source
  * to hold the list to that. What goes in one shows once wherever the layout does, so the canvas offers to add to it,
- * an empty picture in it takes a drop, and a copy editor may change its words (#1781).
+ * an empty picture in it takes a drop, and a copy editor may change its words (#1781). The footer's newsletter sign-up
+ * shows once too, so its words are a copy editor's as a Signup form's on a page are (#4131).
  */
 export const SHIPPED_ONCE_SLOTS: Readonly<Record<string, readonly string[]>> = {
   'layout.section': ['content'],
-  'layout.split': ['primary', 'secondary']
+  'layout.split': ['primary', 'secondary'],
+  'shell.footer': ['newsletter']
 };
 const NONE: readonly string[] = [];
 
