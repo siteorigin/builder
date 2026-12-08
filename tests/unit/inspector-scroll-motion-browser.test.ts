@@ -168,13 +168,18 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     }
   });
 
-  it('shows the saved rise, edits each number as one edit holding the others, and refuses what can’t be saved', async () => {
-    await show(rising, box);
+  const TUNED = { preset: 'rise', distance: 32, start: 10, end: 70 };
+  const withMotion = (st: ProjectState, m: unknown) =>
+    apply(st, { type: 'node.setScrollMotion', owner, nodeId: box, motion: m } as EditOperation);
+  const tuned = withMotion(s, TUNED);
+
+  it('shows the saved rise, and edits each number as one edit holding the others, a save landing between them too', async () => {
+    await show(tuned, box);
     await reset();
     expect(await motion().inputValue()).toBe('rise');
-    expect(await number('Distance (px)').inputValue()).toBe('24');
-    expect(await number('Start (%)').inputValue()).toBe('0');
-    expect(await number('End (%)').inputValue()).toBe('80');
+    expect(await number('Distance (px)').inputValue()).toBe('32');
+    expect(await number('Start (%)').inputValue()).toBe('10');
+    expect(await number('End (%)').inputValue()).toBe('70');
 
     // Nothing is sent while typing, only on Enter.
     await number('Distance (px)').fill('40');
@@ -185,17 +190,30 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await number('Start (%)').fill('20%');
     await number('Start (%)').press('Enter');
     await expect.poll(sent).toHaveLength(2);
-    expect((await sent()).map((ops) => (ops[0] as { motion: unknown }).motion)).toEqual([
-      { ...RISE, distance: 40 },
-      { ...RISE, distance: 40, start: 20 }
+    // The first save lands, the second not yet: End builds on both, never on the project as the first save left it.
+    await show(withMotion(s, { ...TUNED, distance: 40 }), box);
+    await number('End (%)').fill('60');
+    await number('End (%)').press('Enter');
+    await expect.poll(sent).toHaveLength(3);
+    const step = (m: unknown) => [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: m }];
+    expect(await sent()).toEqual([
+      step({ ...TUNED, distance: 40 }),
+      step({ ...TUNED, distance: 40, start: 20 }),
+      step({ ...TUNED, distance: 40, start: 20, end: 60 })
     ]);
+  });
 
-    // Out of range, not a whole number, or an end before the start: refused, said why, and never sent.
+  it('refuses what can’t be saved, saying why, and sends nothing for it or for an unchanged value', async () => {
+    await show(tuned, box);
     await reset();
+    // Out of range, not a whole number, or a start and end out of order: refused, said why, and never sent.
     for (const [name, text, why] of [
       ['Distance (px)', '65', /from 1 to 64/],
+      ['Distance (px)', '0', /from 1 to 64/],
       ['Distance (px)', '2.5', /whole number of pixels/],
-      ['End (%)', '20', /End after it starts, above 20%/],
+      ['Start (%)', '70', /Start before it ends, below 70%/],
+      ['Start (%)', '90', /Start before it ends, below 70%/],
+      ['End (%)', '10', /End after it starts, above 10%/],
       ['End (%)', '101', /from 0 to 100/]
     ] as const) {
       await number(name).fill(text);
@@ -204,10 +222,16 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       await number(name).press('Escape');
     }
     expect(await sent()).toEqual([]);
-    // An unchanged value sends nothing.
-    await number('Distance (px)').fill('24');
+    // The same distance with its unit is no change.
+    await number('Distance (px)').fill('32px');
     await number('Distance (px)').press('Enter');
+    await number('End (%)').focus();
+    await page.waitForTimeout(200);
     expect(await sent()).toEqual([]);
+    // A valid End, with its unit, is sent whole.
+    await number('End (%)').fill('90%');
+    await number('End (%)').press('Enter');
+    await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: { ...TUNED, end: 90 } }]]);
   });
 
   it('removes the rise in one edit, and names it in the Advanced summary while it plays', async () => {
@@ -261,5 +285,51 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     expect(await motion().isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: item, motion: null }]]);
+  });
+  it('names no rise in the summary where none plays', async () => {
+    await show(s, box);
+    expect(await summary()).not.toContain('on scroll');
+    const left = structuredClone(s);
+    (left.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
+    await show(left, item);
+    expect(await summary()).not.toContain('on scroll');
+  });
+
+  it('gives a container edited by hand to have both a way out either way: remove the rise, or clear the entrance', async () => {
+    const both = structuredClone(lifting);
+    (both.pages[home].nodes[box] as ElementNode).scrollMotion = RISE as never;
+    await show(both, box);
+    await reset();
+    expect(await motion().inputValue()).toBe('');
+    expect((await optionsOf(motion()))[1]).toEqual({ label: 'Rise', disabled: true });
+    await page.getByText(/so the rise it keeps doesn’t play/).waitFor();
+    // The engine refuses any other entrance while the rise is kept: none is offered.
+    expect((await optionsOf(entrance())).slice(2)).toEqual([
+      { label: 'Fade', disabled: true },
+      { label: 'Lift', disabled: true },
+      { label: 'Subtle scale', disabled: true }
+    ]);
+    await page.getByText(/also keeps a rise, which doesn’t play while it has an entrance/).waitFor();
+    await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).click();
+    await page.getByRole('button', { name: 'Clear entrance', exact: true }).click();
+    await expect
+      .poll(sent)
+      .toEqual([
+        [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null }],
+        [{ type: 'node.setContent', owner, nodeId: box, field: 'appear', value: null }]
+      ]);
+  });
+
+  it('offers entrances again once the rise is gone, and offers a heading no scroll motion', async () => {
+    await show(rising, box);
+    expect((await optionsOf(entrance()))[3]).toEqual({ label: 'Lift', disabled: true });
+    await show(s, box);
+    expect((await optionsOf(entrance()))[3]).toEqual({ label: 'Lift', disabled: false });
+    const titled = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: box, primitive: 'heading', text: 'A heading' } as EditOperation
+    ]);
+    await show(titled.state, titled.results[0].nodeId as string);
+    await entrance().waitFor();
+    expect(await motion().count()).toBe(0);
   });
 });

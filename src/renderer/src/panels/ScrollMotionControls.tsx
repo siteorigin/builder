@@ -11,7 +11,7 @@ import {
   type ScrollMotion,
   type ScrollMotionPreset
 } from '@shared/scroll-motion';
-import { applyOps, getState } from '../store';
+import { applyOps, applyWith, getState, type PendingEdit } from '../store';
 import { DraftInput, Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
 import { APPEAR_LABELS } from './EntranceControls';
@@ -36,7 +36,7 @@ const HINT =
   'Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
 const DISTANCE_HINT = `How far below its place it starts, from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max} pixels.`;
 const RANGE_HINT =
-  'Where in its entry into view it starts and finishes rising: 0% as its top edge first shows at the bottom of the screen, 100% once all of it has come into view.';
+  'Where in its entry into view it starts and finishes rising: 0% as its top edge first shows at the bottom of the screen, 100% once all of it is in view, or it fills the screen.';
 
 /** `what` was done to the scroll motion of `nodeId`, named for History from the project as it is now. */
 function named(what: string, owner: OwnerRef, nodeId: string): string {
@@ -58,12 +58,13 @@ function readWhole(text: string, unit: string): number | null {
  * left there, which can only be removed.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
-  // The motion last sent, until the saved value changes: Distance, Start and End typed one after another, before the
-  // first save comes back, all hold.
-  const sent = useRef<{ from: unknown; motion: ScrollMotion } | null>(null);
-  // The three fields write one value, so the store takes them as one control.
+  // The motion last sent and not yet settled: Distance, Start and End typed one after another, before the first save
+  // comes back, each builds on the one before rather than on what the Inspector last drew, so none undoes another. A
+  // save that is refused, or lands, lets it go, so a refused value never rides along with a later edit.
+  const sent = useRef<{ motion: ScrollMotion | null; seq: number } | null>(null);
+  // The three fields write one value, so the store takes them as one control: a save from one is no change made
+  // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
   const [oneValue] = useState(() => ({}));
-  if (sent.current && sent.current.from !== node.scrollMotion) sent.current = null;
   if (owner.kind !== 'page') return null;
   const place = scrollMotionPlace(state, owner, node);
   const saved = isScrollMotion(node.scrollMotion) ? node.scrollMotion : undefined;
@@ -87,19 +88,25 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   }
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
 
-  function send(motion: ScrollMotion | null, what = motion ? 'Set scroll motion' : 'Remove scroll motion') {
-    sent.current = motion ? { from: node.scrollMotion, motion } : null;
-    void applyOps(
+  function send(motion: ScrollMotion | null, edit?: PendingEdit) {
+    const mine = { motion, seq: (sent.current?.seq ?? 0) + 1 };
+    sent.current = mine;
+    void applyWith(
+      edit,
       [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }],
-      named(what, owner, node.id)
-    );
+      named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)
+    ).finally(() => {
+      if (sent.current === mine) sent.current = null;
+    });
   }
-  const change = (patch: Partial<ScrollMotion>) => {
-    const base = sent.current?.motion ?? saved;
+  /** What a field builds on: the motion last sent while it is unsettled, else the saved one. */
+  const latest = () => (sent.current ? (sent.current.motion ?? undefined) : saved);
+  const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
+    const base = latest();
     if (!base) return;
     const next = { ...base, ...patch };
     if (next.distance === base.distance && next.start === base.start && next.end === base.end) return;
-    send(next);
+    send(next, edit);
   };
   const clearEntrance = () =>
     void applyOps(
@@ -114,15 +121,16 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         hint={
           entrance ? (
             <>
-              This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here. A container enters once or rises with the
-              scroll, not both: clear its entrance to give it scroll motion.
+              This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here
+              {saved ? ', so the rise it keeps doesn’t play' : ''}. A container enters once or rises with the scroll, not both: clear its
+              entrance to give it scroll motion{saved ? ', or remove its scroll motion under Entrance' : ''}.
             </>
           ) : (
             HINT
           )
         }
         action={
-          entrance && !saved ? (
+          entrance ? (
             <button type="button" className="link-btn" onClick={clearEntrance}>
               Clear entrance
             </button>
@@ -159,7 +167,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
                 ? null
                 : `Use a whole number of pixels from ${SCROLL_MOTION_DISTANCE.min} to ${SCROLL_MOTION_DISTANCE.max}.`
             }
-            onCommit={(distance) => change({ distance })}
+            onCommit={(distance, edit) => change({ distance }, edit)}
           />
           <WholeField
             label="Start"
@@ -168,10 +176,10 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             value={saved.start}
             shares={oneValue}
             check={(n) => {
-              const end = (sent.current?.motion ?? saved).end;
+              const end = (latest() ?? saved).end;
               return n > 100 ? 'Use a whole percentage from 0 to 100.' : n >= end ? `Start before it ends, below ${end}%.` : null;
             }}
-            onCommit={(start) => change({ start })}
+            onCommit={(start, edit) => change({ start }, edit)}
           />
           <WholeField
             label="End"
@@ -179,10 +187,10 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             value={saved.end}
             shares={oneValue}
             check={(n) => {
-              const start = (sent.current?.motion ?? saved).start;
+              const start = (latest() ?? saved).start;
               return n > 100 ? 'Use a whole percentage from 0 to 100.' : n <= start ? `End after it starts, above ${start}%.` : null;
             }}
-            onCommit={(end) => change({ end })}
+            onCommit={(end, edit) => change({ end }, edit)}
           />
         </>
       )}
@@ -208,7 +216,7 @@ function WholeField({
   shares: object;
   /** Why a whole number can't be saved, or null. */
   check: (n: number) => string | null;
-  onCommit: (n: number) => void;
+  onCommit: (n: number, edit?: PendingEdit) => void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const read = (t: string) => readWhole(t, unit);
@@ -237,10 +245,10 @@ function WholeField({
           return message ? { message } : null;
         }}
         onProblem={(p) => setProblem(p?.message ?? null)}
-        onCommit={(t) => {
+        onCommit={(t, edit) => {
           const n = read(t);
           if (n === null || why(t)) return false;
-          onCommit(n);
+          onCommit(n, edit);
         }}
       />
     </Field>

@@ -519,6 +519,12 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const own = has(node.props, op.prop);
       return tableCellField(own === undefined && schema?.type === 'table' ? schema.default : own, op, node.definitionId);
     }
+    case 'node.setScrollMotion': {
+      // One value, its distance and range together (#5054): a rise changed meanwhile is never written over.
+      const node = nodeOf(state, op.owner, op.nodeId);
+      if (typeof node === 'string') return gone(node);
+      return found({ kind: node.kind, value: (node as { scrollMotion?: unknown }).scrollMotion });
+    }
     case 'node.setStyle': {
       // A variant rule lives on the component definition with every other rule of that option: not one field.
       if (op.variant !== undefined) return null;

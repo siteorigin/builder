@@ -209,6 +209,8 @@ const WORDS_HINT =
 
 const SCROLL_HINT =
   'This container rises with the scroll. A container enters once or rises with the scroll, not both: remove its scroll motion to give it an entrance.';
+const BOTH_HINT =
+  'This container also keeps a rise, which doesn’t play while it has an entrance. A container enters once or rises with the scroll, not both: remove its scroll motion to keep the entrance, or clear the entrance to let it rise.';
 
 /** Why Replay is off while the canvas shows reduced motion. */
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
@@ -304,9 +306,10 @@ export function EntranceField({
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   const resolved = resolveEntrance(state, owner, node.id);
   const playable = !!replayable(state, owner, node.id);
-  // A page's container that rises with the scroll (#5051) takes no entrance until its scroll motion is removed.
+  // A page's container that keeps a rise (#5051) takes no entrance until its scroll motion is removed, even one edited by
+  // hand to have both, where the entrance plays: the engine refuses any other entrance while the rise is there.
   const tree = node.kind === 'element' ? treeFor(state, owner) : undefined;
-  const rising = !!tree && !!activeScrollMotion(owner.kind, tree, node, isAppearPreset(node.appear));
+  const rising = !!tree && !!activeScrollMotion(owner.kind, tree, node, false);
   return (
     <>
       <Field
@@ -314,7 +317,9 @@ export function EntranceField({
         hint={
           <>
             {entranceWords(resolved)}
-            <span className="field-hint-note">{rising ? SCROLL_HINT : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
+            <span className="field-hint-note">
+              {rising ? (isAppearPreset(node.appear) ? BOTH_HINT : SCROLL_HINT) : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}
+            </span>
           </>
         }
         action={
