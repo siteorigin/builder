@@ -81,6 +81,7 @@ await holds(box, DEFAULT, 'Undo takes the distance back');
 await eventually(async () => assert.equal(await distance.inputValue(), '24', 'the field shows the saved distance'));
 await project('edit-redo');
 await holds(box, { ...DEFAULT, distance: 40 }, 'Redo puts it back');
+await eventually(async () => assert.equal(await distance.inputValue(), '40', 'the field shows the distance put back'));
 await win.locator('#dock-panel-inspect').screenshot({ path: join(SHOTS, 'scroll-motion-inspector.png') });
 
 step('Preview plays the saved rise as the page scrolls');
@@ -95,26 +96,53 @@ await eventually(
     ),
   20000
 );
-/** Scrolls so `progress` of the container's entry has passed (0 its top at the screen's bottom edge), then reads how far down it sits. */
+/**
+ * Scrolls so about `progress` of the container's entry has passed (0 its top at the screen's bottom edge, 1 its bottom),
+ * then reads where the scroll actually put it and how far below its place it sits.
+ */
 const at = (progress) =>
   content.evaluate(
     async ([id, progress]) => {
       const el = document.querySelector(`.so-n-${id}`);
-      const shift = () => Number((getComputedStyle(el).translate.split(' ')[1] ?? '0px').replace('px', '')) || 0;
-      const top = el.getBoundingClientRect().top + scrollY - shift();
-      scrollTo({ top: top - innerHeight + progress * el.offsetHeight, behavior: 'instant' });
+      const shift = () => {
+        const t = getComputedStyle(el).translate;
+        if (t === 'none') return 0;
+        const m = /^(-?[\d.]+)px(?: (-?[\d.]+)px)?$/.exec(t);
+        if (!m) throw new Error(`unexpected translate: ${t}`);
+        return Number(m[2] ?? 0);
+      };
+      const place = () => el.getBoundingClientRect().top - shift();
+      scrollTo({ top: place() + scrollY - innerHeight + progress * el.offsetHeight, behavior: 'instant' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      return { animation: getComputedStyle(el).animationName, dy: shift() };
+      return {
+        animation: getComputedStyle(el).animationName,
+        distance: getComputedStyle(el).getPropertyValue('--so-rise-distance').trim(),
+        reached: (innerHeight - place()) / el.offsetHeight,
+        dy: shift()
+      };
     },
     [box, progress]
   );
-await eventually(async () => assert.match((await at(0.4)).animation, /rise/, 'the container has its rise'), 20000);
-const early = await at(0.05);
-const later = await at(0.5);
-const done = await at(2);
-assert.ok(early.dy > later.dy && later.dy > done.dy - 0.5, `it rises as the page scrolls (${early.dy}, ${later.dy}, ${done.dy})`);
-assert.ok(early.dy > 30 && early.dy <= 40, `it starts most of its 40px below its place (${early.dy})`);
-assert.ok(Math.abs(done.dy) < 0.5, `once in view it sits in its place (${done.dy})`);
+// The rise as the saved one draws it: 40px below its place until its entry starts, in place from 80% of it on.
+const expected = (reached) => 40 * (1 - Math.min(1, Math.max(0, reached / 0.8)));
+await content.evaluate(() => document.fonts.ready);
+await eventually(async () => {
+  const r = await at(0.4);
+  assert.match(r.animation, /rise/, 'the container has its rise');
+  assert.equal(r.distance, '40px', 'the preview has the saved distance');
+}, 20000);
+await eventually(async () => {
+  const samples = [];
+  for (const progress of [-0.5, 0.1, 0.5, 2, 0.5]) samples.push(await at(progress));
+  for (const r of samples)
+    assert.ok(
+      Math.abs(r.dy - expected(r.reached)) < 2,
+      `at ${r.reached.toFixed(2)} of its entry it sits ${r.dy}px down, not ${expected(r.reached)}`
+    );
+  assert.ok(samples[0].dy > 38, `before its entry it waits its whole distance down (${samples[0].dy})`);
+  assert.ok(Math.abs(samples[3].dy) < 0.5, `once in view it sits in its place (${samples[3].dy})`);
+  assert.ok(Math.abs(samples[4].dy - samples[2].dy) < 1, 'scrolled back up, it follows the scroll the other way');
+}, 15000);
 await win.screenshot({ path: join(SHOTS, 'scroll-motion-preview.png') });
 await win.getByRole('radio', { name: 'Edit' }).first().click();
 
@@ -124,6 +152,8 @@ await row.click();
 await motion.waitFor();
 await motion.selectOption('');
 await holds(box, undefined, 'the rise is removed');
+await eventually(async () => assert.equal(await motion.inputValue(), '', 'the Inspector shows no scroll motion'));
+assert.equal(await distance.count(), 0, 'and no distance');
 await project('edit-undo');
 await holds(box, { ...DEFAULT, distance: 40 }, 'Undo brings it back');
 await project('edit-redo');
