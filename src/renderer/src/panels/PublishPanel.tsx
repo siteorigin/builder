@@ -116,6 +116,7 @@ import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv'
 import { PublishScripts } from './PublishScripts';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishPreview } from './PublishPreview';
+import { PublishDestinations } from './PublishDestinations';
 import { passwordProtected } from '@shared/site-visibility';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 import { PublishRollback } from './PublishRollback';
@@ -2153,6 +2154,15 @@ export function PublishPanel({
               onPreview={() => onPublish({ intent: { kind: 'preview' } })}
               onPromote={(deployId) => onPublish({ intent: { kind: 'promote', deployId } })}
               onDiscard={(deployId) => void hosting.discardPreview(deployId)}
+            />
+          )}
+          {/* Named destinations (#4559): Staging and the like, published apart from Production. */}
+          {!(changing && boundReady) && binding.provider !== 'web-server' && (
+            <PublishDestinations
+              binding={binding}
+              mode={mode}
+              connections={connections ?? null}
+              disabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget}
             />
           )}
           <PublishVisitorAccess

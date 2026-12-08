@@ -27,6 +27,8 @@ import { api, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { cancelHostingRun, forgetHostingOutcome, hostingStageText, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
+import { cancelDestinationRun, forgetDestinationOutcome, publishToDestination } from '../lib/destination-run';
+import type { PublishDestinationStatus } from '@shared/api';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
 import {
   publishButtonLabel,
@@ -343,6 +345,68 @@ function SiteAddress({
   );
 }
 
+/** What a destination's row says of it: its own publish under way or come to, else its state from its own receipt. */
+function destinationLine(row: PublishDestinationStatus, run: State['destinationRun']): string {
+  const mine = run?.destinationId === row.id ? run : null;
+  if (mine?.busy) return mine.stopping ? 'Canceling the publish…' : 'Publishing…';
+  if (mine?.outcome?.kind === 'published') return mine.outcome.upToDate ? 'Already up to date' : 'Published just now';
+  if (mine?.outcome) return mine.outcome.message;
+  const when = row.publishedAt ? publishedDay(row.publishedAt) : null;
+  if (row.state === 'never') return `Not published yet, publishes to ${row.site} on ${row.host}`;
+  if (row.state === 'live') return when ? `Up to date, published ${when}` : 'Up to date';
+  return when ? `Has edits that aren’t published to it, last published ${when}` : 'Has edits that aren’t published to it';
+}
+
+/**
+ * The named destinations (#4559), after Production in the Publish menu: each with its own state, address and time of
+ * its last publish, and its own Publish. Publishing to one never changes what the live site serves.
+ */
+function DestinationRows({ rows, readOnly }: { rows: readonly PublishDestinationStatus[]; readOnly: boolean }) {
+  const run = useStore((s) => s.destinationRun);
+  const hosting = useStore((s) => !!s.hostingRun?.busy);
+  const busy = hosting || !!run?.busy;
+  useEffect(() => () => forgetDestinationOutcome(), []);
+  return (
+    <div className="publish-popover-destinations" data-testid="publish-popover-destinations">
+      <h3 className="publish-popover-section">Destinations</h3>
+      <ul>
+        {rows.map((row) => {
+          const mine = run?.destinationId === row.id ? run : null;
+          const failed = mine?.outcome?.kind === 'failed';
+          const url = mine?.outcome?.kind === 'published' && mine.outcome.url ? mine.outcome.url : row.url;
+          return (
+            <li key={row.id} className="publish-popover-destination" data-testid="publish-popover-destination" data-state={row.state}>
+              <span className="publish-popover-when-row">
+                <strong>{row.name}</strong>
+                {mine?.busy ? (
+                  <button type="button" className="link-btn" disabled={mine.finalizing || mine.stopping} onClick={cancelDestinationRun}>
+                    Cancel publish
+                  </button>
+                ) : (
+                  !readOnly && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      aria-disabled={busy || undefined}
+                      onClick={() => !busy && void publishToDestination(row.id, row.name)}
+                    >
+                      Publish to {row.name}
+                    </button>
+                  )
+                )}
+              </span>
+              <span className={failed ? 'scope-note danger publish-popover-note' : 'share-quiet publish-popover-line'} role={failed ? 'alert' : undefined}>
+                {destinationLine(row, run)}
+              </span>
+              {url && <SiteAddress url={url} primary={false} />}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function PublishPopover({
   id,
   trigger,
@@ -360,6 +424,8 @@ function PublishPopover({
   const run = useStore(shownRun);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const status = useStore((s) => s.snapshot?.publishStatus ?? null);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const destinations = status?.destinations ?? [];
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const onTrigger = (t: Node) => triggers.some((r) => r.current?.contains(t));
   const close = (back: boolean) => {
@@ -681,6 +747,7 @@ function PublishPopover({
         )}
         {run && !said && !outcome && <p className="share-quiet publish-popover-line">Nothing to show.</p>}
         {/* The site as it stands (#2898): from the state, without publishing. */}
+        {site && destinations.length > 0 && <h3 className="publish-popover-section">Production</h3>}
         {site && (
           <div className="publish-popover-outcome" data-testid="publish-popover-site">
             <span className="publish-popover-when-row">
@@ -716,6 +783,8 @@ function PublishPopover({
               ))}
           </div>
         )}
+        {/* Named destinations (#4559), after Production, each tracked on its own. */}
+        {site && destinations.length > 0 && <DestinationRows rows={destinations} readOnly={readOnly} />}
       </div>
       {/* What the dialog lists as worth checking (#2898), counted by kind; Review opens it at the first. */}
       {review.length > 0 && !problem && (

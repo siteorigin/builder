@@ -472,6 +472,11 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     const r = started.value;
     if (!r) return { kind: 'gone' };
     if ('stop' in r) return { kind: 'stopped', ...(stopped = r) };
+    // A destination's (#4559) is never asked for here: lib/destination-run.ts publishes to one.
+    if (r.ok && 'destination' in r) {
+      say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [] });
+      return { kind: 'gone' };
+    }
     // A preview (#3882): nothing went live, so nothing is said to be online.
     if (r.ok && 'preview' in r) {
       say({

@@ -1418,6 +1418,8 @@ export interface HostingPreviewPublished {
 export interface HostingDestinationPublished {
   ok: true;
   destination: HostingDestination;
+  /** Nothing was sent: the website builds the same as what the destination's own target still serves. */
+  upToDate?: true;
   receiptSaved: boolean;
   warnings: string[];
   notes: ExportNote[];
@@ -1516,6 +1518,19 @@ export interface HostingPublishRequest {
    * when the project still builds the same website. Left out: an ordinary publish to the live site.
    */
   intent?: HostingPublishIntent;
+}
+
+/**
+ * A publish to a named destination (#4559): the way of publishing, `id`, `published`, `publicUrl` and `checked` as a
+ * publish to Production's, and the destination by its ID. Nothing Production alone is published with goes with it.
+ */
+export interface HostingDestinationPublishRequest {
+  mode: HostingPublishMode;
+  id?: string;
+  published?: string[];
+  publicUrl?: string;
+  checked?: number;
+  intent: { kind: 'destination'; destinationId: string };
 }
 
 /** Discard the target's preview (#3882): the binding's ID and the preview's deployment, so an older one is never what goes. */

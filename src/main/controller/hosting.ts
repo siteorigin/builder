@@ -3522,6 +3522,7 @@ export class HostingPublishing {
           outcome.result = {
             ok: true,
             destination: dest,
+            upToDate: true,
             receiptSaved: true,
             warnings: shown.map((n) => n.message),
             notes: shown,

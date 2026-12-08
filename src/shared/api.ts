@@ -1,4 +1,5 @@
 import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
+import type { HostingDestinationPublishRequest } from './hosting';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
@@ -4768,7 +4769,7 @@ export interface BuilderApi {
      * uploaded, and recorded once the provider confirms it. With `id`, its stages are sent as `hosting:progress` events
      * carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
      */
-    hostingPublish(request: HostingPublishRequest): Promise<HostingPublishOutcome>;
+    hostingPublish(request: HostingPublishRequest | HostingDestinationPublishRequest): Promise<HostingPublishOutcome>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
     /**
