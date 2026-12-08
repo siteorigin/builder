@@ -60,6 +60,7 @@ import {
   sameShape,
   sameSplit,
   sharesPercent,
+  sharesText,
   shownSpacing,
   sizeDecls,
   sizeKind,
@@ -463,6 +464,8 @@ export function SpacingHandles({
     const all = gutters(layout, edges, rtl);
     // The selected box's border box across the page, in frame pixels: what lines up with the column grid (#4901).
     const border = { left: layout.box.x, right: layout.box.x + layout.box.width };
+    // A width that takes in its padding and border is never narrower than they are: no grid span below that.
+    const floor = layout.width && !layout.width.content ? pd.left + pd.right + bd.left + bd.right : 0;
     // Each layout handle takes the nearest place along its gutter or edge that leaves every handle already drawn
     // reachable: the one being dragged first, then padding and margin, then dividers, gaps and widths. One with no
     // room left is not drawn.
@@ -532,7 +535,9 @@ export function SpacingHandles({
             },
             decls: (v) => splitDecls(String(v.value)),
             media: splitMedia(scope),
-            unchanged: (v) => sameSplit(gridTemplateShares(v.value), split.shares),
+            // A divider snapped onto the grid's line saves the shares that put it there, however near the ones it had.
+            unchanged: (v) =>
+              v.grid ? String(v.value) === sharesText(split.shares) : sameSplit(gridTemplateShares(v.value), split.shares),
             text: (v) => splitLabel(gridTemplateShares(v.value) ?? [], v.grid),
             split
           },
@@ -606,7 +611,7 @@ export function SpacingHandles({
     const wr = width && widthReach(layout, edges);
     if (width && wr) {
       // Its min width holds it wider than a grid span below it (one the page cannot say, no narrower than it is).
-      const minWidth = Math.min(wr.start, layout.width?.min ?? wr.start);
+      const minWidth = Math.min(wr.start, Math.max(floor, layout.width?.min ?? wr.start));
       // Both edges move: each is marked, so the one not held is seen to move too.
       const edgeMarks = [box.left, box.left + box.width].map((x) => ({ left: x, top: box.top, width: 0, height: box.height }));
       for (const side of ['left', 'right'] as const) {
@@ -647,7 +652,11 @@ export function SpacingHandles({
               // Both edges move, so only an even span about its centre lands both on the column grid (#4901).
               const on =
                 grid && !exact
-                  ? widthGridValue(grid, border, wr.start, side, 2, px, { least: minWidth, most: wr.most, short: true })
+                  ? widthGridValue(grid, border, wr.start, side, 2, px, {
+                      least: minWidth,
+                      most: wr.most,
+                      full: (at) => widthDragValue(at, stops, exact, wr)
+                    })
                   : null;
               return on ?? widthDragValue(px, stops, exact, wr);
             },
@@ -802,13 +811,14 @@ export function SpacingHandles({
           travelFor: (px) => ((px - sizeW.start) * z * grow) / sizeW.factor,
           reach: (travel, zm, stops, exact, grid) => {
             const px = draggedSize(sizeW.start, travel * sizeW.factor, zm, grow);
-            // Its moving edge on a column's edge where one is near (#4901); a max width short of its container.
+            // Its moving edge on a column's edge where one is near (#4901); a max width out at its container's width as
+            // the drag's own rules leave it there.
             const on =
               grid && !exact
                 ? widthGridValue(grid, border, sizeW.start, sizeW.side, sizeW.factor, px, {
-                    least: sizeW.least,
+                    least: Math.min(sizeW.start, Math.max(sizeW.least, floor)),
                     most: sizeW.most,
-                    short: sizeW.property === 'maxWidth'
+                    ...(sizeW.property === 'maxWidth' ? { full: (at: number) => widthSizeValue(sizeW, at, stops, exact) } : {})
                   })
                 : null;
             return on ?? widthSizeValue(sizeW, px, stops, exact);
@@ -1381,6 +1391,13 @@ export function SpacingHandles({
 
   // Whatever takes the handles away (another selection, size, zoom or page; the frame restarting) ends the drag.
   useEffect(() => () => cancel(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The grid shown or hidden, or Snap turned on or off, while the pointer holds a handle still: the page, the readout
+  // and what a release saves follow it at once (#4901).
+  // Keyed by the grid's lines, as the canvas lays it out again on each render.
+  const gridKey = snapGrid ? [snapGrid.left, snapGrid.width, snapGrid.gutter, snapGrid.columns.length].join() : '';
+  useEffect(() => {
+    if (drag.current && !drag.current.keyboard) update();
+  }, [gridKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The handle being dragged stays while its own preview moves things about (a stack wrapping onto another line can
   // take its gutter away), so the pointer it holds is not lost.

@@ -364,8 +364,9 @@ export function widthDragValue(
  * What a width drag to `px` writes where its edge snaps to the column grid (#4901): the box's border box when the
  * press began (`border`, frame pixels), its width then in the box the property sizes (`start`), the edge that moves
  * and whether both do (`factor` 2). The width that puts the edge on a column's edge within GRID_MAGNET, in whole
- * pixels between `least` and `most`; with `short`, only one narrower than `most` (a max width out at its container's
- * width leaves the box as it is). Null where no column edge is that near, so the drag snaps as it would without a grid.
+ * pixels between `least` and `most`. With `full` (a max width, which out at its container's width leaves the box as
+ * it is), a drag at or past `most` is left to the drag's own rules, and a grid span as wide as `most` is what `full`
+ * writes there. Null where no column edge is that near, so the drag snaps as it would without a grid.
  */
 export function widthGridValue(
   grid: ColumnGridLayout,
@@ -374,18 +375,20 @@ export function widthGridValue(
   side: 'left' | 'right',
   factor: 1 | 2,
   px: number,
-  reach: { least: number; most: number; short?: boolean }
+  reach: { least: number; most: number; full?: (px: number) => DragValue }
 ): DragValue | null {
   if (!finite(px) || !finite(start)) return null;
+  if (reach.full && px >= reach.most - 0.5) return null;
   // The border box is wider than the box the property sizes by its padding and border, where those are left out.
   const extra = Math.max(0, border.right - border.left - start);
   const least = Math.ceil(reach.least - 1e-6);
-  const most = reach.short ? reach.most - 0.5 : Math.floor(reach.most + 1e-6);
-  const s = snapWidth(grid, border, side, factor, px + extra, { least: least + extra, most: most + extra });
+  const s = snapWidth(grid, border, side, factor, px + extra, { least: least + extra, most: reach.most + 0.5 + extra });
   if (!s) return null;
+  const snap = { lines: s.lines, cols: s.cols, span: s.span };
+  if (reach.full && s.width - extra >= reach.most - 0.5) return { ...reach.full(reach.most), grid: snap };
   const whole = Math.round(s.width - extra);
-  if (whole < least || whole > most) return null;
-  return { value: whole === 0 ? '0' : `${whole}px`, px: whole, grid: { lines: s.lines, cols: s.cols, span: s.span } };
+  if (whole < least || whole > Math.floor(reach.most + 1e-6)) return null;
+  return { value: whole === 0 ? '0' : `${whole}px`, px: whole, grid: snap };
 }
 
 /** The HUD's words for a width: the columns it spans where it snapped to the grid, and how wide they are ("5 cols
@@ -990,17 +993,17 @@ export function splitGridValue(
   const s = snapSplit(grid, { ...pair, rtl }, (a + d) / (a + b), MIN_SPLIT);
   if (!s) return null;
   const snap = { lines: s.lines, cols: s.cols };
+  // Already on that line, to the pixel: the columns stay as they are. A divider a pixel off moves onto it.
+  if (Math.abs(s.share * (a + b) - a) < 0.5) return { value: sharesText(shares), shares: [...shares], grid: snap };
   const next = splitAt(shares, index, s.share, round4);
-  // Already on that line, as near as a save would tell: the columns stay as they are.
-  if (!next || sameSplit(next.shares, shares)) return { value: sharesText(shares), shares: [...shares], grid: snap };
-  return { ...next, grid: snap };
+  return next && { ...next, grid: snap };
 }
 
-/** The HUD's words for column sizes: the grid's columns either side where the divider snapped to them ("5 and 7 cols
- *  (42%, 58%)"), else each column's part of the row. */
+/** The HUD's words for column sizes: the grid's columns either side where the divider of two snapped to them ("5 and
+ *  7 cols (42%, 58%)"), else each column's part of the row. */
 export function splitLabel(shares: number[], grid?: { cols: number[] }): string {
   const parts = sharesPercent(shares);
-  return grid?.cols.length === 2 ? `${grid.cols[0]} and ${colsText(grid.cols[1])} (${parts})` : parts;
+  return grid?.cols.length === 2 && shares.length === 2 ? `${grid.cols[0]} and ${colsText(grid.cols[1])} (${parts})` : parts;
 }
 
 /** Whether two splits lay columns out alike: the same parts, and (where they do not fill the grid) the same total. */

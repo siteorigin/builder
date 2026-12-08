@@ -64,14 +64,19 @@ export function snapWidth(
   for (const e of edges) {
     let lo: number;
     let hi: number;
+    // The grid lines the box's edges land on: the column edges themselves, as the grid draws them.
+    let lines: number[];
     if (factor === 2) {
-      // Each edge mirrored across the centre: the box's left and right edges for that width.
+      // Each edge mirrored across the centre: the box's left and right edges for that width, the mirror a column edge
+      // too.
       const half = Math.abs(e - centre);
       [lo, hi] = [centre - half, centre + half];
       const other = e < centre ? hi : lo;
-      if (!edges.some((x) => Math.abs(x - other) <= ON_LINE)) continue;
-    } else if (side === 'right') [lo, hi] = [box.left, e];
-    else [lo, hi] = [e, box.right];
+      const match = edges.find((x) => Math.abs(x - other) <= ON_LINE);
+      if (match === undefined) continue;
+      lines = [Math.min(e, match), Math.max(e, match)];
+    } else if (side === 'right') [lo, hi, lines] = [box.left, e, [e]];
+    else [lo, hi, lines] = [e, box.right, [e]];
     const width = hi - lo;
     if (!(width > 0) || width < range.least - 1e-6 || width > range.most + 1e-6) continue;
     // How far the moving edge is from where the pointer would put it.
@@ -79,7 +84,7 @@ export function snapWidth(
     if (d < gap) {
       gap = d;
       const n = columnsBetween(grid, lo, hi);
-      best = { width, lines: factor === 2 ? [lo, hi] : [side === 'right' ? hi : lo], cols: n === null ? [] : [n], span: width };
+      best = { width, lines, cols: n === null ? [] : [n], span: width };
     }
   }
   return best;
@@ -113,9 +118,10 @@ export function snapSplit(
     const d = Math.abs(first - raw * room);
     if (d < off) {
       off = d;
-      // Each column's own stretch, left to right, to count the grid's columns it covers.
-      const near = g - (sign * grid.gutter) / 2;
-      const far = g + (sign * grid.gutter) / 2;
+      // Each column's own stretch, left to right, as the page lays it out (its own gap either side of the divider), to
+      // count the grid's columns it covers: none where its edges miss the grid's.
+      const near = g - (sign * gap) / 2;
+      const far = g + (sign * gap) / 2;
       const spans: Array<[number, number]> = [
         [Math.min(from, near), Math.max(from, near)],
         [Math.min(far, to), Math.max(far, to)]

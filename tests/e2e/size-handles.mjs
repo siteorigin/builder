@@ -153,7 +153,7 @@ try {
   assert.match(measured.history.undoLabel, /^Set max width/);
   await eventually(async () => assert.equal(await previews(), 0, 'the preview is handed over to the saved style'), 15000);
   await undo();
-  const unmeasured0 = await landed(measured, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
+  await landed(measured, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
 
   step('with the column grid shown and Snap to grid on, the right edge snaps to a column’s edge and lights it (#4901)');
@@ -183,15 +183,28 @@ try {
   assert.match(await hud.innerText(), /Max width\s*(\d+ cols? \(\d+ px\)|\d+px)/);
   await win.screenshot({ path: join(OUT, 'heading-grid-snap.png') });
 
-  step('Alt or Option during the same drag lets it go off the grid to the pixel');
+  step('Alt or Option during the same drag lets it go off the grid to the pixel; let go, it snaps back, and a release saves it');
   const { x: hx, y: hy } = await centre('layout-size-width-right');
   await win.keyboard.down('Alt');
+  // The pointer to 2 page pixels past the column's edge: exact, the edge follows it there.
   await win.mouse.move(hx + 2 * z, hy, { steps: 2 });
   await eventually(async () => assert.equal(await guide.count(), 0, 'no guide while exact'));
   await eventually(async () => assert.match(await hud.innerText(), /Exact pixels/));
+  await eventually(async () => {
+    const off = ((await rightEdge()) - target) / z;
+    assert.ok(Math.abs(off - 2) <= 1, `the edge is 2px past the column’s edge (${off})`);
+  });
   await win.keyboard.up('Alt');
-  await win.keyboard.press('Escape');
+  await eventually(async () => assert.equal(await guide.count(), 1, 'the guide is back without Alt'));
+  await eventually(async () => assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'back on the column’s edge'));
+  const unsnapped = await snap();
   await win.mouse.up();
+  const snapped = await landed(unsnapped, (s) => assert.match(String(stylesOf(s, ids.heading).maxWidth), /^\d+px$/));
+  assert.equal(applied(snapped).length, applied(unsnapped).length + 1, 'one history entry');
+  await eventually(async () => assert.equal(await previews(), 0), 15000);
+  assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'saved on the column’s edge');
+  await undo();
+  await landed(snapped, (s) => assert.equal(stylesOf(s, ids.heading).maxWidth, undefined));
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading, 'the heading is back as it was'));
 
   step('with the grid hidden, the same drag snaps as it did without it');
@@ -206,9 +219,7 @@ try {
   await win.keyboard.press('Escape');
   await win.mouse.up();
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
-  await win.waitForTimeout(300);
   const unmeasured = await snap();
-  assert.equal(unmeasured.revision, unmeasured0.revision, 'nothing is saved');
 
   step('select the image: a corner, a right edge and a bottom edge, none over another handle');
   await selectLayer('Photo');
