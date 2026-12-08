@@ -32,6 +32,12 @@ export const CONVERT_NOT_STILL = 'Only a single still JPEG, PNG, WebP or AVIF pi
 /** The worker's reason for refusing to convert a picture whose file holds more than the one picture a conversion keeps (holdsMorePictures). */
 export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, which a conversion would leave out.';
 
+/**
+ * How long an SVG's check may take in the worker (#4282). One made to be slow to read is stopped (the limit reaches into a
+ * regular expression still running) and refused as too complex, leaving the worker free for the requests behind it.
+ */
+export const SVG_CHECK_MS = 1000;
+
 /** The longest side of a web-sized copy: sharp on a large, high-density screen, and far lighter than a camera original. */
 export const WEB_EDGE = 2560;
 
@@ -273,7 +279,7 @@ export interface VariantClient {
   woff2(buf: Buffer): Promise<FileCheck<Buffer>>;
   /** A WOFF or WOFF2 font's family, weight and style, as fontInfo reads them. Never rejects. */
   fontInfo(buf: Buffer): Promise<FileCheck<FontInfo>>;
-  /** An SVG rebuilt from its allowlist, as sanitizeSvg makes it, within `checkMs` when given. Never rejects. */
+  /** An SVG rebuilt from its allowlist, as sanitizeSvg makes it, within `checkMs` (SVG_CHECK_MS unless given). Never rejects. */
   sanitizeSvg(buf: Buffer, checkMs?: number): Promise<FileCheck<string>>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
@@ -595,7 +601,9 @@ export function createVariantClient(
           : { ok: false, reason: r && !r.ok && r.unreadable ? r.error : 'The picture could not be checked.' }
       ),
     woff2: (buf) =>
-      request({ kind: 'woff2', data: bytes(buf), mime: 'font/ttf', width: 0 }).then((r) =>
+      // Counted as a pixel for each byte: the font, its tables copied out and Brotli's work on them are held at once, so
+      // one near the 64 MB limit has the worker to itself.
+      request({ kind: 'woff2', data: bytes(buf), mime: 'font/ttf', width: 0 }, buf.length).then((r) =>
         r?.ok && r.woff2 ? { ok: true as const, value: toBuffer(r.woff2) } : checkFailed(r)
       ),
     fontInfo: (buf) =>
@@ -603,7 +611,7 @@ export function createVariantClient(
         r?.ok && r.font ? { ok: true as const, value: r.font } : checkFailed(r)
       ),
     sanitizeSvg: (buf, checkMs) =>
-      request({ kind: 'svg', data: bytes(buf), mime: 'image/svg+xml', width: 0, ...(checkMs ? { checkMs } : {}) }).then((r) =>
+      request({ kind: 'svg', data: bytes(buf), mime: 'image/svg+xml', width: 0, checkMs: checkMs ?? SVG_CHECK_MS }).then((r) =>
         r?.ok && typeof r.svg === 'string' ? { ok: true as const, value: r.svg } : checkFailed(r)
       ),
     opaque: (buf, mime, pixels) =>

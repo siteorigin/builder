@@ -6,7 +6,7 @@
  * anything else is the worker failing.
  */
 import { runInNewContext } from 'node:vm';
-import type { VariantReply, VariantRequest } from './media-client';
+import { SVG_CHECK_MS, type VariantReply, type VariantRequest } from './media-client';
 import { fontInfo } from './media';
 import { sanitizeSvg } from './svg';
 import { DesktopFontError, sfntToWoff2 } from './woff2';
@@ -34,8 +34,7 @@ export async function handleFileCheck(m: VariantRequest): Promise<VariantReply |
   let markup = '';
   try {
     // A time limit stops the check even inside a regular expression still running, and the worker carries on.
-    if (m.checkMs) runInNewContext('check()', { check: () => void (markup = sanitizeSvg(buf)) }, { timeout: m.checkMs });
-    else markup = sanitizeSvg(buf);
+    runInNewContext('check()', { check: () => void (markup = sanitizeSvg(buf)) }, { timeout: m.checkMs || SVG_CHECK_MS });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return refused('it is too complex', { timedOut: true });
     return refused((e as Error).message);

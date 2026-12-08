@@ -6,16 +6,21 @@
 import { EventEmitter } from 'node:events';
 import type { VariantRequest } from '../../src/main/project/media-client';
 
-/** What the workers were asked for, in order (each request's kind, 'variants' when it names none), and whether they fail. */
-export const inlineMedia: { kinds: string[]; fail: boolean } = { kinds: [], fail: false };
+/**
+ * What the workers were asked for, in order (each request's kind, 'variants' when it names none), whether they fail, and
+ * a promise each answer waits for while it is set.
+ */
+export const inlineMedia: { kinds: string[]; fail: boolean; held: Promise<void> | null } = { kinds: [], fail: false, held: null };
 
 export class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
     inlineMedia.kinds.push(m.kind ?? 'variants');
     // A worker that fails says nothing of the file, as one that crashed or stalled would not.
     if (inlineMedia.fail) return void queueMicrotask(() => this.emit('message', { id: m.id, ok: false, error: 'the worker failed' }));
+    const held = inlineMedia.held;
     void import('../../src/main/project/image-variants')
       .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then(async (r) => (held && (await held), r))
       .then((r) => this.emit('message', r));
   }
   kill() {

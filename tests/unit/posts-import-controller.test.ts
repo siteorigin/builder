@@ -47,14 +47,18 @@ const env = vi.hoisted(() => ({
     | undefined
     | { members: Map<string, { bytes: Buffer; version: string }>; opens: number; reads: string[]; closed: number; holdRead?: Promise<void> }
 }));
-vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
-  BrowserWindow: class {},
-  shell: { showItemInFolder: () => undefined },
-  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
-  utilityProcess: { fork: () => undefined }
-}));
+// The media worker, which checks fonts and SVGs (#4282), runs here in this process.
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return {
+    app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+    BrowserWindow: class {},
+    shell: { showItemInFolder: () => undefined },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+    utilityProcess: { fork: (path: string) => (/media-worker/.test(path) ? new InlineMediaWorker() : undefined) }
+  };
+});
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');

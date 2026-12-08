@@ -78,6 +78,8 @@ describe('the client’s file checks', () => {
       expect(await c.fontInfo(await sfntToWoff2(OTF))).toEqual({ ok: true, value: await fontInfo(await sfntToWoff2(OTF)) });
       expect(await c.sanitizeSvg(SVG)).toEqual({ ok: true, value: sanitizeSvg(SVG) });
       expect(await c.sanitizeSvg(SLOW, 200)).toEqual({ ok: false, error: 'it is too complex', timedOut: true });
+      // Every check has a time limit, SVG_CHECK_MS unless it is given another, so a slow SVG never holds the worker.
+      expect(await c.sanitizeSvg(SLOW)).toEqual({ ok: false, error: 'it is too complex', timedOut: true });
     } finally {
       c.stop();
     }

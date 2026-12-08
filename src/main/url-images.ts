@@ -32,12 +32,6 @@ const LOCAL =
 /** A page where a picture was expected: the commonest mistake, pasting the address of the page an image is on. */
 const A_PAGE = 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.';
 const PAGE_START = /^\uFEFF?\s*<(?:!doctype\s+html|html)[\s>]/i;
-/**
- * How long an SVG may take to check, in the media worker (#4282). One made to be slow to read would hold up the worker,
- * here and again when the importer reads it, so it is stopped (the limit reaches into a regular expression still
- * running) and refused.
- */
-const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
 const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
 /** The importer's fetcher: each name checked as each connection is made (safeFetch, through sources/fetch-image.ts). */
@@ -75,7 +69,8 @@ async function pictureIn(bytes: Buffer, mime: string, url: string): Promise<{ ex
     if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(head))
       return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
-    const checked = await sanitizeSvgInWorker(bytes, SVG_CHECK_MS);
+    // Checked in the media worker (#4282), where one made to be slow to read is stopped at SVG_CHECK_MS and refused.
+    const checked = await sanitizeSvgInWorker(bytes);
     if (checked.ok) return { ext: '.svg' };
     if (checked.timedOut) return { problem: 'This SVG is too complex to import.' };
     if (checked.error) return { problem: `This SVG can’t be imported: ${checked.error.replace(/\.$/, '')}.` };
@@ -148,7 +143,8 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     };
     const got = await Promise.race([(opts.fetchImage ?? platformFetchImage)(url, MAX_PHOTO_BYTES, ended, check), over]);
     const bytes = got.bytes ? Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength) : Buffer.alloc(0);
-    const picture = await pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop);
+    // An SVG's check is waited for in the media worker: a release or the time limit meanwhile keeps nothing.
+    const picture = await Promise.race([pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop), over]);
     if ('problem' in picture) return { url, problem: picture.problem };
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, fileName(url, picture.ext));

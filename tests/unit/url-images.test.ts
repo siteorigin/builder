@@ -373,6 +373,27 @@ describe('the folder downloaded images are kept in', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  it('keeps no SVG released while the media worker is still checking it (#4282)', async () => {
+    const root = temp();
+    const pasted = new PastedImages(() => root);
+    const { fetchImage } = await web({ 'https://example.com/a.svg': { type: 'image/svg+xml', body: text(SVG) } });
+    let answer!: () => void;
+    inlineMedia.held = new Promise<void>((r) => (answer = r));
+    inlineMedia.kinds.length = 0;
+    try {
+      const off = pasted.fill('svg', (dir, signal) => downloadUrlImages(['https://example.com/a.svg'], dir, signal, { fetchImage }));
+      await vi.waitFor(() => expect(inlineMedia.kinds).toEqual(['svg']));
+      await pasted.release('svg');
+      expect(await off).toEqual([{ url: 'https://example.com/a.svg', problem: 'Canceled.' }]);
+    } finally {
+      answer();
+      inlineMedia.held = null;
+    }
+    // The worker's late answer keeps nothing either.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(readdirSync(root)).toEqual([]);
+  });
+
   it('takes no name twice, no name that is none, and no more batches than there is room for', async () => {
     const root = temp();
     const pasted = new PastedImages(() => root);

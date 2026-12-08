@@ -672,7 +672,8 @@ async function prepareBytes(
   const problem = mime.startsWith('image/') ? imageProblem(buf, mime) : buf.length ? null : 'empty';
   if (problem) throw refuse(unusableReason(problem, mime));
   if (mime === 'image/svg+xml') {
-    // Save a rebuilt, allowlisted SVG rather than the original bytes, made in the media worker (#4282).
+    // Save a rebuilt, allowlisted SVG rather than the original bytes, made in the media worker (#4282) within
+    // SVG_CHECK_MS: one made to be slow to read is refused as too complex.
     const clean = await mediaWorker.sanitizeSvg(buf);
     if (!clean.ok) {
       const reason = clean.error ?? 'it could not be checked. Try again';
@@ -2341,10 +2342,10 @@ export const fontInfoInWorker = async (data: Buffer): Promise<FontInfo> => {
 };
 
 /**
- * Check an SVG in the media worker (#4282), allowing it `checkMs`: its rebuilt markup, or why not (`timedOut` when it took
+ * Check an SVG in the media worker (#4282), within SVG_CHECK_MS: its rebuilt markup, or why not (`timedOut` when it took
  * longer). Never rejects.
  */
-export const sanitizeSvgInWorker = (data: Buffer, checkMs?: number): Promise<FileCheck<string>> => mediaWorker.sanitizeSvg(data, checkMs);
+export const sanitizeSvgInWorker = (data: Buffer): Promise<FileCheck<string>> => mediaWorker.sanitizeSvg(data);
 
 /**
  * End the media workers once they have nothing left to do (a project closed), so none waits out its idle time at
