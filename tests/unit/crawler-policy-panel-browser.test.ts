@@ -129,7 +129,8 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
 
     await page.locator('#site-crawler-PerplexityBot').selectOption('allow');
     await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Allowed here');
-    const overridden = (id: string) => page.locator(`[id="${id}"]`).evaluate((el) => !!el.closest('.crawler-row.overridden'));
+    const overridden = async (id: string) =>
+      (await page.locator('.crawler-row.overridden', { has: page.locator(`[id="${id}"]`) }).count()) > 0;
     expect(await overridden('site-crawler-PerplexityBot')).toBe(true);
     // The rest of the kind stays quiet, following its group.
     expect(await overridden('site-crawler-OAI-SearchBot')).toBe(false);
@@ -148,7 +149,7 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await open(customSite());
     const text = page.locator('#site-crawler-path-text');
     // The site's folders are offered to pick from.
-    const offered = await page.evaluate(() => [...document.querySelectorAll('datalist option')].map((o) => (o as HTMLOptionElement).value));
+    const offered = await page.evaluate<string[]>("[...document.querySelectorAll('datalist option')].map((o) => o.value)");
     expect(offered).toEqual(expect.arrayContaining(['/services/', '/thanks/']));
     await text.fill('/services');
     await expect.poll(() => page.locator('.crawler-path-draft').textContent()).toContain('Adds /services/');
