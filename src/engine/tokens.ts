@@ -393,13 +393,15 @@ export function resolvedTokenValue(
 }
 
 /** Whether a colour looks different in the dark palette and is used directly by a style: one value cannot be kept for both palettes. */
-export function darkBlocksKeep(state: ProjectState, t: TokenDef): boolean {
+export function darkBlocksKeep(state: ProjectState, t: TokenDef, directlyStyled?: ReadonlySet<string>): boolean {
   if (t.group !== 'color' || !state.tokens.darkOverrides) return false;
   try {
     if (JSON.stringify(resolvedTokenValue(state, t.id, 'dark')) === JSON.stringify(resolvedTokenValue(state, t.id))) return false;
   } catch {
     return false;
   }
+  // The styles stored values set directly, when worked out already for several styles at once.
+  if (directlyStyled) return directlyStyled.has(t.id);
   let direct = false;
   forEachTokenRef(state, (id, site) => {
     if (id === t.id && site.kind === 'style' && !site.start) direct = true;

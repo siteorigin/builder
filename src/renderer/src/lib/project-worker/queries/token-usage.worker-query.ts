@@ -1,6 +1,4 @@
 import { answers } from '../protocol';
-import { tokenUsage, tokenUsageQuery } from './token-uses';
+import { tokenUsageQuery, tokenUsageSteps } from './token-uses';
 
-export default answers(tokenUsageQuery, function* (_input, { state }) {
-  return tokenUsage(state);
-});
+export default answers(tokenUsageQuery, (_input, { state }) => tokenUsageSteps(state));

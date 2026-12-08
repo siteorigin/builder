@@ -26,34 +26,28 @@ interface Held<Output> {
   value: Output;
 }
 
+/** A surface's answer: none while the first is worked out, and whether it is the project's as it stands now. */
+export interface ProjectAnswer<Output> {
+  value: Output | undefined;
+  /** False while the answer shown is an earlier state's (or there is none yet) and the worker works out this one's. */
+  current: boolean;
+}
+
 /**
  * `query`'s answer for `state`, worked out by the editor's project worker (#4301) so a walk of the whole site never
- * holds up the editor while someone edits.
+ * holds up the editor, whether the surface is first shown or the project is being edited.
  *
- * Once a surface holds an answer for the open project, each change of it (or of the themes loaded) is asked of the
- * worker, and the answer held shows until the new one comes, a moment later. With nothing held yet for this opening
- * (the surface's first showing), for a state the editor's store does not hold, or when the worker cannot answer, the
- * answer is `compute(state)` here, as it was before: never a blank or a zero standing in for one not yet known.
+ * Each change of the open project (or of the themes loaded) is asked of the worker. The answer held shows until the new
+ * one comes, a moment later, marked not current; on the surface's first showing there is none until then. The editor
+ * works the answer out itself, as before, only for a state its store does not hold (a test's, a panel's own) with no
+ * answer held for the project open, and when the worker cannot answer.
  */
 export function useProjectAnswer<Output>(
   query: ProjectQuery<void, Output>,
-  state: ProjectState,
-  compute: (state: ProjectState) => Output,
-  walk: PerfWalk
-): Output;
-/** With no project (a panel's render before it has one), no answer. */
-export function useProjectAnswer<Output>(
-  query: ProjectQuery<void, Output>,
   state: ProjectState | null,
   compute: (state: ProjectState) => Output,
   walk: PerfWalk
-): Output | undefined;
-export function useProjectAnswer<Output>(
-  query: ProjectQuery<void, Output>,
-  state: ProjectState | null,
-  compute: (state: ProjectState) => Output,
-  walk: PerfWalk
-): Output | undefined {
+): ProjectAnswer<Output> {
   // A reload of the theme catalogue (#3781) changes no state, but the answer is read with the themes it brings.
   useStore((s) => s.packs);
   const packs = packsGeneration();
@@ -69,15 +63,18 @@ export function useProjectAnswer<Output>(
   });
 
   let h = state ? held.current : null;
-  const exact = !!h && h.state === state && h.packs === packs;
-  // Another state of the same opening: shown while the worker works out this one's.
-  const showable = exact || (!!h && !!key && h.opening === key.opening);
-  if (state && !showable) h = held.current = work(state);
+  const exact = !!h && h.state === state && h.packs === packs && (!key || h.opening === key.opening);
+  // An answer for the project open, while its next is worked out; also what a hidden panel's held-back state shows.
+  const sameOpening = !!h && !!live && h.opening === live.opening;
+  if (state && !exact && !sameOpening) {
+    if (key) h = null;
+    else h = held.current = work(state);
+  }
 
   useEffect(() => {
     if (!key) return;
     const now = held.current;
-    if (now && now.state === key.state && now.packs === key.packs) return;
+    if (now && now.opening === key.opening && now.state === key.state && now.packs === key.packs) return;
     const ask = new AbortController();
     void askFor(source, query, key, ask.signal).then((outcome) => {
       if (!outcome || ask.signal.aborted) return;
@@ -88,5 +85,5 @@ export function useProjectAnswer<Output>(
     // The key is the state, the opening and the themes; `query` and `compute` are the surface's own, fixed for it.
   }, [key?.opening, key?.state, key?.packs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return h?.value;
+  return { value: h?.value, current: exact };
 }

@@ -821,6 +821,69 @@ describe('a surface’s answer for the project as it stands (#4301)', () => {
   });
 });
 
+describe('a surface’s answer, asked of a worker that answers when told to (#4301)', () => {
+  /** A source whose open project and answers the test sets, a question at a time. */
+  function stub(key: { opening: string; state: ProjectState; packs: number } | null) {
+    const asked: Array<{ resolve(v: unknown): void; reject(e: unknown): void; signal?: AbortSignal }> = [];
+    const source: AnswerSource = {
+      ask: (_q, _input, options) => new Promise((resolve, reject) => void asked.push({ resolve, reject, signal: options?.signal })),
+      key: () => key
+    };
+    return {
+      source,
+      asked,
+      move(next: typeof key) {
+        key = next;
+      }
+    };
+  }
+  const KEY = { opening: 'w1', state: STARTED, packs: 1 };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('takes the answer that came, whole, and drops one that comes after the key moved on', async () => {
+    const on = stub(KEY);
+    const got = askFor(on.source, projectInfo, KEY, new AbortController().signal);
+    const info = { name: 'Riverside Studio' };
+    on.asked[0].resolve(info);
+    expect(await got).toEqual({ value: info });
+
+    const late = stub(KEY);
+    const dropped = askFor(late.source, projectInfo, KEY, new AbortController().signal);
+    late.move({ ...KEY, state: run(STARTED, setText(STARTED, 'Later words')) });
+    late.asked[0].resolve(info);
+    expect(await dropped).toBeNull();
+  });
+
+  it('asks again as often as the answer goes stale while the key holds, and passes its signal on', async () => {
+    const on = stub(KEY);
+    const go = new AbortController();
+    const got = askFor(on.source, projectInfo, KEY, go.signal);
+    for (let i = 0; i < 2; i++) {
+      on.asked[i].reject(new ProjectQueryError('stale', 'moved'));
+      await tick();
+    }
+    expect(on.asked).toHaveLength(3);
+    expect(on.asked.every((a) => a.signal === go.signal)).toBe(true);
+    on.asked[2].resolve({ name: 'x' });
+    expect(await got).toEqual({ value: { name: 'x' } });
+  });
+
+  it('gives up on a stale answer once only the opening moved, and on a close while the key still holds', async () => {
+    const moved = stub(KEY);
+    const gone = askFor(moved.source, projectInfo, KEY, new AbortController().signal);
+    moved.move({ ...KEY, opening: 'w2' });
+    moved.asked[0].reject(new ProjectQueryError('stale', 'moved'));
+    expect(await gone).toBeNull();
+    expect(moved.asked).toHaveLength(1);
+
+    const closing = stub(KEY);
+    const closed = askFor(closing.source, projectInfo, KEY, new AbortController().signal);
+    closing.asked[0].reject(new ProjectQueryError('closed', 'closed'));
+    expect(await closed).toBeNull();
+    expect(closing.asked).toHaveLength(1);
+  });
+});
+
 describe('the worker’s side', () => {
   const host = () => {
     const posted: FromWorker[] = [];

@@ -1,15 +1,19 @@
-import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts, type TokenUsePlaces } from '@engine/tokens';
+import {
+  cssVarTexts,
+  darkBlocksKeep,
+  forEachTokenRef,
+  literalTokenUses,
+  tokenPropUsageCounts,
+  tokenUsePlaces,
+  type TokenUsePlaces
+} from '@engine/tokens';
 import type { ProjectState } from '@shared/types';
 import { projectQuery } from '../protocol';
 
-/**
- * Where the project links to each site style (engine/tokens.ts tokenUsePlaces), for Site styles' "Set directly in this
- * project" (#4301): a walk of every page, shared part and component, worked out away from the editor's thread.
- */
-export const tokenUsePlacesQuery = projectQuery<void, Map<string, TokenUsePlaces>>('token-use-places');
-
-/** How the project uses each style, as Site styles' list of the project's own styles counts it. */
+/** How the project uses each site style, as Site styles names and counts it. */
 export interface TokenUsage {
+  /** Where the project links to each style (tokenUsePlaces), for "Set directly in this project" and Remove. */
+  places: Map<string, TokenUsePlaces>;
   /** Links to each style (tokenUsageCounts). */
   counts: Record<string, number>;
   /** Of those, the ones token properties hold, which can only move to another style (tokenPropUsageCounts). */
@@ -23,18 +27,43 @@ export interface TokenUsage {
   darkBlocked: string[];
 }
 
-/** How much the project uses each style (#4301), worked out away from the editor's thread. */
+/**
+ * How the project uses each style (#4301): walks of every page, shared part and component, worked out by the project
+ * worker away from the editor's thread, as one answer so the counts and the places they name are always one state's.
+ */
 export const tokenUsageQuery = projectQuery<void, TokenUsage>('token-usage');
 
-/** The project's use of each style, as the worker answers `tokenUsageQuery`: also the editor's answer while it has none. */
-export function tokenUsage(state: ProjectState): TokenUsage {
+/** `tokenUsage`, a walk at a time: the worker lets a change or a cancel in between them. */
+export function* tokenUsageSteps(state: ProjectState): Generator<void, TokenUsage, void> {
+  const places = tokenUsePlaces(state);
+  yield;
+  // The links counted (tokenUsageCounts) and the styles set directly (darkBlocksKeep's), from one walk.
+  const counts: Record<string, number> = {};
+  const direct = new Set<string>();
+  forEachTokenRef(state, (id, site) => {
+    if (site.start) return;
+    counts[id] = (counts[id] ?? 0) + 1;
+    if (site.kind === 'style') direct.add(id);
+  });
+  yield;
+  const props = tokenPropUsageCounts(state);
+  yield;
   // Only the project's own styles can be removed, so only theirs are looked for in CSS text.
   const texts = cssVarTexts(state);
-  const counts = tokenUsageCounts(state);
   return {
+    places,
     counts,
-    props: tokenPropUsageCounts(state),
+    props,
     written: Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)])),
-    darkBlocked: state.tokens.custom.filter((c) => counts[c.id] && darkBlocksKeep(state, c)).map((c) => c.id)
+    darkBlocked: state.tokens.custom.filter((c) => counts[c.id] && darkBlocksKeep(state, c, direct)).map((c) => c.id)
   };
+}
+
+/** The project's use of each style, as the worker answers `tokenUsageQuery`, worked out at once. */
+export function tokenUsage(state: ProjectState): TokenUsage {
+  const steps = tokenUsageSteps(state);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }

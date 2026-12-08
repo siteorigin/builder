@@ -42,9 +42,9 @@ import {
   TYPE_SCALE_CHOICES,
   type TypeScaleChoice
 } from '@shared/type-scale';
-import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
+import type { TokenUsePlaces } from '@engine/tokens';
 import { useProjectAnswer } from '../lib/project-worker/use-project-answer';
-import { tokenUsePlacesQuery } from '../lib/project-worker/queries/token-uses';
+import { tokenUsage, tokenUsageQuery } from '../lib/project-worker/queries/token-uses';
 import {
   api,
   applyOps,
@@ -1370,8 +1370,10 @@ export function SiteStyles() {
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Where the project links to each style: a walk of the whole site, worked out by the project worker as it changes (#4301).
-  const uses = useProjectAnswer(tokenUsePlacesQuery, snap?.state ?? null, tokenUsePlaces, 'tokenUses') ?? NO_USES;
+  // Where and how much the project uses each style: walks of the whole site, worked out by the project worker as it
+  // changes (#4301). Yours reads the same answer, so its counts and the places it names are always one state's.
+  const usage = useProjectAnswer(tokenUsageQuery, snap?.state ?? null, tokenUsage, 'tokenUses');
+  const uses = usage.value?.places ?? NO_USES;
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned
@@ -1752,6 +1754,14 @@ export function SiteStyles() {
     return { count: filled.reduce((n, [, names]) => n + names.length, 0), lines: filled };
   };
   const usesBlock = (id: string) => {
+    // Not worked out yet (the panel's first showing): said, rather than shown as unused.
+    if (!usage.value)
+      return (
+        <div className="ss-uses-block">
+          <div className="ss-detail-label">Set directly in this project</div>
+          <p className="ss-none">Looking for where it is used…</p>
+        </div>
+      );
     const { lines, count } = usesOf(id);
     // A theme's own value set nowhere by hand is simply in use where the theme puts it, which the rows above say:
     // nothing to list, so nothing is shown.
@@ -3351,6 +3361,7 @@ export function SiteStyles() {
       <div className="ss-pane-body">
         <CustomTokens
           state={st}
+          usage={usage}
           say={say}
           whereUsed={(id) =>
             usesOf(id).lines.flatMap(([k, names]) => (k === 'Dark colors' ? names.map((n) => `${n} (dark colors)`) : names))

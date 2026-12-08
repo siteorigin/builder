@@ -24,10 +24,10 @@ import appConfig from '../../electron.vite.config';
 import '../../src/renderer/src/lib/project-worker/bridge';
 import '../../src/renderer/src/lib/project-worker/mirror';
 import '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
-import '../../src/renderer/src/lib/project-worker/queries/token-use-places.worker-query';
 import '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
 import { tokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
-import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
+import type { TokenUsePlaces } from '@engine/tokens';
+import { applyOperations } from '@pipeline/apply';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
 /** The editor's worker build options, as electron.vite.config.ts gives them to the renderer's build. */
@@ -48,7 +48,7 @@ const lib = (p: string) => path(`src/renderer/src/lib/project-worker/${p}`);
 const HARNESS = [
   `import { ProjectFeed, ProjectFeedReader } from ${path('src/shared/project-feed')};`,
   `import { projectInfo } from ${lib('queries/project-info')};`,
-  `import { tokenUsePlacesQuery, tokenUsageQuery } from ${lib('queries/token-uses')};`,
+  `import { tokenUsageQuery } from ${lib('queries/token-uses')};`,
   'let feed = new ProjectFeed();',
   'let reader = new ProjectFeedReader();',
   'let revision = 0;',
@@ -61,7 +61,7 @@ const HARNESS = [
   '  rename(name) { state = { ...state, site: { ...state.site, name } }; revision++; show(); },',
   '  close() { setProject(null); },',
   '  info: () => ask(projectInfo).then((value) => ({ value }), (e) => ({ error: e.name, reason: e.reason ?? null, message: e.message })),',
-  '  tokens: () => Promise.all([ask(tokenUsePlacesQuery), ask(tokenUsageQuery)]).then(([places, usage]) => ({ places: [...places].map(([id, u]) => [id, Object.fromEntries(Object.entries(u).map(([k, m]) => [k, [...m]]))]), usage })),',
+  '  tokens: () => ask(tokenUsageQuery).then(({ places, ...usage }) => ({ ...usage, places: [...places].map(([id, u]) => [id, Object.fromEntries(Object.entries(u).map(([k, m]) => [k, [...m]]))]) })),',
   '  running: () => running()',
   '};'
 ];
@@ -155,13 +155,30 @@ const typeOf = (file: string) =>
       : 'application/octet-stream';
 
 /** Site styles' token usage of `state`, as the page hands it back: its maps as lists of entries. */
-const tokensOf = (state: ProjectState) => ({
-  places: [...tokenUsePlaces(state)].map(([id, u]: [string, TokenUsePlaces]) => [
-    id,
-    Object.fromEntries(Object.entries(u).map(([k, m]: [string, Map<string, string>]) => [k, [...m]]))
-  ]),
-  usage: tokenUsage(state)
-});
+const tokensOf = (state: ProjectState) => {
+  const { places, ...usage } = tokenUsage(state);
+  return {
+    ...usage,
+    places: [...places].map(([id, u]: [string, TokenUsePlaces]) => [
+      id,
+      Object.fromEntries(Object.entries(u).map(([k, m]: [string, Map<string, string>]) => [k, [...m]]))
+    ])
+  };
+};
+
+/** The starter with a style of the project's own, set on its home page and written into its custom CSS. */
+function withTeal(): ProjectState {
+  const s = structuredClone(
+    applyOperations(createStarterState('business', 'Riverside Studio', false), [
+      { type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }
+    ]).state
+  );
+  const home = s.pages[s.site.homePageId];
+  const node = home.nodes[home.rootIds[0]];
+  node.styles = { ...node.styles, base: { ...node.styles?.base, color: { token: 'color.custom-teal' } as never } };
+  s.site.globalCss = '.x { color: var(--so-color-custom-teal); }';
+  return s;
+}
 
 interface Info {
   value?: { name: string; pages: number; entries: number; theme: { id: string; loaded: string | null } };
@@ -171,7 +188,7 @@ interface Info {
 }
 
 describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { timeout: 120_000 }, () => {
-  const project = createStarterState('business', 'Riverside Studio', false);
+  const project = withTeal();
   const packs = listThemes();
   const loaded = packs.find((p) => p.id === project.themeLock.theme.id)?.version ?? null;
   const entries = Object.values(project.collections ?? {}).reduce((n, c) => n + Object.keys(c.entries).length, 0);
@@ -256,7 +273,14 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     const worker = await started;
     expect(p.workers()).toEqual([worker]);
     // Site styles' token usage (#4301), worked out there as the editor would work it out itself.
-    expect(await call(p, 'tokens')).toEqual(tokensOf(project));
+    const tokens = tokensOf(project);
+    expect(tokens.counts['color.custom-teal']).toBe(1);
+    expect(tokens.written['color.custom-teal']).toEqual(["the site's custom CSS"]);
+    expect(tokens.places).toContainEqual([
+      'color.custom-teal',
+      expect.objectContaining({ pages: [[project.site.homePageId, expect.any(String)]] })
+    ]);
+    expect(await call(p, 'tokens')).toEqual(tokens);
     expect(worker.url()).toMatch(workerUrl);
     expect(await headersOf(p, worker.url())).toEqual({ type: expect.stringMatching(/^text\/javascript/), csp: policy });
     expect(await reachesElsewhere(worker)).toBe('TypeError');
