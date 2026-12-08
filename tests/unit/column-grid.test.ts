@@ -126,6 +126,8 @@ describe('the column grid’s settings popover (#4895)', () => {
     // Opacity always has a value.
     expect(readGridField('opacity', '')).toEqual({ problem: 'Type a number from 5 to 100.' });
     expect(readGridField('opacity', '40')).toEqual({ value: 40 });
+    expect(readGridField('gutter', '201')).toHaveProperty('problem');
+    expect(parseColumnGridSettings({ snap: false }).snap).toBe(false);
   });
 
   it('hangs under its anchor and beside the canvas’s middle, never over it', () => {
@@ -143,6 +145,8 @@ describe('the column grid’s settings popover (#4895)', () => {
     expect(placeColumnGridPopover({ left: 200, right: 240, bottom: 46 }, 320, 400, { left: 0, right: 400 })).toEqual({ left: 8, top: 52 });
     // With no canvas on screen, under its anchor.
     expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, null)).toEqual({ left: 624, top: 52 });
+    // Clear of the middle on its left, it keeps to its anchor too.
+    expect(placeColumnGridPopover({ left: 400, right: 440, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 120, top: 52 });
   });
 
   it('finds a right-click on a column’s number, and only there', () => {
@@ -159,6 +163,8 @@ describe('the column grid’s settings popover (#4895)', () => {
     // Beside a number, or under the row of them, is the page's own right-click.
     expect(onColumnNumber(200, 68, root)).toBe(false);
     expect(onColumnNumber(110, 90, root)).toBe(false);
+    expect(onColumnNumber(110, 50, root)).toBe(false);
+    expect(onColumnNumber(90, 68, root)).toBe(false);
     expect(onColumnNumber(110, 68, { querySelectorAll: () => [] })).toBe(false);
   });
 });

@@ -492,10 +492,17 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     });
     expect(await maxWidth.inputValue()).toBe('');
     expect(await popover.getByLabel('Opacity', { exact: true }).inputValue()).toBe('12');
-    // Escape puts it away, with focus back on the grid's controls; the editor's keys are its own again.
+    // Escape puts it away, with focus back on its chevron (so Enter next opens it again rather than hiding the grid).
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
-    await expect.poll(() => page.evaluate('document.activeElement?.hasAttribute("data-column-grid-trigger")')).toBe(true);
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Column grid settings');
+    // Escape also puts it away from the grid's toggle, which a click there leaves it open beside.
+    await more.click();
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    await toggle.focus();
+    expect(await popover.count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => popover.count()).toBe(0);
     // A right-click on the toggle opens it too, and leaves the grid as it was; a press elsewhere puts it away.
     const shown = await page.evaluate("window.get('columnGridShown')");
     await toggle.click({ button: 'right' });

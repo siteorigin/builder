@@ -50,9 +50,9 @@ function close(back: boolean) {
   setState({ columnGridOpen: false });
   if (!back) return;
   requestAnimationFrame(() => {
+    // The chevron that opens it, not the toggle beside it, so a key pressed next can't change the grid unasked.
     const to =
-      document.querySelector<HTMLElement>('.toolbar [data-column-grid-trigger]') ??
-      document.querySelector<HTMLElement>('.toolbar .zoom-btn');
+      document.querySelector<HTMLElement>('.toolbar .column-grid-more') ?? document.querySelector<HTMLElement>('.toolbar .zoom-btn');
     if (to?.isConnected) quietFocus(to);
   });
 }
@@ -108,11 +108,22 @@ export function ColumnGridPopover() {
       clearTimeout(timer);
       timer = window.setTimeout(() => document.activeElement instanceof HTMLIFrameElement && close(false));
     };
+    // Escape puts it away wherever focus is: in it, or on the grid's controls in the toolbar, which leave it open.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const t = e.target instanceof Node ? e.target : null;
+      if (t && !box.current?.contains(t) && !onTrigger(t)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    };
     document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', escape);
     window.addEventListener('blur', intoFrame);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('keydown', escape);
       window.removeEventListener('blur', intoFrame);
     };
   }, []);
@@ -180,12 +191,6 @@ export function ColumnGridPopover() {
         if (!to || e.currentTarget.contains(to) || onTrigger(to)) return;
         close(false);
       }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
-      }}
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>Column grid</h2>
@@ -248,7 +253,7 @@ export function ColumnGridPopover() {
         checked={saved.snap}
         onChange={(snap) => setColumnGrid({ snap })}
         label="Snap to grid"
-        hint="Resize and split handles on the page snap to the columns."
+        hint="Kept with the grid, for the page’s resize and split handles to snap to its columns."
       />
       <div className="column-grid-foot">
         <button type="button" className="link-btn" onClick={reset}>
