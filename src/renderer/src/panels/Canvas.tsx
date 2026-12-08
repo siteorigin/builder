@@ -30,12 +30,7 @@ import { presetForWidth, scopeForWidth } from '@shared/styles';
 import { commitOps } from '../store';
 import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
-import {
-  currentScrollMotionJump,
-  SCROLL_MOTION_PREVIEW_EVENT,
-  visitorMovedOn,
-  type ScrollMotionPreviewDetail
-} from '../lib/scroll-motion-preview';
+import { currentScrollMotionJump, SCROLL_MOTION_PREVIEW_EVENT, type ScrollMotionPreviewDetail } from '../lib/scroll-motion-preview';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
 import { codeTextDesc, refExists, treeFor } from '@shared/model';
@@ -566,11 +561,7 @@ export function Canvas() {
       const back = getState().previewReturn;
       const route = back && getState().snapshot?.state.pages[back.pageId]?.route;
       if (route && samePath(addressPath(at.address), route)) previewFrom.current = at;
-    } else if (from.key !== at.key || from.address !== at.address) {
-      if (getState().previewReturn) setState({ previewReturn: null });
-      // So does the container a rise jump carried into Preview, and what the jump said about the place left (#5056).
-      visitorMovedOn();
-    }
+    } else if ((from.key !== at.key || from.address !== at.address) && getState().previewReturn) setState({ previewReturn: null });
   }
   const [dragging, setDragging] = useState(false);
   /** A frame resize in progress: the pointer, where it started, and the opening its width belongs to. */

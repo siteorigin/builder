@@ -97,7 +97,7 @@ import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
 import { closeCursorChat, slashOnPage } from '../../lib/live-cursor';
-import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
+import { addressPath, frameEntry, movedOn, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
@@ -716,7 +716,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'history': {
           if (showsStudio() || s.definitionMode?.studio) break;
           const at = frameEntry(p);
-          if (at && getState().mode === 'preview') visitorAt(at);
+          if (at && getState().mode === 'preview') {
+            visitorAt(at);
+            // The visitor went to another entry than the last (a link, a #section, Back): what a rise jump said was about
+            // the place left, and the container it carried into Preview goes with it (#5056).
+            if (movedOn(journeyRef.current.at, at)) visitorMovedOn();
+          }
           if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
           break;
         }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addressPath,
   frameEntry,
+  movedOn,
   NO_HISTORY,
   observe,
   siteAddresses,
@@ -201,5 +202,27 @@ describe('Back and Forward keys in Preview', () => {
     // Save still works from the page.
     expect(forwardedKeyRuns(ctx(), 's', true)).toBe(true);
     expect(forwardedVisitorStep(ctx(), chord('s', { meta: true }), true)).toBeNull();
+  });
+});
+
+describe('the visitor moving on to another entry (#5056)', () => {
+  const entry = (key: string | null, address: string): FrameEntry => ({ address, key, back: null, forward: null });
+
+  it('is another entry than the last reported, by its key', () => {
+    // A #section followed, then Back to where the page was.
+    expect(movedOn(entry('a', '/'), entry('b', '/#faq'))).toBe(true);
+    expect(movedOn(entry('b', '/#faq'), entry('a', '/'))).toBe(true);
+  });
+
+  it('is not the same entry reported again, nor one the site rewrites in place', () => {
+    expect(movedOn(entry('a', '/'), entry('a', '/'))).toBe(false);
+    // A site keeping its #fragment in step with the scroll replaces the entry it is on.
+    expect(movedOn(entry('a', '/'), entry('a', '/#services'))).toBe(false);
+  });
+
+  it('is nothing for a frame that has reported no entry yet, and goes by the address where keys are unknown', () => {
+    expect(movedOn(null, entry('a', '/'))).toBe(false);
+    expect(movedOn(entry(null, '/'), entry(null, '/#faq'))).toBe(true);
+    expect(movedOn(entry(null, '/'), entry(null, '/'))).toBe(false);
   });
 });

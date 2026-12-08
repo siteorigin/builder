@@ -69,6 +69,17 @@ export function stepTarget(h: VisitorHistory, dir: 'back' | 'forward'): string |
 /** The path of an address, without its query or #fragment. */
 export const addressPath = (address: string) => address.split(/[?#]/)[0];
 
+/**
+ * Whether the frame reports another entry of its history than the last it reported (`was`): a link, a #section, Back
+ * or Forward. Told by the entries' keys, so the same entry reported again, or one the site rewrites in place (its
+ * #fragment kept in step with the scroll), is no move; by the address only where the page can't tell keys. Nothing
+ * reported before (a frame just started) is no entry to move from.
+ */
+export function movedOn(was: FrameEntry | null, at: FrameEntry): boolean {
+  if (!was) return false;
+  return was.key && at.key ? was.key !== at.key : was.address !== at.address;
+}
+
 /** An address reported by the page, cleaned for display: a site-relative path, never another origin. */
 export function frameEntry(p: Record<string, unknown>): FrameEntry | null {
   const address =
