@@ -523,8 +523,8 @@ function authorFields(state: ProjectState): ContentField[] {
 /**
  * An entry's credits as Find reads them (#4332): each name written out, as written, and each author of the directory as
  * `{ authorId, name }`, their name now, which Find reads in the directory instead (authorFields), never here. Null when it
- * writes out no name, so there is nothing of its own to find, and when a credit is neither (a hand edit): a write of the
- * whole list would carry it, and the project refuses that.
+ * writes out no name, so there is nothing of its own to find, and when a credit is neither, or names an author the
+ * directory lacks (a hand edit): a write of the whole list would carry it, and the project refuses that.
  */
 function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] | null {
   if (!Array.isArray(e.authors)) return null;
@@ -532,7 +532,8 @@ function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] 
   const credits: unknown[] = [];
   for (const c of e.authors as unknown[]) {
     if (isProfileCredit(c)) {
-      const name = Object.hasOwn(authors, c.authorId) ? authors[c.authorId].name : '';
+      if (!Object.hasOwn(authors, c.authorId)) return null;
+      const name = authors[c.authorId].name;
       credits.push({ authorId: c.authorId, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '' });
       continue;
     }

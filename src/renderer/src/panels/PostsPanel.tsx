@@ -2919,6 +2919,8 @@ export function PostsPanel() {
         </div>
       </div>
       {rowMenu.node}
+      {/* Authors opened from elsewhere (Find's Open) while a collection's entries show: its dialog, over them. */}
+      {authorsDialog}
     </div>
   );
 }

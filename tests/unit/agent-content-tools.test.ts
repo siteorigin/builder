@@ -602,16 +602,19 @@ describe('the site’s authors (#4332)', () => {
     // A missing author, or a change with nothing in it, changes nothing.
     expect((await once(host, 'update_site_authors', { authorId: 'au_nobody1', name: 'X' })).error.code).toBe('INVALID_ARGUMENT');
     expect((await once(host, 'update_site_authors', { authorId: ANA })).error.code).toBe('INVALID_ARGUMENT');
-    // A change read from an older revision is refused, not laid over the newer one.
-    const stale = await once(host, 'update_site_authors', { authorId: ANA, bio: 'Late', expectedRevision: session.revision - 1 });
-    expect(stale.error.code).toBe('STALE_REVISION');
     expect(applied).toHaveLength(2);
+    // A change read from an older revision is refused by the project, not laid over the newer one.
+    const revision = session.revision;
+    const stale = await once(host, 'update_site_authors', { authorId: ANA, bio: 'Late', expectedRevision: revision - 1 });
+    expect(stale.error.code).toBe('STALE_REVISION');
+    expect(session.revision).toBe(revision);
     expect(session.state.authors?.authors[ANA].bio).toBeUndefined();
   });
 
   it('update_site_authors answers the same call sent again with its first receipt, adding no one twice', async () => {
     const { session, host } = await hostFor(withAuthor());
-    const args = JSON.stringify({ name: 'Sam Lee', role: 'Potter' });
+    // Read at this revision: sent again once the project has moved on, the call still gets its receipt.
+    const args = JSON.stringify({ name: 'Sam Lee', role: 'Potter', expectedRevision: session.revision });
     const first = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;
     const revision = session.revision;
     const again = (await executeTool('update_site_authors', args, host, 'call_add_sam')).content as Record<string, any>;

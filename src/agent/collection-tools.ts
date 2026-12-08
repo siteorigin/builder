@@ -1537,7 +1537,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
       const directory = projectAuthors(state);
       // Only a credit the entry doesn't have yet is checked against the directory: one it keeps stays as it is, as the
       // byline picker keeps a retired author on the posts that already credit them.
-      const had = new Set((entry?.authors ?? []).filter(isProfileCredit).map((c) => c.authorId));
+      const had = new Set((Array.isArray(entry?.authors) ? entry.authors : []).filter(isProfileCredit).map((c) => c.authorId));
       const added = sent.filter(isProfileCredit).filter((c) => !had.has(c.authorId));
       const missing = added.find((c) => !Object.hasOwn(directory, c.authorId));
       const retired = added.find((c) => Object.hasOwn(directory, c.authorId) && directory[c.authorId].retired);

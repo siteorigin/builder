@@ -113,15 +113,8 @@ export async function runUpdateAuthors(args: z.infer<typeof UPDATE_AUTHORS_ARGS>
   // The directory is the host's: a live session guest's request never changes it.
   if (host.delegated?.())
     return toolError('SCOPE_MISMATCH', 'Only the host can change the site’s authors. Nothing was changed.', { recoverable: false });
+  // A stale revision is the project's to refuse, after it answers a call it has already taken with that call's receipt.
   const revision = host.revision();
-  if (args.expectedRevision !== undefined && args.expectedRevision !== revision)
-    return toolError(
-      'STALE_REVISION',
-      `The site changed since revision ${args.expectedRevision} (now ${revision}). Read the authors again.`,
-      {
-        revision
-      }
-    );
   const { authorId, expectedRevision: _revision, ...fields } = args;
   const authors = projectAuthors(host.state());
   let op: EditOperation;
