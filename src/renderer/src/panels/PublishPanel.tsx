@@ -113,6 +113,7 @@ import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
+import { PublishScripts } from './PublishScripts';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishPreview } from './PublishPreview';
 import { passwordProtected } from '@shared/site-visibility';
@@ -1370,7 +1371,10 @@ export function PublishPanel({
   const previewing = useStore((s) => !!s.hostingRun?.busy && !!s.hostingRun.preview);
   const stageSaid = hosting.busy
     ? hostingStageText(
-        hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback'
+        hosting.finalizing &&
+          hosting.progress?.stage !== 'smoke' &&
+          hosting.progress?.stage !== 'rollback' &&
+          hosting.progress?.stage !== 'after-scripts'
           ? { stage: 'finalize' }
           : hosting.progress,
         hosting.host || label,
@@ -1635,10 +1639,12 @@ export function PublishPanel({
         {outcome?.kind === 'failed'
           ? outcome.message
           : outcome?.kind === 'live' && outcome.unverified
-            ? `${liveTitle(outcome)} ${outcome.unverified}`
-            : outcome?.kind === 'checked' && outcome.status === 'other'
-              ? outcome.message
-              : ''}
+            ? `${liveTitle(outcome)} ${outcome.unverified}${outcome.afterPublishIssue ? ` ${outcome.afterPublishIssue}` : ''}`
+            : outcome?.kind === 'live' && outcome.afterPublishIssue
+              ? outcome.afterPublishIssue
+              : outcome?.kind === 'checked' && outcome.status === 'other'
+                ? outcome.message
+                : ''}
       </div>
       {outcome && !refusalInRow && (
         <div
@@ -1784,6 +1790,12 @@ export function PublishPanel({
                   {outcome.unverified && (
                     <span className="publish-unverified" id={`${targetId}-unverified`} data-testid="publish-unverified">
                       {outcome.unverified}
+                    </span>
+                  )}
+                  {/* A script run after publishing that failed (#4560): said with the receipt, the site published all the same. */}
+                  {outcome.afterPublishIssue && (
+                    <span className="publish-unverified" data-testid="publish-scripts-failed">
+                      {outcome.afterPublishIssue}
                     </span>
                   )}
                 </LiveReceipt>
@@ -2185,6 +2197,13 @@ export function PublishPanel({
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
+              {/* The project's own scripts its publish runs (#4560), in Developer mode. */}
+              <PublishScripts
+                key={`${binding.id}-scripts`}
+                binding={binding}
+                disabled={locked || domains.readOnly || hosting.busy || hosting.held}
+                refresh={hosting.refresh}
+              />
               <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} onRevealable={onRevealDomain} />
               {bound?.capabilities.targets[binding.kind]?.rollback && !binding.server && (
                 <PublishRollback

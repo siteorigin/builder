@@ -55,7 +55,13 @@ const BRIDGE = `
     : key === 'publicEnv' ? async () => ({ ok: true, variables: [] })
     : key === 'hostingProductionUrl' ? async () => ({ ok: true, url: 'https://test-studio.netlify.app/' })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settle = resolve; })
-    : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), 'requested')
+    : key === 'hostingCancel'
+      ? async (id) => {
+          window.__calls.push(['cancel', id]);
+          // Held: answered when the test says, in any order.
+          if (window.__cancelHeld) return new Promise((answer) => window.__cancelHeld.push(answer));
+          return window.__cancelAnswer ?? 'requested';
+        }
     : any('project.' + String(key)) });
   const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
   const on = (channel, cb) => {
@@ -251,6 +257,59 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().innerText()).toContain('The site at the host is unchanged.');
     // Focus that was on Cancel publish, gone with it, stays in the popover.
     await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
+  });
+
+  it('stops the scripts after publishing at Cancel publish, and says one that failed beside the live site (#4560)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const id = JSON.stringify(await lastId());
+    // Once the host has it, nothing is called off (asked just as it got there: too late); its own scripts run after
+    // publishing still are.
+    await page.evaluate(`window.__cancelAnswer = 'too-late'`);
+    await popover().getByRole('button', { name: 'Cancel publish' }).click();
+    await expect.poll(() => popover().getByRole('button', { name: 'Cancel publish' }).isDisabled()).toBe(true);
+    await page.evaluate(`window.__cancelAnswer = 'requested'`);
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${id}, stage: 'smoke' })`);
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${id}, stage: 'after-scripts', done: 0, total: 2 })`);
+    await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Running the scripts for after publishing…');
+    expect(await page.getByTestId('publish-popover-stage').innerText()).toContain(
+      'Canceling stops these scripts, and the site stays published.'
+    );
+    await popover().getByRole('button', { name: 'Cancel publish' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__calls'))
+      .toEqual([
+        ['cancel', await lastId()],
+        ['cancel', await lastId()]
+      ]);
+    const issue = 'The site was published, but the purge script, run after publishing, was stopped. The script after it was not run.';
+    await page.evaluate(
+      `window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, afterPublishIssue: ${JSON.stringify(issue)} })`
+    );
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
+    expect(await popover().getByRole('heading').innerText()).toBe('Published, but a script after it failed');
+    expect(await page.getByTestId('publish-scripts-failed').innerText()).toBe(issue);
+    expect(await page.getByTestId('publish-toolbar-alert').innerText()).toBe(issue);
+  });
+
+  it('never lets the late answer to a cancel asked before the scripts after publishing undo one asked of them (#4560)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const id = JSON.stringify(await lastId());
+    await page.evaluate(`window.__cancelHeld = []`);
+    await popover().getByRole('button', { name: 'Cancel publish' }).click();
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${id}, stage: 'after-scripts', done: 0, total: 1 })`);
+    await expect.poll(() => popover().getByRole('button', { name: 'Cancel publish' }).isDisabled()).toBe(false);
+    await popover().getByRole('button', { name: 'Cancel publish' }).click();
+    await expect.poll(() => page.evaluate('window.__cancelHeld.length')).toBe(2);
+    // The first is answered last, as too late: the second, asked of the scripts, still stands.
+    await page.evaluate(`window.__cancelHeld[1]('requested')`);
+    await page.evaluate(`window.__cancelHeld[0]('too-late')`);
+    await page.waitForTimeout(200);
+    expect(await popover().getByRole('button', { name: 'Canceling…' }).isDisabled()).toBe(true);
+    expect(await page.evaluate('window.__calls.length')).toBe(2);
   });
 
   it('says a failure, with View details leading to the dialog at it', async () => {

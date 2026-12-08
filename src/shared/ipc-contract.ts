@@ -747,6 +747,15 @@ export const IPC = {
   'project:hostingEnv': ch('project.hostingEnv', str),
   'project:hostingSetEnv': ch('project.hostingSetEnv', obj),
   'project:hostingRemoveEnv': ch('project.hostingRemoveEnv', obj),
+  'project:hostingPublishScripts': ch('project.hostingPublishScripts'),
+  'project:hostingSetPublishHooks': ch(
+    'project.hostingSetPublishHooks',
+    shape({
+      mode: oneOf('static', 'full'),
+      bindingId: str,
+      hooks: shape({ beforePublish: strings, afterPublish: strings })
+    })
+  ),
   'project:hostingDomains': ch('project.hostingDomains', str),
   'project:hostingAddDomain': ch('project.hostingAddDomain', shape({ bindingId: str, name: str, www: opt(bool), replace: opt(str) })),
   'project:hostingCheckDomain': ch('project.hostingCheckDomain', domainRequest),

@@ -46,6 +46,8 @@ export type BrokenPagesStop = ReturnType<typeof brokenPagesStop>;
  */
 export type DeployHandoff = (built: {
   out: string;
+  /** The staged copy of the project the website was built from, which the project's publish scripts run in (#4560). */
+  project: string;
   server?: { build: StagedServerBuild; within: string };
   live: ProjectState;
   state: ProjectState;

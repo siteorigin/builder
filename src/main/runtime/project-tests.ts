@@ -45,6 +45,13 @@ export interface ProjectTestOptions {
   updateMs?: number;
   /** How long a stopped run gets to end before its processes are killed. */
   graceMs?: number;
+  /**
+   * Another script the package.json declares, run in place of `test` (a publish script, #4560): as `npm run <script>`,
+   * and only that script, never the `pre` and `post` scripts npm would run around it.
+   */
+  script?: string;
+  /** The most bytes of output it may write, both streams together, before it is stopped as failed. */
+  maxOutputBytes?: number;
   platform?: NodeJS.Platform;
   spawn?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 }
@@ -121,6 +128,14 @@ export function withVitestScript(packageJson: string): string | null {
   return packageJson.endsWith('\n') ? `${out}\n` : out;
 }
 
+/** A deadline in words: whole minutes, or seconds under one. */
+export const durationText = (ms: number): string => {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+};
+
 /** How long output may still arrive after npm exits, from something it started that still holds its output. */
 const DRAIN_MS = 1500;
 
@@ -149,17 +164,24 @@ async function nodeShim(execPath: string, platform: NodeJS.Platform): Promise<st
   return dir;
 }
 
-/** Run the project's `npm test` once, to its end, a stop (`signal`) or its deadline. Never rejects. */
+/** Run the project's `npm test` (or `opts.script`) once, to its end, a stop (`signal`) or its deadline. Never rejects. */
 export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOutcome> {
   const platform = opts.platform ?? process.platform;
   const spawn = opts.spawn ?? nodeSpawn;
   const updateMs = opts.updateMs ?? 100;
   const graceMs = opts.graceMs ?? 3000;
-  if (opts.signal.aborted) return { status: 'cancelled', exitCode: null, summary: 'Stopped before the tests started.' };
+  const { script } = opts;
+  // What the summaries call the run.
+  const what = script === undefined ? 'tests' : 'script';
+  const notStarted = `Stopped before the ${what} started.`;
+  if (opts.signal.aborted) return { status: 'cancelled', exitCode: null, summary: notStarted };
   const tail = new LineTail(400, 2000, important, 30, 10);
   // Two streams share one view: a line one of them left unfinished is ended before the other's text follows it.
   let open: 'out' | 'err' | null = null;
+  // Everything it wrote, counted against maxOutputBytes.
+  let written = 0;
   const take = (from: 'out' | 'err', chunk: Buffer) => {
+    written += chunk.length;
     if (open && open !== from) tail.write('\n');
     tail.write(chunk);
     open = chunk[chunk.length - 1] === 0x0a ? null : from;
@@ -168,12 +190,12 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
   try {
     shim = await nodeShim(opts.execPath, platform);
   } catch (e) {
-    return { status: 'not-started', exitCode: null, summary: `The tests could not be started: ${(e as Error).message}` };
+    return { status: 'not-started', exitCode: null, summary: `The ${what} could not be started: ${(e as Error).message}` };
   }
   // Stopped while that was being made: nothing is started.
   if (opts.signal.aborted) {
     await fs.rm(shim, { recursive: true, force: true }).catch(() => undefined);
-    return { status: 'cancelled', exitCode: null, summary: 'Stopped before the tests started.' };
+    return { status: 'cancelled', exitCode: null, summary: notStarted };
   }
   const pathKey = platform === 'win32' ? (Object.keys(opts.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH') : 'PATH';
   const env: Record<string, string> = {
@@ -205,7 +227,9 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
     return await new Promise<TestOutcome>((resolve) => {
       let child: ChildProcess;
       try {
-        child = spawn(opts.execPath, [opts.npmCli, 'test'], {
+        // `--ignore-scripts` keeps npm to the script named: its `pre` and `post` scripts are not run with it.
+        const args = script === undefined ? [opts.npmCli, 'test'] : [opts.npmCli, 'run', script, '--ignore-scripts'];
+        child = spawn(opts.execPath, args, {
           cwd: opts.dir,
           env,
           stdio: ['ignore', 'pipe', 'pipe'],
@@ -213,10 +237,10 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
           windowsHide: true
         });
       } catch (e) {
-        resolve({ status: 'not-started', exitCode: null, summary: `The tests could not be started: ${(e as Error).message}` });
+        resolve({ status: 'not-started', exitCode: null, summary: `The ${what} could not be started: ${(e as Error).message}` });
         return;
       }
-      let ending: 'cancelled' | 'timed-out' | null = null;
+      let ending: 'cancelled' | 'timed-out' | 'output' | null = null;
       const timers: Array<ReturnType<typeof setTimeout>> = [];
       let settled = false;
       const later = (ms: number, fn: () => void) => void (settled || timers.push(setTimeout(fn, ms)));
@@ -237,26 +261,36 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
       /** How the run ended, once npm has: by its exit code, or by the stop that ended it. */
       const conclude = (code: number | null, sig: NodeJS.Signals | null) => {
         if (ending === 'cancelled') return finish({ status: 'cancelled', exitCode: code, summary: 'Stopped.' });
+        if (ending === 'output')
+          return finish({
+            status: 'failed',
+            exitCode: null,
+            summary: `The ${what} wrote more than ${Math.round((opts.maxOutputBytes ?? 0) / 1024)} KB of output, so it was stopped.`
+          });
         if (ending === 'timed-out')
           return finish({
             status: 'timed-out',
             exitCode: code,
-            summary: `Stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes: the tests were still running.`
+            summary:
+              script === undefined
+                ? `Stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes: the tests were still running.`
+                : `Stopped after ${durationText(opts.timeoutMs)}: the script was still running.`
           });
-        if (code === 0) return finish({ status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+        if (code === 0) return finish({ status: 'passed', exitCode: 0, summary: `The ${what} passed.` });
         // Vitest (the starter's runner) fails a run that found no test files: no test failed, there is none yet.
-        if (code === 1 && tail.read().some((l) => /^No test files found\b/.test(l.trim())))
+        if (script === undefined && code === 1 && tail.read().some((l) => /^No test files found\b/.test(l.trim())))
           return finish({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
         finish({
           status: 'failed',
           exitCode: code,
-          summary: code === null ? `The tests stopped (${sig ?? 'signal'}).` : `The tests failed (exit code ${code}).`
+          summary: code === null ? `The ${what} stopped (${sig ?? 'signal'}).` : `The ${what} failed (exit code ${code}).`
         });
       };
-      const stop = (why: 'cancelled' | 'timed-out') => {
+      const stop = (why: 'cancelled' | 'timed-out' | 'output') => {
         if (ending || settled) return;
-        // npm had already ended (its output still draining): that is how the run ended.
-        if (why === 'timed-out' && exited) return conclude(exited.code, exited.sig);
+        // npm had already ended (its output still draining): that is how the run ended, said once all of it is in, or
+        // the drain after its exit gives up, so what is still on its way is counted (maxOutputBytes).
+        if (why === 'timed-out' && exited) return;
         ending = why;
         endTree(child, platform, 'SIGTERM', spawn);
         later(graceMs, () => {
@@ -268,9 +302,15 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
       later(opts.timeoutMs, () => stop('timed-out'));
       const onAbort = () => stop('cancelled');
       opts.signal.addEventListener('abort', onAbort);
-      child.stdout?.on('data', (d: Buffer) => (take('out', d), soon()));
-      child.stderr?.on('data', (d: Buffer) => (take('err', d), soon()));
-      child.on('error', (e) => finish({ status: 'not-started', exitCode: null, summary: `The tests could not be started: ${e.message}` }));
+      // Past the most it may write, it is stopped as a deadline stops it.
+      const overflowed = () => {
+        if (opts.maxOutputBytes !== undefined && written > opts.maxOutputBytes) stop('output');
+      };
+      child.stdout?.on('data', (d: Buffer) => (take('out', d), overflowed(), soon()));
+      child.stderr?.on('data', (d: Buffer) => (take('err', d), overflowed(), soon()));
+      child.on('error', (e) =>
+        finish({ status: 'not-started', exitCode: null, summary: `The ${what} could not be started: ${e.message}` })
+      );
       // Once its output has all arrived; or a moment after npm exits, when something it started still holds its output.
       child.on('close', (code, sig) => conclude(code, sig));
       child.on('exit', (code, sig) => {

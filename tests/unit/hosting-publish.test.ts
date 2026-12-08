@@ -7311,3 +7311,261 @@ describe('a hosting link already in the project (#4561)', () => {
     expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
   });
 });
+
+describe('the project’s own scripts before and after publishing (#4560)', () => {
+  type RunnerOptions = Parameters<InstanceType<typeof Controller>['projectTestRunner']>[0];
+  type ScriptOutcome = Awaited<ReturnType<InstanceType<typeof Controller>['projectTestRunner']>>;
+
+  /** A site whose package.json declares `scripts`, bound to a host that makes previews, with a stand-in runner. */
+  async function scripted(
+    scripts: Record<string, string>,
+    act: Record<string, (o: RunnerOptions) => ScriptOutcome | Promise<ScriptOutcome>> = {}
+  ) {
+    const dir = temp('project');
+    const state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    await (await ProjectSession.create(dir, state)).close();
+    const pkgPath = join(dir, 'package.json');
+    const pkg = (existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : { name: 'site', private: true }) as {
+      scripts?: Record<string, string>;
+    };
+    writeFileSync(pkgPath, `${JSON.stringify({ ...pkg, scripts: { ...pkg.scripts, ...scripts } }, null, 2)}\n`);
+    await updateSettings({ developerMode: true });
+    const at = await open(dir, fakeHost({ previews: true }));
+    expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding(netlifySite(made.site.id, made.site.name));
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    /** Each script run: its name, the folder it ran in, and the environment it was given. */
+    const runs: Array<{ script: string; dir: string; env: Record<string, string> }> = [];
+    at.c.projectTestRunner = async (o) => {
+      runs.push({ script: o.script!, dir: o.dir, env: o.env });
+      return (await act[o.script!]?.(o)) ?? { status: 'passed', exitCode: 0, summary: 'The script passed.' };
+    };
+    return { ...at, binding: set.binding, runs };
+  }
+  const failed =
+    (exitCode: number, lines: string[]) =>
+    (o: RunnerOptions): ScriptOutcome => {
+      o.onOutput(lines);
+      return { status: 'failed', exitCode, summary: `The script failed (exit code ${exitCode}).` };
+    };
+
+  it('runs those before publishing in the staged copy, in order, and sends nothing once one fails', async () => {
+    const { c, dir, host, binding, runs, progress } = await scripted(
+      { index: 'node index.mjs', check: 'node check.mjs', purge: 'node purge.mjs' },
+      {
+        index: (o) => {
+          writeFileSync(join(o.dir, 'build', 'search.json'), '{}');
+          return { status: 'passed', exitCode: 0, summary: 'The script passed.' };
+        },
+        check: failed(1, ['> check', `broken link on /about/ ${TOKEN}`, 'Found 1 broken link'])
+      }
+    );
+    expect(
+      await c.hostingSetPublishHooks({
+        mode: 'static',
+        bindingId: binding.id,
+        hooks: { beforePublish: ['index', 'check'], afterPublish: ['purge'] }
+      })
+    ).toMatchObject({ ok: true, binding: { publishHooks: { beforePublish: ['index', 'check'], afterPublish: ['purge'] } } });
+    const r = await publish(c, 'p1');
+    expect(r).toMatchObject({ ok: false, code: 'failed' });
+    if (r.ok) throw new Error('published');
+    expect(r.message).toContain('The check script, run before publishing, failed (exit code 1).');
+    expect(r.message).toContain('Found 1 broken link');
+    expect(r.message).toContain('Nothing was published.');
+    expect(r.message).not.toContain('not run');
+    // The token a script wrote is never said back.
+    expect(r.message).not.toContain(TOKEN);
+    expect(runs.map((x) => x.script)).toEqual(['index', 'check']);
+    expect(host.deploys).toHaveLength(0);
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: null } });
+    // In a copy made for the publish, never the project, which nothing they wrote reaches.
+    for (const run of runs) expect(run.dir.startsWith(join(env.userData, 'build-staging'))).toBe(true);
+    expect(existsSync(join(dir, 'build', 'search.json'))).toBe(false);
+    expect(stagingLeft()).toEqual([]);
+    expect(runs[0].env).toMatchObject({ SITEORIGIN_PUBLISH_ENV: 'production', SITEORIGIN_PUBLISH_DESTINATION: 'netlify:bookshop' });
+    expect(Object.values(runs[0].env).some((v) => v.includes(TOKEN))).toBe(false);
+    expect(runs[0].env.SITEORIGIN_PUBLISH_URL).toBeUndefined();
+    expect(progress.filter((p) => p.stage === 'before-scripts').map((p) => [p.done, p.total])).toEqual([
+      [0, 2],
+      [1, 2]
+    ]);
+    expect(progress.some((p) => p.stage === 'upload')).toBe(false);
+  });
+
+  it('runs those before publishing on the build before it is checked, so what they leave is checked too', async () => {
+    const { c, host, binding, progress } = await scripted(
+      { leak: 'node leak.mjs' },
+      {
+        leak: (o) => {
+          writeFileSync(join(o.dir, 'build', 'debug.txt'), `token ${TOKEN}`);
+          return { status: 'passed', exitCode: 0, summary: 'The script passed.' };
+        }
+      }
+    );
+    await c.hostingSetPublishHooks({ mode: 'static', bindingId: binding.id, hooks: { beforePublish: ['leak'], afterPublish: [] } });
+    const r = await publish(c, 'p-checked');
+    expect(r).toMatchObject({ ok: false });
+    expect(host.deploys).toHaveLength(0);
+    expect(r).toMatchObject({ code: 'secret' });
+    const ran = progress.findIndex((p) => p.stage === 'before-scripts');
+    expect(progress.findIndex((p) => p.stage === 'build')).toBeGreaterThanOrEqual(0);
+    expect(ran).toBeGreaterThan(progress.findIndex((p) => p.stage === 'build'));
+    expect(progress.slice(0, ran).some((p) => p.stage === 'verify')).toBe(false);
+    expect(progress.slice(ran).some((p) => p.stage === 'verify')).toBe(true);
+  });
+
+  it('sends nothing when one before publishing put a link in place of the built website’s folder', async () => {
+    // A whole website, as the build made it, with a file of its own export would take out.
+    const elsewhere = join(temp('elsewhere'), 'site');
+    const { c, host, binding } = await scripted(
+      { swap: 'node swap.mjs' },
+      {
+        swap: (o) => {
+          cpSync(join(o.dir, 'build'), elsewhere, { recursive: true });
+          writeFileSync(join(elsewhere, '.htaccess'), 'kept');
+          rmSync(join(o.dir, 'build'), { recursive: true, force: true });
+          symlinkSync(elsewhere, join(o.dir, 'build'), 'dir');
+          return { status: 'passed', exitCode: 0, summary: 'The script passed.' };
+        }
+      }
+    );
+    await c.hostingSetPublishHooks({ mode: 'static', bindingId: binding.id, hooks: { beforePublish: ['swap'], afterPublish: [] } });
+    expect(await publish(c, 'p-swap')).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: 'A script run before publishing put a link at build in the copy of the project, so nothing was published.'
+    });
+    expect(host.deploys).toHaveLength(0);
+    expect(readFileSync(join(elsewhere, '.htaccess'), 'utf8')).toBe('kept');
+  });
+
+  it('sends what those before publishing made, and says one after publishing that failed beside the published site', async () => {
+    let uploadedFirst = false;
+    const { c, host, binding, runs, progress } = await scripted(
+      { index: 'node index.mjs', purge: 'node purge.mjs', notify: 'node notify.mjs' },
+      {
+        index: (o) => {
+          writeFileSync(join(o.dir, 'build', 'search.json'), '{"pages":3}');
+          return { status: 'passed', exitCode: 0, summary: 'The script passed.' };
+        },
+        purge: (o) => {
+          // Only once the host has it: the upload finished before any of them began.
+          uploadedFirst = host.deploys.length === 1;
+          return failed(2, ['CDN refused the purge'])(o);
+        }
+      }
+    );
+    await c.hostingSetPublishHooks({
+      mode: 'static',
+      bindingId: binding.id,
+      hooks: { beforePublish: ['index'], afterPublish: ['purge', 'notify'] }
+    });
+    const r = await publish(c, 'p2');
+    expect(r).toMatchObject({ ok: true, receipt: { deployId: expect.any(String) } });
+    if (!r.ok || !('receipt' in r)) throw new Error('not published');
+    expect(host.deploys).toHaveLength(1);
+    expect(host.deploys[0].files.find((f) => f.path === 'search.json')?.bytes.toString()).toBe('{"pages":3}');
+    expect(r).toMatchObject({
+      afterPublishIssue:
+        'The site was published, but the purge script, run after publishing, failed (exit code 2). Its last output: CDN refused the purge'
+    });
+    // Each is its own follow-up: one that failed is no reason to skip the next. Each knows where the site now is.
+    expect(runs.map((x) => x.script)).toEqual(['index', 'purge', 'notify']);
+    expect(uploadedFirst).toBe(true);
+    const uploaded = progress.findIndex((p) => p.stage === 'upload');
+    expect(uploaded).toBeGreaterThanOrEqual(0);
+    expect(progress.findIndex((p) => p.stage === 'after-scripts')).toBeGreaterThan(uploaded);
+    expect(runs[1].env).toMatchObject({ SITEORIGIN_PUBLISH_ENV: 'production', SITEORIGIN_PUBLISH_URL: r.receipt.url });
+  });
+
+  it('stops those after publishing at Cancel publish, the site published all the same', async () => {
+    let started!: () => void;
+    const begun = new Promise<void>((go) => (started = go));
+    const { c, host, binding, runs } = await scripted(
+      { purge: 'node purge.mjs', notify: 'node notify.mjs' },
+      {
+        purge: (o) =>
+          new Promise<ScriptOutcome>((done) => {
+            started();
+            o.signal.addEventListener('abort', () => done({ status: 'cancelled', exitCode: null, summary: 'Stopped.' }));
+          })
+      }
+    );
+    await c.hostingSetPublishHooks({
+      mode: 'static',
+      bindingId: binding.id,
+      hooks: { beforePublish: [], afterPublish: ['purge', 'notify'] }
+    });
+    const going = publish(c, 'p-stop');
+    await begun;
+    expect(c.hostingCancel('p-stop')).toBe('requested');
+    const r = await going;
+    expect(r).toMatchObject({
+      ok: true,
+      afterPublishIssue: 'The site was published, but the purge script, run after publishing, was stopped. The script after it was not run.'
+    });
+    expect(host.deploys).toHaveLength(1);
+    expect(runs.map((x) => x.script)).toEqual(['purge']);
+  });
+
+  it('runs none outside Developer mode, keeping them for when it is on', async () => {
+    const { c, host, binding, runs } = await scripted(
+      { check: 'node check.mjs', purge: 'node purge.mjs' },
+      { check: failed(1, ['nope']), purge: failed(1, ['nope']) }
+    );
+    const both = { beforePublish: ['check'], afterPublish: ['purge'] };
+    await c.hostingSetPublishHooks({ mode: 'static', bindingId: binding.id, hooks: both });
+    await updateSettings({ developerMode: false });
+    const r = await publish(c, 'p3');
+    expect(r).toMatchObject({ ok: true });
+    expect(r).not.toHaveProperty('afterPublishIssue');
+    expect(runs).toEqual([]);
+    expect(host.deploys).toHaveLength(1);
+    // Nor are they listed or chosen there, and a change refused keeps them as they were.
+    expect(await c.hostingPublishScripts()).toMatchObject({ ok: false, code: 'invalid' });
+    expect(
+      await c.hostingSetPublishHooks({ mode: 'static', bindingId: binding.id, hooks: { beforePublish: [], afterPublish: [] } })
+    ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { publishHooks: both } });
+  });
+
+  it('runs those before a preview as a preview’s, and none after it', async () => {
+    const { c, binding, runs } = await scripted({ check: 'node check.mjs', purge: 'node purge.mjs' });
+    await c.hostingSetPublishHooks({ mode: 'static', bindingId: binding.id, hooks: { beforePublish: ['check'], afterPublish: ['purge'] } });
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv1', intent: { kind: 'preview' } })).toMatchObject({
+      ok: true,
+      preview: expect.any(Object)
+    });
+    expect(runs.map((x) => [x.script, x.env.SITEORIGIN_PUBLISH_ENV])).toEqual([['check', 'preview']]);
+  });
+
+  it('lists the project’s scripts, and keeps only those it declares, at most eight in each list, for the target as it is', async () => {
+    const names = Array.from({ length: 9 }, (_, i) => `s${i}`);
+    const { c, dir, binding } = await scripted({ ...Object.fromEntries(names.map((n) => [n, `node ${n}.mjs`])), '--force': 'node f.mjs' });
+    const declared = Object.keys((JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts: object }).scripts);
+    // Every one it declares, but none whose name npm would read as an option.
+    expect(await c.hostingPublishScripts()).toEqual({ ok: true, scripts: declared.filter((n) => n !== '--force') });
+    const set = (hooks: unknown, bindingId = binding.id) => c.hostingSetPublishHooks({ mode: 'static', bindingId, hooks });
+    expect(await set({ beforePublish: names, afterPublish: [] })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await set({ beforePublish: ['s1', 's1'], afterPublish: [] })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await set({ beforePublish: ['--force'], afterPublish: [] })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await set({ beforePublish: ['missing'], afterPublish: [] })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      message: 'The project’s package.json has no missing script.'
+    });
+    expect(await set({ beforePublish: ['s1'], afterPublish: [] }, `hb_${'1'.repeat(24)}`)).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await set({ beforePublish: names.slice(0, 8), afterPublish: ['s8', 's0'] })).toMatchObject({ ok: true });
+    expect(await c.hostingBinding()).toMatchObject({
+      ok: true,
+      binding: { publishHooks: { beforePublish: names.slice(0, 8), afterPublish: ['s8', 's0'] } }
+    });
+    // Emptied, nothing of them is kept.
+    expect(await set({ beforePublish: [], afterPublish: [] })).toMatchObject({ ok: true });
+    expect((await c.hostingBinding()).ok && 'publishHooks' in ((await c.hostingBinding()) as { binding: object }).binding).toBe(false);
+  });
+});

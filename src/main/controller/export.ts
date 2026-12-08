@@ -515,6 +515,12 @@ interface DeployRun {
   hostProtected?: boolean;
   /** The day a static website is built for (YYYY-MM-DD), in place of today: a preview's, and its own when published live (#3882). */
   buildDay?: string;
+  /**
+   * The project's own publish scripts run (#4560): the staged copy keeps its packages until it has been handed over.
+   * `before` runs those to run before publishing, in the staged copy, once its build succeeded and before anything in
+   * it is checked, so what they leave is what is checked and sent; a stop it returns is the export's, nothing handed over.
+   */
+  scripts?: { before(project: string): Promise<{ ok: false; message: string; warnings: string[] } | null> };
 }
 
 /** What a static website's export says of the public variables it was built without (#3041). */
@@ -2414,10 +2420,20 @@ export class ExportCoordinator {
     // build keeps them until it has been handed over, for the same packages.
     const keepTools = () => (build.exited ? timed('export.keepTools', () => tools.keep())() : Promise.resolve());
     const node = runsOnNode(live.site);
-    if (!node) await keepTools();
+    // So do the project's own publish scripts (#4560), run in the staged copy as it is handed over.
+    const toolsThroughHandoff = node || !!opts.deploy?.scripts;
+    if (!toolsThroughHandoff) await keepTools();
     // Called off, the build is not explained as a failure, nor used if it finished just as the word came.
     if ((off = calledOff())) return off;
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
+    // The project's own scripts run before publishing (#4560), on the build as it came out, before any of it is checked.
+    if (opts.deploy?.scripts) {
+      const stop = (await opts.deploy.scripts.before(project)) ?? (off = calledOff());
+      if (stop) {
+        await keepTools();
+        return stop;
+      }
+    }
     // Maintenance (#2617): where code runs in front of the site's files (a Node.js server, a Cloudflare Worker), every
     // address answers HTTP 503 with the holding page, set up in the build before anything in it is listed or checked.
     const unavailable = holding && answersUnavailable(live.site, host ? holdingServerOf(host, 'full') : node ? 'node' : 'static');
@@ -2893,6 +2909,7 @@ export class ExportCoordinator {
         };
         return await opts.deploy.handoff({
           out,
+          project,
           ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}),
           live,
           state,
@@ -2906,7 +2923,7 @@ export class ExportCoordinator {
           ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {})
         });
       } finally {
-        if (node) await keepTools();
+        if (toolsThroughHandoff) await keepTools();
       }
     }
     job?.stage({ phase: 'package' });

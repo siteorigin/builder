@@ -251,7 +251,7 @@ function PublishAnnouncer({ quiet }: { /** The Publish dialog is open and says t
   const run = useStore(shownRun);
   const said = run?.busy
     ? hostingStageText(
-        run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress,
+        run.finalizing && run.progress?.stage !== 'smoke' && run.progress?.stage !== 'after-scripts' ? { stage: 'finalize' } : run.progress,
         run.host,
         run.stopping,
         !!run.preview
@@ -270,10 +270,12 @@ function PublishAnnouncer({ quiet }: { /** The Publish dialog is open and says t
   const alert = quiet
     ? ''
     : outcome?.kind === 'live' && outcome.unverified
-      ? `Published to ${outcome.host}, but a check found a problem. ${outcome.unverified}`
-      : outcome?.kind === 'failed'
-        ? outcome.message
-        : '';
+      ? `Published to ${outcome.host}, but a check found a problem. ${outcome.unverified}${outcome.afterPublishIssue ? ` ${outcome.afterPublishIssue}` : ''}`
+      : outcome?.kind === 'live' && outcome.afterPublishIssue
+        ? outcome.afterPublishIssue
+        : outcome?.kind === 'failed'
+          ? outcome.message
+          : '';
   return (
     <>
       <span className="sr-only" role="status" data-testid="publish-toolbar-status">
@@ -434,7 +436,7 @@ function PublishPopover({
   if (!run && !target) return null;
   const said = run?.busy
     ? hostingStageText(
-        run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress,
+        run.finalizing && run.progress?.stage !== 'smoke' && run.progress?.stage !== 'after-scripts' ? { stage: 'finalize' } : run.progress,
         run.host,
         run.stopping,
         !!run.preview
@@ -470,7 +472,7 @@ function PublishPopover({
   const where = target?.site ?? run?.site ?? run?.host ?? '';
   const host = target?.host ?? run?.host ?? '';
   const siteCheckFailed = !!site && site.state !== 'never' && !!site.checkFailed;
-  const problem = !!failed || !!live?.unverified || asks || siteCheckFailed;
+  const problem = !!failed || !!live?.unverified || !!live?.afterPublishIssue || asks || siteCheckFailed;
   // The site to look at is what to do next: live as published, with nothing newer waiting to go.
   const lookFirst = siteCheckFailed && site?.state === 'live';
   // Once it was ever published, a publish that didn't go out left what visitors see as it was.
@@ -481,9 +483,11 @@ function PublishPopover({
     : live
       ? live.unverified
         ? ['Published, but a check found a problem', <TriangleAlert key="m" aria-hidden className="is-warn" />]
-        : live.upToDate
-          ? ['Already up to date', <CircleCheck key="m" aria-hidden className="is-live" />]
-          : ['Your changes are live', <CircleCheck key="m" aria-hidden className="is-live" />]
+        : live.afterPublishIssue
+          ? ['Published, but a script after it failed', <TriangleAlert key="m" aria-hidden className="is-warn" />]
+          : live.upToDate
+            ? ['Already up to date', <CircleCheck key="m" aria-hidden className="is-live" />]
+            : ['Your changes are live', <CircleCheck key="m" aria-hidden className="is-live" />]
       : outcome?.kind === 'cancelled'
         ? ['Publish canceled', <Info key="m" aria-hidden />]
         : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site'
@@ -582,6 +586,7 @@ function PublishPopover({
                 {liveAt ? `Published ${liveAt} on ${host || live.host}` : host || live.host}
               </span>
               {(live.unverified ||
+                live.afterPublishIssue ||
                 live.upToDate ||
                 live.notes.length > 0 ||
                 live.firstPublish ||
@@ -602,6 +607,12 @@ function PublishPopover({
             {live.unverified && (
               <p className="scope-note site publish-popover-note" data-testid="publish-unverified">
                 {live.unverified}
+              </p>
+            )}
+            {/* A script run after publishing that failed (#4560): the site is published all the same. */}
+            {live.afterPublishIssue && (
+              <p className="scope-note site publish-popover-note" data-testid="publish-scripts-failed">
+                {live.afterPublishIssue}
               </p>
             )}
             {live.laterEdits && (

@@ -62,6 +62,7 @@ export type PublishOutcome =
       /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode;
       bindingId: string;
       /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup;
+      /** What the project's own scripts run after publishing did not do (#4560): it was published all the same. */ afterPublishIssue?: string;
     }
   | {
       kind: 'failed';
@@ -263,6 +264,10 @@ interface Job {
   stopAsked: boolean;
   /** The host confirmed it: it is being recorded, and can no longer be called off. */
   finalizing: boolean;
+  /** The project's own scripts run after publishing have begun (#4560): only they are stopped from here on. */
+  afterScripts?: boolean;
+  /** Each Cancel publish asked of the main process, counted: an answer to one asked before another, or before the scripts after publishing began, is not heard. */
+  cancels: number;
 }
 
 let job: Job | null = null;
@@ -347,7 +352,8 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     mode: o.mode,
     asked: false,
     stopAsked: false,
-    finalizing: false
+    finalizing: false,
+    cancels: 0
   };
   job = j;
   // A restart (#3340) or a rollback (#3880) says so from the start: nothing of the website is prepared.
@@ -378,6 +384,17 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     if (p.stage === 'finalize' || p.stage === 'smoke' || (o.rollback && p.stage === 'rollback')) {
       j.finalizing = true;
       patch(j, { finalizing: true, stopping: false, progress: p });
+    } else if (p.stage === 'after-scripts') {
+      // The project's own scripts run after publishing (#4560): Cancel publish stops them, and the site stays published.
+      // A cancel asked before they began was not theirs (too late, as the host checked it), and whatever it is answered
+      // is not heard: they can be asked to stop. One asked of them stays asked as the next one starts.
+      if (!j.afterScripts) {
+        j.afterScripts = true;
+        j.cancels++;
+        j.finalizing = false;
+        j.stopAsked = false;
+        patch(j, { finalizing: false, stopping: false, progress: p });
+      } else patch(j, { progress: p });
     } else patch(j, { progress: p });
   });
   const current = () => job === j && getState().snapshot?.workspaceKey === j.opening && (o.alive?.() ?? true);
@@ -488,6 +505,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
       mode: j.mode,
       bindingId: binding.id,
       ...('backup' in l && l.backup ? { backup: l.backup } : {}),
+      ...(l.afterPublishIssue ? { afterPublishIssue: l.afterPublishIssue } : {}),
       ...(o.rollback ? { rolledBack: true as const } : {})
     });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
@@ -565,19 +583,21 @@ export function cancelHostingRun(): void {
   j.stopAsked = true;
   patch(j, { stopping: true });
   if (!j.asked) return;
+  const asked = ++j.cancels;
   // Not heard: Cancel publish can be used again, while this is still the publish under way.
   const again = () => {
-    if (job !== j || j.finalizing) return;
+    if (job !== j || asked !== j.cancels || j.finalizing) return;
     j.stopAsked = false;
     patch(j, { stopping: false });
   };
   void api.project
     .hostingCancel(j.id)
     .then((r) => {
-      if (job !== j) return;
+      if (job !== j || asked !== j.cancels) return;
       if (r === 'too-late') {
         j.finalizing = true;
-        patch(j, { finalizing: true, stopping: false });
+        // Asked of the scripts after publishing just as the last of them finished: what is left is the host's recording.
+        patch(j, { finalizing: true, stopping: false, ...(j.afterScripts ? { progress: { id: j.id, stage: 'finalize' as const } } : {}) });
       } else if (r === 'not-found') again();
     })
     .catch(again);
@@ -641,6 +661,10 @@ export const keptRefusal = (
     ? { provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) }
     : null;
 
+/** Which of the project's publish scripts is running, counted (#4560). */
+const scriptCount = (p: Pick<HostingProgress, 'done' | 'total'>): { count?: string } =>
+  p.total !== undefined && p.total > 1 ? { count: `Script ${(p.done ?? 0) + 1} of ${p.total}` } : {};
+
 /** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
 export function hostingStageText(
   progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null,
@@ -655,6 +679,15 @@ export function hostingStageText(
       title: 'Checking the live website…',
       hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.`
     };
+  // The project's own scripts run after publishing (#4560): the host has it, whatever they do.
+  if (progress?.stage === 'after-scripts')
+    return stopping
+      ? { title: 'Stopping the scripts…', hint: `${host} has the new version, which stays published.` }
+      : {
+          title: 'Running the scripts for after publishing…',
+          hint: `${host} has the new version. Canceling stops these scripts, and the site stays published.`,
+          ...scriptCount(progress)
+        };
   if (stopping)
     return { title: 'Canceling the publish…', hint: 'The site at the host stays as it is, unless the upload has already finished.' };
   switch (progress?.stage) {
@@ -668,6 +701,13 @@ export function hostingStageText(
       return {
         title: 'Building your website…',
         hint: 'Every page is made from the project. This can take a few minutes for a large site.'
+      };
+    // The project's own scripts run before publishing (#4560): one that fails stops it, with nothing sent.
+    case 'before-scripts':
+      return {
+        title: 'Running the scripts for before publishing…',
+        hint: 'Each script runs in a copy of the project. Nothing is sent unless every one of them succeeds.',
+        ...scriptCount(progress)
       };
     case 'verify':
       if (progress.total === undefined)
