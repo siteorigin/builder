@@ -1531,7 +1531,7 @@ describe('loading every installed pack', () => {
     ]);
   });
 
-  it('keeps the built-in IDs for the app even when its own releases are missing', async () => {
+  it('keeps the built-in IDs from unsigned installed packs even when the app’s own releases are missing', async () => {
     const mine = tmp();
     const theirs = [];
     for (const id of BUNDLED_PACK_IDS) theirs.push(await release(mine, studio(id)));
@@ -1540,7 +1540,11 @@ describe('loading every installed pack', () => {
     // Installed packs load by folder name, so the refusals follow it.
     expect(refused).toEqual(
       expect.arrayContaining(
-        theirs.map((dir, i) => ({ dir, packId: BUNDLED_PACK_IDS[i], reason: expect.stringMatching(/ships with SiteOrigin Builder/) }))
+        theirs.map((dir, i) => ({
+          dir,
+          packId: BUNDLED_PACK_IDS[i],
+          reason: expect.stringMatching(/is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed can be installed/)
+        }))
       )
     );
     expect(refused).toHaveLength(BUNDLED_PACK_IDS.length);
@@ -2533,5 +2537,46 @@ describe('first-party releases (#4981)', () => {
       message: expect.stringMatching(/does not match the pack/)
     });
     expect(existsSync(join(themes, 'foundation'))).toBe(false);
+  });
+
+  it('keeps a signed release’s code reviewed while the committed release takes its ID, and only while all of it checks out', async () => {
+    const committed = tmp();
+    shipped(committed, 'foundation');
+    // A signed Foundation whose code differs from the committed one's.
+    const ours = tmp();
+    const foundation = signedFoundation(ours);
+    let changed = '';
+    let own = '';
+    edit(foundation, (m) => {
+      const c = m.components.find((x) => x.kind === 'code')!;
+      changed = c.componentId!;
+      own = c.source = `<!-- Signed release -->\n${c.source}`;
+    });
+    sign(foundation);
+    // An unsigned release that reuses it, read before it.
+    const theirs = tmp();
+    const copier = await release(theirs, studio('atelier', true));
+    edit(copier, (m) => void (m.components.find((x) => x.componentId === changed)!.source = own));
+    const roots = [bundledRoot(committed), user(theirs), user(ours)];
+    const loaded = await loadPacks(roots);
+    expect(loaded.packs.map((p) => [p.pack.id, p.pack.source])).toEqual([
+      ['foundation', 'bundled'],
+      ['atelier', 'user']
+    ]);
+    expect(loaded.refused).toEqual([{ dir: foundation, packId: 'foundation', reason: expect.stringMatching(/is used in its place/) }]);
+    expect(loaded.shipped.has(own)).toBe(true);
+    // A file install checks against the same code.
+    const file = await sopack(copier, 'atelier', join(theirs, 'atelier.sopack'));
+    const themes = tmp();
+    expect(await installPackFile(file, themes, loaded.shipped)).toMatchObject({ ok: true, id: 'atelier', signed: false });
+    // A listed file of the signed release changed: it is refused, and its code is reviewed no longer.
+    const font = firstFont(foundation);
+    const b = readFileSync(join(foundation, font));
+    b[b.length - 1] ^= 0xff;
+    writeFileSync(join(foundation, font), b);
+    const broken = await loadPacks(roots);
+    expect(broken.shipped.has(own)).toBe(false);
+    expect(broken.refused.map((r) => r.dir)).toEqual([copier, foundation]);
+    expect(broken.refused[0].reason).toMatch(/has code of its own/);
   });
 });
