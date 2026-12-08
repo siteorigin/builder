@@ -37,8 +37,8 @@ const IMPORT = new RegExp(
     String.raw`\b(?:import|export)\b[^'"\`;]*?\bfrom\s*['"]([^'"]+)['"]`,
     String.raw`\bimport\s*['"]([^'"]+)['"]`,
     String.raw`\b(?:import|require|vi\.(?:mock|doMock|importActual|importMock))\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*['"]([^'"]+)['"]`,
-    String.raw`@import\s+(?:url\(\s*)?['"]([^'"]+)['"]`,
-    String.raw`@import\s+url\(\s*([^'")\s]+)\s*\)`
+    String.raw`@import\s+(?:\/\*[\s\S]*?\*\/\s*)*(?:url\(\s*)?['"]([^'"]+)['"]`,
+    String.raw`@import\s+(?:\/\*[\s\S]*?\*\/\s*)*url\(\s*([^'")\s]+)\s*\)`
   ].join('|'),
   'g'
 );
