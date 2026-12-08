@@ -20,7 +20,7 @@ import { TagField } from '../TagField';
 import { LinkEditor, ImageEditor, IconPicker } from '../PropEditors';
 import { type ContentField, designContent, type DesignContent, designContentOp } from '../../lib/design-content';
 import { TagBindingControl, BindingControl } from '../ContractControls';
-import { carouselOffered, CarouselSwitch, DividerShapeFields } from './element-controls';
+import { AddSlideButton, carouselOffered, CarouselSwitch, DividerShapeFields } from './element-controls';
 import { elementKind, LEVEL, Section } from './chrome';
 import { DefaultField } from './definition-parts';
 import { nodeAlive } from './edits';
@@ -77,6 +77,7 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
       )}
       {tagBinding && <TagBindingControl key={`${tagBinding.$prop}:${tagBinding.field ?? ''}`} def={def} node={node} binding={tagBinding} />}
       {carouselOffered(node) && <CarouselSwitch state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
+      {node.kind === 'element' && <AddSlideButton state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
       {node.kind === 'divider' && (
         <DividerShapeFields
           node={node}

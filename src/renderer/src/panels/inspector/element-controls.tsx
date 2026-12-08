@@ -1,9 +1,13 @@
 import { useId } from 'react';
+import { Plus } from 'lucide-react';
 import type { GraphNode, ElementNode, ProjectState, OwnerRef, ElementRef, DividerNode } from '@shared/types';
 import { DIVIDER_SHAPES, DIVIDER_ICON } from '@shared/types';
 import { isCarouselTrack } from '@engine/card-links';
+import { findParent } from '@engine/tree';
+import { treeFor } from '@shared/model';
 import { forLabel, refTo } from '../../lib/edit-label';
-import { applyOps, useStore } from '../../store';
+import { insertHere } from '../../lib/actions';
+import { applyOps, getState, useStore } from '../../store';
 import { SwitchRow, Field } from '../../components/ui';
 import { IconPicker } from '../PropEditors';
 import { EntrySourceNote } from '../CollectionListControls';
@@ -35,6 +39,61 @@ export function CarouselSwitch({ state, owner, node }: { state: ProjectState; ow
         )
       }
     />
+  );
+}
+
+/**
+ * Adds an empty slide to the end of a carousel (#4233): a Stack made a list item in the same change, selected so the
+ * next element inserted fills it. Offered while every slide is the list's own, not repeated from a list or collection.
+ */
+export function AddSlideButton({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  const tree = treeFor(state, owner);
+  const own = (id: string) => (tree && Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);
+  if (!tree || !isCarouselTrack(node) || node.children.some((id) => own(id)?.kind !== 'element')) return null;
+  const add = () => {
+    const snap = getState().snapshot;
+    if (!snap) return;
+    void insertHere(
+      { primitive: 'stack', slide: `Slide ${node.children.length + 1}` },
+      'slide',
+      'element',
+      { owner, parentId: node.id },
+      snap
+    );
+  };
+  return (
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={add}>
+      <Plus /> Add slide
+    </button>
+  );
+}
+
+/**
+ * Adds a new, empty expandable section just after this one (#4233), in the same container or slot, so several can
+ * stand one after another as an accordion. Not for one repeated from a list, nor the top of a design or page, where
+ * nothing goes beside it.
+ */
+export function AddExpandableButton({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  const tree = treeFor(state, owner);
+  if (!tree || node.tag !== 'details') return null;
+  const at = findParent(tree, node.id);
+  const parent = at?.parentId && Object.hasOwn(tree.nodes, at.parentId) ? tree.nodes[at.parentId] : undefined;
+  if (!at || !parent || (parent.kind !== 'element' && parent.kind !== 'instance')) return null;
+  const add = () => {
+    const snap = getState().snapshot;
+    if (!snap) return;
+    void insertHere(
+      { primitive: 'expandable' },
+      'expandable section',
+      'element',
+      { owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), index: at.index + 1 },
+      snap
+    );
+  };
+  return (
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={add}>
+      <Plus /> Add expandable section after
+    </button>
   );
 }
 

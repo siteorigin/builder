@@ -1322,12 +1322,14 @@ export const OPERATION_SCHEMAS = {
         'divider',
         'badge',
         'figure',
+        'carousel',
+        'expandable',
         'slot',
         'repeat'
       ])
       .optional()
       .describe(
-        '"badge" is a compact pill label (an eyebrow) with an optional leading icon; "figure" is an image with a caption beneath it.'
+        '"badge" is a compact pill label (an eyebrow) with an optional leading icon; "figure" is an image with a caption beneath it; "carousel" is a bulleted list marked as a carousel, with three empty slides (list items) that each take any elements, scrolling sideways with Previous and Next buttons; "expandable" is a disclosure (details) with a title (summary) a visitor clicks to open it and an empty body that takes any elements.'
       ),
     bind: z
       .string()
@@ -1355,7 +1357,9 @@ export const OPERATION_SCHEMAS = {
     text: z
       .string()
       .optional()
-      .describe('Initial text for heading, paragraph, button or badge primitives, or a figure\'s caption ("" leaves the caption out).'),
+      .describe(
+        'Initial text for heading, paragraph, button or badge primitives, a figure\'s caption ("" leaves the caption out), or an expandable section\'s title.'
+      ),
     shape: z.enum(DIVIDER_SHAPES).optional().describe(`Divider only. ${DIVIDER_SHAPE_TEXT}`),
     icon: z.string().optional().describe('A badge\'s leading icon, or the icon of a divider of shape "icon", by name.')
   }),
