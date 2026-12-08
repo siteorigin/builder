@@ -4066,7 +4066,9 @@ export class ProjectLifecycle {
     ]);
     // A check's answer is shown only for the package files it read, and only while its consent stands.
     const kept = this.packageChecks.get(s);
-    const inputs = kept?.updates || kept?.advisories ? await this.checkInputsOf(s).catch(() => null) : null;
+    const read = kept?.updates || kept?.advisories ? await this.checkInputsOf(s).catch(() => null) : null;
+    // Another project opened meanwhile: this one's answers are never given for it.
+    const inputs = this.context.session === s ? read : null;
     return {
       packages,
       locked: await this.packagesLocked(s),
@@ -4080,14 +4082,18 @@ export class ProjectLifecycle {
 
   /** The files a check of `s`'s packages reads (#4632), and their digest. */
   private async checkFiles(s: ProjectSession) {
-    const [pkg, lock, npmrc, userNpmrc] = await Promise.all([
+    const [pkg, packageLock, shrinkwrap, npmrc, userNpmrc] = await Promise.all([
       readIfExists(join(s.dir, 'package.json')),
       readIfExists(join(s.dir, 'package-lock.json')),
+      readIfExists(join(s.dir, 'npm-shrinkwrap.json')),
       readNpmrc(s.dir),
-      // The author's own npm settings decide which registry npm uses too (resolvePackageFiles reads them).
-      readIfExists(join(app.getPath('home'), '.npmrc')).catch(() => null)
+      // The author's own npm settings decide which registry npm uses too (resolvePackageFiles reads them): settings that
+      // can't be read are never taken for none.
+      readIfExists(join(app.getPath('home'), '.npmrc'))
     ]);
-    return { pkg, lock, npmrc, userNpmrc, inputs: checkInputs([pkg, lock, npmrc, userNpmrc]) };
+    // The lock npm installs from: a shrinkwrap when there is one (projectTools).
+    const lock = shrinkwrap ?? packageLock;
+    return { pkg, lock, npmrc, userNpmrc, inputs: checkInputs([pkg, packageLock, shrinkwrap, npmrc, userNpmrc]) };
   }
 
   private async checkInputsOf(s: ProjectSession): Promise<string> {
@@ -4124,8 +4130,10 @@ export class ProjectLifecycle {
   ): Promise<RegistryResult<T>> {
     const key = `${kind}\n${String(opening)}`;
     const running = this.checkRuns.get(key);
-    if (running) return running.done as Promise<RegistryResult<T>>;
+    // A stopped check is never joined: its answer is for no one.
+    if (running && !running.abort.signal.aborted) return running.done as Promise<RegistryResult<T>>;
     const abort = new AbortController();
+    let entry: { opening: string; kind: PackageCheckKind; abort: AbortController; done: Promise<unknown> } | null = null;
     const allowed = (s: ProjectSession) => (kind === 'updates' ? this.registryConsent : this.advisoryConsent).allowed(consentKey(s));
     const off = kind === 'updates' ? REGISTRY_OFF : ADVISORIES_OFF;
     const done = (async (): Promise<RegistryResult<T>> => {
@@ -4153,10 +4161,11 @@ export class ProjectLifecycle {
         }
         return r;
       } finally {
-        this.checkRuns.delete(key);
+        if (this.checkRuns.get(key) === entry) this.checkRuns.delete(key);
       }
     })();
-    this.checkRuns.set(key, { opening: String(opening), kind, abort, done });
+    entry = { opening: String(opening), kind, abort, done };
+    this.checkRuns.set(key, entry);
     return done;
   }
 
@@ -4168,7 +4177,7 @@ export class ProjectLifecycle {
     return this.packageCheck(opening, 'updates', async (s, files, signal) => {
       if (files.pkg === null) throw new RegistryError('The project has no package.json, so it has no packages to check.', false);
       const packages = await listPackages(s.dir, files.pkg);
-      return checkUpdates(packages, files.lock, { overrides: registryOverrides([files.npmrc, files.userNpmrc]), signal });
+      return checkUpdates(packages, files.lock, { overrides: registryOverrides([files.npmrc, files.userNpmrc], process.env), signal });
     });
   }
 
@@ -4180,7 +4189,7 @@ export class ProjectLifecycle {
     return this.packageCheck(opening, 'advisories', async (_s, files, signal) => {
       if (files.lock === null)
         throw new RegistryError('The project has no package-lock.json yet. Set up the website tools, then check again.', false);
-      const query = advisoryQuery(files.lock, registryOverrides([files.npmrc, files.userNpmrc]));
+      const query = advisoryQuery(files.lock, registryOverrides([files.npmrc, files.userNpmrc], process.env));
       const { advisories, unreadable } = await fetchAdvisories(query, undefined, signal);
       return {
         checkedAt: Date.now(),

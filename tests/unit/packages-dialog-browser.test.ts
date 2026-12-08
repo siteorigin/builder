@@ -25,7 +25,9 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'packages' }, runtime: { state: 'ready' }, settings: { developerMode: true, ai: {} }, providers: [], snapshot: { dir: '/projects/site', workspaceKey: 'w1', revision: 1, conflicts: [], diagnostics: [], readOnly: window.__readOnly ?? null } }));",
   'window.__modal = () => useStore.getState().modal;',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(PackagesDialog)));"
+  "const root = createRoot(document.getElementById('root'));",
+  'window.__unmount = () => root.unmount();',
+  'flushSync(() => root.render(h(PackagesDialog)));'
 ].join('\n');
 
 /**
@@ -74,6 +76,7 @@ const BRIDGE = `
     },
     setPackageAdvisoryConsent: async (opening, allowed) => {
       window.__calls.push(['advisoryConsent', opening, allowed]);
+      if (window.__holdConsent) await new Promise((r) => (window.__releaseConsent = r));
       window.__advisoriesAllowed = allowed;
       return { ok: true, allowed };
     },
@@ -102,6 +105,7 @@ const BRIDGE = `
     cancelPackageLookups: async (opening) => void window.__calls.push(['cancel', opening]),
     setPackageRegistryConsent: async (opening, allowed) => {
       window.__calls.push(['consent', opening, allowed]);
+      if (window.__holdConsent) await new Promise((r) => (window.__releaseConsent = r));
       if (window.__consentFails) return { ok: false, allowed: window.__allowed, message: 'The setting couldn’t be saved.' };
       window.__allowed = allowed;
       return { ok: true, allowed };
@@ -754,6 +758,25 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     // Focus never left nowhere.
     expect(await page.evaluate('document.activeElement === document.body')).toBe(false);
   });
+  it('starts no check when the dialog closes while its consent is saved (#4632)', async () => {
+    for (const [button, check] of [
+      ['Allow and check for updates', 'checkUpdates'],
+      ['Allow security check', 'checkAdvisories']
+    ] as const) {
+      await open({ extra: 'window.__holdConsent = true;' });
+      await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+      await page.getByRole('button', { name: button }).click();
+      await page.waitForFunction('typeof window.__releaseConsent === "function"');
+      await page.evaluate('window.__unmount(); window.__releaseConsent()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+      const made = await calls();
+      expect(made.some((c) => c[0] === 'cancelChecks')).toBe(true);
+      expect(made.filter((c) => c[0] === check)).toEqual([]);
+      expect(errors).toEqual([]);
+      await page.context().close();
+    }
+  });
+
   it('checks for updates and advisories only once each is allowed, and shows what they found by kind and severity (#4632)', async () => {
     await open({ registry: ANY_DETAILS });
     await page.getByRole('button', { name: 'Updates and security', exact: true }).click();

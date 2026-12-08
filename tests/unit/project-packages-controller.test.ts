@@ -15,6 +15,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -879,7 +880,9 @@ describe('reviewing, following, checking and rolling back a change to the packag
       message: expect.stringMatching(/didn’t settle on “marked” 16\.0\.0/)
     });
     npm.answer = bump({ zod: '4.2.0', marked: '16.0.0' });
+    const runs = npm.runs.length;
     const r = await c.reviewPackageChange({ update: ['zod@4.2.0', 'marked@16.0.0'] }, opening, 'r2');
+    expect(npm.runs).toHaveLength(runs + 1);
     // One resolution of every version chosen, each kept where package.json has it.
     expect(npm.runs.at(-1)).toEqual(
       expect.objectContaining({ command: 'install', options: ['--save-exact'], spec: ['zod@4.2.0', 'marked@16.0.0'] })
@@ -1378,6 +1381,10 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       const before = readdirSync(dir).sort();
       expect(await c.setPackageAdvisoryConsent(opening, true)).toEqual({ ok: true, allowed: true });
       expect(readdirSync(dir).sort()).toEqual(before);
+      // Kept in a file of its own in the app's settings folder, readable by the author alone.
+      const file = join(tmpdir(), 'npm-advisories-consent.json');
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(file, 'utf8')).projects).toHaveLength(1);
       // Nor does it need looking packages up.
       await c.setPackageRegistryConsent(opening, false);
       const r = await c.checkPackageAdvisories(opening);
@@ -1408,8 +1415,10 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       expect(await c.setPackageAdvisoryConsent(opening, false)).toEqual({ ok: true, allowed: false });
       expect(await running).toMatchObject({ ok: false });
       expect(await c.projectPackages()).toMatchObject({ advisoriesAllowed: false, advisories: null });
-      // Closing the project stops one running too.
+      // Allowed again, the answer taken back is not shown again.
       await c.setPackageAdvisoryConsent(opening, true);
+      expect((await c.projectPackages()).advisories).toBeNull();
+      // Closing the project stops one running too.
       const closing = c.checkPackageAdvisories(opening);
       await until(() => posts.length === 3);
       await c.closeProject();

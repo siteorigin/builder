@@ -18,6 +18,8 @@ export function PackagesGroup({ opening }: { opening: string }) {
   const runtimeState = useStore((s) => s.runtime.state);
   const asked = useRef(0);
   // Read again as the tools finish being set up, so what is counted is what the preview runs.
+  // Another opening's list is never shown for this one while it is read.
+  useEffect(() => setList(null), [opening]);
   useEffect(() => {
     const ask = ++asked.current;
     void api.project.packages().then(
@@ -77,8 +79,8 @@ export function PackagesGroup({ opening }: { opening: string }) {
       </HealthRow>
       {security && (
         <HealthRow
-          tone={worst === 'critical' || worst === 'high' ? 'danger' : worst ? 'warn' : 'quiet'}
-          icon={worst ? <ShieldAlert /> : <ShieldCheck />}
+          tone={worst === 'critical' || worst === 'high' ? 'danger' : worst || security.unreadable || !security.checked ? 'warn' : 'quiet'}
+          icon={worst || security.unreadable || !security.checked ? <ShieldAlert /> : <ShieldCheck />}
           item="packages:security"
           actions={security.advisories.length ? manage('Review in Packages…') : undefined}
           details={
@@ -91,7 +93,17 @@ export function PackagesGroup({ opening }: { opening: string }) {
         >
           {security.advisories.length
             ? `${security.advisories.length === 1 ? '1 security advisory' : `${security.advisories.length} security advisories`}: ${severityCounts(security.advisories)}.`
-            : `No security advisories for the ${security.checked === 1 ? 'package' : `${security.checked} packages`} checked.`}{' '}
+            : security.checked
+              ? `No security advisories for the ${security.checked === 1 ? 'package' : `${security.checked} packages`} checked.`
+              : 'No package was from the public npm registry, so nothing was checked.'}{' '}
+          {security.unreadable > 0 && (
+            <span>
+              {security.unreadable === 1
+                ? '1 advisory npm sent couldn’t be read'
+                : `${security.unreadable} advisories npm sent couldn’t be read`}
+              , so this may not be all of them.{' '}
+            </span>
+          )}
           <span className="muted">Checked {lowerDay(dayAndTime(new Date(security.checkedAt).toISOString()))}.</span>
           {(() => {
             const skips = skipsText(security.skipped, security.over);

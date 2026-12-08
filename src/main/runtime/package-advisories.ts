@@ -43,24 +43,51 @@ export interface RegistryOverrides {
   scopes: Set<string>;
 }
 
-export function registryOverrides(npmrcs: ReadonlyArray<string | null>): RegistryOverrides {
-  const out: RegistryOverrides = { all: false, scopes: new Set() };
+/** Whether `value` names the public registry itself, as npm reads a registry setting. */
+function isPublicRegistry(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && u.hostname === 'registry.npmjs.org' && !u.port && (u.pathname === '/' || u.pathname === '');
+  } catch {
+    // An address that isn't one (an environment variable npm fills in) may be anywhere.
+    return false;
+  }
+}
+
+/** A key or value of npm's settings as npm reads it: trimmed, and unquoted. */
+const unquote = (v: string) =>
+  v
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim();
+
+/**
+ * The registries npm settings send packages to instead of the public one (#4632): from each .npmrc's text (`npmrcs`:
+ * the project's, the author's own) and the `npm_config_*` variables of `env`. `scope=` makes a scope's registry every
+ * unscoped package's too, so a scope set that way to another registry counts for every package.
+ */
+export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: NodeJS.ProcessEnv = {}): RegistryOverrides {
+  const settings: Array<[string, string]> = [];
   for (const text of npmrcs)
-    for (const line of (text ?? '').split(/\r?\n/)) {
-      const m = /^\s*(@[^:\s]+:)?registry\s*=\s*(.*?)\s*$/i.exec(line);
-      if (!m) continue;
-      const value = m[2].replace(/^(['"])(.*)\1$/, '$2');
-      let publicOne = false;
-      try {
-        const u = new URL(value);
-        publicOne = u.protocol === 'https:' && u.hostname === 'registry.npmjs.org' && !u.port && (u.pathname === '/' || u.pathname === '');
-      } catch {
-        /* an address that isn't one (an environment variable npm fills in) may be anywhere */
-      }
-      if (publicOne) continue;
-      if (m[1]) out.scopes.add(m[1].slice(0, -1).toLowerCase());
-      else out.all = true;
+    for (const raw of (text ?? '').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq === -1) continue;
+      settings.push([unquote(line.slice(0, eq)).toLowerCase(), unquote(line.slice(eq + 1))]);
     }
+  for (const [k, v] of Object.entries(env))
+    if (typeof v === 'string' && /^npm_config_/i.test(k)) settings.push([k.slice('npm_config_'.length).toLowerCase(), v.trim()]);
+  const out: RegistryOverrides = { all: false, scopes: new Set() };
+  let scope: string | null = null;
+  for (const [key, value] of settings) {
+    if (key === 'scope') scope = value ? (value.startsWith('@') ? value : `@${value}`).toLowerCase() : null;
+    const m = /^(@[^:\s]+:)?registry$/.exec(key);
+    if (!m || isPublicRegistry(value)) continue;
+    if (m[1]) out.scopes.add(m[1].slice(0, -1));
+    else out.all = true;
+  }
+  if (scope && out.scopes.has(scope)) out.all = true;
   return out;
 }
 
@@ -128,9 +155,12 @@ export function advisoryQuery(lock: string, overrides: RegistryOverrides = NO_OV
   const packages = lockPackages(lock);
   const semver = npmModule<{ valid(v: string): string | null }>('semver');
   const skipped: AdvisorySkips = { private: 0, local: 0, git: 0, workspace: 0, unverified: 0 };
-  // Folders of the project's own (workspaces), which their links in node_modules lead to: each counted once.
-  const workspaces = new Set(Object.keys(packages).filter((path) => path !== '' && !INSTALLED.test(path)));
-  skipped.workspace = workspaces.size;
+  // Folders the lock installs from outside node_modules: the project's own workspaces when its root declares any, else
+  // folders it depends on by path. Each is counted once, its link in node_modules with it.
+  const folders = new Set(Object.keys(packages).filter((path) => path !== '' && !INSTALLED.test(path)));
+  const root = record(packages['']);
+  const hasWorkspaces = Array.isArray(root.workspaces) ? root.workspaces.length > 0 : Object.keys(record(root.workspaces)).length > 0;
+  skipped[hasWorkspaces ? 'workspace' : 'local'] += folders.size;
   const found = new Map<string, Set<string>>();
   let count = 0;
   let over = 0;
@@ -140,7 +170,7 @@ export function advisoryQuery(lock: string, overrides: RegistryOverrides = NO_OV
     if (name === null) continue;
     if (entry.link === true) {
       const target = typeof entry.resolved === 'string' ? entry.resolved : '';
-      if (!workspaces.has(target)) skipped.local++;
+      if (!folders.has(target)) skipped.local++;
       continue;
     }
     const version = typeof entry.version === 'string' ? entry.version : '';

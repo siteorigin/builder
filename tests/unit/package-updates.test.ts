@@ -9,7 +9,8 @@ import type { ProjectPackage } from '@shared/api';
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '1.0.0' }, utilityProcess: {} }));
 
-const { checkUpdates, releasesAddress, updatable, updateKind } = await import('../../src/main/runtime/package-updates');
+const { checkUpdates, releasesAddress, updatable, updateKind, UPDATE_BUDGET_MS, UPDATE_CONCURRENCY } =
+  await import('../../src/main/runtime/package-updates');
 const { packageDiff } = await import('../../src/main/runtime/package-review');
 
 const pkg = (name: string, installed: string | null, extra: Partial<ProjectPackage> = {}): ProjectPackage => ({
@@ -105,6 +106,11 @@ describe('which packages a check asks about (#4632)', () => {
 });
 
 describe('checking for updates (#4632)', () => {
+  it('asks at most 4 at once and takes 90 seconds at most, as the issue sets', () => {
+    expect(UPDATE_CONCURRENCY).toBe(4);
+    expect(UPDATE_BUDGET_MS).toBe(90_000);
+  });
+
   it('asks at most four at once, and names each package it couldn’t check', async () => {
     const names = ['a', 'b', 'c', 'd', 'e', '@s/f'];
     const packages = names.map((n) => pkg(n, '1.0.0'));

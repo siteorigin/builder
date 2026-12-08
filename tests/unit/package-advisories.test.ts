@@ -37,6 +37,7 @@ const MIXED = lockOf({
   // A tarball of another package than the one named, or with credentials: not confirmed public.
   'node_modules/renamed': { version: '1.0.0', resolved: tarball('lodash', '1.0.0') },
   'node_modules/tokened': { version: '1.0.0', resolved: `${tarball('tokened', '1.0.0')}?token=s3cret` },
+  'node_modules/signed-in': { version: '1.0.0', resolved: tarball('signed-in', '1.0.0').replace('https://', 'https://me:pw@') },
   // No `resolved`: where it came from can't be told.
   'node_modules/unknown-source': { version: '1.0.0' },
   'node_modules/bundled': { version: '1.0.0', inBundle: true },
@@ -58,11 +59,11 @@ describe('what the security check sends (#4632)', () => {
       'actual-formatter': ['1.2.0'],
       lodash: ['4.17.20', '4.17.21']
     });
-    expect(q.skipped).toEqual({ private: 2, local: 2, git: 1, workspace: 1, unverified: 5 });
+    expect(q.skipped).toEqual({ private: 2, local: 2, git: 1, workspace: 1, unverified: 6 });
     expect(q.over).toBe(0);
     // Nothing of the project itself: not its name, nor a path, nor a private package's name.
     const sent = JSON.stringify(q.packages);
-    for (const secret of ['secret-client-site', '@acme', 'from-git', 'local-dir', 'unknown-source', 'my-fmt', 'site-kit'])
+    for (const secret of ['secret-client-site', '@acme', 'from-git', 'local-dir', 'unknown-source', 'my-fmt', 'site-kit', 'signed-in'])
       expect(sent).not.toContain(secret);
   });
 
@@ -78,9 +79,28 @@ describe('what the security check sends (#4632)', () => {
       all: false,
       scopes: new Set()
     });
+    // Read as npm reads its settings: quoted keys and values, spaces, comments passed over.
+    expect(registryOverrides(['"registry" = "https://npm.acme.test/"\n']).all).toBe(true);
+    expect(registryOverrides(['; registry=https://npm.acme.test/\n# registry=https://npm.acme.test/\n']).all).toBe(false);
+    expect(registryOverrides(["'@Acme:registry' = https://npm.acme.test/\n"]).scopes).toEqual(new Set(['@acme']));
+    // `scope=` makes its registry every unscoped package's too.
+    expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
+    expect(registryOverrides(['scope=acme\n']).all).toBe(false);
+    // So do npm's variables.
+    expect(registryOverrides([], { npm_config_registry: 'https://npm.acme.test/' }).all).toBe(true);
+    expect(registryOverrides([], { 'npm_config_@acme:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme']));
+    expect(registryOverrides([], { NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/', HOME: '/x' }).all).toBe(false);
     // One npm fills in from the environment may be anywhere.
     expect(registryOverrides(['registry=${NPM_REGISTRY}\n']).all).toBe(true);
     expect(provenance({ resolved: tarball('zod', '4.0.0') }, 'zod', { all: false, scopes: new Set(['@x']) })).toBe('public');
+  });
+
+  it('counts a folder the lock installs from as local unless the project declares workspaces', () => {
+    const lock = JSON.stringify({
+      lockfileVersion: 3,
+      packages: { '': { name: 'site' }, 'vendor/lib': { version: '1.0.0' }, 'node_modules/lib': { resolved: 'vendor/lib', link: true } }
+    });
+    expect(advisoryQuery(lock).skipped).toMatchObject({ workspace: 0, local: 1 });
   });
 
   it('refuses a lock it can’t read, or one too old to list what is set up, without sending anything', async () => {

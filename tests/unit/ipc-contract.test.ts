@@ -230,6 +230,9 @@ describe('the IPC contract', () => {
       { update: ['zod@4.2.0'], remove: 'a' }
     ])
       expect(refusal('project:reviewPackageChange', [change, 'w1', 'p1'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:setPackageAdvisoryConsent', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });
+    for (const channel of ['project:checkPackageUpdates', 'project:checkPackageAdvisories', 'project:cancelPackageChecks'] as const)
+      expect(refusal(channel, [42])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers: [['X-Test']] }, 'w1'])).toMatchObject({
       issues: [{ index: 0 }]
     });

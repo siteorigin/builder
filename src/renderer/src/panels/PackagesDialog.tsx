@@ -862,14 +862,18 @@ export function PackagesDialog() {
   // Read again as the tools finish being set up, so the versions shown are the ones the preview runs.
   useEffect(() => void load(), [opening, runtimeState]);
   // Nothing asked of the registry outlives the dialog, nor does a change waiting to be applied.
-  useEffect(
-    () => () => {
+  // The opening the dialog is open for: a consent saved after it closed, or after another project opened, starts no
+  // check (#4632).
+  const live = useRef<string | null>(opening);
+  useEffect(() => {
+    live.current = opening;
+    return () => {
+      live.current = null;
       stopLookups(opening);
       void api.project.cancelPackageChecks(opening).catch(() => undefined);
       void api.project.cancelPackageChange(opening).catch(() => undefined);
-    },
-    [opening]
-  );
+    };
+  }, [opening]);
   // Where the change shown has got to.
   useEffect(
     () =>
@@ -962,12 +966,25 @@ export function PackagesDialog() {
     setCancelling(true);
     void api.project.cancelPackageChange(opening, flow.id).catch(() => undefined);
   };
+  /** Focus `id` (a heading) when the control that had focus went with a change of the pane. */
+  const focusHead = (id: string) =>
+    requestAnimationFrame(() => {
+      if (focusLost()) document.getElementById(id)?.focus();
+    });
+  /** Show the checks (#4632), their first heading taking focus when the control clicked went. */
+  const showChecks = () => {
+    if (held) return;
+    setPane('checks');
+    focusHead('packages-updates-head');
+  };
   /** Run a check (#4632), then read the list again, which carries its answer for the files it read. */
   const runCheck = async (
     kind: 'updates' | 'advisories',
     set: (s: CheckState | ((was: CheckState) => CheckState)) => void
   ): Promise<void> => {
+    if (live.current !== opening) return;
     set({ running: true, error: null });
+    focusHead(kind === 'updates' ? 'packages-updates-head' : 'packages-security-head');
     try {
       const r = kind === 'updates' ? await api.project.checkPackageUpdates(opening) : await api.project.checkPackageAdvisories(opening);
       set({ running: false, error: r.ok ? null : { message: r.message, retry: r.retry } });
@@ -980,7 +997,7 @@ export function PackagesDialog() {
   const checkSecurity = () => void runCheck('advisories', setSecurityState);
   /** Allow looking packages up on npm for the project, then check for updates at once (#4632). */
   const allowUpdates = async () => {
-    if (await consent(true)) checkUpdates();
+    if ((await consent(true)) && live.current === opening) checkUpdates();
   };
   /** Allow the security check for the project, or turn it off (#4632): kept apart from looking packages up. */
   const securityConsent = async (allowed: boolean) => {
@@ -988,7 +1005,7 @@ export function PackagesDialog() {
     try {
       const r = await api.project.setPackageAdvisoryConsent(opening, allowed);
       if (!r.ok) setSecurityState({ running: false, error: { message: r.message ?? 'Nothing was changed.', retry: false } });
-      else if (r.allowed && allowed) return void (await runCheck('advisories', setSecurityState));
+      else if (r.allowed && allowed && live.current === opening) return void (await runCheck('advisories', setSecurityState));
     } catch (e) {
       setSecurityState({ running: false, error: { message: (e as Error).message || String(e), retry: false } });
     }
@@ -1023,8 +1040,11 @@ export function PackagesDialog() {
   const tools = useMemo(() => (list?.packages ?? []).filter((p) => p.tool && matches(p, f)), [list, f]);
   const current = list?.packages.find((p) => p.name === selected) ?? null;
   const warned = (list?.packages ?? []).filter((p) => p.warnings.length).length;
-  // The last checks' answers (#4632), by package: its update, and the advisories for the version set up.
-  const updates = list?.updates?.updates ?? [];
+  // The last checks' answers (#4632), while each is allowed: updates of the project's own packages still set up at the
+  // version checked, and the advisories for the version set up.
+  const updates = registryAllowed
+    ? (list?.updates?.updates ?? []).filter((u) => list?.packages.some((p) => !p.tool && p.name === u.name && p.installed === u.installed))
+    : [];
   const updateOf = (p: ProjectPackage) => updates.find((u) => u.name === p.name && u.installed === p.installed) ?? null;
   const advisoriesOf = (p: ProjectPackage) =>
     (list?.advisories?.advisories ?? []).filter((a) => a.name === p.name && p.installed !== null && a.versions.includes(p.installed));
@@ -1218,7 +1238,7 @@ export function PackagesDialog() {
                 {majors > 0 ? `, ${majors} major` : ''}.{' '}
               </>
             )}
-            <button type="button" className="link-btn" aria-disabled={held || undefined} onClick={() => !held && setPane('checks')}>
+            <button type="button" className="link-btn" aria-disabled={held || undefined} onClick={showChecks}>
               Show updates and security
             </button>
           </p>
@@ -1247,7 +1267,7 @@ export function PackagesDialog() {
                 <UpdatePicker
                   key={list?.updates?.checkedAt}
                   updates={updates}
-                  onCancel={() => setPane('checks')}
+                  onCancel={showChecks}
                   onReview={(specs, n) =>
                     void change(
                       { update: specs },
@@ -1258,7 +1278,7 @@ export function PackagesDialog() {
               ) : pane === 'checks' || pane === 'pick' ? (
                 <>
                   <UpdatesCheck
-                    check={list?.updates ?? null}
+                    check={list?.updates ? { ...list.updates, updates } : null}
                     state={updatesState}
                     registryAllowed={registryAllowed}
                     canChange={changeable}

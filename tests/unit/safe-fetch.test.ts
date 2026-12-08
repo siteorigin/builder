@@ -269,11 +269,15 @@ describe('a POST', () => {
       });
     });
     const net = testNetwork({ port: s.port });
-    const post = { body: '{"zod":["3.0.0"]}', type: 'application/json' };
+    // Not ASCII alone, so its length in bytes is not its length in characters.
+    const post = { body: '{"zöd":["3.0.0"]}', type: 'application/json' };
     const r = await net.fetch('https://acme.com/bulk', { ...ok, redirects: 'refuse', post });
     expect(r).toMatchObject({ ok: true, status: 200 });
     expect(got).toEqual({ method: 'POST', body: post.body });
-    expect(s.requests[0].headers).toMatchObject({ 'content-type': 'application/json', 'content-length': String(post.body.length) });
+    expect(s.requests[0].headers).toMatchObject({
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(post.body))
+    });
     expect(failed(await net.fetch('https://acme.com/moved', { ...ok, redirects: 'refuse', post }))).toBe('refused');
     expect(s.requests).toHaveLength(2);
     await expect(net.fetch('https://acme.com/bulk', { ...ok, post })).rejects.toThrow(/refuses redirects/);

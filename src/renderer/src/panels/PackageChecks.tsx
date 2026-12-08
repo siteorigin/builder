@@ -102,10 +102,20 @@ export function UpdatesCheck({
   const [showFailed, setShowFailed] = useState(false);
   const majors = check?.updates.filter((u) => u.kind === 'major').length ?? 0;
   const safe = (check?.updates.length ?? 0) - majors;
+  const said = state.running
+    ? 'Checking for updates…'
+    : check && registryAllowed
+      ? `Checked for updates: ${check.updates.length === 1 ? '1 update' : `${check.updates.length} updates`} available${majors ? `, ${majors} major` : ''}.`
+      : '';
   return (
     <section className="packages-check" aria-labelledby="packages-updates-head" data-testid="updates-check">
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       <div className="packages-check-head">
-        <h3 id="packages-updates-head">Updates</h3>
+        <h3 id="packages-updates-head" tabIndex={-1}>
+          Updates
+        </h3>
         {registryAllowed ? (
           <button
             type="button"
@@ -151,10 +161,12 @@ export function UpdatesCheck({
                 )}
                 {safe > 0 && majors > 0 && <span className="sr-only">, {safe} patch or minor</span>}.
               </>
+            ) : check.current ? (
+              'No newer versions found.'
             ) : check.failed.length ? (
-              'No updates found among the packages checked.'
+              'No package could be checked.'
             ) : (
-              'Every package checked is at its latest version.'
+              'None of the project’s packages could be checked here.'
             )}{' '}
             <Checked at={check.checkedAt} />
           </p>
@@ -225,10 +237,20 @@ export function SecurityCheck({
 }) {
   const worst = check ? worstSeverity(check.advisories) : null;
   const skips = check ? skipsText(check.skipped, check.over) : null;
+  const said = state.running
+    ? 'Running the security check…'
+    : check && allowed
+      ? `Security check done: ${check.advisories.length ? severityCounts(check.advisories) : 'no advisories'}.`
+      : '';
   return (
     <section className="packages-check" aria-labelledby="packages-security-head" data-testid="security-check">
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       <div className="packages-check-head">
-        <h3 id="packages-security-head">Security</h3>
+        <h3 id="packages-security-head" tabIndex={-1}>
+          Security
+        </h3>
         {allowed ? (
           <button
             type="button"
