@@ -1395,7 +1395,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
     );
     // A small site run offered code (asked for a component or Svelte, in Developer mode) is told how new source must be written.
     return run.mode === 'site' && offersCreateCode(run.tools)
-      ? `${text}\n\nOnly when the user asks for code, or for motion the entrance fields cannot express, write the component with apply_operations component.createCode. ${CODE_SOURCE_BASICS} ${CODE_MOTION_SHORT}`
+      ? `${text}\n\nOnly when the user asks for code, or for motion the entrance fields cannot express, write a project code component instead with apply_operations component.createCode, and place it with upsert_page_with_sections. ${CODE_SOURCE_BASICS} ${CODE_MOTION_SHORT}`
       : text;
   }
   const theme = getTheme(state.site.themeId);
