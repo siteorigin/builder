@@ -473,6 +473,9 @@ function saveWidth(side: PanelSide) {
 /** A shortcut as this platform writes it, as the toolbar's hints do. */
 const shortcutKeys = (k: string) => shortcutLabel(k, api.platform);
 
+/** From a seam's top to below the 44px row of heads and bars beside it (a panel's head, a view's bar) and its rule. */
+const HEAD_ROW_CLEARANCE = 48;
+
 /** Each splitter's name, the panel it sizes (its aria-controls), and its grip's name. */
 const SPLIT: Record<SeamSide, { label: string; panel: string; hide: string; grip: string }> = {
   left: { label: 'Resize sidebar', panel: 'editor-sidebar', hide: 'Hide sidebar', grip: 'Sidebar width' },
@@ -699,13 +702,14 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
       className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`}
       style={side === 'left' ? { insetInlineStart: at } : { insetInlineEnd: at }}
     >
-      {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
+      {/* To the side, over the canvas, near its grip at the top and clear of the grip's button: the seam runs the
           pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
-          the grip. */}
+          the grip. Under the head row, so it covers no view's Close or other actions there (#4950). */}
       <Tooltip
         side={atLeft ? 'right' : 'left'}
         align="start"
         offset={18}
+        alignOffset={HEAD_ROW_CLEARANCE}
         state={
           collapsed
             ? 'Hidden. Press Enter to show it.'
