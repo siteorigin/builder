@@ -10,7 +10,6 @@
  * applied here: the built website holds bundled packages' code, whose examples the author could not take out.
  */
 import { createHash } from 'node:crypto';
-import { addAbortListener } from 'node:events';
 import { promises as fs, type Stats } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
@@ -32,6 +31,7 @@ import { nodeServerLayoutProblem } from './node-server-layout';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { ThreadTaskError, type ThreadRun } from '../thread-pool';
 import { dedicatedBytes } from '../thread-protocol';
+import { eachInOrder, onMainLane } from '../file-work';
 import {
   contentSecret,
   deployFileWork,
@@ -168,39 +168,17 @@ const appMemo = new DeployMemo();
  */
 export type DeployFileRunner = (run: ThreadRun<DeployFileInput>) => Promise<DeployFileOutput>;
 
-let mainLane: Promise<unknown> = Promise.resolve();
-
 /**
- * A file's work done on the main process: where there are no task threads (a test), or when they would not take it (too
- * much for their memory, or a thread that failed). One file at a time, whatever asks, as the listing always read them
- * here, so a few large files never sit in memory together.
+ * A file's work done on the main process (file-work.ts onMainLane): where there are no task threads (a test), or when
+ * they would not take it (too much for their memory, or a thread that failed). One file at a time, whatever asks, as the
+ * listing always read them here, so a few large files never sit in memory together.
  */
-export const onMainProcess: DeployFileRunner = (run) => {
-  const signal = run.signal ?? new AbortController().signal;
-  const work = async () => {
-    if (signal.aborted) throw signal.reason;
+export const onMainProcess: DeployFileRunner = (run) =>
+  onMainLane(run.signal, async (signal) => {
     const { value } = await run.prepare(signal);
     if (signal.aborted) throw signal.reason;
     return deployFileWork(value);
-  };
-  const before = mainLane;
-  const done = before.then(work, work);
-  // The next file waits for those before it, then for this one to end or be called off: a read that hangs never holds
-  // up a later publish, and a file called off while it waits never lets the next past one still being read.
-  mainLane = before.then(
-    () =>
-      new Promise<void>((free) => {
-        if (signal.aborted) return free();
-        const listening = addAbortListener(signal, () => free());
-        const end = () => {
-          listening[Symbol.dispose]();
-          free();
-        };
-        done.then(end, end);
-      })
-  );
-  return done;
-};
+  });
 
 let fileRunner: DeployFileRunner = onMainProcess;
 
@@ -224,52 +202,9 @@ async function runFileWork(run: ThreadRun<DeployFileInput>): Promise<DeployFileO
 /** How many files are worked on at once: enough to keep every task thread busy, far fewer than may wait for one. */
 const DEPLOY_WINDOW = 8;
 
-/**
- * `work` for each of `items`, a few at once, its results in the order of `items`. The first to fail in that order
- * fails the whole, as one at a time would have: those after it are called off. `signal` cancels it.
- */
-async function eachInOrder<T, R>(
-  items: readonly T[],
-  signal: AbortSignal | undefined,
-  work: (item: T, signal: AbortSignal) => Promise<R>
-): Promise<R[]> {
-  if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
-  const out: R[] = [];
-  const stop = new AbortController();
-  // A cancel is heard at once, whatever work is still to answer.
-  let cancelled: Promise<never> | null = null;
-  let listening: Disposable | null = null;
-  if (signal) {
-    cancelled = new Promise<never>((_, reject) => {
-      listening = addAbortListener(signal, () => {
-        stop.abort(signal.reason);
-        reject(new DeployListError(HOSTING_CANCELLED));
-      });
-    });
-    cancelled.catch(() => undefined);
-  }
-  const running: (Promise<R> | undefined)[] = [];
-  let next = 0;
-  try {
-    for (let i = 0; i < items.length; i++) {
-      for (; next < items.length && next < i + DEPLOY_WINDOW; next++) {
-        const p = work(items[next], stop.signal);
-        // Heard in its turn: a failure after one still running waits for it.
-        p.catch(() => undefined);
-        running[next] = p;
-      }
-      out.push(await (cancelled ? Promise.race([running[i]!, cancelled]) : running[i]!));
-      running[i] = undefined;
-      if (signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
-    }
-    return out;
-  } catch (e) {
-    throw signal?.aborted ? new DeployListError(HOSTING_CANCELLED) : e;
-  } finally {
-    stop.abort();
-    (listening as Disposable | null)?.[Symbol.dispose]();
-  }
-}
+/** `work` for each of `items`, a few at once, in order (file-work.ts eachInOrder); `signal` cancels it as a publish. */
+const inOrder = <T, R>(items: readonly T[], signal: AbortSignal | undefined, work: (item: T, signal: AbortSignal) => Promise<R>) =>
+  eachInOrder(items, signal, work, { window: DEPLOY_WINDOW, cancelled: () => new DeployListError(HOSTING_CANCELLED) });
 
 /** What working on a file holds beside its threads' own memory: its request, its answer, the hash states. */
 const TASK_OVERHEAD = 64 * 1024;
@@ -399,7 +334,7 @@ interface ListOptions {
  */
 async function listedFiles(root: string, paths: readonly string[], prefix: string, opts: ListOptions): Promise<DeployFile[]> {
   const values = opts.inspect?.values ?? [];
-  return eachInOrder(paths, opts.signal, async (path, signal) => {
+  return inOrder(paths, opts.signal, async (path, signal) => {
     const abs = join(root, ...path.split('/'));
     const shown = prefix + path;
     const listed = await fs.lstat(abs);
@@ -460,7 +395,7 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
  * the task threads as they were listed; a server link's path, here.
  */
 async function searchedAgain(files: readonly DeployFile[], inspect: DeployInspector, signal: AbortSignal): Promise<void> {
-  await eachInOrder(files, signal, async (f, stop) => {
+  await inOrder(files, signal, async (f, stop) => {
     const at = listedAt.get(f);
     const shown = at?.shown ?? linkShown.get(f) ?? f.path;
     if (holdsSecret(shown, inspect.values)) {

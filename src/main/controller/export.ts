@@ -263,6 +263,7 @@ import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from '../project/snapshot-inve
 import {
   commitPublication,
   credentialProblem,
+  publicationContents,
   projectPublication,
   projectPublishedOnly,
   publishedTree,
@@ -1711,12 +1712,18 @@ export class ExportCoordinator {
         warnings: r.warnings.map((w) => redactSecrets(w, secrets.values))
       });
       if (!made.ok) return told(made);
-      const problem = await credentialProblem(made.files, secrets.values);
-      if (problem) return { ok: false, message: problem, warnings: [] };
+      // Each file read once, on the task threads: its blob named, and its text searched (#4288).
+      let named: Awaited<ReturnType<typeof publicationContents>>;
+      try {
+        named = await publicationContents(made.files, { secrets: secrets.values, ...(signal ? { signal } : {}) });
+      } catch (e) {
+        return told(publicationFailed(e));
+      }
+      if (!named.ok) return told({ ok: false, message: named.message, warnings: [] });
       if (this.context.session !== s) return closed;
       let prepared: Awaited<ReturnType<typeof commitPublication>>;
       try {
-        prepared = await commitPublication(repo, made.files, last, {
+        prepared = await commitPublication(repo, named.files, last, {
           ...(signal ? { signal } : {}),
           ...(follows !== undefined ? { after: follows } : {}),
           ...(author ? { author } : {})
@@ -1767,8 +1774,14 @@ export class ExportCoordinator {
       // The last publication as it is now that the website has been read, so the answer is about the branch as it stands.
       let status: { ok: true; prepared: Oid | null; changed: boolean };
       try {
+        // Each file named on the task threads (#4288).
+        const named = await publicationContents(made.files);
+        if (!named.ok) {
+          const secrets = await this.publicationSecrets(s);
+          return { ok: false, message: redactSecrets(named.message, 'values' in secrets ? secrets.values : []), warnings: [] };
+        }
         const last = await publishedTree(this.repository(s.dir));
-        status = { ok: true, prepared: last?.commit ?? null, changed: last?.tree !== treeOid(made.files) };
+        status = { ok: true, prepared: last?.commit ?? null, changed: last?.tree !== treeOid(named.files) };
       } catch (e) {
         return publicationFailed(e);
       }

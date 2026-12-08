@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
-import { holdsSecretValue, isSensitiveName, MIN_SECRET_LENGTH } from '@shared/sources';
+import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
@@ -34,6 +34,18 @@ import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
+import { eachInOrder, onMainLane } from './file-work';
+import { openRegularFile, readAtMost } from './regular-file';
+import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
+import { dedicatedBytes } from './thread-protocol';
+import {
+  blobOid,
+  publicationFileWork,
+  textProblem,
+  type PublicationFileInput,
+  type PublicationFileOutput,
+  type PublicationProblem
+} from './publication-scan';
 import { withoutCodeMarkers } from './codecheck';
 import {
   BUILDS_ON,
@@ -108,10 +120,8 @@ export const publicationIdentity = (now = Date.now()): Identity => ({
 // Git's names, worked out without writing anything
 // ---------------------------------------------------------------------------
 
-/** Git's name for a blob of these bytes. */
-export function blobOid(bytes: Uint8Array): Oid {
-  return createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
-}
+/** Git's name for a blob of these bytes (publication-scan.ts). */
+export { blobOid };
 
 /**
  * Git's name for the tree of these files, each a plain file (mode 100644, or 100755 for one that runs, as the
@@ -559,7 +569,7 @@ async function draftAddressFileStop(
 }
 
 export type Projection =
-  { ok: true; state: ProjectState; files: PublicationFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
+  { ok: true; state: ProjectState; files: StagedFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
 
 /** The settings files at the project's top that a build runs, and the modules they load. */
 const BUILD_CONFIGS = ['vite.config.js', 'vite.config.ts', 'svelte.config.js'];
@@ -723,6 +733,19 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
 // The tree and what is checked in it
 // ---------------------------------------------------------------------------
 
+/** One file of the staged publication as listed, before any of it is read: its path in the tree, where it is, its size. */
+export interface StagedFile {
+  path: string;
+  /** Where it is in the staged copy. */
+  abs: string;
+  size: number;
+  /** A file that runs (a script a build step calls), as the copy has it; never on Windows, which has no such bit. */
+  executable: boolean;
+  /** The file listed, so the one read is known to be it. */
+  ino: number;
+  dev: number;
+}
+
 /** One file of a publication: its path in the tree, its size and blob's name, and its bytes read again when wanted. */
 export interface PublicationFile {
   path: string;
@@ -730,21 +753,24 @@ export interface PublicationFile {
   oid: Oid;
   /** A file that runs (a script a build step calls), as the copy has it; never on Windows, which has no such bit. */
   executable: boolean;
-  read(): Promise<Buffer>;
+  read(): Promise<Uint8Array>;
 }
 
+const executableMode = (mode: number) => process.platform !== 'win32' && (mode & 0o111) !== 0;
+
 /**
- * The files of the staged publication in `dir` the snapshot allowlist takes, each with its blob's name, read one at a
- * time, so the publication is never held in memory whole; or why they cannot be one (too large, or too many), told
- * by their sizes before any is read.
+ * The files of the staged publication in `dir` the snapshot allowlist takes, listed by their stat alone; or why they
+ * cannot be one (too large, or too many), told by their sizes before any is read. publicationContents reads and names
+ * each.
  */
-export async function publicationFiles(dir: string): Promise<{ ok: true; files: PublicationFile[] } | { ok: false; message: string }> {
-  const listed: Array<{ path: string; abs: string; size: number; executable: boolean }> = [];
+export async function publicationFiles(dir: string): Promise<{ ok: true; files: StagedFile[] } | { ok: false; message: string }> {
+  const listed: StagedFile[] = [];
   for (const path of await stagedFiles(dir)) {
     if (!carried(path)) continue;
     const abs = join(dir, path);
-    const st = await fs.stat(abs);
-    listed.push({ path, abs, size: st.size, executable: process.platform !== 'win32' && (st.mode & 0o111) !== 0 });
+    const st = await fs.lstat(abs);
+    if (!st.isFile()) return { ok: false, message: changedMessage(path) };
+    listed.push({ path, abs, size: st.size, executable: executableMode(st.mode), ino: st.ino, dev: st.dev });
   }
   const big = listed.find((f) => f.size > GIT_LIMITS.maxBlobBytes);
   if (big)
@@ -759,134 +785,156 @@ export async function publicationFiles(dir: string): Promise<{ ok: true; files: 
     };
   if (listed.length > GIT_LIMITS.maxEntries)
     return { ok: false, message: `The website has more files than a publication can hold (${GIT_LIMITS.maxEntries}).` };
-  const files: PublicationFile[] = [];
-  for (const f of listed) {
-    const read = () => fs.readFile(f.abs);
-    files.push({ path: f.path, size: f.size, oid: blobOid(await read()), executable: f.executable, read });
-  }
-  return { ok: true, files };
+  return { ok: true, files: listed };
 }
 
-/** A file's text: UTF-8, or UTF-16 when it starts with UTF-16's byte order mark; null for a binary file (a NUL in its first 8 KB, as Git tells them). */
-function textOf(bytes: Uint8Array): string | null {
-  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le');
-  if (b[0] === 0xfe && b[1] === 0xff)
-    return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1)))
-      .swap16()
-      .toString('utf16le');
-  return b.subarray(0, 8000).includes(0) ? null : b.toString('utf8');
-}
+const changedMessage = (path: string) => `${path} changed while the publication was being prepared. Prepare the publication again.`;
+const NAMED_MESSAGE = 'A file of the website is named with one of your secrets. Rename it, then prepare the publication again.';
+const problemMessage = (path: string, problem: Exclude<PublicationProblem, null>) =>
+  problem === 'secret'
+    ? `${path} holds one of your secrets. Take it out, then prepare the publication again.`
+    : `${path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`;
+
+/** The secrets worth looking for: each once, and long enough to tell from ordinary text. */
+const searchable = (values: readonly string[]) => [
+  ...new Set(values.filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))
+];
+
+/** Why a publication's file stops it: the message says which file without ever saying what was found. */
+class PublicationStop extends Error {}
 
 /**
- * An address carrying a password or a token: `scheme://user:password@host` in any scheme (a lockfile's `resolved`
- * from a private registry, a database's connection string), and `https://token@host`, as a Git host takes an access
- * token. A username alone in another scheme (`git+ssh://git@github.com`) is no credential.
+ * Runs one file's work (publication-scan.ts publicationFileWork): in the app, on the main process's task threads
+ * (thread-client.ts, set by index.ts); otherwise here.
  */
-const CREDENTIAL_URL =
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#@"'`<>\\]*:[^\s/?#@"'`<>\\]+@[^\s/?#@"'`<>\\]|\b(?:git\+)?https?:\/\/[^\s/?#@:"'`<>\\]+@[^\s/?#@"'`<>\\]/i;
-/**
- * npm's credential settings (`_authToken`, `_auth`, `_password`) given a value, as an `.npmrc` copied into a file holds
- * them; a setting left empty or filled from the environment (`${NPM_TOKEN}`) holds none.
- */
-const NPM_CREDENTIAL =
-  /(?:^|[\s"'{,;])(?:\/\/[^\s"']*:)?_(?:authToken|auth|password)\s*["']?\s*[=:]\s*["']?(?![\s"'$]|\{|process\.env\.\w|import\.meta\.env\.\w)[^\s"']{4,}/m;
-/** A lockfile, whose addresses name where packages were installed from and never need a token in their query. */
-const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock)$/;
-/** An address, and each `name=value` of its query. */
-const ADDRESS = /(?:\b[a-z][a-z0-9+.-]*:)?\/\/[^\s"'`<>\\]+/gi;
-const QUERY_PART = /[?&]([A-Za-z0-9_.%-]+)=([^&#]*)/g;
-/**
- * Whether a query's value is one set down as it is, not one filled in later or shown as an example: `${TOKEN}`,
- * `{token}`, `<token>`, `YOUR_PASSWORD`, or too short to be a credential.
- */
-const literalValue = (v: string) =>
-  v.length >= 8 && !/^(?:\$|\{|<|%7B|%24|%3C)/i.test(v) && !/^[A-Z]+(?:_[A-Z]+)*$/.test(v) && !/^(?:x+|\*+|your[-_].*|example.*)$/i.test(v);
-/**
- * Query names that only ever carry a credential, wherever an address is: a signed cloud storage link's, a client's
- * secret, a password. A page's own `key=` or `access_token=` is often a public one (a map's), so only a lockfile
- * is held to every name that may carry one.
- */
-const CREDENTIAL_QUERY = new Set([
-  'x-amz-credential',
-  'x-amz-signature',
-  'x-amz-security-token',
-  'x-goog-credential',
-  'x-goog-signature',
-  'client_secret',
-  'password',
-  'passwd',
-  'private_token'
-]);
-/** A lockfile query name that carries a credential (`access_token`, `apiKey`, `sig`), by its words: `cacheKey` is no key to anything. */
-const LOCKFILE_WORDS = new Set([
-  'token',
-  'secret',
-  'password',
-  'passwd',
-  'pwd',
-  'auth',
-  'authorization',
-  'credential',
-  'credentials',
-  'bearer',
-  'jwt',
-  'signature',
-  'sig'
-]);
-const lockfileCredential = (name: string) => {
-  const words = name
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-  return (
-    isSensitiveName(name) &&
-    (words.some((w) => LOCKFILE_WORDS.has(w)) || ['key', 'apikey', 'api key', 'access key', 'private key'].includes(words.join(' ')))
-  );
-};
-const decoded = (raw: string) => {
+export type PublicationFileRunner = (run: ThreadRun<PublicationFileInput>) => Promise<PublicationFileOutput>;
+
+/** A file's work done on the main process, one at a time with every other file's there (file-work.ts onMainLane). */
+export const publicationOnMainProcess: PublicationFileRunner = (run) =>
+  onMainLane(run.signal, async (signal) => {
+    const { value } = await run.prepare(signal);
+    if (signal.aborted) throw signal.reason;
+    return publicationFileWork(value);
+  });
+
+let fileRunner: PublicationFileRunner = publicationOnMainProcess;
+
+/** Where each file's work runs from now on: the task threads (index.ts), or null for the main process. */
+export function setPublicationFileRunner(runner: PublicationFileRunner | null): void {
+  fileRunner = runner ?? publicationOnMainProcess;
+}
+
+/** A file's work on the task threads, or on the main process when they would not take it or failed it. */
+async function runFileWork(run: ThreadRun<PublicationFileInput>): Promise<PublicationFileOutput> {
   try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
+    return await fileRunner(run);
+  } catch (e) {
+    // The caller's abort, or the file's own failure (it changed) stands; only the threads' refusal or failure is
+    // worked around, the same work done here instead.
+    if (run.signal?.aborted || !(e instanceof ThreadTaskError)) throw e;
+    return publicationOnMainProcess(run);
   }
-};
+}
+
+/** How many files are worked on at once: enough to keep every task thread busy, far fewer than may wait for one. */
+const PUBLICATION_WINDOW = 8;
+/** What working on a file holds beside its bytes and text: its request, its answer, the hash state. */
+const TASK_OVERHEAD = 64 * 1024;
 
 /**
- * Why the publication cannot be made: a file in it holds one of the user's secret `values`, or an address with a
- * password or token in it (a lockfile's with a token in its query too), or its name holds a secret. Says which file
- * without ever saying what was found (a file named with a secret is not named). Null when nothing was found.
+ * The most memory a file's work holds (ThreadRun.bytes): its bytes (read with one more, to tell a file that grew), and
+ * when its text is searched, that text and the two copies made of it to read escaped addresses (each up to twice its
+ * bytes, as UTF-16), with the secrets searched for in every form they are written.
+ */
+function workBytes(size: number, searched: boolean, secrets: readonly string[]): number {
+  const read = size + 1 + TASK_OVERHEAD;
+  if (!searched) return read;
+  return read + 7 * (size + 1) + 16 * secrets.reduce((n, v) => n + v.length, 0);
+}
+
+/**
+ * The bytes of the staged file `f`, still the file listed, a plain file of the size it was listed at and with the same
+ * mode, reached through no link, read into a buffer of their own to move to a task thread.
+ */
+async function readStaged(f: StagedFile): Promise<{ bytes: Uint8Array; length: number }> {
+  const opened = await openRegularFile(f.abs).catch(() => null);
+  if (!opened) throw new PublicationStop(changedMessage(f.path));
+  try {
+    const { stat, handle } = opened;
+    if (stat.size !== f.size || stat.ino !== f.ino || stat.dev !== f.dev || executableMode(stat.mode) !== f.executable)
+      throw new PublicationStop(changedMessage(f.path));
+    const read = await readAtMost(handle, f.size, f.size);
+    // Grown or cut short while it was read.
+    if (!read || read.length !== f.size) throw new PublicationStop(changedMessage(f.path));
+    // The whole of the buffer read into, as it is moved; the task takes its first `length` bytes.
+    const bytes = read.byteOffset === 0 ? new Uint8Array(read.buffer) : dedicatedBytes(read);
+    return { bytes, length: read.length };
+  } finally {
+    await opened.handle.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The staged files `files` (publicationFiles), each read once, a few at once, on the main process's task threads: its
+ * blob named as Git names it and, with `secrets`, its text searched for them and for an address or setting with a
+ * password or token in it, whose file stops the publication (an empty list still searches for those). The bytes named
+ * are the bytes searched. Whether a file's name holds a secret is asked here, before its bytes are read. The first
+ * file in order that stops it is the one said, never saying what was found; one that changed since it was listed
+ * stops it too. `signal` stops it with a `cancelled` GitError.
+ */
+export async function publicationContents(
+  files: readonly StagedFile[],
+  opts: { secrets?: readonly string[]; signal?: AbortSignal } = {}
+): Promise<{ ok: true; files: PublicationFile[] } | { ok: false; message: string }> {
+  const scan = opts.secrets !== undefined;
+  const secrets = searchable(opts.secrets ?? []);
+  try {
+    const named = await eachInOrder(
+      files,
+      opts.signal,
+      async (f, signal): Promise<PublicationFile> => {
+        // Its name first, here: what the engine or the library would make of a secret in it too (holdsSecret).
+        if (secrets.length && holdsSecret(f.path, secrets)) throw new PublicationStop(NAMED_MESSAGE);
+        const fits = workBytes(f.size, scan, secrets) <= THREAD_BYTE_BUDGET;
+        const run = (maxText: number): ThreadRun<PublicationFileInput> => ({
+          bytes: workBytes(f.size, scan && maxText > 0, secrets),
+          signal,
+          prepare: async () => {
+            const read = await readStaged(f);
+            return { value: { ...read, path: f.path, scan, secrets, maxText }, transfer: [read.bytes] };
+          }
+        });
+        // Text too large to search within the task threads' memory is named there, then searched here (as a file the
+        // threads refuse is): a picture or video of any size is named on a thread alone.
+        let out = await runFileWork(run(fits ? Number.MAX_SAFE_INTEGER : 0));
+        if (out.unscanned) out = await publicationOnMainProcess(run(Number.MAX_SAFE_INTEGER));
+        if (out.problem) throw new PublicationStop(problemMessage(f.path, out.problem));
+        return { path: f.path, size: f.size, oid: out.oid, executable: f.executable, read: () => fs.readFile(f.abs) };
+      },
+      { window: PUBLICATION_WINDOW, cancelled: () => new GitError('cancelled', 'Preparing the publication was stopped.') }
+    );
+    return { ok: true, files: named };
+  } catch (e) {
+    if (e instanceof PublicationStop) return { ok: false, message: e.message };
+    throw e;
+  }
+}
+
+/**
+ * Why files outside a publication cannot go out (a Node.js server's package files, export.ts), by a publication's
+ * rules: one of them holds one of the user's secret `values`, or an address with a password or token in it (a
+ * lockfile's with a token in its query too), or its name holds a secret. Says which file without ever saying what was
+ * found (a file named with a secret is not named). Null when nothing was found.
  */
 export async function credentialProblem(
-  files: ReadonlyArray<{ path: string; oid?: Oid; read(): Promise<Uint8Array> }>,
+  files: ReadonlyArray<{ path: string; read(): Promise<Uint8Array> }>,
   values: readonly string[]
 ): Promise<string | null> {
-  const secrets = [...new Set(values.filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
+  const secrets = searchable(values);
   for (const f of files) {
-    if (secrets.length && holdsSecret(f.path, secrets))
-      return 'A file of the website is named with one of your secrets. Rename it, then prepare the publication again.';
-    const bytes = await f.read();
-    // What is searched is what is committed: a file listed as other bytes is not passed as these.
-    if (f.oid !== undefined && blobOid(bytes) !== f.oid)
-      return `${f.path} changed while the publication was being prepared. Prepare the publication again.`;
-    const text = textOf(bytes);
-    if (text === null) continue;
-    if (secrets.length && holdsSecretValue(text, secrets))
-      return `${f.path} holds one of your secrets. Take it out, then prepare the publication again.`;
-    // An address in JSON may have its slashes escaped (`https:\/\/`), and one in HTML its ampersands (`&amp;`), which
-    // hides it, or the parts of its query, from a pattern for one.
-    const plain = (text.includes('\\/') ? text.replace(/\\\//g, '/') : text).replace(/&(?:amp|#0*38|#x0*26);/gi, '&');
-    const lockfile = LOCKFILE.test(f.path);
-    // The query only: what follows `#` stays in the browser and is no part of the request.
-    const queried = [...plain.matchAll(ADDRESS)].some(([address]) =>
-      [...address.split('#')[0].matchAll(QUERY_PART)].some((m) => {
-        const name = decoded(m[1]);
-        return literalValue(decoded(m[2])) && (CREDENTIAL_QUERY.has(name.toLowerCase()) || (lockfile && lockfileCredential(name)));
-      })
-    );
-    if (queried || CREDENTIAL_URL.test(plain) || NPM_CREDENTIAL.test(plain))
-      return `${f.path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`;
+    if (secrets.length && holdsSecret(f.path, secrets)) return NAMED_MESSAGE;
+    const problem = textProblem(f.path, await f.read(), secrets);
+    if (problem) return problemMessage(f.path, problem);
   }
   return null;
 }
@@ -920,7 +968,7 @@ export type PreparedPublication = ({ ok: true } & CommittedPublication) | Failed
 export type PublicationStatus = { ok: true; prepared: Oid | null; changed: boolean } | Failed;
 
 /**
- * Commit `files` (checked: credentialProblem) onto the publication's history after `last` (publishedTree, read before
+ * Commit `files` (named and checked: publicationContents) onto the publication's history after `last` (publishedTree, read before
  * the files were made), making the repository first if the project has none. Each file is written as a blob of its
  * own, so no request carries more than one file, then the tree from their names, then a commit that follows `last`
  * (none: the first is a root commit), and the branch is moved only from `last`, so a publication made meanwhile is a
@@ -967,11 +1015,18 @@ export async function commitPublication(
   if (!adopted && base?.tree === treeOid(files)) return unchanged(base.tree);
   await repo.init(call);
   for (const f of files) {
-    // Checked before it is written, so bytes other than those searched are never stored.
+    // Checked by the repository before it is written, against the name its bytes were given when they were searched,
+    // so bytes other than those searched are never stored.
     const bytes = await f.read();
-    if (blobOid(bytes) !== f.oid) throw new GitError('changed', `${f.path} changed while the publication was being prepared.`);
-    if ((await repo.writeBlob({ bytes }, call)) !== f.oid)
-      throw new GitError('corrupt', `The versions repository stored ${f.path} as something else.`);
+    let written: Oid;
+    try {
+      written = await repo.writeBlob({ bytes, oid: f.oid }, call);
+    } catch (e) {
+      if (e instanceof GitError && e.code === 'changed')
+        throw new GitError('changed', `${f.path} changed while the publication was being prepared.`);
+      throw e;
+    }
+    if (written !== f.oid) throw new GitError('corrupt', `The versions repository stored ${f.path} as something else.`);
   }
   const tree = await repo.writeFiles(
     files.map((f) => ({ path: f.path, oid: f.oid, ...(f.executable ? { mode: '100755' as const } : {}) })),

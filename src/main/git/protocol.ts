@@ -79,8 +79,12 @@ export type FileInput = (
   /** Git's mode for it: `100755` for a file that can be run; `100644`, the default, for any other. */
   mode?: '100644' | '100755';
 };
-/** A blob's content, as for FileInput. */
-export type BlobInput = { bytes: Uint8Array } | { source: string };
+/**
+ * A blob's content, as for FileInput. With `oid`, the bytes must be those the caller named: the worker checks the very
+ * bytes it would store, and fails the write as `changed` before storing anything when they are others (#4288), so a
+ * file replaced after the caller searched it is never stored.
+ */
+export type BlobInput = { bytes: Uint8Array; oid?: Oid } | { source: string };
 
 export interface TreeEntry {
   /** `100644` for a file, `100755` for one that can be run, `040000` for a folder. */
