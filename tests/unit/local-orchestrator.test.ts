@@ -758,9 +758,9 @@ describe('the loaded context window', () => {
     const { run } = await setup({ toolMode: 'native' });
     server.script(textReply('x'.repeat(80_000)));
     await run('Hi');
-    // Room for the small tools and the summary (they outgrew 17,408 with the font library's families, #2284, and 18,432
-    // with the heroes' Heading entrance, #3503).
-    server.script(llamaOverflow(30_000, 19_456), textReply('Done.'));
+    // Room for the small tools and the summary (they outgrew 17,408 with the font library's families, #2284, 18,432
+    // with the heroes' Heading entrance, #3503, and 19,456 with the crawler policy's groups, #4552).
+    server.script(llamaOverflow(30_000, 20_480), textReply('Done.'));
     const { result } = await run('Hi again');
     expect(result?.status).toBe('no-changes');
     const [refused, retried] = chatPosts()

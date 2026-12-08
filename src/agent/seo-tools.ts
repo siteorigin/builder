@@ -92,7 +92,7 @@ const CRAWLER_POLICY_ARG = z
       .object({ search: CRAWLER_GROUP, 'ai-search': CRAWLER_GROUP, 'ai-assistant': CRAWLER_GROUP, 'ai-training': CRAWLER_GROUP })
       .strict()
       .optional()
-      .describe(`${CUSTOM} Whole kinds of listed crawler; "default" leaves one to the base. A crawler in overrides still wins.`),
+      .describe(`${CUSTOM} Whole kinds; "default" follows the base.`),
     overrides: z
       .array(CRAWLER_ROW)
       .max(CRAWLER_LIMITS.overrides)
