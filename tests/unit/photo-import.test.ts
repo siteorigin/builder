@@ -120,7 +120,7 @@ const { downloadUrlImages } = await import('../../src/main/url-images');
 const { generateProject } = await import('../../src/generator/index');
 const { heicDecoder } = await import('../../src/main/project/photo-convert');
 const { WEB_EDGE: WORKER_WEB_EDGE } = await import('../../src/main/project/image-variants');
-const { cleanPhoto, copyColourProfile, photoMetadata } = await import('../../src/main/project/photo-metadata');
+const { cleanPhoto, copyColourProfile, photoMetadata, tiffCredits } = await import('../../src/main/project/photo-metadata');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { assetUsages } = await import('@pipeline/apply');
@@ -1613,6 +1613,15 @@ describe('importing a TIFF image (#4639)', () => {
     },
     IMAGE_WORK_MS
   );
+
+  it('finds short credits in a long packet, and leaves out ones longer than a JPEG can hold', () => {
+    const packed = (xmp: string) => tiffImage({ width: 8, height: 8 }, [undef(0x02bc, Buffer.from(xmpPacket(xmp), 'utf8'))]);
+    const creator = '<dc:creator><rdf:Seq><rdf:li>Long Packet</rdf:li></rdf:Seq></dc:creator>';
+    const long = 'x'.repeat(200_000);
+    const found = tiffCredits(packed(`${creator}<dc:description>${long}</dc:description>`)).xmp;
+    expect(found?.includes('Long Packet')).toBe(true);
+    expect(tiffCredits(packed(`<dc:rights><rdf:Alt><rdf:li xml:lang="x-default">${long}</rdf:li></rdf:Alt></dc:rights>`))).toEqual({});
+  });
 
   it(
     'reads IPTC credits a writer stored as little-endian words',

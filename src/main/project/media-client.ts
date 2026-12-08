@@ -274,7 +274,10 @@ const LOST = Symbol('lost');
 /** What a client was asked for, as the benchmark's marks name it. */
 export type MediaKind = NonNullable<VariantRequest['kind']>;
 
-/** Credits as the worker sent them: buffers arrive as plain byte arrays. */
+/** Bytes as the worker sent them (a plain byte array), as a Buffer over the same memory. */
+const toBuffer = (d: Uint8Array) => Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+
+/** Credits as the worker sent them. */
 const creditBuffers = (c: PhotoCredits): PhotoCredits => ({
   ...(c.tiff ? { tiff: toBuffer(c.tiff) } : {}),
   ...(c.xmp ? { xmp: toBuffer(c.xmp) } : {}),
@@ -497,7 +500,6 @@ export function createVariantClient(
     }
   };
   const bytes = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  const toBuffer = (d: Uint8Array) => Buffer.from(d.buffer, d.byteOffset, d.byteLength);
   const inspected = (r: VariantReply | null): Inspected =>
     r?.ok
       ? { unreadable: false, variants: (r.variants ?? []).map((v) => ({ width: v.width, mime: v.mime, data: toBuffer(v.data) })) }

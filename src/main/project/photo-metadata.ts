@@ -831,6 +831,9 @@ export function tiffFile(buf: Buffer): TiffFile | null {
   }
 }
 
+/** The longest block of XMP or IPTC credits a TIFF's copy is given: what one JPEG segment holds. */
+const MAX_CREDITS = 65_000;
+
 /**
  * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
  * photo's: the credits its converted copy is given. Nothing else in the file is carried over. Its fields can be as large
@@ -845,8 +848,10 @@ export function tiffCredits(buf: Buffer): PhotoCredits {
     const exif = filterExif(buf).credits;
     if (exif) credits.tiff = exif;
     const xmp = field(0x02bc);
+    // Credits longer than a JPEG can hold are left out: no copy of any size is built from them in the editor's process.
+    const fits = (b: Buffer | null | undefined): b is Buffer => !!b && b.length <= MAX_CREDITS;
     const filtered = xmp ? filterXmp(xmp.value).credits : null;
-    if (filtered) credits.xmp = filtered;
+    if (fits(filtered)) credits.xmp = filtered;
     // IPTC is a tag of its own (the bare datasets), or one resource of Photoshop's block.
     const iptc = field(0x83bb);
     const photoshop = field(0x8649);
@@ -856,7 +861,7 @@ export function tiffCredits(buf: Buffer): PhotoCredits {
     if (datasets && iptc!.type === 4 && datasets[0] !== 0x1c && datasets[3] === 0x1c) datasets = Buffer.from(datasets).swap32();
     const block =
       (datasets ? filterPhotoshop(photoshopIptc(datasets), found) : null) ?? (photoshop ? filterPhotoshop(photoshop.value, found) : null);
-    if (block) credits.iptc = block;
+    if (fits(block)) credits.iptc = block;
   } catch {
     // Metadata that can't be followed gives no credits: the picture converts all the same.
   }
