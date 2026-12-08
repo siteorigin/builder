@@ -732,6 +732,7 @@ export class EditorialService {
             ),
           landPage: (ref, overrides, opts) =>
             host.serialImport(() => s.withImport(() => applyPageProposal(this.pageHost(s, open), ref, overrides, opts))),
+          steady: (fn) => s.exclusive(fn),
           publishPage: async (pageId, title) => {
             if (!open()) return { ok: false, reason: 'The project is no longer open.' };
             const r = await s.apply(

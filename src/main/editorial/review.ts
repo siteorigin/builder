@@ -85,6 +85,8 @@ export interface DecisionHost {
   ): Promise<PageApplyResult>;
   /** Make the draft page `pageId` public as it stands, as one History step. */
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
+  /** Run `fn` while no edit lands in the project (ProjectSession.exclusive): what it reads stays true until it ends. */
+  steady<T>(fn: () => Promise<T>): Promise<T>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -763,10 +765,17 @@ async function land(
       const r = await src.publishPage(pageId, made.title);
       if (!r.ok) return stop(refused(r.reason), r.unsure === true);
     }
-    // Still there as it is recorded: one deleted while this landed is not reported approved.
-    if (!publishing && !own(src.state().pages, pageId)) return refused('The page it was accepted into is no longer in the project.');
-    await landed(publishing ? 'updated' : 'unchanged');
-    return { message: 'Approved.' };
+    if (publishing) {
+      await landed('updated');
+      return { message: 'Approved.' };
+    }
+    // Nothing to save: checked and recorded while no edit lands, so a page deleted meanwhile is never reported approved.
+    const recorded = await src.steady(async () => {
+      if (!own(src.state().pages, pageId)) return false;
+      await landed('unchanged');
+      return true;
+    });
+    return recorded ? { message: 'Approved.' } : refused('The page it was accepted into is no longer in the project.');
   }
   if (create) {
     // A plain approval, of a page the owner was shown is public already, never makes it again, public, once it is gone.
