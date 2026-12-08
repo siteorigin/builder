@@ -37,6 +37,7 @@ import type { ControllerContext, Coordinators } from './context';
 import { isInside } from './shared';
 import type { LandingRun } from './support';
 import type { SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 
 /** A sync's result as it is said outside the main process: without what the next sync asks the source with (#4558). */
 function shownResult(r: SourceSyncResult): SourceSyncResult {
@@ -869,7 +870,7 @@ export class SourceCoordinator {
     base: string | null = null
   ): Promise<
     | { ok: true; revision: number; warning?: string }
-    | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable }
+    | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice }
   > {
     const s = this.context.session;
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)

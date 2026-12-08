@@ -155,6 +155,7 @@ import type { ContributorsResult, ContributorsView, ContributorTargets, GrantRef
 import type { ReviewDecisionInput, ReviewDecisionResult, ReviewDetail, ReviewInbox, ReviewMedia, ReviewRef } from './editorial/review';
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 import type { SourceTable } from './csv-source';
+import type { FeedChoice } from './feed-source';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -3627,13 +3628,16 @@ export type SourceSampleResult =
       droppedLinks?: SourceDroppedLinks;
       /** A sheet's: the table its records were read from (#4556). */
       table?: SourceTable;
+      /** A website's: the feeds its page names, and which was read (#4557). */
+      feeds?: FeedChoice;
     }
   /**
    * `raw`: the first few records as the source sent them, when it answered before the Test failed. `reply`: a REST or
    * GraphQL source's reply, when it had no list of records where the settings say. `table`: a sheet's table, when its
-   * records were read from one before the Test failed (#4556), so its columns can be chosen.
+   * records were read from one before the Test failed (#4556), so its columns can be chosen. `feeds`: the feeds a
+   * website's page names, when it was read before the Test failed (#4557), so another can be chosen.
    */
-  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable };
+  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice };
 
 /**
  * A reply a source sent with no list of records where its settings say (#3048), shortened to read (`clipped` when
@@ -4373,7 +4377,7 @@ export interface BuilderApi {
       base: string | null
     ): Promise<
       | { ok: true; revision: number; /** Saved, but not all it asked for (editing its drafts, #4651): why, to say. */ warning?: string }
-      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable }
+      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice }
     >;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;

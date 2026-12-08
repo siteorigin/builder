@@ -10,6 +10,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
 import { missingColumn, type SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
@@ -229,7 +230,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   };
   /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
   let table: SourceTable | undefined;
-  const tableView = (): { table?: SourceTable } => (req.mode === 'sample' && table ? { table } : {});
+  /** The feeds a website's page names (#4557), which a sample shows so another can be chosen. */
+  let feedChoice: FeedChoice | undefined;
+  const tableView = (): { table?: SourceTable; feeds?: FeedChoice } =>
+    req.mode === 'sample' ? { ...(table ? { table } : {}), ...(feedChoice ? { feeds: feedChoice } : {}) } : {};
   const failed = (code: SyncFailure, detail?: string, more: { reply?: SourceReply } = {}): SyncReply => ({
     id: req.id,
     ok: false,
@@ -296,7 +300,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         transport,
         env: deps.env ?? {},
         ...(deps.safeFetch ? { safeFetch: deps.safeFetch } : {}),
-        table: (t: SourceTable) => void (table = t)
+        table: (t: SourceTable) => void (table = t),
+        feeds: (c: FeedChoice) => void (feedChoice = c)
       });
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.

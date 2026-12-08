@@ -6,6 +6,7 @@
  */
 import type { SourceReply } from '@shared/api';
 import type { SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
 import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
@@ -212,13 +213,25 @@ export type SyncReply =
       validators?: Validators;
       /** A sample's: the table a sheet's records were read from (#4556). */
       table?: SourceTable;
+      /** A sample's: the feeds a website's page names, and which was read (#4557). */
+      feeds?: FeedChoice;
     }
   /**
    * A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. Its
    * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts). Its
-   * `table`: the table a sheet's records were read from, when they were (#4556), so its columns can be chosen.
+   * `table`: the table a sheet's records were read from, when they were (#4556), so its columns can be chosen. Its
+   * `feeds`: the feeds a website's page names, when it was read (#4557), so another can be chosen.
    */
-  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable };
+  | {
+      id: number;
+      ok: false;
+      code: SyncFailure;
+      detail?: string;
+      raw?: unknown[];
+      reply?: SourceReply;
+      table?: SourceTable;
+      feeds?: FeedChoice;
+    };
 
 /**
  * Whether a worker's report of dropped links is one, for a reply of `total` records read by a converter or not: a
