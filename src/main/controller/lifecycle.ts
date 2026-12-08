@@ -2146,17 +2146,6 @@ export class ProjectLifecycle {
     dir: string,
     opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
-    // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
-    // is left (what is being typed in it saved first) and closed before it opens again. Asked before the themes are
-    // held, so the question keeps no install waiting.
-    if (this.context.session?.dir === dir) {
-      // Its manifest is read first, so a damaged one is explained with the project still open.
-      const manifest = await readManifestSummary(dir);
-      if (!manifest.ok)
-        return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
-      if (!(await this.mayLeave())) return { ok: false };
-      await this.close();
-    }
     const releaseThemes = await themeHolds.hold();
     try {
       return await this.openTrustedHeld(dir, opts);
@@ -2169,6 +2158,17 @@ export class ProjectLifecycle {
     dir: string,
     opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
+    // is left (what is being typed in it saved first) and closed before it opens again. Asked with the themes held, so
+    // no theme change lands between the close and the reopening (a canceled install gives up its wait).
+    if (this.context.session?.dir === dir) {
+      // Its manifest is read first, so a damaged one is explained with the project still open.
+      const manifest = await readManifestSummary(dir);
+      if (!manifest.ok)
+        return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
+      if (!(await this.mayLeave())) return { ok: false };
+      await this.close();
+    }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
     // has opened: one that cannot be read leaves the author where they were.
     const since = this.closings;

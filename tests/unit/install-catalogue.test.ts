@@ -451,11 +451,17 @@ describe('keeping project openings and theme changes apart', () => {
       order.push('first failed');
       throw new Error('The disk failed.');
     });
-    const second = holds.change(async () => void order.push('second'));
+    const second = holds.change(async () => {
+      order.push('second');
+      await new Promise((r) => setTimeout(r, 10));
+      order.push('second done');
+    });
+    const third = holds.change(async () => void order.push('third'));
     await expect(first).rejects.toThrow('The disk failed.');
     await second;
+    await third;
     (await holds.hold())();
-    expect(order).toEqual(['first', 'first failed', 'second']);
+    expect(order).toEqual(['first', 'first failed', 'second', 'second done', 'third']);
   });
 
   it('lets a change canceled while it waits for an opening give up its turn, and the openings after it go on', async () => {
@@ -479,5 +485,16 @@ describe('keeping project openings and theme changes apart', () => {
     // Canceled before it began, it never waits at all.
     await expect(holds.change(async () => 1, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(holds.held).toBe(0);
+    // Nor does one canceled while another change is under way.
+    let finish!: () => void;
+    const under = holds.change(() => new Promise<void>((r) => (finish = r)));
+    const queued = new AbortController();
+    let queuedRan = false;
+    const behind = holds.change(async () => void (queuedRan = true), queued.signal);
+    queued.abort();
+    await expect(behind).rejects.toMatchObject({ name: 'AbortError' });
+    finish();
+    await under;
+    expect(queuedRan).toBe(false);
   });
 });

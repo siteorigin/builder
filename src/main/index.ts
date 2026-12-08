@@ -551,6 +551,8 @@ const offlineFetch: typeof safeFetch = async (url) => ({
 async function installFromCatalogue(request: ThemeInstallRequest): Promise<ThemeInstallResult> {
   const { requestId, theme, version } = request;
   if (catalogueInstalls.has(requestId)) return { ok: false, reason: 'busy', message: 'That install is already under way.' };
+  // The quit waits for the downloads under way, not for one begun after it.
+  if (controller.quitting) return { ok: false, reason: 'refused', message: 'SiteOrigin Builder is quitting.' };
   const abort = new AbortController();
   let settle!: () => void;
   catalogueInstalls.set(requestId, { abort, settled: new Promise<void>((resolve) => (settle = resolve)) });

@@ -13,6 +13,7 @@ import { extractEntries, readZipEntries, ZipError } from '../unzip';
 import { LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
 import { asideName } from './install-recovery';
+import { readRegularBytes } from '../regular-file';
 
 export interface InstallOptions {
   /**
@@ -87,7 +88,11 @@ async function signedReleaseProblem(dir: string, digest?: string): Promise<{ rea
     return { reason: 'signature', message: `The theme was not installed: its ${PACK_SIGNATURE} is not a signature.` };
   const manifest = await fs.readFile(join(dir, PACK_MANIFEST)).catch(() => null);
   if (!manifest) return { reason: 'refused', message: `The theme was not installed: its ${PACK_MANIFEST} could not be read.` };
-  const sig = await fs.readFile(join(dir, PACK_SIGNATURE), 'utf8');
+  const sig = await readRegularBytes(join(dir, PACK_SIGNATURE), MAX_SIGNATURE_BYTES).then(
+    (b) => b.toString('utf8'),
+    () => null
+  );
+  if (sig === null) return { reason: 'signature', message: `The theme was not installed: its ${PACK_SIGNATURE} is not a signature.` };
   const checked = checkPackSignature(manifest, sig);
   if (!checked.ok) return { reason: 'signature', message: `The theme was not installed: ${checked.reason}` };
   if (digest !== undefined && createHash('sha256').update(manifest).digest('hex') !== digest)
@@ -138,7 +143,10 @@ export async function installPackFile(
   await fs.mkdir(userDir, { recursive: true });
   const staging = join(userDir, `.staging-${randomBytes(6).toString('hex')}`);
   const staged = join(staging, top);
-  /** Set once the release starts to go in place: from then on it finishes, or is put back, whatever the signal says. */
+  /**
+   * Set once the installed release starts to move: from then on the swap finishes or puts it back, whatever the signal
+   * says, and a failure is reported as one, never as a cancel.
+   */
   let swapping = false;
   /** The release, once it is in place: what a failure after that (registering the themes) says was installed. */
   let landed: { name: string; version: string } | null = null;
@@ -207,6 +215,7 @@ export async function installPackFile(
         .catch(() => false);
       // The installed release is moved aside first, so nothing is awaited between the last checks and the rename that
       // puts this one in place; refused there, it is put back.
+      swapping = true;
       if (had) await fs.rename(dest, old);
       // What the project, the catalogue and the caller hold now, not what they held when the release was checked.
       const late = recheck?.(pack);
@@ -216,7 +225,6 @@ export async function installPackFile(
         if (had) await fs.rename(old, dest);
         return stop;
       }
-      swapping = true;
       try {
         await fs.rename(staged, dest);
       } catch (e) {
