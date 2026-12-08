@@ -369,12 +369,23 @@ describe('validating rules with the whole definition', () => {
       ...follows,
       conditionalDefaults: [{ when: { axis: 'tone', equals: 'plain' }, value: 'endpoint' }]
     } as unknown as PropSchema;
+    kept.components.cmp_inner = wrapped.components.cmp_inner;
+    kept.components.cmp_office = wrapped.components.cmp_office;
     const host = applyOperations(kept, [{ type: 'component.create', name: 'Host' }]);
     const hostDef = host.state.components[host.results[0].definitionId as string];
     hostDef.tree!.nodes.band = { id: 'band', kind: 'instance', definitionId: band, props: {} } as unknown as GraphNode;
-    (hostDef.tree!.nodes[hostDef.tree!.rootIds[0]] as { children?: string[] }).children = ['band'];
+    // Code placing the form through code of its own, in the variant whose default would send elsewhere.
+    hostDef.tree!.nodes.office = {
+      id: 'office',
+      kind: 'instance',
+      definitionId: 'cmp_office',
+      props: {},
+      variants: { tone: 'bold' }
+    } as unknown as GraphNode;
+    (hostDef.tree!.nodes[hostDef.tree!.rootIds[0]] as { children?: string[] }).children = ['band', 'office'];
     const svelte = generateManagedComponent(host.state, hostDef, { instrument: false });
     expect(svelte).toMatch(/service=\{?"netlify"/);
+    expect(svelte).toMatch(/desk=\{?"netlify"/);
     expect(svelte).not.toContain('"endpoint"');
     expect(placementDefault(host.state.components[band], 'service', { props: {}, variants: {} })).toBe('endpoint');
   });

@@ -88,17 +88,14 @@ export function formBearing(state: ProjectState, protectedProps: Map<string, Set
   return out;
 }
 
-const bearingIn = new WeakMap<ProjectState, Set<string>>();
-
 /**
- * Whether a design is a contact form or places one, however deep (formBearing), worked out once for a project state
- * (#4531). Any setting of such a design may decide where the form sends (code passes on what its source likes), so its
- * defaults never follow a choice: validation refuses them, and the site is given the design's own default regardless.
+ * The contact forms and the designs that place one, however deep (formBearing), in a project state (#4531). Any setting
+ * of such a design may decide where the form sends (code passes on what its source likes), so its defaults never follow
+ * a choice: validation refuses them, and the site is given the design's own default regardless. Worked out afresh on
+ * each call, so an incremental build records what it read.
  */
-export function placesForm(state: ProjectState, id: string): boolean {
-  let bearing = bearingIn.get(state);
-  if (!bearing) bearingIn.set(state, (bearing = formBearing(state, formDestinationProps(state))));
-  return bearing.has(id);
+export function formPlacing(state: ProjectState): Set<string> {
+  return formBearing(state, formDestinationProps(state));
 }
 
 /** Whether a property of a design decides where a contact form sends (formDestinationProps). */

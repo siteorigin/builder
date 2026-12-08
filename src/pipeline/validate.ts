@@ -148,7 +148,7 @@ import { FONT_DISPLAYS, fontStacksIn, isFontDisplay, projectFontFamilies } from 
 import { codeNeeds } from '@engine/definitions';
 import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
-import { formDestinationLookup, placesForm } from '@engine/form-destinations';
+import { formDestinationLookup, formPlacing } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
@@ -783,8 +783,9 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
   const followers = Object.values(state.components).filter((d) => Object.values(d.properties ?? {}).some((s) => hasConditionalDefaults(s)));
   if (followers.length) {
     const routes = formDestinationLookup(state);
+    const placing = formPlacing(state);
     for (const def of followers) {
-      if (!placesForm(state, def.id)) continue;
+      if (!placing.has(def.id)) continue;
       for (const [name, s] of Object.entries(def.properties)) {
         if (!hasConditionalDefaults(s) || out.some((d) => d.site === `prop-rule:${name}:defaults` && d.owner?.id === def.id)) continue;
         const why = routes(def.id, name)

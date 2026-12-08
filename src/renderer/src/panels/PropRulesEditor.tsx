@@ -48,6 +48,12 @@ const decode = (v: string): string | boolean => JSON.parse(v) as string | boolea
 /** Types whose value is never empty, so a rule requiring them would ask nothing of a placement. */
 const ALWAYS_SET = new Set(['boolean', 'number', 'token']);
 
+/** A value as text that says the same whatever order its keys were written in (the engine stores them its own way). */
+const canonical = (v: unknown) =>
+  JSON.stringify(v, (_, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x
+  );
+
 /** A condition that tests what `src` is set to first. */
 const firstCondition = (src: RuleSource): PropCondition => sourceCondition(src, src.values[0].value);
 
@@ -263,7 +269,7 @@ export function PropRulesEditor({
     shown: null,
     change: null
   }).current;
-  const shownNow = JSON.stringify(defaults);
+  const shownNow = canonical(defaults);
   if (shownNow !== keyed.shown) {
     if (keyed.change?.expect === shownNow) keyed.keys = keyed.change.keys;
     else if (keyed.keys.length !== defaults.length) keyed.keys = defaults.map(() => keyed.next++);
@@ -271,7 +277,7 @@ export function PropRulesEditor({
     keyed.shown = shownNow;
   }
   const changeDefaults = (next: ConditionalDefault[], keys: number[], refusedNext?: RefusedDefaults) => {
-    keyed.change = { expect: JSON.stringify(next), keys };
+    keyed.change = { expect: canonical(next), keys };
     onChange({ conditionalDefaults: next, ...(keeping && refusedNext ? { refused: refusedNext } : {}) });
   };
   const removeDefault = (i: number) =>

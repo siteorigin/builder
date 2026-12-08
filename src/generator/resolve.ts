@@ -3,7 +3,7 @@
  * table, an object, a token or a Shopify binding) as the value the generated code holds.
  */
 import { placementDefault } from '@shared/prop-rules';
-import { placesForm } from '@engine/form-destinations';
+import { formPlacing } from '@engine/form-destinations';
 import type {
   AssetRecord,
   ComponentDefinition,
@@ -481,6 +481,7 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
   const out: Record<string, unknown> = {};
   const rctx = def.kind === 'code' ? { ...ctx, forCode: true } : ctx;
   const query = entryQuery(def.properties, node.props);
+  let placing: boolean | undefined;
   for (const [name, schema] of Object.entries(def.properties)) {
     // A list connected to a collection shows the entries it finds (see ./collection-loops), not its own items.
     const connected = connectedListItems(ctx.state, def, node, name, ctx);
@@ -495,8 +496,8 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
         name,
         Object.hasOwn(node.props, name)
           ? node.props[name]
-          : // A contact form, or a design that places one, shows its own default (see placesForm).
-            placesForm(ctx.state, def.id)
+          : // A contact form, or a design that places one, shows its own default (see formPlacing).
+            (placing ??= formPlacing(ctx.state).has(def.id))
             ? schema.default
             : placementDefault(def, name, { props: node.props, variants: node.variants })
       );
