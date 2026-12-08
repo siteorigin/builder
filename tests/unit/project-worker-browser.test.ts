@@ -31,6 +31,8 @@ import { applyOperations } from '@pipeline/apply';
 import '../../src/renderer/src/lib/project-worker/queries/find-content.worker-query';
 import '../../src/renderer/src/lib/project-worker/queries/plan-replace.worker-query';
 import { findContent, planReplace } from '@shared/find-content';
+import '../../src/renderer/src/lib/project-worker/queries/seo-report.worker-query';
+import { seoReportOf } from '../../src/renderer/src/lib/seo-report';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
 /** The editor's worker build options, as electron.vite.config.ts gives them to the renderer's build. */
@@ -54,6 +56,7 @@ const HARNESS = [
   `import { tokenUsageQuery } from ${lib('queries/token-uses')};`,
   `import { findSiteContent } from ${lib('queries/find-content')};`,
   `import { reviewReplace } from ${lib('queries/plan-replace')};`,
+  `import { seoReport } from ${lib('queries/seo-report')};`,
   'let feed = new ProjectFeed();',
   'let reader = new ProjectFeedReader();',
   'let revision = 0;',
@@ -74,7 +77,8 @@ const HARNESS = [
   '    const chosen = found.matches.filter((m) => !m.blocked);',
   "    const review = await ask(reviewReplace, { chosen, replacement: 'Brookside', role: null, grant: null });",
   '    return { found: found.matches.length, chosen: chosen.length, operations: review.plan.operations.length, error: review.plan.error ?? null };',
-  '  }',
+  '  },',
+  '  seo: (day) => ask(seoReport, { day }).then((value) => ({ value }), (e) => ({ error: e.name, reason: e.reason ?? null, message: e.message })),',
   '};'
 ];
 
@@ -384,6 +388,17 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     expect(await headersOf(p, `${SITE}/`)).toEqual({ type: expect.stringMatching(/^text\/html/), csp: editorCsp(false) });
     expect(served.some((f) => f.startsWith('assets/workers/'))).toBe(false);
     await exercise(p, /^http:\/\/project-worker\.test\/assets\/workers\/project-state\.worker-[\w-]+\.js$/, editorCsp(false));
+  });
+
+  it('works out the site’s SEO report as the editor’s own functions do (#4300)', async () => {
+    const p = await load(`${SITE}/`, serveBuilt(true));
+    await call(p, 'open', 'w1');
+    const day = '2026-12-08';
+    expect(await call(p, 'seo', day)).toEqual({ value: seoReportOf(project, day) });
+    // And again for the project as it changes.
+    await call(p, 'rename', 'Riverside Workshop');
+    const renamed = { ...project, site: { ...project.site, name: 'Riverside Workshop' } };
+    expect(await call(p, 'seo', day)).toEqual({ value: seoReportOf(renamed, day) });
   });
 
   it('is held to the policy by its own script’s header, not its page’s', async () => {
