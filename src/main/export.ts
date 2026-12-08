@@ -191,7 +191,7 @@ import {
   type ExportCleanInput,
   type ExportCleanOutput
 } from './export-clean';
-import { createAllowance, createMainLane, eachSettled } from './file-work';
+import { createAllowance, createMainLane, eachSettled, type Grant } from './file-work';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
 import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
@@ -1576,16 +1576,22 @@ const CLEAN_OVERHEAD = 64 * 1024;
  */
 const UNPACK_ROOM = 2 * 16 * 1024 * 1024;
 
+/** How many bytes `credits` hold. */
+const creditBytes = (credits: PhotoCredits | null): number =>
+  credits ? [credits.tiff, credits.xmp, credits.iptc, ...(credits.text ?? [])].reduce((n, v) => n + (v?.byteLength ?? 0), 0) : 0;
+
 /**
  * The most memory a file's cleaning holds on its thread (ThreadRun.bytes), by what it is: its bytes and their cleaned
- * copy, a picture's credits added to another copy and what it unpacks, and for a file holding pictures inline, its text,
- * the cleaned text, each payload decoded and cleaned, and the bytes written back.
+ * copy, a picture's credits (sent with it, and added to another copy) and what it unpacks, a recording's rebuilt body
+ * beside both (a WAV's), and for a file holding pictures inline, its text, the cleaned text, each payload decoded and
+ * cleaned, and the bytes written back.
  */
 function cleanTaskBytes(input: ExportCleanInput): number {
   const n = input.bytes.byteLength;
-  if (input.kind === 'media') return 2 * n + CLEAN_OVERHEAD;
+  if (input.kind === 'media') return 3 * n + CLEAN_OVERHEAD;
   if (input.kind === 'built' && input.host) return 8 * n + UNPACK_ROOM + CLEAN_OVERHEAD;
-  return 3 * n + UNPACK_ROOM + CLEAN_OVERHEAD;
+  const credits = input.kind === 'photo' ? 2 * creditBytes(input.credits) : 0;
+  return 3 * n + credits + UNPACK_ROOM + CLEAN_OVERHEAD;
 }
 
 /**
@@ -1596,20 +1602,37 @@ function cleanTaskBytes(input: ExportCleanInput): number {
 const cleaning = createAllowance(THREAD_BYTE_BUDGET);
 
 /**
- * `work` given the bytes of the file at `path` (null when it cannot be read), read once `factor` times its size fits in
- * the cleaning allowance, which it holds until `work` has ended.
+ * `work` given the bytes of the file at `path` (null when it cannot be read), read once `factor` times its size, and
+ * `extra` bytes, fit in the cleaning allowance; its grant is held until `work` has ended. Undefined, without reading it,
+ * once `signal` has called it off.
  */
-async function withRead<R>(path: string, factor: number, work: (bytes: Buffer | null) => Promise<R>): Promise<R> {
+async function withRead<R>(
+  path: string,
+  factor: number,
+  work: (bytes: Buffer | null, grant: Grant, size: number) => Promise<R>,
+  opts: { extra?: number; signal?: AbortSignal } = {}
+): Promise<R | undefined> {
   const size = await fs.stat(path).then(
     (st) => st.size,
     () => 0
   );
-  const release = await cleaning.take(factor * size + CLEAN_OVERHEAD);
+  const grant = await cleaning.take(factor * size + (opts.extra ?? 0) + CLEAN_OVERHEAD, opts.signal);
+  if (!grant) return undefined;
   try {
-    return await work(await readExportFile(path).catch(() => null));
+    if (opts.signal?.aborted) return undefined;
+    return await work(await readExportFile(path).catch(() => null), grant, size);
   } finally {
-    release();
+    grant.release();
   }
+}
+
+/**
+ * `data`, cleaned bytes come back from a file of `size` bytes, as a Buffer, charged to the file's grant for what they
+ * and their precompressed copies hold past it: a picture given credits, or one whose kept credits unpack.
+ */
+function outgrown(grant: Grant, size: number, data: Uint8Array): Buffer {
+  grant.grow(2 * Math.max(0, data.byteLength - size));
+  return asBuffer(data);
 }
 
 /**
@@ -1624,8 +1647,8 @@ async function cleanFile(input: ExportCleanInput, again: () => Promise<Buffer | 
     bytes: cleanTaskBytes(input),
     signal,
     prepare: async () => {
-      // Moved to a thread that then failed, which leaves nothing here.
-      if (bytes.byteLength !== length) {
+      // Moved to a thread that then failed, which leaves nothing here (an empty file included).
+      if ((bytes.buffer as ArrayBuffer & { detached?: boolean }).detached || bytes.byteLength !== length) {
         const read = await again();
         if (!read || read.length !== length) throw new Error('A file of the website changed while it was being cleaned.');
         bytes = dedicatedBytes(read);
@@ -1643,6 +1666,35 @@ async function cleanFile(input: ExportCleanInput, again: () => Promise<Buffer | 
 }
 
 /**
+ * `rels` in turns, as indexes into it: each `.br` or `.gz` copy of another of them after that one, at any depth (`a`,
+ * then `a.br`, then `a.br.gz`), matched whatever their case, since a disk may ignore it. Cleaning a file makes its
+ * precompressed copies again (rewriteBuilt), so a copy is only looked at, and written, once that file is done with: as
+ * it was when each file had its turn one at a time.
+ */
+function siblingTurns(rels: readonly string[]): number[][] {
+  const listed = new Set(rels.map((r) => r.toLowerCase()));
+  const depth = (rel: string): number => {
+    const ext = /\.(br|gz)$/i.exec(rel);
+    const base = ext ? rel.slice(0, -ext[0].length) : null;
+    return base !== null && listed.has(base.toLowerCase()) ? depth(base) + 1 : 0;
+  };
+  const turns: number[][] = [];
+  rels.forEach((rel, i) => (turns[depth(rel)] ??= []).push(i));
+  return turns.filter(Boolean);
+}
+
+/** The bytes of the precompressed copies beside `path`, followed through a link as staleCompressed reads them. */
+async function compressedSize(path: string): Promise<number> {
+  let n = 0;
+  for (const ext of PRECOMPRESSED)
+    n += await fs.stat(path + ext).then(
+      (st) => st.size,
+      () => 0
+    );
+  return n;
+}
+
+/**
  * The credits of each library photo, keyed by the project path of each of its responsive copies. Read from the
  * staged originals before pruneWebsiteAssets runs, because a page can use a copy without its original.
  */
@@ -1651,13 +1703,16 @@ export async function variantCredits(project: string, state: ProjectState): Prom
   const credits = await eachSettled(photos, CLEAN_WINDOW, async (a) => {
     const at = await libraryFileAt(project, a);
     if (!at) return null;
-    const release = await cleaning.take(2 * at.size + CLEAN_OVERHEAD);
+    const grant = (await cleaning.take(2 * at.size + CLEAN_OVERHEAD))!;
     try {
       const bytes = await readLibraryBytes(at.path);
       const r = bytes && (await cleanFile({ kind: 'credits', bytes }, () => readLibraryBytes(at.path)));
-      return r?.kind === 'credits' && r.credits ? creditsAsBuffers(r.credits) : null;
+      if (r?.kind !== 'credits' || !r.credits) return null;
+      // Kept after the photo has gone, for each of its copies.
+      grant.grow(creditBytes(r.credits));
+      return creditsAsBuffers(r.credits);
     } finally {
-      release();
+      grant.release();
     }
   });
   const out = new Map<string, PhotoCredits>();
@@ -1696,16 +1751,23 @@ export async function cleanWebsitePhotos(
   await eachSettled(await rasterFiles(project, dirs), CLEAN_WINDOW, ({ rel }) => {
     const path = join(project, rel);
     const name = owners.get(rel)?.name ?? rel;
-    return withRead(path, 2, async (bytes) => {
-      const r = bytes && (await cleanFile({ kind: 'photo', bytes, credits: credits.get(rel) ?? null }, readAgain(path)));
-      if (r?.kind !== 'photo' || !r.ok) {
-        failed.add(name);
-        return;
-      }
-      if (r.location) located.add(name);
-      // A new file renamed into place: a hard link back into the project is replaced, never written through.
-      if (r.data) await atomicWrite(path, asBuffer(r.data), { replaceEntry: true });
-    });
+    const inherited = credits.get(rel) ?? null;
+    // Its bytes, then the cleaned ones, with its original's credits sent along.
+    return withRead(
+      path,
+      2,
+      async (bytes, grant, size) => {
+        const r = bytes && (await cleanFile({ kind: 'photo', bytes, credits: inherited }, readAgain(path)));
+        if (r?.kind !== 'photo' || !r.ok) {
+          failed.add(name);
+          return;
+        }
+        if (r.location) located.add(name);
+        // A new file renamed into place: a hard link back into the project is replaced, never written through.
+        if (r.data) await atomicWrite(path, outgrown(grant, size, r.data), { replaceEntry: true });
+      },
+      { extra: creditBytes(inherited) }
+    );
   });
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
@@ -1720,25 +1782,34 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  await eachSettled(await mediaFiles(project, dirs), CLEAN_WINDOW, ({ rel }) => {
-    const path = join(project, rel);
-    const name = owners.get(rel)?.name ?? rel;
-    // Its bytes, then the cleaned ones, then a precompressed copy unpacked beside them.
-    return withRead(path, 3, async (bytes) => {
-      // A picture under a video's name is the photo pass's.
-      if (bytes && sniffImageType(bytes.subarray(0, 64))) return;
-      const r = bytes && (await cleanFile({ kind: 'media', bytes }, readAgain(path)));
-      if (r?.kind !== 'media' || !r.ok) {
-        failed.add(name);
-        return;
-      }
-      if (r.location) located.add(name);
-      // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
-      // replaced, never written through. A precompressed copy that holds anything else is made again too.
-      const data = asBuffer(r.data);
-      if (r.changed || (await staleCompressed(path, data))) await rewriteBuilt(path, data);
+  const rels = (await mediaFiles(project, dirs)).map((f) => f.rel);
+  // A recording's precompressed copy that reads as a recording itself is cleaned once the recording has made it again.
+  for (const turn of siblingTurns(rels))
+    await eachSettled(turn, CLEAN_WINDOW, async (i) => {
+      const rel = rels[i];
+      const path = join(project, rel);
+      const name = owners.get(rel)?.name ?? rel;
+      // Its bytes, then the cleaned ones, then each precompressed copy read and unpacked beside them.
+      await withRead(
+        path,
+        3,
+        async (bytes, grant, size) => {
+          // A picture under a video's name is the photo pass's.
+          if (bytes && sniffImageType(bytes.subarray(0, 64))) return;
+          const r = bytes && (await cleanFile({ kind: 'media', bytes }, readAgain(path)));
+          if (r?.kind !== 'media' || !r.ok) {
+            failed.add(name);
+            return;
+          }
+          if (r.location) located.add(name);
+          // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
+          // replaced, never written through. A precompressed copy that holds anything else is made again too.
+          const data = outgrown(grant, size, r.data);
+          if (r.changed || (await staleCompressed(path, data))) await rewriteBuilt(path, data);
+        },
+        { extra: await compressedSize(path) }
+      );
     });
-  });
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
 
@@ -1846,12 +1917,8 @@ export async function cleanBuiltSite(
 ): Promise<string[]> {
   const rels = (await listFiles(dir)).map((f) => f.split(sep).join('/'));
   const found: Array<BuiltCleanup | undefined> = Array.from({ length: rels.length }, () => undefined);
-  // A precompressed copy of a file listed beside it is looked at once that file is done with, since cleaning the file
-  // makes the copy again: it is seen as the copy the build would ship, as it was when each file had its turn.
-  const listed = new Set(rels);
-  const later = (rel: string) => PRECOMPRESSED.some((ext) => rel.endsWith(ext) && listed.has(rel.slice(0, -ext.length)));
-  const indexes = rels.map((_, i) => i);
-  for (const turn of [indexes.filter((i) => !later(rels[i])), indexes.filter((i) => later(rels[i]))]) {
+  // A precompressed copy of a file listed beside it is looked at once that file is done with (siblingTurns).
+  for (const turn of siblingTurns(rels)) {
     // Called off (#1891): the rest is left as it is, and nothing of it is used.
     if (opts.signal?.aborted) break;
     await eachSettled(
@@ -1898,26 +1965,32 @@ async function cleanBuiltFile(
   }
   if (signal?.aborted) return undefined;
   // Its bytes, then the cleaned ones and their precompressed copies; a page's text too, and what `inspect` makes of it.
-  return withRead(path, host ? 4 : 3, async (bytes) => {
-    if (signal?.aborted) return undefined;
-    // One that cannot be read fails by name, as an image and, if it can hold one, as a file that can hold one.
-    if (!bytes) return { failed: true, inlineFailed: host, rewrites: 0 };
-    inspect?.(rel, bytes);
-    if (signal?.aborted) return undefined;
-    // A page or script that is no picture and holds none inline is done with.
-    if (host && !sniffImageType(bytes.subarray(0, 64)) && !mayHoldInline(bytes)) return UNTOUCHED;
-    let r: ExportCleanOutput;
-    try {
-      r = await cleanFile({ kind: 'built', bytes, raster, media, host, report: !!opts.unrewritten }, readAgain(path), signal);
-    } catch (e) {
+  return withRead(
+    path,
+    host ? 4 : 3,
+    async (bytes, grant, size) => {
+      // Called off while it was read.
       if (signal?.aborted) return undefined;
-      throw e;
-    }
-    if (r.kind !== 'built' || signal?.aborted) return undefined;
-    // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
-    if (r.data && !opts.unrewritten) await rewriteBuilt(path, asBuffer(r.data));
-    return { failed: r.failed, inlineFailed: r.inlineFailed, rewrites: r.rewrites };
-  });
+      // One that cannot be read fails by name, as an image and, if it can hold one, as a file that can hold one.
+      if (!bytes) return { failed: true, inlineFailed: host, rewrites: 0 };
+      inspect?.(rel, bytes);
+      if (signal?.aborted) return undefined;
+      // A page or script that is no picture and holds none inline is done with.
+      if (host && !sniffImageType(bytes.subarray(0, 64)) && !mayHoldInline(bytes)) return UNTOUCHED;
+      let r: ExportCleanOutput;
+      try {
+        r = await cleanFile({ kind: 'built', bytes, raster, media, host, report: !!opts.unrewritten }, readAgain(path), signal);
+      } catch (e) {
+        if (signal?.aborted) return undefined;
+        throw e;
+      }
+      if (r.kind !== 'built' || signal?.aborted) return undefined;
+      // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
+      if (r.data && !opts.unrewritten) await rewriteBuilt(path, outgrown(grant, size, r.data));
+      return { failed: r.failed, inlineFailed: r.inlineFailed, rewrites: r.rewrites };
+    },
+    { signal }
+  );
 }
 
 /**

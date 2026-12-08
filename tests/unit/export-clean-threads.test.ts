@@ -7,7 +7,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -16,11 +16,12 @@ import {
   cleanOnMainProcess,
   cleanWebsiteMedia,
   cleanWebsitePhotos,
+  listFiles,
   setExportCleanRunner,
   variantCredits,
   type ExportCleanRunner
 } from '../../src/main/export';
-import { exportCleanWork, type ExportCleanOutput } from '../../src/main/export-clean';
+import { exportCleanWork, type ExportCleanInput, type ExportCleanOutput } from '../../src/main/export-clean';
 import { createAllowance, eachSettled } from '../../src/main/file-work';
 import { cleanPhoto } from '../../src/main/project/photo-metadata';
 import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
@@ -273,6 +274,9 @@ describe('on real task threads', () => {
     const there: string[] = [];
     expect((await cleanBuilt(root, there)).failed).toEqual(['assets/broken.png', 'unreadable.html']);
     expect(there).toEqual(here);
+    // In the order the build's files are listed, whatever order their work ended in.
+    const listed = (await listFiles(root)).map((f) => f.split('\\').join('/'));
+    expect(there).toEqual(listed.filter((f) => there.includes(f)));
     expect([...there].sort()).toEqual(
       [
         '_app/inline.js',
@@ -295,7 +299,7 @@ describe('on real task threads', () => {
  * A runner doing the work in this process, as a thread would: each file's input made (its bytes moved away, as to a
  * thread), then held until `hold` lets it go; how many were in flight at most, and which ended in what order.
  */
-function gated(hold: (kind: string, n: number) => Promise<void> = async () => undefined) {
+function gated(hold: (input: ExportCleanInput, n: number) => Promise<void> = async () => undefined) {
   const seen = { inFlight: 0, most: 0, ended: [] as number[] };
   let n = 0;
   const runner: ExportCleanRunner = async (run) => {
@@ -305,7 +309,7 @@ function gated(hold: (kind: string, n: number) => Promise<void> = async () => un
       const { value, transfer } = await run.prepare(run.signal ?? new AbortController().signal);
       // Moved, as postMessage moves them: nothing of them is left here.
       const moved = structuredClone(value, { transfer: (transfer ?? []).map((v) => v.buffer as ArrayBuffer) });
-      await hold(value.kind, mine);
+      await hold(moved, mine);
       if (run.signal?.aborted) throw run.signal.reason;
       const out = exportCleanWork(moved).value;
       seen.ended.push(mine);
@@ -350,6 +354,49 @@ describe('a few files at once', () => {
     expect(failed).toBe(11);
     expect(there).toEqual(here);
     expect(filesIn(root)['index.html'].toString('latin1')).not.toMatch(SECRETS);
+  });
+
+  it('names an empty picture whose thread failed as one it could not clean, as it always did', async () => {
+    const root = site({ 'empty.png': '', 'index.html': '<p>Hi</p>' });
+    setExportCleanRunner(async (run) => {
+      const { value, transfer } = await run.prepare(run.signal ?? new AbortController().signal);
+      structuredClone(value, { transfer: (transfer ?? []).map((v) => v.buffer as ArrayBuffer) });
+      throw new ThreadTaskError('worker-failed', 'The thread ended.');
+    });
+    expect(await cleanBuiltSite(root)).toEqual(['empty.png']);
+  });
+
+  /**
+   * A recording whose precompressed copy reads as a recording too (raw, not packed): the copy's work, if it ran beside
+   * the recording's, is held until the recording has been cleaned and its copies made again, then would write its own.
+   */
+  function racingCopy() {
+    const copyBytes = phoneClip({ audio: true }).file;
+    let based!: () => void;
+    const base = new Promise<void>((done) => (based = done));
+    gated(async (input) => {
+      if (input.bytes.byteLength !== copyBytes.length) return based();
+      await base;
+      await new Promise((done) => setTimeout(done, 150));
+    });
+    return copyBytes;
+  }
+
+  it('looks at a built file’s precompressed copy only once the file has made it again', async () => {
+    const root = site({ 'clip.mp4': phoneClip().file, 'clip.mp4.gz': racingCopy() });
+    expect(await cleanBuiltSite(root)).toEqual([]);
+    const files = filesIn(root);
+    expect(files['clip.mp4'].toString('latin1')).not.toMatch(SECRETS);
+    expect(gunzipSync(files['clip.mp4.gz']).equals(files['clip.mp4'])).toBe(true);
+  });
+
+  it('cleans a staged recording’s copy only once the recording has made it again', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const root = site({ 'static/media/clip.mp4': phoneClip().file, 'static/media/clip.mp4.gz': racingCopy() });
+    // The copy, made again as gzip, is no recording: as when one file was cleaned at a time, the recording first.
+    expect((await cleanWebsiteMedia(root, state)).failed).toEqual(['static/media/clip.mp4.gz']);
+    const files = filesIn(root);
+    expect(gunzipSync(files['static/media/clip.mp4.gz']).equals(files['static/media/clip.mp4'])).toBe(true);
   });
 
   it('stands by a file’s own failure rather than cleaning it again on the main process', async () => {
@@ -430,8 +477,7 @@ describe('eachSettled', () => {
     await expect(run).rejects.toThrow('failed 0');
     // 0 was still going when 1 failed: it ended before the whole did, and 4 and 5 never started.
     expect(ended).toContain(0);
-    expect(started).not.toContain(4);
-    expect(started).not.toContain(5);
+    expect(started).toEqual([0, 1, 2]);
   });
 
   it('starts nothing more once called off, and settles only once what it started has ended', async () => {
@@ -454,28 +500,66 @@ describe('eachSettled', () => {
 });
 
 describe('createAllowance', () => {
+  const settle = () => new Promise((done) => setTimeout(done, 5));
+
   it('gives bytes out in turn, only while they fit, and a piece larger than the whole alone', async () => {
     const allowance = createAllowance(100);
     const order: string[] = [];
-    const a = await allowance.take(60);
-    const b = allowance.take(50).then((r) => (order.push('b'), r));
-    const c = allowance.take(10).then((r) => (order.push('c'), r));
-    await new Promise((done) => setTimeout(done, 5));
+    const a = (await allowance.take(60))!;
+    const b = allowance.take(50).then((g) => (order.push('b'), g!));
+    const c = allowance.take(10).then((g) => (order.push('c'), g!));
+    await settle();
     // c fits now, but waits its turn behind b.
     expect(order).toEqual([]);
     expect(allowance.held()).toBe(60);
-    a();
-    a();
-    const [rb, rc] = await Promise.all([b, c]);
+    a.release();
+    a.release();
+    const [gb, gc] = await Promise.all([b, c]);
     expect(order).toEqual(['b', 'c']);
     expect(allowance.held()).toBe(60);
-    const huge = allowance.take(500).then((r) => (order.push('huge'), r));
-    await new Promise((done) => setTimeout(done, 5));
+    // Exactly what is left fits.
+    const d = (await allowance.take(40))!;
+    expect(allowance.held()).toBe(100);
+    d.release();
+    const huge = allowance.take(500).then((g) => (order.push('huge'), g!));
+    await settle();
     expect(order).toEqual(['b', 'c']);
-    rb();
-    rc();
-    (await huge)();
+    gb.release();
+    gc.release();
+    (await huge).release();
     expect(order).toEqual(['b', 'c', 'huge']);
     expect(allowance.held()).toBe(0);
+  });
+
+  it('charges what a piece outgrew at once, holding back the next until it is given back', async () => {
+    const allowance = createAllowance(100);
+    const a = (await allowance.take(30))!;
+    a.grow(90);
+    expect(allowance.held()).toBe(120);
+    let next = false;
+    const b = allowance.take(10).then((g) => ((next = true), g!));
+    await settle();
+    expect(next).toBe(false);
+    a.release();
+    (await b).release();
+    expect(allowance.held()).toBe(0);
+  });
+
+  it('lets a piece called off while it waits leave the line, and those behind it go on', async () => {
+    const allowance = createAllowance(100);
+    const a = (await allowance.take(90))!;
+    const abort = new AbortController();
+    const big = allowance.take(50, abort.signal);
+    let small = false;
+    const behind = allowance.take(10).then((g) => ((small = true), g!));
+    await settle();
+    expect(small).toBe(false);
+    abort.abort();
+    expect(await big).toBeNull();
+    (await behind).release();
+    expect(small).toBe(true);
+    a.release();
+    expect(allowance.held()).toBe(0);
+    expect(await allowance.take(10, abort.signal)).toBeNull();
   });
 });

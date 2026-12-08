@@ -107,31 +107,40 @@ export async function eachSettled<T, R>(
 ): Promise<Array<R | undefined>> {
   const out: Array<R | undefined> = Array.from({ length: items.length }, () => undefined);
   let next = 0;
-  let failure: { index: number; error: unknown } | null = null;
+  const failed: { first: { index: number; error: unknown } | null } = { first: null };
   const lane = async () => {
-    while (next < items.length && !failure && !signal?.aborted) {
+    while (next < items.length && !failed.first && !signal?.aborted) {
       const i = next++;
       try {
         out[i] = await work(items[i], i);
       } catch (error) {
-        if (!failure || i < failure.index) failure = { index: i, error };
+        if (!failed.first || i < failed.first.index) failed.first = { index: i, error };
       }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(window, items.length)) }, lane));
-  if (failure) throw (failure as { error: unknown }).error;
+  if (failed.first) throw failed.first.error;
   return out;
 }
 
-/** The bytes taken from an allowance (createAllowance), given back once. */
-export type Release = () => void;
+/** Bytes taken from an allowance (createAllowance). */
+export interface Grant {
+  /**
+   * Charge `bytes` more to it at once, past the budget if need be, since they are already held (work whose answer
+   * outgrew it): nothing else is given bytes until the allowance is back within its budget.
+   */
+  grow(bytes: number): void;
+  /** Give back everything it holds; once, however often it is called. */
+  release(): void;
+}
 
 /**
  * Memory the main process gives work in turn: `take(bytes)` waits until `bytes` fit beside what is held, or until
  * nothing is held, so a piece larger than the whole runs alone rather than never. First come, first served: a large
- * piece is never passed over by smaller ones after it.
+ * piece is never passed over by smaller ones after it. A piece whose `signal` is aborted while it waits leaves the line,
+ * with null.
  */
-export function createAllowance(budget: number): { take(bytes: number): Promise<Release>; held(): number } {
+export function createAllowance(budget: number): { take(bytes: number, signal?: AbortSignal): Promise<Grant | null>; held(): number } {
   let held = 0;
   const waiting: Array<{ bytes: number; grant: () => void }> = [];
   const pump = () => {
@@ -142,20 +151,41 @@ export function createAllowance(budget: number): { take(bytes: number): Promise<
     }
   };
   return {
-    take(bytes: number): Promise<Release> {
+    take(bytes: number, signal?: AbortSignal): Promise<Grant | null> {
+      if (signal?.aborted) return Promise.resolve(null);
       return new Promise((resolve) => {
-        waiting.push({
+        let listening: Disposable | null = null;
+        const entry = {
           bytes,
           grant: () => {
+            listening?.[Symbol.dispose]();
+            let holding = bytes;
             let given = false;
-            resolve(() => {
-              if (given) return;
-              given = true;
-              held -= bytes;
-              pump();
+            resolve({
+              grow(more: number) {
+                if (given || !(more > 0)) return;
+                holding += more;
+                held += more;
+              },
+              release() {
+                if (given) return;
+                given = true;
+                held -= holding;
+                pump();
+              }
             });
           }
-        });
+        };
+        waiting.push(entry);
+        if (signal)
+          listening = addAbortListener(signal, () => {
+            const i = waiting.indexOf(entry);
+            if (i < 0) return;
+            waiting.splice(i, 1);
+            resolve(null);
+            // Those behind it may fit now.
+            pump();
+          });
         pump();
       });
     },
