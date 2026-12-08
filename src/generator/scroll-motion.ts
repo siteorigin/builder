@@ -19,6 +19,7 @@ import type { ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { isScrollMotion, pageContainers, type ScrollMotion } from '@shared/scroll-motion';
 import { pageNodeClass } from '@shared/component-names';
+import { EDITOR_FRAME_NAME } from '@shared/preview-frame';
 
 /** A page's container that rises, and how. */
 export interface Rise {
@@ -92,3 +93,11 @@ ${body}
 }
 `;
 }
+
+/**
+ * A classic script for the head of the editor's preview while something rises: in the editor's own frames the page
+ * starts in Edit (`data-so-editing`) before any of it is drawn, as the preview bridge starts it once it loads, after
+ * the page has mounted. So a container never paints risen in Edit for the frames before the bridge arrives. A page
+ * opened on its own, or in a live guest's viewer, has no bridge and no editor name, and rises as on the website.
+ */
+export const EDIT_HOLD_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.setAttribute("data-so-editing", "");`;

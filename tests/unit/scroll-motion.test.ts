@@ -18,7 +18,7 @@ import { contentModeRefusal } from '@pipeline/content-mode';
 import { resolveEntrance } from '@engine/entrance';
 import { generateProject, pageFile } from '@generator/index';
 import { generateSiteCss } from '@generator/style-rules';
-import { siteRises } from '@generator/scroll-motion';
+import { EDIT_HOLD_JS, siteRises } from '@generator/scroll-motion';
 import { STATIC_PAGE_JS, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { toolsForRun } from '@agent/tools';
 import { COLLABORATOR_OPERATIONS } from '@shared/live/capabilities';
@@ -181,6 +181,10 @@ describe('setting scroll motion', () => {
     expect(nodeOf(switched, section)).toMatchObject({ appear: 'lift' });
     expect(nodeOf(switched, section).scrollMotion).toBeUndefined();
     expect(nodeOf(applyOperations(entering, [setAppear(page(LANDING), section, null), setMotion(page(LANDING), section, RISE)]).state, section).scrollMotion).toEqual(RISE);
+    // A value edited by hand that does nothing is no rise to refuse an entrance for.
+    const broken = structuredClone(s);
+    nodeOf(broken, section).scrollMotion = { ...RISE, distance: 500 };
+    expect(nodeOf(applyOperations(broken, [setAppear(page(LANDING), section, 'lift')]).state, section).appear).toBe('lift');
   });
 
   it('is a design change: Content mode refuses it, collaborators may make it, the assistant never sends it', () => {
@@ -242,6 +246,17 @@ describe('the site’s stylesheet', () => {
     const moved = underRepeat(rising, section, inner).s;
     expect(nodeOf(moved, inner).scrollMotion).toEqual(RISE);
     expect(siteRises(moved)).toEqual([]);
+  });
+
+  it('starts the editor’s own frames in Edit before the page is drawn, while something rises, and never the website', () => {
+    const { s, section } = landing();
+    const layout = (state: ProjectState, instrument: boolean) => generateProject(state, { instrument }).get('src/routes/+layout.svelte')!;
+    expect(EDIT_HOLD_JS).toBe('if (/^so-/.test(window.name)) document.documentElement.setAttribute("data-so-editing", "");');
+    expect(layout(s, true)).not.toContain(EDIT_HOLD_JS);
+    const rising = applyOperations(s, [setMotion(page(LANDING), section, RISE)]).state;
+    expect(layout(rising, true)).toContain(`<script>${EDIT_HOLD_JS}</script>`);
+    expect(layout(rising, false)).not.toContain('data-so-editing');
+    expect(layout(rising, false)).toBe(layout(s, false));
   });
 
   it('takes the place of the entrance the site’s motion style gives a top-level section', () => {

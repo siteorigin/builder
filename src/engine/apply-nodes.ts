@@ -53,7 +53,7 @@ import {
   type FilterValue
 } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
+import { isScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
 import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
@@ -2061,7 +2061,7 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
           'Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.'
         );
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
-      if (isAppearPreset(a) && node.kind === 'element' && node.scrollMotion !== undefined)
+      if (isAppearPreset(a) && node.kind === 'element' && isScrollMotion(node.scrollMotion))
         fail('This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.');
       // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
