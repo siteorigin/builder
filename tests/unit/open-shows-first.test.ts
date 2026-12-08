@@ -60,6 +60,19 @@ vi.mock('electron', () => ({
   }
 }));
 
+/** Told each time Project health's advice of the whole site is worked out, while a test listens. */
+const advice = vi.hoisted(() => ({ heard: null as (() => void) | null }));
+vi.mock('@pipeline/validate', async (load) => {
+  const real = await load<typeof import('@pipeline/validate')>();
+  return {
+    ...real,
+    adviceValidation: (...args: Parameters<typeof real.adviceValidation>) => {
+      advice.heard?.();
+      return real.adviceValidation(...args);
+    }
+  };
+});
+
 const { Controller } = await import('../../src/main/controller');
 const { ProjectLifecycle } = await import('../../src/main/controller/lifecycle');
 const { ExternalChanges } = await import('../../src/main/controller/external-changes');
@@ -88,6 +101,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
 });
 afterEach(async () => {
+  advice.heard = null;
   vi.restoreAllMocks();
   for (const c of controllers.splice(0)) await c.close();
   workers.splice(0);
@@ -185,8 +199,10 @@ describe('a project opened from Welcome (#959)', () => {
     const { c, snapshots } = controller(events);
     const opened = c.trustAndOpen(dir);
     await until(() => events.includes('publish'), 'the publication to start');
-    // The editor had the documents before the publication began.
-    expect(events.slice(0, 2)).toEqual(['snapshot', 'publish']);
+    // The editor had the documents before the publication began (and, once the preview was forked, Project health's
+    // advice of them, #4397).
+    expect(events[0]).toBe('snapshot');
+    expect(events.filter((e) => e === 'publish')).toHaveLength(1);
     const first = snapshots().find((s) => s.dir === dir)!;
     expect(Object.keys(first.state.pages).length).toBeGreaterThan(0);
     expect(existsSync(join(dir, route))).toBe(false);
@@ -219,12 +235,19 @@ describe('a project opened from Welcome (#959)', () => {
       }
       return real.call(this, initial, ...rest);
     });
+    advice.heard = () => events.push(`advice, ${workers.filter((w) => w.cwd === dir).length} forked`);
     const { c } = controller(events);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
     // The editor had the documents first, and the publication began with the server forked.
     expect(events.indexOf('snapshot')).toBeGreaterThanOrEqual(0);
     expect(events.indexOf('snapshot')).toBeLessThan(events.indexOf('publish, 1 forked'));
+    // Project health's advice of the whole site was worked out only once the editor had the project and the server was
+    // forked (#4397), and sent to the editor then.
+    const advised = events.findIndex((e) => e.startsWith('advice'));
+    expect(events[advised]).toBe('advice, 1 forked');
+    expect(events.indexOf('snapshot')).toBeLessThan(advised);
+    expect(events.lastIndexOf('snapshot')).toBeGreaterThan(advised);
     const mine = workers.filter((w) => w.cwd === dir);
     expect(mine).toHaveLength(1);
     expect(mine[0].exited).toBe(false);
