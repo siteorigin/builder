@@ -447,10 +447,16 @@ export function footerShowsHeaderLogo(def: ComponentDefinition | undefined, prop
   return given('showLogo') === true && !ownFooterLogo(given('logo'));
 }
 
-/** Whether any top-level placement of the shared footer shows the header's logo (footerShowsHeaderLogo). */
-export function footerFollowsHeaderLogo(state: ProjectState): boolean {
+/**
+ * Whether a placement of the shared footer shows the header's logo (footerShowsHeaderLogo), at any depth: in the
+ * versions `language` shows (its own, else the one every other language shows), or in any version when none is named.
+ */
+export function footerFollowsHeaderLogo(state: ProjectState, language?: string): boolean {
   const tree = state.site.shell.footer;
-  return tree.rootIds.some((id) => {
+  const site = siteLanguage(state.site);
+  const ids =
+    language === undefined ? Object.keys(tree.nodes) : shownShellRoots(tree, language, site).flatMap((root) => subtreeIds(tree, root));
+  return ids.some((id) => {
     const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (node?.kind !== 'instance') return false;
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -679,8 +685,10 @@ export function liveShell(state: ProjectState, pages: readonly PageDoc[]): Proje
     // header's logo shows the header's version for its page's language too, on a page that hides the header (#4082).
     const shown = websiteShellMarks(state, part, pages, true);
     if (part === 'header' && footerFollowsHeaderLogo(state)) {
-      const footed = pages.filter((p) => p.showFooter !== false).map((p) => ({ ...p, showHeader: true }));
-      for (const mark of websiteShellMarks(state, 'header', footed, true)) shown.add(mark);
+      const footed = pages
+        .filter((p) => p.showFooter !== false && footerFollowsHeaderLogo(state, pageLanguage(state.site, p)))
+        .map((p) => ({ ...p, showHeader: true }));
+      if (footed.length) for (const mark of websiteShellMarks(state, 'header', footed)) shown.add(mark);
     }
     const unseen = tree.rootIds.filter((id) => {
       const mark = shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);

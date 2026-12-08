@@ -1125,9 +1125,15 @@ describe('shell.footer’s logo (#4082)', () => {
   const logo = { src: '/media/logo.svg', alt: 'Studio wordmark' };
 
   it('shows only the name, as before, while Show logo is off or there is no picture', () => {
-    for (const props of [{ logo }, { showLogo: true, logo: { src: null, alt: '' } }, { showLogo: true, logo: null }]) {
+    for (const props of [
+      { logo },
+      { logo, showSiteName: false },
+      { showLogo: true, logo: { src: null, alt: '' }, showSiteName: false },
+      { showLogo: true, logo: null }
+    ]) {
       const out = brand(html('shell.footer', { siteName: 'Test Studio', ...props }));
       expect(out).not.toContain('<img');
+      expect(out).not.toContain('so-visually-hidden');
       expect(out).toMatch(/<p\b[^>]*class="footer__name[^"]*"[^>]*>Test Studio<\/p>/);
     }
   });

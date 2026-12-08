@@ -162,4 +162,51 @@ describe('the shared footer’s logo (#4082)', () => {
     // With no name to read, the logo says what its own text says, and needs a description.
     expect(logoUndescribed(def, { ...footer.props, siteName: '  ' }, 'logo')).toBeUndefined();
   });
+
+  it('follows the header’s logo from a footer placed inside a container in the shared footer', () => {
+    const owner = { kind: 'shell', id: 'footer' } as const;
+    const start = showLogo(site());
+    const footer = footerOf(start);
+    // Move the footer placement into a container of its own: it is no longer a top-level node.
+    const ins = applyOperations(start, [{ type: 'node.insert', owner, parentId: null, index: 0, primitive: 'container' } as EditOperation]);
+    const box = (ins.results[0] as { nodeId: string }).nodeId;
+    const s = applyOperations(ins.state, [{ type: 'node.move', owner, nodeId: footer.id, parentId: box, index: 0 }]).state;
+    expect(s.site.shell.footer.rootIds).not.toContain(footer.id);
+    expect(footerFollowsHeaderLogo(s)).toBe(true);
+    expect(footerMarkup(s)).toContain('as_mark');
+  });
+
+  it('keeps a hidden language’s header only while that language’s own footer follows it', () => {
+    let s = site();
+    s = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_fr', title: 'Équipe', language: 'fr' },
+      { type: 'shell.localize', part: 'header', language: 'fr' },
+      { type: 'shell.localize', part: 'footer', language: 'fr' }
+    ]).state;
+    s = applyOperations(s, [setOp('header', headerLogo(s, 'fr')!.id, 'logo', { assetId: 'as_new', alt: '' })]).state;
+    s.pages.pg_fr.showHeader = false;
+    const tree = s.site.shell.footer;
+    const french = Object.values(tree.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'shell.footer' && n.id !== footerOf(s).id
+    ) as InstanceNode;
+    expect(french).toBeDefined();
+    const prune = (st: ProjectState) => {
+      const shell = liveShell(st, Object.values(st.pages));
+      return shell ? { ...st, site: { ...st.site, shell } } : st;
+    };
+    // Only the site language's footer follows: the French footer shows its own name, so the French header goes.
+    const english = showLogo(s);
+    expect(headerLogoValue(prune(english), 'fr')?.assetId).toBe('as_mark');
+    // The French footer follows: the website keeps the French header for its logo.
+    const both = applyOperations(s, [setOp('footer', french.id, 'showLogo', true)]).state;
+    expect(headerLogoValue(prune(both), 'fr')?.assetId).toBe('as_new');
+  });
+
+  it('asks for no description of a footer logo it does not show', () => {
+    const s = applyOperations(site(), []).state;
+    const own = applyOperations(s, [setOp('footer', footerOf(s).id, 'logo', { assetId: 'as_light', alt: '' })]).state;
+    const footer = footerOf(own);
+    const def = own.components[footer.definitionId];
+    expect(headerLogoBesideName(own, def, footer.props)).toBe(true);
+  });
 });

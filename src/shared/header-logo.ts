@@ -10,6 +10,7 @@
  */
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { footerShowsHeaderLogo, footerTakesHeaderLogo, headerLogoValue } from '@engine/tree';
+import { shellLanguages } from './shell-languages';
 import { isBinding, type ComponentDefinition, type ProjectState } from './types';
 
 /** The header property that holds the logo's size. */
@@ -59,7 +60,10 @@ function namesBesideLogo(def: ComponentDefinition | undefined, props: Record<str
   const name = given(def, props, 'siteName');
   const named = typeof name === 'string' && !!name.trim();
   if (def.componentId === 'shell.header') return given(def, props, 'showSiteName') === true && named;
-  return def.componentId === 'shell.footer' && given(def, props, 'showLogo') === true && named;
+  if (def.componentId !== 'shell.footer') return false;
+  // A footer logo not shown is never read: its field is hidden until Show logo is turned on.
+  const show = given(def, props, 'showLogo');
+  return show === true ? named : !isBinding(show);
 }
 
 /**
@@ -104,7 +108,9 @@ export function footerLogoNote(
   if (prop !== 'logo' || !footerTakesHeaderLogo(def) || given(def, props, 'showLogo') !== true) return undefined;
   if (!footerShowsHeaderLogo(def, props))
     return 'The footer’s own logo: changing the header’s leaves it as it is. Remove it to show the header’s again.';
-  return headerLogoValue(state)
+  // The page on screen is not known here: the header of any language that has a logo is one a footer page shows.
+  const languages = [undefined, ...shellLanguages(state.site.shell.header)];
+  return languages.some((language) => headerLogoValue(state, language))
     ? 'Shows the shared header’s logo, so changing it there changes it here too.'
     : 'The shared header has no logo to show yet. Choose one there, or a picture here for the footer alone.';
 }
