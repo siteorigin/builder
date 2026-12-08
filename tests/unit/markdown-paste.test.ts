@@ -90,10 +90,30 @@ describe('plain text pasted as Markdown', () => {
     expect(markdownToHtml('> Best in town.\n- one\n- two')).toBe(
       '<blockquote><p>Best in town.</p></blockquote>\n<ul><li>one</li><li>two</li></ul>'
     );
+    expect(markdownToHtml('> Said\n1. New')).toBe('<blockquote><p>Said</p></blockquote>\n<ol><li>New</li></ol>');
     expect(markdownToHtml('> Said\n## Next')).toBe('<blockquote><p>Said</p></blockquote>\n<h2>Next</h2>');
     expect(markdownToHtml('> Said\n---')).toBe('<blockquote><p>Said</p></blockquote>\n<hr>');
-    expect(markdownToHtml('> Said\n```\ncode\n```')).toMatch(/^<blockquote><p>Said<\/p><\/blockquote>\n<pre>/);
+    expect(markdownToHtml('> Said\n```\ncode\n```')).toBe('<blockquote><p>Said</p></blockquote>\n<pre>code</pre>');
     expect(markdownToHtml('> Said\nand went on')).toBe('<blockquote><p>Said\nand went on</p></blockquote>');
+    // A numbered item from 2 cannot interrupt a paragraph: it is the quote's words.
+    expect(markdownToHtml('> First point\n2. Still quoted')).toBe('<blockquote><p>First point\n2. Still quoted</p></blockquote>');
+    // A heading leaves no paragraph open for a line to go on with.
+    expect(markdownToHtml('> ## Heading\nOutside')).toBe('<blockquote><h2>Heading</h2></blockquote>\n<p>Outside</p>');
+    expect(markdownToHtml('> - Parent\nstill the parent')).toBe('<blockquote><ul><li>Parent\nstill the parent</li></ul></blockquote>');
+  });
+
+  it('ends a list at a line without indent that starts a block of its own', () => {
+    expect(markdownToHtml('- Coffee\n- Cake\n## Opening hours')).toBe('<ul><li>Coffee</li><li>Cake</li></ul>\n<h2>Opening hours</h2>');
+    expect(markdownToHtml('- Coffee\n> Said')).toBe('<ul><li>Coffee</li></ul>\n<blockquote><p>Said</p></blockquote>');
+    expect(markdownToHtml('- Coffee\n***')).toBe('<ul><li>Coffee</li></ul>\n<hr>');
+    expect(markdownToHtml('- Coffee\nand cake')).toBe('<ul><li>Coffee\nand cake</li></ul>');
+  });
+
+  it('knows a link whose address has brackets in it', () => {
+    expect(looksLikeMarkdown('[Pricing](https://example.com/plans_(2026))')).toBe(true);
+    expect(pastedMarkdownHtml('[Pricing](https://example.com/plans_(2026))')).toBe(
+      '<p><a href="https://example.com/plans_(2026)">Pricing</a></p>'
+    );
   });
 
   it('reads a list of tasks as one', () => {

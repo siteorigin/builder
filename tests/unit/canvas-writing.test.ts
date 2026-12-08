@@ -144,11 +144,11 @@ async function command(name: string) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
 }
 /**
- * Ctrl+Shift+V, the browser's own Paste and Match Style key on Windows and Linux, where the browser runs it for the key
+ * Ctrl+Shift+V (writing `written` in the keyboard's layout), the browser's own Paste and Match Style key on Windows and Linux, where the browser runs it for the key
  * itself. macOS binds it to nothing: there the command goes with the key, as one bound to it would.
  */
-async function matchStyleKey() {
-  const key = { modifiers: 2 | 8, key: 'V', code: 'KeyV', windowsVirtualKeyCode: 86 };
+async function matchStyleKey(written = 'V') {
+  const key = { modifiers: 2 | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
   await cdp.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...key,
@@ -654,7 +654,7 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await editAt('r', 'word');
       await pasteRaw(
         '',
-        '**Safe** [trap](javascript:steal()) [hidden](&#106;avascript:steal()) [file](file:///etc/hosts) <img src=x onerror="steal()"><script>steal()</script>'
+        '**Safe** [trap](javascript:steal()) [hidden](&#106;avascript:steal()) [file](file:///etc/hosts) [data](data:text/html,x) [vb](vbscript:x) <img src=x onerror="steal()"><script>steal()</script>'
       );
       const inserted = await html('r');
       expect(inserted).toContain('<strong>Safe</strong>');
@@ -666,7 +666,7 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
         p(
           'The second paragraph has a ',
           { text: 'Safe', strong: true },
-          ' trap hidden file <img src=x onerror="steal()"><script>steal()</script> to change.'
+          ' trap hidden file data vb <img src=x onerror="steal()"><script>steal()</script> to change.'
         ),
         untouched[2],
         untouched[3]
@@ -674,12 +674,13 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     });
 
     it('pastes prose with a lone mark in it as written', async () => {
-      await copyText('snake_case_name costs 5 * 3 * 2 #hashtag');
+      // Read as Markdown, its escaped stars would lose their backslashes.
+      await copyText('snake_case_name costs 5 * 3 * 2 #hashtag \\*as is\\*');
       await editAt('r', 'word');
       await command('paste');
       expect(await commit()).toEqual([
         untouched[0],
-        p('The second paragraph has a snake_case_name costs 5 * 3 * 2 #hashtag to change.'),
+        p('The second paragraph has a snake_case_name costs 5 * 3 * 2 #hashtag \\*as is\\* to change.'),
         untouched[2],
         untouched[3]
       ]);
@@ -700,6 +701,33 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       ]);
     });
 
+    it('keeps a list followed straight by a heading apart from it', async () => {
+      await copyText('- Coffee\n- Cake\n## Opening hours');
+      await editAt('r', 'Fourth');
+      await page.keyboard.press('ControlOrMeta+A');
+      await command('paste');
+      expect(await commit()).toEqual([
+        { type: 'ul', items: [[{ text: 'Coffee' }], [{ text: 'Cake' }]] },
+        { type: 'h3', spans: [{ text: 'Opening hours' }] }
+      ]);
+    });
+
+    it('keeps a heading pasted alone a block of its own', async () => {
+      await copyText('### Small heading');
+      await editAt('r', 'Fourth');
+      await page.keyboard.press('ControlOrMeta+A');
+      await command('paste');
+      expect(await commit()).toEqual([{ type: 'h3', spans: [{ text: 'Small heading' }] }]);
+    });
+
+    it('pastes Markdown with more marks than an edit can hand back as written, so its commit still goes through', async () => {
+      const many = '**x** y '.repeat(2100).trim();
+      await editAt('r', 'word');
+      await pasteRaw('', many);
+      expect(await html('r')).toContain('**x** y **x** y');
+      expect(await commit()).toEqual([untouched[0], p(`The second paragraph has a ${many} to change.`), untouched[2], untouched[3]]);
+    });
+
     it('undoes and redoes a Markdown paste in one step', async () => {
       await copyText(MARKDOWN);
       await editAt('r', 'word');
@@ -718,15 +746,39 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await copyText('**bold** words');
       await editAt('r', 'word');
       await matchStyleKey();
-      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a **bold** words to change.'), untouched[2], untouched[3]]);
+      // A paste after it reads Markdown again.
+      await copyText('**more**');
+      await command('paste');
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a **bold** words', { text: 'more', strong: true }, ' to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
+      // The key is V wherever it is on the keyboard, whatever its layout writes with it.
+      await copyText('**bold**');
+      await editAt('r', 'Teams', 1);
+      await page.keyboard.press('ControlOrMeta+A');
+      await matchStyleKey('М');
+      expect(await commit()).toEqual([p('**bold**')]);
     });
 
     it('pastes the words the editor’s Paste and Match Style sends as written, into the edit it was chosen in only', async () => {
       const editId = await editAt('r', 'word');
-      // An edit that has ended since takes none.
-      await post('pastePlain', { editId: 'e-ended', text: 'Lost' });
-      await post('pastePlain', { editId, text: '**bold** words' });
+      // Words for an edit that has ended since, or with no note of where the caret was when it was chosen, go nowhere.
+      await post('pastePlain', { editId: 'e-ended', ask: 'a1' });
+      await post('pastePlain', { editId: 'e-ended', ask: 'a1', text: 'Lost' });
+      await post('pastePlain', { editId, ask: 'a2', text: 'Unasked' });
+      // Nor where the caret has moved since.
+      await post('pastePlain', { editId, ask: 'a3' });
+      await page.keyboard.press('ArrowRight');
+      await post('pastePlain', { editId, ask: 'a3', text: 'Moved' });
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+      expect(await selected()).toEqual({ text: 'word', collapsed: false });
+      await post('pastePlain', { editId, ask: 'a4' });
+      await post('pastePlain', { editId, ask: 'a4', text: '**bold** words' });
       await expect.poll(() => html('r'), WAIT).toContain('**bold** words');
+      expect(await html('r')).not.toMatch(/Lost|Unasked|Moved/);
       expect(await commit()).toEqual([untouched[0], p('The second paragraph has a **bold** words to change.'), untouched[2], untouched[3]]);
     });
 

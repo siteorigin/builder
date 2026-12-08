@@ -381,7 +381,7 @@ export function installCommands() {
         }
         break;
       case 'pastePlain':
-        pastePlain(m.payload.editId, m.payload.text);
+        pastePlain(m.payload.editId, m.payload.ask, m.payload.text);
         break;
       case 'commitTextEdit':
         if (!bridge.editing) break;

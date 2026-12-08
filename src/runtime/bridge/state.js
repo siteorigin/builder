@@ -17,6 +17,8 @@ export const measuring = sessionId.startsWith('so-measure-');
 /** Larger commits than this would be dropped by the editor's message size check, or refused by the editor. */
 export const MAX_COMMIT_CHARS = 150000;
 export const MAX_TEXT_CHARS = 20000;
+/** The most elements and pieces of text an edit's rich text hands back (richCopy): past it, the edit is too large to commit. */
+export const RICH_COPY_NODES = 4000;
 /**
  * This document's own name, so a later load of the same page is never taken for it, and how many times it has moved
  * to another page in place: together they name the navigation each message comes from. The editor drops what

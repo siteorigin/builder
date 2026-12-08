@@ -2,7 +2,7 @@
 // Inline text editing
 // ---------------------------------------------------------------------------
 
-import { bridge, MAX_COMMIT_CHARS } from './state.js';
+import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
 import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
@@ -555,7 +555,7 @@ export function commitEdit(detached = false) {
 }
 /** Text, element names, inline marks, list kinds and links of what an edit left, as plain data; null when too large. */
 function richCopy(root) {
-  let budget = 4000;
+  let budget = RICH_COPY_NODES;
   const copy = (n, depth) => {
     // Only what goes in the copy counts: a page has a comment for every piece of text Svelte renders.
     if (n.nodeType !== 1 && n.nodeType !== 3) return null;

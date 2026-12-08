@@ -8,7 +8,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const native = vi.fn(() => Promise.resolve());
 vi.mock('../../src/renderer/src/store', () => ({ api: { edit: { pasteAndMatchStyle: () => native() } } }));
 
-const { pasteAndMatchStyle, setPlainPaste } = await import('../../src/renderer/src/lib/plain-paste');
+// Imported by path, as the renderer's modules are in these tests (their DOM types are the renderer's tsconfig's); the
+// raw import keeps the test related to the module (`vitest --changed`).
+import '../../src/renderer/src/lib/plain-paste.ts?raw';
+
+const PLAIN_PASTE = '../../src/renderer/src/lib/plain-paste';
+const { pasteAndMatchStyle, setPlainPaste } = (await import(/* @vite-ignore */ PLAIN_PASTE)) as {
+  pasteAndMatchStyle: () => void;
+  setPlainPaste: (paste: () => boolean) => () => void;
+};
 
 describe('Paste and Match Style', () => {
   beforeEach(() => native.mockClear());
@@ -23,15 +31,24 @@ describe('Paste and Match Style', () => {
     expect(canvas).toHaveBeenCalledTimes(1);
     expect(native).not.toHaveBeenCalled();
 
+    // Once one takes it, no other is asked.
+    const later = vi.fn(() => true);
+    const offLater = setPlainPaste(later);
+    pasteAndMatchStyle();
+    expect(later).not.toHaveBeenCalled();
+    expect(canvas).toHaveBeenCalledTimes(2);
+    offLater();
+
     offCanvas();
     pasteAndMatchStyle();
-    expect(canvas).toHaveBeenCalledTimes(1);
+    expect(writer).toHaveBeenCalledTimes(3);
+    expect(canvas).toHaveBeenCalledTimes(2);
     expect(native).toHaveBeenCalledTimes(1);
 
     offWriter();
     offWriter();
     pasteAndMatchStyle();
-    expect(writer).toHaveBeenCalledTimes(2);
+    expect(writer).toHaveBeenCalledTimes(3);
     expect(native).toHaveBeenCalledTimes(2);
   });
 
@@ -44,5 +61,8 @@ describe('Paste and Match Style', () => {
     expect(paste).toHaveBeenCalledTimes(1);
     expect(native).not.toHaveBeenCalled();
     second();
+    pasteAndMatchStyle();
+    expect(paste).toHaveBeenCalledTimes(1);
+    expect(native).toHaveBeenCalledTimes(1);
   });
 });
