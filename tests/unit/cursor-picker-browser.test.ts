@@ -111,11 +111,16 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await expect.poll(() => list().isVisible()).toBe(true);
     expect(await groupNames()).toEqual([...CURSOR_GROUPS]);
     expect(await shown()).toEqual(['Default', ...CURSORS.map((c) => c.label)]);
-    const glyphs = (await list()
+    type Drawn = { getAttribute(name: string): string | null; innerHTML: string; getBoundingClientRect(): { width: number } };
+    const glyphs = await list()
       .locator('[role="option"] svg[data-cursor]')
-      .evaluateAll(
-        `(svgs) => svgs.map((svg) => ({ cursor: svg.getAttribute('data-cursor'), html: svg.innerHTML, w: svg.getBoundingClientRect().width }))`
-      )) as Array<{ cursor: string; html: string; w: number }>;
+      .evaluateAll((svgs: unknown[]) =>
+        (svgs as Drawn[]).map((svg) => ({
+          cursor: svg.getAttribute('data-cursor'),
+          html: svg.innerHTML,
+          w: svg.getBoundingClientRect().width
+        }))
+      );
     // After the Default choice, one per keyword, each drawn differently, at 16px.
     expect(glyphs.slice(1).map((g) => g.cursor)).toEqual(CURSORS.map((c) => c.value));
     expect(new Set(glyphs.slice(1).map((g) => g.html)).size).toBe(CURSORS.length);
