@@ -47,6 +47,7 @@ const ALLOWED_EVENTS = new Set([
   'project-check:update',
   'ai:event',
   'appearance',
+  'locale',
   'dictation:models',
   'dictation:event',
   'component-preview:request',

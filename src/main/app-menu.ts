@@ -8,6 +8,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { CANVAS_SHORTCUTS, DEFAULT_SHORTCUTS, shortcutAccelerator, type CanvasCommand } from '@shared/shortcuts';
 import type { EditorViewMenuState, ViewMenuAction } from '@shared/view-menu';
 import type { RecentMenuEntry } from '@shared/recent-places';
+import { nativeLocale, nativeText as t } from './i18n';
 
 /** What the application menu's own items do: hand a command to the editor, route Undo and Redo through it, open a
  *  link outside the app, show the app's name and build (Windows and Linux, which have no About panel), copy the build
@@ -177,13 +178,13 @@ export function viewMenuItems(
 export function updateMenuLabel(state: UpdateState): string {
   switch (state.stage) {
     case 'checking':
-      return 'Checking for Updates…';
+      return t('menu.updates.checking');
     case 'downloading':
-      return `Downloading Update… ${state.percent}%`;
+      return t('menu.updates.downloading', { percent: state.percent });
     case 'ready':
-      return 'Restart to Install Update…';
+      return t('menu.updates.restart');
     default:
-      return 'Check for Updates…';
+      return t('menu.updates.check');
   }
 }
 
@@ -228,6 +229,15 @@ export function recentMenuItems(
 /** The Help menu's link. */
 export const WEBSITE_URL = 'https://siteorigin.com';
 
+/** The app's name, as its menus say it. */
+const APP_NAME = 'SiteOrigin Builder';
+
+/**
+ * A label for one of Electron's own roles: none in English, where Electron's words stand, and the role's words in the
+ * editor's locale otherwise, since Electron says them in English whatever the locale (#4565).
+ */
+const roleLabel = (label: () => string): { label?: string } => (nativeLocale() === 'en' ? {} : { label: label() });
+
 /**
  * The application menu bar for a platform, as data: the app menu (macOS, with Settings…), File (with Open Project
  * Folder… where the pickers cannot take a file or a folder at once, and Settings… off macOS), Edit (Undo and Redo
@@ -263,7 +273,7 @@ export function appMenuTemplate(
   const offered = menuCommandsOffered({ projectOpen, remoteActive, dialogOpen, recentsListed: recents.length > 0 });
   const settings: MenuItemConstructorOptions = {
     id: 'settings',
-    label: 'Settings…',
+    label: t('menu.settings'),
     accelerator: 'CmdOrCtrl+,',
     enabled: offered.settings,
     click: () => actions.command('settings')
@@ -283,7 +293,7 @@ export function appMenuTemplate(
   // Find and replace in the site's content (#4141). Its key is the editor's own, heard from the page too.
   const findReplace: MenuItemConstructorOptions = {
     id: 'edit-find-replace',
-    label: 'Find and Replace…',
+    label: t('menu.edit.findReplace'),
     accelerator: 'Shift+CmdOrCtrl+F',
     registerAccelerator: false,
     enabled: viewItems['edit-find-replace'].enabled,
@@ -291,43 +301,54 @@ export function appMenuTemplate(
   };
   // Electron's own Edit menu, with Undo and Redo routed through the editor, and Find and Replace….
   const editMenu: MenuItemConstructorOptions = {
-    label: 'Edit',
+    label: t('menu.edit'),
     submenu: [
-      { id: 'edit-undo', label: 'Undo', accelerator: 'CommandOrControl+Z', click: actions.history('undo') },
+      { id: 'edit-undo', label: t('menu.edit.undo'), accelerator: 'CommandOrControl+Z', click: actions.history('undo') },
       {
         id: 'edit-redo',
-        label: 'Redo',
+        label: t('menu.edit.redo'),
         accelerator: platform === 'win32' ? 'Control+Y' : 'Shift+CommandOrControl+Z',
         click: actions.history('redo')
       },
       { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
+      { role: 'cut', ...roleLabel(() => t('menu.role.cut')) },
+      { role: 'copy', ...roleLabel(() => t('menu.role.copy')) },
+      { role: 'paste', ...roleLabel(() => t('menu.role.paste')) },
       ...(isMac
         ? ([
-            { id: 'edit-paste-plain', label: 'Paste and Match Style', accelerator: 'Option+Shift+Command+V', click: actions.pastePlain },
-            { role: 'delete' },
-            { role: 'selectAll' },
+            {
+              id: 'edit-paste-plain',
+              label: t('menu.edit.pastePlain'),
+              accelerator: 'Option+Shift+Command+V',
+              click: actions.pastePlain
+            },
+            { role: 'delete', ...roleLabel(() => t('menu.role.delete')) },
+            { role: 'selectAll', ...roleLabel(() => t('menu.role.selectAll')) },
             { type: 'separator' },
             findReplace,
             { type: 'separator' },
             {
-              label: 'Substitutions',
+              label: t('menu.edit.substitutions'),
               submenu: [
-                { role: 'showSubstitutions' },
+                { role: 'showSubstitutions', ...roleLabel(() => t('menu.role.showSubstitutions')) },
                 { type: 'separator' },
-                { role: 'toggleSmartQuotes' },
-                { role: 'toggleSmartDashes' },
-                { role: 'toggleTextReplacement' }
+                { role: 'toggleSmartQuotes', ...roleLabel(() => t('menu.role.smartQuotes')) },
+                { role: 'toggleSmartDashes', ...roleLabel(() => t('menu.role.smartDashes')) },
+                { role: 'toggleTextReplacement', ...roleLabel(() => t('menu.role.textReplacement')) }
               ]
             },
-            { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }
+            {
+              label: t('menu.edit.speech'),
+              submenu: [
+                { role: 'startSpeaking', ...roleLabel(() => t('menu.role.startSpeaking')) },
+                { role: 'stopSpeaking', ...roleLabel(() => t('menu.role.stopSpeaking')) }
+              ]
+            }
           ] satisfies MenuItemConstructorOptions[])
         : ([
-            { role: 'delete' },
+            { role: 'delete', ...roleLabel(() => t('menu.role.delete')) },
             { type: 'separator' },
-            { role: 'selectAll' },
+            { role: 'selectAll', ...roleLabel(() => t('menu.role.selectAll')) },
             { type: 'separator' },
             findReplace
           ] satisfies MenuItemConstructorOptions[]))
@@ -336,7 +357,7 @@ export function appMenuTemplate(
   // The editor's panels and modes, the canvas's zoom, developer tools for developers, app zoom (named apart from the
   // canvas's zoom, and on keys of its own), and full screen.
   const viewMenu: MenuItemConstructorOptions = {
-    label: 'View',
+    label: t('menu.view'),
     submenu: [
       // The Command menu (#4195), as Cmd/Ctrl+K opens and closes it. Its key is shown and never taken: the editor hears it
       // itself, and rich text on the canvas and in the post writer keeps it for Link. Windows and Linux never register
@@ -344,7 +365,7 @@ export function appMenuTemplate(
       // (actions.view drops it), so only choosing the item opens the menu.
       {
         id: 'view-command-menu',
-        label: 'Command Menu',
+        label: t('menu.view.commandMenu'),
         enabled: viewItems['view-command-menu'].enabled,
         accelerator: 'CmdOrCtrl+K',
         registerAccelerator: false,
@@ -353,7 +374,7 @@ export function appMenuTemplate(
       { type: 'separator' },
       {
         id: 'view-sidebar',
-        label: 'Sidebar',
+        label: t('menu.view.sidebar'),
         type: 'checkbox',
         ...viewItems['view-sidebar'],
         accelerator: 'CmdOrCtrl+\\',
@@ -362,7 +383,7 @@ export function appMenuTemplate(
       },
       {
         id: 'view-right-panel',
-        label: 'Right Panel',
+        label: t('menu.view.rightPanel'),
         type: 'checkbox',
         ...viewItems['view-right-panel'],
         accelerator: 'Shift+CmdOrCtrl+\\',
@@ -374,7 +395,7 @@ export function appMenuTemplate(
         ? ([
             {
               id: 'view-ai',
-              label: 'AI Assistant',
+              label: t('menu.view.ai'),
               type: 'checkbox',
               ...viewItems['view-ai'],
               accelerator: aiAccelerator,
@@ -386,7 +407,7 @@ export function appMenuTemplate(
       { type: 'separator' },
       {
         id: 'view-edit',
-        label: 'Edit',
+        label: t('menu.view.edit'),
         type: 'checkbox',
         ...viewItems['view-edit'],
         // One key switches between the two (#4198), so each shows it.
@@ -395,7 +416,7 @@ export function appMenuTemplate(
       },
       {
         id: 'view-preview',
-        label: 'Preview',
+        label: t('menu.view.preview'),
         type: 'checkbox',
         ...viewItems['view-preview'],
         ...canvasKey('switch-mode'),
@@ -404,7 +425,7 @@ export function appMenuTemplate(
       // The live local preview in the default browser, with no export first (#3775).
       {
         id: 'view-open-in-browser',
-        label: 'Open in Browser',
+        label: t('menu.view.openInBrowser'),
         enabled: viewItems['view-open-in-browser'].enabled,
         click: actions.view('open-in-browser')
       },
@@ -412,28 +433,28 @@ export function appMenuTemplate(
       // The canvas's zoom, as the toolbar's Zoom menu sets it (#4198).
       {
         id: 'view-zoom-in',
-        label: 'Zoom In',
+        label: t('menu.view.zoomIn'),
         enabled: viewItems['view-zoom-in'].enabled,
         ...canvasKey('zoom-in'),
         click: actions.view('zoom-in')
       },
       {
         id: 'view-zoom-out',
-        label: 'Zoom Out',
+        label: t('menu.view.zoomOut'),
         enabled: viewItems['view-zoom-out'].enabled,
         ...canvasKey('zoom-out'),
         click: actions.view('zoom-out')
       },
       {
         id: 'view-zoom-fit',
-        label: 'Fit to Window',
+        label: t('menu.view.zoomFit'),
         enabled: viewItems['view-zoom-fit'].enabled,
         ...canvasKey('zoom-fit'),
         click: actions.view('zoom-fit')
       },
       {
         id: 'view-zoom-100',
-        label: 'Zoom to 100%',
+        label: t('menu.view.zoom100'),
         enabled: viewItems['view-zoom-100'].enabled,
         ...canvasKey('zoom-100'),
         click: actions.view('zoom-100')
@@ -441,17 +462,17 @@ export function appMenuTemplate(
       { type: 'separator' },
       ...(developer
         ? ([
-            { role: 'reload' },
-            { role: 'forceReload' },
-            { role: 'toggleDevTools' },
+            { role: 'reload', ...roleLabel(() => t('menu.role.reload')) },
+            { role: 'forceReload', ...roleLabel(() => t('menu.role.forceReload')) },
+            { role: 'toggleDevTools', ...roleLabel(() => t('menu.role.devTools')) },
             { type: 'separator' }
           ] satisfies MenuItemConstructorOptions[])
         : []),
-      { role: 'resetZoom', label: 'Reset App Zoom' },
-      { role: 'zoomIn', label: 'Increase App Zoom' },
-      { role: 'zoomOut', label: 'Decrease App Zoom' },
+      { role: 'resetZoom', label: t('menu.view.appZoomReset') },
+      { role: 'zoomIn', label: t('menu.view.appZoomIn') },
+      { role: 'zoomOut', label: t('menu.view.appZoomOut') },
       { type: 'separator' },
-      { role: 'togglefullscreen' }
+      { role: 'togglefullscreen', ...roleLabel(() => t('menu.role.fullScreen')) }
     ]
   };
   return [
@@ -459,30 +480,30 @@ export function appMenuTemplate(
       ? [
           {
             // macOS names the first menu after the app whatever its label says; the label names it for the tests.
-            label: 'SiteOrigin Builder',
+            label: APP_NAME,
             submenu: [
-              { role: 'about' },
+              { role: 'about', ...roleLabel(() => t('menu.role.about', { app: APP_NAME })) },
               ...updateItems,
               { type: 'separator' },
               settings,
               { type: 'separator' },
-              { role: 'services' },
+              { role: 'services', ...roleLabel(() => t('menu.role.services')) },
               { type: 'separator' },
-              { role: 'hide' },
-              { role: 'hideOthers' },
-              { role: 'unhide' },
+              { role: 'hide', ...roleLabel(() => t('menu.role.hide', { app: APP_NAME })) },
+              { role: 'hideOthers', ...roleLabel(() => t('menu.role.hideOthers')) },
+              { role: 'unhide', ...roleLabel(() => t('menu.role.unhide')) },
               { type: 'separator' },
-              { role: 'quit' }
+              { role: 'quit', ...roleLabel(() => t('menu.role.quit', { app: APP_NAME })) }
             ] satisfies MenuItemConstructorOptions[]
           }
         ]
       : []),
     {
-      label: 'File',
+      label: t('menu.file'),
       submenu: [
         {
           id: 'new-project',
-          label: 'New Project…',
+          label: t('menu.file.new'),
           accelerator: 'CmdOrCtrl+Shift+N',
           enabled: offered['new-project'],
           click: send('new-project')
@@ -490,20 +511,20 @@ export function appMenuTemplate(
         // Welcome's Start from a WordPress site… (#3698), offered while no project is open (#4201).
         {
           id: 'start-from-wordpress',
-          label: 'New Project from WordPress Site…',
+          label: t('menu.file.newFromWordPress'),
           enabled: offered['start-from-wordpress'],
           click: send('start-from-wordpress')
         },
         // Welcome's Start from a website folder… (#4562), offered while no project is open.
         {
           id: 'start-from-website-folder',
-          label: 'New Project from Website Folder…',
+          label: t('menu.file.newFromWebsite'),
           enabled: offered['start-from-website-folder'],
           click: send('start-from-website-folder')
         },
         {
           id: 'open-project',
-          label: 'Open Project…',
+          label: t('menu.file.open'),
           accelerator: 'CmdOrCtrl+O',
           enabled: offered['open-project'],
           click: send('open-project')
@@ -512,7 +533,7 @@ export function appMenuTemplate(
         // No Clear Recent: this is Welcome's only list of projects too.
         {
           id: 'open-recent',
-          label: 'Open Recent',
+          label: t('menu.file.openRecent'),
           enabled: offered['open-recent'],
           submenu: recentMenuItems(platform, recents, currentDir, actions)
         },
@@ -522,50 +543,65 @@ export function appMenuTemplate(
           : [
               {
                 id: 'open-project-folder',
-                label: 'Open Project Folder…',
+                label: t('menu.file.openFolder'),
                 enabled: offered['open-project-folder'],
                 click: send('open-project-folder')
               }
             ]),
         { type: 'separator' },
-        { id: 'join-live', label: 'Join Live Session…', enabled: offered['join-live'], click: send('join-live') },
+        { id: 'join-live', label: t('menu.file.joinLive'), enabled: offered['join-live'], click: send('join-live') },
         { type: 'separator' },
         // Publish opens the Publish dialog as the toolbar's Publish does, on its shortcut; Export opens it on Export files (#2497).
-        { id: 'publish', label: 'Publish…', accelerator: 'CmdOrCtrl+E', enabled: offered.publish, click: send('publish') },
+        { id: 'publish', label: t('menu.file.publish'), accelerator: 'CmdOrCtrl+E', enabled: offered.publish, click: send('publish') },
         // Publish Changes publishes to the project's host in one click, as the toolbar's Publish changes does (#2650).
         {
           id: 'publish-changes',
-          label: 'Publish Changes',
+          label: t('menu.file.publishChanges'),
           accelerator: 'CmdOrCtrl+Shift+E',
           enabled: offered['publish-changes'],
           click: send('publish-changes')
         },
-        { id: 'export', label: 'Export…', enabled: offered.export, click: send('export') },
+        { id: 'export', label: t('menu.file.export'), enabled: offered.export, click: send('export') },
         // Opens the one Import dialog (#3695, #3697) with no destination chosen: a WordPress export, a folder of Markdown posts or a file of records.
-        { id: 'import', label: 'Import…', enabled: offered.import, click: send('import') },
+        { id: 'import', label: t('menu.file.import'), enabled: offered.import, click: send('import') },
         // A copy is of this computer's own project, never of the host's in another's live session.
-        { id: 'duplicate-project', label: 'Duplicate Project…', enabled: offered['duplicate-project'], click: send('duplicate-project') },
+        {
+          id: 'duplicate-project',
+          label: t('menu.file.duplicate'),
+          enabled: offered['duplicate-project'],
+          click: send('duplicate-project')
+        },
         // Both open History at Saved versions, as the toolbar's project menu and the Command Menu do (#4217).
-        { id: 'version-history', label: 'Version History…', enabled: offered['version-history'], click: send('version-history') },
-        { id: 'save-version', label: 'Save Version…', enabled: offered['save-version'], click: send('save-version') },
+        {
+          id: 'version-history',
+          label: t('menu.file.versionHistory'),
+          enabled: offered['version-history'],
+          click: send('version-history')
+        },
+        { id: 'save-version', label: t('menu.file.saveVersion'), enabled: offered['save-version'], click: send('save-version') },
         { type: 'separator' },
         {
           id: 'close-project',
-          label: 'Close Project',
+          label: t('menu.file.close'),
           accelerator: 'CmdOrCtrl+Shift+W',
           enabled: offered['close-project'],
           click: send('close-project')
         },
         // macOS keeps Settings in the app menu; Windows and Linux have none.
         ...(isMac ? [] : [{ type: 'separator' as const }, settings, { type: 'separator' as const }]),
-        isMac ? { role: 'close' as const } : { role: 'quit' as const }
+        isMac
+          ? { role: 'close' as const, ...roleLabel(() => t('menu.role.closeWindow')) }
+          : {
+              role: 'quit' as const,
+              ...roleLabel(() => (platform === 'win32' ? t('menu.role.exit') : t('menu.role.quit', { app: APP_NAME })))
+            }
       ]
     },
     editMenu,
     viewMenu,
-    { role: 'windowMenu' },
+    { role: 'windowMenu', ...roleLabel(() => t('menu.role.window')) },
     {
-      label: 'Help',
+      label: t('menu.help'),
       role: 'help',
       submenu: [
         // The keyboard shortcuts reference in Settings (#4154), where people look for it. Its key is shown and never taken:
@@ -574,7 +610,7 @@ export function appMenuTemplate(
         // code editor with nothing to comment), and that press is the page's, so only choosing the item opens it.
         {
           id: 'keyboard-shortcuts',
-          label: 'Keyboard Shortcuts',
+          label: t('menu.help.shortcuts'),
           accelerator: 'CmdOrCtrl+/',
           registerAccelerator: false,
           enabled: offered['keyboard-shortcuts'],
@@ -583,15 +619,17 @@ export function appMenuTemplate(
           }
         },
         { type: 'separator' },
-        { label: 'SiteOrigin Website', click: () => actions.openLink(WEBSITE_URL) },
+        { label: t('menu.help.website'), click: () => actions.openLink(WEBSITE_URL) },
         { type: 'separator' },
-        { id: 'report-problem', label: 'Report a Problem…', click: () => actions.openLink(REPORT_URL) },
-        { id: 'copy-build-details', label: 'Copy Build Details', click: () => actions.copyBuildDetails() },
-        { id: 'show-log', label: 'Show Log File', click: () => actions.showLog() },
+        { id: 'report-problem', label: t('menu.help.report'), click: () => actions.openLink(REPORT_URL) },
+        { id: 'copy-build-details', label: t('menu.help.copyBuild'), click: () => actions.copyBuildDetails() },
+        { id: 'show-log', label: t('menu.help.showLog'), click: () => actions.showLog() },
         { type: 'separator' },
-        { id: 'third-party-notices', label: 'Third-Party Notices', click: () => actions.openNotices() },
+        { id: 'third-party-notices', label: t('menu.help.notices'), click: () => actions.openNotices() },
         // macOS shows the version in the app menu's About panel.
-        ...(isMac ? [] : [{ type: 'separator' as const }, ...updateItems, { label: 'About SiteOrigin Builder', click: actions.about }])
+        ...(isMac
+          ? []
+          : [{ type: 'separator' as const }, ...updateItems, { label: t('menu.help.about', { app: APP_NAME }), click: actions.about }])
       ]
     }
   ];

@@ -59,6 +59,8 @@ export function launchEnv(WORK, env = {}, base = process.env) {
     SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
     OPENAI_API_KEY: '',
     ANTHROPIC_API_KEY: '',
+    // The editor's System default language reads this rather than the computer's own (#4565), unless a test says otherwise.
+    SITEORIGIN_SYSTEM_LANGUAGES: 'en-US',
     ...env,
     SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
     SITEORIGIN_HOME: join(WORK, 'home')

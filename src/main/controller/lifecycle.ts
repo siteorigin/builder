@@ -199,6 +199,7 @@ import { defaultProjectsFolder, type CreateResult, type OpenResult } from './sup
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
 import { identifyImport } from '../import-kind';
+import { nativeText as t } from '../i18n';
 
 /**
  * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
@@ -580,12 +581,12 @@ interface WarmRuntime {
 function openProjectDialog(folder: boolean): OpenDialogOptions {
   const defaultPath = existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : undefined;
   if (folder && process.platform !== 'darwin')
-    return { title: 'Open a SiteOrigin Builder project folder', defaultPath, properties: ['openDirectory'] };
+    return { title: t('dialogs.project.openFolderTitle'), defaultPath, properties: ['openDirectory'] };
   return {
-    title: 'Open a SiteOrigin Builder project',
+    title: t('dialogs.project.openTitle'),
     defaultPath,
     properties: process.platform === 'darwin' ? ['openDirectory', 'openFile'] : ['openFile'],
-    filters: [{ name: 'SiteOrigin project or ZIP file', extensions: ['json', 'zip'] }]
+    filters: [{ name: t('dialogs.project.fileType'), extensions: ['json', 'zip'] }]
   };
 }
 
@@ -595,8 +596,9 @@ function openProjectDialog(folder: boolean): OpenDialogOptions {
  */
 function findFolderDialog(name: string | undefined): OpenDialogOptions {
   const defaultPath = existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : undefined;
-  const message = name ? `Choose the folder ${name} is in now.` : 'Choose the folder the project is in now.';
-  return { title: name ? `Find ${name}` : 'Find a project folder', message, defaultPath, properties: ['openDirectory'] };
+  const message = name ? t('dialogs.project.findMessage', { name }) : t('dialogs.project.findAnyMessage');
+  const title = name ? t('dialogs.project.findTitle', { name }) : t('dialogs.project.findAnyTitle');
+  return { title, message, defaultPath, properties: ['openDirectory'] };
 }
 
 /**
@@ -1766,10 +1768,10 @@ export class ProjectLifecycle {
     }
     const name = project.name || basename(file).replace(/\.zip$/i, '');
     const r = await dialog.showOpenDialog(this.context.getWindow()!, {
-      title: `Choose where to save ${name}`,
-      message: `A new folder for ${name} is made in the folder you choose. The ZIP file is not changed.`,
+      title: t('dialogs.project.unpackTitle', { name }),
+      message: t('dialogs.project.unpackMessage', { name }),
       defaultPath: existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : app.getPath('home'),
-      buttonLabel: 'Save here',
+      buttonLabel: t('dialogs.project.unpackButton'),
       properties: ['openDirectory', 'createDirectory']
     });
     if (r.canceled || !r.filePaths[0] || this.context.quitting || abort.signal.aborted) return { ok: false };

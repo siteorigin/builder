@@ -1,4 +1,5 @@
 import type { ContextMenuParams, MenuItemConstructorOptions } from 'electron';
+import { nativeText as t } from './i18n';
 
 /** What a right-click reports about the text under it. */
 export type WritingTarget = Pick<ContextMenuParams, 'isEditable' | 'misspelledWord' | 'dictionarySuggestions' | 'editFlags'>;
@@ -26,16 +27,16 @@ export function writingMenuTemplate(target: WritingTarget, actions: WritingActio
   if (target.misspelledWord) {
     const suggestions = target.dictionarySuggestions ?? [];
     if (suggestions.length) for (const s of suggestions) items.push({ label: s, click: () => actions.replaceMisspelling(s) });
-    else items.push({ label: 'No spelling suggestions', enabled: false });
+    else items.push({ label: t('menu.writing.noSuggestions'), enabled: false });
     items.push({ type: 'separator' });
   }
   const f = target.editFlags;
   items.push(
-    { label: 'Cut', enabled: !!f?.canCut, click: () => actions.cut() },
-    { label: 'Copy', enabled: !!f?.canCopy, click: () => actions.copy() },
-    { label: 'Paste', enabled: !!f?.canPaste, click: () => actions.paste() },
+    { label: t('menu.writing.cut'), enabled: !!f?.canCut, click: () => actions.cut() },
+    { label: t('menu.writing.copy'), enabled: !!f?.canCopy, click: () => actions.copy() },
+    { label: t('menu.writing.paste'), enabled: !!f?.canPaste, click: () => actions.paste() },
     { type: 'separator' },
-    { label: 'Select All', enabled: !!f?.canSelectAll, click: () => actions.selectAll() }
+    { label: t('menu.writing.selectAll'), enabled: !!f?.canSelectAll, click: () => actions.selectAll() }
   );
   return items;
 }

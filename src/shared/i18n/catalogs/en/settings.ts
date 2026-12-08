@@ -15,6 +15,11 @@ export default {
   'general.appearanceSystem': 'System',
   'general.appearanceLight': 'Light',
   'general.appearanceDark': 'Dark',
+  'general.language': 'Language',
+  'general.languageHint':
+    'The language SiteOrigin Builder’s menus and screens are shown in. Your website’s languages are set in Site settings.',
+  'general.languageSystem': 'System default',
+  'general.languageFailed': 'The language couldn’t be saved, so SiteOrigin Builder stays in the one it was. Try again.',
   'general.developerMode': 'Developer mode',
   'general.developerModeHint':
     'Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved.',
