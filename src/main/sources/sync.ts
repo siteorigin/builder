@@ -467,7 +467,9 @@ export function shownFeeds(feeds: FeedChoice | undefined, values: readonly strin
   const urls = [feeds.page, ...feeds.feeds.map((f) => f.url)];
   // Each run of escapes read as UTF-8 that forgives a byte it can't read, so one such byte leaves the rest read.
   const decoded = urls.map((u) =>
-    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => new TextDecoder().decode(Buffer.from(run.replace(/%/g, ''), 'hex')))
+    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) =>
+      new TextDecoder('utf-8', { ignoreBOM: true }).decode(Buffer.from(run.replace(/%/g, ''), 'hex'))
+    )
   );
   return holdsSecret(textOf([feeds, decoded]), values) ? {} : { feeds };
 }

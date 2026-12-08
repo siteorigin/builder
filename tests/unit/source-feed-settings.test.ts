@@ -115,6 +115,8 @@ describe('a feed’s settings (#4557)', () => {
     expect(shownFeeds(choice('%67arden-note/feed'), ['garden-note'])).toEqual({});
     // A byte that reads as no character leaves the rest of its run read.
     expect(shownFeeds(choice('%FF%67arden-note/feed'), ['garden-note'])).toEqual({});
+    // Nor a secret holding U+FEFF, spelled escaped.
+    expect(shownFeeds(choice('%67arden%EF%BB%BFnote'), ['garden\uFEFFnote'])).toEqual({});
   });
 
   it('is one the assistant can connect, and asks about by name', () => {

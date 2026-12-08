@@ -299,8 +299,15 @@ export function cleanHtml(html: string, base: string, budget?: { left: number })
       continue;
     }
     const tag = readTag(html, lt);
-    if (!tag && (html[lt + 1] === '!' || html[lt + 1] === '?')) {
-      // A declaration or processing instruction (`<!doctype html>`) is no part of a post's text.
+    if (!tag && html.startsWith('<![CDATA[', lt)) {
+      // Its text, as text (SVG and MathML may hold it).
+      const e = html.indexOf(']]>', lt + 9);
+      out += escapeText(html.slice(lt + 9, e < 0 ? html.length : e));
+      i = e < 0 ? html.length : e + 3;
+      continue;
+    }
+    if (!tag && (atCI(html, lt, '<!doctype') || html[lt + 1] === '?')) {
+      // A document's type or a processing instruction is no part of a post's text.
       const gt = html.indexOf('>', lt);
       i = gt < 0 ? html.length : gt + 1;
       continue;
@@ -549,10 +556,12 @@ function unique(list: string[]): string[] {
 /** RSS's `author` is an email address, with a name in brackets after it when it has one. */
 function rssAuthor(raw: string): string {
   const t = raw.trim();
-  // The address, then the name in brackets to the end: found by where the bracket opens, not by trying every split.
-  const open = t.indexOf('(');
-  const named = open > 0 && t.endsWith(')') && /^\S+@\S+\s*$/.test(t.slice(0, open));
-  return (named ? t.slice(open + 1, -1) : t).trim().slice(0, 500);
+  // Read once: the address up to the first space (or to its bracket, written with none), then a bracketed name.
+  const sp = t.search(/\s/);
+  const address = sp < 0 ? t.slice(0, t.indexOf('(', t.indexOf('@'))) : t.slice(0, sp);
+  const rest = sp < 0 ? t.slice(address.length) : t.slice(sp).trim();
+  const named = address.includes('@') && rest.startsWith('(') && rest.endsWith(')');
+  return (named ? rest.slice(1, -1) : t).trim().slice(0, 500);
 }
 
 /** Media RSS's pictures and files of an item, its groups' included. */

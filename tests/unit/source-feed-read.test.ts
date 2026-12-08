@@ -497,3 +497,23 @@ describe('a hostile feed, a third time (#4557 review)', () => {
     expect(r.content).toBe('<img src="https://blog.example.com/articles/one/x.jpg">');
   });
 });
+
+describe('a hostile feed, a fourth time (#4557 review)', () => {
+  it('reads an RSS author once, however it is written', () => {
+    const author = (a: string) =>
+      readFeed(`<rss><channel><item><title>a</title><guid>g</guid><author>${a}</author></item></channel></rss>`, FEED).records[0].author;
+    expect(author('a@b.example (Alice)')).toBe('Alice');
+    expect(author('a@b.example(Alice)')).toBe('Alice');
+    expect(author('"sales(eu)"@example.com (Alice)')).toBe('Alice');
+    expect(author('a@b.example')).toBe('a@b.example');
+    expect(author('Sam Lee')).toBe('Sam Lee');
+    const t = Date.now();
+    author(`${'a@'.repeat(200_000)} x (y)`);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
+  it('keeps CDATA’s text and a stray `<!` as text', () => {
+    expect(cleanHtml('<svg><text><![CDATA[x > y]]></text></svg>', FEED)).toBe('<svg><text>x &gt; y</text></svg>');
+    expect(cleanHtml('<p>One <!important text.</p>', FEED)).toBe('<p>One &lt;!important text.</p>');
+  });
+});
