@@ -93,7 +93,7 @@ describe('group names', () => {
     expect(groupsOf(s2.assets.assets.a_kitchen)).toHaveLength(52);
     const fewer = removeFromGroupOps(images(s2), 'group 0');
     expect((fewer[0] as { groups: string[] }).groups).toEqual(Array.from({ length: 51 }, (_, i) => `Group ${i + 1}`));
-    expect(() => apply(s2, fewer)).toThrow();
+    expect(() => apply(s2, fewer)).toThrow(/at most 50 groups/);
   });
 
   it('list each group once with its images counted, in the spelling most of them have', () => {

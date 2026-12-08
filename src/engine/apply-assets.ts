@@ -3,7 +3,7 @@ import type { AssetRecord, ProjectState, AltReview } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
-import { cleanGroupName, groupKey, groupNameProblem, GROUP_NAME_LIMIT } from '@shared/asset-groups';
+import { cleanGroupName, groupKey, groupNameProblem, GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from '@shared/asset-groups';
 import { carryFontDisplay, projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
@@ -117,6 +117,7 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
 /** An image's groups (#4223), each a name of its own, kept as cleaned; none leaves no list behind. */
 function setGroups(a: AssetRecord, groups: string[]) {
   if (a.kind !== 'image' && groups.length) fail(`"${a.name}" is not an image: only images are put in groups.`);
+  if (groups.length > GROUPS_PER_IMAGE) fail(`"${a.name}" can be in at most ${GROUPS_PER_IMAGE} groups.`);
   const kept: string[] = [];
   for (const g of groups) {
     const problem = groupNameProblem(g);
