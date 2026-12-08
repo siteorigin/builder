@@ -3012,7 +3012,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
-    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
+    // (A check of the branch in the background, held back while the author was edited, may come after it: #4622.)
+    expect(await page.evaluate(`window.__calls.filter((c) => c[0] !== 'poll').at(-1)`)).toEqual([
+      'set-author',
+      { name: 'Jane Citizen', email: 'jane@example.com' }
+    ]);
 
     // A branch with history of its own is said to be left as it is, before publishing.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
@@ -3448,7 +3452,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await expect.poll(() => calls('poll')).toHaveLength(4);
       await expect.poll(() => section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(1);
       expect(
-        (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => !['status', 'author', 'poll'].includes(c[0] as string))
+        (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => !['status', 'author', 'poll', 'check'].includes(c[0] as string))
       ).toEqual([]);
 
       // Another tab on show: no more checks, on the minute or on focus.
@@ -3537,10 +3541,21 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       expect(await calls('poll')).toHaveLength(5);
       expect(await section().textContent()).not.toContain('holds history this project didn’t push');
 
-      // Another project opened while one is held: its answer is never shown for this one.
+      // Hidden and shown again while one is held: its answer is of the showing before, so it is let go and asked again.
       await page.evaluate('window.__holdPoll = true');
       await chooseGit();
       await held(6);
+      await showAnotherDestination();
+      await chooseGit();
+      expect(await calls('poll')).toHaveLength(6);
+      await page.evaluate(`window.__holdPoll = false; window.__releasePoll(${DIVERGED})`);
+      await expect.poll(async () => (await calls('poll')).length).toBe(7);
+      await page.clock.runFor(1_000);
+      expect(await section().textContent()).not.toContain('holds history this project didn’t push');
+
+      // Another project opened while one is held: its answer is never shown for this one.
+      await page.evaluate('window.__holdPoll = true');
+      await held(8);
       // (The new opening's own check is answered at once, as the branch is now: only the held one finds it diverged.)
       await page.evaluate(`window.__stale = window.__releasePoll; window.__holdPoll = false; window.__setOpening('w2')`);
       await page.evaluate(`window.__stale(${DIVERGED})`);
@@ -3627,7 +3642,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await again.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
-    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
+    // (A check of the branch in the background, held back while the author was edited, may come after it: #4622.)
+    expect(await page.evaluate(`window.__calls.filter((c) => c[0] !== 'poll').at(-1)`)).toEqual([
+      'set-author',
+      { name: 'Jane Citizen', email: 'jane@example.com' }
+    ]);
     expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
   });
 

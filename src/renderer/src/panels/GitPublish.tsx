@@ -124,6 +124,13 @@ function branchSeen(
   return JSON.stringify([opening ?? null, remote.bindingId, remote.branch, r.relation, r.tip, r.local ?? null]);
 }
 
+/** Whether two choices about a branch are the same: the same kind, for the same connection, at the same commits. */
+function sameChoice(a: BranchAction, b: BranchAction): boolean {
+  return (
+    a.kind === b.kind && a.bindingId === b.bindingId && a.tip === b.tip && (a.kind !== 'pull' || (b.kind === 'pull' && a.local === b.local))
+  );
+}
+
 /**
  * Where the yes to pushing to a shared branch is kept (#4623): this project, in this folder, publishing to this repository's
  * branch. Another repository, or another copy of the project, asks again; connecting again to the same one does not.
@@ -282,15 +289,22 @@ export function GitPublish({
     if (b) {
       started.current++;
       if (b === 'connect' || b === 'disconnect') asked.current++;
-      if (BRANCH_WORK.has(b)) owed.current = false;
+      if (BRANCH_WORK.has(b)) {
+        owed.current = false;
+        branchWork.current++;
+      }
       setPollProblem(null);
     } else if (working.current && BRANCH_WORK.has(working.current)) lastCheck.current = Date.now();
     working.current = b;
     onBusy(b);
   };
-  // The check of the branch in the background under way (#4622), if any: one at a time, until its answer comes.
+  // The check of the branch in the background under way (#4622), if any: one at a time, until its answer comes. Each
+  // showing of the panel, and each start of work on the branch, is counted, to tell an answer let go for news of the
+  // branch from one let go for anything else.
   const polling = useRef(0);
   const polls = useRef(0);
+  const showing = useRef(0);
+  const branchWork = useRef(0);
   // Said quietly when a check in the background couldn't reach the host: what was said before stays.
   const [pollProblem, setPollProblem] = useState<string | null>(null);
   // Read once for the card: a fold and reopen keeps what is being typed, and a save made meanwhile wins over the read.
@@ -533,25 +547,28 @@ export function GitPublish({
     const at = latest.current;
     const shown = at.remote;
     if (!at.panelShown || !shown || at.refusedSaved || polling.current) return;
+    if (document.hidden || (!owing && Date.now() - lastCheck.current < BRANCH_POLL_GAP_MS)) return;
     if (at.anyBusy || at.editorOpen || attempt.current) {
       // Owed once it ends, unless that work finds out what the branch holds itself.
       if (!working.current || !BRANCH_WORK.has(working.current)) owed.current = true;
       return;
     }
-    if (document.hidden || (!owing && Date.now() - lastCheck.current < BRANCH_POLL_GAP_MS)) return;
     owed.current = false;
     lastCheck.current = Date.now();
     const id = ++polls.current;
     polling.current = id;
     const opening = at.workspaceKey;
     const before = started.current;
-    // Still the question on show: the same opening, connection and branch, with nothing started and no editor opened since.
+    const branchWorkBefore = branchWork.current;
+    const shownAs = showing.current;
+    // Still the question on show: the same showing, opening, connection and branch, with nothing started and no editor
+    // opened since.
     const current = () => {
       const now = latest.current;
       return (
         polling.current === id &&
         live.current &&
-        now.panelShown &&
+        showing.current === shownAs &&
         key.current === opening &&
         started.current === before &&
         now.remote?.bindingId === shown.bindingId &&
@@ -560,23 +577,25 @@ export function GitPublish({
         !now.editorOpen
       );
     };
+    // Let go for a reason that isn't news of the branch (shown again since, or work that didn't look at it): asked again.
+    let askAgain = false;
     void api.project
       .gitRemoteCheck(shown.bindingId, { background: true })
       .catch((): GitRemoteCheckResult => ({ ok: false, code: 'failed', message: 'The repository could not be checked.' }))
       .then((r) => {
-        if (!current()) return;
+        if (!current()) {
+          askAgain = showing.current !== shownAs || (started.current !== before && branchWork.current === branchWorkBefore);
+          return;
+        }
         const said = latest.current.outcome;
-        // What had the focus may go with what is said now (Check moves into a choice's block): it goes to what is there.
-        const keepFocus = () => {
-          const at = document.activeElement;
-          if (at instanceof HTMLElement && at.id && section.current?.contains(at)) focusAfter.current = at.id;
-        };
         if (r.ok) {
           setPollProblem(null);
           const found = branchSeen(opening, shown, r);
           // Said already: nothing changes on screen, and nothing is announced again.
           if (said?.check === found) return;
           const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
+          // The same choice offered already (by a push that found it, with the host it was for): it stays as it is.
+          if (action && said?.action && sameChoice(action, said.action)) return;
           // In place of what a check said, or a choice the branch has moved on from; a push's or a pull's own result, or a
           // failure to act on, stays unless the branch now needs a choice.
           if (!said || said.check || said.action || action) {
@@ -597,22 +616,37 @@ export function GitPublish({
           setPollProblem('The host couldn’t be reached to check the branch again. It is asked again in a minute.');
       })
       .finally(() => {
-        if (polling.current === id) polling.current = 0;
+        if (polling.current !== id) return;
+        polling.current = 0;
+        if (askAgain && live.current) pollNow.current(true);
       });
   };
   const pollNow = useRef(poll);
   pollNow.current = poll;
-  // On show, and whenever what held a check back is gone: the gap keeps it to one, after a check or a push included, but
-  // a check owed since other work or an editor held it back is taken at once.
+  // What had the focus when a check in the background changed what is said: when it went with what was there before
+  // (Check, moved into a choice's block), it goes to the control drawn in its place, and never from where the author is.
+  const refocus = useRef<string | null>(null);
+  const keepFocus = () => {
+    const at = document.activeElement;
+    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? at.id : null;
+  };
   useEffect(() => {
-    pollNow.current(owed.current);
-  }, [panelShown, remote?.bindingId, remote?.branch, anyBusy, editorOpen, refusedSaved]);
+    const id = refocus.current;
+    if (!id) return;
+    refocus.current = null;
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) document.getElementById(id)?.focus();
+    });
+  }, [outcome, refusedSaved]);
   // While on show: again every BRANCH_POLL_MS, on the window's focus, and as the window is seen again. Gone with the
-  // panel, its project or its connection: no more checks. An answer still on its way is let go when it comes (`current`),
-  // and holds the one check under way until then, so showing the panel again never asks twice.
+  // panel, its project or its connection: no more checks, and the showing is counted, so an answer still on its way is
+  // let go when it comes (`current`) and asked again for the showing then, if any. Before the effect below, so a check
+  // asked on show is of this showing.
   const pollable = panelShown && !!remote;
   useEffect(() => {
     if (!pollable) return;
+    showing.current++;
     const again = () => pollNow.current(owed.current);
     const seenAgain = () => {
       if (!document.hidden) pollNow.current(owed.current);
@@ -621,11 +655,17 @@ export function GitPublish({
     window.addEventListener('focus', again);
     document.addEventListener('visibilitychange', seenAgain);
     return () => {
+      showing.current++;
       window.clearInterval(every);
       window.removeEventListener('focus', again);
       document.removeEventListener('visibilitychange', seenAgain);
     };
   }, [pollable, remote?.bindingId, remote?.branch]);
+  // On show, and whenever what held a check back is gone: the gap keeps it to one, after a check or a push included, but
+  // a check owed since other work or an editor held it back is taken at once.
+  useEffect(() => {
+    pollNow.current(owed.current);
+  }, [panelShown, remote?.bindingId, remote?.branch, anyBusy, editorOpen, refusedSaved]);
 
   /**
    * Push the website. Given `host`, for that host to import (#3820): its build tools added first, its page opened once
