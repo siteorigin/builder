@@ -31,6 +31,8 @@ const serial = [
   'tests/unit/rich-toolbar.test.ts'
 ];
 
+/** How long a SIGINT is left to reach Vitest from the terminal before this script sends it on. */
+const FORWARD_MS = 2_000;
 /** How long Vitest gets to wind down after a signal before everything under it is killed. */
 const SHUTDOWN_MS = 10_000;
 
@@ -86,16 +88,20 @@ async function run(args) {
       })
     : null;
 
-  // Ctrl-C reaches Vitest from the terminal with this script, so SIGINT is never sent on; SIGTERM (a timeout, a `kill`)
-  // reaches this script alone and is. Vitest then has SHUTDOWN_MS to wind down, and a second signal or the deadline
-  // kills everything under it.
+  // SIGTERM (a timeout, a `kill`) reaches this script alone, so it is sent on at once. Ctrl-C reaches Vitest from the
+  // terminal with this script, and a second SIGINT would cut its own cleanup short, so SIGINT is sent on only if Vitest
+  // is still running after FORWARD_MS: then it came to this script alone. Vitest has SHUTDOWN_MS to wind down, and a
+  // second signal or the deadline kills everything under it.
   let signalled = null;
+  let forward;
   let deadline;
   const onSignal = (signal) => {
     if (signalled) return killTree(child.pid);
     signalled = signal;
     if (signal === 'SIGTERM') child.kill('SIGTERM');
+    else forward = setTimeout(() => child.kill(signal), FORWARD_MS);
     deadline = setTimeout(() => killTree(child.pid), SHUTDOWN_MS);
+    forward?.unref();
     deadline.unref();
   };
   process.on('SIGINT', onSignal);
@@ -113,6 +119,7 @@ async function run(args) {
     }
     return code ?? signalStatus(signal);
   } finally {
+    clearTimeout(forward);
     clearTimeout(deadline);
     await guard?.stop();
     process.off('SIGINT', onSignal);

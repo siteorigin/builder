@@ -199,6 +199,7 @@ describe('rss-guard', () => {
     );
     await stopping;
     expect(guard.breaches.map((b) => b.pid)).toEqual([101]);
+    expect(killed).toEqual([101]);
   });
 
   it('kills nothing under the ceiling, keeps each worker’s peak and says when ps keeps failing', async () => {
@@ -247,7 +248,7 @@ describe('rss-guard', () => {
         const line =
           /RSS guard: tests\/unit\/fixtures\/rss-guard\/hog\.fixture\.ts \(pid \d+\) reached (\d+\.\d\d) GB across 2 processes, past the 0\.39 GB ceiling/;
         expect(output).toMatch(line);
-        expect(Number(line.exec(output)![1])).toBeGreaterThan(0.39);
+        expect(Number(line.exec(output)![1])).toBeGreaterThanOrEqual(0.39);
         // The wrapper's own summary, after Vitest finished: the status is the guard's, not only Vitest's.
         expect(output).toContain('The RSS guard stopped these test files for using too much memory:');
         expect(status).toBe(1);

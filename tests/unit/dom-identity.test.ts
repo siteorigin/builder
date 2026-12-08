@@ -100,6 +100,7 @@ describe('expectSameElement', () => {
       expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
       // No `actual`, `expected` or `cause`, enumerable or not: Vitest diffs and serializes a failure through those.
       expect(Object.getOwnPropertyNames(error).sort()).toEqual(bare);
+      expect(Object.getOwnPropertySymbols(error)).toEqual([]);
     }
   });
 
