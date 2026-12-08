@@ -15,8 +15,8 @@
  * and the call running is let finish (a write is written whole or put back, and its lock let go) before the server
  * exits.
  */
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { promises as fs, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
 import { OPERATION_SCHEMAS } from '@shared/ops';
@@ -40,6 +40,12 @@ export const MAX_MESSAGE = 16 * 1024 * 1024;
 
 /** The most project calls waiting their turn at once: more is a client that is not waiting for its answers. */
 export const MAX_QUEUED = 64;
+
+/**
+ * How long answers still being written may hold up the end, once the call running has finished: a client that keeps its
+ * output open without reading it never takes them.
+ */
+export const DRAIN_MS = 5000;
 
 // JSON-RPC error codes, and MCP's for a resource that is not there.
 export const PARSE_ERROR = -32700;
@@ -202,7 +208,7 @@ const SINGLE: Record<string, [kind: string, description: string]> = {
 };
 
 /** What `path` holds, in `state`, or null for a path that is no JSON document of it. */
-function summarizeDocument(path: string, state: ProjectState): Omit<DocumentSummary, 'uri' | 'path' | 'bytes' | 'sha256'> | null {
+function summarizeDocument(path: string, state: ProjectState): ({ kind: string; description: string } & Record<string, unknown>) | null {
   const single = SINGLE[path];
   if (single) return { kind: single[0], description: single[1] };
   const page = /^siteorigin\/pages\/([^/]+)\.json$/.exec(path);
@@ -249,32 +255,63 @@ interface Documents {
   state: ProjectState;
   /** The canonical JSON documents the project was read from, by path, with their text as read. */
   docs: Map<string, { text: string; summary: DocumentSummary }>;
+  /** Documents of the project not served, because their file is another file under the document's name. */
+  withheld: string[];
+}
+
+/**
+ * Whether `rel` is a file of the project's own under its own name: a plain file with no other name (one hard link), on
+ * a way down from the project's folder with no link on it. The reader takes a document through a link that stays in
+ * the project, so a document's name can stand for another file of the project (`brief.json` for a JSON file of
+ * credentials beside the site's code); its text is then not served. `folders` remembers the folders found plain.
+ */
+async function ownFile(root: string, rel: string, folders: Set<string>): Promise<boolean> {
+  const parts = rel.split('/');
+  try {
+    for (let i = 1; i < parts.length; i++) {
+      const folder = parts.slice(0, i).join('/');
+      if (folders.has(folder)) continue;
+      const st = await fs.lstat(join(root, folder));
+      if (!st.isDirectory()) return false;
+      folders.add(folder);
+    }
+    const st = await fs.lstat(join(root, rel));
+    return st.isFile() && st.nlink === 1;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * The project's canonical JSON documents, as one read found them. Only documents of the project as it reads: a file is
- * one when its path is a canonical document's and the read took it into the project. Code (a component's source, a
- * source's converter) is never offered, and nor are an external source's settings, whose address can carry the
- * endpoint's own credential (`?code=…`): the summary names each source by its ID.
+ * one when its path is a canonical document's and the read took it into the project, under its own name (ownFile).
+ * Code (a component's source, a source's converter) is never offered, and nor are an external source's settings, whose
+ * address can carry the endpoint's own credential (`?code=…`): the summary names each source by its ID.
  */
 async function readDocuments(root: string): Promise<Documents> {
   await refusePending(root);
   const { state, raw } = await readSnapshot(root);
   const docs = new Map<string, { text: string; summary: DocumentSummary }>();
+  const withheld: string[] = [];
+  const folders = new Set<string>();
   for (const path of [...raw.keys()].sort()) {
     if (!isCanonicalPath(path) || !path.endsWith('.json')) continue;
     const what = summarizeDocument(path, state);
     if (!what) continue;
+    if (!(await ownFile(root, path, folders))) {
+      withheld.push(path);
+      continue;
+    }
     const text = raw.get(path)!;
     docs.set(path, {
       text,
       summary: { uri: `${DOCUMENT_URI}${path}`, path, ...what, bytes: Buffer.byteLength(text, 'utf8'), sha256: sha(text) }
     });
   }
-  return { state, docs };
+  return { state, docs, withheld };
 }
 
-function projectSummary({ state, docs }: Documents) {
+function projectSummary({ state, docs, withheld }: Documents) {
   const collections = Object.values(state.collections ?? {});
   return {
     projectId: state.manifest.projectId,
@@ -290,7 +327,9 @@ function projectSummary({ state, docs }: Documents) {
     },
     documents: [...docs.values()].map((d) => d.summary),
     // Named only: their settings are not served (readDocuments).
-    sources: Object.keys(state.sources ?? {}).sort()
+    sources: Object.keys(state.sources ?? {}).sort(),
+    // Documents read through a link or another name, which are not served: the app reads them; this server does not.
+    ...(withheld.length ? { withheld } : {})
   };
 }
 
@@ -360,6 +399,8 @@ export interface ServerOptions {
   version?: string;
   /** Run one command of the table: `executeCommand`, unless a test puts something in its place. */
   execute?: (name: string, args: Record<string, unknown>) => Promise<Envelope>;
+  /** DRAIN_MS, unless a test shortens it. */
+  drainMs?: number;
 }
 
 type Id = string | number;
@@ -447,6 +488,8 @@ export class ProjectMcpServer {
       async ({ message, key }) => {
         try {
           if (message) await this.opts.write(JSON.stringify(message));
+        } catch (e) {
+          this.log(`an answer could not be written: ${messageOf(e)}`);
         } finally {
           // The id is free again only once its answer has been written.
           if (key) this.live.delete(key);
@@ -661,14 +704,20 @@ export class ProjectMcpServer {
 
   /**
    * End: take nothing more, start nothing that is waiting, and let the project call running finish (a write is written
-   * whole or put back, its lock let go) and the answers being written go out. Every call gets the same promise.
+   * whole or put back, its lock let go), then let the answers being written go out for a moment. Every call gets the
+   * same promise.
    */
   end(reason: string): Promise<void> {
     this.ending ??= (async () => {
       this.log(`${reason}${this.running ? '; finishing the call that is running' : ''}`);
-      // Whatever it is, it ends on its own: a write is never cut short.
+      // However long it takes: a write is never cut short.
       await this.running?.catch(() => undefined);
-      await Promise.allSettled([...this.inFlight]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.inFlight]),
+        new Promise((r) => (timer = setTimeout(r, this.opts.drainMs ?? DRAIN_MS)))
+      ]);
+      clearTimeout(timer);
     })();
     return this.ending;
   }
@@ -708,7 +757,8 @@ function parseArgs(argv: readonly string[]): { project: string } | { help: true 
     if (flag !== '--project') return { error: `Unknown argument ${word} for \`mcp\`: it takes --project <folder>.` };
     if (project !== undefined) return { error: '--project is given twice.' };
     const value = inline ?? argv[++i];
-    if (value === undefined || (inline === undefined && value.startsWith('--')))
+    // An empty value (a setting left blank) names no folder, never the current one.
+    if (!value || (inline === undefined && value.startsWith('--')))
       return { error: '--project needs a folder (give one that starts with -- as --project=<folder>).' };
     project = value;
   }

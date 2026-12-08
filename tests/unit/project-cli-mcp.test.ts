@@ -6,12 +6,12 @@
  */
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
@@ -31,6 +31,19 @@ import {
   runMcp,
   toolName
 } from '../../src/main/project-cli/mcp';
+
+/** When on, the CLI's claim on its own new lock fails, as on a full disk; claims on another's lock are made as ever. */
+const claimFailure = vi.hoisted(() => ({ on: false }));
+vi.mock('../../src/main/project/project-lock', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/project/project-lock')>();
+  return {
+    ...real,
+    claimLock: (...args: Parameters<typeof real.claimLock>) =>
+      claimFailure.on && args[1] === args[2].holder
+        ? Promise.reject(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }))
+        : real.claimLock(...args)
+  };
+});
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -140,7 +153,7 @@ describe('starting', () => {
     const missing = serve(['--project', join(empty, 'nowhere')]);
     expect(await missing.exited).toBe(3);
 
-    for (const argv of [['--json'], ['--project'], ['--project', 'a', '--project', 'b'], ['extra']]) {
+    for (const argv of [['--json'], ['--project'], ['--project='], ['--project', ''], ['--project', 'a', '--project', 'b'], ['extra']]) {
       const bad = serve(argv);
       expect(await bad.exited).toBe(2);
       expect(bad.stderr()).toMatch(/^error: /);
@@ -325,6 +338,25 @@ describe('tools', () => {
     // Reads do not look at the lock: they still work.
     expect((await s.call('list_pages')).structuredContent.ok).toBe(true);
   });
+
+  it('let go of the lock they made when their claim on it cannot be made, so the next write is not locked out', async () => {
+    const dir = project();
+    const s = await connected(dir);
+    claimFailure.on = true;
+    try {
+      const failed = await s.call('site_update', { name: 'Changed', apply: true });
+      expect(failed.isError).toBe(true);
+      expect(failed.structuredContent).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+      expect(failed.structuredContent.error!.message).toContain('ENOSPC');
+      expect(existsIn(dir, '.siteorigin/lock.json')).toBe(false);
+    } finally {
+      claimFailure.on = false;
+    }
+    expect((await s.call('site_update', { name: 'Changed', apply: true })).structuredContent).toMatchObject({
+      ok: true,
+      result: { status: 'applied' }
+    });
+  });
 });
 
 const existsIn = (dir: string, rel: string) => {
@@ -372,6 +404,36 @@ describe('resources', () => {
     expect(op.operation).toBe('page.create');
     const schema = JSON.parse((await read('siteorigin://schema')).contents[0].text) as { operations: string[] };
     expect(schema.operations).toContain('page.create');
+  });
+
+  it('are not served from a document that is another file of the project under its name', async () => {
+    const dir = project();
+    const s0 = await connected(dir);
+    const pages = (await s0.call('list_pages')).structuredContent.result as { items: { id: string; route: string }[] };
+    const [home, about] = ['/', '/about/'].map((r) => pages.items.find((p) => p.route === r)!.id);
+    // Valid page documents that also hold what is not the site's: one beside the site's code, linked under the Home
+    // page's name; and the About page's file given a second name there.
+    mkdirSync(join(dir, 'server'));
+    const homePath = `siteorigin/pages/${home}.json`;
+    const aboutPath = `siteorigin/pages/${about}.json`;
+    const doc = JSON.parse(readFileSync(join(dir, homePath), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(dir, 'server', 'keys.json'), JSON.stringify({ ...doc, apiKey: 'sk-test-alias' }, null, 2));
+    rmSync(join(dir, homePath));
+    symlinkSync(join('..', '..', 'server', 'keys.json'), join(dir, homePath));
+    linkSync(join(dir, aboutPath), join(dir, 'server', 'about-copy.json'));
+    const s = await connected(dir);
+    const { resources } = (await s.request('resources/list')).result as { resources: { uri: string }[] };
+    const uris = resources.map((r) => r.uri);
+    expect(uris).toContain('siteorigin://project/documents/siteorigin/site.json');
+    expect(uris).not.toContain(`siteorigin://project/documents/${homePath}`);
+    expect(uris).not.toContain(`siteorigin://project/documents/${aboutPath}`);
+    for (const path of [homePath, aboutPath])
+      expect((await s.request('resources/read', { uri: `siteorigin://project/documents/${path}` })).error).toMatchObject({
+        code: RESOURCE_NOT_FOUND
+      });
+    const summary = (await s.request('resources/read', { uri: 'siteorigin://project/summary' })).result as { contents: { text: string }[] };
+    expect(JSON.parse(summary.contents[0].text)).toMatchObject({ withheld: [aboutPath, homePath].sort() });
+    expect(JSON.stringify(s.answers)).not.toContain('sk-test-alias');
   });
 
   it('are never a path: nothing outside the listed documents is read, secrets and code included', async () => {
@@ -443,9 +505,14 @@ describe('resources', () => {
 
 describe('calls in turn, and the end', () => {
   /** A server whose commands are `run`, answers collected in order. */
-  function fake(run: (name: string, args: Record<string, unknown>) => Promise<Envelope>) {
+  function fake(run: (name: string, args: Record<string, unknown>) => Promise<Envelope>, write?: (line: string) => Promise<void>) {
     const lines: Message[] = [];
-    const server = new ProjectMcpServer({ root: '/project', write: async (l) => void lines.push(JSON.parse(l) as Message), execute: run });
+    const server = new ProjectMcpServer({
+      root: '/project',
+      write: write ?? (async (l) => void lines.push(JSON.parse(l) as Message)),
+      execute: run,
+      drainMs: 50
+    });
     const send = (m: unknown) => server.handle(JSON.stringify(m));
     send({ jsonrpc: '2.0', id: 0, method: 'initialize', params: INIT });
     const call = (id: number, name: string, args: Record<string, unknown> = {}) =>
@@ -497,6 +564,39 @@ describe('calls in turn, and the end', () => {
     // The running call's answer still goes out; the one never started gets none.
     expect(f.lines.map((l) => l.id)).toEqual([0, 1]);
     expect((f.lines[1].result as { structuredContent: Envelope }).structuredContent.result).toEqual({ status: 'applied' });
+  });
+
+  it('ends once the running write is done even when the client stops taking answers, and survives a failed write', async () => {
+    const gate = deferred();
+    const done: string[] = [];
+    // A client that keeps its output open and never reads it: no answer is ever taken.
+    const f = fake(
+      async (name) => {
+        await gate.promise;
+        done.push(name);
+        return okEnvelope(name, null);
+      },
+      () => new Promise<void>(() => undefined)
+    );
+    f.call(1, 'site_update', { name: 'x', apply: true });
+    await tick();
+    let ended = false;
+    const end = f.server.end('the client closed its input').then(() => (ended = true));
+    await tick();
+    await tick();
+    // Not before the write is done, however long the drain allows.
+    expect(ended).toBe(false);
+    gate.resolve();
+    await end;
+    expect(done).toEqual(['site.update']);
+
+    // A transport that fails to write: logged, never an unhandled rejection.
+    const rejected = fake(
+      async (name) => okEnvelope(name, null),
+      () => Promise.reject(new Error('EPIPE'))
+    );
+    rejected.send({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    await rejected.server.end('done');
   });
 
   it('never starts a cancelled call, and does not answer one cancelled while it runs', async () => {

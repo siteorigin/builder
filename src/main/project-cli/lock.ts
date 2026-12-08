@@ -85,8 +85,12 @@ async function acquire(dir: string): Promise<Held> {
     }
   }
   if (!taken) throw new CliError('LOCKED', lockedMessage('this computer'));
-  // Our own generation's claim, held for the whole write: a takeover waits for it.
-  const claim = await claimLock(path, token, { holder: token, waitMs: 1000 });
+  // Our own generation's claim, held for the whole write: a takeover waits for it. A claim that cannot be made (a full
+  // disk) lets go of the lock just made, which would otherwise outlive the command in a server that goes on running.
+  const claim = await claimLock(path, token, { holder: token, waitMs: 1000 }).catch(async (e: unknown) => {
+    await release({ path, token, claim: '' });
+    throw e;
+  });
   const held = { path, token, claim: claim ?? '' };
   // Taken over between creating the lock and claiming it (an Unlock in the app): the claim is of a lock no longer ours.
   if (!claim || !(await stillHeld(held))) {
