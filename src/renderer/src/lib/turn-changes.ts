@@ -64,7 +64,7 @@ export function turnCounts(rows: readonly AiTurnRow[]): LineCounts {
   );
 }
 
-/** "+3 −1" as it is read out: "3 lines added, 1 taken out". */
+/** "+3 −1" as it is read out: "3 lines added, 1 line taken out". */
 export function countsText({ added, removed }: LineCounts): string {
   const lines = (n: number) => `${n} line${n === 1 ? '' : 's'}`;
   return [added ? `${lines(added)} added` : '', removed ? `${lines(removed)} taken out` : ''].filter(Boolean).join(', ');

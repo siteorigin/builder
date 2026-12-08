@@ -493,7 +493,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // The header counts the lines: one title changed, and one line of code changed and one added.
     const counts = list.locator('.turn-changes-head .turn-counts');
     expect(await counts.locator('[aria-hidden="true"]').textContent()).toBe('+3−2');
-    expect(await counts.locator('.sr-only').textContent()).toBe('3 lines added, 2 taken out');
+    expect(await counts.locator('.sr-only').textContent()).toBe('3 lines added, 2 lines taken out');
     const home = list.getByRole('button', { name: /^Home Page changed/ });
     const banner = list.getByRole('button', { name: /^Banner Code component changed/ });
     expect(await home.getAttribute('aria-expanded')).toBe('false');

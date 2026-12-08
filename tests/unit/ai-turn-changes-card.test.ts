@@ -52,7 +52,7 @@ describe('a turn’s changes on its card (#4549)', () => {
       removed: 0
     });
     expect(turnCounts([code, page])).toEqual({ added: 4, removed: 2 });
-    expect(countsText({ added: 4, removed: 2 })).toBe('4 lines added, 2 taken out');
+    expect(countsText({ added: 4, removed: 2 })).toBe('4 lines added, 2 lines taken out');
     expect(countsText({ added: 1, removed: 0 })).toBe('1 line added');
     expect(countsText({ added: 0, removed: 0 })).toBe('');
   });
