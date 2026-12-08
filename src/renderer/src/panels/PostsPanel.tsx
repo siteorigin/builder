@@ -39,6 +39,7 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
 import { openContributors } from './ContributorsDialog';
+import { ReviewBadge } from './ReviewInbox';
 import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
 import {
@@ -2286,6 +2287,7 @@ export function PostsPanel() {
       <div className="posts-panel posts-index">
         <div className="panel-head">
           <h3>Content</h3>
+          {!guest && <ReviewBadge entries />}
           {!guest && !snap.readOnly && (
             <Tooltip label="Add a collection" skip={labelFits}>
               <button
@@ -2543,6 +2545,7 @@ export function PostsPanel() {
           <Tooltip label={heading} skip={untruncated}>
             <h3 className="ellipsis">{heading}</h3>
           </Tooltip>
+          {!guest && <ReviewBadge collectionId={collection.settings.id} />}
           <SourceStaleBadge
             attached={synced && !!source && !orphaned}
             status={

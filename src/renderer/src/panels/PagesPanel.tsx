@@ -50,6 +50,7 @@ import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
 import type { EditorDestination } from '@shared/api';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
+import { ReviewBadge } from './ReviewInbox';
 import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
 import { redirectRecords } from '@shared/redirects';
@@ -1491,6 +1492,7 @@ export function PagesPanel() {
     <div className="pages-panel" onKeyDown={onPanelKey}>
       <div className="panel-head">
         <h3>Pages</h3>
+        {!guest && <ReviewBadge pages />}
         {canEdit && (
           <button
             className="btn btn-sm btn-ghost pages-head-add"

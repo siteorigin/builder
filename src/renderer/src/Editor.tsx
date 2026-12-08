@@ -92,6 +92,7 @@ import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
+import { ReviewInboxDialog } from './panels/ReviewInbox';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
 // the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
 // the dialog's code loads.
@@ -1890,6 +1891,9 @@ export function Editor() {
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'contributors' && modal.opening === opening && (
         <ContributorsDialog opening={modal.opening} collectionId={modal.collectionId} />
+      )}
+      {modal?.kind === 'review' && modal.opening === opening && (
+        <ReviewInboxDialog opening={modal.opening} pages={modal.pages} collectionId={modal.collectionId} />
       )}
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
