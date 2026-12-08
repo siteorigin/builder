@@ -23,6 +23,69 @@
     min-height: 0;
     container: pages / inline-size;
   }
+  /* Select mode (#4654): a bar under the head with how many pages are picked and what to do with them, and a box
+     before each row's glyph, ticked when the page is picked. Home can't be picked: its box is faint. The current
+     page keeps its accent tile, so which page is open still reads apart from which are picked. */
+  .pages-select-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 var(--pages-pad) 6px;
+    padding: 4px 4px 4px 10px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    border: 1px solid var(--border);
+  }
+  .pages-select-count {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pages-select-hidden {
+    color: var(--text-2);
+  }
+  .pages-select-bar .btn {
+    flex: none;
+  }
+  .pages-select-bar .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .pages-list .page-check {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    margin-inline-end: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-xs);
+    background: var(--raised);
+    color: var(--on-accent);
+  }
+  .pages-list .page-check svg {
+    width: 11px;
+    height: 11px;
+  }
+  .pages-list .page-row.picked .page-check {
+    background: var(--accent-fill);
+    border-color: var(--accent-fill);
+  }
+  .pages-list .page-check[data-disabled] {
+    opacity: 0.4;
+  }
+  .pages-list .page-row.picked {
+    background: var(--accent-soft);
+  }
+  /* A row's options wait while pages are being picked. */
+  .pages-list .page-row.picking .actions {
+    visibility: hidden;
+  }
   .pages-head-add,
   .pages-head-options {
     flex: none;

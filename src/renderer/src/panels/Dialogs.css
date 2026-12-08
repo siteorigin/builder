@@ -1306,6 +1306,24 @@
   .page-dialog .page-dialog-list li > svg[data-shared] {
     color: var(--green);
   }
+  /* Delete pages (#4654): the pages going, each with its address, and the count of affected links not listed. */
+  .delete-pages-list {
+    margin: 0;
+    max-height: 168px;
+  }
+  .delete-pages-list .page-dialog-address {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .page-dialog-list li.page-dialog-more {
+    color: var(--text-2);
+    font-size: 12px;
+  }
   .page-dialog-where {
     flex: 0 1 auto;
     min-width: 52px;

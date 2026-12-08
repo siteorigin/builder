@@ -1235,6 +1235,35 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'pages.bulk-delete',
+    area: 'pages',
+    intent: 'Pick several pages and delete them together (#4654)',
+    start: 'Business site with a section of subpages, Pages open',
+    routes: ['item:Pages:Select pages…'],
+    outcome:
+      'Cmd/Ctrl+click or Pages options starts Select mode; a click or Space picks a page, Shift picks a range, Home is never picked and Escape ends it; Delete… lists the pages going, how many are subpages, and the first links from the rest of the site that open the replacement instead with how many more; confirming sends every removal as one batch that one Undo takes back',
+    scenario: 'unit fixtures · none',
+    proof: [
+      {
+        test: 'tests/unit/pages-select-browser.test.ts',
+        kind: 'unit',
+        step: 'starts with Cmd/Ctrl+click, picks by click and Shift+click range, never Home, and ends with Escape'
+      },
+      {
+        test: 'tests/unit/pages-select-browser.test.ts',
+        kind: 'unit',
+        step: 'opens Delete pages with the pages going, a capped list of the links they move, and sends one batch'
+      },
+      {
+        test: 'tests/unit/pages-select-browser.test.ts',
+        kind: 'unit',
+        step: 'starts from Pages options, after the site’s own actions, and its Cancel ends it'
+      },
+      { test: 'tests/unit/bulk-page-removal.test.ts', kind: 'unit', step: 'undoes every page and moved link in one step' }
+    ],
+    gaps: [{ missing: 'No e2e script picks pages in Select mode and deletes them in the built app', owner: 'pages' }]
+  },
+  {
     id: 'pages.switch',
     area: 'pages',
     intent: 'Go to another page to edit it',

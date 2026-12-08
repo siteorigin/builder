@@ -14,6 +14,7 @@ import {
   Copy,
   CornerDownRight,
   FileCode2,
+  FilePen,
   FileText,
   FolderSync,
   History,
@@ -85,13 +86,23 @@ import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeve
 import { editReach, reachOf, shellTitles } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
+import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { previewSubject } from '../lib/component-open';
 import { REBUILD_CHANGE_MAX, rebuildSaid, sendRebuild } from '../lib/theme-rebuild';
 import { switchReach, switchVersions } from '../lib/switch-placements';
 import { lossesOf, placementKey, switchBatch, switchProblem, switchRows, type SwitchRow } from '@pipeline/rebuilt-switch';
 import { contentModeOn } from '@shared/content-mode';
-import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
+import {
+  NEW_HOME,
+  PAGES_DELETED_EVENT,
+  bulkReplacementChoices,
+  planBulkPageRemoval,
+  planPageRemoval,
+  reviewPageRemoval,
+  withoutCards,
+  type PageReplacement
+} from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen, lowerDay } from '../lib/when';
@@ -2908,6 +2919,223 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
         <span id="delete-page-links" hidden>
           {`Links that will open ${blank ? 'the new blank Home' : (target?.title ?? 'the page you choose')}`}
         </span>
+        <Details items={details} />
+      </div>
+    </Modal>
+  );
+}
+
+/** How many affected links the Delete pages dialog lists before it says how many more there are. */
+const BULK_LINKS_SHOWN = 8;
+
+/**
+ * Delete several pages chosen in Pages' Select mode (#4654): what goes, the links from the rest of the site that open
+ * another page instead (the first few, then how many more), and one batch, tried on a copy first, sent as one Undo step.
+ */
+export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; opening: string }) {
+  const snap = useStore((s) => s.snapshot);
+  const st = snap!.state;
+  // The pages still to delete: one that goes some other way meanwhile (the assistant, a collaborator) is let go for
+  // good, so an Undo of that never puts it back among them without the author choosing it again.
+  const [left, setLeft] = useState(pageIds);
+  const present = left.filter((id) => Object.hasOwn(st.pages, id));
+  useEffect(() => {
+    if (present.length !== left.length) setLeft(present);
+  });
+  const [picked, setPicked] = useState<string>(() => bulkReplacementChoices(st, pageIds)[0] ?? NO_PAGE);
+  const [busy, setBusy] = useState(false);
+  const choices = bulkReplacementChoices(st, present);
+  // A replacement that has gone, gone draft, or joined the pages going since it was picked is chosen again.
+  const replacement = choices.includes(picked) ? picked : undefined;
+  // Reviewed again only as the project or the choice changes: each review tries the whole batch on a copy.
+  const presentKey = present.join(' ');
+  const plan = useMemo(() => planBulkPageRemoval(st, present, replacement), [st, presentKey, replacement]);
+  const hold = useProjectBlock('delete these pages');
+  const guest = useStore(isRemoteShell);
+  const count = plan.pageIds.length;
+  // A collaborator's change goes to the host as one request, which takes so many edits at most.
+  const blocked =
+    plan.blocked ??
+    (guest && (plan.operations?.length ?? 0) > LIVE_BATCH_MAX_OPERATIONS
+      ? `As a collaborator, you can delete up to ${LIVE_BATCH_MAX_OPERATIONS} pages at once.`
+      : null);
+  const operations = blocked ? null : plan.operations;
+  // Every page deleted some other way (the assistant, an undo elsewhere), or another project opened: nothing is left
+  // for this dialog to ask about.
+  const stale = !busy && (snap?.workspaceKey !== opening || count === 0);
+  useEffect(() => {
+    if (stale && getState().modal?.kind === 'delete-pages') setState({ modal: null });
+  }, [stale]);
+  const close = () => !busy && setState({ modal: null });
+  if (stale) return null;
+  const target = replacement ? st.pages[replacement] : undefined;
+  const remove = async () => {
+    if (!operations || busy || hold) return;
+    const workspaceKey = snap?.workspaceKey;
+    // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
+    const wasOpen = plan.pageIds.includes(getState().pageId ?? '');
+    setBusy(true);
+    let done: Awaited<ReturnType<typeof applyOps>> = null;
+    try {
+      done = await applyOps(operations, `Delete ${count} page${count === 1 ? '' : 's'}`, undefined, snap?.revision);
+    } finally {
+      setBusy(false);
+    }
+    const now = getState();
+    if (!done || now.snapshot?.workspaceKey !== workspaceKey) return;
+    if (now.modal?.kind === 'delete-pages') setState({ modal: null });
+    window.dispatchEvent(new CustomEvent(PAGES_DELETED_EVENT, { detail: { opening: workspaceKey } }));
+    // The page open was one of them: the canvas goes to the page their links now open.
+    const after = getState().snapshot?.state;
+    if (wasOpen && after) selectPage(replacement && Object.hasOwn(after.pages, replacement) ? replacement : after.site.homePageId);
+  };
+  const links = plan.uses;
+  const shown = links.slice(0, BULK_LINKS_SHOWN);
+  const more = links.length - shown.length;
+  const details: Detail[] = [];
+  if (links.length)
+    details.push({
+      kind: 'change',
+      icon: <CornerDownRight />,
+      text: (
+        <>
+          <span id="delete-pages-links">
+            {plural(links.length, 'link')} on the rest of your site would break, so {links.length === 1 ? 'it opens' : 'they open'}{' '}
+            {target ? <strong>“{target.title}”</strong> : 'the page you choose'} instead.{' '}
+            <span className="page-dialog-quiet">{links.length === 1 ? 'Its' : 'Their'} words stay as they are.</span>
+          </span>
+          <ScrollList className="page-dialog-list" labelledBy="delete-pages-links">
+            {shown.map((u, i) => (
+              <RemovedPageLink key={i} use={u} landing={u.link.anchor ? { text: 'top of page' } : undefined} />
+            ))}
+            {more > 0 && <li className="page-dialog-more">+{more} more</li>}
+          </ScrollList>
+        </>
+      )
+    });
+  if (plan.redirects)
+    details.push({
+      kind: 'change',
+      icon: <CornerDownRight />,
+      text: `${plural(plan.redirects, 'old address')} kept for ${count === 1 ? 'it' : 'them'} ${plan.redirects === 1 ? 'forwards' : 'forward'} to ${target ? `“${target.title}”` : 'the page you choose'} instead.`
+    });
+  if (plan.cards.length)
+    details.push({
+      kind: 'lose',
+      icon: <CircleMinus />,
+      text: `${plural(plan.cards.length, 'card')} for ${count === 1 ? 'it' : 'them'} ${plan.cards.length === 1 ? 'is' : 'are'} removed from the page lists ${plan.cards.length === 1 ? 'it is' : 'they are'} in.`
+    });
+  if (plan.menu.length)
+    details.push({
+      kind: 'lose',
+      icon: <CircleMinus />,
+      text: `${plural(plan.menu.length, 'link')} to ${count === 1 ? 'it' : 'them'} ${plan.menu.length === 1 ? 'is' : 'are'} removed from the header and footer menus.`
+    });
+  if (plan.kept.length)
+    details.push({
+      kind: 'keep',
+      icon: <ShieldCheck />,
+      text:
+        plan.kept.length === 1
+          ? `“${st.pages[plan.kept[0]].title}” stays on your site at its own address.`
+          : `${listAll(
+              plan.kept
+                .slice(0, 2)
+                .map((id) => `“${st.pages[id].title}”`)
+                .concat(plan.kept.length > 2 ? [`${plan.kept.length - 2} more`] : [])
+            )} stay on your site at their own addresses.`
+    });
+  if (plan.approximate)
+    details.push({
+      kind: 'note',
+      icon: <Info />,
+      text: 'Deleted one at a time, these pages would clash on the way, so the lists above may differ a little from what changes. The deletion is checked as a whole.'
+    });
+  // Undo is the host's in a live session: a collaborator's deletion is taken back there.
+  details.push({ kind: 'note', icon: <Undo2 />, text: guest ? 'The host can undo this in one step.' : 'You can undo this in one step.' });
+  const titles = plan.pageIds.map((id) => st.pages[id]);
+  const what = plural(count, 'page');
+  const published = titles.filter((p) => !isDraftPage(st, p)).length;
+  return (
+    <Modal
+      title={count === 1 ? `Delete “${titles[0].title}”?` : `Delete ${count} pages?`}
+      describedBy={`delete-pages-desc${hold ? ' delete-pages-held' : ''}`}
+      icon={<Badge icon={<Trash2 />} tone="caution" />}
+      onClose={close}
+      busy={busy}
+      footer={
+        <>
+          {hold && <BlockedNote block={hold} id="delete-pages-held" live={false} className="foot-blocked" />}
+          <BlockedStatus block={hold} lifted={blocked ?? `You can delete ${count === 1 ? 'this page' : 'these pages'} now.`} />
+          <span className="page-dialog-status" role="status">
+            {blocked && (
+              <>
+                <Info />
+                <span>{blocked}</span>
+              </>
+            )}
+          </span>
+          <SafeButton onClick={close} disabled={busy}>
+            Cancel
+          </SafeButton>
+          <button
+            className="btn btn-danger"
+            disabled={!operations || busy || !!hold}
+            aria-describedby={hold ? 'delete-pages-held' : undefined}
+            onClick={() => void remove()}
+          >
+            {count === 1 ? 'Delete page' : `Delete ${count} pages`}
+          </button>
+        </>
+      }
+    >
+      <div className="confirm page-dialog">
+        <p id="delete-pages-desc" className="confirm-lead">
+          {count === 1 ? 'The page and everything on it are removed' : `${what} and everything on them are removed`} from your site
+          {plan.subpages
+            ? `, ${plan.subpages === 1 ? 'one of them a subpage' : `${plan.subpages} of them subpages`} of another page going too`
+            : ''}
+          .{/* A draft was never published, so only the published pages' addresses had visitors to lose. */}
+          {published > 0 &&
+            ` Once you publish again, bookmarks and links from other sites to ${published === count ? (count === 1 ? 'its address' : 'their addresses') : published === 1 ? 'the published one’s address' : 'the published ones’ addresses'} stop working.`}
+        </p>
+        <ScrollList className="page-dialog-list delete-pages-list" label={`Pages to delete, ${what}`}>
+          {titles.map((p) => (
+            <li key={p.id}>
+              {isDraftPage(st, p) ? <FilePen aria-hidden="true" /> : <FileText aria-hidden="true" />}
+              <span className="page-dialog-label">{p.title}</span>
+              <span className="page-dialog-address">{p.route}</span>
+            </li>
+          ))}
+        </ScrollList>
+        {/* Always shown: links between the pages going are sent here on the way, and the canvas goes here too. */}
+        <Field
+          label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : plan.redirects ? 'their old addresses' : 'any links to them'} to`}
+        >
+          <select
+            className="select"
+            aria-required="true"
+            data-unset={!replacement || undefined}
+            value={replacement ?? NO_PAGE}
+            disabled={busy}
+            onChange={(e) => setPicked(e.target.value)}
+          >
+            {!replacement && (
+              <option value={NO_PAGE} disabled>
+                Choose a page…
+              </option>
+            )}
+            {choices.map((id) => {
+              const p = st.pages[id];
+              const shared = choices.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
+              return (
+                <option key={id} value={id}>
+                  {shared ? `${p.title} (${p.route})` : p.title}
+                </option>
+              );
+            })}
+          </select>
+        </Field>
         <Details items={details} />
       </div>
     </Modal>

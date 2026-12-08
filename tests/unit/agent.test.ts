@@ -468,7 +468,7 @@ describe('agent orchestrator', () => {
         ]
       ],
       // Room enough that the budget never collapses a read: this is about what stays the same, not about the budget.
-      { capabilities: { contextWindowTokens: 140_000 } }
+      { capabilities: { contextWindowTokens: 200_000 } }
     );
     session = env.session;
     const { result } = await env.run('Change the hero heading and the brand, and add a Visits page');
