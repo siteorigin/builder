@@ -281,7 +281,7 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
 });
 
 describe('where an API endpoint’s # import leads (#4549)', () => {
-  it('resolves it as Node does: the key itself, else the most specific pattern, every * of the target taking its part', () => {
+  it('resolves it to the key itself, else to every pattern that matches it, every * of the target taking its part', () => {
     const imports = {
       '#lib/*': './src/lib/*',
       '#receipts/*': './src/lib/custom/Receipt-*.svelte',
@@ -292,12 +292,12 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
       '#lib/server/*.js': './src/lib/server/*.ts'
     };
     expect(packageImport(imports, '#lib/server/db')).toEqual(['src/lib/server/db']);
-    // The longer part before the * wins, whatever order the keys come in.
-    expect(packageImport(imports, '#lib/server/db.js')).toEqual(['src/lib/server/db.ts']);
+    // Node takes the longer part before the *, Vite may rank them otherwise: either may be the one.
+    expect(packageImport(imports, '#lib/server/db.js').sort()).toEqual(['src/lib/server/db.js', 'src/lib/server/db.ts']);
     expect(packageImport(imports, '#receipts/Card')).toEqual(['src/lib/custom/Receipt-Card.svelte']);
     // A key written whole comes before any pattern.
     expect(packageImport(imports, '#receipts/Paid')).toEqual(['src/lib/server/db.ts']);
-    expect(packageImport(imports, '#receipts/fixed/anything')).toEqual(['src/lib/custom/Fixed.svelte']);
+    expect(packageImport(imports, '#receipts/fixed/anything')).toContain('src/lib/custom/Fixed.svelte');
     expect(packageImport(imports, '#twice/Receipt')).toEqual(['src/lib/custom/Receipt-Receipt.svelte']);
     expect(packageImport(imports, '#cond').sort()).toEqual(['src/lib/custom/A.svelte', 'src/lib/custom/B.svelte']);
     expect(packageImport(imports, '#receipts/')).toEqual([]);
@@ -568,8 +568,8 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
         imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}`, '#parts/*': { default: `./${folder}/*.svelte` } }
       })
     );
-    for (const spec of ['#receipt', `#parts/${stem}`]) {
-      writeFileSync(join(dir, api), `import Receipt from '${spec}';\nexport const GET = () => new Response(String(Receipt));\n`);
+    for (const from of [`'#receipt'`, `'#receipt?raw'`, `'#parts/${stem}'`, `/* server */ '#receipt'`]) {
+      writeFileSync(join(dir, api), `import Receipt from ${from};\nexport const GET = () => new Response(String(Receipt));\n`);
       expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
         ok: false,
         error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }

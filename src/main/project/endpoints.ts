@@ -119,7 +119,7 @@ export async function endpointNaming(
       }
     if (text === null) continue;
     const reached = new Set(
-      [...text.matchAll(IMPORT_SPEC)].flatMap((m) => (m[1].startsWith('#') ? packageImport(imports, m[1].replace(/[?#].*$/, '')) : []))
+      [...text.matchAll(IMPORT_SPEC)].flatMap((m) => (m[1].startsWith('#') ? packageImport(imports, m[1].replace(/\?.*$/, '')) : []))
     );
     const path = paths.find((p) => text.includes(`/${p.split('/').pop()}`) || reached.has(p));
     if (path) return { file, path };
@@ -127,31 +127,30 @@ export async function endpointNaming(
   return complete ? null : { file: null, path: paths[0] };
 }
 
-/** A module specifier a file imports or re-exports, statically or dynamically. */
-const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]/g;
+/** A module specifier a file imports or re-exports, statically or dynamically, with any comments before it. */
+const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*(?:\/\*[^]*?\*\/\s*)*\(?\s*(?:\/\*[^]*?\*\/\s*)*['"]([^'"\n]+)['"]/g;
 
 /**
- * The project-relative files `spec` (a `#` specifier, with no query) may resolve to through package.json `imports`,
- * as Node resolves them: the key that is `spec` itself, else of the keys with one `*` that match it the one with the
- * longest part before the `*` (then the longest key), every `*` of its targets taking the part `spec` has there. Every
- * condition's target counts, as the build may take any of them.
+ * The project-relative files `spec` (a `#` specifier, with no query) may resolve to through package.json `imports`:
+ * the key that is `spec` itself, which Node and Vite both take first, else every key with one `*` that matches it
+ * (they rank those differently), every `*` of its targets taking the part `spec` has there. Every condition's target
+ * counts, as the build may take any of them.
  */
 export function packageImport(imports: Record<string, unknown>, spec: string): string[] {
   const targets = (v: unknown): string[] =>
     typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
   const plain = (t: string) => t.replace(/^\.\//, '');
   if (Object.hasOwn(imports, spec) && !spec.includes('*')) return targets(imports[spec]).map(plain);
-  let best: { key: string; match: string } | null = null;
+  const out = new Set<string>();
   for (const key of Object.keys(imports)) {
     const star = key.indexOf('*');
     if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
     const [base, trailer] = [key.slice(0, star), key.slice(star + 1)];
     if (!spec.startsWith(base) || spec === base || spec.length < key.length || !spec.endsWith(trailer)) continue;
-    if (best && (base.length < best.key.indexOf('*') || (base.length === best.key.indexOf('*') && key.length <= best.key.length))) continue;
-    best = { key, match: spec.slice(base.length, spec.length - trailer.length) };
+    const match = spec.slice(base.length, spec.length - trailer.length);
+    for (const t of targets(imports[key])) out.add(plain(t.replaceAll('*', match)));
   }
-  const found = best;
-  return found ? targets(imports[found.key]).map((t) => plain(t.replaceAll('*', found.match))) : [];
+  return [...out];
 }
 
 /**
