@@ -732,7 +732,14 @@ export class EditorialService {
             ),
           landPage: (ref, overrides, opts) =>
             host.serialImport(() => s.withImport(() => applyPageProposal(this.pageHost(s, open), ref, overrides, opts))),
-          steady: (fn) => s.exclusive(fn),
+          steady: async (fn) => {
+            // Held as an edit is, with the project's lock claimed throughout, and only while it is still open here.
+            const held: { done?: { value: Awaited<ReturnType<typeof fn>> } } = {};
+            await s.whileOwner(async () => {
+              if (open()) held.done = { value: await fn() };
+            });
+            return held.done ?? null;
+          },
           publishPage: async (pageId, title) => {
             if (!open()) return { ok: false, reason: 'The project is no longer open.' };
             const r = await s.apply(

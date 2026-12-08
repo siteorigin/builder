@@ -521,6 +521,27 @@ describe('the Review Inbox, offline end to end', () => {
     );
     expect(publishing.ok).toBe(true);
     expect((await service.reviewDetail(s, legalRef)).publishes).toBe(false);
+    const legalRound = async () => (await service.reviewList(s)).threads.find((t) => t.key === legalThread.key)!.rounds[0];
+    // Made a draft again in Pages after that approval was checked, before it is recorded: asked again, never approved as
+    // one that publishes nothing.
+    const hold = s.whileOwner.bind(s);
+    const late = vi.spyOn(s, 'whileOwner').mockImplementationOnce(async (fn) => {
+      const drafting = await s.apply(
+        { operations: [{ type: 'page.update', pageId: legalId, draft: true } as EditOperation], expectedRevision: s.revision },
+        { label: 'Make draft', source: 'user' }
+      );
+      expect(drafting.ok).toBe(true);
+      return hold(fn);
+    });
+    expect(await service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: false })).toMatchObject({ status: 'conflict' });
+    late.mockRestore();
+    expect(s.state.pages[legalId]?.draft).toBe(true);
+    expect(await legalRound()).toMatchObject({ state: 'accepted-draft', replySent: null });
+    const republishing = await s.apply(
+      { operations: [{ type: 'page.update', pageId: legalId, draft: false } as EditOperation], expectedRevision: s.revision },
+      { label: 'Publish', source: 'user' }
+    );
+    expect(republishing.ok).toBe(true);
     // Deleted in Pages while that approval lands: never reported approved, and nothing told the writer.
     const deciding = service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: false });
     const removing = s.apply(
@@ -530,6 +551,7 @@ describe('the Review Inbox, offline end to end', () => {
     expect((await removing).ok).toBe(true);
     expect((await deciding).status).not.toBe('done');
     expect(s.state.pages[legalId]).toBeUndefined();
+    expect(await legalRound()).toMatchObject({ state: 'accepted-draft', replySent: null });
     // Approved again as it is now shown: made again, and published.
     expect(await service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: true })).toMatchObject({ status: 'done' });
     const legalPage = s.state.pages[acceptedPageId(legalRef)];

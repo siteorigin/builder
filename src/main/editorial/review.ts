@@ -85,8 +85,11 @@ export interface DecisionHost {
   ): Promise<PageApplyResult>;
   /** Make the draft page `pageId` public as it stands, as one History step. */
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
-  /** Run `fn` while no edit lands in the project (ProjectSession.exclusive): what it reads stays true until it ends. */
-  steady<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Run `fn` while no edit lands in the project and this app still holds it (ProjectSession.whileOwner), so what it reads
+   * stays true until it ends. Null, with `fn` never run, when the project is no longer this opening's to change.
+   */
+  steady<T>(fn: () => Promise<T>): Promise<{ value: T } | null>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -769,13 +772,17 @@ async function land(
       await landed('updated');
       return { message: 'Approved.' };
     }
-    // Nothing to save: checked and recorded while no edit lands, so a page deleted meanwhile is never reported approved.
-    const recorded = await src.steady(async () => {
-      if (!own(src.state().pages, pageId)) return false;
+    // Nothing to save: checked and recorded while no edit lands, so a page deleted, or made a draft again, meanwhile is
+    // never reported approved as the owner was shown it.
+    const held = await src.steady(async (): Promise<ReviewDecisionResult | { message: string }> => {
+      const page = own(src.state().pages, pageId);
+      if (!page) return refused('The page it was accepted into is no longer in the project.');
+      if (brief.target === 'document-page' && page.draft)
+        return { status: 'conflict', message: 'The page is a draft again, so approving it would publish it. Look at it again.' };
       await landed('unchanged');
-      return true;
+      return { message: 'Approved.' };
     });
-    return recorded ? { message: 'Approved.' } : refused('The page it was accepted into is no longer in the project.');
+    return held ? held.value : refused('The project can’t be changed here right now, so nothing was recorded. Try again.');
   }
   if (create) {
     // A plain approval, of a page the owner was shown is public already, never makes it again, public, once it is gone.
