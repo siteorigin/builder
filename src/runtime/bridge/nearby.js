@@ -77,16 +77,14 @@ export function nearbyBoxes(el, box) {
       run(following, step, clip);
       continue;
     }
-    let inner = clip;
+    run(following, step, clip);
+    // A box placed out of the flow is not clipped by one that holds it only in the flow (not positioned itself).
+    const placed = style.position === 'absolute' || style.position === 'fixed';
+    let inner = placed && !clip.holds ? page : clip;
     if (style.display !== 'contents') {
       const r = Element.prototype.getBoundingClientRect.call(node);
-      // Past reach going away from the element: what follows it in the run is further still, unless it is placed out of
-      // the page's flow, which says nothing about where the rest are.
-      const inFlow = style.position !== 'absolute' && style.position !== 'fixed';
-      if (inFlow && r.height && (step === 'previous' ? r.bottom <= from : r.top >= to)) continue;
-      run(following, step, clip);
       if (PICTURES.has(readers.name.call(node))) {
-        add(r, clip);
+        add(r, inner);
         continue;
       }
       // Text kept for screen readers alone, clipped to a pixel.
@@ -97,12 +95,13 @@ export function nearbyBoxes(el, box) {
       const y = style.overflowY !== 'visible';
       if (x || y)
         inner = {
-          left: x ? Math.max(clip.left, r.left) : clip.left,
-          right: x ? Math.min(clip.right, r.right) : clip.right,
-          top: y ? Math.max(clip.top, r.top) : clip.top,
-          bottom: y ? Math.min(clip.bottom, r.bottom) : clip.bottom
+          left: x ? Math.max(inner.left, r.left) : inner.left,
+          right: x ? Math.min(inner.right, r.right) : inner.right,
+          top: y ? Math.max(inner.top, r.top) : inner.top,
+          bottom: y ? Math.min(inner.bottom, r.bottom) : inner.bottom,
+          holds: style.position !== 'static'
         };
-    } else run(following, step, clip);
+    }
     run(step === 'previous' ? readers.last.call(node) : readers.first.call(node), step, inner);
   }
   return out;

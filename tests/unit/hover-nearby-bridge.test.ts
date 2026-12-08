@@ -17,6 +17,7 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0;font:16px/20px sa
 <div style="display:flex">
   <div style="width:400px">
     <div><p><span id="eyebrow">Studio</span></p></div>
+    <div style="height:0;overflow:hidden"><span id="badge" style="position:absolute;margin-top:-4px;margin-left:200px">New</span></div>
     <div class="track"><span style="display:inline-block;width:100px"></span>Scrolled out of its track</div>
     <p style="visibility:hidden">Not shown</p>
     <p class="sr">For screen readers only</p>
@@ -80,12 +81,13 @@ describe.skipIf(!browserInstalled)('what is around the hovered element', () => {
     const text = await boxOf('eyebrow');
     const byRow = async () => [...(await report())!.nearby!].sort((a, b) => a.y - b.y);
     const nearby = await byRow();
-    // The eyebrow's words and the picture, and nothing else: not the heading's own words, the hidden line, the one
+    // The eyebrow's words, the badge placed out of the clipping box that holds it, and the picture, and nothing else: not the heading's own words, the hidden line, the one
     // for screen readers, the one far above, or what sits only beside the heading.
-    expect(nearby).toHaveLength(2);
+    expect(nearby).toHaveLength(3);
     expect(nearby[0].x).toBe(text.x);
     expect(nearby[0].width).toBeCloseTo(text.width, 1);
-    expect(nearby[1]).toEqual(await boxOf('pic'));
+    expect(nearby[1].x).toBe((await boxOf('badge')).x);
+    expect(nearby[2]).toEqual(await boxOf('pic'));
     // The words above grow, with the heading where it was.
     await frame.evaluate(`document.getElementById('eyebrow').textContent = 'Interior design studio'`);
     await post('track', { selected: null, hovered: { ctx: 'page:p', node: 'heading', items: '' } });
@@ -110,5 +112,23 @@ describe.skipIf(!browserInstalled)('what is around the hovered element', () => {
     await expect.poll(hasEyebrow).toBe(false);
     await post('chromeScale', { scale: 0.15 });
     await expect.poll(hasEyebrow).toBe(true);
+  });
+
+  it('finds the line above where the layout shows it in another order than the page has it', async () => {
+    await post('mode', { mode: 'edit' });
+    await post('chromeScale', { scale: 1 });
+    // After the eyebrow in the page, but shown far above it.
+    await frame.evaluate(`
+      const column = document.getElementById('heading').parentElement;
+      column.style.display = 'flex';
+      column.style.flexDirection = 'column';
+      document.getElementById('heading').insertAdjacentHTML('beforebegin', '<p style="order:-1;margin-bottom:200px">Elsewhere</p>');
+    `);
+    await post('track', { selected: null, hovered: { ctx: 'page:p', node: 'heading', items: '' } });
+    await post('chromeScale', { scale: 0.5 });
+    const eyebrow = await boxOf('eyebrow');
+    await expect
+      .poll(async () => !!(await report())?.nearby?.some((b) => b.x === eyebrow.x && b.y < eyebrow.y + eyebrow.height))
+      .toBe(true);
   });
 });
