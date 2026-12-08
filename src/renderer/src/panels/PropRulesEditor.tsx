@@ -28,7 +28,12 @@ type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
 export interface PropRulesPatch {
   rules?: PropRule[];
   conditionalDefaults?: ConditionalDefault[];
+  /** With `refused` given: the text each number default holds that it can't take, by its place in the list. */
+  refused?: RefusedDefaults;
 }
+
+/** Text typed for a number default that it can't take, and why, by the default's place in the list. */
+export type RefusedDefaults = Record<number, { text: string; message: string }>;
 
 const EFFECTS: Array<[PropRuleEffect, string]> = [
   ['show', 'Show only when'],
@@ -122,6 +127,8 @@ function DefaultValue({
   value,
   readOnly,
   label,
+  refused,
+  onRefuse,
   onTyping,
   onChange
 }: {
@@ -129,32 +136,39 @@ function DefaultValue({
   value: ConditionalDefault['value'];
   readOnly?: boolean;
   label: string;
+  /** With `onRefuse`: the text this default holds that it can't take, kept by the host rather than the field. */
+  refused?: { text: string; message: string };
+  onRefuse?: (draft: { text: string; message: string }) => void;
   onTyping?: (typing: boolean) => void;
   onChange: (value: ConditionalDefault['value']) => void;
 }) {
-  const [problem, setProblem] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
   const errorId = useId();
   if (schema.type === 'number') {
-    // A number is typed as text: one the property can't take stays as typed, with why, until it is corrected.
+    // A number is typed as text: one the property can't take stays as typed, with why, until it is corrected. A host
+    // that keeps it (a schema saved as a whole) holds saving while it is there; otherwise the field keeps it.
     const check = (text: string) => {
       const n = Number(text);
       const why = text.trim() === '' ? 'its value must be a number' : conditionalValueProblem(schema, n);
       return why ? { message: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` } : null;
     };
+    const problem = onRefuse ? (refused?.message ?? null) : own;
     return (
       <span className="prop-rule-number-field">
         <DraftInput
           className="input sm prop-rule-number"
           ariaLabel={label}
           readOnly={readOnly}
-          value={String(value)}
-          check={check}
-          onProblem={(p) => setProblem(p?.message ?? null)}
+          value={onRefuse ? (refused?.text ?? String(value)) : String(value)}
+          {...(onRefuse ? {} : { check, onProblem: (p: { message: string } | null) => setOwn(p?.message ?? null) })}
           onDirty={(dirty) => onTyping?.(dirty)}
           onCommit={(text) => {
+            const why = onRefuse ? check(text) : null;
+            if (why) return onRefuse!({ text, message: why.message });
             const n = Number(text);
-            if (n !== value) onChange(n);
+            if (n !== value || refused) onChange(n);
           }}
+          aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? errorId : undefined}
         />
         {problem && (
@@ -198,6 +212,7 @@ export function PropRulesEditor({
   schema,
   problems = [],
   readOnly,
+  refused,
   onTyping,
   onChange
 }: {
@@ -208,6 +223,11 @@ export function PropRulesEditor({
   /** What is wrong with this property's rules now, each said under them. */
   problems?: string[];
   readOnly?: boolean;
+  /**
+   * For a host that saves the schema as a whole and holds saving on what it can't take: the text its number defaults
+   * hold that they can't take. Each change then says what they hold after it (`refused` in the patch).
+   */
+  refused?: RefusedDefaults;
   /** Whether a number is being typed and not yet taken, for a host that holds saving until it is. */
   onTyping?: (typing: boolean) => void;
   onChange: (patch: PropRulesPatch) => void;
@@ -223,7 +243,23 @@ export function PropRulesEditor({
   );
   const name = schema.label || prop;
   const setRule = (i: number, rule: PropRule) => onChange({ rules: rules.map((r, j) => (j === i ? rule : r)) });
-  const setDefault = (i: number, d: ConditionalDefault) => onChange({ conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)) });
+  // Refused text stays with its default: taken away when the default takes a value, and moved up when one above goes.
+  const keeping = refused !== undefined;
+  const refusedWithout = (i: number, shift: boolean): RefusedDefaults =>
+    Object.fromEntries(
+      Object.entries(refused ?? {}).flatMap(([k, d]) => (Number(k) === i ? [] : [[shift && Number(k) > i ? Number(k) - 1 : Number(k), d]]))
+    );
+  const setDefault = (i: number, d: ConditionalDefault, taken = false) =>
+    onChange({
+      conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)),
+      ...(keeping && taken && refused?.[i] ? { refused: refusedWithout(i, false) } : {})
+    });
+  // Removing a default draws the list anew, so no field keeps what was typed in another's place.
+  const [drawn, setDrawn] = useState(0);
+  const removeDefault = (i: number) => {
+    setDrawn((n) => n + 1);
+    onChange({ conditionalDefaults: defaults.filter((_, j) => j !== i), ...(keeping ? { refused: refusedWithout(i, true) } : {}) });
+  };
   // A new rule or default tests the first source that leaves no circle (one reading this property itself would make
   // one), so it can be added and then pointed elsewhere.
   const newRule = (src: RuleSource) => ({ rules: [...rules, { effect: ruleEffects[0][0], when: firstCondition(src) }] });
@@ -302,7 +338,7 @@ export function PropRulesEditor({
           {defaults.length > 0 && (
             <ul className="prop-rule-list" aria-labelledby={`${id}-defaults`}>
               {defaults.map((d, i) => (
-                <li key={i} className="prop-rule">
+                <li key={`${drawn}-${i}`} className="prop-rule">
                   <span className="prop-rule-word">When</span>
                   <ConditionPicker
                     sources={sources}
@@ -317,8 +353,10 @@ export function PropRulesEditor({
                     value={d.value}
                     readOnly={readOnly}
                     label={`Value of default ${i + 1} of ${name}`}
+                    refused={refused?.[i]}
+                    onRefuse={keeping ? (draft) => onChange({ refused: { ...refused, [i]: draft } }) : undefined}
                     onTyping={onTyping}
-                    onChange={(value) => setDefault(i, { ...d, value })}
+                    onChange={(value) => setDefault(i, { ...d, value }, true)}
                   />
                   {!readOnly && (
                     <Tooltip label="Remove default">
@@ -326,7 +364,7 @@ export function PropRulesEditor({
                         type="button"
                         className="icon-btn md prop-rule-remove"
                         aria-label={`Remove default ${i + 1} of ${name}`}
-                        onClick={() => onChange({ conditionalDefaults: defaults.filter((_, j) => j !== i) })}
+                        onClick={() => removeDefault(i)}
                       >
                         <Trash2 />
                       </button>

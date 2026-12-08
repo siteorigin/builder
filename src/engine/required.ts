@@ -9,7 +9,7 @@ import { isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { entryFieldSchema } from '@shared/entry-fields';
 import { entryListField, listBindingMap, mappedListProp } from '@shared/entry-list-binding';
 import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredHint, requiredMessage } from '@shared/required';
-import { conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
+import { conditionWords, placementDefault, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
 
@@ -245,7 +245,11 @@ export function madeRequiredBy(
         ? s.fields[at.field].type
         : undefined;
   if (!schema || !prev || typeAt(prev) !== typeAt(schema)) return false;
-  const v = was.props && Object.hasOwn(was.props, at.prop) ? was.props[at.prop] : prev.default;
+  // What it showed before: its own value, or the default its choices gave it.
+  const v =
+    was.props && Object.hasOwn(was.props, at.prop)
+      ? was.props[at.prop]
+      : placementDefault(prevDef!, at.prop, { props: was.props, variants: was.variants });
   if (isBinding(v)) return false;
   // Empty already before the change, judged by the rule it now has.
   const head = `${d.owner.kind}|${d.owner.id}|${d.nodeId}|${at.prop}|`;
@@ -315,7 +319,7 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
     else {
       const possible = possibleDefaults(s, ruled());
       const empty = possible.filter((x) => isEmptyPropValue(schema, x));
-      v = empty.length ? empty[0] : s.default;
+      v = empty.length ? empty[0] : possible[0];
       varies = empty.length > 0 && empty.length < possible.length;
     }
     const key = `${owner.kind}|${owner.id}|${n.id}|${k}`;

@@ -37,9 +37,11 @@ const ENTRY = [
   `import ${renderer('styles/tokens.css')};`,
   `import ${renderer('styles/primitives.css')};`,
   `import { PropSchemaEditor, propertiesFromRows, rowsFromProperties } from ${renderer('panels/PropSchemaEditor')};`,
+  `import { schemaProblems } from ${renderer('lib/prop-schema')};`,
   'const Host = () => {',
   `  const [rows, setRows] = useState(() => rowsFromProperties(${JSON.stringify(PROPERTIES)}));`,
   '  window.__properties = propertiesFromRows(rows);',
+  '  window.__problems = schemaProblems(rows);',
   `  return h(PropSchemaEditor, { rows, onChange: setRows, variantAxes: ${JSON.stringify(AXES)}, onTyping: (t) => { window.__typing = t; } });`,
   '};',
   "createRoot(document.getElementById('root')).render(h(Host));"
@@ -108,6 +110,8 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
   type Saved = Record<string, { rules?: unknown[]; conditionalDefaults?: unknown[] }>;
   const properties = () => page.evaluate('window.__properties') as Promise<Saved>;
   const typing = () => page.evaluate('window.__typing ?? false') as Promise<boolean>;
+  /** What saving the schema waits on, as a host's Save reads it. */
+  const problems = () => page.evaluate('window.__problems') as Promise<string[]>;
   const open = (title: string) => page.getByRole('button', { name: new RegExp(`^${title}, `) }).click();
 
   it('adds a rule that shows a field only for one variant option, and removes it', async () => {
@@ -184,11 +188,26 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
     await value.press('Tab');
     await expect.poll(() => row.locator('.prop-rule-number-error').textContent()).toBe('Its value is above the maximum, 6.');
     expect(await saved()).toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 2 }]);
+    // Left in the field, it holds saving, as any setting's refused text does.
+    await expect.poll(problems).toEqual(['count: Its value is above the maximum, 6.']);
     await value.fill('4');
     await value.press('Tab');
     await expect.poll(saved).toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 4 }]);
     expect(await row.locator('.prop-rule-number-error').count()).toBe(0);
+    expect((await problems()).filter((p) => p.startsWith('count:'))).toEqual([]);
     expect(await typing()).toBe(false);
+    // Refused text stays with its own default when one above it is removed.
+    await row.getByRole('button', { name: 'Add default' }).click();
+    await expect.poll(async () => (await saved())?.length).toBe(2);
+    const second = row.getByRole('textbox', { name: 'Value of default 2 of Count' });
+    await second.fill('0');
+    await second.press('Tab');
+    await expect.poll(() => row.locator('.prop-rule-number-error').textContent()).toBe('Its value is below the minimum, 1.');
+    await row.getByRole('button', { name: 'Remove default 1 of Count' }).click();
+    await expect.poll(async () => (await saved())?.length).toBe(1);
+    expect(await row.getByRole('textbox', { name: 'Value of default 1 of Count' }).inputValue()).toBe('0');
+    expect(await row.locator('.prop-rule-number-error').textContent()).toBe('Its value is below the minimum, 1.');
+    expect(await problems()).toEqual(['count: Its value is below the minimum, 1.']);
     expect(errors).toEqual([]);
   });
 });

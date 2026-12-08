@@ -1139,7 +1139,8 @@ function ruledDefaultExpr(ctx: EmitCtx, def: ComponentDefinition, node: Instance
       const had = named.get(prop);
       if (had) return had;
       const expr = defaultOf(prop);
-      const local = `so_default_${named.size}`;
+      // A marker for now: its name is chosen once the whole expression is known, so it shadows nothing it reads.
+      const local = `\u0000${named.size}\u0000`;
       named.set(prop, local);
       locals.push(`const ${local} = ${expr};`);
       return local;
@@ -1176,7 +1177,13 @@ function ruledDefaultExpr(ctx: EmitCtx, def: ComponentDefinition, node: Instance
     return expr;
   }
   const expr = defaultOf(name);
-  return locals.length ? `(() => { ${locals.join(' ')} return ${expr}; })()` : expr;
+  if (!locals.length) return expr;
+  const body = `(() => { ${locals.join(' ')} return ${expr}; })()`;
+  // Named by a prefix nothing in the expression contains (a design's own property could be called so_default_0).
+  let prefix = 'so_default';
+  while (body.includes(prefix)) prefix += '_';
+  // The markers hold a character no value is written with (js() escapes it).
+  return [...named.values()].reduce((out, marker, n) => out.split(marker).join(`${prefix}_${n}`), body);
 }
 
 function bindExpr(ctx: EmitCtx, v: unknown, schema?: PropSchema): string {

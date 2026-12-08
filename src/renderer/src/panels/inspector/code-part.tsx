@@ -184,7 +184,8 @@ export function CodePartInspector({
   // item's own fields, the ones the part shows (a portrait's picture) or, for a part around them (a card), all of them,
   // with a way to that item in the section's list; with no one item picked, the way to the list (#4045).
   const listValue = itemList ? (inst.props[itemList] ?? listSchema!.default) : undefined;
-  const ownList = !!listSchema && !listSchema.feed && !fromEntry && Array.isArray(listValue);
+  // A list a rule hides keeps its items, and the way to it, out of reach here too, as Content does.
+  const ownList = !!listSchema && !listSchema.feed && !fromEntry && Array.isArray(listValue) && !ruleHidden.has(itemList!);
   const listItem = ownList && canStyleItem ? listItems[itemIndex] : undefined;
   const shownFields = listItem ? codePartItemFields(def, partId) : [];
   const itemFields = listItem

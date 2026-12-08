@@ -542,6 +542,8 @@ export function PartInspector({
               // A computed row's fields come from its page, and an entry's card's from its entry: said once, below.
               if (feedRows || connectedRows) return null;
               if (listProp && listSchema && itemId) {
+                // A list a rule hides keeps its items out of reach here too, as Content does.
+                if (ruleHidden.has(listProp)) return null;
                 const field = listSchema.fields[b.item!];
                 const item = listItems.find((x) => x.id === itemId);
                 if (!field || !item) return null;

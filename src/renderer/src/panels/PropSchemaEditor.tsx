@@ -43,7 +43,7 @@ import { tableSnippet } from '../lib/default-table';
 import { useListDrag } from '../lib/list-drag';
 import { movedList } from '../lib/reorder';
 import './PropSchemaEditor.css';
-import { PropRulesEditor } from './PropRulesEditor';
+import { PropRulesEditor, type RefusedDefaults } from './PropRulesEditor';
 import {
   MAX_ITEM_FIELDS,
   OPTION_LIMITS,
@@ -950,14 +950,19 @@ function RowEditor({
               schema={s as unknown as PropSchema}
               readOnly={readOnly}
               problems={ruled.problems.get(row.name.trim())}
+              refused={ruleDraftsOf(drafts)}
               onTyping={typing}
-              onChange={(patch) =>
-                set(
-                  Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Array.isArray(v) && v.length ? v : undefined])) as Record<
-                    string,
-                    unknown
-                  >
-                )
+              onChange={({ refused, ...patch }) =>
+                onChange({
+                  ...row,
+                  schema: withSchema(
+                    Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Array.isArray(v) && v.length ? v : undefined])) as Record<
+                      string,
+                      unknown
+                    >
+                  ),
+                  ...(refused ? { drafts: withRuleDrafts(drafts, refused) } : {})
+                })
               }
             />
           </div>
@@ -1343,6 +1348,25 @@ const settingId = (key: string, setting: string) => `schema-${key}-${setting}`;
 /** The settings that can hold a problem, in the order the card shows them. */
 const PROBLEM_SETTINGS = ['default', 'min', 'max', 'step', 'options'];
 
+/** A row's drafts key for text its conditional default at `i` refused (#4531). */
+const RULE_DRAFT = 'conditionalDefault:';
+
+/** The text a row's conditional defaults refused, by the default's place in the list. */
+function ruleDraftsOf(drafts: NonNullable<SchemaRow['drafts']>): RefusedDefaults {
+  return Object.fromEntries(
+    Object.entries(drafts).flatMap(([k, d]) => (k.startsWith(RULE_DRAFT) ? [[Number(k.slice(RULE_DRAFT.length)), d]] : []))
+  );
+}
+
+/** A row's drafts with those of its conditional defaults replaced by `refused`; undefined when none is left. */
+function withRuleDrafts(drafts: NonNullable<SchemaRow['drafts']>, refused: RefusedDefaults): SchemaRow['drafts'] {
+  const out = {
+    ...Object.fromEntries(Object.entries(drafts).filter(([k]) => !k.startsWith(RULE_DRAFT))),
+    ...Object.fromEntries(Object.entries(refused).map(([i, d]) => [`${RULE_DRAFT}${i}`, d]))
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** A row's own fields (not its item fields'), as a selector. */
 const ownPart = (key: string) => `[data-row-key="${key}"] > .schema-row-body > .schema-body-grid`;
 
@@ -1399,7 +1423,16 @@ function problemStops(rows: SchemaRow[], lastNamed: string | null, ruleProblems:
         open,
         selector: `#${settingId(r.key, k)}`
       });
-    const other = Object.entries(drafts).find(([k]) => !PROBLEM_SETTINGS.includes(k));
+    const ruled = Object.entries(drafts).find(([k]) => k.startsWith(RULE_DRAFT));
+    if (ruled)
+      out.push({
+        id: `${r.key}:rule-drafts`,
+        where: `${at} › Rules`,
+        message: ruled[1].message,
+        open,
+        selector: `[data-row-key="${r.key}"] > .schema-row-body .schema-rules [aria-invalid="true"]`
+      });
+    const other = Object.entries(drafts).find(([k]) => !PROBLEM_SETTINGS.includes(k) && !k.startsWith(RULE_DRAFT));
     if (other)
       out.push({
         id: `${r.key}:settings`,

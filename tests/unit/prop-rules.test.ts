@@ -268,6 +268,64 @@ describe('validating rules with the whole definition', () => {
     expect(propRuleProblems({ properties: { compact: feed.properties.compact, count: feed.properties.count } })).toEqual([]);
   });
 
+  it('keeps one default for a choice a design passes on as the service its contact form sends with', () => {
+    let state = createStarterState('blank', 'Forms', false);
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const step = (ops: EditOperation[]) => {
+      const r = applyOperations(state, ops);
+      state = r.state;
+      return r.results;
+    };
+    const section = step([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }])[0].nodeId as string;
+    step([{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'netlify' } }]);
+    const band = step([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }])[0].definitionId as string;
+    const inner = Object.values(state.components[band].tree!.nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form'
+    )!.id;
+    const service = {
+      type: 'enum',
+      label: 'Service',
+      default: 'netlify',
+      options: [
+        { value: 'netlify', label: 'Netlify' },
+        { value: 'endpoint', label: 'Endpoint' }
+      ]
+    };
+    step([
+      { type: 'component.setPropSchema', definitionId: band, prop: 'service', schema: service },
+      {
+        type: 'component.setVariant',
+        definitionId: band,
+        axis: 'tone',
+        axisLabel: 'Tone',
+        variant: 'plain',
+        label: 'Plain',
+        makeDefault: true
+      },
+      { type: 'component.setVariant', definitionId: band, axis: 'tone', variant: 'bold', label: 'Bold' },
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: band },
+        nodeId: inner,
+        field: 'prop',
+        prop: 'provider',
+        binding: { $prop: 'service' }
+      }
+    ]);
+    const follows = { ...service, conditionalDefaults: [{ when: { axis: 'tone', equals: 'bold' }, value: 'endpoint' }] };
+    const invalid = (prop: string, schema: Record<string, unknown>) =>
+      validateState(applyOperations(state, [{ type: 'component.setPropSchema', definitionId: band, prop, schema }]).state, {
+        sectionLinks: false
+      })
+        .filter((d) => d.code === 'PROP_RULE_INVALID')
+        .map((d) => d.message);
+    expect(invalid('service', follows)).toEqual([
+      'Contact band: “Service” decides where a contact form sends visitors’ messages, so its default can’t follow a choice.'
+    ]);
+    // A choice the form doesn't read for where it sends may still follow one.
+    expect(invalid('look', { ...follows, label: 'Look' })).toEqual([]);
+  });
+
   it('starts a new rule on the first source that closes no circle', () => {
     const def: Def = {
       properties: {
@@ -310,6 +368,26 @@ describe('validating rules with the whole definition', () => {
     // A rule's own property renamed: a rule naming another property is left alone.
     const image = rows.find((r) => r.name === 'image')!;
     expect((image.schema.rules as Array<{ when: unknown }>)[0].when).toEqual({ axis: 'layout', equals: 'split' });
+  });
+
+  it('moves a code schema’s rules with two properties that swap names, and through a blank name', () => {
+    let rows = rowsFromProperties({
+      a: { type: 'boolean', label: 'A', default: false },
+      b: { type: 'boolean', label: 'B', default: false },
+      c: { type: 'string', label: 'C', default: '', rules: [{ effect: 'hide', when: { prop: 'a', equals: true } }] }
+    });
+    const when = () => (rows.find((r) => r.name === 'c')!.schema.rules as Array<{ when: unknown }>)[0].when;
+    // A becomes B while B is still B, then B becomes A: the rule reading A's switch follows it to its new name.
+    rows = withRowRenamed(rows, 0, { ...rows[0], name: 'b' });
+    expect(when()).toEqual({ prop: 'a', equals: true });
+    rows = withRowRenamed(rows, 1, { ...rows[1], name: 'a' });
+    expect(when()).toEqual({ prop: 'b', equals: true });
+    expect(rows.map((r) => r.ruleName)).toEqual([undefined, undefined, undefined]);
+    // Cleared and typed anew, the same row keeps its rules.
+    rows = withRowRenamed(rows, 0, { ...rows[0], name: '' });
+    expect(when()).toEqual({ prop: 'b', equals: true });
+    rows = withRowRenamed(rows, 0, { ...rows[0], name: 'z' });
+    expect(when()).toEqual({ prop: 'z', equals: true });
   });
 
   it('keeps a code schema’s conditions on a choice’s option given another value', () => {
@@ -587,6 +665,43 @@ describe('the engine', () => {
     expect(found.some(blocksSaving)).toBe(false);
   });
 
+  it('reads no empty default a choice that surely holds rules out, and refuses a schema edit emptying a required field', () => {
+    const { s, defId } = project();
+    const { s: toned } = withTone(s);
+    const def = toned.components[defId];
+    // Required tone, empty on its own; the split layout may give red, and Enforce (on) surely gives red.
+    def.properties.tone = {
+      ...def.properties.tone,
+      default: '',
+      conditionalDefaults: [
+        { when: { axis: 'layout', equals: 'split' }, value: 'red' },
+        { when: { prop: 'enforce', equals: true }, value: 'red' }
+      ]
+    } as PropSchema;
+    const outer = applyOperations(toned, [{ type: 'component.create', name: 'Panel' }]);
+    nestBound(outer.state.components[outer.results[0].definitionId as string], defId);
+    const nested = validateState(outer.state, { sectionLinks: false }).filter((d) => d.nodeId === 'nested' && /→ Tone/.test(d.message));
+    expect(nested).toEqual([]);
+    // A placement showing a branch's red, required: the branch edited to None empties it, which is refused.
+    const second = project();
+    const { nodeId } = second;
+    const { s: red } = withTone(second.s);
+    const tone = { ...(red.components[second.defId].properties.tone as unknown as Record<string, unknown>), default: '' };
+    const branch = (value: string): EditOperation => ({
+      type: 'component.setPropSchema',
+      definitionId: second.defId,
+      prop: 'tone',
+      schema: { ...tone, conditionalDefaults: [{ when: { prop: 'enforce', equals: true }, value }] }
+    });
+    const before = applyOperations(red, [branch('red')]).state;
+    expect(requiredProblems(before).filter((p) => p.nodeId === nodeId && /→ Tone /.test(p.message))).toEqual([]);
+    const ops = [branch('')];
+    const after = applyOperations(before, ops).state;
+    const emptied = introducedDiagnostics(saving(before), saving(after)).filter((d) => /→ Tone /.test(d.message));
+    expect(emptied).not.toEqual([]);
+    expect(emptied.some((d) => madeRequiredBy(before, after, ops, d))).toBe(false);
+  });
+
   it('says a field a rule requires may be left empty by what the design around it passes in', () => {
     const { s, defId } = project();
     const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
@@ -715,6 +830,49 @@ describe('the Inspector and the site agree', () => {
     const run = (mode: string) => new Function('so_state_mode', `return ${last};`)(mode);
     // An even number of flips after f0: the same as f0.
     expect([run('split'), run('centered')]).toEqual([true, false]);
+    expect(() => compile(svelte, { generate: 'client' })).not.toThrow();
+  });
+
+  it('names its locals apart from any property the expression reads', () => {
+    const { s, defId } = project();
+    const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
+    const st = outer.state;
+    const panel = st.components[outer.results[0].definitionId as string];
+    nestBound(panel, defId);
+    // The panel's own property is called what a local would be, and passed in as the hero's side.
+    panel.properties.so_default_0 = {
+      type: 'enum',
+      label: 'Side',
+      default: 'right',
+      options: [
+        { value: 'left', label: 'Left' },
+        { value: 'right', label: 'Right' }
+      ]
+    } as PropSchema;
+    const def = st.components[defId];
+    def.properties.flag = {
+      type: 'boolean',
+      label: 'Flag',
+      default: false,
+      conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: true }]
+    } as PropSchema;
+    def.properties.side = { ...def.properties.side, conditionalDefaults: undefined, rules: undefined } as PropSchema;
+    def.properties.columns = {
+      type: 'number',
+      label: 'Columns',
+      default: 1,
+      conditionalDefaults: [
+        { when: { prop: 'flag', equals: true }, value: 2 },
+        { when: { prop: 'side', equals: 'right' }, value: 3 }
+      ]
+    } as PropSchema;
+    (panel.tree!.nodes.nested as InstanceNode).props = { side: { $prop: 'so_default_0' } };
+    const svelte = generateManagedComponent(st, panel, { instrument: false });
+    const columns = attribute(svelte, 'columns');
+    expect(columns).toMatch(/const so_default_+\d+ = /);
+    expect(columns).not.toMatch(/const so_default_0 = /);
+    const run = (mode: string, side: string) => new Function('so_state_mode', 'so_default_0', `return ${columns};`)(mode, side);
+    expect([run('split', 'left'), run('centered', 'right'), run('centered', 'left')]).toEqual([2, 3, 1]);
     expect(() => compile(svelte, { generate: 'client' })).not.toThrow();
   });
 });

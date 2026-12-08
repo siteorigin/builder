@@ -809,20 +809,6 @@ export function groupedRuleProblems(def: Pick<ComponentDefinition, 'properties' 
 }
 
 /**
- * Rows with every rule and conditional default that tested the property named `from` testing it under its new name
- * `to` (#4531), so a rename keeps the rules that read it. Left as they are while another row still has the old name.
- */
-export function withRuleRefsRenamed(rows: SchemaRow[], from: string, to: string): SchemaRow[] {
-  const was = from.trim();
-  const now = to.trim();
-  if (!was || !now || was === now || rows.some((r) => r.name.trim() === was)) return rows;
-  return rows.map((r) => {
-    const moved = renameRuleRefs({ [r.key]: r.schema }, [{ from: was, to: now }])[r.key] as Record<string, unknown>;
-    return moved === r.schema ? r : { ...r, schema: moved };
-  });
-}
-
-/**
  * The rows with row `i` replaced by `next`, the other properties' rules following it when its name changes (#4531).
  * They follow it by the row, not the name: while the new name is empty or another row's, they stay on the last name
  * it had of its own (`ruleName`), and move on once it has one again.
@@ -869,14 +855,41 @@ function renameRuleValues(
 
 function withRowName(rows: SchemaRow[], i: number, next: SchemaRow): SchemaRow[] {
   const was = rows[i];
-  const from = (was.ruleName ?? was.name).trim();
-  const to = next.name.trim();
-  const placed = rows.map((x, j) => (j === i ? next : x));
-  if (to === from) return placed.map((x, j) => (j === i && x.ruleName !== undefined ? { ...x, ruleName: undefined } : x));
-  if (!to || rows.some((x, j) => j !== i && x.name.trim() === to)) return placed.map((x, j) => (j === i ? { ...x, ruleName: from } : x));
-  return withRuleRefsRenamed(
-    placed.map((x, j) => (j === i && x.ruleName !== undefined ? { ...x, ruleName: undefined } : x)),
-    from,
-    to
+  const ref = (was.ruleName ?? was.name).trim();
+  // The row keeps the name the rules call it by until that can move to its new one.
+  const placed = rows.map((x, j) =>
+    j !== i ? x : next.name.trim() === ref ? { ...next, ruleName: undefined } : { ...next, ruleName: ref }
   );
+  return settledRuleNames(placed);
+}
+
+/**
+ * The rows with the rules moved onto each row's own name from the one they still call it by (`ruleName`), all at once,
+ * for every row whose name is now its own: not empty, no other row's, and not a name the rules still call another row
+ * by (#4531). Two properties that swap names swap their rules too, once both have.
+ */
+function settledRuleNames(rows: SchemaRow[]): SchemaRow[] {
+  const names = rows.map((r) => r.name.trim());
+  const settling = new Set(
+    rows.flatMap((r, i) => (r.ruleName !== undefined && names[i] && names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? [i] : []))
+  );
+  // A name the rules still call a row by that stays unsettled can't be taken yet: they would read the newcomer.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const i of settling)
+      if (rows.some((r, j) => j !== i && !settling.has(j) && r.ruleName !== undefined && r.ruleName.trim() === names[i])) {
+        settling.delete(i);
+        changed = true;
+      }
+  }
+  if (!settling.size) return rows;
+  const renames = [...settling].flatMap((i) =>
+    rows[i].ruleName!.trim() !== names[i] ? [{ from: rows[i].ruleName!.trim(), to: names[i] }] : []
+  );
+  return rows.map((r, i) => {
+    const moved = renames.length ? (renameRuleRefs({ [r.key]: r.schema }, renames)[r.key] as Record<string, unknown>) : r.schema;
+    if (!settling.has(i)) return moved === r.schema ? r : { ...r, schema: moved };
+    const { ruleName: _settled, ...rest } = r;
+    return { ...rest, schema: moved };
+  });
 }

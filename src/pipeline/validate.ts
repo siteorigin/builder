@@ -93,7 +93,7 @@ import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from '@engine/slots'
 import { trackedNestingChecker, type NestingProblem } from '@engine/semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from '@engine/required';
 import { fieldsOf } from '@shared/required';
-import { propRuleProblems } from '@shared/prop-rules';
+import { hasConditionalDefaults, propRuleProblems } from '@shared/prop-rules';
 import {
   MAX_UI_STATES,
   acceptedTypes,
@@ -776,6 +776,26 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         owner: { kind: 'component', id: def.id },
         site: `prop-rule:${p.prop}:${p.site}`
       });
+  // So is a default that follows a choice on a property deciding where a contact form sends, however deep it is passed
+  // on: who may change where visitors' messages go is checked against its one default (#1128).
+  const followers = Object.values(state.components).filter((d) => Object.values(d.properties ?? {}).some((s) => hasConditionalDefaults(s)));
+  if (followers.length) {
+    const routes = formDestinationLookup(state);
+    for (const def of followers)
+      for (const [name, s] of Object.entries(def.properties))
+        if (
+          hasConditionalDefaults(s) &&
+          routes(def.id, name) &&
+          !out.some((d) => d.site === `prop-rule:${name}:defaults` && d.owner?.id === def.id)
+        )
+          out.push({
+            severity: 'error',
+            code: 'PROP_RULE_INVALID',
+            message: `${def.name}: “${s.label}” decides where a contact form sends visitors’ messages, so its default can’t follow a choice.`,
+            owner: { kind: 'component', id: def.id },
+            site: `prop-rule:${name}:routing`
+          });
+  }
   // Component definitions: one root to carry the component, bindings that resolve in scope, and declared parts.
   for (const def of Object.values(state.components)) {
     const owner = { kind: 'component', id: def.id };
