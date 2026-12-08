@@ -38,6 +38,11 @@ export interface SchemaRow {
   drafts?: Record<string, { text: string; message: string }>;
   /** A list's item fields. */
   fields?: SchemaRow[];
+  /**
+   * A choice's options, once they have been edited here: each keeps its identity while it is renamed or moved, and a
+   * set the schema cannot take yet stays as typed (`drafts.options` says why).
+   */
+  options?: OptionRow[];
 }
 
 export type PropType = PropSchema['type'];
@@ -213,12 +218,14 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
     const first = tokens.find((t) => t.group === group);
     if (first) schema.default = { token: first.id };
   }
-  // A choice, or several choices (an item field), starts with two options to edit rather than none.
-  if (type === 'enum' || type === 'choices')
-    schema.options = [
-      { value: 'one', label: 'One' },
-      { value: 'two', label: 'Two' }
-    ];
+  // A choice, or several choices (an item field), starts with two options to edit rather than none. Several choices
+  // hold theirs as the default: the set each item starts with.
+  const starting = () => [
+    { value: 'one', label: 'One' },
+    { value: 'two', label: 'Two' }
+  ];
+  if (type === 'enum') schema.options = starting();
+  if (type === 'choices') schema.default = starting();
   // A new table starts from the engine's starter grid, which is sample content: shown checked, as it will be saved.
   if (type === 'table') schema.sampleDefault = true;
   const next: SchemaRow = { key: row.key, name: row.name, ...(row.orig !== undefined ? { orig: row.orig } : {}), schema };
@@ -340,19 +347,123 @@ export function renameNote(row: SchemaRow): string | null {
   return `Renamed from “${row.orig}”. Placements keep their content; update the source to read ${name}.`;
 }
 
-export const optionsText = (o: unknown) =>
-  Array.isArray(o)
-    ? o.map((x: { value: string; label: string }) => (x.label && x.label !== x.value ? `${x.value} | ${x.label}` : x.value)).join('\n')
-    : '';
-export const parseOptions = (s: string) =>
-  s
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const [value, ...rest] = l.split('|');
-      return { value: value.trim(), label: rest.join('|').trim() || value.trim() };
-    });
+// ---------------------------------------------------------------------------
+// A choice's options
+// ---------------------------------------------------------------------------
+
+/**
+ * One option as the editor holds it. A choice (`enum`) keeps its options in the schema's `options`; several choices
+ * (`choices`) keep theirs as its `default`, each with the id the engine gave it.
+ */
+export interface OptionRow {
+  key: string;
+  label: string;
+  value: string;
+  /** Its value in the last set the schema took, which is what the schema's default names it by. */
+  was?: string;
+  id?: string;
+}
+
+/** The most options of a choice, and of several choices, with the longest label and value of each (engine/values.ts). */
+export const OPTION_LIMITS = {
+  enum: { count: 50, label: 80, value: 60 },
+  choices: { count: 24, label: 200, value: 200 }
+} as const;
+
+export function optionRows(row: SchemaRow): OptionRow[] {
+  if (row.options) return row.options;
+  const stored = row.schema.type === 'choices' ? row.schema.default : row.schema.options;
+  if (!Array.isArray(stored)) return [];
+  return (stored as Array<{ id?: string; label: string; value: string }>).map((o, i) => ({
+    key: `${row.key}.${i}`,
+    label: o.label,
+    value: o.value,
+    was: o.value,
+    ...(o.id ? { id: o.id } : {})
+  }));
+}
+
+/** The first thing wrong with a set of options, and the field it is wrong in. */
+export function optionProblem(
+  type: 'enum' | 'choices',
+  options: OptionRow[]
+): { message: string; index: number; field: 'label' | 'value' } | null {
+  const max = OPTION_LIMITS[type];
+  const labels = new Set<string>();
+  const values = new Set<string>();
+  const short = (text: string) => (text.length > 24 ? `${text.slice(0, 24)}…` : text);
+  for (const [index, o] of options.entries()) {
+    const at = (field: 'label' | 'value', message: string) => ({ message, index, field });
+    // Several choices are told apart by what visitors read, and one left without a value is sent as its label.
+    const value = type === 'choices' ? o.value || o.label : o.value;
+    if (type === 'choices') {
+      if (!o.label) return at('label', 'Each choice needs a label.');
+      const label = o.label.toLowerCase();
+      if (labels.has(label)) return at('label', `“${short(o.label)}” is offered twice. Give each choice its own label.`);
+      labels.add(label);
+    } else if (!o.label && !o.value) return at('label', 'Each option needs a label or a value.');
+    if (o.label.length > max.label) return at('label', `Option labels can be up to ${max.label} characters.`);
+    if (value.length > max.value) return at('value', `“${short(value)}” is too long. Option values can be up to ${max.value} characters.`);
+    if (values.has(value))
+      return at(
+        'value',
+        value ? `“${short(value)}” is used twice. Each option needs its own value.` : 'Only one option can have no value.'
+      );
+    values.add(value);
+  }
+  return null;
+}
+
+/** The row with these options: taken into its schema, or kept as typed with the reason they cannot be. */
+export function withOptions(row: SchemaRow, options: OptionRow[]): SchemaRow {
+  const type = row.schema.type === 'choices' ? 'choices' : 'enum';
+  const { options: _was, ...others } = row.drafts ?? {};
+  const problem = optionProblem(type, options);
+  if (problem) return { ...row, options, drafts: { ...others, options: { text: '', message: problem.message } } };
+  const taken = options.map((o) => ({ ...o, label: o.label || o.value, value: type === 'choices' ? o.value || o.label : o.value }));
+  const schema = { ...row.schema };
+  if (type === 'choices') schema.default = taken.map((o) => ({ ...(o.id ? { id: o.id } : {}), label: o.label, value: o.value }));
+  else {
+    // The default stays with its option, whatever that is now called; one that was removed leaves the first.
+    schema.default = (taken.find((o) => o.was !== undefined && o.was === row.schema.default) ?? taken[0])?.value;
+    schema.options = taken.map((o) => ({ value: o.value, label: o.label }));
+  }
+  const next: SchemaRow = { ...row, schema, options: taken.map((o) => ({ ...o, was: o.value })) };
+  if (Object.keys(others).length) next.drafts = others;
+  else delete next.drafts;
+  return next;
+}
+
+/**
+ * The value a new option takes from its label while its value has not been typed: for a choice, the label in code form
+ * (`Extra large` is `extra-large`); for several choices, the label itself. Null when the label makes none.
+ */
+export function optionValueFrom(type: 'enum' | 'choices', label: string, taken: string[]): string | null {
+  const max = OPTION_LIMITS[type].value;
+  const base =
+    type === 'choices'
+      ? label.slice(0, max)
+      : label
+          .toLowerCase()
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, max);
+  if (!base) return null;
+  let next = base;
+  for (let n = 2; taken.includes(next); n++) next = `${base.slice(0, max - String(n).length - 1)}-${n}`;
+  return next;
+}
+
+/** A new option after the others, under a label and value none of them has. */
+export function newOption(type: 'enum' | 'choices', options: OptionRow[]): OptionRow {
+  const word = type === 'choices' ? 'Choice' : 'Option';
+  let n = options.length + 1;
+  const used = (n: number) =>
+    options.some((o) => o.label.toLowerCase() === `${word} ${n}`.toLowerCase() || o.value === optionValueFrom(type, `${word} ${n}`, []));
+  while (used(n)) n++;
+  const label = `${word} ${n}`;
+  return { key: rowKey(), label, value: optionValueFrom(type, label, [])! };
+}
 
 // ---------------------------------------------------------------------------
 // Properties from the code

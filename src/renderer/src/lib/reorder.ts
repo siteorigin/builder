@@ -96,3 +96,16 @@ export function dropReaches(shown: number[], from: number, to: number, order: (i
   const own = order(from);
   return (to < shown.length && order(shown[to]) === own) || (to > 0 && order(shown[to - 1]) === own);
 }
+
+/** The list with the item at `from` moved to be at `to`. */
+export function movedList<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+/** The gap (0..count) a pointer at `y` is in, in one column of rows, given each row's middle in order. */
+export function dropGap(middles: number[], y: number): number {
+  const i = middles.findIndex((middle) => y < middle);
+  return i < 0 ? middles.length : i;
+}

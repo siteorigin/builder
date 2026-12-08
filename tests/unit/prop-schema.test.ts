@@ -25,8 +25,15 @@ import {
   previewDefaults,
   unsavedDefaults,
   writeDefaultsToCode,
-  type SchemaRow
+  type SchemaRow,
+  newOption,
+  optionProblem,
+  optionRows,
+  optionValueFrom,
+  withOptions,
+  type OptionRow
 } from '../../src/renderer/src/lib/prop-schema';
+import { movedList } from '../../src/renderer/src/lib/reorder';
 import { codePropsTaken } from '../../src/main/codecheck';
 import type { CodePropsTaken } from '@shared/api';
 import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
@@ -285,10 +292,16 @@ describe('schema problems', () => {
   it('starts several choices with options to edit, as a choice starts', () => {
     // An item field turned into several choices once had no options and nothing to add them with.
     const field = rowsFromProperties({ p: stored.heading })[0];
-    expect(retype(field, 'choices').schema.options).toEqual([
-      { value: 'one', label: 'One' },
-      { value: 'two', label: 'Two' }
-    ]);
+    // Several choices hold theirs as the default, which is the only place a saved schema keeps them.
+    expect(retype(field, 'choices').schema).toEqual({
+      type: 'choices',
+      label: field.schema.label,
+      default: [
+        { value: 'one', label: 'One' },
+        { value: 'two', label: 'Two' }
+      ]
+    });
+    expect(retype(field, 'choices').schema).not.toHaveProperty('options');
   });
 });
 
@@ -669,5 +682,90 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     expect(previewDefaults(def, state, { minutes: 8, title: 'Old' })).toEqual({ minutes: 8 });
     expect(previewDefaults(def, state, { title: 'Old' })).toBeNull();
     expect(previewDefaults(def, state, undefined)).toBeNull();
+  });
+});
+
+describe('a choice’s options as rows (#4532)', () => {
+  const choice = () =>
+    rowsFromProperties({
+      size: {
+        type: 'enum',
+        label: 'Size',
+        options: [
+          { value: 's', label: 'Small' },
+          { value: '', label: 'None' },
+          { value: 'a|b', label: 'Either' }
+        ],
+        default: 's'
+      }
+    })[0];
+  const edit = (row: SchemaRow, i: number, patch: Partial<OptionRow>) =>
+    withOptions(
+      row,
+      optionRows(row).map((o, j) => (j === i ? { ...o, ...patch } : o))
+    );
+
+  it('keeps every value while labels change, an empty one and one with a bar included', () => {
+    const row = edit(edit(edit(choice(), 0, { label: 'Tiny' }), 1, { label: 'Nothing' }), 2, { label: 'Both' });
+    expect(row.drafts).toBeUndefined();
+    expect(row.schema.options).toEqual([
+      { value: 's', label: 'Tiny' },
+      { value: '', label: 'Nothing' },
+      { value: 'a|b', label: 'Both' }
+    ]);
+    expect(row.schema.default).toBe('s');
+  });
+
+  it('keeps the default on its option through a move and a new value, and takes the first when it goes', () => {
+    let row = withOptions(choice(), movedList(optionRows(choice()), 0, 2));
+    expect(row.schema.default).toBe('s');
+    row = edit(row, 2, { value: 'small' });
+    expect(row.schema.default).toBe('small');
+    row = withOptions(row, optionRows(row).slice(0, 2));
+    expect(row.schema.default).toBe('');
+  });
+
+  it('holds a set the schema cannot take, and follows the default through it once it is fixed', () => {
+    const held = edit(choice(), 0, { value: 'a|b' });
+    expect(held.drafts?.options.message).toBe('“a|b” is used twice. Each option needs its own value.');
+    expect(held.schema).toEqual(choice().schema);
+    expect(schemaProblems([held])).toHaveLength(1);
+    expect(propertiesFromRows([held])).not.toEqual(propertiesFromRows([choice()]));
+    const fixed = edit(held, 0, { value: 'mini' });
+    expect(fixed.drafts).toBeUndefined();
+    expect(fixed.schema.default).toBe('mini');
+  });
+
+  it('is unchanged once a moved option is moved back', () => {
+    const row = choice();
+    const there = withOptions(row, movedList(optionRows(row), 0, 1));
+    const back = withOptions(there, movedList(optionRows(there), 1, 0));
+    expect(JSON.stringify(propertiesFromRows([back]))).toBe(JSON.stringify(propertiesFromRows([row])));
+  });
+
+  it('keeps several choices, and their ids, where the engine saves them', () => {
+    const state = createStarterState('blank', 'Blank', false);
+    const list = retype(rowsFromProperties({ items: { type: 'string', label: 'Items' } })[0], 'list');
+    const several = retype(list.fields![0], 'choices');
+    const added = withOptions(several, [...optionRows(several), newOption('choices', optionRows(several))]);
+    const saved = normalizeProperties(propertiesFromRows([setItemField(list, 0, added)]), state);
+    const row = rowsFromProperties(saved)[0].fields![0];
+    expect(optionRows(row).map((o) => o.value)).toEqual(['one', 'two', 'Choice 3']);
+    const moved = withOptions(row, movedList(optionRows(row), 2, 0));
+    expect((moved.schema.default as Array<{ id: string }>).map((o) => o.id)).toEqual([
+      optionRows(row)[2].id,
+      optionRows(row)[0].id,
+      optionRows(row)[1].id
+    ]);
+    expect(optionProblem('choices', [{ key: 'a', label: '', value: 'x' }])?.message).toBe('Each choice needs a label.');
+  });
+
+  it('names a new option apart from the others, and makes values from labels', () => {
+    const rows = optionRows(choice());
+    expect(newOption('enum', rows)).toMatchObject({ label: 'Option 4', value: 'option-4' });
+    expect(newOption('enum', [{ key: 'a', label: 'Option 2', value: 'x' }])).toMatchObject({ label: 'Option 3', value: 'option-3' });
+    expect(optionValueFrom('enum', 'Extra large!', [])).toBe('extra-large');
+    expect(optionValueFrom('enum', 'Small', ['small'])).toBe('small-2');
+    expect(optionValueFrom('enum', '—', [])).toBeNull();
   });
 });
