@@ -1,7 +1,8 @@
 /**
  * The canvas's column grid (#4514): by default the columns fill the site's container as the page lays it out at the
- * preview width (its widest content, its margin to the window's edge as the gutter too), 12, 8 or 4 of them by the
- * width; every size can be set instead, and settings read back from storage keep only what is valid.
+ * preview width (its widest content, within its margin to the window's edge), on the site's own grid (#4899): its
+ * column count, no more than 12, 8 or 4 by the width, and its gutter between columns. Every size can be set instead,
+ * and settings read back from storage keep only what is valid.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,25 +15,31 @@ import {
   onColumnNumber,
   placeColumnGridPopover,
   readGridField,
-  SITE_CONTAINER_FALLBACK,
-  type ColumnGridSettings
+  SITE_GRID_FALLBACK,
+  siteColumns,
+  type ColumnGridSettings,
+  type SiteGrid
 } from '../../src/renderer/src/lib/column-grid';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 
 const settings = (over: Partial<ColumnGridSettings> = {}): ColumnGridSettings => ({ ...COLUMN_GRID_DEFAULTS, ...over });
-const site = { content: 1200, gutter: 40 };
+/** A site with no grid of its own, as a theme without the grid tokens has. */
+const site: SiteGrid = { content: 1200, margin: 40, columns: null, gutter: null };
+/** Foundation's defaults at a desktop width: a 40px page margin, and 12 columns 24px apart. */
+const foundation: SiteGrid = { content: 1200, margin: 40, columns: 12, gutter: 24 };
 
 describe('the column grid', () => {
-  it('fill the site’s content box, centred, with its margin as the gutter, 12 columns on a desktop', () => {
-    const g = columnGridLayout(1280, settings(), site)!;
+  it('fill the site’s content box, centred within its margin, on its own 12 columns and gutter', () => {
+    const g = columnGridLayout(1280, settings(), foundation)!;
     // 1280 less two 40px margins is 1200, the content's widest.
     expect(g.left).toBe(40);
     expect(g.width).toBe(1200);
-    expect(g.gutter).toBe(40);
+    // The gutter between columns is the site's grid gutter, not its 40px page margin.
+    expect(g.gutter).toBe(24);
     expect(g.columns).toHaveLength(12);
-    const col = (1200 - 11 * 40) / 12;
+    const col = (1200 - 11 * 24) / 12;
     expect(g.columns[0]).toEqual({ left: 40, width: col });
-    expect(g.columns[1].left).toBeCloseTo(40 + col + 40);
+    expect(g.columns[1].left).toBeCloseTo(40 + col + 24);
     // The last column ends where the content box does.
     const last = g.columns[11];
     expect(last.left + last.width).toBeCloseTo(1240);
@@ -45,11 +52,11 @@ describe('the column grid', () => {
   });
 
   it('take 8 columns on a tablet and 4 on a phone, the margins taking what the content can’t', () => {
-    const tablet = columnGridLayout(VIEWPORT_PRESETS.tablet, settings(), { content: 1200, gutter: 30 })!;
+    const tablet = columnGridLayout(VIEWPORT_PRESETS.tablet, settings(), { ...site, margin: 30 })!;
     expect(tablet.columns).toHaveLength(8);
     expect(tablet.left).toBe(30);
     expect(tablet.width).toBe(VIEWPORT_PRESETS.tablet - 60);
-    const phone = columnGridLayout(VIEWPORT_PRESETS.phone, settings(), { content: 1200, gutter: 20 })!;
+    const phone = columnGridLayout(VIEWPORT_PRESETS.phone, settings(), { ...site, margin: 20 })!;
     expect(phone.columns).toHaveLength(4);
     expect(phone.width).toBe(350);
     expect([autoColumns(1280), autoColumns(1024), autoColumns(1023), autoColumns(768), autoColumns(767)]).toEqual([12, 12, 8, 8, 4]);
@@ -71,10 +78,46 @@ describe('the column grid', () => {
     expect(flush.columns.map((c) => c.left)).toEqual([0, 250, 500, 750]);
   });
 
-  it('fall back to set sizes where the page has not said', () => {
-    const g = columnGridLayout(1280, settings(), { content: null, gutter: null })!;
-    expect(g.width).toBe(SITE_CONTAINER_FALLBACK.content);
-    expect(g.gutter).toBe(SITE_CONTAINER_FALLBACK.gutter);
+  it('line up with a three-card row laid out on the site’s gutter, edge for edge', () => {
+    // Three cards filling the content box with the grid gutter between them, as Services grid lays them out.
+    const g = columnGridLayout(1280, settings(), foundation)!;
+    const card = (1200 - 2 * 24) / 3;
+    for (const i of [0, 1, 2]) {
+      const first = g.columns[i * 4];
+      const last = g.columns[i * 4 + 3];
+      expect(first.left).toBeCloseTo(40 + i * (card + 24));
+      expect(last.left + last.width).toBeCloseTo(40 + i * (card + 24) + card);
+    }
+  });
+
+  it('take the site’s count at desktop widths, and no more than a narrower width takes', () => {
+    const six = { ...foundation, columns: 6 };
+    expect(columnGridLayout(1280, settings(), six)!.columns).toHaveLength(6);
+    expect(columnGridLayout(VIEWPORT_PRESETS.tablet, settings(), six)!.columns).toHaveLength(6);
+    expect(columnGridLayout(VIEWPORT_PRESETS.phone, settings(), six)!.columns).toHaveLength(4);
+    expect(columnGridLayout(VIEWPORT_PRESETS.tablet, settings(), foundation)!.columns).toHaveLength(8);
+    // A count that is no whole number in range is no count: the width's own is taken.
+    expect([siteColumns(1280, 16), siteColumns(VIEWPORT_PRESETS.tablet, 16), siteColumns(VIEWPORT_PRESETS.phone, 2)]).toEqual([16, 8, 2]);
+    expect([siteColumns(1280, 0), siteColumns(1280, 30), siteColumns(1280, 7.5), siteColumns(1280, null)]).toEqual([12, 12, 12, 12]);
+    // A count set in the grid's settings is taken whatever the site says.
+    expect(columnGridLayout(1280, settings({ columns: 3 }), foundation)!.columns).toHaveLength(3);
+  });
+
+  it('take the site’s gutter changed, its margin unchanged', () => {
+    const g = columnGridLayout(1280, settings(), { ...foundation, gutter: 40, margin: 20 })!;
+    expect(g.gutter).toBe(40);
+    expect(g.left).toBe(40);
+    expect(columnGridLayout(1240, settings(), { ...foundation, margin: 20 })!.left).toBe(20);
+  });
+
+  it('fall back to set sizes where the page has not said, never the margin for the gutter', () => {
+    const g = columnGridLayout(1280, settings(), { content: null, margin: null, columns: null, gutter: null })!;
+    expect(g.width).toBe(SITE_GRID_FALLBACK.content);
+    expect(g.left).toBe((1280 - SITE_GRID_FALLBACK.content) / 2);
+    expect(g.gutter).toBe(SITE_GRID_FALLBACK.gutter);
+    expect(g.columns).toHaveLength(12);
+    // A theme with a page margin but no grid: the columns keep the common gutter, not the 40px margin.
+    expect(columnGridLayout(1280, settings(), site)!.gutter).toBe(SITE_GRID_FALLBACK.gutter);
   });
 
   it('narrow a gutter too wide for its columns, and draw nothing where the margins leave no room', () => {

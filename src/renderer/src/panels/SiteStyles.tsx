@@ -90,6 +90,7 @@ import './SiteStyles.css';
 import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
 import type { Op } from '@shared/ops';
+import { GRID_COLUMNS, GRID_COLUMNS_RANGE, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
 
 /**
  * What the Foundation theme uses each colour for, checked against its base CSS and component styles, so an
@@ -123,6 +124,18 @@ const FOUNDATION_LAYOUT_USES: Record<string, string> = {
   'container.content': 'Widest the page content gets',
   'container.gutter': 'Space between the content and the window edge'
 };
+
+/**
+ * The site grid's styles (#4899), shown together in Layout's Grid group whatever groups the theme files them in, and
+ * what each does: every theme's mean the same.
+ */
+const GRID_USES: Record<string, string> = {
+  [GRID_COLUMNS]: 'Columns sections line up on at desktop widths, fewer on tablets and phones',
+  [GRID_GUTTER]: 'Space between the columns'
+};
+const isGridStyle = (id: string) => Object.hasOwn(GRID_USES, id);
+/** A column count as said in a reset or the review: "12 columns". */
+const columnsText = (v: unknown) => `${String(v ?? '')} ${String(v) === '1' ? 'column' : 'columns'}`;
 
 /** A text style's font when it takes the font of the text around it (`inherit`), as said beside its size and in a reset. */
 const INHERITED_FONT = "the surrounding text's font";
@@ -340,6 +353,55 @@ const clampParts = (v: string): [string, string, string] | null => {
   const m = /^clamp\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)$/.exec(v.trim());
   return m ? [m[1].trim(), m[2].trim(), m[3].trim()] : null;
 };
+
+/**
+ * The site's column count (#4899): a whole number typed in, shown on the canvas as it is typed once it is one the site
+ * can take, and saved as the field is left. Anything else is said under the field and not saved.
+ */
+function ColumnCountControl({
+  value,
+  name,
+  onCommit,
+  onLive
+}: {
+  value: string;
+  name: string;
+  onCommit: (v: string) => void;
+  onLive: (v: string | null) => void;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <div className="ss-size">
+      <span className="ss-num">
+        <DraftInput
+          className="input sm"
+          value={value}
+          ariaLabel={`${name}, a whole number from ${GRID_COLUMNS_RANGE.min} to ${GRID_COLUMNS_RANGE.max}`}
+          check={(s) => {
+            const error = gridColumnsError(s, name);
+            return error ? { message: error } : null;
+          }}
+          onProblem={(p) => setProblem(p?.message ?? null)}
+          onCommit={(s) => {
+            const count = gridColumnsValue(s);
+            if (count === null) return false;
+            onCommit(count);
+          }}
+          onLive={(s) => onLive(gridColumnsValue(s))}
+          onRevert={() => onLive(null)}
+        />
+        <span className="ss-unit">columns</span>
+      </span>
+      {problem && (
+        <div className="ss-size-note">
+          <span className="ss-size-error" role="alert">
+            {problem}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * A length as an owner edits it: one pixel field for a fixed size; for a size that scales with the window,
@@ -1587,6 +1649,8 @@ export function SiteStyles() {
   // colours are colours like any other, in Colors as well.
   const buttonIds = buttonOnlyIds(themeButtons);
   const listed = (g: TokenDef['group']) => group(g).filter((t) => !buttonIds.includes(t.id));
+  /** A Layout group's rows: the site grid's styles have a group of their own there, Grid, whatever group they are filed in. */
+  const layoutListed = (g: TokenDef['group']) => listed(g).filter((t) => !isGridStyle(t.id));
   /** Take a suggested text color: one change of its own, refused if the project moved on while the author chose. */
   const chooseReadable = (s: ForegroundSuggestion, trigger: HTMLElement) => {
     const label = byId(s.token)?.label ?? s.token;
@@ -1802,6 +1866,7 @@ export function SiteStyles() {
     if (buttonIds.includes(id))
       return `Buttons: ${id === themeButtons.radius ? 'Corners' : id === themeButtons.text ? 'Label' : 'Secondary edge width'}`;
     const t = byId(id);
+    if (isGridStyle(id)) return `Grid: ${t?.label ?? id}`;
     const g = LAYOUT_GROUPS.find((x) => x.group === t?.group);
     return g ? `${g.label}: ${t?.label}` : (t?.label ?? id);
   };
@@ -1842,8 +1907,8 @@ export function SiteStyles() {
     return [
       {
         what: t.group === 'color' && dual ? 'light' : '',
-        now: show(t.group, null, t.value),
-        was: show(t.group, null, themeValue(id)),
+        now: id === GRID_COLUMNS ? columnsText(t.value) : show(t.group, null, t.value),
+        was: id === GRID_COLUMNS ? columnsText(themeValue(id)) : show(t.group, null, themeValue(id)),
         ...colorsOf
       }
     ];
@@ -2380,7 +2445,9 @@ export function SiteStyles() {
     );
   };
 
-  const layoutRow = (g: TokenDef['group'], t: TokenDef, groupMax: number) => {
+  /** One Layout row; `cssKey` names the heading whose Edit as CSS switch it follows (its group's, or Grid's). */
+  const layoutRow = (g: TokenDef['group'], t: TokenDef, groupMax: number, cssKey: string = g) => {
+    const asCss = cssGroups.has(cssKey);
     // A style that follows another is drawn and described with the value it follows.
     const value = resolvedText(tokens, t.id);
     const ref = refOf(t.value);
@@ -2389,8 +2456,8 @@ export function SiteStyles() {
     const size = px ?? clampRange(value)?.[1] ?? 0;
     const bg = hex('color.background') || undefined;
     const card = hex('color.surface') || '#fff';
-    const noun = { space: 'spacing', radius: 'corner', shadow: 'shadow' }[g as string];
-    const desc = theme.id.startsWith('foundation') ? FOUNDATION_LAYOUT_USES[t.id] : undefined;
+    const noun = isGridStyle(t.id) ? undefined : { space: 'spacing', radius: 'corner', shadow: 'shadow' }[g as string];
+    const desc = isGridStyle(t.id) ? GRID_USES[t.id] : theme.id.startsWith('foundation') ? FOUNDATION_LAYOUT_USES[t.id] : undefined;
     const name = noun ? `${t.label} ${noun}` : t.label;
     let preview: ReactNode = null;
     // Spacing and widths are drawn to scale within their group, so the steps read as a progression.
@@ -2437,7 +2504,7 @@ export function SiteStyles() {
         </span>
       );
     const wide =
-      !!follows || g === 'border' || !!clampRange(value) || cssGroups.has(g) || (g !== 'shadow' && px === null && value.length > 12);
+      !!follows || g === 'border' || !!clampRange(value) || asCss || (g !== 'shadow' && px === null && value.length > 12);
     const commit = (v: string) => set(t.id, v);
     const typed = (v: string | null) => live(t.id, v);
     return (
@@ -2492,9 +2559,9 @@ export function SiteStyles() {
             )}
           </div>
         ) : g === 'border' ? (
-          <BorderControl value={value} name={name} colors={colors} onCommit={commit} onLive={typed} asCss={cssGroups.has(g)} />
+          <BorderControl value={value} name={name} colors={colors} onCommit={commit} onLive={typed} asCss={asCss} />
         ) : g === 'shadow' ? (
-          <ShadowControl value={value} name={name} onCommit={commit} onLive={typed} css={cssGroups.has(g)} />
+          <ShadowControl value={value} name={name} onCommit={commit} onLive={typed} css={asCss} />
         ) : (
           <SizeControl
             value={value}
@@ -2503,9 +2570,88 @@ export function SiteStyles() {
             onLive={typed}
             cssToggle={false}
             negative={g === 'space'}
-            css={cssGroups.has(g)}
+            css={asCss}
           />
         )}
+      </div>
+    );
+  };
+
+  /** A Layout group's heading, with its one Edit as CSS switch, always at the right: every Layout group the same. */
+  const layoutHead = (key: string, label: string) => (
+    <div className="ss-group-label ss-group-head">
+      <span>{label}</span>
+      <button
+        className="link-btn ss-css-toggle"
+        onClick={() =>
+          setCssGroups((prev) => {
+            const next = new Set(prev);
+            if (!next.delete(key)) next.add(key);
+            return next;
+          })
+        }
+      >
+        {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
+        {cssGroups.has(key) ? (key === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
+        <span className="sr-only"> for {label.toLowerCase()}</span>
+      </button>
+    </div>
+  );
+
+  /** The site's column count (#4899): a whole number of its own, its sample the columns themselves. */
+  const columnsRow = (t: TokenDef) => {
+    const value = resolvedText(tokens, t.id);
+    const shown = gridColumnsValue(value);
+    return (
+      <div className={`ss-token${changed(t.id) ? ' set' : ''}`} key={t.id} data-ss-row data-token-id={t.id}>
+        <div className="ss-token-label">
+          <span className="ss-preview" aria-hidden="true">
+            <span className="ss-columns">
+              {Array.from({ length: shown === null ? 0 : Number(shown) }, (_, i) => (
+                <i key={i} />
+              ))}
+            </span>
+          </span>
+          <span className="ss-token-text">
+            <span className="ss-name">
+              <NameWithReset
+                label={t.label}
+                reset={
+                  changed(t.id) && (
+                    <ResetDot
+                      label={t.label}
+                      theme={`count, ${columnsText(themeValue(t.id))}`}
+                      from={resetFrom(t.id)}
+                      onReset={() => reset(t.id)}
+                    />
+                  )
+                }
+              />
+            </span>
+            <span className="ss-desc">{GRID_USES[t.id]}</span>
+          </span>
+        </div>
+        <ColumnCountControl value={value} name={t.label} onCommit={(v) => set(t.id, v)} onLive={(v) => live(t.id, v)} />
+      </div>
+    );
+  };
+
+  /**
+   * The site grid (#4899): its column count and the space between its columns, together whatever groups the theme
+   * files them in (the count with the page widths, the gutter with the spacing sizes). None for a theme without one.
+   */
+  const gridGroup = () => {
+    const columns = byId(GRID_COLUMNS);
+    const gutter = byId(GRID_GUTTER);
+    if (!columns && !gutter) return null;
+    // The gutter's measure is drawn on the scale of the sizes it is filed with, the spacing sizes.
+    const spacing = gutter ? group(gutter.group) : [];
+    const max = Math.max(...spacing.map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0));
+    return (
+      <div className="ss-group" key="grid" role="group" aria-label="Grid">
+        {layoutHead('grid', 'Grid')}
+        {columns && columnsRow(columns)}
+        {gutter && layoutRow(gutter.group, gutter, max, 'grid')}
       </div>
     );
   };
@@ -3333,35 +3479,17 @@ export function SiteStyles() {
     'tok-buttons': hasButtons ? <div className="ss-pane-body">{buttonsBody()}</div> : null,
     'tok-layout': (
       <div className="ss-pane-body">
-        {LAYOUT_GROUPS.filter(({ group: g }) => listed(g).length).map(({ group: g, label }) => {
-          const max = Math.max(
-            ...listed(g).map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0)
-          );
-          return (
+        {LAYOUT_GROUPS.flatMap(({ group: g, label }) => {
+          const rows = layoutListed(g);
+          const max = Math.max(...rows.map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0));
+          const own = rows.length ? (
             <div className="ss-group" key={g} role="group" aria-label={label}>
-              <div className="ss-group-label ss-group-head">
-                <span>{label}</span>
-                {/* One switch per group, on its heading, always at the right: every Layout group the same. */}
-                {
-                  <button
-                    className="link-btn ss-css-toggle"
-                    onClick={() =>
-                      setCssGroups((prev) => {
-                        const next = new Set(prev);
-                        if (!next.delete(g)) next.add(g);
-                        return next;
-                      })
-                    }
-                  >
-                    {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
-                    {cssGroups.has(g) ? (g === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
-                    <span className="sr-only"> for {label.toLowerCase()}</span>
-                  </button>
-                }
-              </div>
-              {listed(g).map((t) => layoutRow(g, t, max))}
+              {layoutHead(g, label)}
+              {rows.map((t) => layoutRow(g, t, max))}
             </div>
-          );
+          ) : null;
+          // The site grid sits beside the page widths: the columns the content is laid out on inside them.
+          return g === 'container' ? [own, gridGroup()] : [own];
         })}
       </div>
     ),

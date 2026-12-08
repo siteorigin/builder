@@ -71,6 +71,7 @@ import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 import { siteKeyTooLong } from '@shared/form-contract';
+import { isGroupValue } from '@shared/site-grid';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -885,17 +886,18 @@ export function normalizeTokenRef(group: string, v: unknown, state: ProjectState
         : undefined;
   if (id === undefined)
     fail(
-      `${label}: expected a ${group} token, such as { "token": "${declaredTokens(state).find((t) => t.group === group)?.id ?? `${group}.name`}" }.`
+      `${label}: expected a ${group} token, such as { "token": "${declaredTokens(state).find((t) => isGroupValue(t, group))?.id ?? `${group}.name`}" }.`
     );
   if (stored && typeof stored === 'object' && (stored as { token?: unknown }).token === id) return { token: id };
   const t = declaredTokens(state).find((x) => x.id === id);
   const choices = () =>
     declaredTokens(state)
-      .filter((x) => x.group === group)
+      .filter((x) => isGroupValue(x, group))
       .map((x) => x.id)
       .join(', ');
   if (!t) fail(`${label}: there is no token "${id.slice(0, 60)}". Use one of: ${choices()}.`);
   if (t.group !== group) fail(`${label}: "${t.label}" is a ${t.group} token; choose a ${group} token (${choices()}).`);
+  if (!isGroupValue(t, group)) fail(`${label}: "${t.label}" is the site's column count, not a ${group} size; choose one of: ${choices()}.`);
   return { token: id };
 }
 

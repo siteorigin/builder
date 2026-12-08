@@ -10,6 +10,7 @@ import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { styleSelection, type ReachChoice } from './style-copy';
 import { treeFor } from '@shared/model';
+import { isGroupValue } from '@shared/site-grid';
 
 export type SpacingSide = 'top' | 'bottom' | 'left' | 'right';
 export type SpacingBox = 'padding' | 'margin';
@@ -175,7 +176,7 @@ export function restLabel(
 /** The site styles of one group a drag snaps to, with the CSS variable the page holds each one's size in. */
 export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ token: string; label: string; cssVar: string }> {
   return effectiveTokens(state)
-    .filter((t) => t.group === group)
+    .filter((t) => isGroupValue(t, group))
     .map((t) => ({ token: t.id, label: t.label, cssVar: tokenVar(t.id) }));
 }
 
@@ -183,7 +184,7 @@ export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ tok
 export const groupSignature = (state: ProjectState, group: TokenGroup) =>
   JSON.stringify(
     effectiveTokens(state)
-      .filter((t) => t.group === group)
+      .filter((t) => isGroupValue(t, group))
       .map((t) => [t.id, t.value])
   );
 

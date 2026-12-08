@@ -98,11 +98,15 @@ export interface SiteGrid {
  *  theme without a grid of its own gets this gutter, never its page margin: the two are different spaces. */
 export const SITE_GRID_FALLBACK = { content: 1200, margin: 24, gutter: 24 } as const;
 
-/** The site's count at `width`: its own, when it has a whole one in range, as many as the width takes at most. */
+/**
+ * The site's count at `width`: its own, when it has a whole one in range, at desktop widths, and on a tablet or phone
+ * no more than autoColumns gives the width, as sections narrow the site's grid there themselves.
+ */
 export function siteColumns(width: number, own: number | null): number {
   const auto = autoColumns(width);
   const { min, max } = COLUMN_GRID_LIMITS.columns;
-  return own !== null && Number.isInteger(own) && own >= min && own <= max ? Math.min(own, auto) : auto;
+  if (own === null || !Number.isInteger(own) || own < min || own > max) return auto;
+  return scopeForWidth(width) === 'desktop' ? own : Math.min(own, auto);
 }
 
 export interface ColumnGridLayout {

@@ -17,6 +17,7 @@ import { variantOptions } from '@shared/variants';
 import { childLists } from './tree';
 import { boundSchema, stateActionRuns } from './schema';
 import type { Diagnostic } from './diagnostics';
+import { isGroupValue } from '@shared/site-grid';
 
 /**
  * Static checks that a project component is built to be reused: what a placement should choose (its words, pictures
@@ -157,7 +158,7 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
     out.push({ severity: 'warning', code, message: `${def.name}: ${message}`, owner, nodeId: n.id, site: JSON.stringify([n.id, ...site]) });
 
   const resolved = resolveTokens(tokens);
-  const ofGroups = (groups: readonly TokenGroup[]) => resolved.filter(({ t }) => groups.includes(t.group));
+  const ofGroups = (groups: readonly TokenGroup[]) => resolved.filter(({ t }) => groups.some((g) => isGroupValue(t, g)));
   /** A node's own styles and those its variants give it, scope by scope. */
   const variantStyles = new Map<string, ResponsiveStyles[]>();
   for (const { option } of variantOptions(def))

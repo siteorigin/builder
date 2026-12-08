@@ -198,6 +198,7 @@ import {
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
+import { GRID_COLUMNS } from '@shared/site-grid';
 export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
@@ -3164,7 +3165,16 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
         const groups: readonly string[] =
           style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
         const group = groupOf.get(token);
-        if (group === 'container' && style.containerTokens && !style.containerTokens.includes(token))
+        if (token === GRID_COLUMNS)
+          out.push({
+            severity: 'error',
+            code: 'TOKEN_GROUP',
+            message: `${label}: ${style.label} uses the site's column count "${token}", which is a number of columns, not a size.`,
+            owner,
+            nodeId,
+            site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+          });
+        else if (group === 'container' && style.containerTokens && !style.containerTokens.includes(token))
           out.push({
             severity: 'error',
             code: 'TOKEN_GROUP',

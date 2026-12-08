@@ -1,0 +1,42 @@
+/**
+ * The site grid (#4899): the column count sections lay out on at desktop width and the space between those columns,
+ * two core tokens every theme defines (CORE_TOKEN_IDS). Neither has a group of its own: a theme files the count with
+ * the page widths (`container`) and the gutter with the spacing sizes (`space`). The gutter is a spacing size like any
+ * other, offered wherever one is; the count is no length, so it is never offered or taken as one, and its value is a
+ * whole number in range. Pure, so the engine, the pack loader and the editor share it.
+ */
+
+/** The site's column count, as `--so-grid-columns`. */
+export const GRID_COLUMNS = 'grid.columns';
+/** The space between the site's columns, as `--so-grid-gutter`. */
+export const GRID_GUTTER = 'grid.gutter';
+/** The counts a site's grid may have. */
+export const GRID_COLUMNS_RANGE = { min: 1, max: 24 } as const;
+
+/** A column count as stored: digits alone, or a whole number, in range; null for anything else. */
+export function gridColumnsValue(v: unknown): string | null {
+  const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+  if (!/^\d{1,3}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= GRID_COLUMNS_RANGE.min && n <= GRID_COLUMNS_RANGE.max ? String(n) : null;
+}
+
+/** Why a value is no column count, for `label`; null when it is one. */
+export function gridColumnsError(v: unknown, label = 'Grid columns'): string | null {
+  if (gridColumnsValue(v) !== null) return null;
+  const shown = typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, 60) : '';
+  const { min, max } = GRID_COLUMNS_RANGE;
+  return `${shown ? `"${shown}" is not a column count for ${label}.` : `${label} needs a column count.`} Use a whole number from ${min} to ${max}, such as 12.`;
+}
+
+/**
+ * Whether a site style of `group` can stand for that group's values: in a menu, a property's choices, a drag's scale
+ * or a link. The site's column count is filed with the page widths but is no width.
+ */
+export const isGroupValue = (t: { id: string; group: string }, group: string): boolean => t.group === group && t.id !== GRID_COLUMNS;
+
+/**
+ * Whether a style named `id` can be one of `group`'s by its name alone, where no table of the site's styles says what
+ * it is: a name starting with the group's (`space.lg`), or the grid gutter as a spacing size.
+ */
+export const namedInGroup = (id: string, group: string): boolean => id.startsWith(`${group}.`) || (id === GRID_GUTTER && group === 'space');

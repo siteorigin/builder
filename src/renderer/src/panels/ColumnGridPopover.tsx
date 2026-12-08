@@ -13,10 +13,10 @@ type Typed = Sized | 'opacity';
 
 /** Each size's field, in the order the popover shows them, with what an empty field follows. */
 const SIZES: Array<{ key: Sized; label: string; unit?: string; empty: string }> = [
-  { key: 'columns', label: 'Columns', empty: 'Empty: 12 at desktop widths, 8 at tablet widths and 4 at phone widths.' },
+  { key: 'columns', label: 'Columns', empty: 'Empty: the site’s own count, from Site styles › Layout, with at most 8 at tablet widths and 4 at phone widths.' },
   { key: 'maxWidth', label: 'Max width', unit: 'px', empty: 'Empty: the widest the site’s content gets.' },
   { key: 'margin', label: 'Margin', unit: 'px', empty: 'Empty: the site’s space between the content and the window edge.' },
-  { key: 'gutter', label: 'Gutter', unit: 'px', empty: 'Empty: the same as the site’s margin.' }
+  { key: 'gutter', label: 'Gutter', unit: 'px', empty: 'Empty: the site’s space between columns, from Site styles › Layout.' }
 ];
 
 /** The quick column counts (#4895): the site's own count for the width, or one of the common grids. */
@@ -221,7 +221,7 @@ export function ColumnGridPopover() {
               className="input"
               inputMode="numeric"
               value={draft[key]}
-              placeholder={key === 'columns' ? 'Auto' : 'From the site'}
+              placeholder="From the site"
               onChange={(e) => type(key, e.target.value)}
             />
           </Field>

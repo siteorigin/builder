@@ -30,6 +30,7 @@ import type {
   TokenValue
 } from './types';
 import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } from './types';
+import { isGroupValue, namedInGroup } from './site-grid';
 
 /**
  * The finite set of visual style properties the editor and AI can set.
@@ -2271,7 +2272,7 @@ export function menuTokens(
 ): TokenDef[] {
   const groups = Array.isArray(group) ? group : group ? [group] : [];
   return tokens.filter((t) => {
-    if (!groups.includes(t.group) || hides?.includes(t.group) || hides?.includes(t.id)) return false;
+    if (!groups.some((g) => isGroupValue(t, g)) || hides?.includes(t.group) || hides?.includes(t.id)) return false;
     // A theme's secondary button edge width (BUTTON_SECONDARY_EDGE_WIDTH, button-styles) is a length only to draw that
     // edge: never a gap, padding or margin to offer.
     if (t.id === 'space.button-secondary-edge') return false;
@@ -2804,7 +2805,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
     const groups = Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
-    if (!groups.some((g) => value.token.startsWith(g + '.')))
+    if (!groups.some((g) => namedInGroup(value.token, g)))
       return `${def.label} needs a ${groups.join(' or ')} token, not "${value.token}".`;
     if (def.containerTokens && value.token.startsWith('container.') && !def.containerTokens.includes(value.token))
       return `${def.label} takes ${def.containerTokens.join(' or ')} from the container styles, not "${value.token}": a page width as padding would push the page sideways. Use Max width for page widths.`;

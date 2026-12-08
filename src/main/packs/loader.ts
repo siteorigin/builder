@@ -46,6 +46,7 @@ import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
+import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError } from '@shared/site-grid';
 
 /**
  * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
@@ -508,6 +509,16 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
     (m.media ?? []).map((x) => x.id)
   );
   const tokenIds = new Set(m.tokens.map((t) => t.id));
+  // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it: a theme
+  // that leaves it out is drawn on the editor's own count.
+  const columns = m.tokens.find((t) => t.id === GRID_COLUMNS);
+  if (columns) {
+    if (columns.group !== 'container') refuse(`The theme files ${GRID_COLUMNS} with its ${columns.group} styles; it is a page width.`);
+    const problem = gridColumnsError(columns.value, columns.label);
+    if (problem) refuse(problem);
+  }
+  const gutter = m.tokens.find((t) => t.id === GRID_GUTTER);
+  if (gutter && gutter.group !== 'space') refuse(`The theme files ${GRID_GUTTER} with its ${gutter.group} styles; it is a spacing size.`);
   const refs = (where: string, v: unknown, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
     if (typeof v === 'string') {
       const r = CONTENT_REF_RE.exec(v);
@@ -558,8 +569,11 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
   }
   for (const l of m.collectionLayouts ?? []) tree(`Collection layout ${l.name}`, l.tree);
   for (const v of m.styleVariations ?? [])
-    for (const id of Object.keys(v.tokens))
+    for (const id of Object.keys(v.tokens)) {
       if (!tokenIds.has(id)) refuse(`Style variation ${v.name} sets "${id}", which the pack does not define.`);
+      const problem = id === GRID_COLUMNS ? gridColumnsError(v.tokens[id], `style variation ${v.name}`) : null;
+      if (problem) refuse(problem);
+    }
   const layouts = new Set((m.pageLayouts ?? []).map((l) => l.id));
   const variations = new Set((m.styleVariations ?? []).map((v) => v.id));
   const collectionLayouts = new Map((m.collectionLayouts ?? []).map((l) => [l.id, l]));
