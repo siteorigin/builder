@@ -53,6 +53,22 @@ describe('the Match site grid preset', () => {
     ]);
   });
 
+  it('folds a custom grid-column under a stronger start into the line it leaves, and a custom start over a span plainly', () => {
+    const fold = (styles: ResponsiveStyles[]) => flattenStyles(styles.map((st, i) => ({ styles: st, strength: i + 1 })));
+    expect(fold([{ base: { customCss: 'grid-column: --edge' } }, { base: { columnStart: '2' } }]).desktop).toEqual({
+      columnStart: '2',
+      customCss: 'grid-column-end: --edge'
+    });
+    // The span's clamp measures from the start it was set with, which the custom start replaces: written plainly.
+    expect(
+      fold([
+        { base: { customCss: 'grid-column: 2 / 5' } },
+        { desktop: { columnStart: '4', columnSpan: '3' } },
+        { desktop: { customCss: 'grid-column-start: 2' } }
+      ]).desktop
+    ).toEqual({ columnSpan: '3', columnStart: '4', customCss: 'grid-column-start: 2; grid-column-end: span 3' });
+  });
+
   it('names a grid’s items through the boxes that lay out as none', () => {
     expect(gridItemsSelector('.g')).toBe('.g > *, .g > picture > img');
     // A converted component's stylesheet takes each one whole as global.

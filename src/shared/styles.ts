@@ -3057,16 +3057,20 @@ const clampedLine = (n: number) => `min(${n}, var(${GRID_CAP_VAR}, ${n}))`;
 /** A span of `n` that ends by the matched grid's last line, whatever line it starts on, and always takes one column. */
 const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - var(${COLUMN_FROM_VAR}, 1)))`;
 
+/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name. */
+const PLAIN_LINE = /^(-?[1-9]\d*|span [1-9]\d*|auto|-?-?[a-z_][\w-]*)$/i;
 /**
- * A custom `grid-column` declaration as its two longhands, or null for one this cannot read (more than one slash, or
- * importance). One value alone ends at `auto`, or at the same name for a named line, as the shorthand reads it.
+ * A custom `grid-column` declaration as its two longhands, or null for one this does not read plainly (importance, a
+ * function, a line 0 the browser drops the whole shorthand for). One name alone ends at the same name, as the
+ * shorthand reads it; any other single value ends at `auto`.
  */
 function splitLines(decl: string): string[] | null {
-  const value = decl.slice(decl.indexOf(':') + 1).trim();
-  if (/!\s*important/i.test(value)) return null;
-  const parts = value.split('/').map((s) => s.trim());
-  if (parts.length > 2 || parts.some((s) => !s)) return null;
-  const [start, end = /^-?[a-z_][\w-]*$/i.test(start) && !/^(auto|span)$/i.test(start) ? start : 'auto'] = parts;
+  const parts = decl
+    .slice(decl.indexOf(':') + 1)
+    .split('/')
+    .map((s) => s.trim());
+  if (parts.length > 2 || !parts.every((v) => PLAIN_LINE.test(v))) return null;
+  const [start, end = /^(auto|span .*|-?\d+)$/i.test(start) ? 'auto' : start] = parts;
   return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
 }
 
@@ -4038,7 +4042,9 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         // A grid-column under a stronger start or span keeps only the line they leave it, as a longhand of its own,
         // so theirs stay as written: held to a matched grid's columns (#4902), which a number in custom CSS is not.
         const lines =
-          p === 'grid-column' && under.every((n) => n.prop === 'columnStart' || n.prop === 'columnSpan') ? splitLines(decl) : null;
+          p === 'grid-column' && under.length && under.every((n) => n.prop === 'columnStart' || n.prop === 'columnSpan')
+            ? splitLines(decl)
+            : null;
         if (lines) {
           const taken = new Set(under.flatMap(names));
           written.push(...lines.filter((d) => !taken.has(d.slice(0, d.indexOf(':')))));
@@ -4052,6 +4058,11 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
         if (again.length < replayed.length) continue;
         written.push(decl, ...again);
+        // A custom start over the start a weaker span is held from: the span written again plainly after it, as its
+        // clamp would measure from the line the custom CSS replaced (#4902).
+        const spanWon = String(wonAt.get('columnSpan') ?? '').trim();
+        if (p === 'grid-column-start' && !again.length && wonAt.has('columnStart') && /^\d+$/.test(spanWon))
+          written.push(`grid-column-end: span ${spanWon}`);
       }
     }
     // Beneath stays in force, and the result is written over it: where a weaker property of the result would now beat
