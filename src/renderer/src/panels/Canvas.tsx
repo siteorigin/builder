@@ -5,7 +5,7 @@ import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { spacingTarget } from '../lib/spacing-drag';
+import { handlesTarget } from '../lib/spacing-drag';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -2465,11 +2465,15 @@ export function Canvas() {
     if (!st) return;
     // With timing marks on, the page times its measuring too (the `canvas` scenario).
     const part = shownStylePart(s);
+    const sizing = s.selection ? handlesTarget(st, s.selection, chosenReach) : null;
+    const selected = descFor(s.selection);
     post('track', {
-      selected: descFor(s.selection),
+      selected,
       ...(part ? { part } : {}),
       // A size handle's drag on a list's item changes every item, unless that item alone is chosen: the page tries it so.
-      ...(s.selection && spacingTarget(st, s.selection, chosenReach)?.everyItem ? { sizeEvery: true } : {}),
+      ...(sizing?.everyItem ? { sizeEvery: true } : {}),
+      // A code placement's part is measured for its size handles only where it declares a size of its own (#4900).
+      ...(sizing && selected?.part ? { sizePart: true } : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -5073,16 +5077,18 @@ export function Canvas() {
       ? columnGridLayout(viewport, gridSettings, gridSizes)
       : null;
   const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea, stylePart }: OverlayState) => {
-    // The page's report must be for this selection: one from before it changed measured something else.
-    // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
+    // The page's report must be for this selection: one from before it changed measured something else. A code
+    // component's marked part is measured only where it declares a size of its own (#4900), and a report for its
+    // placement, another part or another item of it is never one for the part.
     const spaceFor =
       !!spacing &&
       !!spaceDesc &&
-      !spaceDesc.part &&
       spaceDesc.slot === undefined &&
       spacing.desc.ctx === spaceDesc.ctx &&
       spacing.desc.node === spaceDesc.node &&
-      spacing.desc.items === spaceDesc.items;
+      spacing.desc.items === spaceDesc.items &&
+      (spacing.desc.part ?? '') === (spaceDesc.part ?? '') &&
+      (spacing.desc.partItem ?? '') === (spaceDesc.partItem ?? '');
     // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
     const selRtl = spaceFor && !!spacing?.rtl;
     // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
@@ -5587,8 +5593,8 @@ export function Canvas() {
                   </span>
                 );
               })}
-              {/* A Style panel spacing row's sides, under the handles. */}
-              {selBoxes.length > 0 && spaceFor && !!state && !reorder && !dragging && (
+              {/* A Style panel spacing row's sides, under the handles. A code component's part has size handles alone. */}
+              {selBoxes.length > 0 && spaceFor && !spaceDesc?.part && !!state && !reorder && !dragging && (
                 <SpacingHints
                   state={state}
                   selection={selection!}
@@ -5604,7 +5610,16 @@ export function Canvas() {
               {spaceShown && (
                 <SpacingHandles
                   // A drag belongs to one selection, at one size, zoom and page: any change ends it.
-                  key={JSON.stringify([session, pageId, refKey(selection!), selection!.itemPath ?? [], styleScope, viewport, z])}
+                  key={JSON.stringify([
+                    session,
+                    pageId,
+                    refKey(selection!),
+                    selection!.partId ?? '',
+                    selection!.itemPath ?? [],
+                    styleScope,
+                    viewport,
+                    z
+                  ])}
                   state={state!}
                   selection={selection!}
                   desc={spaceDesc!}

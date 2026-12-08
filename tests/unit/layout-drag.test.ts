@@ -10,6 +10,7 @@ import {
   draggedSize,
   groupSignature,
   groupTokens,
+  handlesTarget,
   spacingOp,
   spacingTarget,
   type SpaceStop,
@@ -31,10 +32,13 @@ import {
   hitHalves,
   planCorner,
   planGap,
+  planRatio,
   planSizeHeight,
   planSizeWidth,
   planSplit,
   planWidth,
+  ratioDragValue,
+  ratioLabel,
   sameSplit,
   shownShares,
   sizeDecls,
@@ -585,7 +589,8 @@ describe('size handles: a box’s width and height by its edges, an image’s by
         content: false,
         ...size,
         anchorMax: size.anchorMax !== undefined ? size.anchorMax : size.anchor !== undefined ? size.anchor : 'left',
-        riseMin: size.riseMin !== undefined ? size.riseMin : size.rise !== undefined ? size.rise : 'top'
+        riseMin: size.riseMin !== undefined ? size.riseMin : size.rise !== undefined ? size.rise : 'top',
+        riseRatio: size.riseRatio !== undefined ? size.riseRatio : null
       },
       ...over
     });
@@ -1190,6 +1195,65 @@ describe('size handles: a box’s width and height by its edges, an image’s by
     const { s: withIt, t } = withSection();
     expect(sizeKind(withIt, t)).toBe('other');
   });
+
+  it('takes a code component’s part for a picture where it declares a shape of its own (#4900)', () => {
+    const s = fresh();
+    const hero = placed(s, 'hero.split');
+    const media = handlesTarget(s, partRef(s, hero, 'media'))!;
+    const container = handlesTarget(s, partRef(s, hero, 'container'))!;
+    expect(sizeKind(s, media)).toBe('image');
+    expect(sizeKind(s, container)).toBe('other');
+  });
+
+  it('sets a picture’s shape by its bottom edge where it declares Aspect ratio and no height (#4900)', () => {
+    const s = fresh();
+    const media = handlesTarget(s, partRef(s, placed(s, 'hero.split'), 'media'))!;
+    const shaped = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top' });
+    expect(planRatio(media, 'base', 'desktop', shaped, EDGES)).toEqual({
+      property: 'aspectRatio',
+      label: 'Aspect ratio',
+      factor: 1,
+      start: { w: 400, h: 300 },
+      tall: { least: 0, most: Infinity }
+    });
+    // Centred top to bottom, its bottom moves half as far; its min and max heights hold it.
+    expect(
+      planRatio(
+        media,
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'middle', minHeight: 100, maxHeight: 500 }),
+        EDGES
+      )
+    ).toMatchObject({ factor: 2, tall: { least: 100, most: 500 } });
+    // Where a shape of its own does not move its bottom, or it offers none, there is no handle.
+    expect(planRatio(media, 'base', 'desktop', sized({}, { riseRatio: null }), EDGES)).toBeNull();
+    expect(planRatio(element(['height']), 'base', 'desktop', shaped, EDGES)).toBeNull();
+    // An edit for another size than the canvas shows, or a shape set for the size shown under All sizes, shows nothing.
+    expect(planRatio(media, 'tablet', 'desktop', shaped, EDGES)).toBeNull();
+    expect(planRatio({ ...media, styles: { desktop: { aspectRatio: '1/1' } } }, 'base', 'desktop', shaped, EDGES)).toBeNull();
+  });
+
+  it('writes the shape a dragged bottom edge makes, snapped to a common one (#4900)', () => {
+    const plan = {
+      property: 'aspectRatio' as const,
+      label: 'Aspect ratio',
+      factor: 1 as const,
+      start: { w: 480, h: 360 },
+      tall: { least: 0, most: Infinity }
+    };
+    expect(ratioDragValue(plan, 272, false)).toEqual({ value: '16/9', px: 270, height: 270, shape: '16:9' });
+    expect(ratioDragValue(plan, 478, false)).toEqual({ value: '1/1', px: 480, height: 480, shape: 'Square' });
+    // Exact (Alt or Option), the shape the pointer makes, at its smallest.
+    expect(ratioDragValue(plan, 272, true)).toEqual({ value: '30/17', px: 272, height: 272 });
+    expect(ratioDragValue(plan, 400, false)).toEqual({ value: '6/5', px: 400, height: 400 });
+    // Its min and max heights hold it, and a shape past them is not snapped to.
+    const held = { ...plan, tall: { least: 300, most: 420 } };
+    expect(ratioDragValue(held, 100, false)).toEqual({ value: '8/5', px: 300, height: 300 });
+    expect(ratioDragValue(held, 476, false)).toEqual({ value: '8/7', px: 420, height: 420 });
+    expect(ratioLabel(plan)(ratioDragValue(plan, 272, false))).toBe('480 × 270, 16:9');
+    expect(sizeDecls('aspectRatio', ratioDragValue(plan, 272, false))).toEqual([['aspect-ratio', '16/9']]);
+  });
 });
 
 describe('planSplit: column dividers', () => {
@@ -1719,6 +1783,7 @@ describe('layoutOf: the selected box’s layout from the page', () => {
       anchorMax: 'center',
       rise: 'top',
       riseMin: 'middle',
+      riseRatio: 'top',
       autoHeight: true,
       minHeight: 120,
       maxHeight: 400,
@@ -1741,6 +1806,7 @@ describe('layoutOf: the selected box’s layout from the page', () => {
     expect(layoutOf({ ...report, size: { ...size, rise: 'bottom' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, anchorMax: 'top' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, riseMin: 'left' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, riseRatio: 'left' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, maxHeight: -1 } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, shapeBy: 'height' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, shapeBy: null } })?.size).toMatchObject({ shapeBy: null });

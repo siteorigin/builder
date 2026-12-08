@@ -131,7 +131,8 @@ export interface FrameLayout {
    * What its size handles need (#4896): the side that stays put as its width changes (`center` where both move; null
    * where the page could move either, or a grid's item, which its area sizes), and as its max width does
    * (`anchorMax`); which way its bottom goes as its height changes (`top` where the top holds, `middle` where both
-   * edges move; null where the bottom holds), and as its min height does (`riseMin`); whether its height
+   * edges move; null where the bottom holds), as its min height does (`riseMin`), and as an aspect ratio of its own
+   * does at the width it has (`riseRatio`, #4900); whether its height
    * is its content's as authored (`auto`), its min height in pixels (0 for none, null for one the page works out from
    * something else, such as a percentage), its max height (null for none, or with `unknownMaxHeight` for one the page
    * works out from something else), what keeps its shape as its width changes (`shapeBy`: its `width` alone, a `ratio`
@@ -142,6 +143,7 @@ export interface FrameLayout {
     anchorMax: SizeAnchor | null;
     rise: SizeRise | null;
     riseMin: SizeRise | null;
+    riseRatio: SizeRise | null;
     autoHeight: boolean;
     minHeight: number | null;
     maxHeight: number | null;
@@ -242,7 +244,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
   const sized =
     z &&
     [z.anchor, z.anchorMax].every((a) => a === null || ANCHORS.includes(a)) &&
-    [z.rise, z.riseMin].every((a) => a === null || RISES.includes(a)) &&
+    [z.rise, z.riseMin, z.riseRatio].every((a) => a === null || RISES.includes(a)) &&
     (z.minHeight === null || size(z.minHeight)) &&
     (z.maxHeight === null || size(z.maxHeight)) &&
     (z.shapeBy === null || z.shapeBy === 'width' || z.shapeBy === 'ratio')
@@ -252,6 +254,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
           anchorMax: width ? (z.anchorMax as SizeAnchor | null) : null,
           rise: z.rise as SizeRise | null,
           riseMin: z.riseMin as SizeRise | null,
+          riseRatio: z.riseRatio as SizeRise | null,
           autoHeight: z.autoHeight === true,
           minHeight: z.minHeight as number | null,
           maxHeight: z.maxHeight as number | null,
@@ -304,7 +307,14 @@ export function spacingOf(v: unknown): FrameSpacing | null {
     border,
     margin,
     rtl: r.rtl === true,
-    desc: { ctx: r.ctx, node: r.node, items: r.items },
+    // A code placement's part, and the one item of it, it was measured for (#4900).
+    desc: {
+      ctx: r.ctx,
+      node: r.node,
+      items: r.items,
+      ...(str(r.part) && r.part ? { part: r.part } : {}),
+      ...(str(r.part) && r.part && str(r.partItem) && r.partItem ? { partItem: r.partItem } : {})
+    },
     layout: layoutOf(r.layout)
   };
   const c = r.collapse && typeof r.collapse === 'object' ? (r.collapse as Record<string, unknown>) : null;

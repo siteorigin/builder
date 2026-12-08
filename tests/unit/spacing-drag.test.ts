@@ -10,6 +10,7 @@ import {
   GRIP_HALF,
   dragValue,
   draggedSize,
+  handlesTarget,
   onScreen,
   paddingGripAt,
   planHandle,
@@ -386,6 +387,49 @@ describe('spacingTarget: the styles a drag writes', () => {
     const sig = spaceSignature(s);
     expect(spaceSignature({ ...s, tokens: { ...s.tokens, overrides: { ...s.tokens.overrides, 'space.lg': '64px' } } })).not.toBe(sig);
     expect(spaceSignature({ ...s, tokens: { ...s.tokens, overrides: { ...s.tokens.overrides, 'color.brand': '#123456' } } })).toBe(sig);
+  });
+});
+
+describe('handlesTarget: a code component’s part takes the size handles it declares (#4900)', () => {
+  it('offers a part only the sizes its component declares for it', () => {
+    const s = fresh();
+    expect(handlesTarget(s, part(s, 'hero.split', 'container'))?.offered).toEqual(['maxWidth']);
+    expect(handlesTarget(s, part(s, 'hero.split', 'media'))?.offered).toEqual(['aspectRatio']);
+    // Its padding stays the inspector's: a part that declares a size and padding has the size's handle alone.
+    const action = handlesTarget(s, part(s, 'hero.split', 'action'))!;
+    expect(action.offered).toEqual(['minHeight']);
+    expect(spacingTarget(s, part(s, 'hero.split', 'action'))?.offered).toContain('paddingBlock');
+    for (const h of SPACING_HANDLES) expect(planHandle(h, action, 'base', 'desktop', false)).toBeNull();
+  });
+
+  it('gives a part that declares no size, or only spacing, no handles at all', () => {
+    const s = fresh();
+    expect(handlesTarget(s, part(s, 'hero.split', 'eyebrow'))).toBeNull();
+    const first = (placed(s, 'features.grid').props.items as ListItem[])[0].id;
+    expect(handlesTarget(s, part(s, 'features.grid', 'card', first))).toBeNull();
+    expect(spacingTarget(s, part(s, 'features.grid', 'card', first))).not.toBeNull();
+  });
+
+  it('leaves the placement, and a section designed in the editor, as spacingTarget has them', () => {
+    const s = fresh();
+    expect(handlesTarget(s, section(s, 'hero.split'))).toEqual(spacingTarget(s, section(s, 'hero.split')));
+  });
+
+  it('saves a dragged size as one edit to the placement’s styles for the part', () => {
+    const s = fresh();
+    const hero = placed(s, 'hero.split');
+    const op = spacingOp(handlesTarget(s, part(s, 'hero.split', 'media'))!, 'base', 'aspectRatio', '1/1');
+    expect(op).toEqual({
+      type: 'node.setStyle',
+      owner: owner(s),
+      nodeId: hero.id,
+      partId: 'media',
+      scope: 'base',
+      property: 'aspectRatio',
+      value: '1/1'
+    });
+    const after = apply(s, [op]);
+    expect((after.pages[homeId(s)].nodes[hero.id] as InstanceNode).overrides?.media).toEqual({ base: { aspectRatio: '1/1' } });
   });
 });
 

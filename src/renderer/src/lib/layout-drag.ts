@@ -435,12 +435,14 @@ export const SHAPES: ReadonlyArray<{ value: string; label: string; ratio: number
  *  too, so its shape is not its picture's: its picture, selected, has the corner. */
 export type SizeKind = 'image' | 'other';
 
-/** The node a target's styles are on: the placement's own, or its part in the component's design. */
+/** The node a target's styles are on: the placement's own, or its part in the component's design. A code component's
+ *  part has no node to tell by: it is a picture where it declares a shape of its own (#4900). */
 export function sizeKind(state: ProjectState, target: SpacingTarget): SizeKind {
   const tree = treeFor(state, target.owner);
   let node = tree?.nodes[target.nodeId];
   if (target.partId && node?.kind === 'instance') {
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    if (def?.kind === 'code' && target.partId !== 'root') return target.offered.includes('aspectRatio') ? 'image' : 'other';
     const part = def && Object.hasOwn(def.parts, target.partId) ? def.parts[target.partId] : undefined;
     const id = part?.nodeId ?? (target.partId === 'root' ? def?.tree?.rootIds[0] : undefined);
     node = id ? def?.tree?.nodes[id] : undefined;
@@ -800,6 +802,73 @@ function shapeOf(w: number, h: number): string {
   const d = gcd(a, b);
   return `${a / d}/${b / d}`;
 }
+
+/** What a bottom edge that sets a box's shape writes (#4900): its aspect ratio, its width kept as it is. */
+export interface RatioPlan {
+  property: 'aspectRatio';
+  label: string;
+  /** With 2, its container centres it top to bottom: the bottom moves half as far as it grows. */
+  factor: 1 | 2;
+  /** Its size when the press began, in the box an aspect ratio sizes (its content box, unless it sizes its border box). */
+  start: { w: number; h: number };
+  /** The heights it can take: between its min and max heights (where unknown, no further than it is). */
+  tall: { least: number; most: number };
+}
+
+/**
+ * Where a box's shape can be dragged by its bottom edge, writing its aspect ratio: for a box whose height its width and
+ * a shape of its own give it (a code component's picture that declares Aspect ratio and no height, #4900), where the
+ * page found a ratio of its own moves its bottom. Null where it offers no aspect ratio here, something set would keep
+ * it where it is, its height has a handle of its own, or the page found its bottom holds.
+ */
+export function planRatio(
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null,
+  edges: BoxEdges
+): RatioPlan | null {
+  if (scope !== 'base' && scope !== shown) return null;
+  const size = layout?.size;
+  if (!layout || !size?.riseRatio || !writable(target, scope, shown, 'aspectRatio')) return null;
+  const { padding: p, border: b } = edges;
+  const w = layout.box.width - (size.content ? p.left + p.right + b.left + b.right : 0);
+  const h = layout.box.height - (size.content ? p.top + p.bottom + b.top + b.bottom : 0);
+  if (!(w > 0) || !(h > 0)) return null;
+  return {
+    property: 'aspectRatio',
+    label: STYLE_PROP_MAP.aspectRatio?.label ?? 'Aspect ratio',
+    factor: size.riseRatio === 'middle' ? 2 : 1,
+    start: { w, h },
+    tall: { least: size.minHeight ?? h, most: size.unknownMaxHeight ? h : (size.maxHeight ?? Infinity) }
+  };
+}
+
+/**
+ * What a shape's bottom edge dragged to `h` writes: the aspect ratio its width and that height make, between its min
+ * and max heights, snapped to the nearest of SHAPES within SHAPE_MAGNET (not with `exact`). `px` and `height` are the
+ * height it shows.
+ */
+export function ratioDragValue(plan: RatioPlan, h: number, exact: boolean): DragValue {
+  const W = plan.start.w;
+  const fit = (x: number) => Math.max(1, Math.min(Math.floor(plan.tall.most), Math.max(Math.ceil(plan.tall.least), x)));
+  let H = fit(Math.round(finite(h) ? h : plan.start.h));
+  let shape: (typeof SHAPES)[number] | undefined;
+  if (!exact) {
+    let best = SHAPE_MAGNET;
+    for (const s of SHAPES) {
+      const off = Math.abs(Math.log(W / H / s.ratio));
+      const at = W / s.ratio;
+      if (off < best && at >= plan.tall.least - 1e-6 && at <= plan.tall.most + 1e-6) [shape, best] = [s, off];
+    }
+    if (shape) H = Math.max(1, Math.round(W / shape.ratio));
+  }
+  return { value: shape?.value ?? shapeOf(W, H), px: H, height: H, ...(shape ? { shape: shape.label } : {}) };
+}
+
+/** The HUD's words for a shape's bottom edge: its size, and the shape it snapped to ("480 × 270, 16:9"). */
+export const ratioLabel = (plan: RatioPlan) => (v: DragValue) =>
+  `${Math.round(plan.start.w)} × ${Math.round(v.height ?? v.px)}${v.shape ? `, ${v.shape}` : ''}`;
 
 /** The HUD's words for a corner: its size, and the shape it snapped to ("480 × 270, 16:9"). */
 export const cornerLabel = (v: DragValue) => `${Math.round(v.px)} × ${Math.round(v.height ?? 0)}${v.shape ? `, ${v.shape}` : ''}`;

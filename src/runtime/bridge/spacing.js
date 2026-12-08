@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { cssEscape, findAll, rectOf } from './dom.js';
+import { findAll, rectOf, selectorOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
@@ -19,14 +19,19 @@ function distorts(s) {
   return Math.abs(a - 1) > 1e-3 || Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3 || Math.abs(d - 1) > 1e-3;
 }
 
+/** The elements a page lays out inline that still take a width and height of their own: a picture, a video and the like. */
+const REPLACED = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT', 'SVG', 'svg']);
 /**
  * An element's padding, border widths and margin in CSS pixels, by physical side. Null for a box with no padding
  * of its own to drag (laid out as its children, or an inline run of text), and for one whose sides are not where
- * the editor would draw them: set in vertical writing, or scaled, rotated or skewed by itself or what holds it.
+ * the editor would draw them: set in vertical writing, or scaled, rotated or skewed by itself or what holds it. With
+ * `sized`, where only its size is dragged (a code component's part, #4900), an inline picture counts too: its width
+ * and height are its own, as a block's are.
  */
-export function spacingOf(el) {
+export function spacingOf(el, sized = false) {
   const s = getComputedStyle(el);
-  if (s.display === 'contents' || s.display === 'inline' || s.display === 'none' || s.writingMode !== 'horizontal-tb') return null;
+  const inline = s.display === 'inline' && !(sized && REPLACED.has(el.tagName));
+  if (s.display === 'contents' || inline || s.display === 'none' || s.writingMode !== 'horizontal-tb') return null;
   for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (distorts(e === el ? s : getComputedStyle(e))) return null;
   const n = (v) => {
     const x = Number.parseFloat(v);
@@ -161,7 +166,7 @@ let tried = null;
 /** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
  *  however it ends (played again from script, a transition has a new one). */
 const awaited = new WeakSet();
-const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, shapeBy: null };
+const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, shapeBy: null };
 
 /** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
 const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
@@ -320,14 +325,15 @@ function shiftsOf(el, desc) {
   const longer = roomY + innerHeight;
   // A try's share, and whether the box changed by just what was asked (where its container squeezes or stretches it,
   // a drag's size is not the size it shows).
-  const at = (prop, from, extra, d, across) => {
-    trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{${prop}:${Math.max(0, from + d - extra)}px!important}`);
+  const tryAt = (decl, d, across) => {
+    trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{${decl}!important}`);
     const r = boxOf(el);
     const grew = across ? r.width - r0.width : r.height - r0.height;
     // A size that (nearly) does nothing says nothing.
     if (Math.abs(grew) < Math.abs(d) / 4) return undefined;
     return { share: shareOf(-(across ? r.left - r0.left : r.top - r0.top) / grew), exact: Math.abs(grew - d) <= 1 };
   };
+  const at = (prop, from, extra, d, across) => tryAt(`${prop}:${Math.max(0, from + d - extra)}px`, d, across);
   // What both ways found: nothing where neither changed it by just what was asked, so a drag would not show its size.
   const both = (shrink, grow) => {
     if ((shrink || grow) && !shrink?.exact && !grow?.exact) return null;
@@ -377,11 +383,21 @@ function shiftsOf(el, desc) {
         });
       return keeps('') ? 'width' : keeps(`;aspect-ratio:${w}/${h}!important`) ? 'ratio' : null;
     };
+    // Which way its bottom goes as a shape of its own makes it taller or shorter at the width it has (#4900): an aspect
+    // ratio taken over the box its box-sizing names, as the page takes one.
+    const ratio = () => {
+      const [ex, ey] = cs.boxSizing === 'content-box' ? [inside('Left', 'Right'), inside('Top', 'Bottom')] : [0, 0];
+      const [w, h] = [r0.width - ex, r0.height - ey];
+      if (!(w > 2) || !(h > 1)) return null;
+      const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
+      return both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
+    };
     return keep({
       width: across('width'),
       maxWidth: across('max-width'),
       height: down('height'),
       minHeight: down('min-height'),
+      ratio: ratio(),
       shapeBy: shapeBy()
     });
   } finally {
@@ -603,8 +619,9 @@ export function layoutReport(el, desc = null) {
   // none; unknown where the page works it out from something else), and the box they size.
   const minH = s.minHeight === 'auto' ? 0 : PX.test(s.minHeight) ? pxOf(s.minHeight) : null;
   const maxH = s.maxHeight === 'none' ? null : PX.test(s.maxHeight) ? pxOf(s.maxHeight) : undefined;
-  // Tried on the copies a drag changes: every item of a list where a drag changes them all.
-  const reach = desc && bridge.sizeEvery ? { ...desc, items: '' } : desc;
+  // Tried on the copies a drag changes: every item of a list where a drag changes them all (and every item's copy of a
+  // code placement's part).
+  const reach = desc && bridge.sizeEvery ? { ...desc, items: '', partItem: '' } : desc;
   const shifts = reach && typeof reach.ctx === 'string' && typeof reach.node === 'string' && !bridge.editing ? triedOf(el, reach) : NOTHING;
   const side = (x) => (x === 0 ? 'left' : x === 1 ? 'right' : x === 0.5 ? 'center' : null);
   const rise = (y) => (y === 0 ? 'top' : y === 0.5 ? 'middle' : null);
@@ -615,6 +632,8 @@ export function layoutReport(el, desc = null) {
     // Which way its bottom goes as its height, and its min height, change.
     rise: rise(shifts.height),
     riseMin: rise(shifts.minHeight),
+    // And as an aspect ratio of its own does, its width kept.
+    riseRatio: rise(shifts.ratio),
     // What keeps its shape as its width changes: `width` alone, a `ratio` written with it, or null for neither.
     shapeBy: shifts.shapeBy,
     autoHeight: autoHeight(el),
@@ -751,11 +770,6 @@ function sameShown(a, b) {
   return words(a) === words(b) && x.length === y.length && x.every((p, i) => Math.abs(p.n - y[i].n) < (p.px ? 0.5 : 1e-6));
 }
 
-function selectorOf(desc) {
-  const items = desc.items ? `[data-so-items="${cssEscape(desc.items)}"]` : '';
-  return `[data-so-ctx="${cssEscape(desc.ctx)}"][data-so-node="${cssEscape(desc.node)}"]${items}`;
-}
-
 /** Put the page back for one drag, or for every drag. */
 export function clearSpacing(drag) {
   for (const [id, p] of spacingShown) {
@@ -788,7 +802,16 @@ export function showSpacing(drag, desc, decls, media) {
     p = { el };
     spacingShown.set(drag, p);
   }
-  const target = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
+  // A code placement's part is named by its marker (and one item's by that item), so the preview shows on it alone.
+  const part = typeof desc.part === 'string' && desc.part ? desc.part : '';
+  const item = part && typeof desc.partItem === 'string' ? desc.partItem : '';
+  const target = {
+    ctx: desc.ctx,
+    node: desc.node,
+    items: typeof desc.items === 'string' ? desc.items : '',
+    ...(part ? { part } : {}),
+    ...(item ? { partItem: item } : {})
+  };
   const wrap = (rule) => (media ? `@media ${media}{${rule}}` : rule);
   const sel = selectorOf(target);
   // Transitions stay off while it shows, so the page's own value can be read the moment the rule steps aside.
