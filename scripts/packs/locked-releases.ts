@@ -490,7 +490,13 @@ export async function refreshReleases(
 export function committedStaticHtml(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Record<string, unknown> {
   const atHead = (path: string): string | null => {
     try {
-      return execFileSync('git', ['show', `HEAD:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      // A release's pack.json is larger than the default buffer holds.
+      return execFileSync('git', ['show', `HEAD:${path}`], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
     } catch {
       return null;
     }
