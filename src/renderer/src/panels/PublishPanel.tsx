@@ -290,8 +290,8 @@ export interface PendingTarget {
   target: HostingTarget;
   live: HostingLiveDeployment;
   message: string;
-  /** Chosen from a link file in the project (#4561): saved only while the way it is for still has no target. */
-  onlyUnbound?: true;
+  /** Chosen from a link file in the project (#4561), as this opening: saved only while the way it is for has no target. */
+  onlyUnboundIn?: string;
 }
 
 export interface HostingState {
@@ -567,7 +567,12 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         if (live.current !== at) return r;
         // A site serving what this project did not put there waits on the author, named with what it serves (#2656).
         if (!r.ok && r.code === 'live-elsewhere' && target)
-          setPendingTarget({ target, live: r.live, message: r.message, ...(options?.onlyUnbound ? { onlyUnbound: true as const } : {}) });
+          setPendingTarget({
+            target,
+            live: r.live,
+            message: r.message,
+            ...(options?.onlyUnboundIn ? { onlyUnboundIn: options.onlyUnboundIn } : {})
+          });
         else setPendingTarget(null);
         if (r.ok) {
           // Only the way it was chosen for changes: none (null) is none for either.
@@ -607,7 +612,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       try {
         const r = await setTarget(pending.target, {
           replaceLive: pending.live.deployId,
-          ...(pending.onlyUnbound ? { onlyUnbound: true as const } : {})
+          ...(pending.onlyUnboundIn ? { onlyUnboundIn: pending.onlyUnboundIn } : {})
         });
         if (!r.ok && r.code !== 'live-elsewhere') setProblem(r.message);
       } catch {
@@ -1433,8 +1438,9 @@ export function PublishPanel({
   modeNow.current = mode;
   // The project open, and whom each host is connected as: the link files are read again when either changes (#4561).
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  // A host's token refused, then replaced in place (the same connection), reads them again too.
   const connectionsKey = connections
-    ? connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')
+    ? `${connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')}/${hosting.refused.join(',')}`
     : null;
   const wrongMode = (p: HostingProviderId) =>
     `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
@@ -2227,14 +2233,16 @@ export function PublishPanel({
           mode={mode}
           bound={!!binding}
           connectionsKey={connectionsKey}
-          disabled={locked || working || hosting.held || choice.saving}
+          // Not while what a site serves is being asked about: that answer is the one being waited on.
+          disabled={locked || working || hosting.held || choice.saving || !!pendingTarget}
+          connectionName={(id) => connections?.flatMap((c) => c.accounts).find((a) => a.id === id)?.name}
           onImport={(t) => {
-            if (t.mode !== modeNow.current)
+            if (t.mode !== modeNow.current || !workspaceKey)
               return Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) });
             // Its host shown, so what it serves is asked about where its controls are.
             setGitChosen(false);
             setChosen(t.provider);
-            return hosting.setTarget(t, { onlyUnbound: true });
+            return hosting.setTarget(t, { onlyUnboundIn: workspaceKey });
           }}
           onShowHost={(p) => {
             setGitChosen(false);

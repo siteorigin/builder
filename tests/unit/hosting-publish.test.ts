@@ -7204,7 +7204,8 @@ describe('a hosting link already in the project (#4561)', () => {
       ]
     });
 
-    const chosen = await c.hostingSetBinding(found.links[0]!.targets[0]!, { onlyUnbound: true });
+    const opening = c.snapshot()!.workspaceKey;
+    const chosen = await c.hostingSetBinding(found.links[0]!.targets[0]!, { onlyUnboundIn: opening });
     expect(chosen).toMatchObject({ ok: true, binding: { provider: 'netlify', siteId: 'site-1', mode: 'static', replaces: null } });
     // The saved target comes first: no link is offered for that way, while the other way's still is.
     expect(await c.hostingDetectLinks('static')).toEqual({ ok: true, links: [] });
@@ -7212,11 +7213,14 @@ describe('a hosting link already in the project (#4561)', () => {
 
     // A link file's site is chosen only while its way has no target: the saved one is kept.
     host.sites.push({ id: 'site-2', name: 'other', accountId: 'team_books', kind: 'site', url: null });
-    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnbound: true })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnboundIn: opening })).toMatchObject({
+      ok: false,
+      code: 'busy'
+    });
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: 'site-1' } });
     // Only ever true, and only with a target.
-    expect(await c.hostingSetBinding(null, { onlyUnbound: true })).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnbound: 'yes' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetBinding(null, { onlyUnboundIn: opening })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetBinding(netlifySite('site-2', 'other'), { onlyUnboundIn: 42 })).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('keeps a target chosen while the author was asked about what the linked site serves, rather than replacing it', async () => {
@@ -7235,13 +7239,51 @@ describe('a hosting link already in the project (#4561)', () => {
     if (!found.ok) throw new Error(found.message);
     const target = found.links[0]!.targets[0]!;
     // Serving what this project did not put there: asked about, as any site chosen is.
-    expect(await c.hostingSetBinding(target, { onlyUnbound: true })).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    const opening = c.snapshot()!.workspaceKey;
+    expect(await c.hostingSetBinding(target, { onlyUnboundIn: opening })).toMatchObject({ ok: false, code: 'live-elsewhere' });
     // Another site chosen meanwhile, from the host's own list.
     const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
     if (!made.ok) throw new Error(made.message);
     expect(await c.hostingSetBinding(netlifySite(made.site.id, 'bookshop'))).toMatchObject({ ok: true });
     // The author then agrees to replace what the linked site serves: the target chosen meanwhile stays.
-    expect(await c.hostingSetBinding(target, { replaceLive: live, onlyUnbound: true })).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingSetBinding(target, { replaceLive: live, onlyUnboundIn: opening })).toMatchObject({ ok: false, code: 'busy' });
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: made.site.id } });
+  });
+
+  it('keeps a target chosen while the linked site was being asked about, checked again as the choice is saved', async () => {
+    const { c, dir, host } = await site();
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'other');
+    if (!made.ok || !other.ok) throw new Error('not made');
+    link(dir, '.netlify/state.json', JSON.stringify({ siteId: made.site.id }));
+    const found = await c.hostingDetectLinks('static');
+    if (!found.ok) throw new Error(found.message);
+    // As the host is asked what the linked site serves, after the slot was read empty, another site is chosen.
+    let read = 0;
+    host.duringLive = async () => {
+      if (++read === 1) expect(await c.hostingSetBinding(netlifySite(other.site.id, 'other'))).toMatchObject({ ok: true });
+    };
+    expect(await c.hostingSetBinding(found.links[0]!.targets[0]!, { onlyUnboundIn: c.snapshot()!.workspaceKey })).toMatchObject({
+      ok: false,
+      code: 'busy'
+    });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { siteId: other.site.id } });
+  });
+
+  it('never gives a link file’s site to a project other than the one it was found in', async () => {
+    const { c, dir } = await site();
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    const made = await c.hostingCreateSite('netlify', 'team_books', 'bookshop');
+    if (!made.ok) throw new Error(made.message);
+    link(dir, '.netlify/state.json', JSON.stringify({ siteId: made.site.id }));
+    const found = await c.hostingDetectLinks('static');
+    if (!found.ok) throw new Error(found.message);
+    // Found in an opening that is no longer the one open: refused, nothing saved.
+    expect(await c.hostingSetBinding(found.links[0]!.targets[0]!, { onlyUnboundIn: 'an-earlier-opening' })).toMatchObject({
+      ok: false,
+      code: 'busy'
+    });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
   });
 });

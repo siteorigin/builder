@@ -15,7 +15,6 @@ import {
   matchHostingLink,
   parseJsonc,
   readHostingLinks,
-  topLevelTomlStrings,
   type HostingLinkListing
 } from '../../src/main/hosting/links';
 
@@ -41,8 +40,14 @@ describe('reading a link file', () => {
       siteName: 'bookshop',
       accountId: 'team_xyz'
     });
-    // An older CLI writes no name.
+    // An older CLI writes no name; one with no team still names the project, its account left to confirm.
     expect(linkHintOf('.vercel/project.json', '{"projectId":"prj_abc","orgId":"team_xyz"}')).not.toHaveProperty('siteName');
+    expect(linkHintOf('.vercel/project.json', '{"projectId":"prj_abc"}')).toEqual({
+      provider: 'vercel',
+      file: '.vercel/project.json',
+      kind: 'site',
+      siteId: 'prj_abc'
+    });
     expect(linkHintOf('.netlify/state.json', '{"siteId":"3f1c0b52-1d6e-4f6a-9b1e-7d2c8a0e5f11"}')).toEqual({
       provider: 'netlify',
       file: '.netlify/state.json',
@@ -87,6 +92,8 @@ describe('reading a link file', () => {
   it('passes over a file that names no target or can’t be parsed', () => {
     expect(linkHintOf('.vercel/project.json', '{"orgId":"team_xyz"}')).toBeNull();
     expect(linkHintOf('.vercel/project.json', '{"projectId":"two\\nlines"}')).toBeNull();
+    // Spaces around a name are no name the host gives.
+    expect(linkHintOf('.vercel/project.json', '{"projectId":" prj_abc"}')).toBeNull();
     expect(linkHintOf('.netlify/state.json', '[]')).toBeNull();
     expect(linkHintOf('.netlify/state.json', '{"siteId":42}')).toBeNull();
     expect(linkHintOf('wrangler.toml', '[env.production]\nname = "only-in-a-table"')).toBeNull();
@@ -94,11 +101,34 @@ describe('reading a link file', () => {
     expect(linkHintOf('wrangler.json', '{"name": ')).toBeNull();
   });
 
-  it('parses JSONC and the top level of TOML as Wrangler does for the fields it needs', () => {
+  it('parses JSONC as Wrangler does: comments and trailing commas outside strings, a byte-order mark, nothing unclosed', () => {
     expect(parseJsonc('{"a": "x // not a comment", /* c */ "b": [1, 2,],}')).toEqual({ a: 'x // not a comment', b: [1, 2] });
-    expect(topLevelTomlStrings('a = "one \\"two\\""\n"b" = \'lit\\eral\'\nc = 3\n[t]\nd = "x"')).toEqual({
-      a: 'one "two"',
-      b: 'lit\\eral'
+    // A comma before a bracket inside a string is the string's own.
+    expect(parseJsonc('{"a": "comma, }", "b": "x,]", /* c */ }')).toEqual({ a: 'comma, }', b: 'x,]' });
+    expect(parseJsonc('{"a": 1, // trailing\n}')).toEqual({ a: 1 });
+    expect(parseJsonc('\uFEFF{"name": "w"}')).toEqual({ name: 'w' });
+    expect(() => parseJsonc('{"name": "w"} /* never closed')).toThrow();
+  });
+
+  it('reads a TOML file’s own top level, never a key in a string or a table', () => {
+    const toml = [
+      '[vars]',
+      "EXAMPLE = '''",
+      'name = "staging"',
+      'account_id = "acc_staging"',
+      "'''",
+      '',
+      '[[routes]]',
+      'pattern = "shop.example/*"'
+    ].join('\n');
+    // The root's keys come before its tables, so a file whose root names nothing names no Worker.
+    expect(linkHintOf('wrangler.toml', toml)).toBeNull();
+    // A multi-line value at the top level, with a line that starts like a table, hides nothing after it.
+    const arrays = ['compatibility_flags = [', '  "nodejs_compat",', ']', 'name = "shop"', 'pages_build_output_dir = "dist"'].join('\n');
+    expect(linkHintOf('wrangler.toml', arrays)).toMatchObject({ kind: 'pages', siteName: 'shop' });
+    expect(linkHintOf('wrangler.toml', '\'name\' = "literal-key"\naccount_id = "\\u0061cc"')).toMatchObject({
+      siteName: 'literal-key',
+      accountId: 'acc'
     });
   });
 });
@@ -109,6 +139,9 @@ describe('the link files in a project folder', () => {
     put(dir, '.vercel/project.json', '{"projectId":"prj_1","orgId":"team_1"}');
     put(dir, '.netlify/state.json', 'not json');
     put(dir, 'wrangler.jsonc', '{ "name": "w", }');
+    // Only the root's: a package's own link further down is never taken for the project's.
+    put(dir, 'packages/other/.vercel/project.json', '{"projectId":"prj_nested","orgId":"team_1"}');
+    put(dir, 'packages/other/wrangler.toml', 'name = "nested"');
     expect((await readHostingLinks(dir)).map((h) => [h.file, h.siteId])).toEqual([
       ['.vercel/project.json', 'prj_1'],
       ['wrangler.jsonc', 'w']
@@ -128,6 +161,18 @@ describe('the link files in a project folder', () => {
     put(dir, 'wrangler.toml', `name = "big"\n# ${'x'.repeat(HOSTING_LINK_MAX_BYTES)}`);
     expect(await readHostingLinks(dir)).toEqual([]);
   });
+
+  it('never reads one through a link that stays inside the project, to another package’s', async () => {
+    const dir = temp();
+    put(dir, 'packages/other/.vercel/project.json', '{"projectId":"prj_nested","orgId":"team_1"}');
+    put(dir, 'packages/other/wrangler.toml', 'name = "nested"');
+    put(dir, 'packages/other/.netlify/state.json', '{"siteId":"site-nested"}');
+    symlinkSync(join(dir, 'packages/other/.vercel'), join(dir, '.vercel'));
+    symlinkSync(join(dir, 'packages/other/wrangler.toml'), join(dir, 'wrangler.toml'));
+    mkdirSync(join(dir, '.netlify'));
+    symlinkSync(join(dir, 'packages/other/.netlify/state.json'), join(dir, '.netlify/state.json'));
+    expect(await readHostingLinks(dir)).toEqual([]);
+  });
 });
 
 describe('what a link comes to against the connected accounts', () => {
@@ -138,18 +183,23 @@ describe('what a link comes to against the connected accounts', () => {
     kind,
     url: null
   });
-  const listing = (connectionId: string, sites: HostingSite[], partial = false): HostingLinkListing => ({
+  const listing = (connectionId: string, sites: HostingSite[], partial = false, denied?: HostingSite['kind'][]): HostingLinkListing => ({
     connectionId,
     accounts: [...new Set(sites.map((s) => s.accountId))].map((id) => ({ id, name: `${id} name` })),
     sites,
-    ...(partial ? { partial: true } : {})
+    ...(partial ? { partial: true } : {}),
+    ...(denied ? { denied } : {})
   });
   const vercel = linkHintOf('.vercel/project.json', '{"projectId":"prj_1","orgId":"team_1","projectName":"shop"}')!;
   const cfNoAccount = linkHintOf('wrangler.toml', 'name = "shop"')!;
   const cfAccount = linkHintOf('wrangler.toml', 'name = "shop"\naccount_id = "acc_b"')!;
 
   it('imports one site with one click when the file names its account', () => {
-    const r = matchHostingLink(vercel, 'full', [listing('hc_a', [site('prj_1', 'team_1', 'site', 'shop'), site('prj_2', 'team_1')])]);
+    // The project is matched by its ID, never its name: one renamed at the host is still it, and another given its old
+    // name is not.
+    const r = matchHostingLink(vercel, 'full', [
+      listing('hc_a', [site('prj_1', 'team_1', 'site', 'shop-renamed'), site('prj_2', 'team_1', 'site', 'shop')])
+    ]);
     expect(r).toEqual({
       hint: vercel,
       state: 'ready',
@@ -160,7 +210,7 @@ describe('what a link comes to against the connected accounts', () => {
           accountName: 'team_1 name',
           kind: 'site',
           siteId: 'prj_1',
-          siteName: 'shop',
+          siteName: 'shop-renamed',
           mode: 'full',
           connectionId: 'hc_a'
         }
@@ -181,8 +231,14 @@ describe('what a link comes to against the connected accounts', () => {
       ['hc_a', 'acc_a', 'worker'],
       ['hc_b', 'acc_b', 'worker']
     ]);
-    // One found, but the file names no account: confirmed, not taken.
-    expect(matchHostingLink(cfNoAccount, 'full', [listing('hc_a', [site('shop', 'acc_a', 'worker')])]).state).toBe('confirm');
+    // One found, but the file names no account: confirmed, not taken, and offered to confirm.
+    expect(matchHostingLink(cfNoAccount, 'full', [listing('hc_a', [site('shop', 'acc_a', 'worker')])])).toMatchObject({
+      state: 'confirm',
+      targets: [{ provider: 'cloudflare', accountId: 'acc_a', kind: 'worker', siteId: 'shop', mode: 'full', connectionId: 'hc_a' }]
+    });
+    // So is a Vercel project whose file names no team.
+    const noTeam = linkHintOf('.vercel/project.json', '{"projectId":"prj_1"}')!;
+    expect(matchHostingLink(noTeam, 'static', [listing('hc_a', [site('prj_1', 'team_1')])])).toMatchObject({ state: 'confirm' });
     // The account named settles it.
     expect(
       matchHostingLink(cfAccount, 'full', [
@@ -197,6 +253,10 @@ describe('what a link comes to against the connected accounts', () => {
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [])])).toMatchObject({ state: 'not-found' });
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [], true)])).toMatchObject({ state: 'unchecked' });
     expect(matchHostingLink(vercel, 'static', [null])).toMatchObject({ state: 'unchecked' });
+    // A sign-in that may not list Workers: the Worker may be there unseen, never said to be missing.
+    expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [site('shop', 'acc_b', 'pages')], false, ['worker'])])).toMatchObject({
+      state: 'unchecked'
+    });
     // A Worker takes a full site alone.
     expect(matchHostingLink(cfAccount, 'static', [listing('hc_b', [site('shop', 'acc_b', 'worker')])])).toMatchObject({
       state: 'other-mode',

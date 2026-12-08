@@ -7,8 +7,19 @@
  * Each file is read from the project's root alone, never through a link and never past a small size, and only the few
  * fields that name a target are taken from it: a file that can't be read or doesn't name one is passed over.
  */
-import type { HostingAccount, HostingLinkFile, HostingLinkHint, HostingPublishMode, HostingSite, HostingTarget } from '@shared/hosting';
+import type {
+  HostingAccount,
+  HostingLinkFile,
+  HostingLinkHint,
+  HostingPublishMode,
+  HostingSite,
+  HostingTarget,
+  HostingTargetKind
+} from '@shared/hosting';
 import { HOSTING_LINK_FILES, hostingKindTakes, type HostingDetectedLink, type HostingLinkState } from '@shared/hosting';
+import { promises as fs } from 'node:fs';
+import { dirname } from 'node:path';
+import { parse as parseToml } from 'smol-toml';
 import { safeJoin } from '../project/fsutil';
 import { readRegularBytes } from '../regular-file';
 import { opaqueOk } from '../remote/binding';
@@ -20,12 +31,13 @@ export const HOSTING_LINK_MAX_BYTES = 256 * 1024;
 const named = (v: unknown): string | undefined => (opaqueOk(v) && v.trim() === v ? v : undefined);
 
 /**
- * JSON with comments and trailing commas (JSONC, as Wrangler reads `wrangler.json` and `wrangler.jsonc`), parsed: the
- * comments and the commas before a closing bracket are taken out, outside strings, and the rest parsed as JSON.
+ * JSON with comments and trailing commas (JSONC, as Wrangler reads `wrangler.json` and `wrangler.jsonc`), parsed. Its
+ * comments, and a comma before a closing bracket, are taken out wherever they are outside a string, then the rest is
+ * parsed as JSON: a comment never closed, like any JSON that doesn't parse, throws.
  */
 export function parseJsonc(text: string): unknown {
   let out = '';
-  let i = 0;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   while (i < text.length) {
     const ch = text[i];
     if (ch === '"') {
@@ -38,56 +50,40 @@ export function parseJsonc(text: string): unknown {
       while (i < text.length && text[i] !== '\n') i++;
     } else if (ch === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 2;
+      if (end < 0) throw new SyntaxError('A comment is never closed.');
+      i = end + 2;
       out += ' ';
+    } else if (ch === ',' && /^\s*[}\]]/.test(trailing(text, i + 1))) {
+      // A trailing comma: dropped, comments after it included.
+      i++;
     } else {
       out += ch;
       i++;
     }
   }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+  return JSON.parse(out);
 }
 
-/**
- * The top-level keys of a TOML file that are given a string (`name = "site"`), before its first table: all a Wrangler
- * file's link needs (`name`, `account_id`, `pages_build_output_dir`). Its environments' tables (`[env.staging]`) and
- * anything else are passed over, never mistaken for the top level's.
- */
-export function topLevelTomlStrings(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith('[')) break;
-    const m = /^([A-Za-z0-9_-]+|"[^"\\]*")\s*=\s*(.*)$/.exec(line);
-    if (!m) continue;
-    const key = m[1].startsWith('"') ? m[1].slice(1, -1) : m[1];
-    const rest = m[2];
-    let value: string | undefined;
-    if (rest.startsWith("'''") || rest.startsWith('"""')) continue;
-    if (rest.startsWith("'")) {
-      const end = rest.indexOf("'", 1);
-      if (end > 0 && /^\s*(#.*)?$/.test(rest.slice(end + 1))) value = rest.slice(1, end);
-    } else if (rest.startsWith('"')) {
-      const s = /^"((?:[^"\\]|\\.)*)"\s*(#.*)?$/.exec(rest);
-      if (s) {
-        try {
-          value = JSON.parse(`"${s[1]}"`) as string;
-        } catch {
-          value = undefined;
-        }
-      }
-    }
-    if (value !== undefined && !(key in out)) out[key] = value;
+/** What follows position `i` of JSONC text, its comments taken out: enough to tell whether a comma before it trails. */
+function trailing(text: string, i: number): string {
+  for (;;) {
+    while (i < text.length && /\s/.test(text[i]!)) i++;
+    if (text.startsWith('//', i)) {
+      const end = text.indexOf('\n', i);
+      i = end < 0 ? text.length : end;
+    } else if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else return text.slice(i, i + 1);
   }
-  return out;
 }
 
 /** What one link file's text names, or null when it names no target. */
 export function linkHintOf(file: HostingLinkFile, text: string): HostingLinkHint | null {
   let data: Record<string, unknown>;
   try {
-    const parsed =
-      file === 'wrangler.toml' ? topLevelTomlStrings(text) : file.startsWith('wrangler.') ? parseJsonc(text) : JSON.parse(text);
+    // TOML parsed whole, so only its top level's keys are read, never an environment's (`[env.staging]`) or a string's lines.
+    const parsed = file === 'wrangler.toml' ? parseToml(text) : file.startsWith('wrangler.') ? parseJsonc(text) : JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     data = parsed as Record<string, unknown>;
   } catch {
@@ -125,8 +121,11 @@ export async function readHostingLinks(dir: string): Promise<HostingLinkHint[]> 
   for (const file of HOSTING_LINK_FILES) {
     let text: string;
     try {
-      // Within the project, never through a link, and never more than a link file holds.
-      text = (await readRegularBytes(safeJoin(dir, file), HOSTING_LINK_MAX_BYTES)).toString('utf8');
+      // Within the project, never through a link (nor a folder that is one: `.vercel` linked to another package's), and
+      // never more than a link file holds.
+      const abs = safeJoin(dir, file);
+      if (dirname(file) !== '.' && (await fs.lstat(dirname(abs))).isSymbolicLink()) continue;
+      text = (await readRegularBytes(abs, HOSTING_LINK_MAX_BYTES)).toString('utf8').replace(/^\uFEFF/, '');
     } catch {
       continue;
     }
@@ -142,6 +141,8 @@ export interface HostingLinkListing {
   accounts: HostingAccount[];
   sites: HostingSite[];
   partial?: boolean;
+  /** The kinds of target it could not list, for want of a permission (a Cloudflare sign-in that allows Pages alone). */
+  denied?: HostingTargetKind[];
 }
 
 /**
@@ -176,7 +177,8 @@ export function matchHostingLink(
       });
     }
   }
-  const complete = listings.every((l) => l && !l.partial);
+  // A listing cut short, or one that couldn't list this kind, may have the site unseen: never said to be missing.
+  const complete = listings.every((l) => l && !l.partial && !l.denied?.includes(hint.kind));
   if (!targets.length) return none(complete ? 'not-found' : 'unchecked');
   // One site, through one connection, in the account the file names (Netlify's site ID names its account): imported
   // as it is. Otherwise the author says which, or confirms the one found without the account the file left out.

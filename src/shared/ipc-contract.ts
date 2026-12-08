@@ -699,7 +699,7 @@ export const IPC = {
   'project:hostingSetBinding': ch(
     'project.hostingSetBinding',
     nullable(hostingTarget),
-    opt(shape({ replaceLive: opt(str), onlyUnbound: opt(bool) }))
+    opt(shape({ replaceLive: opt(str), onlyUnboundIn: opt(str) }))
   ),
   'project:hostingDetectLinks': ch('project.hostingDetectLinks', oneOf('static', 'full')),
   'project:hostingProductionUrl': ch('project.hostingProductionUrl', opt(str)),

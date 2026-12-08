@@ -60,11 +60,13 @@ function LinkOffer({
   disabled,
   onImport,
   onShowHost,
-  onRecheck
+  onRecheck,
+  connectionName
 }: {
   link: HostingDetectedLink;
   mode: HostingPublishMode;
   disabled: boolean;
+  connectionName: (connectionId: string) => string | undefined;
   onImport: (target: HostingTarget) => Promise<HostingBindingResult>;
   onShowHost: (provider: HostingProviderId) => void;
   onRecheck: () => void;
@@ -78,6 +80,8 @@ function LinkOffer({
   useEffect(() => () => void (alive.current = false), []);
   const choosable = link.state === 'ready' || link.state === 'confirm';
   const target = picked === null ? null : (link.targets[picked] ?? null);
+  // Reached through more than one connection: each choice names the one it publishes with, or two would read alike.
+  const byConnection = new Set(link.targets.map((t) => t.connectionId)).size > 1;
   const importIt = async () => {
     if (!target || importing) return;
     setImporting(true);
@@ -111,6 +115,7 @@ function LinkOffer({
             <label key={`${t.connectionId}:${t.accountId}:${t.siteId}`}>
               <input type="radio" name={`${id}-target`} checked={picked === i} onChange={() => setPicked(i)} /> {t.siteName} in{' '}
               {accountOf(t)}
+              {byConnection && t.connectionId ? `, connected as ${connectionName(t.connectionId) ?? t.connectionId}` : ''}
             </label>
           ))}
         </fieldset>
@@ -124,7 +129,7 @@ function LinkOffer({
             disabled={disabled || importing || !target}
             onClick={() => void importIt()}
           >
-            {importing ? 'Choosing…' : 'Publish to this site'}
+            {importing ? 'Choosing…' : 'Use this site'}
           </button>
         </div>
       )}
@@ -162,7 +167,8 @@ export function PublishLinks({
   connectionsKey,
   disabled,
   onImport,
-  onShowHost
+  onShowHost,
+  connectionName
 }: {
   opening: string | undefined;
   mode: HostingPublishMode;
@@ -172,6 +178,8 @@ export function PublishLinks({
   disabled: boolean;
   onImport: (target: HostingTarget) => Promise<HostingBindingResult>;
   onShowHost: (provider: HostingProviderId) => void;
+  /** The name a connection's account goes by here, to tell apart two choices of the same site and account. */
+  connectionName: (connectionId: string) => string | undefined;
 }) {
   const [found, setFound] = useState<{ key: string; links: HostingDetectedLink[] } | null>(null);
   const [checks, setChecks] = useState(0);
@@ -180,6 +188,8 @@ export function PublishLinks({
   useEffect(() => {
     if (!opening || bound || connectionsKey === null) return;
     let here = true;
+    // What an earlier ask found is never shown meanwhile: coming back to a way of publishing asks again.
+    setFound(null);
     // A bridge that can't answer is no link found: Publish works as it did.
     void Promise.resolve()
       .then(() => api.project.hostingDetectLinks(mode))
@@ -197,13 +207,15 @@ export function PublishLinks({
     <div className="publish-links" data-testid="publish-links">
       {links.map((link) => (
         <LinkOffer
-          key={`${key}\n${link.hint.file}`}
+          // A new answer's choices start unchosen: one picked among the last answer's never carries over.
+          key={`${key}\n${link.hint.file}\n${link.state}\n${link.targets.map((t) => `${t.connectionId}:${t.accountId}:${t.siteId}`).join(',')}`}
           link={link}
           mode={mode}
           disabled={disabled}
           onImport={onImport}
           onShowHost={onShowHost}
           onRecheck={() => setChecks((n) => n + 1)}
+          connectionName={connectionName}
         />
       ))}
     </div>

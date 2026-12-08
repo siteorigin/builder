@@ -1453,10 +1453,11 @@ export type HostingDiscardPreviewResult = { ok: true; binding: HostingBinding | 
 export interface HostingSetBindingOptions {
   replaceLive?: string;
   /**
-   * Chosen from a provider's link file found in the project (#4561): saved only while the way it is chosen for still has
-   * no target, so a target chosen meanwhile is never replaced by the detected one.
+   * Chosen from a provider's link file found in the project (#4561), opened as this (its workspace key): saved only while
+   * that opening is still the project open and the way it is chosen for still has no target, so neither a target chosen
+   * meanwhile nor another project opened since is given the detected site.
    */
-  onlyUnbound?: true;
+  onlyUnboundIn?: string;
 }
 
 /** The provider link files a project folder can hold (#4561), as the Vercel, Netlify and Wrangler command lines write them. */

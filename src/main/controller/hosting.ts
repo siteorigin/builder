@@ -124,6 +124,7 @@ import {
   receiptDeployIds,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
+  hostingKindTakes,
   HOSTING_PUBLISH_MODES,
   hostingCan,
   hostingKindNoun,
@@ -1646,7 +1647,8 @@ export class HostingPublishing {
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
-    // Each provider's connections listed once, whichever of its files asks: a failure is no listing, so nothing is taken as gone.
+    // Each provider's connections listed once, whichever of its files asks, the providers at once: a failure is no
+    // listing, so nothing is taken as gone. Nothing more is asked of a host once the project has closed.
     const listings = new Map<string, Promise<(HostingLinkListing | null)[]>>();
     const listed = (provider: HostingProviderId) => {
       let at = listings.get(provider);
@@ -1655,22 +1657,37 @@ export class HostingPublishing {
           connections
             .filter((c) => c.provider === provider && this.hostingProviders[provider as CloudHostingProviderId])
             .map(async (c): Promise<HostingLinkListing | null> => {
+              if (this.context.session !== s) return null;
               const r = await this.hostingListSites(provider, c.id).catch(() => null);
-              return r?.ok
-                ? { connectionId: r.connectionId, accounts: r.accounts, sites: r.sites, ...(r.partial ? { partial: true } : {}) }
-                : null;
+              if (!r?.ok) return null;
+              // The kinds it couldn't list for want of a permission: a site of one may be there unseen.
+              const denied = HOSTING_PROVIDER_KINDS[provider].filter(
+                (k) =>
+                  r.accounts.some((a) => a.denied?.includes(k)) ||
+                  !!r.permissions?.some((need) => need.feature === HostingPublishing.kindFeature(k))
+              );
+              return {
+                connectionId: r.connectionId,
+                accounts: r.accounts,
+                sites: r.sites,
+                ...(r.partial ? { partial: true } : {}),
+                ...(denied.length ? { denied } : {})
+              };
             })
         );
         listings.set(provider, at);
       }
       return at;
     };
-    const links: HostingDetectedLink[] = [];
-    for (const hint of hints) {
-      // A file edited to hold a token is never shown.
-      if (holdsSecretValue(`${hint.siteId ?? ''}\n${hint.siteName ?? ''}\n${hint.accountId ?? ''}`, tokens)) continue;
-      links.push(matchHostingLink(hint, mode, await listed(hint.provider)));
-    }
+    const links: HostingDetectedLink[] = await Promise.all(
+      hints
+        // A file edited to hold a token is never shown.
+        .filter((hint) => !holdsSecretValue(`${hint.siteId ?? ''}\n${hint.siteName ?? ''}\n${hint.accountId ?? ''}`, tokens))
+        // A target that takes the other way of publishing is said as it is, its host not asked.
+        .map(async (hint) =>
+          matchHostingLink(hint, mode, hostingKindTakes(hint.provider, hint.kind, mode) ? await listed(hint.provider) : [])
+        )
+    );
     // The project closed, or another opened, while the hosts were asked: nothing is said of it.
     if (this.context.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
     return { ok: true, links };
@@ -1790,10 +1807,10 @@ export class HostingPublishing {
    */
   async hostingSetBinding(target: unknown, options?: unknown): Promise<HostingBindingResult> {
     const s = this.context.session;
-    const o = (options && typeof options === 'object' ? options : {}) as { replaceLive?: unknown; onlyUnbound?: unknown };
+    const o = (options && typeof options === 'object' ? options : {}) as { replaceLive?: unknown; onlyUnboundIn?: unknown };
     if (o.replaceLive !== undefined && !opaqueOk(o.replaceLive))
       return { ok: false, code: 'invalid', message: 'That is not a deployment at the host.' };
-    if (o.onlyUnbound !== undefined && (o.onlyUnbound !== true || !target))
+    if (o.onlyUnboundIn !== undefined && (typeof o.onlyUnboundIn !== 'string' || !target))
       return { ok: false, code: 'invalid', message: 'That is not a site the project can publish to.' };
     const blocked = await this.git.remoteBlocked(s);
     if (blocked || !s) return blocked as HostingFailure;
@@ -1880,10 +1897,18 @@ export class HostingPublishing {
     let handedOverAs: string | null = null;
     if (t) {
       // Both ways of publishing's targets (#2530): the same site may be the other way's, published to from here.
-      const both = await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null }));
+      // A link file's site (#4561) is chosen only while this way has no target, in the project it was found in: one
+      // chosen meanwhile is kept, and one whose target can't be read is never taken as having none.
+      const importing = o.onlyUnboundIn !== undefined;
+      let both: HostingBindings;
+      try {
+        both = await readDeployBindingsToReplace(s.dir, owner);
+      } catch (e) {
+        if (importing) return { ok: false, code: 'failed', message: (e as Error).message };
+        both = { static: null, full: null };
+      }
       const before = both[t.mode!];
-      // A link file's site (#4561) is chosen only while this way has no target: one chosen meanwhile is kept.
-      if (o.onlyUnbound && before) return HostingPublishing.alreadyBound();
+      if (importing && (before || !this.importingInto(s, o.onlyUnboundIn))) return HostingPublishing.alreadyBound();
       if (!sameAs(before)) {
         looked = true;
         // What it serves now, asked of its host before it is chosen (#2656): a site that holds something this project
@@ -1937,7 +1962,7 @@ export class HostingPublishing {
         const before =
           all ?? (await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null })));
         const old = t && all ? all[t.mode!] : null;
-        if (o.onlyUnbound && old) return void (taken = true);
+        if (o.onlyUnboundIn !== undefined && (old || !this.importingInto(s, o.onlyUnboundIn))) return void (taken = true);
         if (t) {
           const same = old && sameAs(old) ? old : null;
           // Changed meanwhile from the target it was chosen again as, so never looked at: chosen again, it is asked about.
@@ -2002,6 +2027,11 @@ export class HostingPublishing {
     for (const b of dropped) await this.webServerCredentials.forget(b.id, owner).catch(() => undefined);
     await this.exports.refreshPublishing(s);
     return { ok: true, binding: next };
+  }
+
+  /** Whether a link file's site (#4561), found in the opening `opening`, is chosen for `s`: the project still open as it was. */
+  private importingInto(s: ProjectSession, opening: unknown): boolean {
+    return this.context.session === s && !this.context.closing && opening === this.context.workspaceKey;
   }
 
   /** What choosing a link file's site says once this way of publishing has a target already (#4561): it is kept. */
