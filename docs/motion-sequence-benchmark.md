@@ -39,7 +39,7 @@ alternating which runs first.
 | Engine                      | Marginal gzip (level 9) | Marginal Brotli (quality 11) |
 | --------------------------- | ----------------------: | ---------------------------: |
 | WAAPI                       |                0.88 KiB |                     0.77 KiB |
-| Anime.js `animejs/timeline` |               13.70 KiB |                    12.64 KiB |
+| Anime.js `animejs/timeline` |               13.72 KiB |                    12.69 KiB |
 
 The timeline submodule brings in Anime's engine, timer, animation and style code, so a site pays about 11.9 KiB of
 Brotli over native for this one sequence.
@@ -51,6 +51,7 @@ Brotli over native for this one sequence.
 | Paused seeks across every step boundary, forward and back, max error                                                            | < 0.001 px                                                                                                                         | 0.003 (Anime rounds inline values to 4 places) |
 | Steps after playing to 500 ms, against the sequence's values at the reported time                                               | in step                                                                                                                            | in step                                        |
 | Retarget card b's x to 120 px over 300 ms, from a hold before b starts (100 ms), mid-flight (500 ms) and after it ends (925 ms) | no jump, the other cards and b's opacity unchanged across the sequence, halfway and end reached, seek back shows the original path | the same, after a rebuild (below)              |
+| A second, shorter retarget after one that grew the sequence                                                                     | the sequence keeps its grown length, and the second move lands                                                                     | the same                                       |
 | Cancel mid-play                                                                                                                 | no inline styles, no animations, no frames requested                                                                               | the same, after `revert()`                     |
 | 20 mounts and unmounts while moving                                                                                             | 20 listeners added and all removed, cards clean, no frames requested                                                               | the same                                       |
 | Reduced motion asked for mid-play                                                                                               | at rest 2 frames after the change and staying there, every card at its start when motion is welcome again                          | the same                                       |
@@ -60,10 +61,10 @@ tail).
 
 | Condition                         | Engine   | rAF p50 | rAF p95 | Worst run's longest interval | Intervals over 1.5× idle | rAF callback time | rAF requests |
 | --------------------------------- | -------- | ------: | ------: | ---------------------------: | -----------------------: | ----------------: | -----------: |
-| Idle                              | WAAPI    | 16.7 ms | 16.7 ms |                      16.8 ms |                       0% |              0 ms |            0 |
-| Idle                              | Anime.js | 16.7 ms | 16.7 ms |                      16.8 ms |                       0% |            2.6 ms |           59 |
+| Idle                              | WAAPI    | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |              0 ms |            0 |
+| Idle                              | Anime.js | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |            3.4 ms |           59 |
 | 100 ms main-thread task at 475 ms | WAAPI    | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |              0 ms |            0 |
-| 100 ms main-thread task at 475 ms | Anime.js | 16.7 ms | 16.8 ms |                      83.3 ms |                     1.6% |            2.3 ms |           55 |
+| 100 ms main-thread task at 475 ms | Anime.js | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |            2.5 ms |           55 |
 
 requestAnimationFrame shows only the main thread's cadence, and the blocking task stalls it the same for both engines.
 The callback time is the synchronous JavaScript inside requestAnimationFrame callbacks the page asked for: Anime's engine
@@ -74,17 +75,17 @@ A separate traced contention run per engine shows what the visitor sees. With WA
 frames** during the 100 ms stall (Chromium traced 3 native animations and composited all of them), and the cards kept
 moving. With Anime.js it drew **0**: Anime writes inline styles from its main-thread tick, so the cards froze until the
 task ended. The count is of `DrawFrame` events from the page's renderer, and the raw traces are written beside the
-result (`trace-waapi.json`, `trace-anime.json`) so they can be checked.
+result, named after it (`<result>-trace-waapi.json` and `<result>-trace-anime.json`), so they can be checked.
 
 **Complexity.** These are lines of code, with blank lines and comments left out.
 
 | Engine   | Controller | Position reader | Total |
 | -------- | ---------: | --------------: | ----: |
-| WAAPI    |         73 |              25 |    98 |
-| Anime.js |         76 |        built in |    76 |
+| WAAPI    |         71 |              27 |    98 |
+| Anime.js |         79 |        built in |    79 |
 
-The component itself is the same for both. Anime saves the position reader, but a seekable retarget costs it as much
-code as it costs native. Each engine has traps the benchmark found:
+The component itself is the same for both. Anime saves the position reader, but a seekable retarget costs it nearly
+as much code as it costs native. Each engine has traps the benchmark found:
 
 - **WAAPI:** the obvious encoding gives each step a `delay`, and an `endDelay` so all three share one clock. Chromium
   then runs the steps with an end delay on the main thread: during development with that encoding, its trace reported
@@ -105,7 +106,7 @@ code as it costs native. Each engine has traps the benchmark found:
 Keep native WAAPI for sequences in exported sites, and keep CSS first for everything a stylesheet can express (#5047).
 Anime.js v4 costs about 16 times the native bytes here. It buys no smoothness, and it loses the compositor, so motion
 freezes whenever the page's main thread is busy. Its timeline reads relative positions, but a seekable, retargetable
-sequence needed as much code on Anime as on native, and Builder can write the native helper once for every site.
+sequence needed nearly as much code on Anime as on native, and Builder can write the native helper once for every site.
 
 **Threshold.** An optional Anime.js v4 submodule may ship in exported sites only when a workload measured with this
 harness (or one extended for it) meets all four of these:
@@ -120,7 +121,7 @@ harness (or one extended for it) meets all four of these:
 4. **A bounded cost.** At most 15 KiB of Brotli marginal bytes on the routes that use it, imported per submodule, and
    nothing on the routes that don't.
 
-This sequence passes 1 and meets the size cap in 4 (12.64 KiB). This benchmark builds one route, so the per-route part
+This sequence passes 1 and meets the size cap in 4 (12.69 KiB). This benchmark builds one route, so the per-route part
 of 4 is a condition on how a submodule would be imported, not something measured here. It fails 2 (0 frames against 5)
-and 3 (98 lines against 76). Springs and SVG choreography would each need their own fixture before they could be judged
+and 3 (98 lines against 79). Springs and SVG choreography would each need their own fixture before they could be judged
 against this threshold.
