@@ -36,9 +36,9 @@ export interface FamilyTypography {
   faces: FaceTypography[];
 }
 
-export type FeatureGroup = 'Ligatures' | 'Numbers' | 'Capitals' | 'Alternates';
+type FeatureGroup = 'Ligatures' | 'Numbers' | 'Capitals' | 'Alternates';
 
-export interface FeatureDef {
+interface FeatureDef {
   tag: string;
   label: string;
   group: FeatureGroup;
@@ -89,7 +89,7 @@ const FEATURE_BY_TAG = new Map(FEATURES.map((f) => [f.tag, f]));
 export const featureDef = (tag: string): FeatureDef | undefined => FEATURE_BY_TAG.get(tag);
 
 /** The registered axes' names, and `wght`, which the weight control already sets and the axis sliders leave to it. */
-export const AXIS_NAMES: Readonly<Record<string, string>> = {
+const AXIS_NAMES: Readonly<Record<string, string>> = {
   wght: 'Weight',
   wdth: 'Width',
   opsz: 'Optical size',
@@ -104,7 +104,7 @@ export const AXES_SET_ELSEWHERE: ReadonlySet<string> = new Set(['wght']);
 export const axisLabel = (axis: Pick<FontAxis, 'tag' | 'name'>) => AXIS_NAMES[axis.tag] ?? axis.name ?? axis.tag;
 
 /** A four-character OpenType tag the CSS may carry: letters and digits only, so it can never escape its quotes. */
-export const TAG_RE = /^[A-Za-z0-9]{4}$/;
+const TAG_RE = /^[A-Za-z0-9]{4}$/;
 export const isTag = (tag: string) => TAG_RE.test(tag);
 
 /** One `"tag" value` pair of a font-feature-settings or font-variation-settings value. */
@@ -153,10 +153,6 @@ export function formatSettings(settings: Settings): string {
   const pairs = Object.entries(settings).filter(([tag, n]) => isTag(tag) && Number.isFinite(n));
   return pairs.length ? pairs.map(([tag, n]) => `"${tag}" ${num(n)}`).join(', ') : 'normal';
 }
-
-/** Whether a value is a font-feature-settings (or font-variation-settings) value the editor keeps. */
-export const isSettings = (value: unknown, kind: 'features' | 'variations'): value is string =>
-  typeof value === 'string' && parseSettings(value, kind) !== null;
 
 /** A value in its one spelling (`"tnum" 1, "liga" 0`), or null when it is none. */
 export function normalSettings(value: string, kind: 'features' | 'variations'): string | null {

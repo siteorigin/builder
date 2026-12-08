@@ -34,7 +34,7 @@ const ASKED_MAX = 64;
  * The OpenType features and variable axes a family's files offer text in `style` (#4527): undefined while they are
  * read, null when the family has no files the site loads (a system font) or none could be read.
  */
-export function useFontTypography(family: string | null, style: 'normal' | 'italic' = 'normal'): FontTypography | null | undefined {
+function useFontTypography(family: string | null, style: 'normal' | 'italic' = 'normal'): FontTypography | null | undefined {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   // The project's own files of the family, by content: a file added, replaced or removed asks again.
   const files = useStore((s) => {
@@ -93,7 +93,7 @@ function SavedTag({ name, warn, unknown, onRemove }: { name: string; warn: boole
  * font turns on itself (common ligatures) is checked until turned off, which saves it as 0; any other is saved as 1
  * when checked. Saved features the font lacks stay listed, marked, until removed.
  */
-export function FontFeaturesControl({
+function FontFeaturesControl({
   id,
   label,
   value,
@@ -245,7 +245,7 @@ function AxisSlider({
  * Variable font axes (#4527): a slider for each axis the font has beside weight, which Weight already sets, over the
  * range the font allows. Saved axes the font lacks stay listed, marked, until removed.
  */
-export function FontVariationsControl({
+function FontVariationsControl({
   id,
   label,
   value,
