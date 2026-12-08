@@ -396,10 +396,13 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
   const asked = useRef(0);
   const selected = useRef<ReviewRef | null>(null);
   selected.current = ref;
+  // A conflict's answer: the choices are checked against the round once it is next read, whichever read that is.
+  const reconcile = useRef<ReviewRef | null>(null);
   const choose = useCallback((at: ReviewRef) => {
     if (!sameRef(selected.current, at)) {
       setChoices({});
       setFeedback('');
+      reconcile.current = null;
     }
     setRef(at);
   }, []);
@@ -430,6 +433,17 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
       // A round that could not be read keeps whatever was shown of another away from the actions.
       setDetail(d);
       setFailed(!d);
+      // Asked again: a choice the round, as it is now, no longer asks for as it was made has had its say.
+      if (d && reconcile.current && sameRef(reconcile.current, at)) {
+        reconcile.current = null;
+        setChoices((c) =>
+          Object.fromEntries(
+            Object.entries(c).filter(([place, x]) =>
+              d.places.some((p) => p.place === place && p.state === 'conflict' && p.current === x.current)
+            )
+          )
+        );
+      }
       return d;
     },
     [opening]
@@ -509,19 +523,11 @@ export function ReviewInboxDialog({ opening, pages, collectionId }: { opening: s
     }
     toast(r.message, r.status === 'done' ? 'success' : r.status === 'conflict' ? 'info' : 'error');
     if (r.status === 'done') setFeedback('');
-    refreshInbox(opening);
     // Looked at again only while it is still the round shown.
-    if (!sameRef(selected.current, at)) return;
-    const fresh = await load(at);
-    // Asked again: a choice the round, as it is now, no longer asks for as it was made has had its say.
-    if (r.status === 'conflict' && fresh && sameRef(selected.current, at))
-      setChoices((c) =>
-        Object.fromEntries(
-          Object.entries(c).filter(([place, x]) =>
-            fresh.places.some((p) => p.place === place && p.state === 'conflict' && p.current === x.current)
-          )
-        )
-      );
+    if (!sameRef(selected.current, at)) return refreshInbox(opening);
+    if (r.status === 'conflict') reconcile.current = at;
+    refreshInbox(opening);
+    await load(at);
   };
 
   const threads = inbox?.threads ?? [];

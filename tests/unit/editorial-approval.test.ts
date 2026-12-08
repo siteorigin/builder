@@ -501,6 +501,60 @@ describe('an unattended approval', () => {
     expect(d.calls).toEqual([`entry ${second.ref.submissionId}`, 'replied']);
   });
 
+  it('leaves a version the owner began landing, and never finished, to the owner (#4345)', async () => {
+    const { ref, digest } = await received(TRUSTED);
+    lastRef = ref;
+    await staging.putIntent({
+      ...ref,
+      payloadDigest: digest,
+      decision: 'approve',
+      collectionId: 'posts',
+      entryId: editorialEntryId(ref),
+      mode: 'create',
+      at: Date.now()
+    });
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.autoStart(ref)).toBeNull();
+  });
+
+  it('leaves to the owner a version a later one came for while it was being started (#4345)', async () => {
+    const first = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    lastRef = first.ref;
+    // The later version taken in while the site is looked at, before this one is marked as started.
+    const d = deps({
+      baseline: vi.fn(async () => {
+        await submitted(2);
+        return BASELINE;
+      })
+    });
+    await considerUnattended(d, first.ref.mailboxId, first.ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.outcome(first.ref)).toMatchObject({ result: 'review' });
+    expect(d.deploy).not.toHaveBeenCalled();
+  });
+
+  it('saves no new post while another version’s post comes back into the project (#4345)', async () => {
+    const first = await received(TRUSTED);
+    const second = await submitted(2);
+    lastRef = second.ref;
+    // Deleted when Auto-accept looked, and back (an undo) by the time it saves.
+    let restored = false;
+    const saved: boolean[] = [];
+    const d = deps({
+      state: () => (restored ? holding(first.ref) : createStarterState('blank', 'Harbour', false)),
+      approveEntry: vi.fn(async (_ref, _proposal, still) => {
+        restored = true;
+        saved.push(still());
+        return { status: 'refused', reason: 'The owner’s trust changed.' } as never;
+      })
+    });
+    await considerUnattended(d, second.ref.mailboxId, second.ref.submissionId);
+    expect(saved).toEqual([false]);
+    expect(await staging.reply(second.ref)).toBeNull();
+  });
+
   it('takes a save that may have written part of it for one that stopped part way, never for a clean refusal (#4345)', async () => {
     const { ref } = await received(TRUSTED);
     lastRef = ref;
@@ -669,8 +723,9 @@ describe('an unattended approval', () => {
       expect(answered.waiting.all).toBe(1);
       // With nothing begun, the earlier one is passed over.
       await staging.withdrawIntent((await staging.intent(first.ref, 'accept-draft'))!);
-      const after = (await reviewInbox(src)).threads[0].rounds;
-      expect(after.find((r) => r.ref.submissionId === first.ref.submissionId)?.state).toBe('superseded');
+      const after = await reviewInbox(src);
+      expect(after.threads[0].rounds.find((r) => r.ref.submissionId === first.ref.submissionId)?.state).toBe('superseded');
+      expect(after.waiting.all).toBe(0);
     });
 
     it('lets a version settle the post its own lost try made, and stops a later one making a second', async () => {

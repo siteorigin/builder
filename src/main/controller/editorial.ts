@@ -753,7 +753,12 @@ export class EditorialService {
     };
     const decided = running.queue.then(run);
     running.queue = decided.then(
-      () => this.reviewChanged(running),
+      (r) => {
+        this.reviewChanged(running);
+        // An earlier version the owner answered may have held a later one back from Auto-accept: looked at again.
+        if (r.status === 'done' && (input.action === 'reject' || input.action === 'request-changes') && this.running === running)
+          this.recover(running, createEditorialStaging(s.dir), input.ref.mailboxId);
+      },
       (err: unknown) => this.host.log(`editorial review: ${(err as Error).message}`)
     );
     return decided;

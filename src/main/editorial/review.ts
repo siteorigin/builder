@@ -750,7 +750,7 @@ async function land(
   // Accepted into the project as a draft before: approving publishes what is there now, with the owner's edits, and
   // writes none of the proposal again. A new page whose draft was deleted since is made again.
   const accepted = await acceptedInto(staging, k);
-  const made = accepted ? own(state.pages, pageId) : undefined;
+  const made = accepted ? own(src.state().pages, pageId) : undefined;
   if (action === 'approve' && accepted && (made || !create)) {
     if (!made) return refused('The page it was accepted into is no longer in the project.');
     const publishing = brief.target === 'document-page' && !!made.draft && opts.publish;
@@ -760,6 +760,8 @@ async function land(
       const r = await src.publishPage(pageId, made.title);
       if (!r.ok) return stop(refused(r.reason), r.unsure === true);
     }
+    // Still there as it is recorded: one deleted while this landed is not reported approved.
+    if (!publishing && !own(src.state().pages, pageId)) return refused('The page it was accepted into is no longer in the project.');
     await landed(publishing ? 'updated' : 'unchanged');
     return { message: 'Approved.' };
   }

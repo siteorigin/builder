@@ -194,20 +194,27 @@ function notAccepted(r: EntryDecisionResult | PageApplyResult): string | null {
   }
 }
 
-/**
- * Whether another round of the assignment `delivery` answers, from any generation of the same link, was taken into the
- * project or may have been: its new entry or page is there, it was accepted or approved (by the owner, as a draft or
- * for good, or unattended), or a try to land it began and never finished, while the owner has not answered it.
- */
-async function anotherRoundTaken(staging: EditorialStaging, delivery: Delivery, made: (ref: SubmissionRef) => boolean): Promise<boolean> {
+/** The other rounds of the assignment `delivery` answers, from any generation of the same link. */
+async function otherRounds(staging: EditorialStaging, delivery: Delivery): Promise<SubmissionRef[]> {
   const c = delivery.envelope.context;
-  if (c.kind !== 'submission') return false;
+  if (c.kind !== 'submission') return [];
+  const refs: SubmissionRef[] = [];
   for (const d of await staging.deliveries().catch(() => [])) {
     const o = d.envelope.context;
     if (d.relay.kind !== 'submission' || o.kind !== 'submission' || d.mailboxId !== delivery.mailboxId) continue;
     if (d.submissionId === delivery.submissionId || o.grantId !== c.grantId || o.assignmentId !== c.assignmentId) continue;
-    const ref = { mailboxId: d.mailboxId, submissionId: d.submissionId };
-    if (made(ref)) return true;
+    refs.push({ mailboxId: d.mailboxId, submissionId: d.submissionId });
+  }
+  return refs;
+}
+
+/**
+ * Whether one of `others` was taken into the project or may have been, whatever is in the project now: it was accepted
+ * or approved (by the owner, as a draft or for good, or unattended), or a try to land it began and never finished,
+ * while the owner has not answered it.
+ */
+async function anotherRoundTaken(staging: EditorialStaging, others: readonly SubmissionRef[]): Promise<boolean> {
+  for (const ref of others) {
     if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft'))) return true;
     const outcome = await staging.outcome(ref).catch(() => null);
     if (outcome?.result === 'accepted') return true;
@@ -302,12 +309,16 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       )
     );
   }
-  // Decided by the owner already, a revision accepted and kept for approval among them: nothing for this to do.
+  // Decided by the owner already (a revision accepted and kept for approval among them), or begun by the owner and
+  // never finished, which is theirs to settle: nothing for this to do.
   if (
     (await staging.decision(ref, 'approve')) ||
     (await staging.decision(ref, 'accept-draft')) ||
+    (await staging.intent(ref, 'approve')) ||
+    (await staging.intent(ref, 'accept-draft')) ||
     (await staging.accepted(ref)) ||
-    (await staging.reply(ref))
+    (await staging.reply(ref)) ||
+    (await staging.dismissed(ref))
   )
     return;
   if (!writer) return;
@@ -316,15 +327,19 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   // A new entry or page another round of the same assignment was taken into the project as already: a second would be
   // made beside it, so the owner decides.
   const brief = proposal.brief;
-  if (brief.target !== 'page-copy' && brief.mode === 'create') {
+  const creates = brief.target !== 'page-copy' && brief.mode === 'create';
+  const others = creates ? await otherRounds(staging, delivery) : [];
+  /** Whether another round's new entry or page is in the project as it is now. */
+  const otherMade = () => {
     const state = deps.state();
-    const made = (r: SubmissionRef) =>
+    return others.some((r) =>
       brief.target === 'entry'
         ? Object.hasOwn(state.collections, brief.collection.id) &&
           Object.hasOwn(state.collections[brief.collection.id].entries, editorialEntryId(r))
-        : Object.hasOwn(state.pages, acceptedPageId(r));
-    if (await anotherRoundTaken(staging, delivery, made)) return;
-  }
+        : Object.hasOwn(state.pages, acceptedPageId(r))
+    );
+  };
+  if (creates && (otherMade() || (await anotherRoundTaken(staging, others)))) return;
   const reviews: Array<{ editor: StoredGrant; decisionId: string; body: DecisionBody }> = [];
   for (const d of await staging.deliveries()) {
     if (d.mailboxId !== mailboxId || d.relay.kind !== 'decision' || d.submissionId !== submissionId || !d.review) continue;
@@ -343,7 +358,8 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   // By the monotonic clock: the earlier of the two grants' ends, less the margin.
   const ends = Math.min(effectiveExpiry(writer), effectiveExpiry(trust.grant)) - EXPIRY_MARGIN_MS;
   const deadline = performance.now() + (ends - at);
-  const still = () => deps.holding() === period && deps.fence.holds(resting, epoch, deadline);
+  // Saved only while no other round's entry or page came back meanwhile (an undo restoring one deleted).
+  const still = () => deps.holding() === period && deps.fence.holds(resting, epoch, deadline) && !otherMade();
   if (!still()) return;
   // Where it may be deployed, judged on the project before it changes.
   const bindingId = trust.grant.policy.autoDeploy?.bindingId ?? null;
@@ -371,6 +387,11 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   }
   // Another try marked it first: that one decides.
   if (!claimed) return;
+  // A later version taken in while this one was being started: left to the owner, nothing of it saved.
+  if (await laterRound(staging, delivery)) {
+    await outcome('review', ['A later version came while it was being accepted.']);
+    return;
+  }
   const receipt = { ...ref, payloadDigest: delivery.relay.digest };
   let landed: EntryDecisionResult | PageApplyResult;
   try {
