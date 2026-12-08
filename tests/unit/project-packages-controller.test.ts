@@ -1370,9 +1370,8 @@ describe('checking the project’s packages for updates and advisories (#4632)',
       return new Response('{}');
     });
     home.dir = mkdtempSync(join(tmpdir(), 'so-home-'));
-    // npm, running the tests, may say where its own settings are: these are the author's.
-    vi.stubEnv('npm_config_userconfig', '');
-    vi.stubEnv('NPM_CONFIG_USERCONFIG', '');
+    // The home folder npm runs with, wherever the app's own settings say home is.
+    vi.stubEnv('HOME', home.dir);
     try {
       await c.setPackageRegistryConsent(opening, true);
       await c.setPackageAdvisoryConsent(opening, true);

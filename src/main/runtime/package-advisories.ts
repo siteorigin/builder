@@ -30,22 +30,31 @@ interface AdvisoryQuery {
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-/** A workspace pattern as package.json declares it (`packages/*`, `apps/**`), as a test of a folder's path. */
+/**
+ * A workspace pattern as package.json declares it (`packages/*`, `apps/**`, `!packages/private`), as a test of a
+ * folder's path; `**` stands for any number of folders, none included.
+ */
 function workspacePattern(glob: string): RegExp {
-  const body = glob
-    .replace(/^\.\//, '')
-    .replace(/\/+$/, '')
-    .split('/')
-    .map((part) =>
-      part === '**'
-        ? '.*'
-        : part
-            .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-            .replace(/\*/g, '[^/]*')
-            .replace(/\?/g, '[^/]')
-    )
-    .join('/');
+  const parts = glob.replace(/^!/, '').replace(/^\.\//, '').replace(/\/+$/, '').split('/');
+  const body = parts
+    .map((part, i) => {
+      const last = i === parts.length - 1;
+      if (part === '**') return last ? '.*' : '(?:[^/]+/)*';
+      const one = part
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^/]*')
+        .replace(/\?/g, '[^/]');
+      return last ? one : `${one}/`;
+    })
+    .join('');
   return new RegExp(`^${body}$`);
+}
+
+/** Whether `folder` is one of the workspaces `globs` declare: matched by one, and by none that leaves it out. */
+function isWorkspace(folder: string, globs: readonly string[]): boolean {
+  let member = false;
+  for (const glob of globs) if (workspacePattern(glob).test(folder)) member = !glob.startsWith('!');
+  return member;
 }
 
 /** A lock entry's path: the package folder it installs, under a `node_modules` folder, by the name it is installed as. */
@@ -79,8 +88,16 @@ function isPublicRegistry(value: string): boolean {
 function setting(raw: string, env: NodeJS.ProcessEnv): string | null {
   let v = raw.trim();
   const quoted = /^(['"])(.*)\1$/.exec(v);
-  if (quoted) v = quoted[2];
-  else {
+  if (quoted) {
+    v = quoted[2];
+    // A double-quoted one is read as JSON, escapes and all.
+    if (quoted[1] === '"')
+      try {
+        v = String(JSON.parse(`"${quoted[2]}"`));
+      } catch {
+        /* read as it stands, as npm does */
+      }
+  } else {
     const comment = v.search(/(?<!\\)[;#]/);
     if (comment !== -1) v = v.slice(0, comment);
   }
@@ -96,7 +113,7 @@ function setting(raw: string, env: NodeJS.ProcessEnv): string | null {
 
 /**
  * The registries npm settings send packages to instead of the public one (#4632): from each .npmrc's text (`npmrcs`:
- * the project's, the author's own) and the `npm_config_*` variables of `env`. `scope=` makes a scope's registry every
+ * the project's, the author's own) and the `npm_config_*` variables of `env`, the environment npm runs in. `scope=` makes a scope's registry every
  * unscoped package's too; which source's `scope` npm takes is never guessed, so a scope set anywhere to a registry of
  * its own counts for every package. A setting that can't be read for certain (a variable that isn't set) is taken as
  * sending every package elsewhere.
@@ -104,15 +121,18 @@ function setting(raw: string, env: NodeJS.ProcessEnv): string | null {
 export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: NodeJS.ProcessEnv = {}): RegistryOverrides {
   const settings: Array<[string | null, string | null]> = [];
   for (const text of npmrcs)
-    for (const raw of (text ?? '').split(/\r?\n/)) {
+    for (const raw of (text ?? '').split(/\r\n|\r|\n/)) {
       const line = raw.trim();
-      if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+      // Comments, and a registry's own settings (`//host/:_authToken=…`), which never choose one.
+      if (!line || line.startsWith(';') || line.startsWith('#') || line.startsWith('//')) continue;
       const eq = line.indexOf('=');
       if (eq === -1) continue;
       settings.push([setting(line.slice(0, eq), env)?.toLowerCase() ?? null, setting(line.slice(eq + 1), env)]);
     }
+  // npm reads `_` in a variable's name as `-`, and fills in the variables its value names.
   for (const [k, v] of Object.entries(env))
-    if (typeof v === 'string' && /^npm_config_/i.test(k)) settings.push([k.slice('npm_config_'.length).toLowerCase(), v.trim()]);
+    if (typeof v === 'string' && /^npm_config_/i.test(k) && !/^npm_config__*\/\//i.test(k))
+      settings.push([k.slice('npm_config_'.length).toLowerCase().replace(/_/g, '-'), setting(JSON.stringify(v), env)]);
   const out: RegistryOverrides = { all: false, scopes: new Set() };
   const scopes = new Set<string>();
   for (const [key, value] of settings) {
@@ -203,8 +223,8 @@ export function advisoryQuery(lock: string, overrides: RegistryOverrides = NO_OV
   const folders = new Set(Object.keys(packages).filter((path) => path !== '' && !INSTALLED.test(path)));
   const root = record(packages['']);
   const declared = Array.isArray(root.workspaces) ? root.workspaces : record(root.workspaces).packages;
-  const patterns = (Array.isArray(declared) ? declared : []).filter((p): p is string => typeof p === 'string').map(workspacePattern);
-  for (const folder of folders) skipped[patterns.some((p) => p.test(folder)) ? 'workspace' : 'local']++;
+  const globs = (Array.isArray(declared) ? declared : []).filter((p): p is string => typeof p === 'string');
+  for (const folder of folders) skipped[isWorkspace(folder, globs) ? 'workspace' : 'local']++;
   const found = new Map<string, Set<string>>();
   let count = 0;
   let over = 0;

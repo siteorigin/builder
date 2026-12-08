@@ -106,6 +106,7 @@ import {
   prepareDependencies,
   prepareSharedTools,
   previewOutputReady,
+  projectEnv,
   resolvePackageFiles,
   retireStoreTools,
   stageDependencies,
@@ -4088,9 +4089,9 @@ export class ProjectLifecycle {
       readIfExists(join(s.dir, 'package-lock.json')),
       readStrict(join(s.dir, 'npm-shrinkwrap.json')),
       readNpmrc(s.dir),
-      // The author's own npm settings decide which registry npm uses too (resolvePackageFiles reads them), from where
-      // npm is told to look for them: settings that can't be read are never taken for none.
-      readStrict(process.env.npm_config_userconfig || process.env.NPM_CONFIG_USERCONFIG || join(app.getPath('home'), '.npmrc'))
+      // The author's own npm settings decide which registry npm uses too, from the home folder resolvePackageFiles runs
+      // npm with (projectEnv): settings that can't be read are never taken for none.
+      readStrict(join(process.env.HOME ?? app.getPath('home'), '.npmrc'))
     ]);
     // The lock npm installs from: a shrinkwrap when there is one (projectTools).
     const lock = shrinkwrap ?? packageLock;
@@ -4178,7 +4179,7 @@ export class ProjectLifecycle {
     return this.packageCheck(opening, 'updates', async (s, files, signal) => {
       if (files.pkg === null) throw new RegistryError('The project has no package.json, so it has no packages to check.', false);
       const packages = await listPackages(s.dir, files.pkg);
-      return checkUpdates(packages, files.lock, { overrides: registryOverrides([files.npmrc, files.userNpmrc], process.env), signal });
+      return checkUpdates(packages, files.lock, { overrides: registryOverrides([files.npmrc, files.userNpmrc], projectEnv()), signal });
     });
   }
 
@@ -4190,7 +4191,7 @@ export class ProjectLifecycle {
     return this.packageCheck(opening, 'advisories', async (_s, files, signal) => {
       if (files.lock === null)
         throw new RegistryError('The project has no package-lock.json yet. Set up the website tools, then check again.', false);
-      const query = advisoryQuery(files.lock, registryOverrides([files.npmrc, files.userNpmrc], process.env));
+      const query = advisoryQuery(files.lock, registryOverrides([files.npmrc, files.userNpmrc], projectEnv()));
       const { advisories, unreadable } = await fetchAdvisories(query, undefined, signal);
       return {
         checkedAt: Date.now(),

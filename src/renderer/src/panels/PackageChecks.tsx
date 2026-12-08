@@ -107,7 +107,7 @@ export function UpdatesCheck({
     : state.error
       ? `The check for updates failed: ${state.error.message}`
       : check && registryAllowed
-        ? `Checked for updates: ${check.updates.length === 1 ? '1 update' : `${check.updates.length} updates`} available${majors ? `, ${majors} major` : ''}.`
+        ? `Checked for updates: ${check.updates.length === 1 ? '1 update' : `${check.updates.length} updates`} available${majors ? `, ${majors} major` : ''}${check.failed.length ? `, and ${check.failed.length === 1 ? '1 package' : `${check.failed.length} packages`} couldn’t be checked` : ''}.`
         : '';
   return (
     <section className="packages-check" aria-labelledby="packages-updates-head" data-testid="updates-check">
@@ -246,7 +246,7 @@ export function SecurityCheck({
       : check && allowed
         ? check.advisories.length
           ? `Security check done: ${severityCounts(check.advisories)}.`
-          : check.checked && !check.unreadable
+          : check.checked && !check.unreadable && !check.over && !Object.values(check.skipped).some(Boolean)
             ? 'Security check done: no advisories.'
             : 'Security check done, but not every package could be checked.'
         : '';

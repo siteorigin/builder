@@ -92,7 +92,15 @@ describe('what the security check sends (#4632)', () => {
     expect(registryOverrides(['@acme:registry=${REG}\n'], { REG: 'https://registry.npmjs.org/' }).scopes.size).toBe(0);
     expect(registryOverrides(['scope=${SCOPE}\n']).all).toBe(true);
     // `scope=` makes its registry every unscoped package's too, wherever either is set.
-    expect(registryOverrides(['scope=other # theirs\n', 'scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
+    expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n', 'scope=other # theirs\n']).all).toBe(true);
+    // Lines end as npm ends them, a double-quoted key is read as JSON, and a registry's own settings choose none.
+    expect(registryOverrides(['color=false\rregistry=https://npm.acme.test/']).all).toBe(true);
+    expect(registryOverrides(['"\\u0072egistry"=https://npm.acme.test/\n']).all).toBe(true);
+    expect(registryOverrides(['//${PRIVATE_HOST}/:_authToken=${NPM_TOKEN}\n']).all).toBe(false);
+    // A variable's `_` is npm's `-`, and its value's variables are filled in.
+    expect(registryOverrides([], { 'npm_config_@acme_team:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme-team']));
+    expect(registryOverrides([], { npm_config_registry: '${REG}' }).all).toBe(true);
+    expect(registryOverrides([], { npm_config_registry: '${REG}', REG: 'https://registry.npmjs.org/' }).all).toBe(false);
     expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
     expect(registryOverrides(['scope=acme\n']).all).toBe(false);
     // So do npm's variables.
@@ -119,6 +127,8 @@ describe('what the security check sends (#4632)', () => {
     expect(advisoryQuery(lock()).skipped).toMatchObject({ workspace: 0, local: 2 });
     expect(advisoryQuery(lock(['packages/*'])).skipped).toMatchObject({ workspace: 1, local: 1 });
     expect(advisoryQuery(lock({ packages: ['./packages/**'] })).skipped).toMatchObject({ workspace: 1, local: 1 });
+    expect(advisoryQuery(lock(['packages/**/ui'])).skipped).toMatchObject({ workspace: 1, local: 1 });
+    expect(advisoryQuery(lock(['packages/*', '!packages/ui'])).skipped).toMatchObject({ workspace: 0, local: 2 });
   });
 
   it('refuses a lock it can’t read, or one too old to list what is set up, without sending anything', async () => {
