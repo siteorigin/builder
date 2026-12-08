@@ -291,12 +291,11 @@ describe('a theme style variation shown before its save (#4594)', () => {
     expect(harbour['--so-color-brand']).toBe(new Map(tokenDeclarations(apply(state, 'harbour')).root).get('--so-color-brand'));
   });
 
-  it('declares the dark palette’s rules too on a site with one', () => {
-    const state = withMode('system');
-    const rules = variationPreviewRules(state, pack(state), 'night');
-    const dark = byRule(rules)[`${DARK_PALETTE_RULES.system[0].media}|${DARK_PALETTE_RULES.system[0].selector}`];
-    expect(dark).toBeDefined();
-    expect(Object.keys(dark).length).toBeGreaterThan(0);
+  it.each(['system', 'toggle'] as const)('declares each of the dark palette’s rules too on a %s site', (mode) => {
+    const state = withMode(mode);
+    const rules = byRule(variationPreviewRules(state, pack(state), 'night'));
+    for (const r of DARK_PALETTE_RULES[mode])
+      expect(Object.keys(rules[`${r.media}|${r.selector}`] ?? {}).length, r.selector).toBeGreaterThan(0);
   });
 
   it('shows nothing for a variation the theme has not, or another theme’s', () => {
@@ -361,6 +360,17 @@ describe('a look pointed at or chosen, on its way to the canvas (#4594)', () => 
     await tick();
     expect(sent.map((m) => [m[0], m[1]])).toContainEqual(['show', 'variation:chosen']);
     expect(sent.at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:chosen']);
+  });
+
+  it('tells the next canvas to take off a look let go while there was none', () => {
+    sink();
+    pointTokens(rules);
+    const [, , n] = sent[0];
+    setTokenPreviewSink(null);
+    expect(pointTokens(null)).toBe(false);
+    sent.length = 0;
+    sink();
+    expect(sent).toEqual([['clear', 'variation:pointed', n]]);
   });
 
   it('still saves a choice that cannot show, after taking the look pointed at off', () => {

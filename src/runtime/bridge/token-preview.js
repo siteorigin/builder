@@ -33,11 +33,18 @@ const TOKEN_VALUE = /^[a-zA-Z0-9\s#%.,()+\-*/_]+$/;
 const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
 const FONT_SETTINGS_NAME = /^--so-text-[a-zA-Z0-9-]+-(features|variations)$/;
 /**
- * A font stack, as a font style or a text style's family writes one (a theme style variation's font, #4594): families
- * quoted or bare, then generic ones, comma separated. Only for those properties: quotes are refused everywhere else.
+ * A font stack, as a font style or a text style's family writes one (a theme style variation's font, #4594): a var() of
+ * a site style, or families comma separated, each quoted (letters of any script, digits, spaces, dots, dashes and
+ * underscores) or a bare name. Read one family at a time, in one pass. Only for those properties: quotes are refused
+ * everywhere else.
  */
-const FONT_STACK_VALUE =
-  /^(var\(--so-[a-zA-Z0-9-]+\)|'[A-Za-z0-9 ._-]+'|"[A-Za-z0-9 ._-]+"|[A-Za-z0-9 -]+)(\s*,\s*('[A-Za-z0-9 ._-]+'|"[A-Za-z0-9 ._-]+"|[A-Za-z0-9 -]+))*$/;
+const FONT_FAMILY = /^('[\p{L}\p{N} ._-]+'|"[\p{L}\p{N} ._-]+"|-?[A-Za-z][A-Za-z0-9-]*( [A-Za-z][A-Za-z0-9-]*)*)$/u;
+const FONT_VAR = /^var\(--so-[a-zA-Z0-9-]+\)$/;
+function fontStack(value) {
+  if (FONT_VAR.test(value)) return true;
+  const families = value.split(',');
+  return families.length <= 20 && families.every((f) => FONT_FAMILY.test(f.trim()));
+}
 const FONT_STACK_NAME = /^--so-(font-[a-zA-Z0-9-]+|text-[a-zA-Z0-9-]+-family)$/;
 /** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
 const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
@@ -54,6 +61,8 @@ function balanced(value) {
 const TOKEN_HANDOFF_MS = 1500;
 /** How long a change shows at most, its save not handed over (a save that never answers). */
 const TOKEN_SHOW_MS = 15000;
+/** How long a look pointed at in the editor shows at most (#4594): the editor takes it off long before, unless it lost track. */
+const TOKEN_POINTED_MS = 60000;
 
 /** The rules of a change, checked: each a media query and selector the token stylesheet writes, with its declarations. */
 function validTokenRules(rules) {
@@ -71,7 +80,7 @@ function validTokenRules(rules) {
       if (typeof value !== 'string' || !value.trim() || value.length > 300) return null;
       if (
         !(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) &&
-        !(FONT_STACK_NAME.test(name) && FONT_STACK_VALUE.test(value)) &&
+        !(FONT_STACK_NAME.test(name) && fontStack(value)) &&
         !TOKEN_VALUE.test(value)
       )
         return null;
@@ -134,7 +143,7 @@ function keepPlaced() {
 
 /**
  * Show a change. `pointed`: an option pointed at in the editor (a theme style variation, #4594), shown for as long as it
- * is and never handed to a save, so it has no time limit; the editor takes it off.
+ * is and never handed to a save: the editor takes it off, and TOKEN_POINTED_MS is only there in case it lost track.
  */
 function showTokens(id, seq, rules, pointed) {
   const now = tokensShown.get(id);
@@ -150,7 +159,7 @@ function showTokens(id, seq, rules, pointed) {
   const names = [...new Set(list.flatMap((r) => r.decls.map(([name]) => name)))];
   const p = { key: id, id, seq, el, rules: list, names, until: null, landed: false, timer: 0, raf: 0 };
   // A change whose save never answers goes at last.
-  if (!pointed) p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
+  p.timer = setTimeout(() => drop(p), pointed ? TOKEN_POINTED_MS : TOKEN_SHOW_MS);
   tokensShown.set(id, p);
   // Shown in the same frame.
   keepPlaced();
@@ -282,6 +291,19 @@ function settleTokens(p) {
   p.raf = requestAnimationFrame(() => settleTokens(p));
 }
 
+/**
+ * Take a change off as the editor asks (a look no longer pointed at, a save refused), in one step: every transition held
+ * while the page takes its own values back, so nothing that follows a site style eases back from what the change showed.
+ */
+function letGo(p) {
+  const hold = document.createElement('style');
+  hold.textContent = `${HOLD} { transition: none !important; }`;
+  document.head.appendChild(hold);
+  drop(p);
+  void document.documentElement.offsetWidth;
+  hold.remove();
+}
+
 function handoffTokens(id, seq, until) {
   const p = tokensShown.get(id);
   // Only the save of the change shown: an earlier change's answer coming late hands nothing over.
@@ -302,7 +324,7 @@ export function tokenPreviewMessage(p) {
   if (p.clear) {
     // The change of that number, shown or handed over: never the control's newer one.
     const now = [tokensShown.get(id), tokensShown.get(`${id}#${seq}`)].find((x) => x && x.seq === seq);
-    if (now) drop(now);
+    if (now) letGo(now);
   } else if (p.handoff !== undefined) handoffTokens(id, seq, p.handoff);
   else showTokens(id, seq, p.rules, p.pointed === true);
 }

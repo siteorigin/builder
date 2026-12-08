@@ -190,6 +190,8 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       const shown = new Map<string, Told>();
       for (const m of await told()) {
         const key = `${m[1]}#${m[2]}`;
+        // A look pointed at is shown in place of the last one under its id, as the page does.
+        if (m[0] === 'show' && m[4] === true) for (const k of shown.keys()) if (k.startsWith(`${m[1]}#`)) shown.delete(k);
         if (m[0] === 'show') shown.set(key, m);
         else if (m[0] === 'clear') shown.delete(key);
       }
@@ -232,6 +234,28 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
       await expect.poll(showing).toEqual([['variation:pointed', brandOf('terracotta')]]);
+      expect(await applied()).toBe(0);
+    });
+
+    it('puts the page back on Escape wherever focus is, and keeps it back as the pointer leaves another tile', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      // The pointer on a tile, focus elsewhere and no tooltip open yet: the first Escape still puts the page back.
+      await tile('Night').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
+      await page.evaluate(`document.activeElement?.blur()`);
+      await page.keyboard.press('Escape');
+      await expect.poll(showing).toEqual([]);
+      // Focus on one tile, the pointer on another: Escape, then the pointer leaving, brings neither back.
+      await tile('Foundation default').focus();
+      await page.keyboard.press('Tab');
+      await tile('Terracotta').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('terracotta')]]);
+      await page.keyboard.press('Escape');
+      await expect.poll(showing).toEqual([]);
+      await page.mouse.move(390, 890);
+      await page.waitForTimeout(100);
+      expect(await showing()).toEqual([]);
       expect(await applied()).toBe(0);
     });
 

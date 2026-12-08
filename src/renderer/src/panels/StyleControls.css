@@ -685,7 +685,8 @@
   /* A group's name, as OptionSelect's: muted and small over its options, a rule between groups. */
   .style-select.style-pick optgroup {
     margin-top: 2px;
-    padding: 4px 0 0 8px;
+    padding: 4px 0 0;
+    padding-inline-start: 8px;
     border-top: 1px solid var(--border);
     font-size: 11.5px;
     font-weight: 600;

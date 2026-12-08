@@ -59,14 +59,22 @@ export function dismissTooltip(): boolean {
 }
 
 /**
- * Told when Escape closes a tooltip, which no other listener then hears: a preview of the control under it (a style
- * variation pointed at, #4594) ends with it, since that Escape is the only one the author presses to put the page back.
- * Returns the way to stop being told.
+ * Told of Escape before anything else in the editor hears it, the tooltips included (#4594): a preview of something
+ * pointed at (a style variation, a style's option) ends on the first Escape wherever focus is. Each says whether it
+ * takes the key: one that does keeps it from the rest of the editor, as a tooltip does; one that does not (an option
+ * of an open list, which the list's own Escape closes) only ends its preview. Returns the way to stop being told.
  */
-const onEscape = new Set<() => void>();
-export function onTooltipEscape(fn: () => void): () => void {
+const onEscape = new Set<() => boolean>();
+export function onEditorEscape(fn: () => boolean): () => void {
   onEscape.add(fn);
   return () => void onEscape.delete(fn);
+}
+
+/** Escape pressed over the editor: previews pointed at end, then the tooltips close. Whether either took the key. */
+export function escapeOverEditor(): boolean {
+  let took = false;
+  for (const fn of [...onEscape]) took = fn() || took;
+  return dismissTooltip() || took;
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -75,8 +83,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'Escape' || e.repeat || !dismissTooltip()) return;
-      for (const fn of [...onEscape]) fn();
+      if (e.key !== 'Escape' || e.repeat || !escapeOverEditor()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     },

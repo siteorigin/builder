@@ -37,7 +37,7 @@ const ENTRY = [
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  };',
   "  const onPoint = (prop, value) => window.log.push(['point', prop, value]);",
-  "  return h('div', { className: 'panel-body', style: { width: '320px' } }, h(StyleControls, { styles, inherited: undefined, allowed: ['fontWeight', 'maxWidth'], tokens: window.__theme.tokens, onSet, onPoint }));",
+  "  return h('div', { className: 'panel-body', style: { width: '320px' } }, h(StyleControls, { styles, inherited: undefined, allowed: ['fontWeight', 'maxWidth', 'color'], tokens: window.__theme.tokens, onSet, onPoint }));",
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -182,6 +182,31 @@ describe.skipIf(!browserInstalled)('A style’s options pointed at before one is
     await expect.poll(async () => (await points()).at(-1)).toEqual(['point', 'maxWidth', null]);
     await page.keyboard.press('Escape');
     expect(await sets()).toEqual([]);
+  });
+
+  it('tells a site color pointed at in the picker’s copy list, and takes it off as the color is copied', async () => {
+    // The swatch is the custom value's.
+    await page.getByLabel('Text color', { exact: true }).selectOption('custom');
+    await page.getByRole('button', { name: /^Text color, / }).click();
+    const first = page.locator('.color-pop-preset').first();
+    const second = page.locator('.color-pop-preset').nth(1);
+    await first.hover();
+    await expect.poll(async () => (await points()).at(-1)?.slice(0, 2)).toEqual(['point', 'color']);
+    const told = (await points()).at(-1)![2];
+    expect(typeof told).toBe('string');
+    await second.hover();
+    await expect.poll(async () => (await points()).at(-1)?.[2]).not.toBe(told);
+    // Off the list: nothing pointed at.
+    await page.mouse.move(470, 890);
+    await expect.poll(async () => (await points()).at(-1)).toEqual(['point', 'color', null]);
+    expect(await sets()).toEqual([]);
+    await first.hover();
+    await expect.poll(async () => (await points()).at(-1)?.[2]).toBe(told);
+    await first.click();
+    await expect.poll(sets).toHaveLength(1);
+    // The copy is saved, and the color pointed at comes off after it.
+    const entries = await log();
+    expect(entries.slice(entries.findIndex((e) => e[0] === 'set')).filter((e) => e[0] === 'point')).toEqual([['point', 'color', null]]);
   });
 
   it('still saves through selectOption, as tests and assistive tools choose', async () => {

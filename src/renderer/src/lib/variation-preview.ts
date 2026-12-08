@@ -29,8 +29,9 @@ export class VariationPointer {
   private focus: LookId | null = null;
   /** Escape (or a choice) took what was shown off: nothing shows until the pointer or the keys move to a tile again. */
   private held = false;
-  /** The tile shown now, and what was shown for it. */
+  /** The tile worked out for now (null: none), and whether its look is on the page. */
   private shown: LookId | null = null;
+  private visible = false;
   private kept = new Map<LookId, TokenRule[] | null>();
   private keptFor: { state: ProjectState | null; pack: ThemePack } | null = null;
 
@@ -48,28 +49,33 @@ export class VariationPointer {
     return this.kept.get(look)!;
   }
 
-  /** The pointer moved onto a tile (true) or off it. */
+  /** The pointer moved onto a tile (true) or off it. Only moving onto one shows a look again after Escape. */
   pointerOn(look: LookId, on: boolean): void {
-    if (on) this.pointer = look;
+    if (on) [this.pointer, this.held] = [look, false];
     else if (this.pointer === look) this.pointer = null;
-    this.held = false;
     this.update();
   }
 
-  /** The keys moved focus to a tile (true), or focus left it. */
+  /** The keys moved focus to a tile (true), or focus left it. Only moving onto one shows a look again after Escape. */
   focusOn(look: LookId, on: boolean): void {
-    if (on) this.focus = look;
+    if (on) [this.focus, this.held] = [look, false];
     else if (this.focus === look) this.focus = null;
-    this.held = false;
     this.update();
   }
 
-  /** Escape: the look shown comes off, while the pointer or focus stays. True when one was shown. */
+  /** Escape: the look shown comes off, while the pointer or focus stays. True when one was on the page. */
   escape(): boolean {
-    const had = this.shown !== null;
+    const had = this.visible;
     this.held = true;
     this.update();
     return had;
+  }
+
+  /** The project went quiet, or came back: the look pointed at comes off, or shows again. */
+  refresh(): void {
+    this.shown = null;
+    this.visible = false;
+    this.update(true);
   }
 
   /** Choose a look: kept on the page until its save shows (see chooseTokens). Returns what `save` returns. */
@@ -79,6 +85,7 @@ export class VariationPointer {
     // The tile stays under the pointer, and shows the look it now has: nothing more until it moves.
     this.held = true;
     this.shown = null;
+    this.visible = false;
     return chooseTokens(rules, save);
   }
 
@@ -88,10 +95,10 @@ export class VariationPointer {
     this.update();
   }
 
-  private update(): void {
+  private update(again = false): void {
     const look = this.held ? null : (this.pointer ?? this.focus);
-    if (look === this.shown) return;
+    if (look === this.shown && !again) return;
     this.shown = look;
-    pointTokens(look === null || this.context().quiet ? null : this.plan(look));
+    this.visible = pointTokens(look === null || this.context().quiet ? null : this.plan(look));
   }
 }

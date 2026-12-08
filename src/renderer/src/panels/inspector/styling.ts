@@ -23,7 +23,7 @@ import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
 import { getState, useStore } from '../../store';
 import { endPick, endPointedPick, pointPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
-import { onTooltipEscape } from '../../components/Tooltip';
+import { onEditorEscape } from '../../components/Tooltip';
 import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
 import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
@@ -93,8 +93,8 @@ export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: st
  */
 export const pointStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue | null) =>
   value === null ? endPointedPick() : pointPick(pickId(t, property), pickAt(t, scope, property, value));
-// Escape that closes a tooltip over a list is the one that puts the page back.
-onTooltipEscape(endPointedPick);
+// Escape puts the page back, a tooltip open over the list or not. The open list's own Escape closes it, so the key goes on.
+onEditorEscape(() => (endPointedPick(), false));
 
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design

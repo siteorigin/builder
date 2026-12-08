@@ -1840,6 +1840,13 @@ function Control({
    * takes it off. `sets` says what an option sets (undefined: nothing shows early). `end` takes it off once a choice is
    * saved, so the save's own pick shows before the option pointed at goes.
    */
+  /** A site colour pointed at in the picker's copy list (a literal colour, as copying it saves), or null for none. */
+  const pointCopy = (v: string | null) => {
+    const key = v === null ? null : `copy:${v}`;
+    if (key === pointedAt.current) return;
+    pointedAt.current = key;
+    onPointRef.current?.(v);
+  };
   const pointing = (sets: (v: string) => StyleValue | undefined) => {
     const point = (v: string | null) => {
       const to = v === null ? undefined : sets(v);
@@ -2191,7 +2198,8 @@ function Control({
             aria-label={label}
             aria-describedby={[describedBy, lead ? linkId : undefined].filter(Boolean).join(' ') || undefined}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && drafting && !literal) {
+              // An open list's Escape is its own: it closes the list.
+              if (e.key === 'Escape' && drafting && !literal && !e.currentTarget.matches(':open')) {
                 e.preventDefault();
                 setDrafting(false);
               }
@@ -2303,6 +2311,7 @@ function Control({
               value={literal ? String(value) : colorText}
               onPick={onSet}
               onPreview={onPreview}
+              onPresetPoint={onPoint ? pointCopy : undefined}
               presets={tokOpts
                 .filter((t) => t.group === 'color')
                 .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}

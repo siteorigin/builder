@@ -358,6 +358,11 @@ export interface StylePreviewSink {
 let sink: StylePreviewSink | null = null;
 export function setStylePreviewSink(s: StylePreviewSink | null): void {
   sink = s;
+  // An option pointed at, taken off while there was none (see endPointedPick).
+  if (s && unclearedPointed) {
+    s.clear(pointedId(unclearedPointed.id), unclearedPointed.n);
+    unclearedPointed = null;
+  }
 }
 
 let seq = 0;
@@ -409,6 +414,12 @@ export function handOverShown(id: string, saved: unknown): void {
   if (now && !now.forSave) handOver(id, now.n, saved);
 }
 
+/** Whether another control than `id` shows a pick of the same styles, writing one of `props`, still on its way to a save. */
+function clashes(id: string, target: string, props: Set<string>): boolean {
+  for (const [other, o] of shownNow) if (other !== id && o.target === target && [...o.props].some((k) => props.has(k))) return true;
+  return false;
+}
+
 /**
  * Show a pick on the canvas now, keyed by `id` (one control of one element: a later pick there takes its place), while
  * the page's width matches `media` (the size the pick was judged at: the page shows nothing early at another). What it
@@ -421,11 +432,9 @@ export function previewPick(id: string, pick: StyleShow | null, media: string, f
   // Another control's pick of the same styles still on its way to the project, writing the same CSS: which of the two
   // the stylesheet writes last is the generator's to say, so this one waits for its save.
   const props = new Set(pick.decls.flatMap(([k]) => longhands(k)));
-  for (const [other, o] of shownNow) {
-    if (other !== id && o.target === pick.target && [...o.props].some((k) => props.has(k))) {
-      endPick(id);
-      return null;
-    }
+  if (clashes(id, pick.target, props)) {
+    endPick(id);
+    return null;
   }
   const n = ++seq;
   if (!s.show(id, n, pick, media)) {
@@ -563,7 +572,9 @@ const pointedId = (id: string) => `point:${id}`;
  * pick first (savePick), so the option pointed at can then come off with nothing between.
  */
 export function pointPick(id: string, p: StylePick | null): void {
-  const pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
+  let pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
+  // Shown only where choosing it would show too (previewPick), so a choice never takes off what it cannot replace.
+  if (pick && clashes(id, pick.target, new Set(pick.decls.flatMap(([k]) => longhands(k))))) pick = null;
   const s = sink;
   const was = pointedNow;
   // Another control's option comes off first; the same control's is replaced on the page in one step.
@@ -580,5 +591,10 @@ export function pointPick(id: string, p: StylePick | null): void {
 export function endPointedPick(): void {
   const was = pointedNow;
   pointedNow = null;
-  if (was) sink?.clear(pointedId(was.id), was.n);
+  if (!was) return;
+  // Without a canvas just now (it hands its port over as it renders again), the next one told takes it off: the page
+  // keeps an option pointed at until it is told.
+  if (sink) sink.clear(pointedId(was.id), was.n);
+  else unclearedPointed = was;
 }
+let unclearedPointed: { id: string; n: number } | null = null;

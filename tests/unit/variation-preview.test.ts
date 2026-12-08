@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
+import { applyOperations } from '@pipeline/apply';
 import { endTokenPreview, pointTokens, setTokenPreviewSink, type TokenRule } from '../../src/renderer/src/lib/token-preview';
 import { VariationPointer } from '../../src/renderer/src/lib/variation-preview';
 
@@ -104,6 +105,36 @@ describe('variation tiles pointed at (#4594)', () => {
     p.choose('night', () => (saved = true));
     expect(saved).toBe(true);
     expect(sent.filter(([what]) => what === 'show')).toEqual([]);
+  });
+
+  it('keeps a look Escape took off until a tile is moved onto, and counts only a look that showed', () => {
+    sink();
+    const p = pointer();
+    p.focusOn('night', true);
+    p.pointerOn('terracotta', true);
+    expect(p.escape()).toBe(true);
+    // The pointer leaving the tile does not bring the focused one back.
+    p.pointerOn('terracotta', false);
+    expect(pointed()).toBeNull();
+    // The look the site has shows nothing, so Escape there puts nothing back.
+    p.pointerOn('', true);
+    expect(p.escape()).toBe(false);
+  });
+
+  it('takes the look off as the project goes quiet, shows it again after, and works looks out again for a new project', () => {
+    sink();
+    const p = pointer();
+    p.pointerOn('night', true);
+    quiet = true;
+    p.refresh();
+    expect(pointed()).toBeNull();
+    quiet = false;
+    p.refresh();
+    expect(pointed()).toBe(brandOf('night'));
+    // Night applied since: the same tile now shows nothing.
+    current = applyOperations(state, [{ type: 'theme.applyVariation', variationId: 'night' }]).state;
+    p.refresh();
+    expect(pointed()).toBeNull();
   });
 
   it('takes what was pointed at off as the tiles go', () => {

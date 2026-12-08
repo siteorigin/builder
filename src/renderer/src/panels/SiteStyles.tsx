@@ -63,7 +63,7 @@ import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
 import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
-import { onTooltipEscape, Tooltip } from '../components/Tooltip';
+import { onEditorEscape, Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
@@ -844,8 +844,11 @@ function StyleVariations({
   }, [theme]);
   // The tiles going (the panel closing, another theme) take what was pointed at off the canvas.
   useEffect(() => () => pointer.close(), [pointer]);
-  // Escape that closes a tile's tooltip is the one that puts the page back.
-  useEffect(() => onTooltipEscape(() => pointer.escape()), [pointer]);
+  // Escape puts the page back wherever focus is (a tooltip open over the tile or not), and is then taken.
+  useEffect(() => onEditorEscape(() => pointer.escape()), [pointer]);
+  // The assistant starting work (or the project turning read-only) takes the look pointed at off; it shows again after.
+  const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
+  useEffect(() => pointer.refresh(), [pointer, quiet]);
   if (!variations.length) return null;
   const apply = async (id: string | null, name: string) => {
     const r = await pointer.choose(id ?? '', () => commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`));
@@ -882,7 +885,6 @@ function StyleVariations({
             disabled={disabled}
             onApply={() => void apply(v.id || null, v.name)}
             onPoint={(on, by) => (by === 'pointer' ? pointer.pointerOn(v.id, on) : pointer.focusOn(v.id, on))}
-            onEscape={() => pointer.escape()}
           />
         ))}
       </div>
@@ -901,8 +903,7 @@ function VariationTile({
   current,
   disabled,
   onApply,
-  onPoint,
-  onEscape
+  onPoint
 }: {
   theme: ThemePack;
   name: string;
@@ -917,8 +918,6 @@ function VariationTile({
   onApply: () => void;
   /** The pointer, or the keys' focus, moved onto the tile (true) or off it: its look shows on the canvas while it is on. */
   onPoint: (on: boolean, by: 'pointer' | 'keys') => void;
-  /** Escape on the tile: its look comes off the canvas. */
-  onEscape: () => boolean;
 }) {
   const shot = usePackPreview(preview ? theme.id : undefined, preview);
   const state = modified
@@ -940,13 +939,6 @@ function VariationTile({
         // Only focus the keys moved here: a press focuses the tile under the pointer, which already shows it.
         onFocus={(e) => !disabled && e.currentTarget.matches(':focus-visible') && onPoint(true, 'keys')}
         onBlur={() => onPoint(false, 'keys')}
-        onKeyDown={(e) => {
-          // Taken only when it put the page back: otherwise Escape is the panel's, as before.
-          if (e.key === 'Escape' && !e.repeat && onEscape()) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-        }}
       >
         {shot ? (
           <img src={shot} alt="" draggable={false} />

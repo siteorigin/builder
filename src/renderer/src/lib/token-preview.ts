@@ -223,6 +223,11 @@ export interface TokenPreviewSink {
 let sink: TokenPreviewSink | null = null;
 export function setTokenPreviewSink(s: TokenPreviewSink | null): void {
   sink = s;
+  // A look pointed at, taken off while there was none (see clearPointed).
+  if (s && unclearedPointed !== null) {
+    if (pointedSeq !== unclearedPointed) s.clear(POINTED_ID, unclearedPointed);
+    unclearedPointed = null;
+  }
 }
 
 let seq = 0;
@@ -368,20 +373,32 @@ const CHOSEN_ID = 'variation:chosen';
 let pointedSeq: number | null = null;
 
 /**
- * Show `rules` as the look pointed at, in place of the one shown before (null: none, the page shows what it has). Never
- * saved: nothing is written and History is untouched. Not one of the changes on their way to a save (shownNow), so
- * none waits for it, and it waits for none: the newest thing shown, it shows over them all until it goes.
+ * Show `rules` as the look pointed at, in place of the one shown before (null: none, the page shows what it has), and
+ * say whether it shows. Never saved: nothing is written and History is untouched. Not one of the changes on their way
+ * to a save (shownNow), so none waits for it, and it waits for none: the newest thing shown, it shows over them all
+ * until it goes.
  */
-export function pointTokens(rules: TokenRule[] | null): void {
+export function pointTokens(rules: TokenRule[] | null): boolean {
   const s = sink;
   const n = ++seq;
   // Shown in the last one's place in one step on the page, so nothing between them is ever painted.
   if (rules && s?.show(POINTED_ID, n, rules, true)) {
     pointedSeq = n;
-    return;
+    return true;
   }
-  if (pointedSeq !== null) sink?.clear(POINTED_ID, pointedSeq);
+  if (pointedSeq !== null) clearPointed(pointedSeq);
   pointedSeq = null;
+  return false;
+}
+
+/**
+ * Take the look pointed at off the page. Without a canvas just now (it hands its port over as it renders again), the
+ * next one told takes it off: the page keeps a look pointed at until it is told.
+ */
+let unclearedPointed: number | null = null;
+function clearPointed(n: number): void {
+  if (sink) sink.clear(POINTED_ID, n);
+  else unclearedPointed = n;
 }
 
 /**
