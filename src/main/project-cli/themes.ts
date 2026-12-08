@@ -41,7 +41,7 @@ export interface CliThemeSources {
 let loaded: { installed: string; named: boolean; refused: PackRefusal[] } | null = null;
 
 /** The folders the CLI reads releases from: the app's own, then the installed ones (or the folder named in their place). */
-export function cliPackRoots(sources: CliThemeSources): PackRoot[] {
+function cliPackRoots(sources: CliThemeSources): PackRoot[] {
   const installed = sources.themesDir !== undefined ? resolve(sources.themesDir) : join(appUserData(sources.env), 'packs');
   return [...(sources.resources ? bundledPackRoots(sources.resources) : []), { dir: installed, source: 'user' }];
 }

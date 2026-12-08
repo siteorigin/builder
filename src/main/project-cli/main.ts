@@ -16,7 +16,7 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export interface MainOptions {
+interface MainOptions {
   /** The folder of the app the CLI came with, whose `resources/packs` hold the releases it ships, if it has one. */
   resources?: string;
   /** The app's version, which `siteorigin mcp` gives its clients. */

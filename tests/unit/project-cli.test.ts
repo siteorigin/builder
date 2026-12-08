@@ -29,7 +29,7 @@ import { OPERATION_SCHEMAS } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { stateToDocs } from '../../src/main/project/documents';
 import { runCli, type CliOptions } from '../../src/main/project-cli/cli';
-import { loadCliThemes } from '../../src/main/project-cli/themes';
+import { appUserData, loadCliThemes } from '../../src/main/project-cli/themes';
 import { trustPackKeyForTests } from '../../src/main/packs/signing';
 import { restorePacks, ROOT } from './fixtures/packs';
 import { projectOnRelease, signRelease, TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
@@ -1238,6 +1238,15 @@ describe('project CLI: installed themes (#5059)', () => {
     } finally {
       untrust();
     }
+  });
+
+  it("looks for the installed themes in the app's user data, where Electron puts it on each platform", () => {
+    expect(appUserData({ SITEORIGIN_USER_DATA: '/data/so' }, 'darwin', '/home/a')).toBe(join('/data/so'));
+    expect(appUserData({}, 'darwin', '/Users/a')).toBe(join('/Users/a', 'Library', 'Application Support', 'SiteOrigin Builder'));
+    expect(appUserData({}, 'linux', '/home/a')).toBe(join('/home/a', '.config', 'SiteOrigin Builder'));
+    expect(appUserData({ XDG_CONFIG_HOME: '/xdg' }, 'linux', '/home/a')).toBe(join('/xdg', 'SiteOrigin Builder'));
+    expect(appUserData({ APPDATA: '/roaming' }, 'win32', '/home/a')).toBe(join('/roaming', 'SiteOrigin Builder'));
+    expect(appUserData({}, 'win32', '/home/a')).toBe(join('/home/a', 'AppData', 'Roaming', 'SiteOrigin Builder'));
   });
 
   it('refuses a --themes-dir that is no folder of releases, given twice, or with no value; help and the schema read no themes', async () => {
