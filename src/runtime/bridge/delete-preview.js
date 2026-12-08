@@ -211,6 +211,3 @@ export function deletePreviewMessage(p, current) {
   made.timer = setTimeout(() => end(made, made.navigationId === bridge.navigationId), DELETE_SHOW_MS);
   scheduleRects();
 }
-
-/** Whether a deletion is being shown (the test driver reads it). */
-export const deleteShown = () => shown.size > 0;
