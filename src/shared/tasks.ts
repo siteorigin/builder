@@ -159,14 +159,15 @@ export function sameTaskTarget(a: ProjectTaskTarget | undefined, b: ProjectTaskT
 /**
  * What one batch of an AI run may change of the to-do list (#1928): exactly the operations update_project_tasks
  * composed, in order. Given by that tool's own call, never by the model; the project refuses every other task change
- * from a run, and every operation the tool never composes (a move, clearing the done tasks).
+ * from a run, and every operation the tool never composes (clearing the done tasks). A move is one it composes only to
+ * line a task up at the end of Up next for AI (#4032), and the grant names that very move.
  */
 export interface TaskWriteGrant {
   ops: readonly { type: string }[];
 }
 
 /** The task operations update_project_tasks composes. */
-const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 'task.remove']);
+const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove']);
 
 /** Why a batch asks for more than its task grant allows, or null. */
 export function taskWriteRefusal(ops: readonly { type: string }[], grant: TaskWriteGrant): string | null {
@@ -185,3 +186,15 @@ export const AI_QUEUE_ASK = {
   one: "Work on this task from my to-do list, then tick it off the to-do list. If you can't finish it, tell me why.",
   many: "Work through these tasks from my to-do list, in this order, and tick each one off the to-do list as you finish it. Tell me about any you can't finish."
 } as const;
+
+/**
+ * A task's words as Work on with AI quotes them in its request (#4032): in curly quotes that nothing inside can end,
+ * so they stay the tasks, never what the author asks (agent/task-tools masked). Curly quotes become straight ones, line
+ * breaks and separators spaces, and a run of backticks or tildes is broken up so it never opens or closes a fence.
+ */
+export const quoteTaskWords = (text: string): string =>
+  `“${text
+    .replace(/[“”]/g, '"')
+    .replace(/[\r\n\u2028\u2029]+/g, ' ')
+    .replace(/`{3,}|~{3,}/g, (run) => run.split('').join('\u200b'))
+    .trim()}”`;

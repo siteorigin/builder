@@ -2222,7 +2222,7 @@ export class Orchestrator extends ConversationStore {
       // request is about it, so a task the prompt does not list (a done one, or one past its first few) can be found.
       if ((taskAllowance || tasksAsked) && !tools.some((x) => x.name === 'read_project')) tools.push(tasksReadTool());
       // The to-do list's tool, with the actions the author asked for.
-      if (taskAllowance && t.mode !== 'ask') tools.push(updateTasksTool(taskAllowance.actions));
+      if (taskAllowance && t.mode !== 'ask') tools.push(updateTasksTool(taskAllowance));
       return tools.length === t.tools.length ? t : { ...t, tools };
     };
     /**

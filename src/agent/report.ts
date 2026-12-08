@@ -460,6 +460,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   /** The run's last operation of a type on a task. */
   const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) =>
     ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
+  /** A task.update that only lines a task up for the AI or takes it off (#4032), which the card names apart. */
+  const queueOnly = (o: Extract<EditOperation, { type: 'task.update' }>) =>
+    o.title === undefined && o.note === undefined && o.target === undefined && o.queued !== undefined;
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) =>
     add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
@@ -1408,7 +1411,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, 'Changed a Project health check');
       // The to-do list (#1928): each task by its title, linked to Notes & tasks, where the list is.
       case 'task.add':
-        return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);
+        return add(
+          op,
+          `task:add:${op.taskId}`,
+          () => `Added task ${quoted(cutTitle(op.title))}${op.queued ? ' to Up next for AI' : ''}`,
+          TASKS_LINK
+        );
       // Ticked off and opened again, or a note cleared and rewritten, in one run: the card says where the task ended up.
       case 'task.setDone':
         return add(
@@ -1417,12 +1425,26 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           () => `${lastOp('task.setDone', op.taskId)?.done ? 'Ticked off' : 'Reopened'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`,
           TASKS_LINK
         );
+      // Lined up for the AI or taken back to To do (#4032), with the move to the end of the queue: where it ended up.
       case 'task.update':
+        if (queueOnly(op))
+          return add(
+            op,
+            `task:queue:${op.taskId}`,
+            () =>
+              projectTasks(after).find((t) => t.id === op.taskId)?.queued
+                ? `Lined up task ${quoted(cutTitle(taskTitle(op.taskId)))} for AI`
+                : `Took task ${quoted(cutTitle(taskTitle(op.taskId)))} out of Up next for AI`,
+            TASKS_LINK
+          );
         return add(
           op,
           `task:update:${op.taskId}`,
           () => {
-            const last = lastOp('task.update', op.taskId)!;
+            const last = ops.findLast(
+              (o): o is Extract<EditOperation, { type: 'task.update' }> =>
+                o.type === 'task.update' && o.taskId === op.taskId && !queueOnly(o)
+            )!;
             return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
           },
           TASKS_LINK
@@ -1430,8 +1452,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'task.remove':
         return add(op, `task:remove:${op.taskId}`, () => `Removed task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
       case 'task.move':
+        // A run moves a task only as it lines it up for the AI: one change with that.
+        if (ops.some((o) => o.type === 'task.update' && o.taskId === op.taskId && o.queued !== undefined))
+          return add(op, `task:queue:${op.taskId}`, () => `Lined up task ${quoted(cutTitle(taskTitle(op.taskId)))} for AI`, TASKS_LINK);
+        return plain(op, 'Changed the project’s to-do list', TASKS_LINK);
       case 'task.clearCompleted':
-        // Never sent by a run (update_project_tasks composes neither), and never what a task says.
+        // Never sent by a run (update_project_tasks never composes it), and never what a task says.
         return plain(op, 'Changed the project’s to-do list', TASKS_LINK);
       // Never sent by a run yet (the assistant has no author tools): each author by name (#4325).
       case 'author.create':

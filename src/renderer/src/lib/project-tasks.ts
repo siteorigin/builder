@@ -5,7 +5,7 @@
 import type { ElementRef, ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from '@shared/types';
 import type { SeoHandoff } from '@shared/seoHandoff';
 import { findEntry, orderedEntries } from '@shared/collections';
-import { AI_QUEUE_ASK, TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
+import { AI_QUEUE_ASK, quoteTaskWords, TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
 import { childLists, displayName } from '@engine/tree';
 import { getState, setState, toast, type NotesFocusTarget } from '../store';
 import { claimDialogFocus } from '../components/ui';
@@ -236,20 +236,15 @@ export const AI_BATCH_MAX = 10;
 export function queuedTasksHandoff(state: ProjectState, tasks: readonly ProjectTask[]): SeoHandoff | null {
   const batch = tasks.filter((t) => !t.done).slice(0, AI_BATCH_MAX);
   if (!batch.length) return null;
-  const quote = (text: string) =>
-    `“${text
-      .replace(/[“”]/g, '"')
-      .replace(/[\r\n]+/g, ' ')
-      .trim()}”`;
   const lines = batch.map((t, i) => {
     const link = t.target ? taskTargetLabel(state, t.target) : null;
     const where = link
       ? link.gone
         ? ' (its link has gone)'
-        : ` — linked to ${t.target!.kind === 'site' ? `the ${link.text} setting` : quote(link.text)}`
+        : ` — linked to ${t.target!.kind === 'site' ? `the ${link.text} setting` : quoteTaskWords(link.text)}`
       : '';
-    const note = t.note ? `\n   Note: ${quote(t.note)}` : '';
-    return `${i + 1}. ${quote(t.title)}${where}${note}`;
+    const note = t.note ? `\n   Note: ${quoteTaskWords(t.note)}` : '';
+    return `${i + 1}. ${quoteTaskWords(t.title)}${where}${note}`;
   });
   const one = batch.length === 1;
   // The tasks lead, as the author reads them back before sending; the system prompt already frames what a task says
