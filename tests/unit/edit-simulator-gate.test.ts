@@ -51,7 +51,7 @@ describe('the gate runner', () => {
   });
 
   it('fails with the seed and the command that replays it when an invariant breaks', async () => {
-    const broken = runGate({ from: 1, seeds: 5, steps: 400, only: false }, async (seed, steps) => {
+    const broken = runGate({ from: 1, seeds: 5, steps: 400, only: false }, async (seed) => {
       if (seed === 3) throw new InvariantViolation(seed, 12, 'a document was lost', ['t']);
       return fake({});
     });

@@ -10,7 +10,7 @@ import { listFieldReferences } from '@shared/list-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   SCHEMA_VERSION,
   type AssetRecord,
@@ -59,8 +59,7 @@ import {
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
-import { NODE_SERVER_MIN_VERSION, NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
-import { PASSWORD_CONFIG_FILE } from './password-gate';
+import { runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
@@ -75,7 +74,6 @@ import {
   webMcpFormFile,
   draftOnlyComponents,
   generateProject,
-  generateServerHook,
   redirectFile
 } from '@generator/index';
 import { siteEntries, isDraftEntry } from '@shared/collections';
@@ -99,10 +97,9 @@ import {
   tunesCachingOnly,
   VERCEL_CONFIG_FILE
 } from '@generator/host-redirects';
-import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
+import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
 import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
-import { readDeclaredEnvNames } from './project/endpoint-env';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
 import { packageNameFor } from '@shared/project-name';
@@ -192,15 +189,12 @@ import {
   type ExportCleanInput,
   type ExportCleanOutput
 } from './export-clean';
-import { settleServerHook } from './export-node-server';
 import { createAllowance, createMainLane, eachSettled, type Grant } from './file-work';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
 import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
-import { isPageModule, ownRouteFiles } from './project/page-module';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
 import {
   BUILD_FAILED_UNPLACED,
   type EditorDestination,

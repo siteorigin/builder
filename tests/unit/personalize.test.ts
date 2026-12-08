@@ -15,8 +15,7 @@ import {
   readPersonalizeDraft,
   readPersonalizeRecord,
   sameTarget,
-  type BundledModelState,
-  type PersonalizeTarget
+  type BundledModelState
 } from '@shared/personalize';
 import { draftPersonalization, personalizePrompt } from '@agent/personalize';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';

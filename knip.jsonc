@@ -12,6 +12,10 @@
     "scripts/{build-samples,extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",
     "scripts/samples/electron-shim.ts",
+    // Benchmark fixtures read or copied by path: the bridge probe a page runs as text, and the sequence fixture's
+    // controllers and component, built in a scratch project.
+    "scripts/perf/bridge-probe.js",
+    "scripts/perf/sequence/*.{js,svelte}",
     "tests/e2e/*.mjs",
     "tests/e2e/design/*.{mjs,ts}",
     ".agents/skills/{release,screencast}/scripts/*.mjs",
@@ -37,6 +41,8 @@
   "ignoreIssues": {
     // The exported site installs its own dependencies and supplies the generated commerce modules.
     "templates/sveltekit-brochure/files/vite.config.js": ["unlisted"],
+    // The sequence benchmark unpacks its own pinned Anime.js into the scratch project it builds the fixture in.
+    "scripts/perf/sequence/anime-sequence.js": ["unlisted"],
     "src/generator/commerce/*.{svelte,js}": ["unresolved"],
     "src/runtime/bridge/commands.js": ["unresolved"]
   },
