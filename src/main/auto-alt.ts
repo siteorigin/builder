@@ -14,7 +14,7 @@ import type { DescribeImageResult, DescriberChoice, DescriberRoute } from '@shar
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord } from '@shared/types';
 import { libraryAlt } from '@shared/asset-alt';
-import { choiceIsRoute } from '@shared/auto-alt';
+import { choiceIsRoute, sameRoute } from '@shared/auto-alt';
 import { describeTarget, type DescribeTarget } from './image-describer';
 import type { ProjectSession } from './project/session';
 
@@ -51,9 +51,6 @@ interface Work {
   /** The description under way. */
   ctl: AbortController | null;
 }
-
-const sameRoute = (a: DescriberRoute | null | undefined, b: DescriberRoute | null | undefined) =>
-  !!a && !!b && a.provider === b.provider && a.model === b.model && (a.server || undefined) === (b.server || undefined);
 
 const keyOf = (a: Pick<AssetRecord, 'id' | 'hash'>) => `${a.id}:${a.hash}`;
 
@@ -146,6 +143,8 @@ export function createAutoAlt(deps: AutoAltDeps) {
           }
           const ctl = new AbortController();
           w.ctl = ctl;
+          // Which answer of the describer this description started under: an older failure never undoes a newer answer.
+          const under = asked;
           let r: DescribeImageResult;
           try {
             // A picture the assistant describes meanwhile is never sent.
@@ -162,7 +161,7 @@ export function createAutoAlt(deps: AutoAltDeps) {
             }
             drop(w, key);
             // The model can no longer describe: no picture is taken, nor this one kept, until it says it can again.
-            if (r.reason === 'unavailable') {
+            if (r.reason === 'unavailable' && under === asked) {
               choice = { ok: false, unavailable: r.unavailable, message: r.message };
               return;
             }
@@ -186,9 +185,12 @@ export function createAutoAlt(deps: AutoAltDeps) {
               source: 'system',
               history: false,
               amendHistory: true,
-              // The last moment the switch turned off or the project closing turns it away.
+              // The last moment the switch turned off, the project closing, or the picture no longer admitted (the
+              // author wrote words and undid them meanwhile) turns it away.
               guard: () =>
-                w.current() && sameRoute(deps.route(), route) ? null : { code: 'CANCELLED', message: 'Canceled', recoverable: false }
+                w.current() && sameRoute(deps.route(), route) && w.admitted.has(key)
+                  ? null
+                  : { code: 'CANCELLED', message: 'Canceled', recoverable: false }
             }
           );
         } catch {
@@ -200,10 +202,15 @@ export function createAutoAlt(deps: AutoAltDeps) {
           drop(w, key);
           continue;
         }
-        if (saved.error?.code === 'CANCELLED') return;
-        // An AI request began meanwhile, or the project changed on disk: the words wait for it to end or be read.
-        if (saved.error?.code === 'BUSY' || saved.error?.recoverable) {
-          w.held.set(key, alt);
+        // Turned away (the switch off, an AI request begun, the project changed on disk or in conflict): the words wait
+        // for the next look, so the picture is never sent twice. One no longer admitted lets them go as it settles.
+        if (
+          saved.error?.code === 'CANCELLED' ||
+          saved.error?.code === 'BUSY' ||
+          saved.error?.code === 'CONFLICT' ||
+          saved.error?.recoverable
+        ) {
+          if (w.admitted.has(key)) w.held.set(key, alt);
           return;
         }
         drop(w, key);
@@ -249,13 +256,17 @@ export function createAutoAlt(deps: AutoAltDeps) {
       }
       await ask();
     },
+    /** The model a picture added now is waiting for, while the switch takes new pictures, else null (it waits for none). */
+    admitting(): DescriberRoute | null {
+      return accepting() ? deps.route() : null;
+    },
+
     /**
-     * Pictures an import added waiting for words (`altPending`) while the switch took them: admitted under the model it
-     * names now, and described once the project can take them.
+     * Pictures an import added waiting for words (`altPending`), under `route`, the model the switch named when the import
+     * marked them (`admitting`): described with it alone, once the project can take them.
      */
-    admit(s: AutoAltSession, current: () => boolean, assets: readonly AssetRecord[]) {
-      const route = deps.route();
-      if (!route || !accepting()) return;
+    admit(s: AutoAltSession, current: () => boolean, assets: readonly AssetRecord[], route: DescriberRoute | null) {
+      if (!route) return;
       const w = workOf(s, current);
       for (const a of assets) if (a.kind === 'image' && a.altPending === true) w.admitted.set(keyOf(a), route);
       last = { s, current };

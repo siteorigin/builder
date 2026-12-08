@@ -67,7 +67,7 @@ export function useDescriberChoice(active: boolean): { choice: DescriberChoice |
   const saving = useStore((s) => s.settingsSaving > 0);
   // A key added or removed changes the model that would describe a picture too, though Settings themselves don't change.
   const providers = useStore((s) => s.providers);
-  const [got, setGot] = useState<{ for: unknown; value: DescriberChoice | null } | null>(null);
+  const [got, setGot] = useState<{ for: unknown; keys: unknown; value: DescriberChoice | null } | null>(null);
   useEffect(() => {
     if (!active || saving) return;
     let live = true;
@@ -75,15 +75,15 @@ export function useDescriberChoice(active: boolean): { choice: DescriberChoice |
     Promise.resolve()
       .then(() => api.ai.describerChoice())
       .then(
-        (value) => live && setGot({ for: settings, value: wellFormed(value) }),
-        () => live && setGot({ for: settings, value: null })
+        (value) => live && setGot({ for: settings, keys: providers, value: wellFormed(value) }),
+        () => live && setGot({ for: settings, keys: providers, value: null })
       );
     return () => {
       live = false;
     };
   }, [active, saving, settings, providers]);
   // No answer (the lookup failed) leaves it not current: nothing is sent without the author having been told where.
-  return { choice: got?.value ?? null, current: !saving && !!got?.value && got.for === settings };
+  return { choice: got?.value ?? null, current: !saving && !!got?.value && got.for === settings && got.keys === providers };
 }
 
 /**

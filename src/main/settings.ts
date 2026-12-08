@@ -26,7 +26,7 @@ import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-se
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
-import { autoAltRoute } from '@shared/auto-alt';
+import { autoAltRoute, sameRoute } from '@shared/auto-alt';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import {
   DEFAULT_DICTATION_SETTINGS,
@@ -202,7 +202,11 @@ export const committedLanguage = (): EditorLanguage => savedLanguage;
 const replied = (settings: AppSettings): AppSettings => ({ ...settings, language: savedLanguage });
 
 /** The model writing alt text for new images automatically is on for (#4269), or null while it is off. */
-export const savedAutoAlt = () => cache?.settings.ai.autoAltText ?? null;
+export const savedAutoAlt = (): DescriberRoute | null => {
+  // On only once it is on disk, and off as soon as it is asked to be: a picture never goes on a switch whose save failed.
+  const shown = cache?.settings.ai.autoAltText ?? null;
+  return sameRoute(shown, savedAutoAltText) ? savedAutoAltText : null;
+};
 
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;

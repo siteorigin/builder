@@ -77,9 +77,11 @@ function worker(deps: Partial<AutoAltDeps> & Pick<AutoAltDeps, 'describe'>) {
 
 /** The import as the author makes it: one History step, the picture waiting for its words, admitted by the switch. */
 async function importStep(s: ProjectSession, asset: AssetRecord, w?: ReturnType<typeof createAutoAlt>) {
+  // The model it waits for is the one the switch names as the import marks it.
+  const route = w?.admitting() ?? null;
   const r = await s.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image', source: 'user' });
   expect(r.error).toBeUndefined();
-  w?.admit(s, () => true, [s.state.assets.assets[asset.id]]);
+  w?.admit(s, () => true, [s.state.assets.assets[asset.id]], route);
   return r;
 }
 
@@ -286,7 +288,8 @@ describe('alt text written automatically for new images (#4269)', () => {
   });
 
   /** A session whose saves answer as `answer` says, recording what they were asked to save. */
-  function fakeSession(answer: () => 'ok' | 'busy' | 'conflict' | 'throw') {
+  type Answer = 'ok' | 'busy' | 'conflict' | 'cancelled' | 'throw';
+  function fakeSession(answer: () => Answer, gate: () => Promise<void> = async () => undefined) {
     const state = createStarterState('business', 'Studio', false);
     state.assets.assets.a_door = image('a_door', { altPending: true });
     const applied: EditOperation[][] = [];
@@ -299,12 +302,17 @@ describe('alt text written automatically for new images (#4269)', () => {
         return null;
       },
       readOnly: null,
-      apply: async (batch: { operations: EditOperation[] }) => {
+      apply: async (batch: { operations: EditOperation[] }, opts: { guard?: () => unknown }) => {
+        // Its turn in the project's queue, then the guard, as ProjectSession takes them.
+        await gate();
+        const turned = opts.guard?.();
+        if (turned) return { ok: false, revision: 1, error: turned };
         const now = answer();
         if (now === 'throw') throw new Error('The disk is full.');
-        if (now === 'busy') return { ok: false, revision: 1, error: { code: 'BUSY', message: 'Busy', recoverable: true } };
-        if (now === 'conflict')
-          return { ok: false, revision: 1, error: { code: 'CONFLICT', message: 'Changed on disk', recoverable: true } };
+        // Each refused as not recoverable: the worker holds the words by what refused them.
+        if (now === 'busy') return { ok: false, revision: 1, error: { code: 'BUSY', message: 'Busy', recoverable: false } };
+        if (now === 'conflict') return { ok: false, revision: 1, error: { code: 'CONFLICT', message: 'In conflict', recoverable: false } };
+        if (now === 'cancelled') return { ok: false, revision: 1, error: { code: 'CANCELLED', message: 'Canceled', recoverable: false } };
         applied.push(batch.operations);
         delete (state.assets.assets.a_door as { altPending?: true }).altPending;
         return { ok: true, revision: 2 };
@@ -313,14 +321,14 @@ describe('alt text written automatically for new images (#4269)', () => {
     return { fake, applied, state };
   }
 
-  for (const why of ['busy', 'conflict', 'throw'] as const)
+  for (const why of ['busy', 'conflict', 'cancelled', 'throw'] as const)
     it(`holds words it could not save yet (${why}), and gives them later without describing again`, async () => {
       const d = describer();
       const { w } = worker({ describe: d.describe });
       await w.refresh();
-      const mode = { now: why as 'ok' | typeof why };
+      const mode = { now: why as Answer };
       const { fake, applied, state } = fakeSession(() => mode.now);
-      w.admit(fake, () => true, [state.assets.assets.a_door]);
+      w.admit(fake, () => true, [state.assets.assets.a_door], ROUTE);
       await until(() => d.asked.length === 1);
       d.asked[0].answer(alt('A red front door'));
       await new Promise((r) => setTimeout(r, 20));
@@ -338,9 +346,9 @@ describe('alt text written automatically for new images (#4269)', () => {
     const d = describer();
     const { w } = worker({ describe: d.describe });
     await w.refresh();
-    const mode = { now: 'busy' as 'ok' | 'busy' };
+    const mode = { now: 'busy' as Answer };
     const { fake, applied, state } = fakeSession(() => mode.now);
-    w.admit(fake, () => true, [state.assets.assets.a_door]);
+    w.admit(fake, () => true, [state.assets.assets.a_door], ROUTE);
     await until(() => d.asked.length === 1);
     d.asked[0].answer(alt('A red front door'));
     await new Promise((r) => setTimeout(r, 20));
@@ -349,5 +357,77 @@ describe('alt text written automatically for new images (#4269)', () => {
     w.kick(fake, () => true);
     await until(() => applied.length === 1);
     expect(applied[0]).toEqual([{ type: 'asset.fillAlt', assetId: 'a_door', hash: 'hash-a_door', alt: '', pending: true }]);
+  });
+
+  it('never saves words for a picture the author wrote words for and undid while the save waited its turn', async () => {
+    const d = describer();
+    const { w } = worker({ describe: d.describe });
+    await w.refresh();
+    let release!: () => void;
+    const turn = new Promise<void>((r) => (release = r));
+    const { fake, applied, state } = fakeSession(
+      () => 'ok',
+      () => turn
+    );
+    w.admit(fake, () => true, [state.assets.assets.a_door], ROUTE);
+    await until(() => d.asked.length === 1);
+    d.asked[0].answer(alt('A red front door'));
+    await new Promise((r) => setTimeout(r, 20));
+    // Words written, heard, then undone: waiting again as it was, but no longer admitted.
+    const door = state.assets.assets.a_door as AssetRecord;
+    door.altSuggestion = 'Ours';
+    delete door.altPending;
+    w.kick(fake, () => true);
+    delete door.altSuggestion;
+    door.altPending = true;
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    w.kick(fake, () => true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applied).toEqual([]);
+    expect(d.describe).toHaveBeenCalledTimes(1);
+  });
+
+  it('describes a picture with the model it was marked under, never one the switch names by the time the import is saved', async () => {
+    const s = await project();
+    const d = describer();
+    const choice = { now: CHOICE };
+    const { w, route } = worker({ describe: d.describe, choose: async () => choice.now });
+    await w.refresh();
+    // Marked while the switch names one model; turned on for another before the import's save is done.
+    const marked = w.admitting();
+    expect(marked).toEqual(ROUTE);
+    const other: DescriberRoute = { provider: 'anthropic', model: 'claude-vision' };
+    route.on = other;
+    choice.now = { ok: true, provider: 'anthropic', model: 'claude-vision', label: 'Claude', providerName: 'Anthropic', leaves: true };
+    await w.refresh();
+    expect(w.admitting()).toEqual(other);
+    await s.apply(
+      { operations: [{ type: 'asset.add', asset: image('a_door', { altPending: true }) }] },
+      { label: 'Import image', source: 'user' }
+    );
+    w.admit(s, () => true, [s.state.assets.assets.a_door], marked);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(d.describe).not.toHaveBeenCalled();
+    route.on = ROUTE;
+    choice.now = CHOICE;
+    await w.refresh();
+    await until(() => d.asked.length === 1);
+    expect(d.asked[0].route).toEqual(ROUTE);
+  });
+
+  it('keeps taking pictures when a description started before a newer answer finds the model unavailable', async () => {
+    const s = await project();
+    const d = describer();
+    const { w } = worker({ describe: d.describe });
+    await w.refresh();
+    await importStep(s, image('a_door', { altPending: true }), w);
+    await importStep(s, image('a_wall', { altPending: true }), w);
+    await until(() => d.asked.length === 1);
+    // The editor asks again, and the model answers: the failure of the description begun before counts for it alone.
+    expect(await w.ask()).toEqual(CHOICE);
+    d.asked[0].answer({ ok: false, reason: 'unavailable', unavailable: 'local-unavailable', message: 'The local server stopped.' });
+    await until(() => d.asked.length === 2);
+    expect(w.accepting()).toBe(true);
   });
 });

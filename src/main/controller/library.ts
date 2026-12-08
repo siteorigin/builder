@@ -278,10 +278,11 @@ export class LibraryCoordinator {
                 ? { ok: true, asset: s.state.assets.assets[made.record.id], existing: true, ops: [] }
                 : { ok: false, message: 'the library changed while it was being added' };
             // One the assistant gave no words waits for them (#4269), written once its request ends.
-            const asset: AssetRecord = this.peers.assets.awaitingAlt({
-              ...made.record,
-              ...(image.alt ? { altSuggestion: image.alt } : {})
-            });
+            const altRoute = this.peers.assets.altRoute();
+            const asset: AssetRecord = this.peers.assets.awaitingAlt(
+              { ...made.record, ...(image.alt ? { altSuggestion: image.alt } : {}) },
+              altRoute
+            );
             const ops: EditOperation[] = [{ type: 'asset.add', asset }];
             const r = await s.apply(
               { operations: ops },
@@ -295,7 +296,7 @@ export class LibraryCoordinator {
             );
             if (!r.ok) return { ok: false, message: r.error?.message ?? 'the library could not be saved' };
             // Its words are written once the request ends (#4269).
-            this.peers.assets.admitAlt(s, [asset]);
+            this.peers.assets.admitAlt(s, [asset], altRoute);
             return { ok: true, asset, existing: false, ops };
           })
         );

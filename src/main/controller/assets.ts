@@ -5,7 +5,7 @@
 import { dialog } from 'electron';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { basename, isAbsolute, join, relative } from 'node:path';
-import type { FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
+import type { DescriberRoute, FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
@@ -233,14 +233,22 @@ export class AssetCoordinator {
     if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, this.openNow(s));
   }
 
-  /** Pictures an import of `s` just added waiting for automatic alt text (#4269): admitted, and described after it. */
-  admitAlt(s: ProjectSession, assets: readonly AssetRecord[]) {
-    if (this.autoAlt && assets.some((a) => a.altPending)) this.autoAlt.admit(s, this.openNow(s), assets);
+  /** The model new pictures wait for automatic alt text from (#4269), while the switch takes them, else null. */
+  altRoute(): DescriberRoute | null {
+    return this.autoAlt?.admitting() ?? null;
   }
 
-  /** An image added now, waiting for automatic alt text (#4269) when the switch takes it: a picture with no words of its own. */
-  awaitingAlt(record: AssetRecord): AssetRecord {
-    return record.kind === 'image' && !record.altSuggestion?.trim() && this.autoAlt?.accepting() ? { ...record, altPending: true } : record;
+  /**
+   * Pictures an import of `s` just added waiting for automatic alt text (#4269), marked under `route` (`altRoute` when
+   * it marked them): admitted for that model alone, and described after the import.
+   */
+  admitAlt(s: ProjectSession, assets: readonly AssetRecord[], route: DescriberRoute | null) {
+    if (this.autoAlt && route && assets.some((a) => a.altPending)) this.autoAlt.admit(s, this.openNow(s), assets, route);
+  }
+
+  /** An image added now, waiting for automatic alt text (#4269) when the switch takes it (`route`): one with no words of its own. */
+  awaitingAlt(record: AssetRecord, route: DescriberRoute | null): AssetRecord {
+    return record.kind === 'image' && !record.altSuggestion?.trim() && route ? { ...record, altPending: true } : record;
   }
 
   /**
@@ -527,6 +535,8 @@ export class AssetCoordinator {
               : [];
             const notes: string[] = [];
             const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
+            // The model its pictures wait for words from, as the switch names it now: never one it names later (#4269).
+            const altRoute = this.altRoute();
             const backfills = [];
             // Files imported earlier in this batch count as existing too: the same picture dropped twice is one asset.
             const known = Object.values(s.state.assets.assets);
@@ -613,7 +623,7 @@ export class AssetCoordinator {
                   ...(font ? { font } : {}),
                   ...(fontSource && existing ? { fontSource } : {})
                 });
-              if (!existing) ops.push({ type: 'asset.add' as const, asset: this.awaitingAlt(record) });
+              if (!existing) ops.push({ type: 'asset.add' as const, asset: this.awaitingAlt(record, altRoute) });
             }
             for (const { record, names } of matched.values()) {
               if (names.length > 1)
@@ -711,7 +721,8 @@ export class AssetCoordinator {
             // Their alt text is written after, never in this import's turn (#4269).
             this.admitAlt(
               s,
-              ops.map((o) => o.asset)
+              ops.map((o) => o.asset),
+              altRoute
             );
             // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
             return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };

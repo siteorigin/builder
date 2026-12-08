@@ -4,14 +4,15 @@
  * pictures and only for a picture with no words of its own. A picture the library already had is not queued again.
  */
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DescribeImageResult, DescriberChoice } from '@shared/api';
+import type { DescribeImageResult, DescriberChoice, DescriberRoute } from '@shared/api';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { AutoAlt } from '../../src/main/auto-alt';
+import { themeSampleFiles, sampleId } from './theme-samples';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
@@ -86,14 +87,17 @@ async function openProject() {
   return { c, s: c.session! };
 }
 
-/** A switch that takes new pictures while `on`, recording the projects it is asked to look at. */
+const ROUTE: DescriberRoute = { provider: 'openai', model: 'gpt-6-luna' };
+
+/** A switch that takes new pictures for ROUTE while `on`, recording what each import hands it. */
 function stubSwitch(on: boolean) {
-  const admitted: Array<{ s: unknown; ids: string[] }> = [];
+  const admitted: Array<{ s: unknown; ids: string[]; route: DescriberRoute | null }> = [];
   const auto = {
     accepting: () => on,
+    admitting: () => (on ? ROUTE : null),
     kick: () => undefined,
-    admit: (s: unknown, _current: unknown, assets: Array<{ id: string; altPending?: true }>) =>
-      void admitted.push({ s, ids: assets.filter((a) => a.altPending).map((a) => a.id) }),
+    admit: (s: unknown, _current: unknown, assets: Array<{ id: string }>, route: DescriberRoute | null) =>
+      void admitted.push({ s, ids: assets.map((a) => a.id), route }),
     refresh: async () => undefined
   } as unknown as AutoAlt;
   return { auto, admitted };
@@ -124,7 +128,7 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     const added = newImages(s, before);
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ kind: 'image', altPending: true });
-    expect(on.admitted).toEqual([{ s, ids: [added[0].id] }]);
+    expect(on.admitted).toEqual([{ s, ids: [added[0].id], route: ROUTE }]);
   });
 
   it('queues a picture the assistant imports from the web with no words, never one it gave words', async () => {
@@ -147,13 +151,33 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     expect(bare.asset.altPending).toBe(true);
     expect(worded.asset.altPending).toBeUndefined();
     expect(s.state.assets.assets[bare.asset.id].altPending).toBe(true);
-    expect(on.admitted).toEqual([{ s, ids: [bare.asset.id] }]);
+    expect(on.admitted).toEqual([{ s, ids: [bare.asset.id], route: ROUTE }]);
     // With the switch off, a picture with no words lands as it is.
     c.autoAlt = stubSwitch(false).auto;
     replies['https://kiln.example/kiln.png'] = { bytes: await png(80, 60, 240), mime: 'image/png' };
     const plain = await images.add('run_1', { url: 'https://kiln.example/kiln.png' }, signal);
     if (!plain.ok) throw new Error('not imported');
     expect(plain.asset.altPending).toBeUndefined();
+  });
+
+  it('adds a theme’s sample picture with its own words, never waiting, when the library has its file waiting already', async () => {
+    const { c, s } = await openProject();
+    c.autoAlt = stubSwitch(true).auto;
+    const kitchen = themeSampleFiles().find((f) => f.mediaId === 'kitchen')!;
+    const file = join(temp('files'), 'kitchen.webp');
+    copyFileSync(kitchen.path, file);
+    const before = new Set(Object.keys(s.state.assets.assets));
+    expect((await c.importAssets([file])).ok).toBe(true);
+    expect(newImages(s, before)[0]?.altPending).toBe(true);
+    const owner = { kind: 'page' as const, id: s.state.site.homePageId };
+    const placed = await c.apply(
+      { operations: [{ type: 'pattern.insert', owner, parentId: null, patternId: 'gallery-and-quote' }] },
+      { label: 'Insert Gallery and quote on Home', opening: c.openingKey! }
+    );
+    expect(placed.error).toBeUndefined();
+    const sample = s.state.assets.assets[sampleId('kitchen')];
+    expect(sample).toMatchObject({ kind: 'image', altSuggestion: kitchen.alt });
+    expect(sample.altPending).toBeUndefined();
   });
 
   it('describes an imported picture once it lands, in the background, and Undo of the import leaves nothing of it', async () => {

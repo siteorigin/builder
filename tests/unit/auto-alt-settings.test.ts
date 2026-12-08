@@ -12,6 +12,19 @@ import { autoAltNote } from '../../src/renderer/src/lib/ai-privacy';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => env.userData, getVersion: () => '1.0.0' } }));
+/** Each write of the settings waits for `disk.turn`, and fails when `disk.fail` says. */
+const disk = vi.hoisted(() => ({ turn: Promise.resolve(), fail: false }));
+vi.mock('../../src/main/project/fsutil', async (original) => {
+  const real = await original<typeof import('../../src/main/project/fsutil')>();
+  return {
+    ...real,
+    atomicWrite: async (...args: Parameters<typeof real.atomicWrite>) => {
+      await disk.turn;
+      if (disk.fail) throw new Error('The disk is full.');
+      return real.atomicWrite(...args);
+    }
+  };
+});
 env.userData = mkdtempSync(join(tmpdir(), 'so-auto-alt-settings-'));
 afterAll(() => rmSync(env.userData, { recursive: true, force: true }));
 
@@ -36,6 +49,38 @@ const LOCAL: DescriberChoice = {
 };
 
 describe('the switch that writes alt text for new images (#4269)', () => {
+  it('sends nothing on a switch until it is on disk, stops as soon as it is turned off, and keeps the one on disk when a save fails', async () => {
+    await loadSettings();
+    let release!: () => void;
+    disk.turn = new Promise<void>((r) => (release = r));
+    const turningOn = updateSettings(settingsPatch({ ai: { autoAltText: routeOf(HOSTED) } }));
+    await new Promise((r) => setTimeout(r, 10));
+    // Being saved: not on yet.
+    expect(savedAutoAlt()).toBeNull();
+    release();
+    await turningOn;
+    expect(savedAutoAlt()).toEqual(routeOf(HOSTED));
+    // Turning it off counts at once, before it is saved; a save that fails puts back the one on disk.
+    disk.turn = new Promise<void>((r) => (release = r));
+    disk.fail = true;
+    const turningOff = updateSettings(settingsPatch({ ai: { autoAltText: null } }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(savedAutoAlt()).toBeNull();
+    release();
+    await expect(turningOff).rejects.toThrow('The disk is full.');
+    expect((await loadSettings()).settings.ai.autoAltText).toEqual(routeOf(HOSTED));
+    expect(savedAutoAlt()).toEqual(routeOf(HOSTED));
+    // A failed opt-in sends nothing either.
+    disk.fail = false;
+    await updateSettings(settingsPatch({ ai: { autoAltText: null } }));
+    disk.fail = true;
+    await expect(updateSettings(settingsPatch({ ai: { autoAltText: routeOf(LOCAL) } }))).rejects.toThrow();
+    expect(savedAutoAlt()).toBeNull();
+    expect((await loadSettings()).settings.ai.autoAltText).toBeNull();
+    disk.fail = false;
+    disk.turn = Promise.resolve();
+  });
+
   it('is off by default, and saved on for the model it names', async () => {
     expect((await loadSettings()).settings.ai.autoAltText).toBeNull();
     expect(savedAutoAlt()).toBeNull();

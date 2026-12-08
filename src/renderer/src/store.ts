@@ -4496,6 +4496,8 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
             models: held.ai.models,
             routing: held.ai.routing,
             frontier: held.ai.frontier,
+            // Whether new images go to a model for their alt text (#4269) shows as main holds it too.
+            autoAltText: held.ai.autoAltText ?? null,
             local: { ...shown.ai.local, baseURL: held.ai.local.baseURL }
           }
         }

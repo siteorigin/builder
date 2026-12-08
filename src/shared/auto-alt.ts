@@ -20,6 +20,11 @@ export function autoAltRoute(raw: unknown): DescriberRoute | null {
   };
 }
 
+/** Whether two opt-ins name the same model, on the same server for a local one. */
+export function sameRoute(a: DescriberRoute | null | undefined, b: DescriberRoute | null | undefined): boolean {
+  return !!a && !!b && a.provider === b.provider && a.model === b.model && (a.server || undefined) === (b.server || undefined);
+}
+
 /** Whether `choice` describes with the model the opt-in names, on the same server for a local one. */
 export function choiceIsRoute(choice: DescriberChoice | null | undefined, route: DescriberRoute | null | undefined): boolean {
   return (
