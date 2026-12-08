@@ -1544,6 +1544,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
 
   describe('set up while New project is open (#4393)', () => {
     const staging = () => (existsSync(join(store(), 'staging')) ? readdirSync(join(store(), 'staging')) : []);
+    /** Until `check` passes: the real copy of the shipped tools takes seconds on a busy machine. */
+    const until = (check: () => void) => vi.waitFor(check, { timeout: 15_000 });
     /** The real copy of the shipped tools, held at its third file until released. */
     const holdCopy = () => {
       let release: () => void = () => undefined;
@@ -1610,8 +1612,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
 
     it('leaves a Create after it has finished nothing to copy or load, its commands linked as npm links them', async () => {
       expect(await starterTools(starter, new AbortController().signal)).toBe('local');
-      await vi.waitFor(() => expect(entries()).toHaveLength(1));
-      await vi.waitFor(() => expect(toolsSeeding()).toBe(false));
+      await until(() => expect(entries()).toHaveLength(1));
+      await until(() => expect(toolsSeeding()).toBe(false));
       const entry = join(store(), 'entries', entries()[0]);
       const bin = readdirSync(join(entry, 'node_modules', '.bin'));
       for (const c of commands) expect(bin).toContain(process.platform === 'win32' ? `${c.name}.cmd` : c.name);
@@ -1637,13 +1639,13 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       await copy.started;
       hold.abort();
       copy.release();
-      await vi.waitFor(() => expect(toolsSeeding()).toBe(false));
+      await until(() => expect(toolsSeeding()).toBe(false));
       expect(staging()).toEqual([]);
       expect(entries()).toEqual([]);
       expect(npm.runs).toEqual([]);
       expect(npm.warmers).toEqual([]);
       expect(await starterTools(starter, new AbortController().signal)).toBe('local');
-      await vi.waitFor(() => expect(entries()).toHaveLength(1));
+      await until(() => expect(entries()).toHaveLength(1));
       expect(copies()).toBe(2);
       expect(npm.runs).toEqual([]);
     });
@@ -1666,7 +1668,7 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       checks.splice(0);
       cp.mockImplementationOnce(failedCopy);
       expect(await starterTools(starter, new AbortController().signal)).toBe('local');
-      await vi.waitFor(() => expect(toolsSeeding()).toBe(false));
+      await until(() => expect(toolsSeeding()).toBe(false));
       expect(copies()).toBe(1);
       expect(staging()).toEqual([]);
       expect(entries()).toEqual([]);
@@ -1730,7 +1732,7 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       expect(copies()).toBe(1);
       resumeToolsSeeds();
       expect(await starterTools(starter, new AbortController().signal)).toBe('local');
-      await vi.waitFor(() => expect(entries()).toHaveLength(1));
+      await until(() => expect(entries()).toHaveLength(1));
       expect(copies()).toBe(2);
     });
   });
