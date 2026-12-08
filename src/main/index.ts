@@ -2140,9 +2140,12 @@ function registerIpc() {
       ? controller.aiTurnChanges(entryId, key)
       : { state: 'unavailable', message: 'Nothing to show.' }
   );
-  handle('project:keepAiTurnChanges', (entryId: unknown, items: unknown, key: unknown) =>
-    typeof entryId === 'string' && typeof key === 'string' && isKeyList(items) && items.length
-      ? controller.keepAiTurnChanges(entryId, items, key)
+  handle('project:keepAiTurnChanges', (entryId: unknown, items: unknown, key: unknown, history?: unknown) =>
+    typeof entryId === 'string' &&
+    typeof key === 'string' &&
+    (items === null || (isKeyList(items) && items.length)) &&
+    (history === undefined || typeof history === 'string')
+      ? controller.keepAiTurnChanges(entryId, items, key, history)
       : { ok: false, message: 'Nothing to keep.' }
   );
   handle('project:aiTurnCaptures', (entryId: unknown, key: unknown) =>

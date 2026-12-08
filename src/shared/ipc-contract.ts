@@ -544,7 +544,7 @@ export const IPC = {
   'project:aiTurnCaptures': ch('project.aiTurnCaptures', str, str),
   'project:revertAiTurn': ch('project.revertAiTurn', str, shape({ revision: num, history: str }), str, opt(strings)),
   'project:aiTurnChanges': ch('project.aiTurnChanges', str, str),
-  'project:keepAiTurnChanges': ch('project.keepAiTurnChanges', str, strings, str),
+  'project:keepAiTurnChanges': ch('project.keepAiTurnChanges', str, nullable(strings), str, opt(str)),
   'project:redo': ch('project.redo', opt(historyExpectation)),
   'project:stepHistory': ch('project.stepHistory', str, oneOf('undo', 'redo'), shape({ revision: opt(int), count: opt(int) }), str),
   'project:reviewImport': ch('project.reviewImport', opt(strings), opt(oneOf('image', 'font', 'document', 'video', 'audio')), opt(bool)),

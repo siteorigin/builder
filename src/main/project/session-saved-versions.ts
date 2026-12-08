@@ -88,6 +88,7 @@ import { atomicWrite, removeDurable, RenameConflict, safeJoin, sha, toJson, Writ
 import { isRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
+import { endpointNaming } from './endpoints';
 import {
   ASSETS_DOC,
   DOC_DIR,
@@ -2717,6 +2718,29 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       revision: session.revision,
       error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${unnamed}`, recoverable: false }
     };
+  // Nor one that takes away a component an API endpoint left in place may import for its server (#4549): one made
+  // since, by hand or in a later turn.
+  const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
+  if (taken.length) {
+    const moved = new Map(fileMoves.filter((f) => isApiEndpointFile(f.path)).map((f) => [f.path, f.text]));
+    const named = await endpointNaming(
+      session.dir,
+      taken.map((id) => defFile(session.state.components[id])),
+      moved
+    );
+    if (named) {
+      const id = taken.find((g) => defFile(session.state.components[g]) === named.path)!;
+      return {
+        ok: false,
+        revision: session.revision,
+        error: {
+          code: 'CONFLICT',
+          message: `Cannot ${direction} ${what}: ${endpointUse(named.file, session.state.components[id].name)}, which it takes away.`,
+          recoverable: false
+        }
+      };
+    }
+  }
   const pin = themePinProblem(next);
   if (pin)
     return {
@@ -3230,19 +3254,24 @@ export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Prom
 }
 
 /**
- * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them: on the step, in
- * History's file, with no change to the project and no step of its own. Refused, recording nothing, while a request
- * holds the project, for a change that is not one of the step's, or one already undone.
+ * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them, or with null
+ * every one of them not undone (Keep all, however many a turn made), in one write: on the step, in History's file, with
+ * no change to the project and no step of its own. Refused, recording nothing, while a request holds the project, for a
+ * change that is not one of the step's, or one already undone, and once History has moved from `history` (historyKey),
+ * as the card showed it.
  */
 export function keepAiItems(
   session: SavedVersionsHost,
   entryId: string,
-  keys: readonly string[]
+  asked: readonly string[] | null,
+  history?: string
 ): Promise<{ ok: boolean; message?: string }> {
   return session.serialize(async () => {
     if (session.activeRun) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     if (session.readOnly) return { ok: false, message: session.readOnly.reason };
     const h = session.history;
+    if (history !== undefined && history !== historyKey(h))
+      return { ok: false, message: 'History changed. Look at the turn again, then keep it.' };
     const at = h.entries.findIndex((e) => e.id === entryId);
     const entry = h.entries[at];
     if (!entry || entry.source !== 'ai' || !entry.runId) return { ok: false, message: 'That change is no longer in History.' };
@@ -3252,8 +3281,9 @@ export function keepAiItems(
     if (!versions) return { ok: false, message: 'History no longer holds what this turn changed.' };
     const flagged = versions.filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
     const { rows } = await turnPlan(session, entry, versions, new Set(flagged.length < versions.length ? flagged : []));
-    if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
     const undone = itemsUndone(h, entry.runId);
+    const keys = asked ?? rows.filter((r) => !undone.has(r.key)).map((r) => r.key);
+    if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
     if (keys.some((k) => undone.has(k))) return { ok: false, message: 'That change was undone.' };
     // Written again even when nothing is new, so a retry after a write that failed records what it said it would.
     const kept = [...new Set([...(entry.kept ?? []), ...keys])].sort();
@@ -3719,6 +3749,19 @@ export async function aiTurnReview(
     const needs = Object.values(next.components).find((d) => codeNeeds(session.state, d, id));
     if (needs) return problem(`“${needs.name}” needs “${session.state.components[id].name}”, which this turn added.`);
   }
+  // Nor an API endpoint, which the project's state does not hold, that names one: made in a later turn or by hand, it
+  // may import it for its server (#4549). A turn that wrote endpoints of its own is not taken back here (above).
+  const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
+  if (taken.length) {
+    const named = await endpointNaming(
+      session.dir,
+      taken.map((id) => defFile(session.state.components[id]))
+    );
+    if (named) {
+      const id = taken.find((g) => defFile(session.state.components[g]) === named.path)!;
+      return problem(`${endpointUse(named.file, session.state.components[id].name)}, which this turn added.`);
+    }
+  }
   // Code the turn changed comes back as it was, and must still build with the components there are now: one it
   // imported may have been deleted since. Only the site's own components are looked for; the rest of src/lib is
   // the app's, there whatever was undone.
@@ -3783,6 +3826,13 @@ export type AiTurnReviewed = {
   entry: HistoryEntry & { runId: string };
   selection?: TurnSelection;
 };
+
+/** Why an API endpoint keeps component `name` (see endpointNaming): `file` may import it, or not all could be read. */
+function endpointUse(file: string | null, name: string): string {
+  return file
+    ? `the API endpoint ${file} may import “${name}”`
+    : `not every API endpoint could be read to check that none imports “${name}”`;
+}
 
 /**
  * Whether change `row` of AI step `entry` goes back only with the whole turn (#4549): the step wrote the site's API

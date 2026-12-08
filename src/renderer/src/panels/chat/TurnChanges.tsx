@@ -32,8 +32,6 @@ import { Tooltip } from '../../components/Tooltip';
 const loaded = new Map<string, { changes: AiTurnChanges; revision: number }>();
 /** Reads under way, each with the revision it was asked at: a card at a later one asks again rather than wait on it. */
 const loading = new Map<string, { run: Promise<void>; revision: number }>();
-/** Kept at most this many at a time: a turn that synced a large source has a change for each entry. */
-const KEEP_BATCH = 5000;
 /** Steps remembered at most, the oldest let go first. */
 const KEPT_STEPS = 200;
 
@@ -73,10 +71,10 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
 }
 
 /** History as it stands in `snap`, the way a review or revert is checked against it. */
-const reviewedAt = (snap: ProjectSnapshot) => ({
-  revision: snap.revision,
-  history: `${appliedCount(snap.history.entries)}:${snap.history.entries.map((e) => e.id).join(',')}`
-});
+const reviewedAt = (snap: ProjectSnapshot) => ({ revision: snap.revision, history: historyKey(snap.history) });
+
+/** History's steps and where it is among them, as main's historyKey says it. */
+const historyKey = (h: ProjectSnapshot['history']) => `${appliedCount(h.entries)}:${h.entries.map((e) => e.id).join(',')}`;
 
 /**
  * An AI turn's changes on its card (#4549): how many, and how many lines they added and took out; a row for each, which
@@ -171,15 +169,15 @@ export function TurnChanges({
     void undo(null);
   };
 
-  const keep = async (items: AiTurnRow[]) => {
+  /** Keeps `items`, or with `all` every change not undone, in one write however many a turn made. */
+  const keep = async (items: AiTurnRow[], all = false) => {
     if (busy || !items.length) return;
     setBusy(true);
     try {
-      const keys = items.map((i) => i.key);
-      for (let i = 0; i < keys.length; i += KEEP_BATCH) {
-        const r = await api.project.keepAiTurnChanges(entryId, keys.slice(i, i + KEEP_BATCH), workspaceKey);
-        if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
-      }
+      // History as this card shows it, not as the store may have it already: a change shown as undone may be back.
+      const shown = history ? historyKey(history) : undefined;
+      const r = await api.project.keepAiTurnChanges(entryId, all ? null : items.map((i) => i.key), workspaceKey, shown);
+      if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
       setSaid(items.length === 1 ? `Kept: ${items[0].name}.` : 'The turn’s changes were kept.');
       if (items.length === 1) toggles.current.get(items[0].key)?.focus();
       else head.current?.focus();
@@ -201,7 +199,7 @@ export function TurnChanges({
         {(!rows || left.length > 0) && (
           <span className="turn-changes-actions">
             {ask && pending.length > 0 && (
-              <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending)}>
+              <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending, true)}>
                 <Check aria-hidden="true" /> Keep all
               </button>
             )}
