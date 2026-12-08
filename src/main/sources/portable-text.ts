@@ -614,14 +614,13 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
   const map = new Int32Array(n).fill(-1);
   let p = 0;
   while (p < n && p < m && a[p] === to[p]) p++;
-  // Never half of a character written as two code units: one changed shares its first unit with the one before it.
-  if (splits(a, p) || splits(to, p)) p--;
-  // Back to the start of a word cut in two: `cat` is not the start of `catalog`.
-  while (p > 0 && (inWord(a, p) || inWord(to, p))) p--;
+  // Back to the start of a word cut in two (`cat` is not the start of `catalog`), and never half of a character written
+  // as two code units: one changed shares its first unit with the one before it.
+  const cut = (i: number, k: number) => splits(a, i) || splits(to, k) || inWord(a, i) || inWord(to, k);
+  while (p > 0 && cut(p, p)) p--;
   let s = 0;
   while (s < n - p && s < m - p && a[n - 1 - s] === to[m - 1 - s]) s++;
-  if (s > 0 && (splits(a, n - s) || splits(to, m - s))) s--;
-  while (s > 0 && (inWord(a, n - s) || inWord(to, m - s))) s--;
+  while (s > 0 && cut(n - s, m - s)) s--;
   for (let i = 0; i < p; i++) map[i] = i;
   for (let i = n - s; i < n; i++) map[i] = i - n + m;
   const x = a.slice(p, n - s).match(TOKEN) ?? [];
@@ -682,8 +681,11 @@ function mapChars(from: Carried, to: string, keys: Keys): Int32Array {
       const within = to.slice(lo, hi);
       let q = within.indexOf(words);
       for (let tries = 0; q >= 0 && !fits(q); tries++) {
-        keys.budget -= hi - lo;
-        q = tries < MAX_TRIES && keys.budget > 0 ? within.indexOf(words, q + 1) : -1;
+        if (tries >= MAX_TRIES || keys.budget < hi - lo) q = -1;
+        else {
+          keys.budget -= hi - lo;
+          q = within.indexOf(words, q + 1);
+        }
       }
       if (q >= 0) {
         for (let k = i; k < j; k++) map[k] = lo + q + (k - i);

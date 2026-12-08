@@ -439,6 +439,16 @@ describe('writing an edited text back', () => {
     ]);
   });
 
+  it('keeps a marked letter written as two code units whole in a paragraph too long to match word for word', () => {
+    const many = ' w'.repeat(2100);
+    const orig = [block('a', [span('a1', '\u{10400}', ['u']), span('a2', `a${many} end`)])];
+    const out = roundTrip(orig, () => [`\u{10400}b${many} fin`])!;
+    const children = out[0].children as Pt[];
+    for (const c of children)
+      expect(c.text as string).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(children[0]).toMatchObject({ text: '\u{10400}', marks: ['u'] });
+  });
+
   it('looks for a long marked stretch in only a few places', () => {
     const orig = [block('a', [span('a1', 'a'.repeat(50_000), ['u'])])];
     const started = performance.now();

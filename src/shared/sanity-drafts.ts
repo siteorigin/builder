@@ -606,7 +606,7 @@ export function draftTextOf(text: string): RichText {
   return rich.map((b) =>
     b.type === 'ul' || b.type === 'ol' || b.type === 'check'
       ? { ...b, items: b.items.map(bare) }
-      : 'spans' in b && Array.isArray(b.spans)
+      : b.type !== 'pre' && 'spans' in b && Array.isArray(b.spans)
         ? { ...b, spans: bare(b.spans) }
         : b
   );
