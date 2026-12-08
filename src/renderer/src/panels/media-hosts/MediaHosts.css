@@ -1,0 +1,285 @@
+@layer components {
+  /* ---------- Media hosts in Assets (#4644) ----------
+   * The heading is the source switcher: the source's name with a chevron, as quiet as the heading it replaces, giving
+   * way before the head's buttons. A host's files list one to a line under its breadcrumbs and tools; the whole host
+   * takes dropped files, as the library does. */
+  .panel-head .mh-switch-head {
+    display: flex;
+    min-width: 0;
+  }
+  .mh-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    height: 26px;
+    margin-inline-start: -6px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .mh-switch:hover,
+  .mh-switch[aria-expanded='true'] {
+    background: var(--hover);
+  }
+  .mh-switch-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mh-switch-chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .mh-mark {
+    flex: none;
+  }
+
+  .mh-host {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mh-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 36px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mh-crumbs {
+    flex: 1;
+    min-width: 0;
+  }
+  .mh-crumbs ol {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: hidden;
+  }
+  .mh-crumbs li {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    font-size: 12px;
+  }
+  /* The folder shown keeps its name whole longest: those above it give way first. */
+  .mh-crumbs li:not(:last-child) {
+    flex-shrink: 4;
+  }
+  .mh-crumbs li > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--text-3);
+  }
+  .mh-crumbs .link-btn {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mh-crumbs .link-btn[aria-current] {
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .mh-working {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 14px;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .mh-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0 10px;
+  }
+  .mh-note {
+    margin: 0;
+    padding: 16px 14px;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .mh-note .btn {
+    margin-top: 8px;
+  }
+  .mh-cut {
+    padding-block: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .mh-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mh-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 0 8px 0 6px;
+  }
+  .mh-row:hover {
+    background: var(--hover);
+  }
+  .mh-row > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-inline: 8px 4px;
+    color: var(--text-2);
+  }
+  .mh-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .mh-open[aria-disabled='true'] {
+    cursor: default;
+  }
+  .mh-open > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--text-2);
+  }
+  .mh-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mh-facts {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--text-3);
+  }
+  .mh-row .btn {
+    flex: none;
+  }
+  .mh-name-edit {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0;
+  }
+  .mh-name-edit .field-error {
+    font-size: 12px;
+  }
+
+  /* Add connector: the provider cards, then the token or the keys, then what was found. */
+  .mh-connect {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .mh-connect > p {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .mh-found {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .mh-found legend {
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .mh-found-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .mh-way {
+    margin: 0;
+    font-size: 12px;
+  }
+
+  /* A preview: the picture or player fits the dialog, never larger than the file. */
+  .mh-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mh-preview-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    max-height: 60vh;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .mh-preview-stage img,
+  .mh-preview-stage video {
+    max-width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+  }
+  .mh-preview-stage audio {
+    width: min(100%, 480px);
+  }
+  .mh-preview-url {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* A field's picker: the host's files at a dialog's height. */
+  .mh-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: min(60vh, 520px);
+  }
+  .mh-picker-host {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .mh-picker .mh-host {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+}

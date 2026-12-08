@@ -157,6 +157,8 @@ const HOST_ONLY_METHODS = [
   'project.mediaHostReplace',
   'project.mediaHostRename',
   'project.mediaHostDelete',
+  'project.mediaHostPreview',
+  'project.mediaHostPreviewEnd',
   'project.renameSavedComponent',
   'project.exportSavedComponent',
   'project.importAssets',

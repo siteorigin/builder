@@ -10,12 +10,14 @@ import { canonicalDir } from '../../runtime/policy';
 import type { ProjectSession } from '../project/session';
 import { createMediaHosts, type MediaHosts } from '../media-hosts/service';
 import { createMediaHostStore, MEDIA_HOST_CREDENTIALS_FILE, type MediaHostOwner } from '../media-hosts/store';
+import { MediaHostPreviews } from '../media-hosts/preview';
 import {
   MEDIA_HOST_MAX_UPLOADS,
   type MediaHostChange,
   type MediaHostDiscovered,
   type MediaHostList,
   type MediaHostListing,
+  type MediaHostPreview,
   type MediaHostSaved,
   type MediaHostUploaded
 } from '@shared/media-hosts';
@@ -40,6 +42,9 @@ export class MediaHostCoordinator {
     });
     return r.canceled ? null : r.filePaths;
   };
+
+  /** The previews open in the editor (#4644): all ended when their project closes. */
+  readonly previews = new MediaHostPreviews();
 
   /** Every call to a media host under way, by what it is: all called off when their project closes. */
   readonly runs = new Map<AbortController, RunKind>();
@@ -93,6 +98,7 @@ export class MediaHostCoordinator {
   /** The project closes: everything under way stops, and what discovery found for it goes. */
   closing(opening: string | null) {
     this.mediaHostCancel();
+    this.previews.stop();
     if (opening) this.hosts.dropCandidates(opening);
   }
 
@@ -119,7 +125,11 @@ export class MediaHostCoordinator {
   async mediaHostRemove(request: unknown, opening: unknown): Promise<{ ok: true } | Failure> {
     const at = this.at(opening, { write: true });
     if ('message' in at) return at;
-    return this.hosts.remove(at.owner, (request as { id?: unknown } | null)?.id);
+    const id = (request as { id?: unknown } | null)?.id;
+    const r = await this.hosts.remove(at.owner, id);
+    // Its previews read with its credentials: they end with it.
+    if (r.ok && typeof id === 'string') this.previews.releaseConnection(id);
+    return r;
   }
 
   mediaHostList(request: unknown, opening: unknown): Promise<MediaHostListing> {
@@ -177,6 +187,36 @@ export class MediaHostCoordinator {
   mediaHostRename(request: unknown, opening: unknown): Promise<MediaHostChange> {
     const r = (request ?? {}) as { id?: unknown; key?: unknown; name?: unknown };
     return this.run(opening, 'transfer', true, (at, signal) => this.hosts.rename(at.owner, r.id, r.key, r.name, signal));
+  }
+
+  /**
+   * A preview of the file at `key` (#4644): a loopback address that streams it from its host while the preview is open.
+   * Reading only, so a read-only project previews too.
+   */
+  async mediaHostPreview(request: unknown, opening: unknown): Promise<MediaHostPreview> {
+    const at = this.at(opening);
+    if ('message' in at) return at;
+    const r = (request ?? {}) as { id?: unknown; key?: unknown };
+    const got = await this.hosts.reader(at.owner, r.id, r.key);
+    if ('message' in got) return { ok: false, message: got.message };
+    if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.' };
+    try {
+      const name = typeof r.key === 'string' ? r.key.slice(r.key.lastIndexOf('/') + 1) : 'file';
+      const opened = await this.previews.open(got.read, got.contentType, name, r.id as string);
+      // The project closed while the listener started: the preview it opened ends with it.
+      if (!this.stillOpen(at.s, at.scope)) {
+        this.previews.release(opened.ticket);
+        return { ok: false, message: 'The project was closed.' };
+      }
+      return { ok: true, url: opened.url, ticket: opened.ticket, kind: got.kind };
+    } catch {
+      return { ok: false, message: 'The preview could not be started.' };
+    }
+  }
+
+  /** End a preview: its address stops working. */
+  mediaHostPreviewEnd(ticket: unknown) {
+    this.previews.release(ticket);
   }
 
   mediaHostDelete(request: unknown, opening: unknown): Promise<MediaHostChange> {

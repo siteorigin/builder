@@ -2391,6 +2391,8 @@ function registerIpc() {
   handle('project:mediaHostReplace', (request: unknown, opening: unknown) => controller.mediaHostReplace(request, opening));
   handle('project:mediaHostRename', (request: unknown, opening: unknown) => controller.mediaHostRename(request, opening));
   handle('project:mediaHostDelete', (request: unknown, opening: unknown) => controller.mediaHostDelete(request, opening));
+  handle('project:mediaHostPreview', (request: unknown, opening: unknown) => controller.mediaHostPreview(request, opening));
+  handle('project:mediaHostPreviewEnd', (ticket: unknown) => controller.mediaHostPreviewEnd(ticket));
   // The Contributors dialog (#4344): each request checks its opening, and its objects in full, in the controller.
   handle('project:editorialContributors', (opening: unknown, refresh: unknown) => controller.editorialContributors(opening, refresh));
   handle('project:editorialTargets', (opening: unknown) => controller.editorialTargets(opening));

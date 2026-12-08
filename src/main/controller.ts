@@ -1638,6 +1638,14 @@ export class Controller {
     return this.media.mediaHostDelete(request, opening);
   }
 
+  mediaHostPreview(request: unknown, opening: unknown) {
+    return this.media.mediaHostPreview(request, opening);
+  }
+
+  mediaHostPreviewEnd(ticket: unknown) {
+    return this.media.mediaHostPreviewEnd(ticket);
+  }
+
   shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
     return this.shopify.shopifyStatus(opening);
   }

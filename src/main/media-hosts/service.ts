@@ -25,6 +25,7 @@ import {
   mediaHostFolderProblem,
   mediaHostKeyProblem,
   mediaHostNameProblem,
+  mediaHostPreviewKind,
   mediaHostPublicUrl,
   mediaHostTypeOf,
   R2_JURISDICTIONS,
@@ -36,6 +37,7 @@ import {
   type MediaHostFile,
   type MediaHostList,
   type MediaHostListing,
+  type MediaHostPreviewKind,
   type MediaHostSaved,
   type MediaHostUploaded,
   type MediaHostUploadResult,
@@ -57,6 +59,7 @@ import {
   mediaAddressProblem,
   systemLookup,
   type Lookup,
+  type MediaResponse,
   type MediaTransport
 } from './net';
 import { MediaHostCredentialError, type MediaHostOwner, type MediaHostPlace, type MediaHostSecret, type MediaHostStore } from './store';
@@ -172,6 +175,11 @@ export function createMediaHosts(opts: MediaHostsOptions) {
   const allowed = opts.allowed ?? ((a: string) => mayConnect(a));
   const now = opts.now ?? Date.now;
   const candidates = new Map<string, Candidate>();
+  /**
+   * The names renames are making now, by connection: a host copies over a name without asking, so two renames to the
+   * same new name at once would each find it free, and the second copy would replace the first file.
+   */
+  const claimed = new Set<string>();
 
   /** A public base address as kept (ending in "/"), null for none, or why it cannot be one. */
   async function publicBase(raw: unknown, signal?: AbortSignal): Promise<{ base: string | null } | { message: string }> {
@@ -620,26 +628,34 @@ export function createMediaHosts(opts: MediaHostsOptions) {
       const to = `${splitMediaHostKey(from).folder}${name as string}`;
       const tooLong = mediaHostKeyProblem(to);
       if (tooLong) return { ok: false, message: tooLong };
-      return guard(signal, async () => {
-        const at = await open(owner, id);
-        if ('message' in at) return { ok: false, message: at.message };
-        const was = await at.adapter.stat(from, signal);
-        if (!was) return { ok: false, message: `${splitMediaHostKey(from).name} is no longer there.` };
-        if (to === from) return { ok: true, file: fileOf(at.connection, { key: from, size: was.size, modified: null }) };
-        if (await at.adapter.stat(to, signal))
-          return { ok: false, message: `${name as string} is already in this folder. Choose another name.` };
-        await at.adapter.copy(from, to, was.size, mediaHostContentType(to), signal);
-        const file = fileOf(at.connection, { key: to, size: was.size, modified: now() });
-        try {
-          await at.adapter.remove(from, signal);
-        } catch (e) {
-          return {
-            ok: false,
-            message: `A copy named ${name as string} was made, but ${splitMediaHostKey(from).name} could not be removed: ${mediaHostFailure(e, signal)}`
-          };
-        }
-        return { ok: true, file };
-      });
+      const claim = `${String(id)}\u0000${to}`;
+      if (to !== from && claimed.has(claim))
+        return { ok: false, message: `Another file is being renamed ${name as string} in this folder. Choose another name.` };
+      if (to !== from) claimed.add(claim);
+      try {
+        return await guard(signal, async () => {
+          const at = await open(owner, id);
+          if ('message' in at) return { ok: false, message: at.message };
+          const was = await at.adapter.stat(from, signal);
+          if (!was) return { ok: false, message: `${splitMediaHostKey(from).name} is no longer there.` };
+          if (to === from) return { ok: true, file: fileOf(at.connection, { key: from, size: was.size, modified: null }) };
+          if (await at.adapter.stat(to, signal))
+            return { ok: false, message: `${name as string} is already in this folder. Choose another name.` };
+          await at.adapter.copy(from, to, was.size, mediaHostContentType(to), signal);
+          const file = fileOf(at.connection, { key: to, size: was.size, modified: now() });
+          try {
+            await at.adapter.remove(from, signal);
+          } catch (e) {
+            return {
+              ok: false,
+              message: `A copy named ${name as string} was made, but ${splitMediaHostKey(from).name} could not be removed: ${mediaHostFailure(e, signal)}`
+            };
+          }
+          return { ok: true, file };
+        });
+      } finally {
+        if (to !== from) claimed.delete(claim);
+      }
     },
 
     /** Remove the file at `key`. Folders are not removed here: Bunny removes a folder with everything in it. */
@@ -652,6 +668,37 @@ export function createMediaHosts(opts: MediaHostsOptions) {
         await at.adapter.remove(key as string, signal);
         return { ok: true };
       });
+    },
+
+    /**
+     * How the file at `key` is read for a preview (#4644): by connection `id` of `owner`, and only a file the editor
+     * previews (a picture, a video, a recording), served as the type its name says, never the host's.
+     */
+    async reader(
+      owner: MediaHostOwner,
+      id: unknown,
+      key: unknown
+    ): Promise<
+      | {
+          read: (range: string | undefined, signal?: AbortSignal) => Promise<MediaResponse>;
+          kind: MediaHostPreviewKind;
+          contentType: string;
+        }
+      | { message: string }
+    > {
+      const problem = mediaHostKeyProblem(key);
+      if (problem) return { message: problem };
+      const k = key as string;
+      const kind = mediaHostPreviewKind(k);
+      if (!kind) return { message: `${splitMediaHostKey(k).name} has no preview here. Open its public address instead.` };
+      try {
+        const at = await open(owner, id);
+        if ('message' in at) return at;
+        const adapter = at.adapter;
+        return { read: (range, signal) => adapter.read(k, range, signal), kind, contentType: mediaHostContentType(k) };
+      } catch (e) {
+        return { message: mediaHostFailure(e) };
+      }
     },
 
     /** Every secret kept: for a website to be searched for before it goes out. */

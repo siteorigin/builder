@@ -292,6 +292,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'mediaHostSave',
       'mediaHostRemove',
       'mediaHostList',
+      'mediaHostPreview',
+      'mediaHostPreviewEnd',
       'mediaHostCreateFolder',
       'mediaHostUpload',
       'mediaHostReplace',

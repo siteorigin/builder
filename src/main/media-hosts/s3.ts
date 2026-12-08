@@ -250,6 +250,9 @@ export function createS3Adapter(loc: S3Location, credentials: SigV4Credentials, 
     async remove(key, signal) {
       const res = await send('DELETE', key, { signal });
       await expect(res, (s) => s === 204 || s === 200);
+    },
+    read(key, range, signal) {
+      return send('GET', key, { headers: range ? { range } : undefined, signal, kind: 'transfer' });
     }
   };
 }

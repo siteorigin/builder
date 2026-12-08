@@ -3,7 +3,7 @@ import { ChevronRight, Search, Check } from 'lucide-react';
 import type { LinkValue, ProjectState, LinkRel } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { storefrontPath } from '@shared/storefront/routes';
-import { type PendingEdit, useStore } from '../../store';
+import { type PendingEdit, toast, useStore } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { DraftInput, SwitchRow } from '../../components/ui';
@@ -398,6 +398,18 @@ export function LinkEditor({
                   describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
                   // Another document in place of this one is still counted as it was.
                   onPick={(id) => onChange(withCount({ type: 'document', target: id }, v.type === 'document' ? v.count : undefined))}
+                  // A file on a connected media host is linked by its public address, as a web address, keeping what
+                  // the link said about the site and whether its clicks are counted.
+                  onPickAddress={(url) => {
+                    const wrong = linkFieldProblem('url', url, state);
+                    if (wrong) return toast(wrong, 'error');
+                    onChange(
+                      withCount(
+                        withRels({ type: 'url', target: url, newTab: v.newTab }, v.type === 'url' ? v.rel : undefined),
+                        v.type === 'url' || v.type === 'document' ? v.count : undefined
+                      )
+                    );
+                  }}
                   details={
                     pending ? null : linkedDocument ? (
                       <p className="insp-link-file">{documentDetails(linkedDocument)}. Visitors download it.</p>

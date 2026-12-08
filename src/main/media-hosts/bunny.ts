@@ -157,6 +157,10 @@ export function createBunnyAdapter(
       const res = await transport({ method: 'DELETE', url: url(key), headers: headers(), signal });
       if (res.status !== 200 && res.status !== 204) return fail(res);
       discard(res);
+    },
+    async read(key, range, signal) {
+      reserved(key);
+      return transport({ method: 'GET', url: url(key), headers: headers(range ? { range } : {}), signal, kind: 'transfer' });
     }
   };
 }
