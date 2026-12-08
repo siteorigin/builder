@@ -26,7 +26,7 @@ import {
   withRadiusCorners
 } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
-import { catalogueComponent } from '@catalogue/index';
+import { changedFromDesign, designOriginal } from '@engine/own-styles';
 import { instancesOf, entranceCapable } from '@engine/tree';
 import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { previewedState } from '@shared/studio';
@@ -254,21 +254,8 @@ export function DefinitionNodeInspector({
         ? def.name
         : refLabel(state, { owner, instancePath: [], nodeId: node.id });
   // A copy of a theme component compares against the theme's design, so only real changes show as changes.
-  const original = def.componentId ? catalogueComponent(state.site.themeId, def.componentId)?.tree?.nodes[node.id]?.styles : undefined;
-  const changed: ResponsiveStyles | undefined = original
-    ? Object.fromEntries(
-        Object.entries(node.styles ?? {})
-          .map(([sc, vals]) => [
-            sc,
-            Object.fromEntries(
-              Object.entries(vals ?? {}).filter(
-                ([k, v]) => JSON.stringify(v) !== JSON.stringify((original as ResponsiveStyles)[sc as keyof ResponsiveStyles]?.[k])
-              )
-            )
-          ])
-          .filter(([, vals]) => Object.keys(vals as object).length)
-      )
-    : node.styles;
+  const original = designOriginal(state, def, node.id);
+  const changed: ResponsiveStyles | undefined = original ? changedFromDesign(node.styles, original) : node.styles;
   // A part inside a repeat is styled once for every item, in every placement.
   const repeated = enclosingRepeat(def, node.id);
   // The picture as the canvas shows it, through this component's one placement on the page (with the item

@@ -2352,6 +2352,87 @@
     line-height: 1.45;
     color: var(--text-2);
   }
+  /* Elements with their own styles (#4083), under the project's own styles: grouped by where they are, each opening its
+     element in the Inspector, with the values it keeps beneath it. */
+  .ss-own {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-own-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ss-own-place {
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+  }
+  .ss-own-list,
+  .ss-own-rules {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ss-own-list {
+    gap: 6px;
+  }
+  .ss-own-open {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .ss-own-open:hover {
+    background: var(--hover);
+  }
+  .ss-own-open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .ss-own-name {
+    font-size: 12px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .ss-own-sum {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .ss-own-rules {
+    gap: 2px;
+    padding: 0 6px 0 14px;
+  }
+  .ss-own-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 8px;
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .ss-own-source {
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .ss-own-source.badge {
+    color: var(--text);
+  }
   .ss-custom-list {
     display: flex;
     flex-direction: column;

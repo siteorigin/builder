@@ -15,7 +15,7 @@ import { teaserFieldNote } from '../../lib/page-teasers';
 import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
 import { repeatedPartList, placementItems, itemStylesOf } from '@shared/item-styles';
-import { itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
+import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
 import { codePartTextProps } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
@@ -100,6 +100,13 @@ export function CodePartInspector({
     if (reachKey) reachByItem.set(reachKey, next);
     setReachState(next);
   };
+  // A jump to this card's own styles (Site styles' list) asks for this card alone while this Inspector shows it.
+  useEffect(() => {
+    if (!reachKey) return;
+    const take = (e: Event) => (e as CustomEvent<{ key: string }>).detail?.key === reachKey && setReachState('item');
+    window.addEventListener(ITEM_REACH_EVENT, take);
+    return () => window.removeEventListener(ITEM_REACH_EVENT, take);
+  }, [reachKey]);
   const hidden = usePanelHidden();
   useEffect(() => (reachKey && !hidden ? showReach(reachKey, reach) : undefined), [reachKey, reach, hidden]);
   const oneItem = canStyleItem && reach === 'item';
