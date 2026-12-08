@@ -186,3 +186,15 @@ export const AI_QUEUE_ASK = {
   one: "Work on this task from my to-do list, then tick it off the to-do list. If you can't finish it, tell me why.",
   many: "Work through these tasks from my to-do list, in this order, and tick each one off the to-do list as you finish it. Tell me about any you can't finish."
 } as const;
+
+/**
+ * A task's words as Work on with AI quotes them in its request (#4032): in curly quotes that nothing inside can end,
+ * so they stay the tasks, never what the author asks (agent/task-tools masked). Curly quotes become straight ones, line
+ * breaks and separators spaces, and a run of backticks or tildes is broken up so it never opens or closes a fence.
+ */
+export const quoteTaskWords = (text: string): string =>
+  `“${text
+    .replace(/[“”]/g, '"')
+    .replace(/[\r\n\u2028\u2029]+/g, ' ')
+    .replace(/`{3,}|~{3,}/g, (run) => run.split('').join('\u200b'))
+    .trim()}”`;
