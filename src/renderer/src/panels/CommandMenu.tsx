@@ -1983,14 +1983,20 @@ export function CommandMenu() {
     if (pending || heldEnter.current === null) return;
     const held = heldEnter.current;
     heldEnter.current = null;
+    const live = useStore.getState();
     if (
       held.q === q &&
       held.state === snap?.state &&
       held.key === snap?.workspaceKey &&
       held.readOnly === snap?.readOnly &&
       held.role === role &&
-      // Closed meanwhile (Escape): nothing runs.
-      useStore.getState().modal?.kind === 'cmdk'
+      // The editor as it is now, not as this render saw it: closed meanwhile (Escape), or the project changed since,
+      // nothing runs.
+      live.modal?.kind === 'cmdk' &&
+      live.snapshot?.state === held.state &&
+      live.snapshot?.workspaceKey === held.key &&
+      live.snapshot?.readOnly === held.readOnly &&
+      shellRole(live) === held.role
     )
       pick(activeCmd);
   });
@@ -2165,7 +2171,11 @@ export function CommandMenu() {
                     onMouseDown={(e) => e.preventDefault()}
                     // A Show more row clicked hands the highlight to the first row it reveals, as Enter does.
                     onClick={() => {
-                      if (c.stay) setActive(i);
+                      if (c.stay) {
+                        setActive(i);
+                        // Clicked: the first row it reveals is the one chosen, kept when the site's content joins the list.
+                        setChosen(true);
+                      }
                       pick(c);
                     }}
                   >
