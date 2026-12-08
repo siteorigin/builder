@@ -427,6 +427,7 @@ describe('sent pins on the canvas (#4548)', () => {
     const result = (status: RunStatus, more: Partial<NonNullable<ChatMessage['result']>> = {}) =>
       ({ status, summary: '', changes: [], validation: [], canUndo: false, ...more }) as NonNullable<ChatMessage['result']>;
     expect(endedStatus(result('completed'))).toBe('done');
+    expect(endedStatus(result('completed', { incomplete: false }))).toBe('done');
     // A request can say completed and still be unfinished, or wait on a setting.
     expect(endedStatus(result('completed', { incomplete: true }))).toBe('unfinished');
     expect(endedStatus(result('completed', { needs: 'developer-mode' }))).toBe('unfinished');

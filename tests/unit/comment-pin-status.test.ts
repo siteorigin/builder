@@ -206,11 +206,16 @@ describe('a read of main’s copy', () => {
   it('ends the pins as interrupted when their conversation is gone, and starts only when a project opens', async () => {
     const batch = opened();
     w.builder.project = { saveLocalState: vi.fn(async () => true) };
-    const readConversation = answering(() => Promise.reject(new Error('Unknown conversation.')));
+    answering(() => Promise.reject(new Error('Unknown conversation.')));
     pins.pinsSent(batch.sent, RUN);
     await until(() => statuses()[0] === 'interrupted', 'interrupted');
+    // Deleted since, the same.
+    const again = opened();
+    answering(() => Promise.reject(new Error('That conversation was deleted.')));
+    pins.pinsSent(again.sent, RUN);
+    await until(() => statuses()[0] === 'interrupted', 'interrupted after deletion');
     // An ordinary change of the same opening reads nothing again.
-    readConversation.mockClear();
+    const readConversation = answering(async () => read([]));
     const s = store.getState();
     const working = { ...s.commentPins, pins: s.commentPins.pins.map((p) => ({ ...p, sent: { ...p.sent!, status: 'working' as const } })) };
     store.setState({ commentPins: working });

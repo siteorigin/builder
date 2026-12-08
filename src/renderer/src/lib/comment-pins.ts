@@ -145,8 +145,10 @@ export function persistCommentPins(s: State, prev: State) {
     void api.project.saveLocalState({ commentPins: s.commentPins }, key);
   // After the save: what settling changes is saved after it, by the call its own change makes.
   settleCommentMode(s, prev);
-  // Out of the mode, a sent pin's card (#4548) closes with another page or project.
-  if (!s.commentMode && s.openPin && (s.pageId !== prev.pageId || key !== prev.snapshot?.workspaceKey)) setState({ openPin: null });
+  // Out of the mode, a sent pin's card (#4548) closes once its marker no longer shows (another page, width or project,
+  // or its request done) or something is selected to edit, so it never comes back unasked.
+  if (!s.commentMode && s.openPin && ((s.selection && s.selection !== prev.selection) || !shownPins(s).some((p) => p.id === s.openPin)))
+    setState({ openPin: null });
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +411,11 @@ export function pinRunEvent(e: AiEvent) {
   if (e.kind === 'status' && e.status && !['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status))
     return setRunStatus(e.runId, liveStatus(e.status));
   const m = e.kind === 'message' ? e.message : undefined;
-  if (m?.role === 'assistant' && m.runId === e.runId && m.result) setRunStatus(e.runId, endedStatus(m.result));
+  if (m?.role === 'assistant' && m.runId === e.runId && m.result) {
+    setRunStatus(e.runId, endedStatus(m.result));
+    // Ended: nothing it says later moves its pins, so its count is let go (a read under way then defers to the result).
+    heard.delete(e.runId);
+  }
 }
 
 /** Reads of a conversation for its sent pins under way: a later one for the same conversation supersedes it. */

@@ -336,6 +336,14 @@ function SentPinCard({ pin, marker }: { pin: CommentPin; marker: () => HTMLEleme
   const titleId = useId();
   usePlacedBeside(ref, marker);
   useClosedOutside(ref, marker);
+  // A press on the page goes to its frame, never to this window: the keyboard following it there closes the card too.
+  useEffect(() => {
+    const left = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) closePin();
+    };
+    window.addEventListener('blur', left);
+    return () => window.removeEventListener('blur', left);
+  }, []);
   // The keyboard comes to it when it opens.
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   const run = pin.sent!;
