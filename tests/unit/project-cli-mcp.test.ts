@@ -18,7 +18,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { stateToDocs } from '../../src/main/project/documents';
 import { runCli } from '../../src/main/project-cli/cli';
-import { COMMANDS } from '../../src/main/project-cli/commands';
+import { COMMANDS, executeCommand } from '../../src/main/project-cli/commands';
 import { okEnvelope, type Envelope } from '../../src/main/project-cli/envelope';
 import {
   INVALID_PARAMS,
@@ -85,7 +85,7 @@ type Message = {
 const INIT = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } };
 
 /** `runMcp` on in-memory streams: lines in, answers out by id, and the exit code once it ends. */
-function serve(argv: string[]) {
+function serve(argv: string[], execute?: (name: string, args: Record<string, unknown>) => Promise<Envelope>) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -109,7 +109,7 @@ function serve(argv: string[]) {
   let errors = '';
   stderr.setEncoding('utf8');
   stderr.on('data', (c: string) => (errors += c));
-  const exited = runMcp(argv, { stdin, stdout, stderr, signals });
+  const exited = runMcp(argv, { stdin, stdout, stderr, signals }, { execute });
   let next = 1;
   const send = (message: unknown) => stdin.write(`${typeof message === 'string' ? message : JSON.stringify(message)}\n`);
   const request = (method: string, params?: unknown): Promise<Message> => {
@@ -126,8 +126,8 @@ function serve(argv: string[]) {
   return { stdin, signals, answers, exited, send, request, call, stdout: () => raw, stderr: () => errors };
 }
 
-async function connected(dir: string) {
-  const s = serve(['--project', dir]);
+async function connected(dir: string, execute?: (name: string, args: Record<string, unknown>) => Promise<Envelope>) {
+  const s = serve(['--project', dir], execute);
   const init = await s.request('initialize', INIT);
   expect(init.result).toMatchObject({ protocolVersion: '2025-11-25' });
   s.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
@@ -223,7 +223,9 @@ describe('tools', () => {
       }
     }
     expect(tools.find((t) => t.name === 'pages_delete')!.annotations).toMatchObject({ destructiveHint: true });
-    expect(tools.find((t) => t.name === 'pages_create')!.annotations).toMatchObject({ destructiveHint: false });
+    // A new page takes over an old address's redirect: only a new component is purely additive.
+    expect(tools.find((t) => t.name === 'pages_create')!.annotations).toMatchObject({ destructiveHint: true });
+    expect(tools.find((t) => t.name === 'components_create')!.annotations).toMatchObject({ destructiveHint: false });
   });
 
   it("answer with the CLI's own envelope", async () => {
@@ -257,11 +259,11 @@ describe('tools', () => {
     expect(plan.structuredContent).toMatchObject({ command: 'pages.create', ok: true, dryRun: true, result: { status: 'planned' } });
     expect(tree(dir)).toEqual(before);
 
-    // A switch is exactly true: anything else is refused, never taken for a yes.
-    for (const apply of ['true', 1, null]) {
-      const refused = await s.call('pages_create', { title: 'Services', apply });
+    // A switch is exactly true: anything else is refused, never taken for a yes; and so is any argument a tool does not take.
+    for (const args of [{ apply: 'true' }, { apply: 1 }, { apply: null }, { apply: true, yes: 'true' }, { apply: true, frobnicate: 1 }]) {
+      const refused = await s.call('pages_create', { title: 'Services', ...args });
       expect(refused.isError).toBe(true);
-      expect(refused.structuredContent).toMatchObject({ ok: false, dryRun: true, exitCode: 2, error: { code: 'USAGE' } });
+      expect(refused.structuredContent).toMatchObject({ ok: false, exitCode: 2, error: { code: 'USAGE' } });
     }
     expect(tree(dir)).toEqual(before);
 
@@ -309,6 +311,8 @@ describe('tools', () => {
     expect(read.structuredContent).toMatchObject({ ok: false, error: { code: 'USAGE' } });
     const file = await s.call('apply', { file: '/etc/passwd' });
     expect(file.structuredContent).toMatchObject({ ok: false, error: { code: 'USAGE' } });
+    const both = await s.call('apply', { operations: [{ type: 'page.create', title: 'X' }], file: join(other, 'ops.json'), apply: true });
+    expect(both.structuredContent).toMatchObject({ ok: false, error: { code: 'USAGE' } });
     expect(file.structuredContent.error!.message).toContain('file');
     expect(tree(other)).toEqual(before);
   });
@@ -451,6 +455,12 @@ describe('resources', () => {
       'siteorigin://project/documents//etc/passwd',
       `siteorigin://project/documents/${dir}/siteorigin/site.json`,
       'siteorigin://project/documents/siteorigin/site.json?x=1',
+      'siteorigin://project/documents/siteorigin/./site.json',
+      'siteorigin://project/documents/SITEORIGIN/site.json',
+      'siteorigin://project/documents/siteorigin/site.json ',
+      'SITEORIGIN://project/documents/siteorigin/site.json',
+      'siteorigin://schema/operations/page.create ',
+      'siteorigin://schema/operations/PAGE.CREATE',
       'siteorigin://project/documents/',
       'siteorigin://schema/operations/__proto__',
       `file://${join(dir, '.env')}`,
@@ -523,24 +533,33 @@ describe('calls in turn, and the end', () => {
   it('runs project calls one at a time, in order, with the server folder as the project', async () => {
     const gate = deferred();
     const ran: string[] = [];
+    const projects: unknown[] = [];
     const f = fake(async (name, args) => {
       ran.push(`${name}:start`);
-      expect(args.project).toBe(name === 'schema' ? undefined : '/project');
+      projects.push(args.project);
       if (name === 'site.update') await gate.promise;
       ran.push(`${name}:end`);
-      return okEnvelope(name, null);
+      return okEnvelope(name, { name });
     });
     f.call(1, 'site_update', { name: 'x', apply: true });
     f.call(2, 'list_pages');
-    f.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+    f.call(3, 'schema');
+    f.send({ jsonrpc: '2.0', id: 4, method: 'ping' });
     await tick();
     expect(ran).toEqual(['site.update:start']);
-    // ping is answered while the write runs.
-    expect(f.lines.map((l) => l.id)).toEqual([0, 3]);
+    // ping is answered while the write runs; the calls behind it wait.
+    expect(f.lines.map((l) => l.id)).toEqual([0, 4]);
     gate.resolve();
-    await f.server.end('done');
-    await tick();
-    expect(ran).toEqual(['site.update:start', 'site.update:end']);
+    await vi.waitFor(() => expect(f.lines).toHaveLength(5));
+    expect(ran).toEqual(['site.update:start', 'site.update:end', 'list.pages:start', 'list.pages:end', 'schema:start', 'schema:end']);
+    expect(f.lines.map((l) => l.id)).toEqual([0, 4, 1, 2, 3]);
+    expect(f.lines.slice(2).map((l) => (l.result as { structuredContent: Envelope }).structuredContent.command)).toEqual([
+      'site.update',
+      'list.pages',
+      'schema'
+    ]);
+    // Every project command is about the server's folder; schema takes none.
+    expect(projects).toEqual(['/project', '/project', undefined]);
   });
 
   it('lets the running write finish when the client goes, and starts nothing that was waiting', async () => {
@@ -618,22 +637,33 @@ describe('calls in turn, and the end', () => {
     expect(f.lines.map((l) => l.id)).toEqual([0]);
   });
 
+  /** A server on a real project whose commands wait at a gate before running for real. */
+  async function gated(dir: string) {
+    const started = deferred();
+    const gate = deferred();
+    const s = await connected(dir, async (name, args) => {
+      started.resolve();
+      await gate.promise;
+      return executeCommand(name, args);
+    });
+    return { s, started: started.promise, release: gate.resolve };
+  }
+
   it('on a signal, finishes the running write before it exits with the signal in its code', async () => {
     const dir = project();
-    const s = await connected(dir);
-    const planned = await s.call('pages_create', { title: 'Before' });
-    expect(planned.structuredContent.ok).toBe(true);
-    // A real write, started and signalled before its answer: the signal waits for it, then the server ends.
+    const { s, started, release } = await gated(dir);
     const writing = s.call('pages_create', { title: 'Services', apply: true });
-    // Once the line is read, the write is under way (or done): either way it is answered before the server ends.
-    await new Promise((r) => setImmediate(r));
+    await started;
     s.signals.emit('SIGTERM');
+    await tick();
+    // Still running: the signal waits for it.
+    expect(await Promise.race([s.exited.then(() => 'exited'), tick().then(() => 'waiting')])).toBe('waiting');
+    // Nothing more is taken meanwhile.
+    s.send({ jsonrpc: '2.0', id: 'late', method: 'ping' });
+    release();
     expect(await s.exited).toBe(143);
     expect((await writing).structuredContent).toMatchObject({ ok: true, result: { status: 'applied' } });
     expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock'))).toEqual([]);
-    // Nothing more is taken.
-    s.send({ jsonrpc: '2.0', id: 'late', method: 'ping' });
-    await tick();
     expect(s.answers.some((m) => m.id === 'late')).toBe(false);
   });
 
@@ -648,12 +678,17 @@ describe('calls in turn, and the end', () => {
 
   it('still holds a signal that comes while it finishes after its input closed, and says it in the exit code', async () => {
     const dir = project();
-    const s = await connected(dir);
+    const { s, started, release } = await gated(dir);
     const writing = s.call('pages_create', { title: 'Services', apply: true });
-    await new Promise((r) => setImmediate(r));
+    await started;
     s.stdin.end();
+    // The end has begun from the input closing, with the write still running, before the signal comes.
+    await vi.waitFor(() => expect(s.stderr()).toContain('the client closed its input'));
     s.signals.emit('SIGINT');
+    expect(await Promise.race([s.exited.then(() => 'exited'), tick().then(() => 'waiting')])).toBe('waiting');
+    release();
     expect(await s.exited).toBe(130);
     expect((await writing).structuredContent).toMatchObject({ ok: true, result: { status: 'applied' } });
+    expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock'))).toEqual([]);
   });
 });

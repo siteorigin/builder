@@ -80,8 +80,11 @@ export interface McpTool {
 /** A tool's name for a command: `pages.create` is `pages_create` (some clients turn tool names into function names, which take no dots). */
 export const toolName = (command: string): string => command.replace(/\./g, '_');
 
-/** Writes that only add: anything else may change or take away what is there. */
-const ADDITIVE = new Set(['pages.create', 'components.create']);
+/**
+ * Writes that only add: anything else may change or take away what is there (a new page takes over an old address's
+ * redirect).
+ */
+const ADDITIVE = new Set(['components.create']);
 
 interface ToolEntry {
   spec: CommandSpec;
@@ -285,8 +288,9 @@ async function ownFile(root: string, rel: string, folders: Set<string>): Promise
 /**
  * The project's canonical JSON documents, as one read found them. Only documents of the project as it reads: a file is
  * one when its path is a canonical document's and the read took it into the project, under its own name (ownFile).
- * Code (a component's source, a source's converter) is never offered, and nor are an external source's settings, whose
- * address can carry the endpoint's own credential (`?code=…`): the summary names each source by its ID.
+ * Code files (a project component's own source, a source's converter) are never offered, and nor are an external
+ * source's settings, whose address can carry the endpoint's own credential (`?code=…`): the summary names each source by
+ * its ID. A theme's component document holds the theme's code as the release ships it, and is served as it is.
  */
 async function readDocuments(root: string): Promise<Documents> {
   await refusePending(root);
@@ -769,7 +773,7 @@ function parseArgs(argv: readonly string[]): { project: string } | { help: true 
  * Run `siteorigin mcp` until the client goes or a signal comes; settles with the exit code: 0 when the client closed
  * its input, 128 and the signal's number after a signal, the CLI's own codes for a server that could not start.
  */
-export async function runMcp(argv: readonly string[], io: McpIo, version?: string): Promise<number> {
+export async function runMcp(argv: readonly string[], io: McpIo, opts: Pick<ServerOptions, 'version' | 'execute'> = {}): Promise<number> {
   const say = (text: string) => void io.stderr.write(`${text}\n`);
   const args = parseArgs(argv);
   if ('help' in args) {
@@ -798,8 +802,8 @@ export async function runMcp(argv: readonly string[], io: McpIo, version?: strin
   let quiet = false;
   io.stderr.on('error', () => (quiet = true));
   const server = new ProjectMcpServer({
+    ...opts,
     root,
-    version,
     write: (line) =>
       new Promise<void>((done) => {
         if (gone) return done();

@@ -23,7 +23,7 @@ export async function main(argv: readonly string[], packs: ThemePack[], version?
     const code = await runMcp(
       argv.slice(1),
       { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr, signals: process },
-      version
+      { version }
     );
     // The client's input may still be open (a signal, a client that stopped reading): nothing is left to wait for.
     process.exit(code);

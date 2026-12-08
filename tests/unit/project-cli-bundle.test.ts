@@ -110,7 +110,8 @@ describe('siteorigin.mjs', () => {
     const errors: unknown[] = [];
     client.onerror = (e) => errors.push(e);
     await client.connect(transport);
-    expect(client.getServerVersion()).toMatchObject({ name: 'siteorigin-builder', version: expect.stringMatching(/^\d+\.\d+\.\d+/) });
+    const { version } = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { version: string };
+    expect(client.getServerVersion()).toMatchObject({ name: 'siteorigin-builder', version });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toContain('pages_create');
     const plan = await client.callTool({ name: 'pages_create', arguments: { title: 'Services' } });
@@ -121,7 +122,7 @@ describe('siteorigin.mjs', () => {
     expect(errors).toEqual([]);
   });
 
-  it('ends `mcp` with exit 0 once its client closes its input, with nothing but JSON-RPC on standard output', async () => {
+  it('ends `mcp`, started in its project folder, with exit 0 once its client closes its input, with nothing but JSON-RPC on standard output', async () => {
     const dir = project('mcp-raw');
     const help = run(['mcp', '--help']);
     expect(help.status).toBe(0);
@@ -129,7 +130,8 @@ describe('siteorigin.mjs', () => {
     expect(run(['help']).stdout).toContain('mcp [--project <folder>]');
     expect(run(['mcp', '--project', join(root, 'nowhere')]).status).toBe(3);
 
-    const child = spawn(process.execPath, [script, 'mcp', '--project', dir], { cwd: root, env: { PATH: process.env.PATH ?? '' } });
+    // No --project: the folder it is started in is the project.
+    const child = spawn(process.execPath, [script, 'mcp'], { cwd: dir, env: { PATH: process.env.PATH ?? '' } });
     const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
     const lines: string[] = [];
     const answered = new Map<number, () => void>();
@@ -150,7 +152,10 @@ describe('siteorigin.mjs', () => {
     expect(await exited).toBe(0);
     expect(lines).toHaveLength(3);
     for (const line of lines) expect(JSON.parse(line)).toMatchObject({ jsonrpc: '2.0' });
-    expect(JSON.parse(lines[2])).toMatchObject({ result: { structuredContent: { ok: true, result: { status: 'applied' } } } });
+    expect(JSON.parse(lines[0])).toMatchObject({ id: 1, result: { protocolVersion: '2025-06-18' } });
+    const applied = JSON.parse(lines[2]) as { result: { structuredContent: { ok: boolean; result: { results: { pageId: string }[] } } } };
+    expect(applied).toMatchObject({ result: { structuredContent: { ok: true, result: { status: 'applied' } } } });
+    expect(existsSync(join(dir, 'siteorigin', 'pages', `${applied.result.structuredContent.result.results[0].pageId}.json`))).toBe(true);
     expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
   });
 });
