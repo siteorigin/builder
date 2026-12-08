@@ -604,6 +604,10 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     const draft = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, draft: true });
     const toDraft = apply(draft, { type: 'redirect.add', from: '/es/about/', pageId: byTitle(s, 'Contact').id } as never);
     expect(newPageAddressProblem(toDraft, '/es/about/')).toBeNull();
+    // Home is published whatever its document says: one to Home holds its address.
+    const toHome = apply(s, { type: 'redirect.add', from: '/es/about/', pageId: s.site.homePageId } as never);
+    toHome.pages[s.site.homePageId].draft = true;
+    expect(newPageAddressProblem(toHome, '/es/about/')).toMatch(/old address kept working/);
     const byAddress = apply(s, { type: 'redirect.add', from: '/es/about/', to: '/contact/' } as never);
     expect(newPageAddressProblem(byAddress, '/es/about/')).toMatch(/old address kept working/);
     // A collection's address is never a page's.

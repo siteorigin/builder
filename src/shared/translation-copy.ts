@@ -7,7 +7,7 @@ import type { PageDoc, ProjectState } from './types';
 import { isLanguageCode, languageKey, pageLanguage, translationGroup, translationMembers, translationPeers } from './languages';
 import { normalizeRoute, validateRoute } from './routes';
 import { routeFolder, routeWithin } from './page-tree';
-import { resolveRedirects } from './redirects';
+import { redirectRecords, resolveRedirects } from './redirects';
 import { collectionRouteOwner, isDraftEntry } from './collections';
 
 /** The longest language code a page can be given, as its Page language field takes it. */
@@ -117,18 +117,20 @@ export function translationLanguageProblem(state: ProjectState, page: PageDoc, l
 
 /**
  * The old addresses the website sends visitors on from, in lower case. One that leads nowhere yet, or to a draft, is
- * left out of the website (engine/published-state.ts), so a new page there takes nothing over. Damaged project data
- * that can't be worked out keeps none.
+ * left out of the website (engine/published-state.ts), so a new page there takes nothing over.
  */
 export function liveOldAddresses(state: ProjectState): Set<string> {
+  // Home is always published, whatever its document says (engine/published-state.ts).
+  const draft = (p: PageDoc) => p.draft === true && p.id !== state.site.homePageId;
   try {
     return new Set(
       resolveRedirects(state, 'website')
-        .live.filter((r) => (r.page ? r.page.draft !== true : r.entry ? !isDraftEntry(r.entry.entry) : true))
+        .live.filter((r) => (r.page ? !draft(r.page) : r.entry ? !isDraftEntry(r.entry.entry) : true))
         .map((r) => r.from.toLowerCase())
     );
   } catch {
-    return new Set();
+    // Damaged data the website's old addresses can't be worked out from: every one the project keeps holds its address.
+    return new Set(redirectRecords(state).map((r) => r.from.toLowerCase()));
   }
 }
 
