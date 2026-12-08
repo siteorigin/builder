@@ -226,7 +226,7 @@ describe('finding a conversation', () => {
   it('summarizes a stored conversation by its latest message and every request', () => {
     const c: Conversation = {
       id: 'c_s',
-      title: 'New conversation',
+      title: 'First',
       createdAt: '2026-11-20T08:00:00.000Z',
       messages: [
         { id: 'm_1', role: 'user', text: 'First', time: '2026-11-20T08:00:00.000Z' },
@@ -395,7 +395,8 @@ async function setup() {
 
 const thread = (id: string, prompts: Array<[string, string]>): Conversation => ({
   id,
-  title: 'New conversation',
+  // As the orchestrator names a conversation by its first request.
+  title: autoTitle(prompts[0][0]),
   createdAt: prompts[0][1],
   messages: prompts.flatMap(([text, time], i) => [
     { id: `m_${id}u${i}`, role: 'user' as const, text, time },

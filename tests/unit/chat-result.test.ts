@@ -76,7 +76,6 @@ describe('AI result card', () => {
 
   it('counts only passing checks as passed, keeping unchecked ones apart from site problems', () => {
     const r = checksOf({
-      validation: [],
       checks: [
         { status: 'pass', text: 'Fits the screen at phone width.' },
         { status: 'issue', text: 'An image failed to load at phone width (gone.jpg).' },

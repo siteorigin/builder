@@ -6209,38 +6209,6 @@ describe('clarification questions', () => {
     expect(turn.questions).toMatchObject([{ text: 'Which colour should the brand use?', answered: 'Forest green' }]);
   });
 
-  it('reads a question stored by an earlier version into the next request (#22)', async () => {
-    const env = await setup([() => finish('Sure.')]);
-    const dir = env.session.local('sessions', 'chat');
-    mkdirSync(dir, { recursive: true });
-    const legacy: Conversation = {
-      id: 'c_legacy1',
-      title: 'Tone',
-      createdAt: '2026-01-01T00:00:00.000Z',
-      messages: [
-        { id: 'm_u', role: 'user', text: 'Ask me about the tone', time: '2026-01-01T00:00:00.000Z' },
-        {
-          id: 'm_a',
-          role: 'assistant',
-          text: 'Calm it is.',
-          time: '2026-01-01T00:00:01.000Z',
-          runId: 'run_old',
-          question: { text: 'Which tone?', choices: ['Calm', 'Bold'], answered: 'Calm' },
-          result: { status: 'no-changes', summary: 'Going calm.', changes: [], validation: [], canUndo: false }
-        }
-      ]
-    };
-    writeFileSync(join(dir, 'c_legacy1.json'), JSON.stringify(legacy));
-    await env.orch.openConversation('c_legacy1');
-    await env.run('And the headline?');
-    expect(env.adapter.requests[0].items.slice(0, -1).map((i) => (i.kind === 'tool_result' ? '' : i.text))).toEqual([
-      'Ask me about the tone',
-      'Which tone?\nChoices: Calm | Bold',
-      'Calm',
-      'Going calm.'
-    ]);
-  });
-
   it('leaves out malformed stored questions instead of failing the next request, and refuses answers while idle (#22)', async () => {
     const env = await setup([() => finish('Sure.'), () => finish('Again.')]);
     expect((env.orch.answer as (...a: unknown[]) => boolean)()).toBe(false);

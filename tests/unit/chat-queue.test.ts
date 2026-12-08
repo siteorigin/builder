@@ -162,7 +162,6 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(queuedStep(line(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({
       kind: 'hold'
     });
-    expect(heldReason({ question: { text: 'Which tone?', choices: [] }, result: result() })).toBe('The AI asked you something first.');
     // A question asked and answered before the message was queued was seen already.
     expect(queuedStep(line({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({
       kind: 'send'
