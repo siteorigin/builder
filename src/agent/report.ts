@@ -460,6 +460,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   /** The run's last operation of a type on a task. */
   const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) =>
     ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
+  /** A task.update that only lines a task up for the AI or takes it off (#4032), which the card names apart. */
+  const queueOnly = (o: Extract<EditOperation, { type: 'task.update' }>) =>
+    o.title === undefined && o.note === undefined && o.target === undefined && o.queued !== undefined;
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) =>
     add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
@@ -1424,7 +1427,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         );
       // Lined up for the AI or taken back to To do (#4032), with the move to the end of the queue: where it ended up.
       case 'task.update':
-        if (op.title === undefined && op.note === undefined && op.target === undefined && op.queued !== undefined)
+        if (queueOnly(op))
           return add(
             op,
             `task:queue:${op.taskId}`,
@@ -1438,7 +1441,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op,
           `task:update:${op.taskId}`,
           () => {
-            const last = lastOp('task.update', op.taskId)!;
+            const last = ops.findLast(
+              (o): o is Extract<EditOperation, { type: 'task.update' }> =>
+                o.type === 'task.update' && o.taskId === op.taskId && !queueOnly(o)
+            )!;
             return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
           },
           TASKS_LINK

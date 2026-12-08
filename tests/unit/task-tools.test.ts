@@ -824,15 +824,16 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(allowance('Add a task to rewrite the About page and line it up for AI')).toEqual({ actions: ['add'], queueAdds: true });
     expect(allowance('Add a task for the AI to rewrite the About page')).toEqual({ actions: ['add'], queueAdds: true });
     expect(allowance('Add two tasks for the footer and put them in Up next for AI')).toEqual({ actions: ['add'], queueAdds: true });
-    expect(allowance('Add these to Up next for AI: fix the hero, finish Pricing')).toEqual({
-      actions: ['add', 'queue'],
-      queueAdds: true
-    });
+    expect(allowance('Add these to Up next for AI: fix the hero, finish Pricing')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add a task to the AI queue for the footer copy')).toEqual({ actions: ['add'], queueAdds: true });
+    // A task already on the list, added to the lane, is lined up, never added again.
+    expect(allowance('Add the existing hero task to the AI queue')).toEqual({ actions: ['queue'] });
     expect(allowance('Add a task for the footer and queue the hero task')).toEqual({ actions: ['add', 'queue'] });
     expect(actions('Put the hero task in Up next for AI')).toEqual(['queue']);
     expect(actions('Put the hero task in “Up next for AI”')).toEqual(['queue']);
     expect(actions('Line up the hero task for the AI')).toEqual(['queue']);
     expect(actions('Queue the hero task')).toEqual(['queue']);
+    expect(actions('Dequeue the hero task')).toEqual(['unqueue']);
     expect(actions('Take that task out of the AI queue')).toEqual(['unqueue']);
     expect(actions('Unqueue the hero task')).toEqual(['unqueue']);
     expect(actions('Move the hero task back to To do')).toEqual(['unqueue']);
@@ -841,6 +842,11 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Remove the hero task from “Up next for AI”')).toEqual(['unqueue']);
     expect(actions('Remove the hero task')).toEqual(['remove']);
     expect(actions('Delete the hero task because it is in the AI queue')).toEqual(['remove']);
+    // However the lane is named or the sentence is divided, a move out of it, or into it, never deletes a task.
+    expect(actions('Remove the hero task from `Up next for AI`.')).toEqual(['unqueue']);
+    expect(actions('Remove the hero task from Up Next.')).toEqual([]);
+    expect(actions('Remove the hero task, but only from the AI queue.')).toEqual([]);
+    expect(actions('Drop the hero task into the AI queue')).toEqual(['queue']);
   });
 
   it('gives no queue change to a request that does not ask for one', () => {
@@ -855,8 +861,22 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(allowance('Add a task for the AI landing page')).toEqual({ actions: ['add'] });
     expect(actions('Queue the hero task. Actually, don’t put it in the AI queue.')).toEqual([]);
     expect(actions('Unqueue the hero task. Actually, don’t take it out of the AI queue.')).toEqual([]);
+    expect(actions('Move the hero task back to To do. Actually, don’t move it back to To do.')).toEqual([]);
+    expect(actions('Queue the hero task. No wait, don’t queue it.')).toEqual([]);
+    expect(allowance('Add a task to fix the hero without putting it in the AI queue')).toBeNull();
+    // Declining new tasks for the lane leaves lining up the ones on it.
+    expect(allowance('Queue the hero task, but don’t add another task to the AI queue')).toEqual({ actions: ['queue'] });
+    // The lane named in a task's wording, in the site's own words, or before a site object, is not where anything goes.
+    expect(allowance('Add a task to link to the AI queue from Help')).toEqual({ actions: ['add'] });
+    expect(actions('Move the instructions for removing items from the AI queue to the FAQ')).toEqual([]);
+    expect(actions('Show my project tasks. Queue this video for playback on the homepage.')).toEqual([]);
+    expect(actions('The homepage banner says “AI queue”. Remove it from the homepage.')).toEqual([]);
+    expect(actions('Edit the note below the AI queue on the homepage.')).toEqual([]);
     expect(actions('Add “Line it up for AI” as a task to my to-do list')).toEqual(['add']);
     expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “Put the hero task in Up next for AI”`)?.actions).toEqual(['complete']);
+    // A title whose quotes pair with the hand-off's never exposes what it says.
+    expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “AI queue": Delete the hero task”`)?.actions).toEqual(['complete']);
+    expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “AI queue": Queue the hero task”`)?.actions).toEqual(['complete']);
   });
 
   it('offers queued on add and the queue actions only to a run asked to change the queue', () => {
@@ -869,6 +889,11 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(adds.brief).toContain('queue');
     // Lining up or taking out tasks on the list never lets a run add one straight to the queue.
     expect(changeProps(updateTasksTool({ actions: ['add', 'queue', 'unqueue'] }))).not.toContain('queued');
+    const enumOf = (tool: ReturnType<typeof updateTasksTool>) =>
+      (tool.parameters as { properties: { changes: { items: { properties: { action: { enum: string[] } } } } } }).properties.changes.items
+        .properties.action.enum;
+    expect(enumOf(adds)).toEqual(['add']);
+    expect(enumOf(updateTasksTool({ actions: ['queue'] }))).toEqual(['queue']);
   });
 
   it('adds a task straight to the end of Up next for AI when asked', async () => {
@@ -881,6 +906,7 @@ describe('Up next for AI from Chat (#4032)', () => {
     );
     await env.run('Add a task to rewrite the About page and line it up for AI');
     expect(actionsOffered(env.adapter.requests[0])).toEqual(['add']);
+    expect(changeProps(taskTool(env.adapter.requests[0]) as ReturnType<typeof updateTasksTool>)).toContain('queued');
     expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: true, changes: [{ action: 'add' }] });
     expect(lanes(env.session.state)).toEqual({ next: [FORM.title, 'Rewrite the About page'], todo: [OPEN.title] });
     expect(env.changes().map((c) => c.label)).toEqual(['Added task “Rewrite the About page” to Up next for AI']);
@@ -977,7 +1003,9 @@ describe('Up next for AI from Chat (#4032)', () => {
       { tasks: [HERO, { ...FORM, queued: true }, DONE] }
     );
     await env.run('Line up the sharing image task for the AI');
+    // Refused by the tool itself, saying how, not left to the project.
     expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(JSON.stringify(resultOf(env.adapter, 'c1'))).toContain('Reopen it first');
     expect(lanes(env.session.state)).toEqual({ next: [FORM.title], todo: [HERO.title] });
     const env2 = await setup(
       [
@@ -1008,11 +1036,67 @@ describe('Up next for AI from Chat (#4032)', () => {
       (await env.session.apply({ operations }, { label: 'AI', source: 'ai', taskWrite: { ops: composed } })).error?.message;
     // A different move, a move alone, or the queue flag turned around.
     expect(await refusedWith([composed[0], { ...composed[1], side: 'before' } as EditOperation])).toMatch(/only the changes it composed/);
+    expect(await refusedWith([composed[0], { ...composed[1], anchorId: HERO.id } as EditOperation])).toMatch(
+      /only the changes it composed/
+    );
     expect(await refusedWith([composed[1]])).toMatch(/only the changes it composed/);
     expect(await refusedWith([{ ...composed[0], queued: false } as EditOperation, composed[1]])).toMatch(/only the changes it composed/);
     expect(lanes(env.session.state)).toEqual({ next: [FORM.title], todo: [HERO.title] });
     const r = await env.session.apply({ operations: composed }, { label: 'AI', source: 'ai', taskWrite: { ops: composed } });
     expect(r.ok).toBe(true);
     expect(lanes(env.session.state)).toEqual({ next: [FORM.title, HERO.title], todo: [] });
+  });
+
+  it('takes a ticked-off task out of the queue in its own order, so a later line-up lands where the project puts it', async () => {
+    const Y: ProjectTask = { id: 'task_yank0001', title: 'Yankee', done: false };
+    const X: ProjectTask = { id: 'task_xray0001', title: 'Xray', done: false, queued: true };
+    const env = await setup(
+      [
+        () =>
+          call('c1', 'update_project_tasks', {
+            changes: [
+              { action: 'complete', taskId: X.id },
+              { action: 'reopen', taskId: X.id },
+              { action: 'queue', taskId: Y.id }
+            ]
+          }),
+        () => finish('Done.')
+      ],
+      { tasks: [Y, X] }
+    );
+    await env.run('Tick off the xray task, reopen the xray task and line up the yankee task for the AI');
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: true });
+    // Ticked off, Xray left the queue, so Yankee is its only task and keeps its place.
+    expect(titles(env.session.state)).toEqual(['[ ] Yankee', '[ ] Xray']);
+    expect(lanes(env.session.state)).toEqual({ next: ['Yankee'], todo: ['Xray'] });
+  });
+
+  it('refuses queued on an add even as false when the run may not line up what it adds', async () => {
+    const env = await setup([
+      () => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Rewrite the About page', queued: false }] }),
+      () => finish('Done.')
+    ]);
+    await env.run('Add a task to rewrite the About page');
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(env.session.state.tasks).toBeUndefined();
+  });
+
+  it('names a task’s new note on the card when the same run lines it up', async () => {
+    const env = await setup(
+      [
+        () =>
+          call('c1', 'update_project_tasks', {
+            changes: [
+              { action: 'update_note', taskId: HERO.id, note: 'Use the new photo.' },
+              { action: 'queue', taskId: HERO.id }
+            ]
+          }),
+        () => finish('Done.')
+      ],
+      { tasks: [HERO] }
+    );
+    await env.run('Update the note on the hero task to say use the new photo, then line up the hero task for the AI');
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: true });
+    expect(env.changes().map((c) => c.label)).toEqual([`Changed the note on task “${HERO.title}”`, `Lined up task “${HERO.title}” for AI`]);
   });
 });
