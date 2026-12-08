@@ -982,11 +982,16 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await fire('dragstart', home);
       await fire('dragover', p.next);
       // The browser's order: the row entered hears first, then the one left. No dragover follows.
-      await fire('dragenter', p.section, p.next);
-      await fire('dragleave', p.next, p.section);
+      await page.evaluate(
+        `window.fire('dragenter', ${JSON.stringify(p.section)}, ${JSON.stringify(p.next)}); window.fire('dragleave', ${JSON.stringify(p.next)}, ${JSON.stringify(p.section)});`
+      );
       expect(await classes(p.section)).toContain('drop-inside');
       expect(await treeDrop()).toMatchObject({ parentId: p.section, slot: 'content', skip: [home] });
       await expect.poll(() => row(p.section).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
+      // Gone from the row to none: what it showed goes with it.
+      await fire('dragleave', p.section);
+      await expect.poll(() => classes(p.section)).not.toMatch(/drop-/);
+      expect(await treeDrop()).toBeNull();
       await fire('dragend', home);
     });
 
@@ -1149,8 +1154,12 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await page.locator(slotRow('sidebar')).getAttribute('class')).not.toContain('drop-refused');
       await fire('dragleave', slotRow('sidebar'));
       // The first update over a row is its dragenter alone, all a row scrolled under the pointer may get (#4167).
+      const label = await page.locator(`${slotRow('main')} .layer-slot-empty`).elementHandle();
       await fire('dragenter', slotRow('main'));
       expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, slot: 'main', before: null, skip: [p.grid] });
+      await expect.poll(() => page.locator(slotRow('main')).getAttribute('class')).toContain('drop-inside');
+      // Its Empty label is hidden but still in the row: the drag may be over it, and the release goes there.
+      expect(await label!.evaluate((el) => [el.isConnected, (el as HTMLElement).hidden])).toEqual([true, true]);
       // Dropped, nothing it showed stays.
       await fire('drop', slotRow('main'));
       expect(await treeDrop()).toBeNull();

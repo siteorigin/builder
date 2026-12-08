@@ -2512,6 +2512,16 @@ function useRowAim(
   }, [rows, rowKey, aim]);
 }
 
+/**
+ * Whether a release reached a row the tree has since scrolled well away from it (#4167): the browser scrolls under a
+ * drag held at an edge, and where the system says nothing of a still pointer (Linux), the release goes to the row last
+ * told of. It moves nothing then. A row's height of leeway covers a release made mid-scroll.
+ */
+function scrolledFrom(e: React.DragEvent<HTMLElement>): boolean {
+  const r = e.currentTarget.getBoundingClientRect();
+  return e.clientY < r.top - r.height || e.clientY > r.bottom + r.height;
+}
+
 /** Why a tile dragged from Insert can't go where the row points (#4655), hung under the row while the drag holds it. */
 function DropReason({ why }: { why: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -2592,6 +2602,9 @@ function LayerRowBody({
   const setOpen = (to: boolean) => rows.setOpen(rowKey, to);
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<Drop | null>(null);
+  // Where the dragged layers were last accepted on this row, read by the release: it can come before `drop` has been
+  // drawn, when the row's first update is its last (#4167).
+  const aimedMove = useRef<Drop['where'] | null>(null);
   const cancelRename = useRef(false);
   // A tile dragged from Insert over the row is aimed at it through the panel (#4655): the row's aim as last drawn
   // (`aimNow`, set below once the row has a layer to show), reached by its key while it is drawn.
@@ -2813,6 +2826,7 @@ function LayerRowBody({
       !dragging.ids.some((m) => subtreeIds(tree, m).includes(id));
     // A closed branch held under the dragged layers opens, to drop inside it (#4655).
     rows.dwell(mine && expandable && !isOpen && !finding ? rowKey : null);
+    aimedMove.current = null;
     if (!mine || !dragging) return;
     const r = e.currentTarget.getBoundingClientRect();
     const where = zoneAt((e.clientY - r.top) / r.height);
@@ -2825,6 +2839,7 @@ function LayerRowBody({
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    aimedMove.current = where;
     // A place the engine refuses is shown so before the drop, which still says why in its toast.
     const refused = moveRefusal(state, ops);
     const next: Drop = {
@@ -2905,6 +2920,7 @@ function LayerRowBody({
         onDragOver={overMove}
         onDragLeave={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          aimedMove.current = null;
           setDrop(null);
           // Only what is this row's: the row the drag has gone to heard of it first, and may be waiting to open.
           rows.forget(rowKey);
@@ -2914,8 +2930,9 @@ function LayerRowBody({
           if (!dragging) return;
           e.preventDefault();
           const d = dragging;
-          const where = drop?.where;
-          const ops = where ? dropMove(where) : null;
+          const where = aimedMove.current;
+          const ops = where && !scrolledFrom(e) ? dropMove(where) : null;
+          aimedMove.current = null;
           setDrop(null);
           rows.ended();
           dragging = null;
@@ -3586,7 +3603,7 @@ function SlotRowBody({
         if (!dragging) return;
         e.preventDefault();
         const d = dragging;
-        const ops = dropMove();
+        const ops = scrolledFrom(e) ? null : dropMove();
         setDrop(null);
         rows.ended();
         dragging = null;
@@ -3620,7 +3637,12 @@ function SlotRowBody({
           {label}
         </span>
       </Tooltip>
-      {empty && !drop && <span className="layer-slot-empty">Empty</span>}
+      {/* Hidden, not removed: it may be what the drag is over, and a release on it must still reach the row (#4167). */}
+      {empty && (
+        <span className="layer-slot-empty" hidden={!!drop}>
+          Empty
+        </span>
+      )}
       {drop?.refused && <DropReason why={drop.refused} />}
     </div>
   );

@@ -561,6 +561,41 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await page.evaluate('window.release()');
   });
 
+  /** A drag of `id` onto `over` with one update, its dragenter, and a release `below` px down from the row's top, all
+   *  before the panel draws again. Whether the dragenter was accepted. */
+  const enterAndDrop = (id: string, over: string, below: number) =>
+    page.evaluate<boolean>(`(() => {
+      const row = (node) => document.querySelector('.layers-tree [role="treeitem"][data-node="' + node + '"]');
+      const [from, to] = [row(${JSON.stringify(id)}), row(${JSON.stringify(over)})];
+      const dataTransfer = new DataTransfer();
+      const at = (el, type, dy) => {
+        const r = el.getBoundingClientRect();
+        const e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientX: r.x + 80, clientY: r.y + dy });
+        el.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      at(from, 'dragstart', 3);
+      const accepted = at(to, 'dragenter', 3);
+      at(to, 'drop', ${below});
+      at(from, 'dragend', 3);
+      return accepted;
+    })()`);
+
+  it('accepts a drop on dragenter alone, released before the line is drawn (#4167)', async () => {
+    const [a, c] = [long.sections[5], long.sections[1]];
+    expect(await enterAndDrop(a, c, 3)).toBe(true);
+    await settles(async () => (await order()).indexOf(a)).toBe(1);
+    await page.evaluate('window.release()');
+  });
+
+  it('moves nothing when the row last told of has scrolled well away from the release (#4167)', async () => {
+    const before = await order();
+    // Released 200px below the row the drag last heard from, as after a scroll under a pointer nothing was said of.
+    expect(await enterAndDrop(long.sections[5], long.sections[1], 200)).toBe(true);
+    expect(await order()).toEqual(before);
+    expect(await aimed()).toEqual([]);
+  });
+
   it('scrolls under a layer held at the tree’s top edge, to drop it on rows not drawn when the drag began (#4167)', async () => {
     const scrollTop = () => page.evaluate<number>(`document.querySelector('.layers-tree').scrollTop`);
     // Far enough down that the first sections are not drawn, near enough that the way back is quick.
@@ -571,11 +606,15 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await settles(() => inView(moved)).toBe(true);
     const x = await pickUp(moved, above);
     let step = 0;
+    let linedOnTheWay = 0;
     await settles(async () => {
       // Held there, as the system's own repeated updates would have it. Chromium does the scrolling.
       await page.mouse.move(x + (step++ % 2), tree.y + 3);
-      return scrollTop();
+      const top = await scrollTop();
+      if (top > 0 && (await aimed()).length) linedOnTheWay++;
+      return top;
     }).toBe(0);
+    expect(linedOnTheWay).toBeGreaterThan(0);
     await settles(() => row(long.sections[0]).count()).toBe(1);
     await onto(long.sections[0], x);
     expect(await aimed()).toEqual([long.sections[0]]);
