@@ -360,11 +360,11 @@ export abstract class ConversationStore {
     this.canChange(session, id, 'compacting the conversation');
     const conv = this.conversation;
     if (!conv || conv.id !== id) throw new Error('That conversation is no longer open, so it was not compacted.');
+    if (this.compacting) throw new Error('The conversation is already being compacted.');
     // The author's requests hear only the author's own turns, never a collaborator's: those are what it shortens.
     const author = conv.messages.filter((m) => !m.guest);
     const point = compactionPoint(author, conv.compactions, conv.earlierSummary);
     if (!point) throw new Error('There’s nothing older in this conversation to compact yet.');
-    if (this.compacting) throw new Error('The conversation is already being compacted.');
     const before = { compactions: conv.compactions, earlierSummary: conv.earlierSummary };
     const compactions = [...readCompactions(conv.compactions), { throughId: point.throughId, time: new Date().toISOString() }];
     const { summary } = planReplay(author, conv.earlierSummary, compactions);

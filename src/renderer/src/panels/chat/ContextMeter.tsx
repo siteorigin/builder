@@ -173,7 +173,7 @@ function ContextPopover({
         // rather than from the end of the window, where the popover is drawn.
         if (e.key === 'Tab') {
           const stops = [...(box.current?.querySelectorAll<HTMLElement>('button, [tabindex]') ?? [])].filter(
-            (el) => el.tabIndex >= 0 && el !== box.current
+            (el) => (el.tabIndex >= 0 || el === document.activeElement) && el !== box.current
           );
           const at = stops.indexOf(document.activeElement as HTMLElement);
           if ((e.shiftKey && at <= 0) || (!e.shiftKey && at === stops.length - 1)) {

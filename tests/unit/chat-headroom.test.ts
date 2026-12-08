@@ -199,7 +199,8 @@ describe('composer headroom for a local model', () => {
         ]
       })
     ]);
-    // A long answer is replayed cut short; an unanswered question still says what it asked.
+    // A long answer is replayed cut short; an unanswered question still says what it asked, without its choices, as the
+    // assistant replays it.
     expect(words).toEqual([
       'Build the services page',
       'Which services?',
@@ -207,7 +208,6 @@ describe('composer headroom for a local model', () => {
       'Checks',
       answer.slice(0, 4000),
       'And the order?',
-      '',
       'Built it.'
     ]);
     // The messages a request replays count in full, and the older ones as the summary it sends before them.

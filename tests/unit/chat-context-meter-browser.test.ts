@@ -146,6 +146,8 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
       extra
     ] as const);
   const ring = () => page.getByRole('button', { name: /^Context window, \d+% used$/ });
+  /** The accessible name of what has the keyboard's focus. */
+  const focusedName = () => page.evaluate(`document.activeElement?.getAttribute('aria-label') ?? ''`);
   const percent = async () => Number(/(\d+)%/.exec((await ring().getAttribute('aria-label')) ?? '')![1]);
 
   it('says how much of the window the next request takes, and opens the count with Compact conversation', async () => {
@@ -177,11 +179,12 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     const marker = page.locator('.chat-compacted');
     expect(await marker.textContent()).toContain('Conversation compacted');
     // Right after the reply it took in last, before the next request.
+    // Written as text: the unit tests' types have no DOM.
     const around = (side: 'previousElementSibling' | 'nextElementSibling') =>
-      marker.evaluate((el, side) => {
-        const row = el[side];
-        return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? null;
-      }, side);
+      marker.evaluate(
+        `(el, side) => { const row = el[side]; return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? null; }`,
+        side
+      );
     expect(await around('previousElementSibling')).toBe('a1');
     expect(await around('nextElementSibling')).toBe('u2');
   });
@@ -210,13 +213,13 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     expect(await popover.textContent()).toContain('nothing older in this conversation to compact');
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
-    expect(await ring().evaluate((el) => el.matches(':focus'))).toBe(true);
+    expect(await focusedName()).toMatch(/^Context window, \d+% used$/);
     // Tab past its last control returns to the ring too.
     await ring().click();
-    await popover.getByRole('radio', { name: '90%' }).focus();
+    await popover.getByRole('radio', { name: 'Off' }).focus();
     await page.keyboard.press('Tab');
     await expect.poll(() => popover.count()).toBe(0);
-    expect(await ring().evaluate((el) => el.matches(':focus'))).toBe(true);
+    expect(await focusedName()).toMatch(/^Context window, \d+% used$/);
 
     // While a request runs, in this thread or another, it waits for the AI.
     await page.evaluate(() => (globalThis as unknown as Win).busy(true));
@@ -249,12 +252,11 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
       ]
     });
     await expect.poll(() => page.locator('.chat-compacted').count()).toBe(2);
-    const after = await page.locator('.chat-compacted').evaluateAll((els) =>
-      els.map((el) => {
-        const row = el.previousElementSibling;
-        return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? '';
-      })
-    );
+    const after = await page
+      .locator('.chat-compacted')
+      .evaluateAll(
+        `(els) => els.map((el) => { const row = el.previousElementSibling; return row?.getAttribute('data-message-id') ?? row?.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? ''; })`
+      );
     expect(after).toEqual(['a0', 'a1']);
   });
 
