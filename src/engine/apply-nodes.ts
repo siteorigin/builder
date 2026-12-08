@@ -53,7 +53,7 @@ import {
   type FilterValue
 } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { isScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
+import { activeScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
 import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
@@ -2063,7 +2063,7 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
           'Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.'
         );
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
-      if (isAppearPreset(a) && node.kind === 'element' && isScrollMotion(node.scrollMotion))
+      if (isAppearPreset(a) && activeScrollMotion(op.owner.kind, tree, node, false))
         fail(
           'This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.'
         );

@@ -4858,6 +4858,9 @@ async function runTool(
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;
       const ops = a.operations as unknown as EditOperation[];
+      // Scroll motion is the author's for now (#5051): refused before anything of the batch (a font it names) is fetched.
+      if (ops.some((o) => o.type === 'node.setScrollMotion'))
+        return toolError('SCOPE_MISMATCH', 'Scroll motion is set by the author, outside the assistant.', { recoverable: true });
       // Content mode (#2407) names the design change first, before any guidance toward a tool it withholds.
       const locked = contentModeRefusal(state, ops);
       if (locked) {

@@ -18,7 +18,7 @@ import type {
   ProjectState
 } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
-import { isScrollMotion, pageContainerReached } from '@shared/scroll-motion';
+import { activeScrollMotion } from '@shared/scroll-motion';
 import { effectiveMotion } from '@catalogue/motion';
 import { EngineError, designEntrance, entranceCapable, getTree } from './tree';
 
@@ -114,8 +114,7 @@ function entranceNode(state: ProjectState, owner: OwnerRef, nodeId: string): Fou
 
 function inherited(state: ProjectState, owner: OwnerRef, { tree, node, def }: Found): EntranceResolution {
   // A page's container that rises with the scroll (#5051) takes no entrance from the site: the two would both move it.
-  if (owner.kind === 'page' && node.kind === 'element' && isScrollMotion(node.scrollMotion) && pageContainerReached(tree, node.id))
-    return NOTHING;
+  if (activeScrollMotion(owner.kind, tree, node, false)) return NOTHING;
   const design = node.kind === 'instance' ? designEntrance(state, def) : undefined;
   if (design) return design === 'none' ? { preset: undefined, source: 'design' } : { preset: design, source: 'design' };
   const motion = effectiveMotion(state);

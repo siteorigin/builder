@@ -76,3 +76,18 @@ export function pageContainers(tree: NodeTree): ReadonlySet<string> {
   if (Array.isArray(tree.rootIds)) tree.rootIds.forEach(walk);
   return ids;
 }
+
+/**
+ * The rise `node` of `owner`'s `tree` plays, or none: a readable value on an ordinary container of a page with no
+ * explicit entrance (`hasEntrance`, which comes first). A value anywhere else (moved into a list, copied into a design)
+ * is kept and does nothing, and refuses nothing.
+ */
+export function activeScrollMotion(
+  ownerKind: string,
+  tree: NodeTree,
+  node: GraphNode | undefined,
+  hasEntrance: boolean
+): ScrollMotion | undefined {
+  if (ownerKind !== 'page' || node?.kind !== 'element' || hasEntrance || !isScrollMotion(node.scrollMotion)) return undefined;
+  return pageContainerReached(tree, node.id) ? node.scrollMotion : undefined;
+}

@@ -55,7 +55,24 @@ function site(): ProjectState {
     children: [],
     styles: { base: { minHeight: '200px' } }
   } as ElementNode;
-  home.rootIds = ['n_top', 'n_rise', 'n_after', 'n_end'];
+  // A card that links somewhere, with a container inside it that rises: the card's link takes the keyboard's focus.
+  home.nodes.n_inner = {
+    id: 'n_inner',
+    kind: 'element',
+    tag: 'div',
+    children: [],
+    styles: { base: { height: `${HEIGHT}px` } },
+    scrollMotion: { preset: 'rise', distance: DISTANCE, start: 0, end: 100 }
+  } as ElementNode;
+  home.nodes.n_card = {
+    id: 'n_card',
+    kind: 'element',
+    tag: 'div',
+    children: ['n_inner'],
+    link: { type: 'url', target: 'https://example.com/card' }
+  } as ElementNode;
+  home.nodes.n_tail = spacer('n_tail');
+  home.rootIds = ['n_top', 'n_rise', 'n_after', 'n_end', 'n_card', 'n_tail'];
   return s;
 }
 
@@ -150,14 +167,16 @@ interface Read {
   layoutDoc: number;
   afterDoc: number;
   opacity: string;
+  animation: string;
 }
-const READ = `(() => {
-  const el = document.querySelector('.so-n-n_rise');
+const reader = (id: string) => `(() => {
+  const el = document.querySelector('.so-n-${id}');
   const r = el.getBoundingClientRect();
   let x = 0, y = 0;
   for (let n = el; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
-  return { dx: r.left + scrollX - x, dy: r.top + scrollY - y, layoutDoc: y, afterDoc: el.nextElementSibling.offsetTop, opacity: getComputedStyle(el).opacity };
+  return { dx: r.left + scrollX - x, dy: r.top + scrollY - y, layoutDoc: y, afterDoc: el.nextElementSibling?.offsetTop ?? 0, opacity: getComputedStyle(el).opacity, animation: getComputedStyle(el).animationName };
 })()`;
+const READ = reader('n_rise');
 
 describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -185,12 +204,24 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
   }
 
   /** Scrolls so the container is `progress` of its way through its entry (0 its top at the screen's bottom edge, 1 its bottom), then reads it. */
-  async function at(page: Page, progress: number): Promise<Read> {
-    const first = await page.evaluate<Read>(READ);
+  async function at(page: Page, progress: number, read = READ): Promise<Read> {
+    const first = await page.evaluate<Read>(read);
     await page.evaluate(`window.scrollTo(0, ${first.layoutDoc - VIEW.height + progress * HEIGHT})`);
-    // Two frames, so the scroll timeline has ticked.
-    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
-    return page.evaluate<Read>(READ);
+    await frames(page);
+    return page.evaluate<Read>(read);
+  }
+
+  /** Two frames, so the scroll timeline has ticked. */
+  const frames = (page: Page) => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+
+  /** Focuses what `selector` names without scrolling to it, and says whether it took focus and the page stayed put. */
+  async function focusInPlace(page: Page, selector: string): Promise<{ focused: boolean; scroll: number }> {
+    const scroll = await page.evaluate<number>('scrollY');
+    const focused = await page.evaluate<boolean>(
+      `(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.focus({ preventScroll: true }); return document.activeElement === el; })()`
+    );
+    await frames(page);
+    return { focused, scroll: (await page.evaluate<number>('scrollY')) - scroll };
   }
 
   it('renders the container with its own class and no script or wrapper of its own', () => {
@@ -252,6 +283,7 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
           const r = await at(page, progress);
           expect(r.dx).toBeCloseTo(SHIFT.x, 1);
           expect(r.dy, `y at ${progress}`).toBeCloseTo(SHIFT.y, 1);
+          expect(r.animation).toBe('none');
         }
       } finally {
         await close();
@@ -271,15 +303,28 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
   it('holds still while the keyboard’s focus is inside it, and rises again once focus leaves', async () => {
     const { page, close } = await open();
     try {
-      await at(page, 0.5);
-      await page.focus('.so-n-n_go');
-      // Focusing may scroll the link into view: read where it is now, and where it would be without focus.
-      await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      expect((await at(page, 0.5)).dy).toBeCloseTo(SHIFT.y + DISTANCE / 2, 0);
+      expect(await focusInPlace(page, '.so-n-n_go')).toEqual({ focused: true, scroll: 0 });
       const focused = await page.evaluate<Read>(READ);
       expect(focused.dy).toBeCloseTo(SHIFT.y, 1);
       expect(focused.dx).toBeCloseTo(SHIFT.x, 1);
       await page.evaluate('document.activeElement.blur()');
       expect((await at(page, 0.5)).dy).toBeCloseTo(SHIFT.y + DISTANCE / 2, 0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('holds a container still while the link of the card it sits in has the keyboard’s focus', async () => {
+    const { page, close } = await open();
+    const inner = reader('n_inner');
+    try {
+      expect(body).toMatch(/<a [^>]*class="[^"]*\bso-n-n_card\b[^"]*"[^>]*>\s*<div class="so-n-n_inner">/);
+      expect((await at(page, 0.5, inner)).dy).toBeCloseTo(DISTANCE / 2, 0);
+      expect(await focusInPlace(page, '.so-n-n_card')).toEqual({ focused: true, scroll: 0 });
+      expect((await page.evaluate<Read>(inner)).dy).toBeCloseTo(0, 1);
+      await page.evaluate('document.activeElement.blur()');
+      expect((await at(page, 0.5, inner)).dy).toBeCloseTo(DISTANCE / 2, 0);
     } finally {
       await close();
     }

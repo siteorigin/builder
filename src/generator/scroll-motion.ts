@@ -17,7 +17,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
-import { isScrollMotion, pageContainers, type ScrollMotion } from '@shared/scroll-motion';
+import { activeScrollMotion, pageContainers, type ScrollMotion } from '@shared/scroll-motion';
 import { pageNodeClass } from '@shared/component-names';
 import { EDITOR_FRAME_NAME } from '@shared/preview-frame';
 
@@ -37,11 +37,10 @@ export function siteRises(state: ProjectState): Rise[] {
   for (const pageId of Object.keys(state.pages).sort()) {
     const page = state.pages[pageId];
     if (!page) continue;
-    const reached = pageContainers(page);
-    for (const nodeId of [...reached].sort()) {
+    for (const nodeId of [...pageContainers(page)].sort()) {
       const n = page.nodes[nodeId];
-      if (n?.kind !== 'element' || isAppearPreset(n.appear) || !isScrollMotion(n.scrollMotion)) continue;
-      out.push({ nodeId, motion: n.scrollMotion });
+      const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear));
+      if (motion) out.push({ nodeId, motion });
     }
   }
   return out;
@@ -51,8 +50,6 @@ const SUPPORTS = '@supports (animation-timeline: view()) and (animation-range: e
 const MOTION = '@media screen and (prefers-reduced-motion: no-preference)';
 const KEYFRAMES = 'so-scroll-rise';
 const DISTANCE_VAR = '--so-rise-distance';
-/** The runtime's link around a card with an action (runtime-files.ts), which takes focus for the card it wraps. */
-const ACTION_CLASS = 'so-action';
 
 /**
  * The rules, appended to site.css while some container rises: one keyframe, and one rule for each container with its
@@ -64,7 +61,7 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
   const rules = rises.map(({ nodeId, motion }) => {
     const c = `.${pageNodeClass(nodeId)}`;
     return [
-      `${editing}${c}:not(:focus-within, .${ACTION_CLASS}:focus-within > ${c}) {`,
+      `${editing}${c}:not(:focus-within, a:focus-within ${c}) {`,
       `\t${DISTANCE_VAR}: ${motion.distance}px;`,
       `\tanimation-name: ${KEYFRAMES};`,
       '\tanimation-duration: auto;',

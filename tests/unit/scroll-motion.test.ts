@@ -16,6 +16,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { resolveEntrance } from '@engine/entrance';
+import { pageContentChanged } from '@engine/translation-review';
 import { generateProject, pageFile } from '@generator/index';
 import { generateSiteCss } from '@generator/style-rules';
 import { EDIT_HOLD_JS, siteRises } from '@generator/scroll-motion';
@@ -175,8 +176,10 @@ describe('setting scroll motion', () => {
     expect(
       refused(s, setMotion(page(LANDING), inner, RISE), setMotion(page(LANDING), section, RISE), setAppear(page(LANDING), section, 'lift'))
     ).toMatch(/rises with the scroll/);
+    expect(nodeOf(s, inner).scrollMotion).toBeUndefined();
     // Turning a site's entrance off, and clearing either, always works; so does switching, one cleared first.
-    expect(nodeOf(applyOperations(rising, [setAppear(page(LANDING), section, 'none')]).state, section).appear).toBe('none');
+    const off = nodeOf(applyOperations(rising, [setAppear(page(LANDING), section, 'none')]).state, section);
+    expect(off).toMatchObject({ appear: 'none', scrollMotion: RISE });
     const switched = applyOperations(rising, [setMotion(page(LANDING), section, null), setAppear(page(LANDING), section, 'lift')]).state;
     expect(nodeOf(switched, section)).toMatchObject({ appear: 'lift' });
     expect(nodeOf(switched, section).scrollMotion).toBeUndefined();
@@ -184,10 +187,21 @@ describe('setting scroll motion', () => {
       nodeOf(applyOperations(entering, [setAppear(page(LANDING), section, null), setMotion(page(LANDING), section, RISE)]).state, section)
         .scrollMotion
     ).toEqual(RISE);
+    // A rise moved where it can't play (into a list) does nothing, and refuses nothing.
+    const listed = underRepeat(rising, section, inner);
+    nodeOf(listed.s, inner).scrollMotion = RISE;
+    expect(nodeOf(applyOperations(listed.s, [setAppear(page(LANDING), inner, 'fade')]).state, inner).appear).toBe('fade');
     // A value edited by hand that does nothing is no rise to refuse an entrance for.
     const broken = structuredClone(s);
     nodeOf(broken, section).scrollMotion = { ...RISE, distance: 500 };
     expect(nodeOf(applyOperations(broken, [setAppear(page(LANDING), section, 'lift')]).state, section).appear).toBe('lift');
+  });
+
+  it('changes none of a page’s words, so no translation is flagged for review', () => {
+    const { s, section } = landing();
+    const after = applyOperations(s, [setMotion(page(LANDING), section, RISE)]).state;
+    expect(pageContentChanged(s.pages[LANDING], after.pages[LANDING])).toBe(false);
+    expect(pageContentChanged(s.pages[LANDING], after.pages[LANDING], { rewritten: true })).toBe(false);
   });
 
   it('is a design change: Content mode refuses it, collaborators may make it, the assistant never sends it', () => {
@@ -222,7 +236,7 @@ describe('the site’s stylesheet', () => {
     expect(css).toContain('@media screen and (prefers-reduced-motion: no-preference)');
     expect(css).toContain('from { translate: 0 var(--so-rise-distance, 0px); }');
     const rule = (id: string) => css.slice(css.indexOf(`.so-n-${id}:not(`), css.indexOf('}', css.indexOf(`.so-n-${id}:not(`)));
-    expect(rule(section)).toContain(`.so-n-${section}:not(:focus-within, .so-action:focus-within > .so-n-${section}) {`);
+    expect(rule(section)).toContain(`.so-n-${section}:not(:focus-within, a:focus-within .so-n-${section}) {`);
     expect(rule(section)).toContain('--so-rise-distance: 32px;');
     expect(rule(section)).toContain('animation-range: entry 10% entry 70%;');
     expect(rule(section)).toContain('animation-composition: add;');
@@ -250,7 +264,8 @@ describe('the site’s stylesheet', () => {
     expect(siteRises(hand)).toEqual([]);
     expect(generateSiteCss(hand)).not.toContain('scroll-rise');
     expect(resolveEntrance(hand, page(LANDING), section)).toEqual({ preset: 'lift', source: 'node' });
-    expect(generateProject(hand).get(pageFile(hand.pages[LANDING]))).toContain('data-appear');
+    const markup = generateProject(hand).get(pageFile(hand.pages[LANDING]))!;
+    expect(markup.match(new RegExp(`<[a-z]+ [^>]*so-n-${section}[^>]*>`))?.[0]).toContain('data-appear="lift"');
     // A container moved where scroll motion can't reach keeps the value, which does nothing there.
     const rising = applyOperations(s, [setMotion(page(LANDING), inner, RISE)]).state;
     expect(siteRises(rising)).toEqual([{ nodeId: inner, motion: RISE }]);
@@ -297,6 +312,7 @@ describe('a page served as plain HTML', () => {
     expect(after.get(staticPageModule(rising.pages[LANDING]))).toBe(STATIC_PAGE_JS);
     const changed = [...after.keys()].filter((p) => after.get(p) !== before.get(p));
     expect(changed).toEqual(['src/lib/siteorigin/styles/site.css']);
+    expect(after.get(changed[0])).toContain(`.so-n-${section}:not(`);
     expect([...before.keys()].sort()).toEqual([...after.keys()].sort());
   });
 });
