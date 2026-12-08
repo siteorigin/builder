@@ -344,9 +344,12 @@ export function pickRef(owner: OwnerRef, nodeId: string, partId: string, state: 
 // The way to the canvas
 // ---------------------------------------------------------------------------
 
-/** What the canvas does with a preview: show it on the page (false when it cannot now), hand it to a save, or end it. */
+/**
+ * What the canvas does with a preview: show it on the page (false when it cannot now; `pointed`: an option pointed at,
+ * kept while it is, never handed to a save), hand it to a save, or end it.
+ */
 export interface StylePreviewSink {
-  show(id: string, seq: number, pick: StyleShow, media: string): boolean;
+  show(id: string, seq: number, pick: StyleShow, media: string, pointed?: boolean): boolean;
   handoff(id: string, seq: number, revision: number): void;
   clear(id: string, seq: number): void;
 }
@@ -542,4 +545,40 @@ export function savePick(id: string, pick: () => StylePick | null, save: () => u
   onItsWay(p, saved);
   handOn?.(saved);
   return saved;
+}
+
+// ---------------------------------------------------------------------------
+// An option pointed at in a style control's list (#4594)
+// ---------------------------------------------------------------------------
+
+/** The option pointed at now, one in the whole editor (there is one pointer): the control's id and what was shown. */
+let pointedNow: { id: string; n: number } | null = null;
+const pointedId = (id: string) => `point:${id}`;
+
+/**
+ * Show an option pointed at in control `id`'s list (a preset, a site style) on the canvas, before it is chosen: what
+ * its save would show, worked out as a pick is (null, or one that cannot show early: nothing). Never saved: nothing is
+ * written and History is untouched. Not one of the picks on their way to a save (shownNow), so none waits for it and it
+ * waits for none: the newest thing shown, it shows over them until it goes. A choice made from the list shows as its own
+ * pick first (savePick), so the option pointed at can then come off with nothing between.
+ */
+export function pointPick(id: string, p: StylePick | null): void {
+  const pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
+  const s = sink;
+  const was = pointedNow;
+  // Another control's option comes off first; the same control's is replaced on the page in one step.
+  if (was && was.id !== id) endPointedPick();
+  const n = ++seq;
+  if (p && pick && s?.show(pointedId(id), n, pick, MEDIA_QUERIES[p.size], true)) {
+    pointedNow = { id, n };
+    return;
+  }
+  if (pointedNow?.id === id) endPointedPick();
+}
+
+/** Take the option pointed at off the canvas, if one shows: the list closed, or the pointer and keys left it. */
+export function endPointedPick(): void {
+  const was = pointedNow;
+  pointedNow = null;
+  if (was) sink?.clear(pointedId(was.id), was.n);
 }

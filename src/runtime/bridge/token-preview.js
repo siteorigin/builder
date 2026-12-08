@@ -32,6 +32,13 @@ const TOKEN_VALUE = /^[a-zA-Z0-9\s#%.,()+\-*/_]+$/;
 /** A text style's OpenType features and variable axes (#4527), as shared/font-features writes them. */
 const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
 const FONT_SETTINGS_NAME = /^--so-text-[a-zA-Z0-9-]+-(features|variations)$/;
+/**
+ * A font stack, as a font style or a text style's family writes one (a theme style variation's font, #4594): families
+ * quoted or bare, then generic ones, comma separated. Only for those properties: quotes are refused everywhere else.
+ */
+const FONT_STACK_VALUE =
+  /^(var\(--so-[a-zA-Z0-9-]+\)|'[A-Za-z0-9 ._-]+'|"[A-Za-z0-9 ._-]+"|[A-Za-z0-9 -]+)(\s*,\s*('[A-Za-z0-9 ._-]+'|"[A-Za-z0-9 ._-]+"|[A-Za-z0-9 -]+))*$/;
+const FONT_STACK_NAME = /^--so-(font-[a-zA-Z0-9-]+|text-[a-zA-Z0-9-]+-family)$/;
 /** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
 const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
 /** Brackets must close, or the rest of the rule is read as part of the value. */
@@ -62,7 +69,12 @@ function validTokenRules(rules) {
       const [name, value] = d;
       if (typeof name !== 'string' || !TOKEN_NAME.test(name)) return null;
       if (typeof value !== 'string' || !value.trim() || value.length > 300) return null;
-      if (!(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) && !TOKEN_VALUE.test(value)) return null;
+      if (
+        !(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) &&
+        !(FONT_STACK_NAME.test(name) && FONT_STACK_VALUE.test(value)) &&
+        !TOKEN_VALUE.test(value)
+      )
+        return null;
       if (TOKEN_INJECTION.test(value) || !balanced(value)) return null;
       decls.push([name, value]);
     }
@@ -120,7 +132,11 @@ function keepPlaced() {
   saved.after(...els);
 }
 
-function showTokens(id, seq, rules) {
+/**
+ * Show a change. `pointed`: an option pointed at in the editor (a theme style variation, #4594), shown for as long as it
+ * is and never handed to a save, so it has no time limit; the editor takes it off.
+ */
+function showTokens(id, seq, rules, pointed) {
   const now = tokensShown.get(id);
   if (now) drop(now);
   const list = validTokenRules(rules);
@@ -134,7 +150,7 @@ function showTokens(id, seq, rules) {
   const names = [...new Set(list.flatMap((r) => r.decls.map(([name]) => name)))];
   const p = { key: id, id, seq, el, rules: list, names, until: null, landed: false, timer: 0, raf: 0 };
   // A change whose save never answers goes at last.
-  p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
+  if (!pointed) p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
   tokensShown.set(id, p);
   // Shown in the same frame.
   keepPlaced();
@@ -288,5 +304,5 @@ export function tokenPreviewMessage(p) {
     const now = [tokensShown.get(id), tokensShown.get(`${id}#${seq}`)].find((x) => x && x.seq === seq);
     if (now) drop(now);
   } else if (p.handoff !== undefined) handoffTokens(id, seq, p.handoff);
-  else showTokens(id, seq, p.rules);
+  else showTokens(id, seq, p.rules, p.pointed === true);
 }

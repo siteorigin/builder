@@ -85,6 +85,14 @@ function packFontFaceCss(state: ProjectState): string {
   return `/* Fonts from the ${inComment(getTheme(state.site.themeId).name)} theme. Licences: ../fonts/NOTICE.txt */\n${rules.join('\n')}\n\n`;
 }
 
+/**
+ * The @font-face rules the token stylesheet starts with: the theme fonts the site uses, then the project's own. A face
+ * the page has is one of these: the editor shows a change of font early only where it names no face missing from them.
+ */
+export function tokenFontFaces(state: ProjectState): string {
+  return packFontFaceCss(state) + fontFaceCss(state, themeFontTokens(state));
+}
+
 /** The text style a site's body text is set in. */
 const BODY_TEXT = 'text.body';
 
@@ -260,9 +268,7 @@ export function generateTokensCss(state: ProjectState): string {
   // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
   const { mode, root, dark } = tokenDeclarations(state);
   const lines: string[] = [
-    packFontFaceCss(state) +
-      fontFaceCss(state, themeFontTokens(state)) +
-      '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
+    tokenFontFaces(state) + '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
     ':root {',
     ...root.map(([name, value]) => `\t${name}: ${value};`)
   ];

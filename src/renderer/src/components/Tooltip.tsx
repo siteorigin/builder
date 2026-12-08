@@ -58,6 +58,17 @@ export function dismissTooltip(): boolean {
   return true;
 }
 
+/**
+ * Told when Escape closes a tooltip, which no other listener then hears: a preview of the control under it (a style
+ * variation pointed at, #4594) ends with it, since that Escape is the only one the author presses to put the page back.
+ * Returns the way to stop being told.
+ */
+const onEscape = new Set<() => void>();
+export function onTooltipEscape(fn: () => void): () => void {
+  onEscape.add(fn);
+  return () => void onEscape.delete(fn);
+}
+
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   // Escape closes the tooltip and does nothing else (WCAG 1.4.13): not the selection, a workspace or a dialog behind it.
   // Listened for from when the module loads, ahead of every listener the editor adds as it mounts.
@@ -65,6 +76,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     'keydown',
     (e) => {
       if (e.key !== 'Escape' || e.repeat || !dismissTooltip()) return;
+      for (const fn of [...onEscape]) fn();
       e.preventDefault();
       e.stopImmediatePropagation();
     },

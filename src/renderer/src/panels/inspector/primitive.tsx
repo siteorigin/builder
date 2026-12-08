@@ -40,6 +40,7 @@ import {
   focusImage,
   inGroupAt,
   presetsAt,
+  pointStyle,
   previewStyle,
   resetWords,
   savedWithPreview,
@@ -377,6 +378,7 @@ export function PrimitiveInspector({
               )
             }
             onPreview={previewStyle({ owner, nodeId: node.id }, scope)}
+            onPoint={pointStyle({ owner, nodeId: node.id }, scope)}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id }, sc, states),

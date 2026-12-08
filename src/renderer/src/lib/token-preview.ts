@@ -13,11 +13,14 @@
  * early: a family the page does not use yet has no face on it until the save adds one.
  */
 import type { ProjectState, TokenGroup } from '@shared/types';
+import type { ThemePack } from '@catalogue/pack';
 import { TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import type { Op } from '@shared/ops';
-import { tokenDeclarations, DARK_PALETTE_RULES, type TokenDecl } from '@generator/tokens';
+import { tokenDeclarations, tokenFontFaces, DARK_PALETTE_RULES, type TokenDecl } from '@generator/tokens';
 import { tokenSet, tokenSetDark } from '@engine/apply-site';
+import { applyVariation } from '@engine/theme-content';
+import { recordedVariation } from '@shared/style-variation';
 
 /** One rule of a token preview: a media query and selector the token stylesheet writes, and what it declares there. */
 export interface TokenRule {
@@ -52,6 +55,77 @@ const TEXT_METRIC_OF: Record<string, string> = {
   variations: 'variations'
 };
 
+/** What a change does with a font it changes: refuse to show at all, show the rest without it, or show it too. */
+type FontRule = 'refuse' | 'skip' | 'show';
+
+/** The names a style is declared as: one custom property, or a text style's metrics (its family only with `family`). */
+function declaredNames(t: { id: string; group: TokenGroup }, metrics: readonly string[] = TEXT_METRICS, family = false): string[] {
+  return t.group === 'text' ? metrics.filter((k) => family || k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
+}
+
+/**
+ * The rules that show `next` over the saved token stylesheet of `state`: every declaration that changes, and those of
+ * the styles `touched` names in each palette whether they change or not. Null when nothing shows, the palette mode
+ * changes, or there are more than MAX_TOKEN_DECLS.
+ */
+function rulesBetween(
+  state: ProjectState,
+  next: ProjectState,
+  touched: { light: Set<string>; dark: Set<string> },
+  unchanged: boolean,
+  fonts: FontRule
+): TokenRule[] | null {
+  const before = declared(state);
+  const after = tokenDeclarations(next);
+  // A change of palette mode is a save's to show (the rules themselves change).
+  if (after.mode !== before.mode) return null;
+  const tokens = effectiveTokens(next);
+  const groupOf = new Map<string, TokenGroup>();
+  for (const t of tokens) {
+    if (t.group === 'text') for (const k of TEXT_METRICS) groupOf.set(`${tokenVar(t.id)}-${k}`, 'text');
+    else groupOf.set(tokenVar(t.id), t.group);
+  }
+  const was = new Map(before.root);
+  const rootNow = new Map(after.root);
+  // A declaration the change takes away (a text style that no longer leads anywhere) is a save's to show.
+  if (before.root.some(([name]) => !rootNow.has(name))) return null;
+  // Nothing the saved state does not already say, unless the caller shows its own values whatever the state says.
+  const darkWas = new Map(before.dark ?? []);
+  const same = (a: TokenDecl[], b: Map<string, string>) => a.length === b.size && a.every(([n, v]) => b.get(n) === v);
+  if (!unchanged && same(after.root, was) && same(after.dark ?? [], darkWas)) return null;
+  let root = after.root.filter(([name, value]) => was.get(name) !== value || touched.light.has(name));
+  const rootNames = new Set(root.map(([name]) => name));
+  const darkNow = new Map(after.dark ?? []);
+  let dark: TokenDecl[] = [];
+  if (after.mode !== 'single') {
+    for (const [name, value] of after.dark ?? [])
+      if (darkWas.get(name) !== value || rootNames.has(name) || touched.dark.has(name)) dark.push([name, value]);
+    // A colour with no dark value of its own shows its light one in the dark palette: declared there too, for a dark
+    // value just taken away, and for a light colour shown here, so this change wins over an earlier one still shown
+    // under the dark palette's rules (which are stronger than :root where the visitor's switch is read).
+    for (const name of new Set([...darkWas.keys(), ...touched.dark, ...rootNames]))
+      if (!darkNow.has(name) && rootNow.has(name) && groupOf.get(name) === 'color') dark.push([name, rootNow.get(name)!]);
+  }
+  // A font is shown early only where the page has its faces already: a family the page does not use yet has no face
+  // on it until the save adds one.
+  const fontChange = (name: string, value: string, prev: Map<string, string>) =>
+    (groupOf.get(name) === 'font' || (groupOf.get(name) === 'text' && name.endsWith('-family'))) && prev.get(name) !== value;
+  if (fonts !== 'show') {
+    const rootFont = root.some(([n, v]) => fontChange(n, v, was));
+    const darkFont = dark.some(([n, v]) => fontChange(n, v, darkWas));
+    if ((rootFont || darkFont) && fonts === 'refuse') return null;
+    root = root.filter(([n, v]) => !fontChange(n, v, was));
+    dark = dark.filter(([n, v]) => !fontChange(n, v, darkWas));
+  }
+  if (!root.length && !dark.length) return null;
+  const rules: TokenRule[] = [];
+  if (root.length) rules.push({ media: 'all', selector: ':root', decls: root });
+  if (dark.length && after.mode !== 'single')
+    for (const r of DARK_PALETTE_RULES[after.mode]) rules.push({ media: r.media, selector: r.selector, decls: dark });
+  // Counted as the page counts them: the dark palette's declarations once for each rule they are written under.
+  return rules.reduce((n, r) => n + r.decls.length, 0) > MAX_TOKEN_DECLS ? null : rules;
+}
+
 /**
  * The rules that show `ops` (token.set changes, made in order) over the saved token stylesheet of `state`, or null
  * when they cannot show early: the save would refuse them, they change the palette mode or a font, or they declare
@@ -66,7 +140,6 @@ export function tokenPreviewRules(
   { unchanged = true }: { /** False: a change that declares nothing new against `state` shows nothing. */ unchanged?: boolean } = {}
 ): TokenRule[] | null {
   if (!ops.length) return null;
-  const before = declared(state);
   const next: ProjectState = { ...state, tokens: structuredClone(state.tokens) };
   try {
     for (const op of ops) {
@@ -77,15 +150,7 @@ export function tokenPreviewRules(
   } catch {
     return null;
   }
-  const after = tokenDeclarations(next);
-  // A change of palette mode is a save's to show (the rules themselves change).
-  if (after.mode !== before.mode) return null;
   const tokens = effectiveTokens(next);
-  const groupOf = new Map<string, TokenGroup>();
-  for (const t of tokens) {
-    if (t.group === 'text') for (const k of TEXT_METRICS) groupOf.set(`${tokenVar(t.id)}-${k}`, 'text');
-    else groupOf.set(tokenVar(t.id), t.group);
-  }
   // What each style the ops name declares, in the palette each one changes.
   const touched = { light: new Set<string>(), dark: new Set<string>() };
   for (const op of ops) {
@@ -98,51 +163,58 @@ export function tokenPreviewRules(
       op.value && typeof op.value === 'object' && !('token' in op.value)
         ? Object.keys(op.value).flatMap((k) => (Object.hasOwn(TEXT_METRIC_OF, k) ? [TEXT_METRIC_OF[k]] : []))
         : TEXT_METRICS;
-    const names = t.group === 'text' ? metrics.filter((k) => k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
-    for (const name of names) touched[op.scheme === 'dark' ? 'dark' : 'light'].add(name);
+    for (const name of declaredNames(t, metrics)) touched[op.scheme === 'dark' ? 'dark' : 'light'].add(name);
   }
-  const was = new Map(before.root);
-  const rootNow = new Map(after.root);
-  // A declaration the change takes away (a text style that no longer leads anywhere) is a save's to show.
-  if (before.root.some(([name]) => !rootNow.has(name))) return null;
-  // Nothing the saved state does not already say, unless the caller shows its own values whatever the state says.
-  const darkWas = new Map(before.dark ?? []);
-  const same = (a: TokenDecl[], b: Map<string, string>) => a.length === b.size && a.every(([n, v]) => b.get(n) === v);
-  if (!unchanged && same(after.root, was) && same(after.dark ?? [], darkWas)) return null;
-  const root = after.root.filter(([name, value]) => was.get(name) !== value || touched.light.has(name));
-  const rootNames = new Set(root.map(([name]) => name));
-  const darkNow = new Map(after.dark ?? []);
-  const dark: TokenDecl[] = [];
-  if (after.mode !== 'single') {
-    for (const [name, value] of after.dark ?? [])
-      if (darkWas.get(name) !== value || rootNames.has(name) || touched.dark.has(name)) dark.push([name, value]);
-    // A colour with no dark value of its own shows its light one in the dark palette: declared there too, for a dark
-    // value just taken away, and for a light colour shown here, so this change wins over an earlier one still shown
-    // under the dark palette's rules (which are stronger than :root where the visitor's switch is read).
-    for (const name of new Set([...darkWas.keys(), ...touched.dark, ...rootNames]))
-      if (!darkNow.has(name) && rootNow.has(name) && groupOf.get(name) === 'color') dark.push([name, rootNow.get(name)!]);
-  }
-  if (!root.length && !dark.length) return null;
-  // A font is never shown early: a family the page does not use yet has no face on it until the save adds one.
-  const changed = (name: string, value: string, prev: Map<string, string>) => prev.get(name) !== value;
-  const fontChange = (name: string) => groupOf.get(name) === 'font' || (groupOf.get(name) === 'text' && name.endsWith('-family'));
-  if (root.some(([n, v]) => fontChange(n) && changed(n, v, was)) || dark.some(([n, v]) => fontChange(n) && changed(n, v, darkWas)))
+  return rulesBetween(state, next, touched, unchanged, 'refuse');
+}
+
+/** The face files a token stylesheet's @font-face rules load. */
+const faceFiles = (css: string) => new Set([...css.matchAll(/src: url\('([^']+)'\)/g)].map((m) => m[1]));
+
+/**
+ * The rules that show a theme style variation (`null`: the theme's own look) as the save of theme.applyVariation will,
+ * over the saved token stylesheet of `state` (#4594): the engine's own applyVariation on a copy of the site's styles,
+ * and every style a variation of the theme sets declared again, so the page shows this look over an earlier save still
+ * on its way. A font the variation changes shows too where the page has every face the save would declare; otherwise
+ * the rest of the look shows and the font waits for the save. Null when nothing shows (with `unchanged` false: the
+ * site already has the look), the variation is not the theme's, or it cannot show early.
+ */
+export function variationPreviewRules(
+  state: ProjectState,
+  pack: ThemePack,
+  variationId: string | null,
+  { unchanged = true }: { unchanged?: boolean } = {}
+): TokenRule[] | null {
+  if (pack.id !== state.site.themeId) return null;
+  if (variationId !== null && !pack.styleVariations?.some((v) => v.id === variationId)) return null;
+  const next: ProjectState = { ...state, tokens: structuredClone(state.tokens) };
+  try {
+    applyVariation(next, pack, variationId);
+  } catch {
     return null;
-  const rules: TokenRule[] = [];
-  if (root.length) rules.push({ media: 'all', selector: ':root', decls: root });
-  if (dark.length && after.mode !== 'single')
-    for (const r of DARK_PALETTE_RULES[after.mode]) rules.push({ media: r.media, selector: r.selector, decls: dark });
-  // Counted as the page counts them: the dark palette's declarations once for each rule they are written under.
-  return rules.reduce((n, r) => n + r.decls.length, 0) > MAX_TOKEN_DECLS ? null : rules;
+  }
+  const tokens = effectiveTokens(next);
+  const ids = new Set([
+    ...(pack.styleVariations ?? []).flatMap((v) => Object.keys(v.tokens)),
+    ...Object.keys(recordedVariation(state.tokens)?.tokens ?? {})
+  ]);
+  const light = new Set<string>();
+  for (const t of tokens) if (ids.has(t.id)) for (const name of declaredNames(t)) light.add(name);
+  const was = faceFiles(tokenFontFaces(state));
+  const faces = [...faceFiles(tokenFontFaces(next))].every((f) => was.has(f));
+  return rulesBetween(state, next, { light, dark: new Set() }, unchanged, faces ? 'show' : 'skip');
 }
 
 // ---------------------------------------------------------------------------
 // The way to the canvas
 // ---------------------------------------------------------------------------
 
-/** What the canvas does with a token preview: show it (false when it cannot now), hand it to a save, or end it. */
+/**
+ * What the canvas does with a token preview: show it (false when it cannot now; `pointed`: an option pointed at, kept
+ * while it is, never handed to a save), hand it to a save, or end it.
+ */
 export interface TokenPreviewSink {
-  show(id: string, seq: number, rules: TokenRule[]): boolean;
+  show(id: string, seq: number, rules: TokenRule[], pointed?: boolean): boolean;
   handoff(id: string, seq: number, revision: number): void;
   clear(id: string, seq: number): void;
 }
@@ -202,10 +274,18 @@ export function previewTokens(
 ): TokenPreview | null {
   // What shows now is this change (showTyped marks it typed again once it shows).
   typedNow.delete(id);
+  return showRules(id, sink && state ? tokenPreviewRules(state, ops, opts) : null);
+}
+
+/**
+ * Show `rules` under control `id` (see previewTokens). `waits`: another control's change still on its way, declaring
+ * the same property, keeps this one waiting for its save. A theme style variation chosen never waits: it is a whole
+ * look, saved after whatever was sent before it.
+ */
+function showRules(id: string, rules: TokenRule[] | null, waits = true): TokenPreview | null {
   const s = sink;
-  const rules = s && state ? tokenPreviewRules(state, ops, opts) : null;
   const names = new Set(rules?.flatMap((r) => r.decls.map(([name]) => name)));
-  const clash = [...shownNow].some(([other, o]) => other !== id && [...o.names].some((k) => names.has(k)));
+  const clash = waits && [...shownNow].some(([other, o]) => other !== id && [...o.names].some((k) => names.has(k)));
   if (!s || !rules || clash) {
     endTokenPreview(id);
     return null;
@@ -275,4 +355,50 @@ export function showTyped(state: ProjectState | undefined, op: Op<'token.set'>, 
   // Nothing to show: only what was typed goes, never a change the control sent since (a pick, a save on its way).
   if (value === null || value === undefined) return void (typedNow.has(id) && endTokenPreview(id));
   if (previewTokens(id, state, [{ ...op, value } as Op<'token.set'>], { unchanged: false })) typedNow.set(id, op.tokenId);
+}
+
+// ---------------------------------------------------------------------------
+// A theme style variation pointed at or chosen (#4594)
+// ---------------------------------------------------------------------------
+
+/** The look pointed at in Site styles' variations, shown until the pointer or focus leaves it: one at a time. */
+const POINTED_ID = 'variation:pointed';
+/** The look chosen, kept until the page shows its save. */
+const CHOSEN_ID = 'variation:chosen';
+let pointedSeq: number | null = null;
+
+/**
+ * Show `rules` as the look pointed at, in place of the one shown before (null: none, the page shows what it has). Never
+ * saved: nothing is written and History is untouched. Not one of the changes on their way to a save (shownNow), so
+ * none waits for it, and it waits for none: the newest thing shown, it shows over them all until it goes.
+ */
+export function pointTokens(rules: TokenRule[] | null): void {
+  const s = sink;
+  const n = ++seq;
+  // Shown in the last one's place in one step on the page, so nothing between them is ever painted.
+  if (rules && s?.show(POINTED_ID, n, rules, true)) {
+    pointedSeq = n;
+    return;
+  }
+  if (pointedSeq !== null) sink?.clear(POINTED_ID, pointedSeq);
+  pointedSeq = null;
+}
+
+/**
+ * Choose a look: shown at once as the change of its own save (in place of the look pointed at, with nothing between)
+ * and kept until the page shows that save, or the save is refused or fails, then the look pointed at comes off. Returns
+ * what `save` returns.
+ */
+export function chooseTokens<R>(rules: TokenRule[] | null, save: () => R): R {
+  const shown = showRules(CHOSEN_ID, rules, false);
+  pointTokens(null);
+  let saved: R;
+  try {
+    saved = save();
+  } catch (e) {
+    shown?.cancel();
+    throw e;
+  }
+  shown?.handOver(saved);
+  return saved;
 }

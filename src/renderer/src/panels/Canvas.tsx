@@ -2572,13 +2572,13 @@ export function Canvas() {
   // in this canvas, never in Preview or Component Studio.
   useEffect(() => {
     setStylePreviewSink({
-      show: (id, seq, pick, media) => {
+      show: (id, seq, pick, media, pointed) => {
         const s = getState();
         if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
         const desc = descFor(pick.ref);
         if (!desc) return false;
         const { decls, base, times, important, cls, rule } = pick;
-        sendStyle({ id, seq, desc, decls, base, times, important, cls, rule, media });
+        sendStyle({ id, seq, desc, decls, base, times, important, cls, rule, media, ...(pointed ? { pointed: true } : {}) });
         return true;
       },
       handoff: (id, seq, revision) => sendStyle({ id, seq, handoff: revision }),
@@ -2590,10 +2590,10 @@ export function Canvas() {
   // never in Preview or Component Studio. Site-wide, so not tied to the page shown: it goes on the same port.
   useEffect(() => {
     setTokenPreviewSink({
-      show: (id, seq, rules) => {
+      show: (id, seq, rules, pointed) => {
         const s = getState();
         if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
-        sendStyle({ tokens: true, id, seq, rules }, 'tokenPreview');
+        sendStyle({ tokens: true, id, seq, rules, ...(pointed ? { pointed: true } : {}) }, 'tokenPreview');
         return true;
       },
       handoff: (id, seq, revision) => sendStyle({ tokens: true, id, seq, handoff: revision }, 'tokenPreview'),

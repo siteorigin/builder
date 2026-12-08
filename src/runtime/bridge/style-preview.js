@@ -246,7 +246,8 @@ function showStyle(id, seq, m) {
     el,
     until: null,
     landed: false,
-    deadline: Date.now() + STYLE_SHOW_MS,
+    // An option pointed at in the editor (#4594) shows for as long as it is: the editor takes it off.
+    deadline: m.pointed === true ? Infinity : Date.now() + STYLE_SHOW_MS,
     raf: 0
   };
   el.textContent = styleRule(p);
