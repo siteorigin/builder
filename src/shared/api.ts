@@ -2342,7 +2342,7 @@ export interface ChatMessage {
   runId?: string;
   /**
    * The provider and model that received this turn's request, fixed when the run started. Absent on user messages,
-   * on turns that never reached a model, and on turns stored before it existed; read through `readTurnModel`.
+   * and on turns that never reached a model; read through `readTurnModel`.
    */
   model?: TurnModel;
   activities?: ChatActivity[];

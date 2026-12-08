@@ -73,8 +73,8 @@ export function convertToCode(state: ProjectState, op: Op<'component.convertToCo
   const work: ComponentDefinition = { ...clone(def), id: newId, kind: 'code', sourcePath };
   // An empty state map (all it can be here) means nothing to a code component, which keeps its own state.
   delete work.state;
-  // A code component takes `class` for its root's classes, so a property of that name (older documents may have
-  // one) moves to a name of its own first, with the placement's value and every binding to it.
+  // A code component takes `class` for its root's classes, so a property of that name (a theme's design may
+  // have one) moves to a name of its own first, with the placement's value and every binding to it.
   moveCodeReservedProps(work, node);
   promotePageLinks(state, work);
   // With every property the copy will have, each bound where its markup shows it.
