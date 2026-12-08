@@ -25,6 +25,7 @@ import type {
   SaveFailure,
   StorageInfo,
   UnversionedWork,
+  VersionDiff,
   VersionReview,
   VersionsInfo
 } from '@shared/api';
@@ -3245,6 +3246,14 @@ export class ProjectSession extends EventEmitter {
   }
   reviewVersion(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
     return savedVersions.reviewVersion(this.host, id);
+  }
+  /** File `path` of saved version `id`'s review now and as the version holds it, for its diff (#4620). Changes nothing. */
+  versionDiff(id: string, path: string): Promise<VersionDiff> {
+    return savedVersions.versionDiff(this.host, id, path);
+  }
+  /** Drop the saved version diff reads not yet under way: their review is no longer shown (#4620). */
+  cancelVersionDiffs(): void {
+    return savedVersions.cancelVersionDiffs(this.host);
   }
   /** Saved version `id`'s site as it was saved, for its view (#4062). Changes nothing. */
   savedVersionSite(id: string): ReturnType<typeof savedVersions.savedVersionSite> {

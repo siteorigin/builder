@@ -2517,7 +2517,8 @@ describe('the saved version wording', () => {
     left: [],
     others: [],
     missing: [],
-    unchanged: false
+    unchanged: false,
+    items: []
   };
 
   it('names pages first, at most four a line, then what else changes', () => {
@@ -2824,5 +2825,132 @@ describe('the reminder to save a version (#4621)', () => {
     expect(await reminder(s)).not.toBeNull();
     (s as unknown as { versions: VersionStore }).versions.problem = 'The saved versions could not be read.';
     expect(await reminder(s)).toBeNull();
+  });
+});
+
+describe('a saved version’s review, line by line (#4620)', () => {
+  both('lists each differing document by what it is, and reads it now and as the version holds it', async () => {
+    const { s } = await make();
+    const home = s.state.site.homePageId;
+    const before = s.state.pages[home].title;
+    const saved = await ok(s.saveVersion('Before'));
+    await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Renamed home' }] }, { label: 'Rename home' }));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    const PAGE = `siteorigin/pages/${home}.json`;
+    expect(review!.items).toContainEqual({ path: PAGE, label: `Page “${before}”`, change: 'changed' });
+    const diff = await s.versionDiff(saved.id!, PAGE);
+    if (!diff.ok) throw new Error(diff.message);
+    expect(diff.now).toMatchObject({ state: 'text', text: expect.stringContaining('"Renamed home"') });
+    expect(diff.saved).toMatchObject({ state: 'text', text: expect.stringContaining(JSON.stringify(before)) });
+    expect(diff.saved.state === 'text' && diff.saved.text).not.toContain('Renamed home');
+  });
+
+  both('shows a media file as text where it is, and one that isn’t by its sizes', async () => {
+    const { dir, s } = await make();
+    mkdirSync(join(dir, ASSETS), { recursive: true });
+    writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>\n');
+    writeFileSync(join(dir, ASSETS, 'photo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Logo',
+              source: '<img src="/assets/logo.svg" alt="" /><img src="/assets/photo.png" alt="" />\n'
+            }
+          ]
+        },
+        { label: 'Add pictures' }
+      )
+    );
+    const saved = await ok(s.saveVersion('Blue'));
+    writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>\n');
+    writeFileSync(join(dir, ASSETS, 'photo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 9, 9, 9, 9, 9]));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review!.items).toEqual(
+      expect.arrayContaining([
+        { path: `${ASSETS}/logo.svg`, label: `${ASSETS}/logo.svg`, change: 'changed' },
+        { path: `${ASSETS}/photo.png`, label: `${ASSETS}/photo.png`, change: 'changed' }
+      ])
+    );
+    expect(await s.versionDiff(saved.id!, `${ASSETS}/logo.svg`)).toEqual({
+      ok: true,
+      now: { state: 'text', text: '<svg>green</svg>\n' },
+      saved: { state: 'text', text: '<svg>blue</svg>\n' }
+    });
+    expect(await s.versionDiff(saved.id!, `${ASSETS}/photo.png`)).toEqual({
+      ok: true,
+      now: { state: 'binary', size: 10 },
+      saved: { state: 'binary', size: 8 }
+    });
+    // Not UTF-8, with no NUL byte either: still not shown as text.
+    writeFileSync(join(dir, ASSETS, 'photo.png'), Buffer.from([0xc3, 0x28, 0xa0, 0xa1]));
+    expect(await s.versionDiff(saved.id!, `${ASSETS}/photo.png`)).toMatchObject({ ok: true, now: { state: 'binary', size: 4 } });
+    // Too large to show as text: said with its size, and never read whole.
+    writeFileSync(join(dir, ASSETS, 'logo.svg'), `<svg>${'x'.repeat(600 * 1024)}</svg>`);
+    expect(await s.versionDiff(saved.id!, `${ASSETS}/logo.svg`)).toMatchObject({
+      ok: true,
+      now: { state: 'too-large', size: 600 * 1024 + 11 },
+      saved: { state: 'text' }
+    });
+    // Gone from the folder: the site now has no file there.
+    rmSync(join(dir, ASSETS, 'photo.png'));
+    expect(await s.versionDiff(saved.id!, `${ASSETS}/photo.png`)).toMatchObject({ ok: true, now: { state: 'missing' } });
+  });
+
+  it('refuses a file the review doesn’t cover, and a version that has gone', async () => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Plain'));
+    writeFileSync(join(dir, 'notes.txt'), 'Not a file of the version.');
+    expect(await s.versionDiff(saved.id!, 'notes.txt')).toMatchObject({ ok: false });
+    expect(await s.versionDiff(saved.id!, '../outside.txt')).toMatchObject({ ok: false });
+    expect(await s.versionDiff('no-such-version', 'siteorigin/site.json')).toEqual({
+      ok: false,
+      message: 'That saved version is no longer there.'
+    });
+  });
+
+  it('drops the reads asked for before the review that wanted them went', async () => {
+    const { s } = await make();
+    const saved = await ok(s.saveVersion('Plain'));
+    const read = vi.spyOn(VersionStore.prototype, 'readFile');
+    const asked = s.versionDiff(saved.id!, 'siteorigin/site.json');
+    s.cancelVersionDiffs();
+    expect(await asked).toEqual({ ok: false, message: 'That review is no longer shown.' });
+    expect(read).not.toHaveBeenCalled();
+    // Asked for after: read as ever.
+    expect(await s.versionDiff(saved.id!, 'siteorigin/site.json')).toMatchObject({ ok: true, now: { state: 'text' } });
+  });
+
+  it('shows a hand-written file of a version in Git that a restore leaves as it is', async () => {
+    git.enabled = true;
+    const { dir, s } = await make();
+    const ROUTE = 'src/routes/volunteer/+page.svelte';
+    const LATER = 'src/routes/later/+page.svelte';
+    mkdirSync(join(dir, 'src/routes/volunteer'), { recursive: true });
+    writeFileSync(join(dir, ROUTE), '<h1>Volunteer</h1>\n<p>Saturdays in April</p>\n');
+    const april = await ok(s.saveVersion('April'));
+    writeFileSync(join(dir, ROUTE), '<h1>Volunteer</h1>\n<p>Sundays in June</p>\n');
+    mkdirSync(join(dir, 'src/routes/later'), { recursive: true });
+    writeFileSync(join(dir, LATER), '<h1>Later</h1>\n');
+    const { review } = await ok(s.reviewVersion(april.id!));
+    expect(review!.items).toEqual([
+      { path: LATER, label: LATER, change: 'kept' },
+      { path: ROUTE, label: ROUTE, change: 'kept' }
+    ]);
+    expect(await s.versionDiff(april.id!, ROUTE)).toEqual({
+      ok: true,
+      now: { state: 'text', text: '<h1>Volunteer</h1>\n<p>Sundays in June</p>\n' },
+      saved: { state: 'text', text: '<h1>Volunteer</h1>\n<p>Saturdays in April</p>\n' }
+    });
+    expect(await s.versionDiff(april.id!, LATER)).toEqual({
+      ok: true,
+      now: { state: 'text', text: '<h1>Later</h1>\n' },
+      saved: { state: 'missing' }
+    });
+    // Gone again while its review is open: its row still opens, on neither side having it.
+    rmSync(join(dir, LATER));
+    expect(await s.versionDiff(april.id!, LATER)).toEqual({ ok: true, now: { state: 'missing' }, saved: { state: 'missing' } });
   });
 });

@@ -2755,7 +2755,8 @@ describe('saved versions from Chat: after the changes, listed, compared and rest
       left: [],
       others: [],
       missing: [],
-      unchanged: false
+      unchanged: false,
+      items: []
     };
     expect(restoreQuestion(v, { ...base, other: false, documents: false, files: ['static/logo.svg'] })).toMatch(
       /puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/

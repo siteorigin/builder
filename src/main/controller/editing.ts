@@ -10,6 +10,7 @@ import type {
   SavedInsertResult,
   RestoreVersionResult,
   StorageInfo,
+  VersionDiff,
   VersionReview,
   ComponentCopy,
   HistoryExpectation,
@@ -631,6 +632,18 @@ export class EditingCoordinator {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     return s.reviewVersion(id);
+  }
+
+  /** File `path` of saved version `id`'s review in the opening `key`, now and as the version holds it (#4620). */
+  async versionDiff(id: string, path: string, key: string): Promise<VersionDiff> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    return s.versionDiff(id, path);
+  }
+
+  /** Drop the saved version diff reads of the opening `key` not yet under way (#4620). */
+  cancelVersionDiffs(key: string): void {
+    this.peers.lifecycle.openedAs(key)?.cancelVersionDiffs();
   }
 
   /** Restore saved version `id` as reviewed at `revision` with the `reviewed` files to put back, in the opening `key` only. */

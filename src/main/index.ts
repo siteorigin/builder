@@ -2445,6 +2445,12 @@ function registerIpc() {
       ? controller.reviewVersion(id, key)
       : { ok: false, message: 'That saved version is no longer there.' }
   );
+  handle('project:versionDiff', (id: unknown, path: unknown, key: unknown) =>
+    typeof id === 'string' && typeof path === 'string' && typeof key === 'string'
+      ? controller.versionDiff(id, path, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
+  );
+  handle('project:cancelVersionDiffs', (key: unknown) => (typeof key === 'string' ? controller.cancelVersionDiffs(key) : undefined));
   handle('project:prepareSavedVersionPage', (id: unknown, pageId: unknown, key: unknown) =>
     typeof id === 'string' && (pageId === null || typeof pageId === 'string') && typeof key === 'string'
       ? controller.prepareSavedVersionPage(id, pageId, key)

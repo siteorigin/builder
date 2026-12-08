@@ -27,6 +27,7 @@ import { formatBytes, plural } from '../lib/storage';
 import { describeReview, fileName, othersOnly, restoredNotice, savedAt, twinsOf } from '../lib/versions';
 import { fullWhen, lowerDay } from '../lib/when';
 import { SavedVersionView } from './SavedVersionView';
+import { VersionDiffs } from './VersionDiffs';
 
 /** The longest version name the project accepts (src/main/project/versions.ts). */
 const NAME_MAX = 80;
@@ -373,6 +374,16 @@ export function SavedVersionsPanel({
   };
 
   const r = open?.review;
+  // How each file differs, line by line (#4620): afresh for each review shown, so nothing of one shows under another.
+  const diffs =
+    open && r && snap?.workspaceKey ? (
+      <VersionDiffs
+        key={`${snap.workspaceKey}:${open.version.id}:${r.revision}`}
+        versionId={open.version.id}
+        items={r.items}
+        workspaceKey={snap.workspaceKey}
+      />
+    ) : null;
   // Only while the list still names it as the review does: a rename in flight would pair the old name with the new place.
   const reviewTwin =
     open && list.find((v) => v.id === open.version.id)?.name === open.version.name ? twins.get(open.version.id) : undefined;
@@ -517,6 +528,7 @@ export function SavedVersionsPanel({
                   {line}
                 </p>
               ))}
+              {diffs}
             </>
           ) : r.unchanged ? (
             <p>Your site already matches this version.</p>
@@ -545,6 +557,7 @@ export function SavedVersionsPanel({
                   Your current work is saved first as a version of its own, and Undo takes the restore back in one step.
                 </p>
               )}
+              {diffs}
             </>
           )}
         </div>

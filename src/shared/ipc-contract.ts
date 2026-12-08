@@ -651,6 +651,8 @@ export const IPC = {
   'project:reclaimStorage': ch('project.reclaimStorage', str, str),
   'project:saveVersion': ch('project.saveVersion', str, str),
   'project:reviewVersion': ch('project.reviewVersion', str, str),
+  'project:versionDiff': ch('project.versionDiff', str, str, str),
+  'project:cancelVersionDiffs': ch('project.cancelVersionDiffs', str),
   'project:prepareSavedVersionPage': ch('project.prepareSavedVersionPage', str, nullable(str), str),
   'project:restoreVersion': ch('project.restoreVersion', str, num, obj, str),
   'project:renameVersion': ch('project.renameVersion', str, str, str),

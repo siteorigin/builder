@@ -693,7 +693,25 @@ export interface VersionReview {
   others: string[];
   /** Restoring would change nothing: its documents and the media they name already match (`others` may still differ). */
   unchanged: boolean;
+  /**
+   * Every project path that differs between the site now and the version, one row each, for the review's line-by-line
+   * diffs (#4620): documents (a component's document and its code are two rows), media put back and other files.
+   */
+  items: VersionReviewItem[];
 }
+
+/** One file that differs between the site now and a saved version, as its review lists it to expand (#4620). */
+export interface VersionReviewItem {
+  /** Its project path: what `versionDiff` reads. */
+  path: string;
+  /** What it is, as the review names it: “Page “Home””, “Site settings”, or its path for a file. */
+  label: string;
+  /** Restoring brings it back, removes it, or changes it; `kept`: an other file (`others`), which restoring leaves as it is. */
+  change: 'back' | 'gone' | 'changed' | 'kept';
+}
+
+/** A file of a saved version's review on each side, for its diff (#4620): as text, or why it isn't shown as text. */
+export type VersionDiff = { ok: true; now: FileText; saved: FileText } | { ok: false; message: string };
 
 /** A page of a saved version, as its view lists the pages to choose from (#4062). */
 export interface SavedVersionPageInfo {
@@ -791,7 +809,12 @@ export interface CloudCopy {
 
 /** A version of a file as text to show, or why it is not shown as text. */
 export type FileText =
-  { state: 'text'; text: string } | { state: 'missing' } | { state: 'binary' } | { state: 'too-large' } | { state: 'unreadable' };
+  | { state: 'text'; text: string }
+  | { state: 'missing' }
+  /** `size`: its bytes, where the reader knows them, so a file not shown as text can still say how it differs. */
+  | { state: 'binary'; size?: number }
+  | { state: 'too-large'; size?: number }
+  | { state: 'unreadable' };
 
 /** How a file conflict is settled: the file on disk kept, Builder's version restored, or a design's file made code. */
 export type ConflictChoice = 'keep' | 'restore' | 'convert' | 'remove';
@@ -4311,6 +4334,13 @@ export interface BuilderApi {
     saveVersion(name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }>;
     /** What restoring saved version `id` would change now. */
     reviewVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
+    /**
+     * One file of saved version `id`'s review (VersionReviewItem.path) as the site has it now and as the version holds it,
+     * for its line-by-line diff (#4620). Changes nothing.
+     */
+    versionDiff(id: string, path: string, workspaceKey: string): Promise<VersionDiff>;
+    /** Drop the versionDiff reads of the opening `workspaceKey` not yet under way: their review is no longer shown. */
+    cancelVersionDiffs(workspaceKey: string): Promise<void>;
     /**
      * Prepare a page of saved version `id` to be looked at as it was saved (#4062), on the preview server running now:
      * `pageId` null for its Home, else its first page. Changes nothing in the project. Release it with
