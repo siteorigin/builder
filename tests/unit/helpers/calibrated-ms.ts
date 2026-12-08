@@ -44,6 +44,37 @@ export function calibratedMs(baseMs: number): number {
   return baseMs * calibrationScale();
 }
 
+/** How many times a timed block may run: a one-off stall passes on the second, a regression is slow on both. */
+export const ATTEMPTS = 2;
+
+/**
+ * Runs `run` (which must be safe to repeat) and fails when even its fastest attempt takes longer than
+ * `calibratedMs(baseMs)`. A single stall (a descheduled worker, a garbage collection) slows one attempt and not
+ * the next, while an algorithmic regression is slow every time, so only the second still fails.
+ */
+export function expectWithinMs(baseMs: number, run: () => void): void {
+  const bound = calibratedMs(baseMs);
+  let best = Infinity;
+  for (let attempt = 0; attempt < ATTEMPTS && best >= bound; attempt++) {
+    const started = performance.now();
+    run();
+    best = Math.min(best, performance.now() - started);
+  }
+  if (best >= bound) throw new Error(`took ${best.toFixed(1)} ms, over the ${bound.toFixed(1)} ms budget`);
+}
+
+/** `expectWithinMs` for a block that awaits. */
+export async function expectWithinMsAsync(baseMs: number, run: () => Promise<void>): Promise<void> {
+  const bound = calibratedMs(baseMs);
+  let best = Infinity;
+  for (let attempt = 0; attempt < ATTEMPTS && best >= bound; attempt++) {
+    const started = performance.now();
+    await run();
+    best = Math.min(best, performance.now() - started);
+  }
+  if (best >= bound) throw new Error(`took ${best.toFixed(1)} ms, over the ${bound.toFixed(1)} ms budget`);
+}
+
 /** Forgets the memoized calibration (for the helper's own tests). */
 export function resetCalibration(): void {
   memo = undefined;

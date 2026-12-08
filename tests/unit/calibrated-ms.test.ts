@@ -4,6 +4,8 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   calibratedMs,
+  expectWithinMs,
+  expectWithinMsAsync,
   calibrationScale,
   measureCalibrationMs,
   resetCalibration,
@@ -65,5 +67,49 @@ describe('calibratedMs', () => {
     expect(bound).toBe(100);
     expect(() => expect(bound + 1).toBeLessThan(bound)).toThrow();
     expect(() => expect(bound - 1).toBeLessThan(bound)).not.toThrow();
+  });
+
+  describe('expectWithinMs', () => {
+    /** Each call to the block advances the fake clock by the next duration. */
+    function blockTaking(durations: number[]) {
+      let t = 0;
+      let pending = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => t);
+      let calls = 0;
+      const run = () => {
+        calls++;
+        t += durations[Math.min(pending++, durations.length - 1)];
+      };
+      return { run, calls: () => calls };
+    }
+
+    it('passes a block that is one attempt slow because of a stall and fast on the repeat', () => {
+      resetCalibration();
+      vi.spyOn(performance, 'now').mockReturnValue(0);
+      const slowOnce = blockTaking([70, 5]);
+      calibratedMs(1); // memoize on the idle clock before the block's own clock
+      const block = slowOnce.run;
+      expect(() => expectWithinMs(50, block)).not.toThrow();
+      expect(slowOnce.calls()).toBe(2);
+    });
+
+    it('fails a block that is slow on every attempt', () => {
+      const always = blockTaking([70]);
+      expect(() => expectWithinMs(50, always.run)).toThrow(/over the/);
+      expect(always.calls()).toBe(2);
+    });
+
+    it('runs a fast block once', () => {
+      const fast = blockTaking([5]);
+      expectWithinMs(50, fast.run);
+      expect(fast.calls()).toBe(1);
+    });
+
+    it('applies the same rule to an awaiting block', async () => {
+      const slowOnce = blockTaking([70, 5]);
+      await expect(expectWithinMsAsync(50, async () => slowOnce.run())).resolves.toBeUndefined();
+      const always = blockTaking([70]);
+      await expect(expectWithinMsAsync(50, async () => always.run())).rejects.toThrow(/over the/);
+    });
   });
 });

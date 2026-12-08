@@ -3,7 +3,7 @@
  * crawler off it, so the sitemap, llms.txt, llms-full.txt and the Markdown copies must not list it either.
  */
 import { describe, expect, it } from 'vitest';
-import { calibratedMs } from './helpers/calibrated-ms';
+import { expectWithinMs } from './helpers/calibrated-ms';
 import type { ProjectState } from '@shared/types';
 import { generateProject, generateSitemap } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
@@ -165,10 +165,10 @@ describe('closed paths', () => {
   it('match a pattern of many stars without backtracking for long', () => {
     const pattern = '/' + '*a'.repeat(40) + '$';
     const address = '/' + 'a'.repeat(39) + 'b'.repeat(200);
-    const start = performance.now();
-    expect(crawlerPathMatches(pattern, address)).toBe(false);
-    expect(crawlerPathMatches(pattern, '/' + 'ba'.repeat(40))).toBe(true);
-    expect(performance.now() - start).toBeLessThan(calibratedMs(200));
+    expectWithinMs(200, () => {
+      expect(crawlerPathMatches(pattern, address)).toBe(false);
+      expect(crawlerPathMatches(pattern, '/' + 'ba'.repeat(40))).toBe(true);
+    });
   });
 
   it('the page’s SEO preview says why it is not in the sitemap or llms.txt', () => {

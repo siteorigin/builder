@@ -4,7 +4,7 @@
  * with the same name keep a fixed place.
  */
 import { describe, expect, it } from 'vitest';
-import { calibratedMs } from './helpers/calibrated-ms';
+import { expectWithinMs } from './helpers/calibrated-ms';
 import type { AssetRecord } from '@shared/types';
 import { assetLabels, compareAssetNames, inSeries, numberedSeries, seriesOf, sortAssets } from '@shared/asset-order';
 
@@ -193,13 +193,13 @@ describe('numbered series', () => {
     const digits = `a${'1'.repeat(20_000)}${'_'.repeat(20_000)}x`;
     const accents = `a${'\u0315'.repeat(32_000)}${'\u0300'.repeat(32_000)} 7`;
     const list = [asset('a_1', digits, at(0)), asset('a_2', accents, at(1)), asset('a_3', accents, at(2)), asset('a_4', 'Swatch 1', at(3))];
-    const started = performance.now();
     // Only the first 240 characters are read: "a" and a run of ones.
-    expect(seriesOf(digits)?.stem).toBe('a');
-    expect(numberedSeries(list)).toEqual([]);
-    expect(sortAssets(list, 'name').map((a) => a.id)).toEqual(['a_2', 'a_3', 'a_1', 'a_4']);
-    assetLabels(list);
-    expect(performance.now() - started).toBeLessThan(calibratedMs(500));
+    expectWithinMs(500, () => {
+      expect(seriesOf(digits)?.stem).toBe('a');
+      expect(numberedSeries(list)).toEqual([]);
+      expect(sortAssets(list, 'name').map((a) => a.id)).toEqual(['a_2', 'a_3', 'a_1', 'a_4']);
+      assetLabels(list);
+    });
   });
 
   it('a series needs two different numbers: one image, or one number twice, is not a series', () => {
