@@ -48,7 +48,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { ProjectLockedError } from '../../src/main/project/project-lock';
 import { isCanonicalPath, readProject, stateToDocs } from '../../src/main/project/documents';
 import { FATAL_CODES, sameContent } from '../../src/main/project/session-shared';
-import type { HistoryFile } from '../../src/main/project/session-types';
+import type { HistoryEntry, HistoryFile } from '../../src/main/project/session-types';
 import { Random } from './random';
 import { mount, VirtualDisk, type Fault, type Hook } from './virtual-disk';
 import { drain, pinEnvironment, settle } from './environment';
@@ -690,6 +690,10 @@ class Simulation {
     if (reliable && pending?.action.kind === 'edit') {
       const missing = pending.before.writes.filter((p) => !journaled.includes(p));
       if (missing.length) this.fail(`The unfinished save's journal leaves out ${missing.join(', ')}, which its edit changes.`);
+      // And takes each from the version the session held before the save, which is what recovery compares the disk with.
+      for (const x of [...journal!.writes, ...journal!.deletes])
+        if (x.before !== hashOf(pending.before.memory.get(x.path)))
+          this.fail(`${x.path}: the unfinished save's journal says it replaced another version than the session held.`);
     }
     for (const p of new Set([...memory.keys(), ...now.keys(), ...journaled, ...(preSave?.keys() ?? [])])) {
       const { w, d } = named(p);
@@ -775,18 +779,21 @@ class Simulation {
       ...journal.writes.map((w) => ({ path: w.path, before: w.before, after: w.blob as string | null })),
       ...journal.deletes.map((d) => ({ path: d.path, before: d.before as string | null, after: null }))
     ];
-    if (!joined && stable(Object.keys(entry.docs).sort()) !== stable(changes.map((c) => c.path).sort()))
-      this.fail(`The recovered edit's History entry names ${Object.keys(entry.docs).join(', ')}, not the documents its save writes.`);
+    // The step: each document the save writes, from the version it replaced to the save's; joined, the last entry's
+    // documents as they were, with those the save writes taken on from where that entry took them (a page it made
+    // from none).
+    const last = joined ? applied[applied.length - 1] : undefined;
+    const want: HistoryEntry['docs'] = { ...(last?.docs ?? {}) };
+    for (const c of changes) want[c.path] = { before: last?.docs[c.path] ? last.docs[c.path].before : c.before, after: c.after };
+    if (stable(entry.docs) !== stable(want))
+      this.fail(
+        `The recovered edit's History entry does not take ${Object.keys(want).join(', ')} from the versions they had to the save's.`
+      );
     const blob = (hash: string) => this.disk.readText(`.siteorigin/history/blobs/${hash}.json`);
-    for (const c of changes) {
-      const step = entry.docs[c.path];
-      const from = joined ? (applied[applied.length - 1].docs[c.path]?.before ?? c.before) : c.before;
-      if (!step || step.after !== c.after || step.before !== from)
-        this.fail(`${c.path}: the recovered edit's History entry does not take it from the version it replaced to the save's.`);
+    for (const [p, step] of Object.entries(entry.docs))
       for (const hash of [step.before, step.after])
         if (hash !== null && (blob(hash) === null || sha(blob(hash)!) !== hash))
-          this.fail(`${c.path}: a version the recovered edit's History entry needs for Undo or Redo is not stored.`);
-    }
+          this.fail(`${p}: a version the recovered edit's History entry needs for Undo or Redo is not stored.`);
   }
 
   /**
@@ -1179,7 +1186,15 @@ class Simulation {
       locked: (v) => typeof v === 'boolean',
       owner: (v) => {
         const o = v as Record<string, unknown> | null;
-        return !!o && typeof o === 'object' && o.kind === 'page' && text(o.id) && Object.keys(o).length === 2;
+        return (
+          !!o &&
+          typeof o === 'object' &&
+          Object.hasOwn(o, 'kind') &&
+          Object.hasOwn(o, 'id') &&
+          Object.keys(o).length === 2 &&
+          o.kind === 'page' &&
+          text(o.id)
+        );
       }
     };
     const made = new Set<string>();

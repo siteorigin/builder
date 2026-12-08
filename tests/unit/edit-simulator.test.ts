@@ -250,6 +250,24 @@ describe('a save stopped at each fault point', () => {
       expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'After')] })).toMatchObject({ outcome: 'applied' });
     }));
 
+  it('finishes a title edit joined to the page it made after a power loss, so one undo takes the page away', () =>
+    scripted(async (sim) => {
+      const id = 'pg_simnewx';
+      const doc = `siteorigin/pages/${id}.json`;
+      const steps = sim.history().entries.length;
+      const make = { type: 'page.create', pageId: id, title: 'New', route: '/new/' } as EditOperation;
+      expect(await sim.step(0, { kind: 'edit', ops: [make], coalesce: true })).toMatchObject({ outcome: 'applied' });
+      expect(
+        await sim.step(1, { kind: 'edit', ops: [title(id, 'Newer')], coalesce: true, wait: 1_000, fault: 'docs-flush' })
+      ).toMatchObject({ outcome: 'not-durable', kind: 'landed' });
+      expect(await sim.step(2, { kind: 'crash', wait: 0 })).toMatchObject({ outcome: 'recovered' });
+      expect(sim.history().entries.length).toBe(steps + 1);
+      expect(titleOf(sim, doc)).toBe('Newer');
+      expect(await sim.step(3, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
+      expect(sim.disk.read(doc)).toBeNull();
+      expect(sim.session.state.pages[id]).toBeUndefined();
+    }));
+
   it('keeps the clock running through a power loss, so an edit after it is a step of its own', () =>
     scripted(async (sim) => {
       const steps = sim.history().entries.length;
