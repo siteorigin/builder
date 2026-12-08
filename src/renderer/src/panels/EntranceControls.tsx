@@ -314,9 +314,7 @@ export function EntranceField({
         hint={
           <>
             {entranceWords(resolved)}
-            <span className="field-hint-note">
-              {rising ? SCROLL_HINT : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}
-            </span>
+            <span className="field-hint-note">{rising ? SCROLL_HINT : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
           </>
         }
         action={

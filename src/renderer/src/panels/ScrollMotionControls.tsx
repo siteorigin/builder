@@ -89,7 +89,10 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
 
   function send(motion: ScrollMotion | null, what = motion ? 'Set scroll motion' : 'Remove scroll motion') {
     sent.current = motion ? { from: node.scrollMotion, motion } : null;
-    void applyOps([{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }], named(what, owner, node.id));
+    void applyOps(
+      [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }],
+      named(what, owner, node.id)
+    );
   }
   const change = (patch: Partial<ScrollMotion>) => {
     const base = sent.current?.motion ?? saved;
@@ -111,8 +114,8 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         hint={
           entrance ? (
             <>
-              This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here. A container enters once or
-              rises with the scroll, not both: clear its entrance to give it scroll motion.
+              This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here. A container enters once or rises with the
+              scroll, not both: clear its entrance to give it scroll motion.
             </>
           ) : (
             HINT
