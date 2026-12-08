@@ -3729,7 +3729,7 @@ export async function aiTurnReview(
 }
 
 /** Which of an AI turn's changes a review is of (#4549), and what taking them back writes. */
-export interface TurnSelection {
+interface TurnSelection {
   /** The whole turn, as before any of it could be undone on its own. */
   whole: boolean;
   /** Taking them back leaves nothing of the turn in the site. */
