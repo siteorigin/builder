@@ -875,15 +875,15 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
       mkdirSync(join(outside, 'locked', 'b'), { recursive: true });
       writeFileSync(join(outside, 'locked', 'b', 'x.txt'), '');
       const made = silentWatches();
-      const read = holdRead((path) => path === join(dir, 'a', 'b'));
       const { events, errors, ready } = start(dir, { tree: true });
-      await read.held;
+      await ready;
       renameSync(join(dir, 'a'), join(outside, 'aside'));
       symlinkSync(join(outside, 'locked'), join(dir, 'a'));
       fs.chmodSync(join(outside, 'locked'), 0);
       try {
-        read.release();
-        await ready;
+        // Told by a/b's own watch, so a/b is looked at by itself, before any poll finds a/ replaced.
+        made.get(join(dir, 'a', 'b'))![0].emit('change', 'change', null);
+        await vi.waitFor(() => expect(made.get(join(dir, 'a', 'b'))![0].close).toHaveBeenCalled());
         writeFileSync(join(dir, 'other', 'later.txt'), '');
         await vi.waitFor(() => expect(events).toContain(join('other', 'later.txt')), { timeout: 10_000 });
         expect(made.get(join(dir, 'a'))![0].close).toHaveBeenCalled();
