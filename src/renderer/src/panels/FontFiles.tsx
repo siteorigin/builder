@@ -1,5 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FileSearch, Trash2, TriangleAlert } from 'lucide-react';
+import { compareAssets, sortAssets } from '@shared/asset-order';
+import { matchesSearch } from '@shared/asset-search';
+import type { FileSort } from '../components/FileFind';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { MissingAssetFiles } from '@shared/api';
 import { familyCategory, familyUses, importedFontStack, sameFontFamily, type FontUse } from '@shared/fonts';
@@ -96,6 +99,20 @@ function groupFamilies(fonts: AssetRecord[]): AssetRecord[][] {
     .sort((x, y) => (x[0].font?.family ?? '').localeCompare(y[0].font?.family ?? ''));
 }
 
+/**
+ * Family cards in the tab's order: by name as grouped, by the newest file each has, or by what its files take together.
+ */
+function orderFamilies(families: AssetRecord[][], sort: FileSort): AssetRecord[][] {
+  if (sort === 'name') return families;
+  const newest = (faces: AssetRecord[]) => sortAssets(faces, 'newest')[0];
+  const bytes = (faces: AssetRecord[]) => faces.reduce((sum, a) => sum + (Number.isFinite(a.bytes) ? a.bytes : 0), 0);
+  const newer = compareAssets('newest');
+  // A stable sort, so families level on size stay in name order.
+  return [...families].sort((x, y) =>
+    sort === 'newest' ? newer(newest(x), newest(y)) : (bytes(x) - bytes(y)) * (sort === 'largest' ? -1 : 1)
+  );
+}
+
 /** A family's identity in the list: its earliest file's ID, which neither a rename nor a change of face moves. */
 const familyKey = (faces: AssetRecord[]) => faces.reduce((min, a) => (a.id < min ? a.id : min), faces[0].id);
 
@@ -126,19 +143,29 @@ export function FontList({
   usage,
   missingOf,
   reveal = null,
-  onRevealed
+  onRevealed,
+  terms = [],
+  sort = 'name'
 }: {
   fonts: AssetRecord[];
   usage: Record<string, number>;
   missingOf?: ReadonlyMap<string, MissingAssetFiles>;
   reveal?: string | null;
   onRevealed?: () => void;
+  /** The tab's search: a family shows whole when any of its files matches. */
+  terms?: readonly string[];
+  sort?: FileSort;
 }) {
   const [removing, setRemoving] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const lost = (a: AssetRecord) => !!missingOf?.get(a.id)?.original;
   const state = useStore((s) => s.snapshot?.state);
   const families = useMemo(() => groupFamilies(fonts), [fonts]);
+  // The cards shown, in the tab's order. The families themselves stay whole for everything done to one.
+  const listed = orderFamilies(
+    families.filter((faces) => faces.some((a) => matchesSearch(a, terms))),
+    sort
+  );
   // Families start closed (name, status and uses only), so the whole inventory fits on one screen; each opens to its
   // files. A lone family starts open. What the author opened or closed is kept against each of the family's files, so
   // a rename, a re-sort, a removed file or an Undo leaves the card as it was.
@@ -194,12 +221,14 @@ export function FontList({
     const own = families.find((f) => f.some((x) => x.id === a.id)) ?? [];
     const i = own.findIndex((x) => x.id === a.id);
     const next = own[i + 1] ?? own[i - 1];
-    const sibling = families[families.indexOf(own) + 1] ?? families[families.indexOf(own) - 1];
+    const at = listed.findIndex((f) => f.some((x) => x.id === a.id));
+    const sibling = listed[at + 1] ?? listed[at - 1];
     requestAnimationFrame(() =>
       (
         (next &&
           document.querySelector<HTMLElement>(`.font-family-body:not([hidden]) [data-font="${next.id}"] .font-remove:not(:disabled)`)) ||
         (sibling && document.querySelector<HTMLElement>(`[data-font-family-key="${familyKey(sibling)}"] .font-family-toggle`)) ||
+        document.querySelector<HTMLElement>('.file-find input') ||
         document.querySelector<HTMLElement>('.asset-add')
       )?.focus()
     );
@@ -274,7 +303,7 @@ export function FontList({
         .
       </p>
       <ul className="font-families">
-        {families.map((faces) => (
+        {listed.map((faces) => (
           <FontFamily
             key={familyKey(faces)}
             faces={faces}

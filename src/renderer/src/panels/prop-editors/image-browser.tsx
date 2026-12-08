@@ -12,6 +12,7 @@ import { fitFor } from '../../components/AssetPicture';
 import { type WindowedGridApi, WindowedGrid } from '../../components/WindowedGrid';
 import { useAssetSeries, useAssetGroup, AssetOrderControls, narrowedTo, shortName } from '../../components/AssetOrder';
 import { sortAssets, inSeries } from '@shared/asset-order';
+import { matchesSearch, searchTerms } from '@shared/asset-search';
 import { inGroup } from '@shared/asset-groups';
 import { windowedPickKeys, missingKey } from '../ImagesPicker';
 import { libraryLabels } from './asset-labels';
@@ -62,13 +63,11 @@ export function ImageBrowser({
   // The author's group shown (#4223), beside the series.
   const group = useAssetGroup(images, snapshot?.workspaceKey);
   const within = narrowedTo(group, series);
-  const needle = q.trim().toLowerCase();
+  const terms = searchTerms(q);
+  const needle = terms.join(' ');
   // What tells two same-named pictures apart is searched too, as it is shown.
   const shown = images.filter(
-    (a) =>
-      (!group.key || inGroup(a, group.key)) &&
-      (!series.key || inSeries(a, series.key)) &&
-      (!needle || `${a.name} ${twins.get(a.id) ?? ''} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
+    (a) => (!group.key || inGroup(a, group.key)) && (!series.key || inSeries(a, series.key)) && matchesSearch(a, terms, twins.get(a.id))
   );
   const searchable = images.length > 6 || !!q;
   // The grid's one tab stop: the tile last moved to while it is still shown, else the image chosen, else the first.

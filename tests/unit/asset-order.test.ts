@@ -252,3 +252,33 @@ describe('image labels', () => {
     ]);
   });
 });
+
+describe('the Z–A, size and type orders (#4638)', () => {
+  const sized = (id: string, name: string, bytes: number, mime = 'image/png', createdAt = at(0)): AssetRecord => ({
+    ...asset(id, name, createdAt),
+    bytes,
+    mime
+  });
+  const list = [
+    sized('a_1', 'Swatch 2', 500, 'image/webp'),
+    sized('a_2', 'Swatch 10', 500, 'image/jpeg'),
+    sized('a_3', '', 900, 'image/svg+xml'),
+    sized('a_4', 'Swatch 2', 100, 'image/jpeg', at(5)),
+    sized('a_5', 'Swatch 2', 500, 'image/webp'),
+    { ...sized('a_6', 'Aster', 0), bytes: undefined as unknown as number }
+  ];
+  const ids = (sort: Parameters<typeof sortAssets>[1], from = list) => sortAssets(from, sort).map((a) => a.id);
+
+  it.each([
+    // Unnamed last even backwards; the same name by date, then ID.
+    ['name-desc', ['a_2', 'a_1', 'a_5', 'a_4', 'a_6', 'a_3']],
+    // The same size by name, then date and ID; a file with no size last either way.
+    ['largest', ['a_3', 'a_1', 'a_5', 'a_2', 'a_4', 'a_6']],
+    ['smallest', ['a_4', 'a_1', 'a_5', 'a_2', 'a_3', 'a_6']],
+    // jpeg, png, svg, webp, each by name.
+    ['type', ['a_4', 'a_2', 'a_6', 'a_3', 'a_1', 'a_5']]
+  ] as const)('%s comes out one way however the images are stored', (sort, expected) => {
+    expect(ids(sort)).toEqual(expected);
+    expect(ids(sort, [...list].reverse())).toEqual(expected);
+  });
+});

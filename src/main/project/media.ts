@@ -105,6 +105,39 @@ export function isAnimatedPng(buf: Buffer): boolean {
 }
 
 /**
+ * Whether a picture's file moves, going by its structure: a PNG with an animation chunk, a GIF of more than one
+ * frame, a WebP flagged as animated, or an AVIF image sequence. An SVG is a vector whatever it does.
+ */
+export function isAnimatedImage(buf: Buffer, mime: string): boolean {
+  if (mime === 'image/png') return isAnimatedPng(buf);
+  if (mime === 'image/gif') return gifFrames(buf) > 1;
+  if (mime === 'image/webp') return buf.length > 20 && buf.toString('latin1', 12, 16) === 'VP8X' && (buf[20] & 0x02) !== 0;
+  return mime === 'image/avif' && heifBrands(buf).includes('avis');
+}
+
+/** A GIF's frames, counted no further than two: whether it moves is all that is asked. */
+function gifFrames(buf: Buffer): number {
+  if (buf.length < 13 || !/^GIF8[79]a$/.test(buf.toString('latin1', 0, 6))) return 0;
+  const table = (flags: number) => (flags & 0x80 ? 3 * (1 << ((flags & 7) + 1)) : 0);
+  let p = 13 + table(buf[10]);
+  let frames = 0;
+  const skipBlocks = () => {
+    while (p < buf.length && buf[p]) p += buf[p] + 1;
+    p++;
+  };
+  while (p < buf.length && frames < 2) {
+    const block = buf[p++];
+    if (block === 0x21) p++;
+    else if (block === 0x2c && p + 9 <= buf.length) {
+      frames++;
+      p += 9 + table(buf[p + 8]) + 1;
+    } else break;
+    skipBlocks();
+  }
+  return frames;
+}
+
+/**
  * Why a raster image cannot be shown, without decoding it: 'empty' (no bytes), 'incomplete' (cut short: a part its
  * own structure says follows is missing) or 'unreadable' (not the format its type names). null when the file
  * holds a whole picture as far as its structure goes. SVG is checked by the sanitizer instead.

@@ -32,7 +32,7 @@ import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
-import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedPng, type ImageProblem } from './media';
+import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedImage, isAnimatedPng, type ImageProblem } from './media';
 import {
   CONVERT_MORE_PICTURES,
   CONVERT_NOT_STILL,
@@ -995,7 +995,7 @@ export function checkPixels(buf: Buffer, mime: string, info: { width: number; he
 /** Where a library file lives and what it is: the part of an asset record a new file replaces. */
 export type StoredFile = Pick<
   AssetRecord,
-  'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName' | 'duration'
+  'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName' | 'duration' | 'animated'
 >;
 
 /** A file to put in the project, made (checked, decoded, resized) before anything is written. */
@@ -1137,7 +1137,8 @@ async function planStore(
       bytes: p.buf.length,
       hash: p.hash,
       ...(info ? { width: info.width, height: info.height } : {}),
-      ...(copies.length ? { variants: copies } : {})
+      ...(copies.length ? { variants: copies } : {}),
+      ...(!isFont && isAnimatedImage(p.buf, p.mime) ? { animated: true as const } : {})
     },
     files,
     ...(pending ? { copiesPending: true as const } : {})
@@ -1329,6 +1330,7 @@ async function storePrepared(
     ...(stored.width !== undefined ? { width: stored.width, height: stored.height } : {}),
     ...(stored.variants ? { variants: stored.variants } : {}),
     ...(stored.duration !== undefined ? { duration: stored.duration } : {}),
+    ...(stored.animated ? { animated: stored.animated } : {}),
     ...(copiesPending ? { copiesPending } : {}),
     ...(p.font ? { font: p.font } : {})
   };
@@ -1547,7 +1549,8 @@ export async function importPackageImage(
     kind: 'image',
     createdAt,
     ...(stored.width !== undefined ? { width: stored.width, height: stored.height } : {}),
-    ...(stored.variants ? { variants: stored.variants } : {})
+    ...(stored.variants ? { variants: stored.variants } : {}),
+    ...(stored.animated ? { animated: stored.animated } : {})
   };
   return { record, existing: false };
 }
@@ -1956,6 +1959,7 @@ export async function storeLibraryWebCopy(
     createdAt: new Date().toISOString(),
     ...(stored.width !== undefined ? { width: stored.width, height: stored.height } : {}),
     ...(stored.variants ? { variants: stored.variants } : {}),
+    ...(stored.animated ? { animated: stored.animated } : {}),
     ...(record.description ? { description: record.description } : {}),
     ...(record.altSuggestion ? { altSuggestion: record.altSuggestion } : {}),
     ...(altUnchecked(record) ? { altSuggestionUnchecked: true as const } : {})

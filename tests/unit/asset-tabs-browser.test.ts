@@ -385,6 +385,48 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     }
   });
 
+  // #4638: each file tab searches by name or file name and orders by date, name or size.
+  it('searches and orders a file tab, and shows a file asked for that the search hid', async () => {
+    const { page, close } = await open(320, false);
+    try {
+      const state = library();
+      const doc = (id: string, name: string, bytes: number, originalName: string): AssetRecord => ({
+        id,
+        name,
+        file: `static/assets/${id}.pdf`,
+        originalName,
+        mime: 'application/pdf',
+        bytes,
+        hash: id,
+        kind: 'document',
+        createdAt: '2026-01-01T00:00:00.000Z'
+      });
+      for (const a of [doc('d-1', 'Alpha menu', 10, 'spring.pdf'), doc('d-2', 'Béta terms', 3000, 'legal.pdf')])
+        state.assets.assets[a.id] = a;
+      await page.evaluate((x) => (globalThis as unknown as { so: { receive(s: unknown): void } }).so.receive(x), state as unknown);
+      await page.locator('#asset-section-tab-documents').click();
+      const rows = () =>
+        page
+          .locator('[data-document]')
+          .evaluateAll((els) =>
+            els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('data-document'))
+          );
+      await expect.poll(rows).toEqual(['d-1', 'd-2']);
+      await page.getByLabel('Sort', { exact: true }).selectOption('largest');
+      await expect.poll(rows).toEqual(['d-2', 'd-1']);
+      const find = page.getByRole('searchbox', { name: 'Search documents by name or file name' });
+      await find.fill('beta LEGAL');
+      await expect.poll(rows).toEqual(['d-2']);
+      await find.fill('nowhere');
+      await page.getByText('No documents match “nowhere”.').waitFor();
+      await page.evaluate("so.show('d-1')");
+      await expect.poll(rows).toEqual(['d-2', 'd-1']);
+      expect(await find.inputValue()).toBe('');
+    } finally {
+      await close();
+    }
+  });
+
   // #3389: the head's icon button beside Add is as tall as it, at wide and narrow widths.
   for (const [width, narrow] of [
     [320, false],

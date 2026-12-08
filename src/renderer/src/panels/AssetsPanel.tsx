@@ -67,6 +67,8 @@ import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
 import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
 import { inSeries, sortAssets } from '@shared/asset-order';
+import { imageFormatWords, inImageFormat, matchesSearch, searchTerms, type ImageFormat } from '@shared/asset-search';
+import { FILE_VIEW, FileFind, NoFiles, type FileView } from '../components/FileFind';
 import { inGroup } from '@shared/asset-groups';
 import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
@@ -395,8 +397,13 @@ function FileList({
   onAdd,
   adding,
   over = false,
-  devUrl = null
+  devUrl = null,
+  view,
+  onView
 }: {
+  /** The tab's search and order. */
+  view: FileView;
+  onView: (view: FileView) => void;
   kind: 'document' | 'video' | 'audio';
   state: ProjectState;
   docs: AssetRecord[];
@@ -413,6 +420,12 @@ function FileList({
   const video = kind === 'video';
   const nameOf = video ? videoName : kind === 'audio' ? audioName : documentName;
   const labels = documentLabels(docs, nameOf);
+  // The rows shown. Labels, move targets and everything done to a file go by every file of the kind.
+  const terms = searchTerms(view.q);
+  const listed = sortAssets(
+    docs.filter((d) => matchesSearch(d, terms)),
+    view.sort
+  );
   const facts = video ? videoFacts : kind === 'audio' ? audioFacts : documentFacts;
   const Icon = video ? FileVideo : kind === 'audio' ? AudioLines : FileDown;
   // Each empty kind has its own file glyph, so the empty tabs are told apart at a glance.
@@ -481,13 +494,17 @@ function FileList({
     }
   };
   const remove = async (a: AssetRecord) => {
-    const next = docs[docs.indexOf(a) + 1] ?? docs[docs.indexOf(a) - 1];
+    const at = listed.findIndex((d) => d.id === a.id);
+    const next = listed[at + 1] ?? listed[at - 1];
     const r = await commitOps([{ type: 'asset.remove', assetId: a.id }], `Remove ${nameOf(a)}`);
     if (r) {
       toast(`Removed ${nameOf(a)}.`, 'info', undoAction(r));
       // Focus moves to the next document (the one before, for the last), else to the empty tab's Add documents.
       requestAnimationFrame(() =>
-        ((next && toggles.current.get(next.id)) || document.querySelector<HTMLElement>('.doc-empty .asset-drop, .asset-add'))?.focus()
+        (
+          (next && toggles.current.get(next.id)) ||
+          document.querySelector<HTMLElement>('.doc-empty .asset-drop, .file-find input, .asset-add')
+        )?.focus()
       );
     }
   };
@@ -506,9 +523,11 @@ function FileList({
           </button>
           <p>{words.intro}</p>
         </div>
+      ) : !listed.length ? (
+        <NoFiles noun={`${words.noun}s`} view={view} onView={onView} />
       ) : (
         <ul>
-          {docs.map((a) => {
+          {listed.map((a) => {
             const used = usage[a.id] ?? 0;
             const gone = missingOf.get(a.id)?.original;
             const expanded = open === a.id;
@@ -1061,6 +1080,16 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [q, setQ] = useState('');
   const [pickQ, setPickQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'unused' | 'missing' | 'unchecked'>('all');
+  // The kind of picture shown while browsing. Picking a replacement shows every kind.
+  const [format, setFormat] = useState<ImageFormat>('all');
+  // Each file tab's own search and order.
+  const [fileViews, setFileViews] = useState<Partial<Record<Section, FileView>>>({});
+  const viewOf = (s: Section) => fileViews[s] ?? FILE_VIEW;
+  const setView = (s: Section) => (view: FileView) => setFileViews((all) => ({ ...all, [s]: view }));
+  // Where the grid was when a search began, to go back to once it is cleared, while the grid would otherwise be the
+  // same (`key`); and the place the clearing now being drawn goes back to.
+  const beforeSearch = useRef<Partial<Record<'browse' | 'pick', { key: string; top: number }>>>({});
+  const resumeAt = useRef<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
@@ -1132,6 +1161,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Free up space belongs to the project it was opened for.
   const opening = snap?.workspaceKey;
   useEffect(() => setFreeing(false), [opening]);
+  useEffect(() => {
+    setFormat('all');
+    setFileViews({});
+    beforeSearch.current = {};
+  }, [opening]);
   const assetsDoc = snap?.state.assets.assets;
   // Images whose files are not in the project folder: their uses stay, and the details offer to bring the files back.
   const missingAssets = snap?.missingAssets;
@@ -1160,11 +1194,23 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     );
   }, [assetsDoc]);
   // A new search, sort, series or filter shows its results from the first one, never from partway down, and Tab
-  // enters them at the first result too.
+  // enters them at the first result too. A search cleared goes back to where the grid was before it.
+  const browseWords = searchTerms(q).join(' ');
+  const pickWords = searchTerms(pickQ).join(' ');
   useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    const top = resumeAt.current;
+    resumeAt.current = null;
     setActiveTile(null);
-  }, [q, pickQ, filter, browseSeries.key, pickSeries.key, browseGroup.key, pickGroup.key, assetSort]);
+    const body = bodyRef.current;
+    if (!body) return;
+    body.scrollTop = top ?? 0;
+    if (top === null) return;
+    // The whole grid is laid out again by the next frame, tall enough to go that far down.
+    const frame = requestAnimationFrame(() => {
+      body.scrollTop = top;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [browseWords, pickWords, filter, format, browseSeries.key, pickSeries.key, browseGroup.key, pickGroup.key, assetSort]);
   const assetUsage = snap?.assetUsage;
   /** What tells apart each image whose name another image has, compared as the AI chat compares names. */
   const sameNames = useMemo(() => sameNameLabels(assets, assetUsage ?? {}, (a) => nameOf(a).toLowerCase()), [assets, assetUsage]);
@@ -1266,24 +1312,28 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (kind === 'font') {
         setSelected(null);
         setSection('fonts');
+        setFileViews((all) => ({ ...all, fonts: { ...(all.fonts ?? FILE_VIEW), q: '' } }));
         setShownFont(assetId);
         return;
       }
       if (kind === 'document') {
         setSelected(null);
         setSection('documents');
+        setFileViews((all) => ({ ...all, documents: { ...(all.documents ?? FILE_VIEW), q: '' } }));
         setShownDocument(assetId);
         return;
       }
       if (kind === 'video') {
         setSelected(null);
         setSection('videos');
+        setFileViews((all) => ({ ...all, videos: { ...(all.videos ?? FILE_VIEW), q: '' } }));
         setShownVideo(assetId);
         return;
       }
       if (kind === 'audio') {
         setSelected(null);
         setSection('audio');
+        setFileViews((all) => ({ ...all, audio: { ...(all.audio ?? FILE_VIEW), q: '' } }));
         setShownAudio(assetId);
         return;
       }
@@ -1379,13 +1429,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   const unused = assets.filter((a) => !usage[a.id]);
   const query = replacing ? pickQ : q;
-  const needle = query.trim().toLowerCase();
+  const terms = searchTerms(query);
+  const needle = terms.join(' ');
   const series = replacing ? pickSeries : browseSeries;
   const group = replacing ? pickGroup : browseGroup;
+  const kindShown = replacing ? 'all' : format;
+  const kindWords = imageFormatWords(kindShown);
   const matches = (a: AssetRecord) =>
     (!group.key || inGroup(a, group.key)) &&
     (!series.key || inSeries(a, series.key)) &&
-    (!needle || `${a.name} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle));
+    inImageFormat(a, kindShown) &&
+    matchesSearch(a, terms);
   const found = assets.filter((a) => matches(a) && !(replacing && a.id === sel?.id));
   const foundUnused = found.filter((a) => !usage[a.id]);
   // Images with files missing from the project folder, so they can be found without scrolling the whole library.
@@ -1412,6 +1466,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
   const missingAudio = recordings.filter((d) => missingOf.get(d.id)?.original).length;
   const removable = shown.filter((a) => !usage[a.id]);
+  /** Search typed or cleared: where the grid is when one begins is kept for when it ends. */
+  const search = (next: string) => {
+    const view = replacing ? 'pick' : 'browse';
+    const key = JSON.stringify([opening, replacing ? selected : '', assetSort, mode, kindShown, series.key, group.key, compact]);
+    const searching = searchTerms(next).length > 0;
+    if (!needle && searching) beforeSearch.current[view] = { key, top: bodyRef.current?.scrollTop ?? 0 };
+    else if (needle && !searching) {
+      const kept = beforeSearch.current[view];
+      resumeAt.current = kept?.key === key ? kept.top : null;
+      delete beforeSearch.current[view];
+    }
+    (replacing ? setPickQ : setQ)(next);
+  };
 
   /** Focus moves to the tile (when it is still shown), else search, else the empty state's Add images. */
   const focusTile = (id?: string | null) =>
@@ -1494,6 +1561,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (replacing) closeReplace();
     setQ('');
     setFilter('all');
+    setFormat('all');
     browseSeries.choose('');
     browseGroup.choose('');
     setPicking(here);
@@ -2118,7 +2186,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           keep={[shown.findIndex((a) => a.id === roving)]}
           measures={(drag || chosen ? browseMeasures : pickMeasures).current}
           // The rows measured hold while the same images are shown the same size.
-          layoutKey={JSON.stringify([compact, assetSort, needle, series.key, group.key, mode])}
+          layoutKey={JSON.stringify([compact, assetSort, needle, series.key, group.key, mode, kindShown])}
           api={gridApi}
           onKeyDown={gridKeys}
           onFocus={(e) => {
@@ -2146,31 +2214,52 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   // The group and series shown, as a sentence names them: "Kitchen and Swatch".
   const { short: within, long: withinLong } = narrowedTo(group, series);
+  // Whether anything but the search and the status filter is hiding images, and where, as a sentence says it.
+  const narrowed = !!within || kindShown !== 'all';
+  const where = within ? ` in ${within}` : '';
   const noMatches = (
     <div className="asset-nomatch">
       <p>
         {needle && mode === 'missing' && found.length ? (
           <>
-            No images {within ? `in ${within} ` : ''}with missing files match “{query.trim()}”.
+            No {kindWords.many}
+            {where} with missing files match “{query.trim()}”.
           </>
-        ) : within && mode === 'missing' ? (
-          <>No images in {within} have missing files.</>
+        ) : narrowed && mode === 'missing' && !needle ? (
+          <>
+            No {kindWords.many}
+            {where} have missing files.
+          </>
         ) : needle && mode === 'unchecked' && found.length ? (
           <>
-            No images {within ? `in ${within} ` : ''}with alt text to check match “{query.trim()}”.
+            No {kindWords.many}
+            {where} with alt text to check match “{query.trim()}”.
           </>
-        ) : within && mode === 'unchecked' && !needle ? (
-          <>No images in {within} have alt text to check.</>
+        ) : narrowed && mode === 'unchecked' && !needle ? (
+          <>
+            No {kindWords.many}
+            {where} have alt text to check.
+          </>
         ) : needle && mode === 'unused' && found.length ? (
           <>
-            No unused images {within ? `in ${within} ` : ''}match “{query.trim()}”.
+            No unused {kindWords.many}
+            {where} match “{query.trim()}”.
           </>
         ) : needle ? (
           <>
-            No images {within ? `in ${within} ` : ''}match “{query.trim()}”.
+            No {kindWords.many}
+            {where} match “{query.trim()}”.
           </>
-        ) : within && mode === 'unused' ? (
-          <>Every image in {within} is in use.</>
+        ) : narrowed && mode === 'unused' && found.length ? (
+          <>
+            Every {kindWords.one}
+            {where} is in use.
+          </>
+        ) : kindShown !== 'all' ? (
+          <>
+            There are no {kindWords.many}
+            {where || ' in this project'}.
+          </>
         ) : within ? (
           <>There are no other images in {within}.</>
         ) : replacing ? (
@@ -2179,7 +2268,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           'Every image is in use.'
         )}
       </p>
-      {mode !== 'all' && found.length > 0 && (needle || within) && (
+      {mode !== 'all' && found.length > 0 && (needle || narrowed) && (
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -2188,6 +2277,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           }}
         >
           Show all {found.length}
+        </button>
+      )}
+      {kindShown !== 'all' && (
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            setFormat('all');
+            searchRef.current?.focus();
+          }}
+        >
+          Show every format
         </button>
       )}
       {group.key && (
@@ -2216,7 +2316,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <button
           className="btn btn-sm"
           onClick={() => {
-            (replacing ? setPickQ : setQ)('');
+            search('');
             searchRef.current?.focus();
           }}
         >
@@ -2225,7 +2325,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
     </div>
   );
-  const filtering = !!(needle || series.key || group.key);
+  const filtering = !!(needle || series.key || group.key || kindShown !== 'all');
   const browseTools = (
     <div className="asset-tools">
       <div className="asset-search-row">
@@ -2238,8 +2338,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             type="search"
             placeholder={narrow ? 'Search' : 'Search images'}
             value={query}
-            onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)}
-            aria-label="Search images by name or private note"
+            onChange={(e) => search(e.target.value)}
+            aria-label="Search images"
           />
           {query && (
             <Tooltip label="Clear">
@@ -2248,7 +2348,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 className="icon-btn sm search-clear"
                 aria-label="Clear search"
                 onClick={() => {
-                  (replacing ? setPickQ : setQ)('');
+                  search('');
                   searchRef.current?.focus();
                 }}
               >
@@ -2292,6 +2392,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         groups={group.list}
         group={group.key}
         onGroup={group.choose}
+        format={format}
+        onFormat={replacing ? undefined : setFormat}
       />
       {/* The group shown can be renamed or removed: its images stay either way. */}
       {!replacing && !picking && group.key && !snap.readOnly && (
@@ -2335,12 +2437,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
       {!replacing && mode === 'unused' && removable.length > 0 && (
         <div className="asset-cleanup">
-          <p>{unusedImagesNote(removable.length, { search: !!needle, series: within || undefined })}</p>
+          <p>
+            {unusedImagesNote(removable.length, {
+              search: !!needle,
+              series: within || undefined,
+              one: kindWords.one,
+              many: kindWords.many
+            })}
+          </p>
           <button className="btn btn-sm btn-danger" onClick={() => void removeMany(removable)}>
             <Trash2 />{' '}
             {removable.length === 1
               ? 'Remove it'
-              : needle || within
+              : needle || narrowed
                 ? `Remove these ${removable.length}`
                 : `Remove all ${removable.length}`}
           </button>
@@ -3305,6 +3414,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const tabCount = (n: number) => n > 0 && <span className="asset-count">{n > 99 ? '99+' : n}</span>;
   // Missing files: an alert mark in the tab's top corner; its words are the tab's tooltip and description (`hint`).
   const tabWarn = <TriangleAlert className="asset-tab-warn" aria-hidden="true" />;
+  /** A file tab's search and order, once it has files to find. */
+  const fileFind = (s: Section, files: AssetRecord[], one: string, noun: string) =>
+    files.length > 0 && (
+      <FileFind
+        one={one}
+        noun={noun}
+        view={viewOf(s)}
+        onView={setView(s)}
+        found={files.filter((a) => matchesSearch(a, searchTerms(viewOf(s).q))).length}
+        total={files.length}
+      />
+    );
 
   return (
     <>
@@ -3375,20 +3496,25 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 extra: missingVideos ? tabWarn : undefined,
                 hint: missingVideos ? `${plural(missingVideos, 'video has', 'videos have')} a missing file` : undefined,
                 panel: () => (
-                  <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
-                    <FileList
-                      kind="video"
-                      state={snap.state}
-                      docs={videos}
-                      usage={usage}
-                      missingOf={missingOf}
-                      reveal={shownVideo}
-                      onRevealed={videoRevealed}
-                      onAdd={() => void addVideos()}
-                      adding={importing}
-                      over={over}
-                    />
-                  </div>
+                  <>
+                    {fileFind('videos', videos, 'video', 'videos')}
+                    <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
+                      <FileList
+                        view={viewOf('videos')}
+                        onView={setView('videos')}
+                        kind="video"
+                        state={snap.state}
+                        docs={videos}
+                        usage={usage}
+                        missingOf={missingOf}
+                        reveal={shownVideo}
+                        onRevealed={videoRevealed}
+                        onAdd={() => void addVideos()}
+                        adding={importing}
+                        over={over}
+                      />
+                    </div>
+                  </>
                 )
               },
               {
@@ -3399,34 +3525,50 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}`
                   : undefined,
                 panel: () => (
-                  <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
-                    {fonts.length > 0 ? (
-                      <FontList fonts={fonts} usage={usage} missingOf={missingOf} reveal={shownFont} onRevealed={fontRevealed} />
-                    ) : (
-                      // The empty kinds' one pattern: a drop target that is also the chooser, then where the fonts go next.
-                      <div className="asset-empty">
-                        <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
-                          <span className="asset-drop-icon">
-                            <FileType aria-hidden="true" />
-                          </span>
-                          <b>Add fonts</b>
-                          <span>Drop files here, or click to choose</span>
-                          <small>WOFF2, WOFF, TTF or OTF</small>
-                        </button>
-                        <p>
-                          Or add families from the{' '}
-                          <button className="link-btn" onClick={() => setFontLibrary(true)}>
-                            font library
+                  <>
+                    {fileFind('fonts', fonts, 'font file', 'font files')}
+                    <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
+                      {fonts.length > 0 ? (
+                        <>
+                          {!fonts.some((a) => matchesSearch(a, searchTerms(viewOf('fonts').q))) && (
+                            <NoFiles noun="fonts" view={viewOf('fonts')} onView={setView('fonts')} />
+                          )}
+                          <FontList
+                            fonts={fonts}
+                            usage={usage}
+                            missingOf={missingOf}
+                            reveal={shownFont}
+                            onRevealed={fontRevealed}
+                            terms={searchTerms(viewOf('fonts').q)}
+                            sort={viewOf('fonts').sort}
+                          />
+                        </>
+                      ) : (
+                        // The empty kinds' one pattern: a drop target that is also the chooser, then where the fonts go next.
+                        <div className="asset-empty">
+                          <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
+                            <span className="asset-drop-icon">
+                              <FileType aria-hidden="true" />
+                            </span>
+                            <b>Add fonts</b>
+                            <span>Drop files here, or click to choose</span>
+                            <small>WOFF2, WOFF, TTF or OTF</small>
                           </button>
-                          . Then choose them for headings or body text in{' '}
-                          <button className="link-btn" onClick={() => openSiteStyles()}>
-                            Site styles
-                          </button>
-                          .
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                          <p>
+                            Or add families from the{' '}
+                            <button className="link-btn" onClick={() => setFontLibrary(true)}>
+                              font library
+                            </button>
+                            . Then choose them for headings or body text in{' '}
+                            <button className="link-btn" onClick={() => openSiteStyles()}>
+                              Site styles
+                            </button>
+                            .
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )
               },
               {
@@ -3446,20 +3588,25 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 extra: missingDocs ? tabWarn : undefined,
                 hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
                 panel: () => (
-                  <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
-                    <FileList
-                      kind="document"
-                      state={snap.state}
-                      docs={documents}
-                      usage={usage}
-                      missingOf={missingOf}
-                      reveal={shownDocument}
-                      onRevealed={revealed}
-                      onAdd={() => void addDocuments()}
-                      adding={importing}
-                      over={over}
-                    />
-                  </div>
+                  <>
+                    {fileFind('documents', documents, 'document', 'documents')}
+                    <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
+                      <FileList
+                        view={viewOf('documents')}
+                        onView={setView('documents')}
+                        kind="document"
+                        state={snap.state}
+                        docs={documents}
+                        usage={usage}
+                        missingOf={missingOf}
+                        reveal={shownDocument}
+                        onRevealed={revealed}
+                        onAdd={() => void addDocuments()}
+                        adding={importing}
+                        over={over}
+                      />
+                    </div>
+                  </>
                 )
               },
               {
@@ -3469,21 +3616,26 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 extra: missingAudio ? tabWarn : undefined,
                 hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
                 panel: () => (
-                  <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
-                    <FileList
-                      kind="audio"
-                      state={snap.state}
-                      docs={recordings}
-                      usage={usage}
-                      missingOf={missingOf}
-                      reveal={shownAudio}
-                      onRevealed={audioRevealed}
-                      onAdd={() => void addAudio()}
-                      adding={importing}
-                      over={over}
-                      devUrl={devUrl}
-                    />
-                  </div>
+                  <>
+                    {fileFind('audio', recordings, 'recording', 'recordings')}
+                    <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
+                      <FileList
+                        view={viewOf('audio')}
+                        onView={setView('audio')}
+                        kind="audio"
+                        state={snap.state}
+                        docs={recordings}
+                        usage={usage}
+                        missingOf={missingOf}
+                        reveal={shownAudio}
+                        onRevealed={audioRevealed}
+                        onAdd={() => void addAudio()}
+                        adding={importing}
+                        over={over}
+                        devUrl={devUrl}
+                      />
+                    </div>
+                  </>
                 )
               }
             ]}

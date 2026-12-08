@@ -198,6 +198,45 @@ describe.skipIf(!browserInstalled)(
       await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     };
 
+    const settle = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    const search = () => page.getByRole('searchbox', { name: 'Search images' });
+
+    it('goes back to where the grid was when a search is cleared, whatever it showed meanwhile (#4638)', async () => {
+      await scrollTo(900);
+      const before = await inView();
+      await search().fill('picture 007');
+      await expect.poll(() => page.locator('[data-asset]').count()).toBe(1);
+      expect(await scrollTop()).toBe(0);
+      // Nothing at all matches: the grid is gone, and comes back.
+      await search().fill('picture 007 nothing');
+      await expect.poll(() => page.locator('[data-asset]').count()).toBe(0);
+      await page.locator('.asset-nomatch').getByRole('button', { name: 'Clear search' }).click();
+      await settle();
+      expect(await scrollTop()).toBe(900);
+      expect(await inView()).toEqual(before);
+    });
+
+    it('starts from the top after a clear once the order changed during the search (#4638)', async () => {
+      await scrollTo(900);
+      await search().fill('picture');
+      await page.getByLabel('Sort', { exact: true }).selectOption('name');
+      await search().fill('');
+      await settle();
+      expect(await scrollTop()).toBe(0);
+    });
+
+    it('narrows to a format, and says when the library has none of it (#4638)', async () => {
+      const ids = order();
+      state.assets.assets[ids[0]] = { ...state.assets.assets[ids[0]], mime: 'image/svg+xml' };
+      await receive(state);
+      await page.getByLabel('Format').selectOption('vectors');
+      await expect.poll(inPage).toEqual([ids[0]]);
+      await page.getByLabel('Format').selectOption('animated');
+      await page.getByText('There are no animated images in this project.').waitFor();
+      await page.getByRole('button', { name: 'Show every format' }).click();
+      await expect.poll(async () => (await inPage()).length).toBeGreaterThan(5);
+    });
+
     it('puts only the rows in and near its view in the page, and the rest as it scrolls to them', async () => {
       const ids = order();
       const first = await inPage();
@@ -275,7 +314,7 @@ describe.skipIf(!browserInstalled)(
       expect(await focused()).toBe(ids[1]);
       // Tab from the search (past the controls between) comes back to it.
       await page.locator('.asset-tools input[type="search"]').focus();
-      for (let i = 0; i < 8 && !(await focused()); i++) await page.keyboard.press('Tab');
+      for (let i = 0; i < 10 && !(await focused()); i++) await page.keyboard.press('Tab');
       expect(await focused()).toBe(ids[1]);
     });
 

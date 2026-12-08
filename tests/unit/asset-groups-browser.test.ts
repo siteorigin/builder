@@ -194,10 +194,10 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await expect.poll(tiles).toEqual(['img-kitchen', 'img-lounge', 'img-porch']);
     await expect.poll(() => page.locator('.asset-result').textContent()).toBe('3 in the Listing 4 group, out of 5 images');
     // The search narrows within the group.
-    await page.getByRole('searchbox', { name: 'Search images by name or private note' }).fill('po');
+    await page.getByRole('searchbox', { name: 'Search images' }).fill('po');
     await expect.poll(tiles).toEqual(['img-porch']);
     // Choosing All images again shows every image.
-    await page.getByRole('searchbox', { name: 'Search images by name or private note' }).fill('');
+    await page.getByRole('searchbox', { name: 'Search images' }).fill('');
     await group.selectOption({ label: 'All images' });
     await expect.poll(tiles).toHaveLength(5);
   });

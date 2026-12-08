@@ -2109,6 +2109,8 @@ export interface AssetRecord {
   kind: 'image' | 'font' | 'document' | 'video' | 'audio';
   /** For audio: how long the recording plays, in seconds, when its file's headers say. */
   duration?: number;
+  /** For an image: its file moves (an animated GIF, PNG, WebP or AVIF), as read when the file was stored. */
+  animated?: true;
   /**
    * Generated copies for responsive srcsets, narrowest first: smaller copies in the picture's own format, and WebP and
    * AVIF sets that reach its full width. Each copy's format is its file's extension (see shared/picture-formats.ts).

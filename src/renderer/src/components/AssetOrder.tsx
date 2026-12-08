@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import { assetGroups, type AssetGroup } from '@shared/asset-groups';
+import { IMAGE_FORMATS, isImageFormat, type ImageFormat } from '@shared/asset-search';
 import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
 import { Tooltip } from './Tooltip';
@@ -117,7 +118,9 @@ export function AssetOrderControls({
   onSeries,
   groups = [],
   group = '',
-  onGroup
+  onGroup,
+  format = 'all',
+  onFormat
 }: {
   series: AssetSeries[];
   value: string;
@@ -126,6 +129,9 @@ export function AssetOrderControls({
   groups?: AssetGroup[];
   group?: string;
   onGroup?: (key: string) => void;
+  /** The kind of picture shown, where it can be narrowed (browsing Assets). */
+  format?: ImageFormat;
+  onFormat?: (format: ImageFormat) => void;
 }) {
   const sort = useStore((s) => s.assetSort);
   const chosen = series.find((s) => s.key === value);
@@ -148,6 +154,25 @@ export function AssetOrderControls({
           </option>
         ))}
       </select>
+      {onFormat && (
+        <>
+          <label className="asset-order-label" htmlFor={`${id}-format`}>
+            Format
+          </label>
+          <select
+            id={`${id}-format`}
+            className={`select sm asset-format${format === 'all' ? '' : ' active'}`}
+            value={format}
+            onChange={(e) => isImageFormat(e.target.value) && onFormat(e.target.value)}
+          >
+            {IMAGE_FORMATS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
       {groups.length > 0 && onGroup && (
         <>
           <label className="asset-order-label" htmlFor={`${id}-group`}>

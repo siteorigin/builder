@@ -3036,7 +3036,8 @@ export const OPERATION_SCHEMAS = {
       font: FONT_FACE.optional(),
       fontSource: FONT_SOURCE.optional(),
       originalName: z.string().max(255).optional(),
-      duration: AUDIO_DURATION.optional()
+      duration: AUDIO_DURATION.optional(),
+      animated: z.literal(true).optional()
     })
   }),
   'asset.update': z.object({
@@ -3098,6 +3099,7 @@ export const OPERATION_SCHEMAS = {
     variants: ASSET_VARIANTS.optional(),
     originalName: z.string().max(255).optional(),
     duration: AUDIO_DURATION.optional(),
+    animated: z.literal(true).optional(),
     edit: IMAGE_EDIT.extend({
       source: z.object({
         file: ASSET_FILE,

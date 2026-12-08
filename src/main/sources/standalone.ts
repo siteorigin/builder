@@ -28,7 +28,7 @@ import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
 import { foreignDocument, foreignFormat, readState, stateToDocs } from '../project/documents';
 import { DRAFT_ASSETS_DIR } from '../project/draft-assets';
-import { imageProblem, imageInfo } from '../project/media';
+import { imageProblem, imageInfo, isAnimatedImage } from '../project/media';
 import { ownRouteFiles } from '../project/page-module';
 import { isCopyMime, overPixelLimit } from '@shared/picture-formats';
 import { removeEmptyDirs, sha, toJson } from '../project/fsutil';
@@ -412,6 +412,7 @@ async function libraryImage(
     kind: 'image',
     createdAt,
     ...(info ? { width: info.width, height: info.height } : {}),
+    ...(isAnimatedImage(buf, img.mime) ? { animated: true as const } : {}),
     ...copies
   };
   staged.set(file, { record, hash });

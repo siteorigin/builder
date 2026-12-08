@@ -72,6 +72,7 @@ import { newId } from '@shared/ids';
 import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
+import { matchesSearch, searchTerms } from '@shared/asset-search';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
 import {
   api,
@@ -3644,11 +3645,10 @@ function PicturePicker({
     [state.assets]
   );
   const labels = useMemo(() => assetLabels(images), [images]);
-  const needle = q.trim().toLowerCase();
+  const terms = searchTerms(q);
+  const needle = terms.join(' ');
   // The ID a same-named picture shows is searchable too.
-  const shown = needle
-    ? images.filter((a) => `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
-    : images;
+  const shown = needle ? images.filter((a) => matchesSearch(a, terms, a.id)) : images;
   // The grid's one Tab stop: the tile moved to last, else the chosen one, else the first.
   const [active, setActive] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);

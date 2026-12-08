@@ -62,6 +62,7 @@ export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
   // Only a picture's copies are made after it lands, and never beside copies it already has.
   if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length))
     fail(`"${op.asset.name}" has no copies to wait for.`);
+  if (op.asset.animated && op.asset.kind !== 'image') fail(`"${op.asset.name}" is not an image.`);
   if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
   // Only words a picture has can be AI's and unchecked (#4263).
   if (op.asset.altSuggestionUnchecked && !uncheckable(op.asset.kind, op.asset.altSuggestion))
@@ -320,7 +321,7 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
   else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file))
     fail(`"${a.name}" is not an image.`);
-  if ((op.edit || op.copiesPending) && a.kind !== 'image') fail(`"${a.name}" is not an image.`);
+  if ((op.edit || op.copiesPending || op.animated) && a.kind !== 'image') fail(`"${a.name}" is not an image.`);
   // A crop and turn carried over to the new file (#4640) is held to what asset.edit takes: the new file is its source,
   // and the file details are the picture it makes, in that source's format.
   if (op.edit) {
@@ -357,13 +358,14 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   a.hash = op.hash;
   // Details the new file does not have are dropped, never left over from the old one: copies still being made of the
   // old file are no longer this image's, and a crop and turn (#1932) was made of another picture.
-  for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName', 'edit', 'duration'] as const) delete a[k];
+  for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName', 'edit', 'duration', 'animated'] as const) delete a[k];
   if (op.width !== undefined) a.width = op.width;
   if (op.height !== undefined) a.height = op.height;
   if (op.variants?.length) a.variants = clone(op.variants);
   if (op.originalName) a.originalName = op.originalName;
   if (op.duration !== undefined) a.duration = op.duration;
   if (op.copiesPending) a.copiesPending = true;
+  if (op.animated) a.animated = true;
   if (op.edit) {
     const { rotate, crop, source } = op.edit;
     a.edit = { rotate, ...(crop ? { crop: { ...crop } } : {}), source: { ...source } };
