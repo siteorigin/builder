@@ -69,6 +69,7 @@ import {
 import { MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
+import { followDragScroll } from '../lib/drag-follow-scroll';
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
@@ -877,6 +878,8 @@ export function LayersPanel() {
       setInsertTreeTarget(null, target);
     };
   }, [rowActions]);
+  // Layers held still where the tree scrolls them along are still shown where they would land (#4167).
+  useEffect(() => (treeRef.current ? followDragScroll(treeRef.current, () => !!dragging) : undefined), []);
   // The row keyboard focus is on stays drawn wherever the tree scrolls: a rename in it, or the next arrow from it.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   useEffect(() => {

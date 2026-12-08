@@ -623,6 +623,32 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await page.evaluate('window.release()');
   });
 
+  it('follows a scroll under a pointer held still, and drops where the line shows (#4167)', async () => {
+    const scrollTop = () => page.evaluate<number>(`document.querySelector('.layers-tree').scrollTop`);
+    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 600`);
+    await settles(() => row(long.sections[0]).count()).toBe(0);
+    const tree = (await page.locator('.layers-tree').boundingBox())!;
+    const [moved, above] = [long.sections[26], long.sections[25]];
+    await settles(() => inView(moved)).toBe(true);
+    // The element the browser last told of the drag, for a release that comes with no further update.
+    await page.evaluate(
+      `for (const type of ['dragenter', 'dragover']) window.addEventListener(type, (e) => { if (e.isTrusted) { window.told = e.target; window.data = e.dataTransfer; } }, true)`
+    );
+    const x = await pickUp(moved, above);
+    const y = tree.y + 3;
+    await page.mouse.move(x, y);
+    // Not a move more: Chromium scrolls on its own.
+    await settles(scrollTop).toBe(0);
+    await settles(aimed).toEqual([long.sections[0]]);
+    expect(await page.evaluate<boolean>(`window.told.closest?.('[data-node="${long.sections[0]}"]') == null`)).toBe(true);
+    await page.evaluate(
+      `window.told.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.data, clientX: ${x}, clientY: ${y} }))`
+    );
+    await settles(async () => (await order())[0]).toBe(moved);
+    await page.evaluate('window.release()');
+    await page.mouse.up();
+  });
+
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {
     const target = long.paragraphs[180];
     expect(await row(target).count()).toBe(0);
