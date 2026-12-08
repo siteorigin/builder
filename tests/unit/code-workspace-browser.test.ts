@@ -1456,6 +1456,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(spotsCount).toBe('2 of 3');
     await expect.poll(caretLine).toBe('Ln 40, Col 1');
     await expect.poll(() => page.locator('.cm-line.cm-flash').textContent()).toBe('// line 40');
+    // The band shows over the current line's own.
+    const banded = () => page.locator('.cm-line.cm-flash').evaluate((l) => getComputedStyle(l).boxShadow);
+    expect(await banded()).toContain('inset');
     await page.locator('.cm-line.cm-flash').waitFor({ state: 'detached' });
     // A line added above moves the places after it down.
     await page.locator('.cm-content').click();
@@ -1480,6 +1483,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(caretLine).toBe('Ln 3, Col 1');
     await page.getByRole('button', { name: 'Previous place' }).click();
     await expect.poll(spotsCount).toBe('3 of 3');
+    // At 200% on a small window, Close stays on screen beside the stepper.
+    await page.setViewportSize({ width: 640, height: 400 });
+    await expect
+      .poll(async () => {
+        const close = (await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().boundingBox())!;
+        return close.x + close.width;
+      })
+      .toBeLessThanOrEqual(640);
   });
 
   it('puts the stepper away when another file is chosen, or another version takes the file’s place (#4630)', async () => {

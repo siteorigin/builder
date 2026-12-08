@@ -309,10 +309,6 @@
   }
   /* The line a jump landed on (#4630): a band that fades, held still where motion is reduced. Two names for the one
      fade, so a second jump to the same line starts it again. */
-  .code-frame .cm-line.cm-flash {
-    background-color: var(--amber-soft);
-    box-shadow: inset 3px 0 0 var(--amber);
-  }
   .code-frame .cm-line.cm-flash-0 {
     animation: code-flash-a 1.3s ease-in forwards;
   }
@@ -348,8 +344,8 @@
   }
   /* The current-line tint never stacks on selected text, which would take it below 4.5:1, and only shows while the
      editor has focus: at rest the code is calm. */
-  .code-frame.selecting .cm-activeLine,
-  .code-frame:not(.focused) :is(.cm-activeLine, .cm-activeLineGutter) {
+  .code-frame.selecting .cm-activeLine:not(.cm-flash),
+  .code-frame:not(.focused) :is(.cm-activeLine:not(.cm-flash), .cm-activeLineGutter) {
     background-color: transparent !important;
   }
   .code-frame:not(.focused) .cm-activeLineGutter {

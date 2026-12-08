@@ -176,7 +176,9 @@ const theme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--raised)', color: 'var(--text)' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
   '.cm-searchMatch': { backgroundColor: 'var(--amber-soft)', boxShadow: 'inset 0 -2px 0 var(--amber)' },
-  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 0 0 0 1px var(--accent)' }
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 0 0 0 1px var(--accent)' },
+  // The line a jump landed on (#4630), over the current-line band; its fade is in SourceModal.css.
+  '.cm-line.cm-flash': { backgroundColor: 'var(--amber-soft)', boxShadow: 'inset 3px 0 0 var(--amber)' }
 });
 
 /** Each visible line carries its own hanging indent (its leading whitespace plus 4ch), read by the wrapping rule. */

@@ -154,6 +154,13 @@
     gap: 2px;
     flex: none;
   }
+  /* With the stepper beside them, the workspace's controls wrap in a narrow window rather than push Close out. */
+  .cw-spots ~ .cw-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   .cw-spots-count {
     min-width: 52px;
     text-align: center;
