@@ -37,6 +37,7 @@ export function StyleParts({
   autoFocus,
   describedBy,
   onSet,
+  onPreview,
   children
 }: {
   kind: 'border' | 'shadow';
@@ -53,6 +54,8 @@ export function StyleParts({
   autoFocus: boolean;
   describedBy?: string;
   onSet: (v: StyleValue | null) => unknown;
+  /** The whole value with a colour being picked, before its save is sent (see StyleControls). */
+  onPreview?: (v: StyleValue) => void;
   /** The CSS field, which saves through the same `onSet`. */
   children: (onSet: (v: StyleValue | null) => unknown) => ReactNode;
 }) {
@@ -70,9 +73,11 @@ export function StyleParts({
   const latest = useRef(current);
   latest.current = current;
 
-  const send = (next: StyleValue | null) => {
+  /** `shown`: the canvas shows this value already (a colour dragged), so even one sent before takes a save of its own. */
+  const send = (next: StyleValue | null, shown = false) => {
     if (typeof next !== 'string') return onSet(next);
-    if (next === latest.current) return;
+    // Sent again only to take over what the canvas shows: a drag that came back to the colour still being saved.
+    if (next === latest.current) return shown ? onSet(next) : undefined;
     sent.current.push(next);
     latest.current = next;
     setPending(next);
@@ -93,14 +98,15 @@ export function StyleParts({
   // A colour picked whose save is still waiting for the one before it (see ColorPick): a change made meanwhile takes it
   // along, so the colour's own turn never writes over that change.
   const picked = useRef<string | null>(null);
-  const edit = (patch: Parts) => {
-    // Read when the change is made, not when its field was drawn: a colour picked can be sent after a later change.
-    const base = (latest.current ? read(latest.current) : start) ?? null;
+  const write = (parts: Parts) => (kind === 'border' ? formatBorder(parts as BorderParts) : formatShadow(parts as ShadowParts));
+  // Read when the change is made, not when its field was drawn: a colour picked can be sent after a later change.
+  const newest = () => (latest.current ? read(latest.current) : start) ?? null;
+  const edit = (patch: Parts, shown = false) => {
+    const base = newest();
     if (!base) return;
     const waiting = picked.current;
     picked.current = null;
-    const next = { ...base, ...(waiting === null ? {} : { color: waiting }), ...patch };
-    return send(kind === 'border' ? formatBorder(next as BorderParts) : formatShadow(next as ShadowParts));
+    return send(write({ ...base, ...(waiting === null ? {} : { color: waiting }), ...patch }), shown);
   };
 
   const length = (part: 'width' | 'x' | 'y' | 'blur' | 'spread', name: string, words: string, negative: boolean, first = false) => (
@@ -126,9 +132,11 @@ export function StyleParts({
       describedBy={describedBy}
       onPreview={(next) => {
         picked.current = next;
+        const base = newest();
+        if (base) onPreview?.(write({ ...base, color: next }));
       }}
       // False for a pick another change has already taken along, or replaced.
-      onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
+      onPick={(next) => (picked.current === next ? edit({ color: next }, !!onPreview) : false)}
       onChoose={(next) => edit({ color: next })}
     />
   );
@@ -179,7 +187,7 @@ export function StyleParts({
           </label>
         </div>
       )}
-      {children(send)}
+      {children((v) => send(v))}
     </>
   );
 }

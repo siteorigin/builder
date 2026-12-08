@@ -431,7 +431,7 @@ const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf
  * own resting, size and state borders keep their order among themselves (#4175).
  */
 const SECONDARY_HOVER = ':is(a, button).so-btn--secondary:where(:hover)';
-const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
+export const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
 /** The border declarations of a button's rule, under `selector` for a secondary button being hovered, or null. */
 function secondaryHoverRule(selector: string, decls: string[], strong?: boolean): string | null {
   const edge = decls.filter(isBorderDecl);
@@ -446,7 +446,7 @@ function secondaryHoverRule(selector: string, decls: string[], strong?: boolean)
  * no tree describes (code). Every layer on such an element gets the secondary-hover copy alike, so their order holds
  * however deep or converted what is placed there is; on anything else the copy matches nothing.
  */
-function mayDrawLink(def: ComponentDefinition | undefined, nodeId: string): boolean {
+export function mayDrawLink(def: ComponentDefinition | undefined, nodeId: string): boolean {
   const n = def?.tree && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
   return !n || n.kind === 'link' || n.kind === 'instance';
 }
@@ -829,7 +829,7 @@ export function nestedOverrideClass(owner: ComponentDefinition, instanceId: stri
  * Whether a design's element has a background image from the design itself: in its own rules or a variant option's,
  * or, for a component placed as that element, the placement's own root styles and that component's root, and so on in.
  */
-function designMedia(state: ProjectState, def: ComponentDefinition | undefined, nodeId: string, seen = new Set<string>()): boolean {
+export function designMedia(state: ProjectState, def: ComponentDefinition | undefined, nodeId: string, seen = new Set<string>()): boolean {
   const tree = def?.tree;
   if (!def || !tree || !Object.hasOwn(tree.nodes, nodeId) || seen.has(`${def.id}/${nodeId}`)) return false;
   seen.add(`${def.id}/${nodeId}`);

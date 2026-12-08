@@ -27,6 +27,9 @@ const ENTRY = [
   'window.useStore = useStore;',
   // With window.holding, a save lands only when the test answers it, as one on its way to the project does.
   'window.held = [];',
+  // What the canvas is told to show before a save (StyleControls\' onPreview).
+  'window.previews = [];',
+  'const onPreview = (prop, value) => window.previews.push([prop, value]);',
   'function Host() {',
   '  const [styles, setStyles] = useState(window.__scoped ?? { base: window.__start ?? {} });',
   '  const apply = (prop, value) =>',
@@ -37,7 +40,7 @@ const ENTRY = [
   '    return new Promise((done) => window.held.push((ok) => { if (ok) apply(prop, value); done(ok ? {} : null); }));',
   '  };',
   "  const allowed = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'shadow'];",
-  '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet });',
+  '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet, onPreview });',
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -253,6 +256,33 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
     await page.evaluate('window.held.splice(0).forEach((land) => land(true))');
     await page.waitForTimeout(700);
     expect((await sets()).at(-1)).toEqual(['border', `1px dotted ${color}`]);
+  });
+
+  it('shows each step of a border color on the canvas as the whole border, before its save', async () => {
+    await open({ border: '1px solid #ff0000' });
+    await page.evaluate('window.holding = true');
+    await page.getByRole('button', { name: /^Border custom color/ }).click();
+    const hue = page.getByRole('slider', { name: 'Hue' });
+    // The second step waits for the first one's save, and is shown all the same.
+    await hue.press('PageUp');
+    await hue.press('PageUp');
+    const previews = await page.evaluate<Array<[string, string]>>('window.previews');
+    expect(previews).toHaveLength(2);
+    expect(previews.every(([prop, value]) => prop === 'border' && /^1px solid #[0-9a-f]{6}$/.test(value))).toBe(true);
+    expect(await sets()).toEqual([previews[0]]);
+  });
+
+  it('saves a color dragged back to the one still saving, so its preview is handed on', async () => {
+    await open({ border: '1px solid #ff0000' });
+    await page.evaluate('window.holding = true');
+    await page.getByRole('button', { name: /^Border custom color/ }).click();
+    const hue = page.getByRole('slider', { name: 'Hue' });
+    await hue.press('PageUp');
+    await hue.press('PageUp');
+    await hue.press('PageDown');
+    const first = (await sets())[0];
+    await page.evaluate('window.held.shift()(true)');
+    await expect.poll(sets).toEqual([first, first]);
   });
 
   it('builds on the saved value again once a save is refused', async () => {

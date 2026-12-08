@@ -145,7 +145,7 @@ describe('style preview: the declarations a pick shows before its save', () => {
     // A state's style, a clear, a property outside colour and type, a missing token, a value the save refuses.
     expect(stylePreviewDecls({ ...base, inState: 'hover' })).toBeNull();
     expect(stylePreviewDecls({ ...base, value: null })).toBeNull();
-    expect(stylePreviewDecls({ ...base, property: 'background', value: '#000000' })).toBeNull();
+    expect(stylePreviewDecls({ ...base, property: 'backdropBlur', value: '4px' })).toBeNull();
     expect(stylePreviewDecls({ ...base, property: 'fontFamily', value: 'Georgia' })).toBeNull();
     expect(stylePreviewDecls({ ...base, value: { token: 'color.nope' } })).toBeNull();
     expect(stylePreviewDecls({ ...base, property: 'fontSize', value: 'big' })).toBeNull();
@@ -457,6 +457,155 @@ describe('style preview: the box’s layout, spacing, size and resting transform
   });
 });
 
+describe('style preview: backgrounds, borders, corners and shadows', () => {
+  const own = (st: ProjectState, owner: OwnerRef, property: string, value: StyleValue, nodeId = 'box') =>
+    stylePreview({ ...pick(st, owner, nodeId), partId: undefined, property, value });
+
+  it('shows exactly what the saved stylesheet gives the element', () => {
+    const { state: plain, owner, hero } = withBox();
+    const state = setStyle(plain, owner, hero.id, 'color', '#102030', 'base', 'root');
+    const m = managedHero();
+    const values: Array<[string, StyleValue]> = [
+      ['background', 'ff0000'],
+      ['background', { token: 'color.accent' }],
+      ['background', 'linear-gradient(135deg, #ff0000 0%, #0000ff 100%)'],
+      ['border', '2px dashed #ff0000'],
+      ['borderBlockStart', '1px solid currentcolor'],
+      ['borderBlockEnd', '3px double var(--so-color-accent)'],
+      ['borderInlineStart', '4px solid rgb(0 0 0 / 0.5)'],
+      ['borderInlineEnd', '1px dotted #000000'],
+      ['radius', '12px'],
+      ['radiusStartStart', '4px'],
+      ['radiusStartEnd', '4px'],
+      ['radiusEndStart', '4px'],
+      ['radiusEndEnd', '4px'],
+      ['shadow', '0px 4px 12px 0px rgb(0 0 0 / 0.15), inset 0px 0px 2px #000000'],
+      ['shadow', 'none']
+    ];
+    const targets: Array<[string, ProjectState, OwnerRef, string, string | undefined]> = [
+      ['a page element', state, owner, 'box', undefined],
+      ['a page button', state, owner, 'go', undefined],
+      ['a code placement’s root', state, owner, hero.id, 'root'],
+      ['a design’s part', m.state, m.owner, m.hero.id, m.part]
+    ];
+    for (const [label, st, at, nodeId, partId] of targets)
+      for (const [property, value] of values) {
+        const words = `${label}: ${property} ${JSON.stringify(value)}`;
+        const show = stylePreview({ ...pick(st, at, nodeId), partId, property, value });
+        expect(show, words).not.toBeNull();
+        const saved = applyOperations(st, [
+          { type: 'node.setStyle', owner: at, nodeId, ...(partId ? { partId } : {}), scope: 'base', property, value }
+        ]).state;
+        const selector = `.${show!.cls}`.repeat(show!.times);
+        const before = ruleDecls(st, selector, null);
+        const written = ruleDecls(saved, selector, null).filter(([k, v]) => !before.some(([l, w]) => l === k && w === v));
+        expect(
+          written.map(([k, v]) => [k, v]),
+          words
+        ).toEqual(show!.decls);
+      }
+    // A link or button paints its background through its variables, its own hover colour left to the theme.
+    expect(own(state, owner, 'background', '#ff0000', 'go')?.decls).toEqual([
+      ['--so-btn-bg', '#ff0000'],
+      ['--so-btn-bg-hover', 'initial']
+    ]);
+    // Replacing its own background, as a button's second pick does.
+    const painted = setOwn(state, owner, 'go', 'background', '#00ff00');
+    expect(own(painted, owner, 'background', '#ff0000', 'go')).not.toBeNull();
+  });
+
+  it('waits for the save where another style of the same box could win, on either side of a shorthand', () => {
+    const { state, owner } = withBox();
+    const at = (s: ProjectState, property: string, value: StyleValue, nodeId = 'box') => own(s, owner, property, value, nodeId);
+    let s = setOwn(state, owner, 'box', 'borderBlockStart', '1px solid #000000');
+    expect(at(s, 'border', '2px solid #ff0000')).toBeNull();
+    expect(at(s, 'borderBlockEnd', '2px solid #ff0000')).not.toBeNull();
+    expect(at(s, 'radius', '4px')).not.toBeNull();
+    // A side is written after the whole border in its rule, and a size's rule after All sizes': it shows over either.
+    s = setOwn(state, owner, 'box', 'border', '1px solid #000000');
+    expect(at(s, 'borderInlineStart', '2px solid #ff0000')).not.toBeNull();
+    expect(at(s, 'border', '2px solid #ff0000')).not.toBeNull();
+    const side = { ...pick(s, owner, 'box'), partId: undefined, property: 'borderBlockStart', value: '6px solid #ff0000' };
+    expect(stylePreview({ ...side, scope: 'desktop' })).not.toBeNull();
+    // Not a size's whole border over a side for All sizes: the size's rule comes later.
+    s = setOwn(state, owner, 'box', 'border', '1px solid #000000', 'desktop');
+    expect(at(s, 'borderBlockStart', '2px solid #ff0000')).toBeNull();
+    s = setOwn(state, owner, 'box', 'radius', '2px');
+    expect(at(s, 'radiusEndEnd', '8px')).not.toBeNull();
+    s = setOwn(state, owner, 'box', 'radiusEndEnd', '0px');
+    expect(at(s, 'radius', '8px')).toBeNull();
+    expect(at(s, 'radiusStartStart', '8px')).not.toBeNull();
+    // The drawn underline is painted with background longhands, which the shorthand resets.
+    s = setOwn(state, owner, 'box', 'underlineReveal', 'shown');
+    expect(at(s, 'background', '#ff0000')).toBeNull();
+    // A hover background comes after the resting one, on a box and through a button's variables alike.
+    s = applyOperations(state, [
+      { type: 'node.setStyle', owner, nodeId: 'box', scope: 'base', property: 'background', value: '#000000', state: 'hover' },
+      { type: 'node.setStyle', owner, nodeId: 'go', scope: 'base', property: 'background', value: '#ff0000', state: 'hover' }
+    ]).state;
+    expect(at(s, 'background', '#ff0000')).toBeNull();
+    expect(at(s, 'background', '#ff0000', 'go')).toBeNull();
+    expect(at(s, 'shadow', 'none')).not.toBeNull();
+  });
+
+  it('paints a picture again under a background where the rule can carry one, as the stylesheet does', () => {
+    const { state, owner } = withBox();
+    const picture = { assetId: 'photo', fit: 'cover' };
+    (state.pages[owner.id].nodes.box as { styles?: object }).styles = { phone: { backgroundImage: picture } };
+    const paints = (show: StyleShow | null) => show?.decls.map(([k]) => k);
+    const painted = ['background', 'background-image', 'background-size', 'background-position', 'background-repeat'];
+    const show = own(state, owner, 'background', '#ff0000');
+    expect(paints(show)).toEqual(painted);
+    // Read back from one rule, a shorthand under longhands says nothing: the page compares what it shows instead.
+    expect(show).not.toHaveProperty('rule');
+    const saved = setOwn(state, owner, 'box', 'background', '#ff0000');
+    expect(
+      ruleDecls(saved, `.${show!.cls}`, null)
+        .filter(([k]) => painted.includes(k))
+        .map(([k, v]) => [k, v])
+    ).toEqual(show!.decls);
+    expect(own(state, owner, 'radius', '4px')).toHaveProperty('rule', null);
+    // A design's own picture on the part, under a placement's colour.
+    const m = managedHero();
+    const def = m.state.components[m.hero.definitionId];
+    const node = def.tree!.nodes[def.parts[m.part].nodeId] as { styles?: object };
+    node.styles = { ...node.styles, base: { backgroundImage: picture } };
+    expect(
+      paints(stylePreview({ ...pick(m.state, m.owner, m.hero.id), partId: m.part, property: 'background', value: '#ff0000' }))
+    ).toEqual(painted);
+  });
+
+  it('copies a border for a hovered secondary button where the stylesheet does', () => {
+    const { state, owner, hero } = withBox();
+    const edge = (property: string, value: StyleValue, nodeId: string) => own(state, owner, property, value, nodeId)?.edge;
+    expect(edge('border', '2px solid #ff0000', 'go')).toBe(true);
+    expect(edge('radius', '4px', 'go')).toBeUndefined();
+    expect(edge('border', '2px solid #ff0000', 'box')).toBeUndefined();
+    // A code part may draw a button.
+    expect(stylePreview(pick(state, owner, hero.id, { property: 'border', value: '2px solid #ff0000' }))?.edge).toBe(true);
+    const saved = setOwn(state, owner, 'go', 'border', '2px solid #ff0000');
+    const cls = pageNodeClass('go');
+    expect(ruleDecls(saved, `.${cls}:is(a, button).so-btn--secondary:where(:hover)`, null).map(([k, v]) => [k, v])).toEqual([
+      ['border', '2px solid #ff0000']
+    ]);
+  });
+
+  it('waits for the save where the component’s code marks a part of the box important', () => {
+    const { state, owner, hero } = heroPage();
+    const def = state.components[hero.definitionId];
+    const marked = (css: string): ProjectState => ({
+      ...state,
+      components: { ...state.components, [def.id]: { ...def, source: `${def.source}\n<style>.x{${css} !important}</style>` } }
+    });
+    const at = (s: ProjectState, property: string, value: StyleValue) => stylePreviewDecls(pick(s, owner, hero.id, { property, value }));
+    expect(at(marked('border-top-color:red'), 'border', '1px solid #000000')).toBeNull();
+    expect(at(marked('border-top-color:red'), 'borderBlockEnd', '1px solid #000000')).not.toBeNull();
+    expect(at(marked('border-top-left-radius:0'), 'radius', '4px')).toBeNull();
+    expect(at(marked('background-color:red'), 'background', '#000000')).toBeNull();
+    expect(at(marked('background-color:red'), 'shadow', 'none')).not.toBeNull();
+  });
+});
+
 describe('style preview: handed to its save', () => {
   function sink() {
     const calls: unknown[][] = [];
@@ -473,6 +622,33 @@ describe('style preview: handed to its save', () => {
   /** A pick as stylePreview gives one, of a part's styles. */
   const on = (r: typeof ref | null, d: Array<[string, string]> = decls): StyleShow | null =>
     r && { ref: r, target: `page:p/h/${r.partId}`, decls: d, base: [], times: 3, important: true, cls: `so-o-h-${r.partId}`, rule: null };
+
+  it('holds a background back while a picture of the element is still on its way', async () => {
+    const { calls } = sink();
+    const { state, owner } = withBox();
+    const at = (property: string, value: StyleValue | null, scope: StyleScope = 'base'): StylePick => ({
+      ...pick(state, owner, 'box'),
+      partId: undefined,
+      property,
+      value,
+      scope
+    });
+    let answer: (v: unknown) => void = () => {};
+    savePick(
+      'picture',
+      () => at('backgroundImage', { assetId: 'photo', fit: 'cover' } as unknown as StyleValue, 'phone'),
+      () => new Promise((r) => (answer = r))
+    );
+    expect(showPick('colour', at('background', '#ff0000'))).toBeNull();
+    expect(showPick('shadow', at('shadow', 'none'))).not.toBeNull();
+    answer({ ok: true, revision: 1 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(showPick('colour', at('background', '#ff0000'))).not.toBeNull();
+    endPick('colour');
+    endPick('shadow');
+    expect(calls.length).toBeGreaterThan(0);
+  });
 
   it('hands the pick to the revision its save made, and ends it when the save is refused or fails', async () => {
     const { calls } = sink();

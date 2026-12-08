@@ -13,13 +13,14 @@ import { SPACING_MEDIA } from './spacing.js';
  * the page owns): the declarations the saved stylesheet will give an element, written for the elements marked with the
  * pick's token (data-so-sp), as strong as the saved rule and right after the site's stylesheet, inside the media query
  * the pick was judged at, until the page shows the saved change.
- * { seq, token, desc, decls, base, times, important, cls, media, el (its <style>), until, landed, deadline, raf }
+ * { seq, token, desc, decls, base, times, important, cls, edge, media, el (its <style>), until, landed, deadline, raf }
  */
 const stylesShown = new Map();
 let styleTokens = 0;
 /**
- * What a pick can show, as the editor's lib/style-preview offers it: colour and type, and the box's layout, spacing,
- * size and resting transforms (a shift writes its axis's variable and the translate both axes make).
+ * What a pick can show, as the editor's lib/style-preview offers it: colour and type, the box's layout, spacing, size
+ * and resting transforms (a shift writes its axis's variable and the translate both axes make), and its background,
+ * borders, corners and shadow.
  */
 const STYLE_PREVIEW_PROPS = new Set([
   'color',
@@ -63,22 +64,58 @@ const STYLE_PREVIEW_PROPS = new Set([
   'translate',
   'scale',
   'rotate',
-  // A link's or button's colour, which it paints from (the generator's restingDecls).
+  'background',
+  // The longhands that paint a background's picture again, where the element can carry one.
+  'background-image',
+  'background-size',
+  'background-position',
+  'background-repeat',
+  'border',
+  'border-block-start',
+  'border-block-end',
+  'border-inline-start',
+  'border-inline-end',
+  'border-radius',
+  'border-start-start-radius',
+  'border-start-end-radius',
+  'border-end-start-radius',
+  'border-end-end-radius',
+  'box-shadow',
+  // A link's or button's colours, which it paints from (the generator's restingDecls).
   '--so-btn-fg',
+  '--so-btn-bg',
+  '--so-btn-bg-hover',
   // A clip shape dragged in the Inspector's shape editor.
   'clip-path'
 ]);
 /** The starting values a shift's rule has beneath every rule (styleFallbackCss): both axes at zero. */
 const STYLE_BASE_PROPS = new Set(['--_so-translate-x', '--_so-translate-y']);
 /** The properties a shorthand a pick may write sets, read one by one to compare: a computed shorthand may read either way. */
+const BORDER_PARTS = (edge) => ['width', 'style', 'color'].map((k) => `border-${edge}-${k}`);
+const BORDER_EDGES = ['block-start', 'block-end', 'inline-start', 'inline-end'];
 const STYLE_LONGHANDS = {
+  background: ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat'],
+  border: BORDER_EDGES.flatMap(BORDER_PARTS),
+  ...Object.fromEntries(BORDER_EDGES.map((e) => [`border-${e}`, BORDER_PARTS(e)])),
+  'border-radius': ['start-start', 'start-end', 'end-start', 'end-end'].map((c) => `border-${c}-radius`),
   gap: ['row-gap', 'column-gap'],
   'padding-block': ['padding-block-start', 'padding-block-end'],
   'padding-inline': ['padding-inline-start', 'padding-inline-end'],
   'margin-inline': ['margin-inline-start', 'margin-inline-end']
 };
-/** The longest value a pick may show: a clip shape's polygon of 24 points, written out, runs past the usual 300. */
-const STYLE_VALUE_MAX = { 'clip-path': 400 };
+/**
+ * The longest value a pick may show: a clip shape's polygon of 24 points, written out, runs past the usual 300, and so
+ * can a gradient of many stops.
+ */
+const STYLE_VALUE_MAX = {
+  'clip-path': 400,
+  background: 1000,
+  'background-image': 1000,
+  '--so-btn-bg': 1000,
+  '--so-btn-bg-hover': 1000
+};
+/** A function that would fetch something: no value a pick shows needs one, and a variable takes any text. */
+const STYLE_FETCHES = /\b(url|image|image-set|cross-fade|element)\s*\(/i;
 /** A value as the stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** OpenType features and variable axes (#4527), as shared/font-features writes them: quoted four-letter tags and numbers. */
@@ -111,7 +148,7 @@ function validStyleDecls(decls, props, max) {
     if (!props.has(prop) || typeof value !== 'string' || value.length > (STYLE_VALUE_MAX[prop] ?? 300)) return null;
     if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.
-    if (value.includes('/*') || value.includes('*/')) return null;
+    if (value.includes('/*') || value.includes('*/') || STYLE_FETCHES.test(value)) return null;
     if (window.CSS && CSS.supports && !CSS.supports(prop, value)) return null;
     out.push([prop, value]);
   }
@@ -180,12 +217,18 @@ function markStyle(p) {
  */
 const markOf = (p) => `[${STYLE_MARK}~="${p.token}"]`;
 function styleRule(p) {
-  const body = p.decls.map(([prop, value]) => `${prop}: ${value}${p.important ? ' !important' : ''};`).join(' ');
+  const write = ([prop, value]) => `${prop}: ${value}${p.important ? ' !important' : ''};`;
+  const body = p.decls.map(write).join(' ');
+  // A border where a secondary button may be drawn, again for it hovered, as the saved stylesheet writes it.
+  const borders = p.edge ? p.decls.filter(([prop]) => /^border(?!.*radius)/.test(prop)) : [];
+  const hover = borders.length
+    ? ` ${markOf(p).repeat(p.times)}:is(a, button).so-btn--secondary:where(:hover) { ${borders.map(write).join(' ')} }`
+    : '';
   // A shift's starting values beneath every rule, as the saved stylesheet writes them (styleFallbackCss).
   const base = p.base.length ? ` :where(${markOf(p)}) { ${p.base.map(([prop, value]) => `${prop}: ${value};`).join(' ')} }` : '';
   // Shown in the frame it is picked in, not eased there by the element's own transitions, so it is where it is
   // measured (the outline, the spacing handles) and the save takes over from it with nothing left moving.
-  return `@media ${p.media} {${base} ${markOf(p).repeat(p.times)} { ${body} } ${holdOf(p)} { transition: none !important; } }`;
+  return `@media ${p.media} {${base} ${markOf(p).repeat(p.times)} { ${body} }${hover} ${holdOf(p)} { transition: none !important; } }`;
 }
 /**
  * Put the picks' stylesheets right after the site's own stylesheet, in the order they were shown, when the page has
@@ -243,6 +286,7 @@ function showStyle(id, seq, m) {
     times,
     important: m.important,
     cls: m.cls,
+    edge: m.edge === true,
     rule: m.rule,
     media,
     el,

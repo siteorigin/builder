@@ -2332,6 +2332,7 @@ function Control({
               autoFocus={!literal}
               describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
               onSet={onSet}
+              onPreview={onPreview}
             >
               {(save) => (
                 <div className="style-piece-css">

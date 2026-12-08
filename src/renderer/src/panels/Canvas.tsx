@@ -2577,8 +2577,8 @@ export function Canvas() {
         if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
         const desc = descFor(pick.ref);
         if (!desc) return false;
-        const { decls, base, times, important, cls, rule } = pick;
-        sendStyle({ id, seq, desc, decls, base, times, important, cls, rule, media, ...(pointed ? { pointed: true } : {}) });
+        const { decls, base, times, important, cls, edge, rule } = pick;
+        sendStyle({ id, seq, desc, decls, base, times, important, cls, edge, rule, media, ...(pointed ? { pointed: true } : {}) });
         return true;
       },
       handoff: (id, seq, revision) => sendStyle({ id, seq, handoff: revision }),
