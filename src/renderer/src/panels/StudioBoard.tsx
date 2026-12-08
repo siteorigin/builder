@@ -46,6 +46,8 @@ import { holdBoardZoom } from '../lib/board-zoom';
 
 /** The narrowest a frame is drawn on screen. */
 const MIN_CARD = 180;
+/** A grid's least card at Fit all: smaller than a row's, so every column of a bounded grid fits a narrow board. */
+const MIN_GRID_CARD = 64;
 /** The smallest scale a frame is drawn at, so its words stay readable: fewer frames to a row rather than smaller ones. */
 const MIN_SCALE = 0.3;
 /** The room between frames, and round them. */
@@ -241,7 +243,7 @@ export function StudioBoard({
   const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
   const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
   const across = grid ? inner - ROW_HEAD - GAP : inner;
-  const fitCard = Math.min(viewport, Math.max(MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
+  const fitCard = Math.min(viewport, Math.max(grid ? MIN_GRID_CARD : MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
   const fitScale = Math.min(1, fitCard / viewport);
   const card = zoom === 'fit' ? fitCard : Math.round(viewport * zoom);
   const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
@@ -623,6 +625,7 @@ function BoardFrame({
         scale={scale}
         height={height}
         scheme={scheme}
+        grow
         prefix="studio-board"
         onClick={onChoose}
         forms

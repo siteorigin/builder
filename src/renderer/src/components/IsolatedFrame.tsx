@@ -20,7 +20,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { api } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
-import { STUDIO_SETTLE_MS, StudioLoads } from '@shared/studio';
+import { STUDIO_SETTLE_MS, StudioLoads, studioBoardFrameHeight, studioBoardMeasured, type StudioBoardMeasure } from '@shared/studio';
 import { Spinner } from './ui';
 
 /** How long a frame's preview gets to be prepared before it says it could not be. */
@@ -46,6 +46,7 @@ export function IsolatedFrame({
   forms = false,
   interactive = false,
   fit = false,
+  grow = false,
   onMeasured
 }: {
   spec: ComponentPreviewSpec;
@@ -68,6 +69,11 @@ export function IsolatedFrame({
   interactive?: boolean;
   /** Show only as much of the frame as the component fills, down to a floor (see above). */
   fit?: boolean;
+  /**
+   * A `fit` frame whose component is taller than `height` draws its page as tall as the component (to a bound,
+   * studioBoardFrameHeight), so none of it is cut off: the tallest the preview on screen has measured at this width.
+   */
+  grow?: boolean;
   /** Told how tall the component is at the editor's width, each time a `fit` frame measures it. */
   onMeasured?: (height: number) => void;
 }) {
@@ -78,6 +84,18 @@ export function IsolatedFrame({
   const [ready, setReady] = useState(false);
   /** How tall the component is in the frame, top margin included, as last measured (`fit`). */
   const [content, setContent] = useState<number | null>(null);
+  /**
+   * What the preview on screen has measured of the component (`grow`, studioBoardMeasured), by that preview's session
+   * and the width it was measured at: a new preview or another width starts again, and none of another preview's
+   * reports is ever counted.
+   */
+  const [tallest, setTallest] = useState<StudioBoardMeasure | null>(null);
+  const width = useRef(viewport);
+  width.current = viewport;
+  const base = useRef(height);
+  base.current = height;
+  /** The page's height as drawn now (`grow`), for what each measure was taken on. */
+  const drawn = useRef(height);
   const told = useRef(onMeasured);
   told.current = onMeasured;
   /** Measures the component again (`fit`), once its page is ready. */
@@ -150,6 +168,10 @@ export function IsolatedFrame({
     if (!session) return;
     let view: FrameView | null = null;
     let measure = '';
+    /** The board's page height when the latest measure was asked for: a reply from before a resize is not counted. */
+    let askedAt = base.current;
+    let askedOn = drawn.current;
+    let askedWide = width.current;
     const settle: Array<ReturnType<typeof setTimeout>> = [];
     setContent(null);
     remeasure.current = null;
@@ -160,9 +182,19 @@ export function IsolatedFrame({
       if (!m) return;
       view = viewAfter(m, view);
       if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === measure) {
-        const b = (m.payload as { report?: { preview?: { bounds?: { y: number; height: number } | null } } }).report?.preview?.bounds;
+        const report = (m.payload as { report?: { viewportWidth?: unknown; preview?: { bounds?: { y: number; height: number } | null } } })
+          .report;
+        const b = report?.preview?.bounds;
+        // Counted towards the page's growth only when the page was laid out at the frame's width now: a page measured
+        // before a new width reached it (Desktop to Phone) says nothing of the new width's height. The page's own width
+        // has no scrollbar (the preview bridge hides them in these frames), so it is the frame's, give or take a pixel's
+        // rounding on a display scaled by a fraction.
+        const at = typeof report?.viewportWidth === 'number' ? report.viewportWidth : null;
+        const now = width.current;
         if (b && b.height > 0) {
           setContent(Math.max(0, b.y) + b.height);
+          if (at !== null && Math.abs(at - now) <= 1 && askedWide === now && askedAt === base.current)
+            setTallest((was) => studioBoardMeasured(was, `${session}@${now}`, Math.max(0, b.y) + b.height, base.current, askedOn));
           told.current?.(Math.max(0, b.y) + b.height);
         }
         return;
@@ -174,6 +206,9 @@ export function IsolatedFrame({
         // Measured at once, and again as late pictures and fonts settle its height (Insert's live preview does the same).
         const ask = () => {
           measure = newSessionId();
+          askedAt = base.current;
+          askedOn = drawn.current;
+          askedWide = width.current;
           postToFrame(el.current, origin, session, 'inspect', { requestId: measure }, view);
         };
         ask();
@@ -205,7 +240,14 @@ export function IsolatedFrame({
     return () => clearInterval(again);
   }, [fit, trying, ready]);
 
-  // A new width or height lays the page out again (Desktop to Phone, a board resized): measured again once it has, and
+  // The page's height: the board's, or (`grow`) as tall as the component measured on the page shown, at this width.
+  // A board whose page height changed (a zoom, a resize) keeps what it measured at this width, so a tall card does not
+  // fall short and grow back.
+  const measured = grow && fit && tallest?.preview === `${session}@${viewport}` ? tallest.height : null;
+  const page = grow ? studioBoardFrameHeight(height, measured) : height;
+  drawn.current = page;
+
+  // A new width or height (its own growth included) lays the page out again (Desktop to Phone, a board resized): measured again once it has, and
   // once more as what reflowed settles, so the fitted height follows rather than keeping the last layout's.
   useEffect(() => {
     if (!fit) return;
@@ -215,10 +257,10 @@ export function IsolatedFrame({
       clearTimeout(soon);
       clearTimeout(later);
     };
-  }, [fit, viewport, height]);
+  }, [fit, viewport, height, page]);
 
   // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
-  const whole = height * scale;
+  const whole = page * scale;
   const shownHeight = fit
     ? content && ready && !problem
       ? Math.min(whole, Math.max(FIT_FLOOR, Math.ceil(content * scale)))
@@ -247,7 +289,7 @@ export function IsolatedFrame({
           src={shown.src}
           tabIndex={interactive ? undefined : -1}
           sandbox={forms ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts allow-same-origin'}
-          style={{ width: viewport, height, transform: `scale(${scale})`, colorScheme: scheme }}
+          style={{ width: viewport, height: page, transform: `scale(${scale})`, colorScheme: scheme }}
         />
       )}
       {problem ? (
