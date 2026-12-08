@@ -64,6 +64,8 @@ import {
 } from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
+import { lockedAt } from '@engine/locks';
+import { pageContainerReached } from '@shared/scroll-motion';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
 /** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
@@ -522,6 +524,31 @@ export function selectionTakesBackground(state: ProjectState, target: SelectionT
   if (!r?.def) return false;
   const list = placementStyleControls(r.def, target!.partId ?? 'root', codeTakesOverrides(r.def));
   return list === undefined || !!list?.includes('backgroundImage');
+}
+
+/**
+ * Whether the selection is a container that can rise with the page's scroll (#5055): an ordinary container of a page,
+ * reached from its top level through containers alone, that neither it nor anything around it has locked. Only then
+ * does a run take node.setScrollMotion; the engine still checks a send (an entrance it already has, say).
+ */
+export function selectionTakesScrollMotion(state: ProjectState, target: SelectionTarget | null | undefined): boolean {
+  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page') return false;
+  const r = resolve(state, target);
+  return !!r && r.node.kind === 'element' && pageContainerReached(r.tree, r.node.id) && !lockedAt(r.tree, r.node.id);
+}
+
+/**
+ * Why a batch's scroll motion is refused, or null: it is the selected container's alone, so one sent with nothing
+ * selected, or for another node, is outside the run's reach. Whether that container can take it is the engine's to say.
+ */
+export function scrollMotionRefusal(ops: ReadonlyArray<{ type: string }>, target: SelectionTarget | null | undefined): string | null {
+  const sent = ops.filter((o) => o.type === 'node.setScrollMotion') as unknown as Array<{ owner: OwnerRef; nodeId: string }>;
+  if (!sent.length) return null;
+  if (!target || target.nested || target.owner.kind !== 'page')
+    return 'Scroll motion is set on a selected container of a page: select the container first.';
+  return sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId)
+    ? null
+    : 'Scroll motion is set on the selected container only.';
 }
 
 export function selectionTools(

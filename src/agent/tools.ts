@@ -290,6 +290,8 @@ import {
   selectionHasList,
   selectionTakesBackground,
   selectionTools,
+  selectionTakesScrollMotion,
+  scrollMotionRefusal,
   type SelectionTarget
 } from './selection';
 import {
@@ -1176,7 +1178,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.setLocked',
   // The site's motion style is set with the rest of the site's styles, through update_site_brand (#3499).
   'token.setMotion',
-  // Scroll motion is set by the author for now (#5051): the assistant neither offers nor sends it.
+  // Scroll motion (#5051) is offered only for one eligible selected container (selectionTakesScrollMotion), through the
+  // run's tools; every other run, layouts included, never sees it.
   'node.setScrollMotion',
   // How a font loads for visitors is the author's to choose in Site styles (#4528).
   'token.setFontDisplay',
@@ -1435,12 +1438,13 @@ function offeredOperations(
   only?: ReadonlySet<OperationType>,
   layout?: 'entry' | 'row',
   ownerless = false,
-  focused = false
+  focused = false,
+  scrollMotion = false
 ) {
   const schemas = (Object.keys(OPERATION_SCHEMAS) as OperationType[])
     .filter(
       (t) =>
-        !NEVER_OFFERED.has(t) &&
+        (!NEVER_OFFERED.has(t) || (scrollMotion && t === 'node.setScrollMotion')) &&
         (codeEnabled || !CODE_OPERATIONS.has(t)) &&
         (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) &&
         (!only || only.has(t))
@@ -1509,6 +1513,8 @@ export function toolDefinitions(
     operations?: ReadonlySet<OperationType>;
     layout?: 'entry' | 'row';
     focused?: boolean;
+    /** The selection is a container that can rise with the scroll (selectionTakesScrollMotion): the operation is offered. */
+    scrollMotion?: boolean;
   } = {}
 ): ToolDefinition[] {
   const codeEnabled = opts.codeEnabled ?? true;
@@ -1520,7 +1526,7 @@ export function toolDefinitions(
         name === 'apply_operations'
           ? TOOL_ARGS.apply_operations.extend({
               operations: z
-                .array(offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout, false, opts.focused))
+                .array(offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout, false, opts.focused, opts.scrollMotion))
                 .min(1)
                 .max(MAX_BATCH_OPERATIONS)
             })
@@ -2761,7 +2767,12 @@ function runTools(opts: {
       focused
     };
   }
-  const general = toolDefinitions({ codeEnabled, definitionOps });
+  // Scroll motion's operation is in the schema only while the selection is a container that can take it (#5055).
+  const general = toolDefinitions({
+    codeEnabled,
+    definitionOps,
+    scrollMotion: !!selection && selectionTakesScrollMotion(state, selection)
+  });
   // Words found and replaced across the site: a run gets them only when the request asks, whatever its window.
   const content = opts.contentRequest ? contentTools() : [];
   // An installed theme component the run needs a newer version of is updated first: offered while there is one this run
@@ -4864,9 +4875,10 @@ async function runTool(
         const r = contentModeBatchRefusal(state, ops, locked.message);
         return toolError('SCOPE_MISMATCH', r.message, { recoverable: r.recoverable, details: CONTENT_MODE_DETAILS });
       }
-      // Scroll motion is the author's for now (#5051): refused, after Content mode's own refusal, before anything of the batch (a font it names) is fetched.
-      if (ops.some((o) => o.type === 'node.setScrollMotion'))
-        return toolError('SCOPE_MISMATCH', 'Scroll motion is set by the author, outside the assistant.', { recoverable: true });
+      // Scroll motion (#5051, #5055) is the selected container's alone: after Content mode's own refusal, before anything of
+      // the batch (a font it names) is fetched. The engine still refuses a locked, ineligible or entrance-holding target.
+      const motion = scrollMotionRefusal(ops, host.selection?.() ?? null);
+      if (motion) return toolError('SCOPE_MISMATCH', motion, { recoverable: true });
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
