@@ -209,11 +209,20 @@ describe('a check made in a worker (#4280)', () => {
 
   it('reads comments out in one pass, however many are never closed', () => {
     expect(withoutComments(`a<!-- x -->b/* y */c// z\nd 'https://e.com/f' g`)).toBe(`a b c d 'https://e.com/f' g`);
-    expect(withoutComments(`a<!-- never closed import './x.js'`)).toBe('a ');
+    // A start no end follows is text: what comes after it is still read.
+    expect(withoutComments(`a<!-- never closed import './x.js'`)).toBe(`a<!-- never closed import './x.js'`);
+    expect(withoutComments(`const marker = '<!--'; import Card from './Card.svelte'; // end`)).toBe(
+      `const marker = '<!--'; import Card from './Card.svelte';  `
+    );
+    // An end never overlaps its start.
+    expect(withoutComments(`a<!--->b-->c /*/ d */e`)).toBe('a c  e');
     const code = `<script>\n\timport Card from './Card.svelte';\n// import Old from './Old.svelte';\n\tconst s = '${'<!--/*'.repeat(13_000)}';\n</script>\n`;
     const started = performance.now();
     expect(checkSnapshot(code, { modules }).modules).toEqual([[`${CUSTOM}/Card.svelte`, true]]);
     expect(performance.now() - started).toBeLessThan(500);
+    // An import after a start that never closes is still asked about.
+    const after = `<script>\n\tconst marker = '<!--';\n\timport Card from './Card.svelte';\n</script>\n\n<Card />\n`;
+    expect(checkSnapshot(after, { modules }).modules).toEqual([[`${CUSTOM}/Card.svelte`, true]]);
   });
 
   it('uses what a worker answers, and checks here an answer of the wrong shape', async () => {

@@ -72,20 +72,27 @@ const COMMENT_START = /<!--|\/\*|\/\//g;
 
 /**
  * The code without its comments, which import nothing, so their text is never asked about: an HTML one in the markup,
- * a block or line one in the code (a `//` after a colon, a URL's, starts none). Read once through: a comment never
- * closed ends the code. One cut wrongly hides an import, which the check then asks about unanswered: it is made in the
- * main process.
+ * a block or line one in the code (a `//` after a colon, a URL's, starts none). Read once through: a start no end
+ * follows (`'<!--'` in a string) is text, and so is every later start of its kind, since no end follows those either.
+ * One cut wrongly hides an import, which the check then asks about unanswered: it is made in the main process.
  */
 export function withoutComments(code: string): string {
   let out = '';
   let from = 0;
+  const unclosed = new Set<string>();
   const starts = new RegExp(COMMENT_START);
   for (let m = starts.exec(code); m; m = starts.exec(code)) {
-    if (m[0] === '//' && code[m.index - 1] === ':') continue;
-    const end = code.indexOf(COMMENT_ENDS[m[0]], m.index + m[0].length);
+    const open = m[0];
+    if (unclosed.has(open) || (open === '//' && code[m.index - 1] === ':')) continue;
+    const end = code.indexOf(COMMENT_ENDS[open], m.index + open.length);
+    // A line comment on the last line runs to the end of the code.
+    if (end < 0 && open !== '//') {
+      unclosed.add(open);
+      continue;
+    }
     out += `${code.slice(from, m.index)} `;
     if (end < 0) return out;
-    from = starts.lastIndex = end + COMMENT_ENDS[m[0]].length;
+    from = starts.lastIndex = end + COMMENT_ENDS[open].length;
   }
   return out + code.slice(from);
 }
