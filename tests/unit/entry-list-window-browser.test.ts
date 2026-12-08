@@ -470,5 +470,12 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     await expect.poll(() => page.locator('.entry-list').count()).toBe(0);
     await so('close');
     await expect.poll(() => page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
+    // So does one opened while another view covers the list, kept as it was: shown again after, the list starts afresh.
+    await page.getByRole('radio', { name: /^Published/ }).click();
+    await setHidden(true);
+    await so('open', id(100));
+    await so('close');
+    await setHidden(false);
+    await expect.poll(() => page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
   });
 });

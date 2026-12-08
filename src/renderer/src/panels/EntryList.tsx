@@ -99,6 +99,11 @@ let left: {
   entryId: string | null;
   view?: { entryId: string | null; top: number; scroll: number };
 } | null = null;
+// A covered list's place is for showing it again as it was: an entry opened meanwhile (the command menu, the sidebar, a
+// new entry made) is shown by the list starting afresh, never under a find or filter that may leave it out.
+useStore.subscribe((s, prev) => {
+  if (left?.view && s.post && s.post !== prev.post) left = null;
+});
 
 /**
  * A collection's entries in the Content workspace's main area while none is open: the sidebar's list made roomy, with
