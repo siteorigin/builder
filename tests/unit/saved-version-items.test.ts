@@ -213,19 +213,19 @@ describe('restoring one item of a saved version (#4619)', () => {
       s,
       'Collections',
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_a', title: 'Post A', publishedAt: '2026-11-01', body: ['A.'] },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_b', title: 'Post B', publishedAt: '2026-11-02', body: ['B.'] },
-      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_b', 'en_a'] },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_posta', title: 'Post A', publishedAt: '2026-11-01', body: ['A.'] },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_postb', title: 'Post B', publishedAt: '2026-11-02', body: ['B.'] },
+      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_postb', 'en_posta'] },
       { type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation,
       { type: 'entry.create', collectionId: 'news', entryId: 'en_news', title: 'News post', publishedAt: '2026-11-03', body: ['N.'] }
     );
     const saved = await ok(s.saveVersion('V1'));
-    await edit(s, 'Remove A', { type: 'entry.remove', collectionId: 'posts', entryId: 'en_a' });
+    await edit(s, 'Remove A', { type: 'entry.remove', collectionId: 'posts', entryId: 'en_posta' });
     await edit(s, 'Remove news', { type: 'collection.remove', collectionId: 'news' });
-    expect(s.state.collections.posts.settings.entryOrder).toEqual(['en_b']);
+    expect(s.state.collections.posts.settings.entryOrder).toEqual(['en_postb']);
 
     const { review } = await ok(s.reviewVersion(saved.id!));
-    const a = item(review, entryPath('posts', 'en_a'))!;
+    const a = item(review, entryPath('posts', 'en_posta'))!;
     expect(a).toMatchObject({ kind: 'entry', status: 'back', current: null });
     expect(a.problem).toBeUndefined();
     const news = item(review, entryPath('news', 'en_news'))!;
@@ -234,8 +234,8 @@ describe('restoring one item of a saved version (#4619)', () => {
     const refused = await s.restoreVersionItem(saved.id!, review!.revision, news);
     expect(refused).toMatchObject({ ok: false, message: expect.stringMatching(/^“News post” can’t be restored on its own\./) });
     await ok(s.restoreVersionItem(saved.id!, review!.revision, a));
-    expect(s.state.collections.posts.entries.en_a.title).toBe('Post A');
-    expect(s.state.collections.posts.settings.entryOrder).toEqual(['en_b', 'en_a']);
+    expect(s.state.collections.posts.entries.en_posta.title).toBe('Post A');
+    expect(s.state.collections.posts.settings.entryOrder).toEqual(['en_postb', 'en_posta']);
     expect(s.state.collections.news).toBeUndefined();
   });
 
