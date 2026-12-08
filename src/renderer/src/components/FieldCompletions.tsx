@@ -14,6 +14,8 @@ import { colorOf } from './project-completions';
 /** A line of a field of code and the space above the first, as CodePaint draws them. */
 const LINE = 18;
 const PAD = 8;
+/** The list's tallest, as primitives.css draws it (.field-completions). */
+const LIST_HEIGHT = 10 * 22 + 8;
 /** The list's widest, as primitives.css draws it (.field-completions). */
 const LIST_WIDTH = 420;
 /** The most entries listed: the rest are reached by typing more of the name. */
@@ -31,9 +33,11 @@ interface Option {
 interface Open {
   from: number;
   to: number;
+  /** Below the caret's line, from the box's top; or above it, from the box's bottom, when there is no room below. */
+  top?: number;
+  bottom?: number;
   options: Option[];
   active: number;
-  top: number;
   left: number;
 }
 
@@ -78,7 +82,7 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       if (spot.kind === 'variable') {
         // What the field declares as it stands is the field's own: the saved Custom CSS is the site's older copy of it.
         // Its variables may read the site's, and the site's may read its: both are followed together.
-        const drafted = new Map(declaredVariables(text).filter(([name]) => name !== typed));
+        const drafted = new Map(declaredVariables(text));
         const values = new Map(variables.filter((v) => v.source !== 'Custom CSS').map((v) => [v.name, v.value]));
         for (const [name, value] of drafted) values.set(name, value);
         const memo = new Map<string, string | null>();
@@ -86,7 +90,10 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
           const detail = resolveValue(value, values, new Set([label]), memo);
           return { label, detail, source, swatch: colorOf(detail) };
         };
-        const own = [...drafted].map(([name, value]) => option(name, value, 'Custom CSS'));
+        // The name being declared is not offered to itself; one being read still is, and still counts for the others.
+        const own = [...drafted]
+          .filter(([name]) => !(spot.declaring && name === typed))
+          .map(([name, value]) => option(name, value, 'Custom CSS'));
         const site = variables
           .filter((v) => v.source !== 'Custom CSS' && !drafted.has(v.name))
           .map((v) => option(v.name, v.value, v.source));
@@ -129,9 +136,20 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         to: spot.to,
         options: list,
         active: 0,
-        top: r.top - b.top + PAD + before.length * LINE - el.scrollTop + 2,
+        ...place(r.top - b.top + PAD + (before.length - 1) * LINE - el.scrollTop, b),
         left: Math.min(room, Math.max(0, r.left - b.left + padLeft + column * charWidth(el) - el.scrollLeft - 22))
       });
+    };
+
+    /** Below the line starting at `line` (in the box), or above it when what scrolls the field has no room below. */
+    const place = (line: number, b: DOMRect): { top?: number; bottom?: number } => {
+      let view: Element | null = el.parentElement;
+      while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
+      const v = view?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+      const below = v.bottom - (b.top + line + LINE);
+      const above = b.top + line - v.top;
+      if (below < LIST_HEIGHT && above > below) return { bottom: b.height - line + 2 };
+      return { top: line + LINE + 2 };
     };
 
     const accept = (i: number) => {
@@ -179,17 +197,19 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         // Only the list hears it: the field's Enter, and Escape's discard or the dialog's close, are not run.
         e.stopPropagation();
       };
-      // Only the plain keys: Shift+arrows still select text, and Shift+Tab still leaves the field.
+      // Any Escape puts the list away and goes no further, so it never discards the draft as well.
+      if (e.key === 'Escape') {
+        spend();
+        escaping = true;
+        close();
+        return;
+      }
+      // Otherwise only the plain keys: Shift+arrows still select text, and Shift+Tab still leaves the field.
       const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
       if (!plain) return;
       if (e.key === 'ArrowDown') (spend(), move(o.active + 1));
       else if (e.key === 'ArrowUp') (spend(), move(o.active - 1));
       else if (e.key === 'Enter' || e.key === 'Tab') (spend(), accept(o.active));
-      else if (e.key === 'Escape') {
-        spend();
-        escaping = true;
-        close();
-      }
     };
     const released = (e: KeyboardEvent) => {
       if (e.key === 'Escape') escaping = false;
@@ -257,7 +277,13 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
   return (
     <span ref={host} className="field-completions-host">
       {open && (
-        <ul className="field-completions" role="listbox" id={listId} aria-label="Suggestions" style={{ top: open.top, left: open.left }}>
+        <ul
+          className="field-completions"
+          role="listbox"
+          id={listId}
+          aria-label="Suggestions"
+          style={{ top: open.top, bottom: open.bottom, left: open.left }}
+        >
           {open.options.map((o, i) => (
             <li key={o.label} id={`${listId}-${i}`} role="option" aria-selected={i === open.active} data-index={i}>
               {o.swatch && <span className="field-completions-swatch" style={{ background: o.swatch }} aria-hidden="true" />}

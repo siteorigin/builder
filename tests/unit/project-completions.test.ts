@@ -77,6 +77,14 @@ describe('where the caret is', () => {
     // Not a custom property's value, nor an at-rule's condition.
     expect(spot('css', '.a { --example: .b| }')).toBeNull();
     expect(spot('css', '@supports (foo: .b|) {}')).toBeNull();
+    // An at-rule's block holds selectors again.
+    expect(spot('css', '@media (width > 600px) { .ca|rd {} }')).toMatchObject({ kind: 'class', from: 26 });
+    expect(spot('css', '@supports (display: grid) { .ca| }')).toMatchObject({ kind: 'class' });
+    // One long line costs no more than a short one.
+    const long = `.a { --message: "${'a'.repeat(50000)}|" }`;
+    const started = performance.now();
+    expect(spot('css', long)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(200);
     expect(spot('css', '.a { margin: 0.|5 }')).toBeNull();
     expect(spot('css', '.a { background: url(a.|png) }')).not.toMatchObject({ kind: 'class' });
   });
@@ -89,6 +97,11 @@ describe('where the caret is', () => {
     expect(spot('svelte', "<div class=\"a {on ? 'b|' : ''}\"></div>")).toEqual({ kind: 'none' });
     // Braces of its own inside the expression do not end it.
     expect(spot('svelte', '<div class="a { ({ x: 1 }).x ? ac| : b }"></div>')).toEqual({ kind: 'none' });
+    // Nor do braces in the expression's strings.
+    expect(spot('svelte', `<div class="a {ok ? '}' : ac|}"></div>`)).toEqual({ kind: 'none' });
+    expect(spot('svelte', `<div class="a {ok ? '{' : ''} ca|rd"></div>`)).toMatchObject({ kind: 'class', where: 'markup' });
+    // An attribute's own `>` does not end the tag.
+    expect(spot('svelte', '<div title="1 > 0" class:|></div>')).toMatchObject({ kind: 'class', where: 'markup' });
     // `class:` with no name yet, on a line of its own in a tag over several lines.
     expect(spot('svelte', '<div\n\tid="x"\n\tclass:|\n></div>')).toMatchObject({ kind: 'class', where: 'markup' });
     expect(spot('svelte', '<div id="|"></div>')).toBeNull();
@@ -112,6 +125,7 @@ describe('where the caret is', () => {
     // A bare @import is no import, and a caret before a quote is not inside its string.
     expect(spot('css', '@import |')).toBeNull();
     expect(spot('css', '@import |"https://example.com/a.css";')).toBeNull();
+    expect(spot('css', '@import url(|  "https://cdn.example.com/x.css");')).toEqual({ kind: 'none' });
     expect(spot('css', '.a { background: url(|"https://example.com/a.png") }')).toEqual({ kind: 'none' });
     // A template naming a file, but not one with an expression on a later line.
     expect(spot('ts', 'import(`./|a.js`);')).toMatchObject({ kind: 'path', full: './a.js' });
@@ -137,6 +151,10 @@ describe('the site’s variables', () => {
       ['--d', 'red']
     ]);
     // A string's own semicolons and names are its text.
+    expect(declaredVariables(':root { --i: url(data:image/png;base64,AA); --b: 1 }')).toEqual([
+      ['--i', 'url(data:image/png;base64,AA)'],
+      ['--b', '1']
+    ]);
     expect(declaredVariables(':root { --a: "x; --fake: red"; --b: 1 }')).toEqual([
       ['--a', '"x; --fake: red"'],
       ['--b', '1']
@@ -164,6 +182,12 @@ describe('the site’s variables', () => {
       ['--accent', 'var(--brand, red)']
     ]);
     expect(resolveValue('var(--accent)', chained)).toBe('red');
+    // A variable in a loop is invalid, its own fallback too: the reader's fallback is used.
+    const cyclic = new Map([
+      ['--a', 'var(--a, red)'],
+      ['--b', 'var(--a, blue)']
+    ]);
+    expect(resolveValue('var(--b)', cyclic)).toBe('blue');
     // A bracket in a fallback's string does not end it.
     expect(resolveValue('var(--missing, "a)b")', vars)).toBe('"a)b"');
   });
@@ -176,6 +200,10 @@ describe('the site’s variables', () => {
     expect(resolveValue('var(--v3)', vars, new Set(), memo)).toBe('red red red red red red red red');
     // Too long to show: as written.
     expect(resolveValue('var(--v30)', vars, new Set(), memo)).toBe('var(--v30)');
+    // A chain that comes to nothing is followed once too.
+    const missing = new Map([['--v0', 'var(--missing)']]);
+    for (let i = 1; i <= 30; i++) missing.set(`--v${i}`, `var(--v${i - 1}) var(--v${i - 1})`);
+    expect(resolveValue('var(--v30)', missing)).toBe('var(--v30)');
     expect(performance.now() - started).toBeLessThan(200);
   });
 

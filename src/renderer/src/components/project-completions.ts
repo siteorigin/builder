@@ -109,8 +109,8 @@ function classes(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: '
 /**
  * The completion source: an answer where the caret is somewhere the project completes (null when it has nothing to
  * offer there, such as an outside address), and undefined anywhere else, for TypeScript to answer. With `typescript`,
- * a script's import of a module by name (`svelte/store`, `$app/state`, a package) is TypeScript's: it knows every
- * module the project can reach by name, and their paths within.
+ * a script's import of a module by a name no declared package starts (`svelte/store`, `$app/state`, a package's own
+ * path) is TypeScript's: it knows every module the project can reach by name, and their paths within.
  */
 export function projectCompletions(hints: () => ProjectHints | null, { typescript = false }: { typescript?: boolean } = {}) {
   return (ctx: CompletionContext): CompletionResult | null | undefined => {
@@ -127,12 +127,14 @@ export function projectCompletions(hints: () => ProjectHints | null, { typescrip
       if (!ctx.explicit && spot.where === 'markup' && spot.from === ctx.pos && quote !== '"' && quote !== "'") return null;
       return classes(ctx, spot, got.index, got.importer);
     }
-    if (typescript && spot.host === 'script' && spot.typed && !/^[.#]/.test(spot.typed)) return undefined;
     const options = pathOptions(spot, got.index, got.importer).map((o): Completion => ({
       label: o.label,
       detail: o.detail,
       type: o.kind === 'package' ? 'namespace' : 'text'
     }));
+    // A name no declared package starts is left to TypeScript, which knows the rest (`svelte/store`, a package's paths).
+    const bare = typescript && spot.host === 'script' && spot.typed && !/^[.#]/.test(spot.typed);
+    if (bare && !options.some((o) => o.label.startsWith(spot.typed))) return undefined;
     return options.length ? { from: spot.from, to: spot.to, options } : null;
   };
 }

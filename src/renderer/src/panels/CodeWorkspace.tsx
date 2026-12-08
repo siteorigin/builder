@@ -9,6 +9,7 @@
  * outside editor would (see @shared/code-workspace). Opening another file, or closing, asks about unsaved work first.
  * New files of the project's own are made from the file list, and the open one renamed or moved to the Trash (#1873).
  */
+import { staleProjectIndex } from '../lib/project-index';
 import './CodeWorkspace.css';
 import {
   useCallback,
@@ -187,6 +188,8 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
     if (mine !== listed.current) return;
     setFiles(next);
     setLoadingFiles(false);
+    // The editors' completions offer the same files.
+    staleProjectIndex();
   }, [opening]);
   useEffect(() => {
     if (!dev) return;

@@ -13,7 +13,7 @@ import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import type { ProjectState } from '@shared/types';
 import { tokenVarNames } from '@shared/styles';
-import { getTheme } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { tokenDeclarations } from '@generator/tokens';
 
 /** Where the caret is, for the project's completions. */
@@ -101,12 +101,23 @@ function stringSpot(state: EditorState, node: SyntaxNode, pos: number) {
   return { from, to, typed: text, full: state.sliceDoc(from, to) };
 }
 
+/** Whether the caret is in an at-rule's condition (`@media (…)`, `@supports (…)`), not in the block that follows it. */
+function inPrelude(node: SyntaxNode, back: string): boolean {
+  for (let n: SyntaxNode | null = node; n; n = n.parent) {
+    if (n.name === 'Block') return false;
+    if (/Statement$/.test(n.name) || n.name === 'AtRule') return true;
+  }
+  // Parsed as nothing yet: an at-rule whose block has not started.
+  return /@[\w-]+\b[^{};]*$/.test(back);
+}
+
 /** How far back a statement is read for what the caret is in: a declaration or call split over lines. */
 const LOOK_BACK = 2000;
 
 function cssSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionSpot | null {
   const line = state.doc.lineAt(pos);
-  const before = state.sliceDoc(line.from, pos);
+  // Bounded, so a long minified line costs no more than a short one.
+  const before = state.sliceDoc(Math.max(line.from, pos - LOOK_BACK), pos);
   const back = state.sliceDoc(Math.max(0, pos - LOOK_BACK), pos);
   // What a string holds is text, not a name: `content: "var(--x)"`. Only an `@import`'s string names something.
   const inString = !!ancestor(node, 'StringLiteral') && !ancestor(node, 'ImportStatement');
@@ -127,23 +138,14 @@ function cssSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionS
     const host: PathHost = m[0].startsWith('@') ? 'import' : 'url';
     const quote = m[1] || m[2];
     // The caret before a quote: what follows is a string of its own, not this path's rest.
-    if (!quote && /^["']/.test(state.sliceDoc(pos, pos + 1))) return { kind: 'none' };
+    if (!quote && /^\s*["']/.test(state.sliceDoc(pos, pos + 200))) return { kind: 'none' };
     const rest = after(state, pos, quote ? new RegExp(`^[^${quote}\\n]*`) : /^[^)\s;"']*/);
     return { kind: 'path', from: pos - m[3].length, to: pos + rest, typed: m[3], full: m[3] + state.sliceDoc(pos, pos + rest), host };
   }
   // A class in a selector: after a combinator, a tag (`button.`, `h1.`) or another class (`.card.`), never in a number
-  // (`0.5`), a value, a string or an at-rule's condition.
-  m = /(?:^|[\s,>+~(&*\]})]|[a-zA-Z][\w-]*|\.-?[_a-zA-Z][\w-]*)\.(-?[_a-zA-Z][\w-]*|)$/.exec(before);
-  const excluded = [
-    'Declaration',
-    'StringLiteral',
-    'ParenthesizedContent',
-    'CallLiteral',
-    'ParenthesizedValue',
-    'SupportsStatement',
-    'MediaStatement'
-  ];
-  if (m && !ancestor(node, excluded) && !/@(?:supports|media|container)\b[^{]*$/.test(back)) {
+  // (`0.5`), a value, a string or an at-rule's condition (an at-rule's block holds selectors again).
+  m = /(?:^|[\s,>+~(&*\]})]|[a-zA-Z][\w-]*|\.-?[_a-zA-Z][\w-]*)\.(-?[_a-zA-Z][\w-]*|)$/.exec(before.slice(-200));
+  if (m && !ancestor(node, ['Declaration', 'StringLiteral', 'ParenthesizedContent', 'CallLiteral']) && !inPrelude(node, back)) {
     return { kind: 'class', from: pos - m[1].length, to: pos + after(state, pos, /^[\w-]*/), where: 'selector' };
   }
   return null;
@@ -160,6 +162,22 @@ function scriptSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
   return spot ? { kind: 'path', ...spot, host: 'script' } : { kind: 'none' };
 }
 
+/** How deep in `{…}` expressions the end of a class attribute's text is, braces in the expressions' strings aside. */
+function expressionDepth(text: string): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+    } else if (depth && (ch === '"' || ch === "'" || ch === '`')) quote = ch;
+    else if (ch === '{') depth++;
+    else if (ch === '}') depth = Math.max(0, depth - 1);
+  }
+  return depth;
+}
+
 function markupSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionSpot | null {
   const target = ancestor(node, 'DirectiveTarget');
   if (target?.parent?.name === 'DirectiveClass') return { kind: 'class', from: target.from, to: target.to, where: 'markup' };
@@ -174,14 +192,12 @@ function markupSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
     const before = state.sliceDoc(start, pos);
     // Inside an expression (`class="card {active ? 'on' : ''}"`), however deeply its own braces nest: what it holds is
     // the script's, not a class list.
-    let depth = 0;
-    for (const ch of before) depth = ch === '{' ? depth + 1 : ch === '}' ? Math.max(0, depth - 1) : depth;
-    if (depth) return { kind: 'none' };
+    if (expressionDepth(before)) return { kind: 'none' };
     const word = /[^\s"'{}]*$/.exec(before)?.[0] ?? '';
     return { kind: 'class', from: pos - word.length, to: pos + after(state, pos, /^[^\s"'{}]*/), where: 'markup' };
   }
   // `class:` typed with no name after it yet, in a tag that may run over several lines.
-  const m = /<[\w:-][^<>]*\sclass:([\w-]*)$/.exec(state.sliceDoc(Math.max(0, pos - LOOK_BACK), pos));
+  const m = /<[\w:-](?:[^<>"']|"[^"]*"|'[^']*')*\sclass:([\w-]*)$/.exec(state.sliceDoc(Math.max(0, pos - LOOK_BACK), pos));
   if (m) return { kind: 'class', from: pos - m[1].length, to: pos + after(state, pos, /^[\w-]*/), where: 'markup' };
   return null;
 }
@@ -204,8 +220,13 @@ export function completionSpot(state: EditorState, pos: number): CompletionSpot 
 
 /** Text with its comments and what its strings hold blanked out, the same length, so offsets still point into it. */
 const masked = (css: string) =>
-  css.replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (m) =>
-    m.startsWith('/*') ? m.replace(/[^\n]/g, ' ') : m[0] + m.slice(1, -1).replace(/[^\n]/g, ' ') + m.slice(-1)
+  css.replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\burl\([^"')]*\)/gi, (m) =>
+    m.startsWith('/*')
+      ? m.replace(/[^\n]/g, ' ')
+      : // An unquoted url() (`url(data:image/png;base64,…)`) is one token, its semicolons included.
+        m[0] === '"' || m[0] === "'"
+        ? m[0] + m.slice(1, -1).replace(/[^\n]/g, ' ') + m.slice(-1)
+        : m.slice(0, 4) + m.slice(4, -1).replace(/[^\n]/g, ' ') + ')'
   );
 
 /** The custom properties a stylesheet declares, in order, with their values (a string in a value kept whole). */
@@ -232,10 +253,21 @@ function closing(text: string, open: number): number {
 /** The longest value shown: one that grows past it (variables that each read the last twice) is shown as written. */
 const LONGEST_VALUE = 400;
 
+/** What following variables shares: what each came to, those found in a loop, and how much work is left. */
+interface Following {
+  memo: Map<string, string | null>;
+  looped: Set<string>;
+  work: number;
+}
+
+/** How many variables one value may follow before it is shown as written. */
+const MOST_WORK = 2000;
+
 /**
  * `value` with each `var()` it reads replaced by that variable's value, followed as far as it goes. A variable that is
- * unknown, or reads itself round a loop, takes the fallback given where it is read, as a browser does; with none, it is
- * left as written. Each variable is followed once (`memo`), and a value that grows too long stops being followed.
+ * unknown, or part of a loop (which makes every variable in it invalid, as a browser has it), takes the fallback given
+ * where it is read; with none, it is left as written. Each variable is followed once (`memo`), and a value that grows
+ * too long or takes too much following is shown as written.
  */
 export function resolveValue(
   value: string,
@@ -243,22 +275,28 @@ export function resolveValue(
   seen: ReadonlySet<string> = new Set(),
   memo: Map<string, string | null> = new Map()
 ): string {
-  const got = resolved(value, vars, seen, memo);
+  const got = resolved(value, vars, seen, { memo, looped: new Set(), work: MOST_WORK });
   return got === null || got === TOO_LONG ? value : got;
 }
 
-/** A variable's value that grew too long to show, kept so it is never followed again. */
+/** A variable's value that grew too long, or took too long, to show. */
 const TOO_LONG = '\u0000';
 
-/** What a variable comes to, or null when it comes to nothing (unknown, a loop, or reading such a variable). */
-function variable(name: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, memo: Map<string, string | null>) {
-  if (seen.has(name)) return null;
-  const kept = memo.get(name);
-  if (kept !== undefined && kept !== null) return kept;
+/** What a variable comes to, or null when it comes to nothing (unknown, in a loop, or reading such a variable). */
+function variable(name: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, f: Following): string | null {
+  if (seen.has(name)) {
+    // Every variable from the first `name` on is in the loop.
+    const chain = [...seen];
+    for (const n of chain.slice(chain.indexOf(name))) f.looped.add(n);
+    return null;
+  }
+  if (f.memo.has(name)) return f.memo.get(name) ?? null;
+  if (--f.work < 0) return TOO_LONG;
   const own = vars.get(name);
-  const got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), memo);
-  // A loop's answer depends on where it was entered, so only a settled one is kept.
-  if (got !== null) memo.set(name, got);
+  let got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), f);
+  if (f.looped.has(name)) got = null;
+  // A loop entered from elsewhere is settled once its first variable is left: only then is the answer kept.
+  if (!seen.size || !f.looped.has(name)) f.memo.set(name, got);
   return got;
 }
 
@@ -266,12 +304,7 @@ function variable(name: string, vars: ReadonlyMap<string, string>, seen: Readonl
  * `value` with its var()s followed, null when one of them comes to nothing and gives no fallback, or TOO_LONG when it
  * grows past what is shown.
  */
-function resolved(
-  value: string,
-  vars: ReadonlyMap<string, string>,
-  seen: ReadonlySet<string>,
-  memo: Map<string, string | null>
-): string | null {
+function resolved(value: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, f: Following): string | null {
   let out = '';
   let at = 0;
   let ok = true;
@@ -293,8 +326,8 @@ function resolved(
     }
     const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
     const fallback = comma < 0 ? null : inner.slice(comma + 1).trim();
-    let replaced = variable(name, vars, seen, memo);
-    if (replaced === null && fallback !== null) replaced = resolved(fallback, vars, seen, memo);
+    let replaced = variable(name, vars, seen, f);
+    if (replaced === null && fallback !== null) replaced = resolved(fallback, vars, seen, f);
     if (replaced === TOO_LONG) return TOO_LONG;
     if (replaced === null) {
       ok = false;
@@ -309,11 +342,18 @@ function resolved(
   return ok ? out : null;
 }
 
+/** The theme's stylesheet, or nothing while no theme pack is loaded (a project still opening, a bare test). */
+export function themeCss(themeId: string): string {
+  return listThemes().length ? getTheme(themeId).baseCss : '';
+}
+
 /**
  * The site's CSS variables: its tokens (the theme's and the project's own) as the token stylesheet declares them, then
  * what the theme's stylesheet and the site's Custom CSS declare, each with the value it comes to.
  */
 export function projectVariables(state: ProjectState): VariableHint[] {
+  // A project still opening may have no tokens yet: its variables come once it has.
+  if (!state.tokens || !listThemes().length) return [];
   const own = tokenVarNames(state.tokens.custom);
   const found: Array<Omit<VariableHint, 'resolved'>> = [];
   const values = new Map<string, string>();
@@ -327,7 +367,7 @@ export function projectVariables(state: ProjectState): VariableHint[] {
     }
   };
   add(tokenDeclarations(state).root, (name) => (own.has(name) ? 'Project token' : 'Theme token'));
-  add(declaredVariables(getTheme(state.site.themeId).baseCss), () => 'Theme stylesheet');
+  add(declaredVariables(themeCss(state.site.themeId)), () => 'Theme stylesheet');
   add(declaredVariables(state.site.globalCss ?? ''), () => 'Custom CSS');
   const memo = new Map<string, string | null>();
   return found.map((v) => ({ ...v, resolved: resolveValue(v.value, values, new Set([v.name]), memo) }));
@@ -371,12 +411,8 @@ export function documentClasses(state: EditorState, skip: { from: number; to: nu
         if (!nameNode || state.sliceDoc(nameNode.from, nameNode.to) !== 'class') return;
         const text = state.sliceDoc(n.from, n.to);
         // Only the plain words: what an expression in braces gives is not known here.
-        let depth = 0;
-        for (const m of text.matchAll(/[{}]|[^\s"'{}]+/g)) {
-          if (m[0] === '{') depth++;
-          else if (m[0] === '}') depth = Math.max(0, depth - 1);
-          else if (!depth) add(n.from + m.index, n.from + m.index + m[0].length, m[0]);
-        }
+        for (const m of text.matchAll(/[^\s"'{}]+/g))
+          if (!expressionDepth(text.slice(0, m.index))) add(n.from + m.index, n.from + m.index + m[0].length, m[0]);
       }
     }
   });

@@ -8,9 +8,8 @@
  * changed in another editor.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { getTheme } from '@catalogue/index';
 import { api, useStore } from '../store';
-import { EMPTY_INDEX, projectVariables, stylesheetClasses, type ClassHint, type ProjectIndex } from './project-completions';
+import { EMPTY_INDEX, projectVariables, stylesheetClasses, themeCss, type ClassHint, type ProjectIndex } from './project-completions';
 
 /** Stylesheets of the project's own read for their classes, at most, and the largest read. */
 const MOST_STYLESHEETS = 40;
@@ -29,8 +28,24 @@ const sheets = new Map<string, string[]>();
 /** The last read, and the read under way, of each opening and Developer mode (which decides what is listed). */
 let last: { key: string; read: Read; at: number } | null = null;
 const pending = new Map<string, Promise<Read>>();
+/** Each opening's read generation: a read started before the latest fresh one keeps nothing it found. */
+const generations = new Map<string, number>();
+/** Heard by every open index when the project's files change. */
+const STALE = 'siteorigin:project-index-stale';
+
+/** Says the project's files changed (made, renamed, removed), so every open index reads them again. */
+export function staleProjectIndex(): void {
+  last = null;
+  window.dispatchEvent(new Event(STALE));
+}
 
 async function read(opening: string, fresh: boolean): Promise<Read> {
+  if (fresh) {
+    generations.set(opening, (generations.get(opening) ?? 0) + 1);
+    // What was kept may be out of date: nothing of this opening's is reused, so a failed read is not covered up.
+    for (const k of sheets.keys()) if (k.startsWith(`${opening}\u0000`)) sheets.delete(k);
+  }
+  const generation = generations.get(opening) ?? 0;
   const [listed, packages] = await Promise.all([
     api.project.codeFiles(opening).catch(() => null),
     api.project.packages().catch(() => null)
@@ -48,7 +63,7 @@ async function read(opening: string, fresh: boolean): Promise<Read> {
       const got = await api.project.readCodeFile(opening, f.path).catch(() => null);
       names = got?.ok === true && typeof got.text === 'string' ? stylesheetClasses(got.text) : undefined;
       // Only a read that worked is kept: a failed one is tried again next time.
-      if (names) sheets.set(key, names);
+      if (names && generations.get(opening) === generation) sheets.set(key, names);
     }
     for (const name of names ?? []) classes.push({ name, source: f.path });
   }
@@ -89,9 +104,13 @@ function useRead(opening: string | undefined, on: boolean): Read {
     load(false);
     const focus = () => load(true);
     window.addEventListener('focus', focus);
+    // A changed listing needs listing again; a stylesheet kept by its size still reads the same.
+    const changed = () => load(false);
+    window.addEventListener(STALE, changed);
     return () => {
       live = false;
       window.removeEventListener('focus', focus);
+      window.removeEventListener(STALE, changed);
     };
   }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was read for another project or mode is not this one's.
@@ -111,7 +130,7 @@ export function useProjectIndex(on: boolean): ProjectIndex {
   const siteClasses = useMemo((): ClassHint[] => {
     if (!on || !state) return [];
     return [
-      ...stylesheetClasses(getTheme(state.site.themeId).baseCss).map((name) => ({ name, source: 'Theme' })),
+      ...stylesheetClasses(themeCss(state.site.themeId)).map((name) => ({ name, source: 'Theme' })),
       ...stylesheetClasses(state.site.globalCss ?? '').map((name) => ({ name, source: 'Custom CSS' }))
     ];
   }, [on, state?.site.themeId, state?.site.globalCss, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -197,6 +197,13 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
         `(() => { const el = document.getElementById('site-global-css'); return el.selectionEnd - el.selectionStart; })()`
       )
     ).toBe(1);
+    // Shift+Escape puts the list away too, and leaves the draft as typed.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+Space');
+    await options().first().waitFor();
+    await page.keyboard.press('Shift+Escape');
+    expect(await list().count()).toBe(0);
+    expect(await field().inputValue()).toBe(typed);
   });
 
   it('opens nowhere a name is not being written: an ordinary property, a value, a number', async () => {
