@@ -20,5 +20,6 @@
     "tests/driver",
     "tests/coverage",
     "tests/unit/mock-openai-server.ts"
-  ]
+  ],
+  "exclude": ["scripts/perf/render-page.ts"]
 }

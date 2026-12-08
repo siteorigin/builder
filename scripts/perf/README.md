@@ -15,6 +15,7 @@ npm run perf:static                             # built output sizes and the mai
 npm run perf:prompt                             # what each turn of an AI run sends, and what a provider's cache serves
 npm run perf:git                                # a version saved in the bundled Git's repository: time, memory, growth
 npm run perf:bridge                             # the preview bridge's DOM walks, style reads and messages, offline
+npm run perf:render                             # React commits and render time per editor panel, offline
 npx tsx --tsconfig tsconfig.node.json scripts/perf/sequence.ts   # native WAAPI against Anime.js v4 on one sequence (below)
 ```
 
@@ -1324,6 +1325,61 @@ exits 2. `--json` prints the whole run, every sample and the message types, in p
 `npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
 page sizes, each a comma-separated list. `tests/unit/perf-bridge.test.ts` runs every scenario on a small page, so a
 change that leaves the benchmark measuring nothing fails there.
+
+## Editor panel renders
+
+`npm run perf:render` (`render.ts`, `render-bench.ts`, `render-page.ts`, `render-types.ts`) counts the React commits and
+render time the editor's panels spend on each of its high-frequency actions, over the real store (`src/renderer/src/store.ts`).
+It needs no build, no Electron, no Vite server and no network: `render-page.ts` is bundled in memory by Vite's build
+with the editor's stylesheets and React's production profiling variant (`react-dom/profiling` in production mode: the
+renderer the app ships, with `<Profiler>` reporting), and loaded into headless Playwright Chromium (`npx playwright
+install chromium` once) behind routed origins that answer nothing else. The default run takes about 14 seconds on a
+current laptop; the table's header says how long the scenarios took, and how long bundling and loading the themes took
+before them.
+
+Each page mounts Layers, the Inspector, the Canvas, Chat, the Toolbar and the StatusBar side by side, each in a
+`<Profiler>` of its own, on a new blank project showing the `layers` scenario's page of 400 nodes (`layers-page.ts`: 16
+sections of 25, seeded so it is the same project every run) and a conversation whose last reply is still streaming.
+Scenarios that start from the same place share a page (`RENDER_PAGES`: the keystroke and the save; the hover, the
+selection and the rects; the stream), each set up afresh before its samples.
+
+- **The preload** is a stand-in that answers each call the panels make as main would (the AI providers, which App loads
+  as the editor starts, and Chat then shows as connected), and answers `project.apply` as main does: the edit applied by
+  the engine, recorded in History, the new snapshot delivered as its own message, then the reply. A call it has no
+  answer for fails the run, naming it, so a panel is never measured doing less than it does because main said nothing.
+- **The preview** is a stand-in page that answers the canvas as the bridge does: it says it is ready, answers each
+  `track` with a `rects` report of a box for each element named, and once told of a save reports the revision shown
+  two frames on (`revisionApplied`). The benchmark counts only the messages the canvas would accept from it (the
+  bridge's own `acceptMessage`), so a check never passes on a report the canvas dropped.
+
+| Scenario (`--scenario`)           | Trigger                                                                                       | Checked                                                                    | Must render       |
+| --------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------- |
+| `keystroke`: content keystroke    | a character typed into the selected heading's Text field (its `input` event)                  | React rendered the field with it, and nothing was saved                    | Inspector         |
+| `save`: content save (field left) | the field left after a character typed (the typing is not counted), saving it                 | the project holds the text at the next revision, in History, and previewed | Inspector, Layers |
+| `hover`: layer hover              | another heading hovered, as a Layers row sets it (`setOverlay({ hover })`)                    | the canvas took the page's box for it, and draws the hover outline         | Canvas            |
+| `select`: selection change        | another heading selected, as a Layers click does (`showLayer`)                                | its Layers row selected, its Text field shown, the selection box drawn     | Inspector, Layers |
+| `rects`: overlay rect update      | the page's `rects` report with the selection's box moved, as the bridge sends while scrolling | the overlay holds the new box, and the outline moved as far as it did      | Canvas            |
+| `stream`: AI streaming chunk      | a piece of the reply's text, as main sends it (`applyAiEvent`)                                | the reply ends with it, and the chat shows it                              | Chat              |
+
+The `rects` report is dispatched on the editor's window as a message from the preview's frame, with the frame's origin
+and session, so the canvas takes it as the bridge's. Each sample is the trigger, what it waits for, and everything it
+set off until nothing has rendered for a short quiet window of the scenario's own (longer for a selection, whose Layers
+row scrolls into view 60 ms on). A commit that lands after a sample closed, before the next trigger or in a
+longer wait after the scenario's last sample, is counted by none and fails the run. Every row is `--iterations` samples (default 10) after `--warmup` (default 2):
+
+- **commits**: React commits that reached any panel, over the samples, and per sample at the middle.
+- **p50 ms** and **p95 ms**: each sample's render time (React's `actualDuration`, summed over its commits), nearest-rank.
+  The page is cross-origin isolated, so its clock reads to a few microseconds.
+- per panel: how many commits re-rendered it over the samples, and their time: the panels a change reaches that do not
+  show it are the ones to look at.
+
+A sample that threw, whose check fails, that committed nothing, that came after uncounted commits, or that left a panel
+which must show it unrendered fails the run (exit 1) rather than reporting less work, as does a page that threw, a
+preload call with no answer, or a scenario that does not finish; a run that cannot start (Chromium missing, the page
+never loading) exits 2. `--json` prints the whole run, every sample and the preload calls each page made, in place of
+the tables: run it as `npm run --silent perf:render -- --json` so npm adds nothing before it. `--scenario` picks
+scenarios, a comma-separated list. `tests/unit/perf-render.test.ts` runs every scenario, so a change that leaves the
+benchmark measuring nothing fails there.
 
 ## The trace format
 
