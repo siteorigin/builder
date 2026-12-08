@@ -1653,9 +1653,9 @@ export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (n && n.kind !== 'instance') addPageNodeRules(rules, state, n, group(id) !== null);
   }
-  const css = emitRules(rules);
-  // A stand-in's picture offers its modern formats behind the same switch as the site's own (see typesCss).
-  return offersTypes(css) ? `${typesCss()}${css}` : css;
+  // A stand-in's picture offers its modern formats behind the same switch as the site's own (see typesCss), and its
+  // layers' variables are registered as the site's are.
+  return withScrimProperty(emitRules(rules));
 }
 
 /**

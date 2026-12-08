@@ -824,8 +824,9 @@ function treeContrast(
           for (const layer of [...image.layers].reverse()) {
             const boxed = (layer.origin ?? DEFAULT_ORIGIN) !== DEFAULT_ORIGIN || (layer.clip ?? DEFAULT_CLIP) !== DEFAULT_CLIP;
             const solid = layer.type === 'color' && !boxed ? scrimColor(layer.color, tokens) : null;
+            // As a gradient background does, it hides what is beneath without being a colour to measure against.
             if (!solid) {
-              next.ground = null;
+              [next.ground, next.picture] = [null, null];
               continue;
             }
             next.ground = next.picture === 'gradient' && solid.a < 1 ? null : over(solid, next.picture === 'bare' ? ANY : next.ground);

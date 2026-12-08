@@ -355,6 +355,8 @@ export function BackgroundImageControl({
   const retype = (key: number, type: LayerType) => {
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
+    // Any picture asked for before (a replacement on its way too) is for what the layer was.
+    choice.current++;
     // Its own kind chosen again while a picture is being picked for it: the pick is given up.
     if (layer?.type === type && choosing === key) setChoosing(null);
     if (!layer || layer.type === type) return;
@@ -378,12 +380,12 @@ export function BackgroundImageControl({
         : { color: START_COLOR };
     replace(key, switchLayerType(layer, type, payload));
   };
-  // `opened`: the choice the picker was opened for, or null for a picture already shown, which is replaced.
-  const chosen = (key: number | 'new', assetId: string | null, opened: number | null) => {
-    // A picture that comes back after its choice was given up (Cancel, the kind chosen again, another choice) is not
-    // taken, and leaves the choice under way alone.
-    if (opened !== null && opened !== choice.current) return;
-    if (opened !== null) setChoosing(null);
+  // `opened`: the choice the picker was opened for; `picking`: a picture not chosen yet, rather than one replaced.
+  const chosen = (key: number | 'new', assetId: string | null, opened: number, picking: boolean) => {
+    // A picture that comes back after its choice was given up (Cancel, the layer's kind changed, another choice) is
+    // not taken, and leaves the choice under way alone.
+    if (opened !== choice.current) return;
+    if (picking) setChoosing(null);
     if (!assetId) return;
     if (key === 'new') {
       keys.current.push(nextKey.current++);
@@ -391,7 +393,7 @@ export function BackgroundImageControl({
     }
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
-    if (!layer || (layer.type !== 'image' && opened === null)) return;
+    if (!layer || (layer.type !== 'image' && !picking)) return;
     replace(key, layer.type === 'image' ? { ...layer, assetId } : switchLayerType(layer, 'image', { assetId }));
   };
 
@@ -426,7 +428,8 @@ export function BackgroundImageControl({
     focus(key === 'new' ? '[data-layer-add]' : `[data-layer="${key}"] [data-type]`);
   };
   const pictureCard = (key: number | 'new', assetId: string | null, name: string) => {
-    const opened = assetId === null ? choice.current : null;
+    const opened = choice.current;
+    const picking = assetId === null;
     return (
       <>
         <ImageEditor
@@ -436,9 +439,9 @@ export function BackgroundImageControl({
           state={state}
           value={{ assetId, alt: '' }}
           onChange={(v) => {
-            if (v.assetId) return chosen(key, v.assetId, opened);
-            if (opened !== null) return opened === choice.current ? cancelChoice(key) : undefined;
-            remove(key);
+            if (v.assetId) return chosen(key, v.assetId, opened, picking);
+            if (picking) return opened === choice.current ? cancelChoice(key) : undefined;
+            if (key !== 'new') remove(key);
           }}
         />
         {assetId === null && (

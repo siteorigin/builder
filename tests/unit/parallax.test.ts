@@ -250,7 +250,7 @@ describe('the stylesheet', () => {
     const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
     expect(motion).toContain('background: var(--so-px-off, var(--so-px-image, none)) var(--so-px-position, 50% 50%) / cover no-repeat;');
     expect(motion).toContain('background: var(--so-px-off, var(--so-px-scrim, none)) no-repeat;');
-    expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n}');
+    expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n\t--so-px-off: initial;\n}');
   });
 
   it('leaves a tile or a whole picture to the box, still, with its scrim painted once', () => {
