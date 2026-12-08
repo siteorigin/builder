@@ -4083,8 +4083,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => tab('Export files').getAttribute('aria-selected')).toBe('true');
       const files = await geometry();
       expect(Math.abs(files.slack)).toBeLessThan(1);
-      // Taller, from the same top edge: only Close moves, down.
-      expect(files.height).toBeGreaterThan(first.height + 100);
+      // Taller, from the same top edge: only Close moves, down. (Publish to web carries its named destinations, #4559, so
+      // the gap is the one Export files has over that, not over a bare target.)
+      expect(files.height).toBeGreaterThan(first.height + 50);
       expect([files.top, files.title, files.tabs]).toEqual([first.top, first.title, first.tabs]);
       expect(files.close).toBeGreaterThan(first.close);
       // Held once it has been drawn at that height.
@@ -4101,7 +4102,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         files.height,
         files.close
       ]);
-      expect(back.slack).toBeGreaterThan(100);
+      expect(back.slack).toBeGreaterThan(50);
       // A tall stack of notices leaves less room than it holds: it fits that room, clear of them, and the height it holds
       // comes back with Close when they go.
       await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '600px')`);
