@@ -39,6 +39,7 @@ import { vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ApplyResult } from '@shared/ops';
 import { normalizeRoute } from '@shared/routes';
+import { HISTORY_LIMIT } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '../../src/pipeline/apply';
@@ -684,12 +685,24 @@ class Simulation {
     });
     const journaled = [...(journal?.writes ?? []), ...(journal?.deletes ?? [])].map((x) => x.path);
     const isHeld = (p: string) => next.conflicts.some((c) => c.path === p);
+    // The journal names every document the edit changes (as the engine makes it from the state before the save), or
+    // finishing it from the journal cannot finish the edit.
+    if (reliable && pending?.action.kind === 'edit') {
+      const missing = pending.before.writes.filter((p) => !journaled.includes(p));
+      if (missing.length) this.fail(`The unfinished save's journal leaves out ${missing.join(', ')}, which its edit changes.`);
+    }
     for (const p of new Set([...memory.keys(), ...now.keys(), ...journaled, ...(preSave?.keys() ?? [])])) {
       const { w, d } = named(p);
       if (this.externals.has(p)) {
         // An external edit of a document the save writes, made while it was unfinished: kept on disk as it is, held in
-        // conflict, with the save's own version beside it in the project, for the user to choose between.
+        // conflict, with the save's own version beside it in the project, for the user to choose between. Bytes that
+        // are the save's own version, or the one it replaced, compete with nothing: finishing the save may take them.
         if (!reliable || !(w || d)) continue;
+        const h = sha(this.externals.get(p)!);
+        if (h === w?.blob || h === (w ?? d)!.before) {
+          this.externals.delete(p);
+          continue;
+        }
         if (this.disk.readText(p) !== this.externals.get(p))
           this.fail(`${p}: finishing the unfinished save after a power loss replaced an external edit.`);
         if (w && !isHeld(p))
@@ -719,11 +732,12 @@ class Simulation {
     // a journal that left out part of the edit is caught here. Documents an external edit took that the project loaded
     // (not held), and any another command changed since, are not the edit's.
     if (reliable && pending?.action.kind === 'edit') {
-      const skip = new Set([...this.externals.keys()].filter((p) => !isHeld(p)));
+      const skip = new Set([...this.externals.keys()].filter((p) => !isHeld(p) && !pending.before.writes.includes(p)));
       for (const p of new Set([...memory.keys(), ...pending.before.memory.keys()]))
         if (memory.get(p) !== pending.before.memory.get(p) && !pending.before.writes.includes(p)) skip.add(p);
       this.expectEdit(pending.before.state, pending.action.ops, skip);
     }
+    if (reliable && pending?.action.kind === 'edit') this.expectRecoveredStep(pending.before.history, journal!, !!pending.action.coalesce);
     // History: the journal's where it survived (or, carrying none, the History the session had saved); where it did
     // not, the History from before the save or the one it would leave.
     const as = (h: HistoryFile) => stable({ c: h.cursor, e: h.entries });
@@ -733,6 +747,46 @@ class Simulation {
     if (!options.some((h) => as(h) === as(this.history())))
       this.fail('After a power loss the project opened with other History than it had saved.');
     return { outcome: 'recovered' };
+  }
+
+  /**
+   * After a power loss finished an unfinished edit, History holds it as the step that edit makes, worked out from the
+   * History before it and not from the journal: the entries applied then, with the redo ones gone and the oldest let go
+   * past the limit, then one entry for the edit (or the last one, joined to it), taking each document the save writes
+   * from the version it replaced to the save's, with every version Undo and Redo need stored.
+   */
+  private expectRecoveredStep(prior: HistoryFile, journal: NonNullable<ReturnType<Simulation['journal']>>, coalesce: boolean) {
+    const h = this.history();
+    const applied = prior.entries.slice(0, prior.cursor);
+    const entry = h.entries[h.cursor - 1];
+    const joined = !!entry && applied.length > 0 && entry.id === applied[applied.length - 1].id;
+    if (joined && !coalesce)
+      this.fail('After a power loss History has no step of its own for the recovered edit: its last entry is the one before it.');
+    const base = joined ? applied.slice(0, -1) : applied;
+    const kept = Math.min(base.length, HISTORY_LIMIT - 1);
+    if (
+      !entry ||
+      h.entries.length !== h.cursor ||
+      h.cursor !== kept + 1 ||
+      stable(h.entries.slice(0, kept)) !== stable(base.slice(base.length - kept))
+    )
+      this.fail(`After a power loss the recovered edit is not the step History takes after its ${applied.length} applied entries.`);
+    const changes = [
+      ...journal.writes.map((w) => ({ path: w.path, before: w.before, after: w.blob as string | null })),
+      ...journal.deletes.map((d) => ({ path: d.path, before: d.before as string | null, after: null }))
+    ];
+    if (!joined && stable(Object.keys(entry.docs).sort()) !== stable(changes.map((c) => c.path).sort()))
+      this.fail(`The recovered edit's History entry names ${Object.keys(entry.docs).join(', ')}, not the documents its save writes.`);
+    const blob = (hash: string) => this.disk.readText(`.siteorigin/history/blobs/${hash}.json`);
+    for (const c of changes) {
+      const step = entry.docs[c.path];
+      const from = joined ? (applied[applied.length - 1].docs[c.path]?.before ?? c.before) : c.before;
+      if (!step || step.after !== c.after || step.before !== from)
+        this.fail(`${c.path}: the recovered edit's History entry does not take it from the version it replaced to the save's.`);
+      for (const hash of [step.before, step.after])
+        if (hash !== null && (blob(hash) === null || sha(blob(hash)!) !== hash))
+          this.fail(`${c.path}: a version the recovered edit's History entry needs for Undo or Redo is not stored.`);
+    }
   }
 
   /**
@@ -1116,6 +1170,18 @@ class Simulation {
     // Each with every one of its fields, and in the form the engine keeps (trimmed text, a normalized route), so what
     // it leaves is the field as given.
     const text = (v: unknown) => typeof v === 'string' && v.length > 0 && v === v.trim();
+    const valid: Record<string, (v: unknown) => boolean> = {
+      pageId: text,
+      title: text,
+      name: text,
+      nodeId: text,
+      route: (v) => typeof v === 'string' && v !== '/' && normalizeRoute(v) === v,
+      locked: (v) => typeof v === 'boolean',
+      owner: (v) => {
+        const o = v as Record<string, unknown> | null;
+        return !!o && typeof o === 'object' && o.kind === 'page' && text(o.id) && Object.keys(o).length === 2;
+      }
+    };
     const made = new Set<string>();
     const touches = new Map<string, number>();
     for (const op of ops) {
@@ -1126,17 +1192,14 @@ class Simulation {
       const ok =
         !!allowed &&
         stable(Object.keys(o).sort()) === stable([...allowed].sort()) &&
-        text(page) &&
-        (o.title === undefined || text(o.title)) &&
-        (o.name === undefined || text(o.name)) &&
-        (o.route === undefined || (typeof o.route === 'string' && o.route !== '/' && normalizeRoute(o.route) === o.route)) &&
-        (o.locked === undefined || typeof o.locked === 'boolean') &&
-        (owner === undefined || (owner.kind === 'page' && Object.keys(owner).length === 2));
+        Object.keys(o).every((k) => k === 'type' || valid[k](o[k])) &&
+        // Removing the home page makes another page home, which the simulator does not model.
+        !(op.type === 'page.remove' && page === this.session.state.site.homePageId);
       if (!ok)
         this.fail(
           `The simulator cannot say what ${JSON.stringify(op)} should leave: it knows ${Object.entries(fields)
             .map(([t, f]) => `${t} (${f.slice(1).join(', ')})`)
-            .join('; ')}, each field given, with trimmed text and a normalized route other than /.`
+            .join('; ')}, each field given, with trimmed text and a normalized route other than /, and no removal of the home page.`
         );
       touches.set(page as string, (touches.get(page as string) ?? 0) + 1);
       if (op.type === 'page.create') made.add(page as string);
@@ -1164,7 +1227,7 @@ class Simulation {
     this.delivered();
     await this.check(rec, before, action);
     if (!inner(this.session).unsettled) this.pendingSave = null;
-    else if (!this.pendingSave && action.kind !== 'crash') this.pendingSave = { action, before };
+    else if (!this.pendingSave && action.kind !== 'crash') this.pendingSave = { action: structuredClone(action), before };
     this.counts[rec.outcome] = (this.counts[rec.outcome] ?? 0) + 1;
     this.trace.push(this.line(i, action, rec));
     return rec;

@@ -398,14 +398,14 @@ describe('edits, history and the lock', () => {
       const start = sim.disk.readText(ABOUT_DOC);
       const steps = sim.history().entries.length;
       await sim.step(0, { kind: 'edit', ops: [title(ABOUT, 'Typing')], coalesce: true });
-      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Typing more')], coalesce: true, wait: 3_500 });
+      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Typing more')], coalesce: true, wait: 3_999 });
       expect(titleOf(sim, ABOUT_DOC)).toBe('Typing more');
       expect(sim.history().entries.length).toBe(steps + 1);
       expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
       expect(sim.disk.readText(ABOUT_DOC)).toBe(start);
       // Apart by more than History waits (four seconds), the same edits are two steps.
       await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'One')], coalesce: true });
-      await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Two')], coalesce: true, wait: 4_500 });
+      await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Two')], coalesce: true, wait: 4_000 });
       expect(sim.history().entries.length).toBe(steps + 2);
     }));
 
