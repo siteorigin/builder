@@ -737,16 +737,19 @@ export class EditorialService {
           landPage: (ref, overrides, opts) =>
             host.serialImport(() => s.withImport(() => applyPageProposal(this.pageHost(s, open), ref, overrides, opts))),
           steady: async (fn) => {
-            // Held as an edit is, with the project's lock claimed throughout, and only while it is still open here.
-            const held: { done?: { value: Awaited<ReturnType<typeof fn>> } | { refused: string } } = {};
+            // Held as an edit is, with the project's lock claimed throughout. Why nothing may be decided now is handed to
+            // `fn` rather than refused here, so it tidies up while the project is still this app's.
+            const held: { done?: { value: Awaited<ReturnType<typeof fn>> } } = {};
             await s.whileOwner(async () => {
-              if (!open())
-                held.done = {
-                  refused: host.aiBusy() ? 'The AI is making changes. Try again once it has finished.' : 'The project is no longer open.'
-                };
-              // An edit whose save stopped part way is still to land, where the project as read here does not show it.
-              else if (s.saveUnfinished) held.done = { refused: UNSETTLED };
-              else held.done = { value: await fn({ revision: s.revision, open: live }) };
+              const blocked = !open()
+                ? host.aiBusy()
+                  ? 'The AI is making changes. Try again once it has finished.'
+                  : 'The project is no longer open.'
+                : // An edit whose save stopped part way is still to land, where the project as read here does not show it.
+                  s.saveUnfinished
+                  ? UNSETTLED
+                  : null;
+              held.done = { value: await fn({ revision: s.revision, open: live, blocked }) };
             });
             // Not run: the project is read-only here now, or its lock could not be confirmed as this app's.
             return held.done ?? { refused: s.readOnly?.reason ?? LOCK_UNCHECKED };

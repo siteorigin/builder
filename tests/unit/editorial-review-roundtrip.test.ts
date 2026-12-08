@@ -682,8 +682,8 @@ describe('the Review Inbox, offline end to end', () => {
     expect(await service.reviewDecide(s, { ref: deliveryRef, action: 'approve', publishes: deliveryShown })).toMatchObject({
       status: 'interrupted'
     });
-    // Closed as the resumed approval's record waits for its turn: nothing is recorded, and its intent stays, so the next
-    // try picks it up.
+    // Closed as the resumed approval's record waits for its turn: nothing is recorded, and this try's intent is taken
+    // back while the project is still this app's. The stopped acceptance's intent stays, so the next try still asks.
     const deliveryClosing = vi.spyOn(s, 'whileOwner').mockImplementationOnce((held) =>
       hold(async () => {
         const recording = held();
@@ -699,7 +699,8 @@ describe('the Review Inbox, offline end to end', () => {
     open.add(s);
     const deliveryStaging = createEditorialStaging(dir);
     expect(await deliveryStaging.decision(deliveryRef, 'approve')).toBeNull();
-    expect(await deliveryStaging.intent(deliveryRef, 'approve')).not.toBeNull();
+    expect(await deliveryStaging.intent(deliveryRef, 'approve')).toBeNull();
+    expect(await deliveryStaging.intent(deliveryRef, 'accept-draft')).not.toBeNull();
     let deliveryDeleting: ReturnType<typeof s.apply> | undefined;
     let deliveryFirst = false;
     const resumed = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>
@@ -765,7 +766,7 @@ describe('the Review Inbox, offline end to end', () => {
     });
     expect(await service.reviewDecide(s, { ref: copyRef, action: 'approve', publishes: false })).toMatchObject({
       status: 'conflict',
-      message: 'The page changed while this was being decided. Look at it again.'
+      message: 'The project changed while this was being decided. Look at it again.'
     });
     between.mockRestore();
     expect(await createEditorialStaging(dir).decision(copyRef, 'approve')).toBeNull();

@@ -87,11 +87,15 @@ export interface DecisionHost {
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
   /**
    * Run `fn` while no edit lands in the project and this app still holds it (ProjectSession.whileOwner), so what it reads
-   * stays true until it ends. `refused`, with `fn` never run, says why the project can't be changed here now. `fn` is
-   * handed the project's revision as it holds it, and whether the project is still open here, for a record it keeps:
-   * one whose turn comes once the project has started closing is not kept.
+   * stays true until it ends. `refused`, with `fn` never run, says why the hold could not be taken (the project is not
+   * this app's to change here now). `fn` is handed the project's revision as it holds it; whether the project is still
+   * open here, for a record it keeps, so one whose turn comes once the project has started closing is not kept; and
+   * `blocked`, why nothing may be decided now though the hold was taken (the AI is making changes, the project is
+   * closing, a save is unfinished), so `fn` can tidy up after itself while the project is still this app's.
    */
-  steady<T>(fn: (now: { revision: number; open: () => boolean }) => Promise<T>): Promise<{ value: Awaited<T> } | { refused: string }>;
+  steady<T>(
+    fn: (now: { revision: number; open: () => boolean; blocked: string | null }) => Promise<T>
+  ): Promise<{ value: Awaited<T> } | { refused: string }>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -764,26 +768,22 @@ async function land(
   /**
    * A decision whose landing saved nothing: recorded while no edit lands, only if `changed` finds the project still as
    * the decision was made against it, and only while the project is open here, as an entry's no-op decision is
-   * (entries.ts). So a page deleted, made a draft again or changed meanwhile is never reported decided.
+   * (entries.ts). So a page deleted, made a draft again or changed meanwhile is never reported decided. Whenever nothing
+   * is recorded, this try's intent is taken back inside the hold, while the project is still this app's; it stays only
+   * when the hold could not be taken at all, and the next try then asks first.
    */
-  let unheld = false;
   const recordHeld = async (
     changed: (revision: number) => ReviewDecisionResult | null,
     message: string
   ): Promise<ReviewDecisionResult | { message: string }> => {
-    const held = await src.steady(async ({ revision, open }): Promise<ReviewDecisionResult | { message: string }> => {
-      const stale = changed(revision);
-      if (stale) return stale;
+    const held = await src.steady(async ({ revision, open, blocked }): Promise<ReviewDecisionResult | { message: string }> => {
+      const stale = blocked ? refused(blocked) : changed(revision);
+      if (stale) return stop(stale);
       if (await landed('unchanged', open)) return { message };
-      unheld = true;
-      return refused('The project is no longer open, so nothing was recorded.');
+      return stop(refused('The project is no longer open, so nothing was recorded.'));
     });
-    if ('value' in held) return held.value;
-    unheld = true;
-    return refused(held.refused);
+    return 'value' in held ? held.value : refused(held.refused);
   };
-  /** Taken back by a landing that saved nothing, unless the hold could not record it: nothing is written then. */
-  const unsaved = (out: ReviewDecisionResult | { message: string }) => ('status' in out ? stop(out, unheld) : out);
   /** A plain approval that saves nothing: the page checked as the owner was shown it. */
   const approveAsIs = () =>
     recordHeld(() => {
@@ -833,7 +833,7 @@ async function land(
     // approval of it saves nothing, so it is checked and recorded as one of a page accepted before is. This try saved
     // nothing, so its intent is taken back when that is refused.
     if (action === 'approve' && r.already && !opts.publish) {
-      return unsaved(await approveAsIs());
+      return approveAsIs();
     }
     const page = own(src.state().pages, r.pageId);
     if (action === 'approve' && r.already && page?.draft && opts.publish) {
@@ -866,14 +866,12 @@ async function land(
   const message = action === 'approve' ? 'Approved.' : 'The draft page has the changes.';
   // The page held every change already, so nothing was saved: recorded only if nothing changed since it was checked.
   if (r.unchanged)
-    return unsaved(
-      await recordHeld(
-        (revision) =>
-          revision === r.revision && own(src.state().pages, r.pageId)
-            ? null
-            : { status: 'conflict', message: 'The page changed while this was being decided. Look at it again.' },
-        message
-      )
+    return recordHeld(
+      (revision) =>
+        revision === r.revision && own(src.state().pages, r.pageId)
+          ? null
+          : { status: 'conflict', message: 'The project changed while this was being decided. Look at it again.' },
+      message
     );
   await landed('updated');
   return { message };
