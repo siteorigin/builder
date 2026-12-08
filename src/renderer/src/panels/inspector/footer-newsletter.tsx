@@ -71,7 +71,9 @@ export function FooterNewsletterSection({
       {child && (
         <>
           {unconnected && (
-            <p className="insp-note muted">Not connected to a form service yet, so visitors can’t send it. Choose its service in its settings.</p>
+            <p className="insp-note muted">
+              Not connected to a form service yet, so visitors can’t send it. Choose its service in its settings.
+            </p>
           )}
           <div className="action-grid">
             <button className="btn btn-sm" onClick={() => selectAndFocus({ owner, instancePath: [], nodeId: child.id })}>

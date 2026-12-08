@@ -79,7 +79,9 @@ function project(on = false) {
   const s0 = createStarterState('business', 'Kloof', false);
   const owner = { kind: 'shell' as const, id: 'footer' };
   const nodeId = s0.site.shell.footer.rootIds[0];
-  const state = on ? applyOperations(s0, footerNewsletterOps(s0, owner, s0.site.shell.footer.nodes[nodeId] as InstanceNode, true)).state : s0;
+  const state = on
+    ? applyOperations(s0, footerNewsletterOps(s0, owner, s0.site.shell.footer.nodes[nodeId] as InstanceNode, true)).state
+    : s0;
   const footer = state.site.shell.footer.nodes[nodeId] as InstanceNode;
   return { state: state as ProjectState, owner, nodeId, signupId: footer.slots?.newsletter?.[0] };
 }
