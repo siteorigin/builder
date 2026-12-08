@@ -595,10 +595,13 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   /**
    * A step about `dir` failed. A failure about a path below a folder that is no longer the one watched (moved, replaced,
    * or no longer reachable) is that folder's going, not the watch's end; anything else is thrown on, to end the watch.
+   * The watched folder itself goes only when it is seen gone or replaced: one that cannot be reached (a folder above it
+   * no longer searchable) ends the watch with that failure, as its going would tell the caller it was deleted.
    */
   private async lost(dir: string, e: unknown) {
     if (this.closed) return;
-    if (!PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
+    if (!PATH_CODES.has(errorCode(e))) throw e;
+    if (await (dir === this.root ? this.stillSame(dir) : this.stillThere(dir))) throw e;
     if (!this.closed) this.gone(dir);
   }
 

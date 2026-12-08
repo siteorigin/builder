@@ -928,4 +928,24 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
       }
     }
   );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends with an error, not as deleted, when a folder above the watched one can no longer be searched (EACCES)',
+    async () => {
+      const parent = temp();
+      const dir = join(parent, 'watched');
+      mkdirSync(join(dir, 'a'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'x.txt'), '');
+      silentWatches();
+      const { events, errors, ready } = start(dir, { tree: true });
+      await ready;
+      fs.chmodSync(parent, 0o600);
+      try {
+        await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['EACCES']), { timeout: 10_000 });
+        expect(events).not.toContain('');
+      } finally {
+        fs.chmodSync(parent, 0o700);
+      }
+    }
+  );
 });
