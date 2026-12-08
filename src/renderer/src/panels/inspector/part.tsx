@@ -1,4 +1,4 @@
-import { placementRuleFields } from '@shared/prop-rules';
+import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
 import { selectedVariantStyles, designLayers, designStyles } from '@shared/variants';
 import { useState, useEffect, useId } from 'react';
 import { Component, List } from 'lucide-react';
@@ -82,6 +82,9 @@ export function PartInspector({
   const r = resolveRef(state, selection);
   const def = r.def!;
   const inst = r.instance!;
+  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content.
+  const ruled = placementRuleFields(def, inst);
+  const ruleHidden = new Set(ruleHiddenProps(def, inst.props, inst.variants));
   const node = r.node!;
   const nested = selection.instancePath.length > 1;
   const owner = selection.owner;
@@ -97,6 +100,7 @@ export function PartInspector({
   const pushB = (v: unknown, kind: string) => {
     if (!isBinding(v) || '$entry' in v) return;
     const b = '$prop' in v ? { prop: v.$prop, kind } : { item: v.$item, kind };
+    if (b.prop !== undefined && ruleHidden.has(b.prop)) return;
     const seen = bindings.find((x) => x.prop === b.prop && x.item === b.item);
     if (!seen) bindings.push(b);
     // One object can hold a button's label and its link: it is flagged where the link is.
@@ -443,8 +447,8 @@ export function PartInspector({
                     <CountsLinks.Provider value={countsLinks(def)}>
                       <PropField
                         name={b.prop}
-                        schema={asCodeTakes(state, def, b.prop, placementRuleFields(def, inst).schema(b.prop, schema))}
-                        value={inst.props[b.prop] ?? placementRuleFields(def, inst).fallback(b.prop)}
+                        schema={asCodeTakes(state, def, b.prop, ruled.schema(b.prop, schema))}
+                        value={inst.props[b.prop] ?? ruled.fallback(b.prop)}
                         state={state}
                         hint={
                           mixedReach

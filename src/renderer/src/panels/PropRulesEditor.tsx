@@ -8,8 +8,18 @@
 import { useId, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ComponentDefinition, ConditionalDefault, PropCondition, PropRule, PropRuleEffect, PropSchema } from '@shared/types';
-import { CONDITIONAL_DEFAULT_TYPES, MAX_PROP_RULES, conditionKey, ruleSources, sourceCondition, type RuleSource } from '@shared/prop-rules';
+import {
+  CONDITIONAL_DEFAULT_TYPES,
+  MAX_PROP_RULES,
+  conditionKey,
+  conditionalValueProblem,
+  openSource,
+  ruleSources,
+  sourceCondition,
+  type RuleSource
+} from '@shared/prop-rules';
 import { Tooltip } from '../components/Tooltip';
+import { DraftInput } from '../components/ui';
 import './PropRulesEditor.css';
 
 type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
@@ -36,9 +46,15 @@ const ALWAYS_SET = new Set(['boolean', 'number', 'token']);
 /** A condition that tests what `src` is set to first. */
 const firstCondition = (src: RuleSource): PropCondition => sourceCondition(src, src.values[0].value);
 
-/** The default a new conditional default starts with: the property's own. */
-const startValue = (schema: PropSchema): ConditionalDefault['value'] =>
-  schema.type === 'enum' || schema.type === 'boolean' || schema.type === 'number' ? schema.default : '';
+/** The default a new conditional default starts with: the property's own, else the first value it can take. */
+function startValue(schema: PropSchema): ConditionalDefault['value'] {
+  // Read loosely: a schema being edited may not have its default yet.
+  const s = schema as { default?: unknown; options?: Array<{ value: string }>; min?: number; max?: number };
+  if (schema.type === 'boolean') return typeof s.default === 'boolean' ? s.default : false;
+  if (schema.type === 'enum') return typeof s.default === 'string' ? s.default : (s.options?.[0]?.value ?? '');
+  if (schema.type === 'number') return typeof s.default === 'number' ? s.default : (s.min ?? Math.min(0, s.max ?? 0));
+  return '';
+}
 
 /**
  * The selects of one condition: what it tests and the value it tests for. A condition naming something the component
@@ -106,37 +122,47 @@ function DefaultValue({
   value,
   readOnly,
   label,
+  onTyping,
   onChange
 }: {
   schema: PropSchema;
   value: ConditionalDefault['value'];
   readOnly?: boolean;
   label: string;
+  onTyping?: (typing: boolean) => void;
   onChange: (value: ConditionalDefault['value']) => void;
 }) {
-  const [text, setText] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const errorId = useId();
   if (schema.type === 'number') {
-    const shown = text ?? String(value);
-    const n = Number(shown);
-    const bad = shown.trim() === '' || !Number.isFinite(n);
+    // A number is typed as text: one the property can't take stays as typed, with why, until it is corrected.
+    const check = (text: string) => {
+      const n = Number(text);
+      const why = text.trim() === '' ? 'its value must be a number' : conditionalValueProblem(schema, n);
+      return why ? { message: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` } : null;
+    };
     return (
-      <input
-        type="number"
-        className="input sm prop-rule-number"
-        aria-label={label}
-        aria-invalid={bad || undefined}
-        readOnly={readOnly}
-        value={shown}
-        min={schema.min}
-        max={schema.max}
-        step={schema.step}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          if (text === null) return;
-          setText(null);
-          if (!bad && n !== value) onChange(n);
-        }}
-      />
+      <span className="prop-rule-number-field">
+        <DraftInput
+          className="input sm prop-rule-number"
+          ariaLabel={label}
+          readOnly={readOnly}
+          value={String(value)}
+          check={check}
+          onProblem={(p) => setProblem(p?.message ?? null)}
+          onDirty={(dirty) => onTyping?.(dirty)}
+          onCommit={(text) => {
+            const n = Number(text);
+            if (n !== value) onChange(n);
+          }}
+          aria-describedby={problem ? errorId : undefined}
+        />
+        {problem && (
+          <span className="field-error prop-rule-number-error" id={errorId}>
+            {problem}
+          </span>
+        )}
+      </span>
     );
   }
   const options: Array<{ value: string | boolean; label: string }> =
@@ -172,6 +198,7 @@ export function PropRulesEditor({
   schema,
   problems = [],
   readOnly,
+  onTyping,
   onChange
 }: {
   /** The component as the builder reads it: its properties (this one's siblings) and variant axes. */
@@ -181,6 +208,8 @@ export function PropRulesEditor({
   /** What is wrong with this property's rules now, each said under them. */
   problems?: string[];
   readOnly?: boolean;
+  /** Whether a number is being typed and not yet taken, for a host that holds saving until it is. */
+  onTyping?: (typing: boolean) => void;
   onChange: (patch: PropRulesPatch) => void;
 }) {
   const id = useId();
@@ -195,6 +224,15 @@ export function PropRulesEditor({
   const name = schema.label || prop;
   const setRule = (i: number, rule: PropRule) => onChange({ rules: rules.map((r, j) => (j === i ? rule : r)) });
   const setDefault = (i: number, d: ConditionalDefault) => onChange({ conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)) });
+  // A new rule or default tests the first source that leaves no circle (one reading this property itself would make
+  // one), so it can be added and then pointed elsewhere.
+  const newRule = (src: RuleSource) => ({ rules: [...rules, { effect: ruleEffects[0][0], when: firstCondition(src) }] });
+  const newDefault = (src: RuleSource) => ({
+    conditionalDefaults: [...defaults, { when: firstCondition(src), value: startValue(schema) }]
+  });
+  const at = { ...def, properties: { ...def.properties, [prop]: schema } };
+  const ruleSource = ruleEffects.length ? openSource(at, prop, sources, newRule) : undefined;
+  const defaultSource = takesDefaults ? openSource(at, prop, sources, newDefault) : undefined;
   if (!sources.length && !rules.length && !defaults.length)
     return (
       <p className="field-hint prop-rules-none">
@@ -250,12 +288,8 @@ export function PropRulesEditor({
         </ul>
       )}
       {rules.length === 0 && <p className="field-hint prop-rules-none">Shown on every placement.</p>}
-      {!readOnly && sources.length > 0 && ruleEffects.length > 0 && rules.length < MAX_PROP_RULES && (
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost prop-rule-add"
-          onClick={() => onChange({ rules: [...rules, { effect: ruleEffects[0][0], when: firstCondition(sources[0]) }] })}
-        >
+      {!readOnly && ruleSource && rules.length < MAX_PROP_RULES && (
+        <button type="button" className="btn btn-sm btn-ghost prop-rule-add" onClick={() => onChange(newRule(ruleSource))}>
           <Plus aria-hidden="true" /> Add rule
         </button>
       )}
@@ -283,6 +317,7 @@ export function PropRulesEditor({
                     value={d.value}
                     readOnly={readOnly}
                     label={`Value of default ${i + 1} of ${name}`}
+                    onTyping={onTyping}
                     onChange={(value) => setDefault(i, { ...d, value })}
                   />
                   {!readOnly && (
@@ -306,21 +341,15 @@ export function PropRulesEditor({
               ? 'The first that holds is the default; otherwise the property’s own default.'
               : 'The same default on every placement.'}
           </p>
-          {!readOnly && sources.length > 0 && defaults.length < MAX_PROP_RULES && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost prop-rule-add"
-              onClick={() =>
-                onChange({ conditionalDefaults: [...defaults, { when: firstCondition(sources[0]), value: startValue(schema) }] })
-              }
-            >
+          {!readOnly && defaultSource && defaults.length < MAX_PROP_RULES && (
+            <button type="button" className="btn btn-sm btn-ghost prop-rule-add" onClick={() => onChange(newDefault(defaultSource))}>
               <Plus aria-hidden="true" /> Add default
             </button>
           )}
         </>
       )}
       {problems.length > 0 && (
-        <ul className="prop-rule-problems field-error" role="alert">
+        <ul className="prop-rule-problems field-error" role="alert" tabIndex={-1}>
           {problems.map((p, i) => (
             <li key={i}>{p}</li>
           ))}

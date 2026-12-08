@@ -50,6 +50,7 @@ import {
   RANGE_PROBLEM,
   addItemField,
   groupedRuleProblems,
+  ruleDefinition,
   itemFieldNote,
   newOption,
   optionProblem,
@@ -68,7 +69,7 @@ import {
   typeChoice,
   typeOptions,
   withOptions,
-  withRuleRefsRenamed,
+  withRowRenamed,
   type OptionRow,
   type PropType,
   type TypeChoice,
@@ -949,6 +950,7 @@ function RowEditor({
               schema={s as unknown as PropSchema}
               readOnly={readOnly}
               problems={ruled.problems.get(row.name.trim())}
+              onTyping={typing}
               onChange={(patch) =>
                 set(
                   Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Array.isArray(v) && v.length ? v : undefined])) as Record<
@@ -1359,12 +1361,23 @@ const SETTING_NAMES: Record<string, string> = { default: 'Default', min: 'Minimu
  * Every problem saving would refuse, in the order they are shown, as places to go: a code name, a row's settings, a
  * list's own need, then its item fields'. Of two rows sharing a code name, only the one to change is a stop.
  */
-function problemStops(rows: SchemaRow[], lastNamed: string | null): ProblemStop[] {
+function problemStops(rows: SchemaRow[], lastNamed: string | null, ruleProblems: Map<string, string[]>): ProblemStop[] {
   const out: ProblemStop[] = [];
   const body = ownPart;
   const visit = (r: SchemaRow, names: Map<string, NameProblem>, parents: string[], path: string[]) => {
     const open = [...parents, r.key];
     const at = [...path, rowTitle(r)].join(' › ');
+    // A property's rules (#4531): its problems are listed under them.
+    if (!parents.length)
+      (ruleProblems.get(r.name.trim()) ?? []).forEach((message, i) =>
+        out.push({
+          id: `${r.key}:rules:${i}`,
+          where: `${at} › Rules`,
+          message,
+          open,
+          selector: `[data-row-key="${r.key}"] > .schema-row-body .schema-rules .prop-rule-problems`
+        })
+      );
     const name = names.get(r.key);
     if (name?.primary)
       out.push({
@@ -1502,10 +1515,12 @@ export function PropSchemaEditor({
   }, [rows, open]);
   const problems = nameProblems(rows, lastNamed.current);
   // What the properties' rules can test, and what is wrong with them, as the rows stand (#4531).
-  const ruleDef = { properties: propertiesFromRows(rows) as Record<string, PropSchema>, variantAxes };
+  const ruleDef = ruleDefinition(rows, variantAxes);
   const rulesOf = { def: ruleDef, problems: groupedRuleProblems(ruleDef) };
   // Counted exactly as saving checks them: a name three rows share is two problems, the names to change.
-  const problemCount = schemaProblems(rows).length;
+  const problemCount = schemaProblems(rows, { variantAxes }).length;
+  // Rules are checked once every property has a name of its own, as saving checks them.
+  const ruleStops = schemaProblems(rows).length ? new Map<string, string[]>() : rulesOf.problems;
   /**
    * Go to a problem, opening the rows it is inside: a closed list and its closed item field both open on the way to
    * a field's code name.
@@ -1520,7 +1535,7 @@ export function PropSchemaEditor({
     problemsMenu.openAt(
       button,
       () =>
-        problemStops(rows, lastNamed.current).map((stop) => ({
+        problemStops(rows, lastNamed.current, ruleStops).map((stop) => ({
           id: stop.id,
           label: stop.where,
           description: stop.message,
@@ -1543,7 +1558,7 @@ export function PropSchemaEditor({
     (from, to) => move(from, to, `[data-grip="${rows[from].key}"]`)
   );
   const discard = (i: number, next: SchemaRow, message: string) => {
-    const after = rows.map((x, j) => (j === i ? next : x));
+    const after = withRowRenamed(rows, i, next);
     setUndo({ message, before: rows, after, key: next.key });
     onChange(after);
   };
@@ -1701,15 +1716,7 @@ export function PropSchemaEditor({
                     drag={drag}
                     onDiscard={(next, message) => discard(i, next, message)}
                     onToggle={() => toggle(r.key)}
-                    onChange={(next) =>
-                      onChange(
-                        withRuleRefsRenamed(
-                          rows.map((x, j) => (j === i ? next : x)),
-                          r.name,
-                          next.name
-                        )
-                      )
-                    }
+                    onChange={(next) => onChange(withRowRenamed(rows, i, next))}
                     onRetype={(next, lost) => retyped(i, next, lost)}
                     onRemove={(byKeyboard) => remove(i, byKeyboard)}
                   />

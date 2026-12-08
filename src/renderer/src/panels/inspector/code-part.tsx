@@ -1,4 +1,4 @@
-import { placementRuleFields } from '@shared/prop-rules';
+import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
 import { useState, useEffect, useId } from 'react';
 import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
@@ -145,8 +145,11 @@ export function CodePartInspector({
   // own value (not one an entry or a collection gives it): the text, so it can be typed back in when the code leaves
   // the part out while it is empty (#2145), and a picture's image or a button's link, which a click on the part reaches
   // first (#3761).
+  // A field the placement's property rules hide (#4531) is left out here as in its Content.
+  const ruled = placementRuleFields(def, inst);
+  const ruleHidden = new Set(ruleHiddenProps(def, inst.props, inst.variants));
   const ownProp = (prop: string, types: readonly PropSchema['type'][]) => {
-    const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+    const schema = Object.hasOwn(def.properties, prop) && !ruleHidden.has(prop) ? def.properties[prop] : undefined;
     const placed = Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : undefined;
     return schema && types.includes(schema.type) && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
   };
@@ -313,9 +316,9 @@ export function CodePartInspector({
                 <CountsLinks.Provider value={countsLinks(def)}>
                   <PropField
                     name={prop}
-                    schema={asCodeTakes(state, def, prop, placementRuleFields(def, inst).schema(prop, schema))}
+                    schema={asCodeTakes(state, def, prop, ruled.schema(prop, schema))}
                     tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
-                    value={inst.props[prop] ?? placementRuleFields(def, inst).fallback(prop)}
+                    value={inst.props[prop] ?? ruled.fallback(prop)}
                     state={state}
                     onChange={(v, edit) =>
                       void applyWith(

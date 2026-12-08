@@ -33,6 +33,13 @@ export interface SchemaRow {
   name: string;
   /** The name the property was stored under, to tell a rename from a new property. */
   orig?: string;
+  /**
+   * The name the other properties' rules call this one by (#4531), while its own is empty or another's: a rename
+   * through a name taken (typing "image2" past "image") leaves them on it, rather than on the other property.
+   */
+  ruleName?: string;
+  /** A choice's options whose values just changed, for the other properties' conditions to follow (withRowRenamed). */
+  valueRenames?: Array<{ from: string; to: string }>;
   /** The schema; a list's `fields` in it are as stored, since `fields` below holds the edited ones. */
   schema: Record<string, unknown>;
   /** Text a setting refused, by setting, kept so it can be corrected. Saving is held until it is fixed. */
@@ -186,8 +193,11 @@ function fieldProblems(row: SchemaRow, at: string): string[] {
   return out;
 }
 
-/** Problems the person can fix before saving; the engine checks everything else. */
-export function schemaProblems(rows: SchemaRow[]): string[] {
+/**
+ * Problems the person can fix before saving; the engine checks everything else. With `rules` (the component's variant
+ * axes), the properties' rules too (#4531), once every property has a name of its own to be tested by.
+ */
+export function schemaProblems(rows: SchemaRow[], rules?: { variantAxes?: ComponentDefinition['variantAxes'] }): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const r of rows) {
@@ -202,8 +212,16 @@ export function schemaProblems(rows: SchemaRow[]): string[] {
     for (const message of settingProblems(r)) out.push(`${n}: ${message}`);
     if (r.schema.type === 'list') out.push(...fieldProblems(r, n));
   }
+  if (rules && !out.length)
+    for (const messages of groupedRuleProblems(ruleDefinition(rows, rules.variantAxes)).values()) out.push(...messages);
   return out;
 }
+
+/** The component as its properties' rules read it, the rows as they stand (#4531). */
+export const ruleDefinition = (rows: SchemaRow[], variantAxes?: ComponentDefinition['variantAxes']) => ({
+  properties: propertiesFromRows(rows) as Record<string, PropSchema>,
+  variantAxes
+});
 
 /** Defaults that make sense when a property changes type, so the engine never receives a mismatched default. */
 export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray<{ id: string; group: TokenGroup }> = []): SchemaRow {
@@ -433,7 +451,18 @@ export function withOptions(row: SchemaRow, options: OptionRow[]): SchemaRow {
     schema.default = (taken.find((o) => o.was !== undefined && o.was === row.schema.default) ?? taken[0])?.value;
     schema.options = taken.map((o) => ({ value: o.value, label: o.label }));
   }
+  // A choice's option given another value (#4531): its own conditional defaults that start on it follow it, and the
+  // other properties' conditions that test for it follow it once the rows take this one (withRowRenamed).
+  const renamed =
+    type === 'enum' ? taken.flatMap((o) => (o.was !== undefined && o.was !== o.value ? [{ from: o.was, to: o.value }] : [])) : [];
+  if (renamed.length && Array.isArray(schema.conditionalDefaults))
+    schema.conditionalDefaults = (schema.conditionalDefaults as Array<Record<string, unknown>>).map((d) => {
+      const r = renamed.find((x) => x.from === d.value);
+      return r ? { ...d, value: r.to } : d;
+    });
   const next: SchemaRow = { ...row, schema, options: taken.map((o) => ({ ...o, was: o.value })) };
+  if (renamed.length) next.valueRenames = renamed;
+  else delete next.valueRenames;
   if (Object.keys(others).length) next.drafts = others;
   else delete next.drafts;
   return next;
@@ -791,4 +820,63 @@ export function withRuleRefsRenamed(rows: SchemaRow[], from: string, to: string)
     const moved = renameRuleRefs({ [r.key]: r.schema }, [{ from: was, to: now }])[r.key] as Record<string, unknown>;
     return moved === r.schema ? r : { ...r, schema: moved };
   });
+}
+
+/**
+ * The rows with row `i` replaced by `next`, the other properties' rules following it when its name changes (#4531).
+ * They follow it by the row, not the name: while the new name is empty or another row's, they stay on the last name
+ * it had of its own (`ruleName`), and move on once it has one again.
+ */
+export function withRowRenamed(rows: SchemaRow[], i: number, taken: SchemaRow): SchemaRow[] {
+  const { valueRenames, ...next } = taken;
+  const named = withRowName(rows, i, next);
+  if (!valueRenames?.length) return named;
+  // Conditions testing for one of its options by an old value test for it by its new one.
+  const prop = (named[i].ruleName ?? named[i].name).trim();
+  return named.map((r, j) => {
+    if (j === i) return r;
+    const moved = renameRuleValues(r.schema, prop, valueRenames);
+    return moved === r.schema ? r : { ...r, schema: moved };
+  });
+}
+
+/** `schema` with each condition testing `prop` for a value renamed testing for its new one; the same object if none does. */
+function renameRuleValues(
+  schema: Record<string, unknown>,
+  prop: string,
+  renames: ReadonlyArray<{ from: string; to: string }>
+): Record<string, unknown> {
+  let changed = false;
+  const move = (items: unknown) =>
+    Array.isArray(items)
+      ? items.map((x) => {
+          const when = (x as { when?: { prop?: unknown; equals?: unknown } } | null)?.when;
+          const r = when && when.prop === prop ? renames.find((y) => y.from === when.equals) : undefined;
+          if (!r) return x;
+          changed = true;
+          return { ...(x as object), when: { ...when, equals: r.to } };
+        })
+      : items;
+  const rules = move(schema.rules);
+  const conditionalDefaults = move(schema.conditionalDefaults);
+  if (!changed) return schema;
+  return {
+    ...schema,
+    ...(schema.rules !== undefined ? { rules } : {}),
+    ...(schema.conditionalDefaults !== undefined ? { conditionalDefaults } : {})
+  };
+}
+
+function withRowName(rows: SchemaRow[], i: number, next: SchemaRow): SchemaRow[] {
+  const was = rows[i];
+  const from = (was.ruleName ?? was.name).trim();
+  const to = next.name.trim();
+  const placed = rows.map((x, j) => (j === i ? next : x));
+  if (to === from) return placed.map((x, j) => (j === i && x.ruleName !== undefined ? { ...x, ruleName: undefined } : x));
+  if (!to || rows.some((x, j) => j !== i && x.name.trim() === to)) return placed.map((x, j) => (j === i ? { ...x, ruleName: from } : x));
+  return withRuleRefsRenamed(
+    placed.map((x, j) => (j === i && x.ruleName !== undefined ? { ...x, ruleName: undefined } : x)),
+    from,
+    to
+  );
 }

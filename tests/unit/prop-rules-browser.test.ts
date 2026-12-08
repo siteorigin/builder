@@ -27,7 +27,8 @@ const PROPERTIES = {
     ],
     default: 'left'
   },
-  caption: { type: 'string', label: 'Caption', default: '', rules: [{ effect: 'show', when: { prop: 'gone', equals: true } }] }
+  caption: { type: 'string', label: 'Caption', default: '', rules: [{ effect: 'show', when: { prop: 'gone', equals: true } }] },
+  count: { type: 'number', label: 'Count', default: 2, min: 1, max: 6 }
 };
 
 const ENTRY = [
@@ -39,7 +40,7 @@ const ENTRY = [
   'const Host = () => {',
   `  const [rows, setRows] = useState(() => rowsFromProperties(${JSON.stringify(PROPERTIES)}));`,
   '  window.__properties = propertiesFromRows(rows);',
-  `  return h(PropSchemaEditor, { rows, onChange: setRows, variantAxes: ${JSON.stringify(AXES)} });`,
+  `  return h(PropSchemaEditor, { rows, onChange: setRows, variantAxes: ${JSON.stringify(AXES)}, onTyping: (t) => { window.__typing = t; } });`,
   '};',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -106,6 +107,7 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
 
   type Saved = Record<string, { rules?: unknown[]; conditionalDefaults?: unknown[] }>;
   const properties = () => page.evaluate('window.__properties') as Promise<Saved>;
+  const typing = () => page.evaluate('window.__typing ?? false') as Promise<boolean>;
   const open = (title: string) => page.getByRole('button', { name: new RegExp(`^${title}, `) }).click();
 
   it('adds a rule that shows a field only for one variant option, and removes it', async () => {
@@ -116,6 +118,10 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
       .poll(async () => (await properties()).heading.rules)
       .toEqual([{ effect: 'show', when: { axis: 'layout', equals: 'centered' } }]);
     await row.getByRole('combobox', { name: 'Value rule 1 of Heading tests for' }).selectOption({ label: 'Split' });
+    await row.getByRole('combobox', { name: 'What rule 1 of Heading does' }).selectOption({ label: 'Hide when' });
+    await expect
+      .poll(async () => (await properties()).heading.rules)
+      .toEqual([{ effect: 'hide', when: { axis: 'layout', equals: 'split' } }]);
     await row.getByRole('combobox', { name: 'What rule 1 of Heading does' }).selectOption({ label: 'Require when' });
     await expect
       .poll(async () => (await properties()).heading.rules)
@@ -135,6 +141,10 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
     const row = page.locator('.schema-row.open');
     const source = row.getByRole('combobox', { name: 'What default 1 of Image side tests' });
     await row.getByRole('button', { name: 'Add default' }).click();
+    // It starts on the property's own default, for the first option of the first thing it can test.
+    await expect
+      .poll(async () => (await properties()).side.conditionalDefaults)
+      .toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 'left' }]);
     await row.getByRole('combobox', { name: 'Value default 1 of Image side tests for' }).selectOption({ label: 'Split' });
     await row.getByRole('combobox', { name: 'Value of default 1 of Image side' }).selectOption({ label: 'Right' });
     await expect
@@ -150,7 +160,35 @@ describe.skipIf(!browserInstalled)('the condition builder in the Properties tab 
     await expect
       .poll(() => row.locator('.prop-rule-problems').textContent())
       .toContain('"gone", which is not one of the component’s properties');
-    expect(await row.getByRole('combobox', { name: 'What rule 1 of Caption tests' }).inputValue()).toBe('prop:gone');
+    const source = row.getByRole('combobox', { name: 'What rule 1 of Caption tests' });
+    expect(await source.inputValue()).toBe('prop:gone');
+    expect(await source.locator('option:checked').textContent()).toBe('gone (missing)');
+    // Saving waits on it, and the Problems list says where.
+    await expect.poll(() => page.locator('.schema-problems').textContent()).toContain('1 problem to fix');
+    await source.selectOption({ label: 'Image side' });
+    await expect.poll(async () => (await properties()).caption.rules).toEqual([{ effect: 'show', when: { prop: 'side', equals: 'left' } }]);
+    expect(await row.locator('.prop-rule-problems').count()).toBe(0);
+    expect(await page.locator('.schema-problems').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps a number default the property can’t take as typed, saying why, and takes one it can', async () => {
+    await open('Count');
+    const row = page.locator('.schema-row.open');
+    const saved = async () => (await properties()).count.conditionalDefaults;
+    await row.getByRole('button', { name: 'Add default' }).click();
+    await expect.poll(saved).toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 2 }]);
+    const value = row.getByRole('textbox', { name: 'Value of default 1 of Count' });
+    await value.fill('9');
+    expect(await typing()).toBe(true);
+    await value.press('Tab');
+    await expect.poll(() => row.locator('.prop-rule-number-error').textContent()).toBe('Its value is above the maximum, 6.');
+    expect(await saved()).toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 2 }]);
+    await value.fill('4');
+    await value.press('Tab');
+    await expect.poll(saved).toEqual([{ when: { axis: 'layout', equals: 'centered' }, value: 4 }]);
+    expect(await row.locator('.prop-rule-number-error').count()).toBe(0);
+    expect(await typing()).toBe(false);
     expect(errors).toEqual([]);
   });
 });

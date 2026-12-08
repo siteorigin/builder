@@ -1127,8 +1127,23 @@ export function useImport(ctx: EmitCtx, name: string, path: string) {
 function ruledDefaultExpr(ctx: EmitCtx, def: ComponentDefinition, node: InstanceNode, name: string, st: PropRuleState): string {
   const axes = new Map(axesOf(def));
   const folding = new Set<string>();
+  // Another unset property's default the site decides too, worked out once in a local of its own and read by name: a
+  // chain of conditions on conditions grows by a line for each, never doubling as each reads the one before twice.
+  const locals: string[] = [];
+  const named = new Map<string, string>();
   const valueOf = (prop: string): string => {
-    if (!Object.hasOwn(node.props, prop)) return defaultOf(prop);
+    if (!Object.hasOwn(node.props, prop)) {
+      const known = st.defaultOf(prop);
+      if (known !== UNKNOWN) return js(known);
+      if (folding.has(prop)) return defaultOf(prop);
+      const had = named.get(prop);
+      if (had) return had;
+      const expr = defaultOf(prop);
+      const local = `so_default_${named.size}`;
+      named.set(prop, local);
+      locals.push(`const ${local} = ${expr};`);
+      return local;
+    }
     const v = node.props[prop];
     return isBindingRef(v) ? `(${bindExpr(ctx, v)})` : js(v);
   };
@@ -1160,7 +1175,8 @@ function ruledDefaultExpr(ctx: EmitCtx, def: ComponentDefinition, node: Instance
     folding.delete(prop);
     return expr;
   }
-  return defaultOf(name);
+  const expr = defaultOf(name);
+  return locals.length ? `(() => { ${locals.join(' ')} return ${expr}; })()` : expr;
 }
 
 function bindExpr(ctx: EmitCtx, v: unknown, schema?: PropSchema): string {

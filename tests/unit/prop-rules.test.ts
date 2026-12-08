@@ -4,6 +4,7 @@
  * (shared/prop-rules.ts) decides what a placement's Content shows, what its checks require and what the site is given.
  */
 import { describe, expect, it } from 'vitest';
+import { compile } from 'svelte/compiler';
 import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -13,9 +14,11 @@ import { madeRequiredBy, requiredProblems } from '@engine/required';
 import { startingProps, inheritsDefault } from '@engine/install';
 import { generateManagedComponent, generateProject } from '@generator/index';
 import { effectiveProps } from '@generator/checks';
+import { treeShowsBreadcrumb } from '@generator/structured-data';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import {
   UNKNOWN,
+  openSource,
   placementDefault,
   placementRuleFields,
   propRuleProblems,
@@ -25,7 +28,7 @@ import {
   ruleReaders,
   ruleSources
 } from '@shared/prop-rules';
-import { withRuleRefsRenamed, rowsFromProperties } from '../../src/renderer/src/lib/prop-schema';
+import { rowsFromProperties, schemaProblems, withOptions, withRowRenamed } from '../../src/renderer/src/lib/prop-schema';
 
 type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
 
@@ -89,10 +92,31 @@ describe('evaluating a placement’s rules', () => {
     expect(ruleHiddenProps(def, {}, { layout: 'gone' })).toEqual(['image', 'side']);
   });
 
+  it('shows a field while any of its show rules holds, and a hide rule that holds wins over them', () => {
+    const def = heroDef();
+    def.properties.title = {
+      ...def.properties.title,
+      rules: [
+        { effect: 'show', when: { axis: 'layout', equals: 'centered' } },
+        { effect: 'show', when: { prop: 'showButton', equals: true } },
+        { effect: 'hide', when: { prop: 'side', equals: 'left' } }
+      ]
+    } as PropSchema;
+    const visible = (props: Record<string, unknown>, layout: string) =>
+      propRuleState(def, { props, variants: { layout } }).visible('title');
+    // Split with the button on: the second show rule holds alone; side right, so no hide.
+    expect(visible({ showButton: true, side: 'right' }, 'split')).toBe(true);
+    expect(visible({ showButton: false, side: 'right' }, 'split')).toBe(false);
+    expect(visible({ showButton: true, side: 'left' }, 'centered')).toBe(false);
+  });
+
   it('requires a field only while a required rule holds and the field shows', () => {
     const def = heroDef();
     expect(propRuleState(def, { props: {}, variants: { layout: 'split' } }).requiredByRule('image')).toBe(true);
     expect(propRuleState(def, { props: {}, variants: { layout: 'centered' } }).requiredByRule('image')).toBe(false);
+    // A hide rule that holds leaves it neither shown nor required, whatever its required rule says.
+    def.properties.image.rules = [...def.properties.image.rules!, { effect: 'hide', when: { prop: 'showButton', equals: false } }];
+    expect(propRuleState(def, { props: { showButton: false }, variants: { layout: 'split' } }).requiredByRule('image')).toBe(false);
   });
 
   it('gives the first conditional default that holds, chained through another setting’s own default', () => {
@@ -103,6 +127,12 @@ describe('evaluating a placement’s rules', () => {
     expect(placementDefault(def, 'columns', { props: {}, variants: { layout: 'split' } })).toBe(3);
     // A placement's own side wins over the default its layout would give.
     expect(placementDefault(def, 'columns', { props: { side: 'left' }, variants: { layout: 'split' } })).toBe(1);
+    // Of two that hold, the first.
+    def.properties.columns.conditionalDefaults = [
+      { when: { axis: 'layout', equals: 'split' }, value: 2 },
+      { when: { prop: 'side', equals: 'right' }, value: 3 }
+    ];
+    expect(placementDefault(def, 'columns', { props: {}, variants: { layout: 'split' } })).toBe(2);
   });
 
   it('treats a bound input as unknown: never hiding, never surely requiring, the default left to the site', () => {
@@ -115,6 +145,8 @@ describe('evaluating a placement’s rules', () => {
     expect(placementDefault(def, 'side', { props: {}, variants: { layout: { $state: 'mode' } } })).toBe('left');
     // A caller that knows the bound value decides it.
     expect(placementDefault(def, 'side', { props: {}, variants: { layout: { $state: 'mode' } }, resolve: () => 'split' })).toBe('right');
+    // Nor does a hide rule whose condition is bound.
+    expect(propRuleState(def, { props: { showButton: { $prop: 'on' } } }).visible('buttonLabel')).toBe(UNKNOWN);
   });
 
   it('says in the Inspector which default a field shows and when it is required', () => {
@@ -125,6 +157,10 @@ describe('evaluating a placement’s rules', () => {
     expect(fields.from('columns')).toBe('“Image side” is “Right”');
     expect(fields.schema('image', def.properties.image).required).toBe(true);
     expect(fields.schema('title', def.properties.title)).toBe(def.properties.title);
+    expect(fields.varies('side')).toBe(false);
+    expect(
+      placementRuleFields(def, { props: {}, variants: { layout: 'centered' } }).schema('image', def.properties.image).required
+    ).not.toBe(true);
     expect(placementRuleFields(def, { props: {}, variants: { layout: { $prop: 'x' } } }).varies('side')).toBe(true);
   });
 });
@@ -170,13 +206,11 @@ describe('validating rules with the whole definition', () => {
       default: false,
       rules: [{ effect: 'show', when: { prop: 'side', equals: 'left' } }]
     } as PropSchema;
-    const cycle = ruleCycle(def)!;
-    expect(cycle[0]).toBe(cycle.at(-1));
-    expect(new Set(cycle)).toEqual(new Set(['side', 'showButton', 'columnsOn']));
+    // Found from the first property in order that reads one of them (Button label reads Show button).
+    expect(ruleCycle(def)).toEqual(['showButton', 'columnsOn', 'side', 'showButton']);
     const problem = propRuleProblems(def).find((p) => p.site === 'cycle');
-    const label = (p: string) => def.properties[p].label;
-    expect(problem?.message).toContain(
-      `“${label(cycle[0])}” depends on “${label(cycle[1])}”, which depends on “${label(cycle[2])}”, which depends on “${label(cycle[3])}”`
+    expect(problem?.message).toBe(
+      '“Show button” depends on “Columns on”, which depends on “Image side”, which depends on “Show button”: a property’s rules and defaults can’t depend on each other in a circle.'
     );
   });
 
@@ -185,6 +219,7 @@ describe('validating rules with the whole definition', () => {
       propRuleProblems(withRule('title', { conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: 'Hi' }] }))
     ).toEqual([expect.objectContaining({ prop: 'title', message: expect.stringMatching(/only a yes\/no, a choice or a number/) })]);
     expect(propRuleProblems(withRule('image', { required: true }))[0].message).toMatch(/always shown/);
+    expect(propRuleProblems(withRule('buttonLabel', { required: true }))[0].message).toMatch(/always shown/);
     expect(
       propRuleProblems(withRule('side', { conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: 'top' }] }))[0].message
     ).toMatch(/must be one of the options of “Image side”/);
@@ -201,6 +236,53 @@ describe('validating rules with the whole definition', () => {
     expect(propRuleProblems(listed)[0].message).toMatch(/only a property has/);
   });
 
+  it('keeps one default for a setting the Builder reads as it builds the site: a feed’s query, a form’s service', () => {
+    const feed: Def = {
+      properties: {
+        posts: { type: 'list', label: 'Posts', feed: 'entries', fields: {}, default: [] },
+        compact: { type: 'boolean', label: 'Compact', default: false },
+        count: { type: 'number', label: 'Count', default: 3, conditionalDefaults: [{ when: { prop: 'compact', equals: true }, value: 1 }] }
+      } as unknown as Record<string, PropSchema>
+    };
+    expect(propRuleProblems(feed).map((p) => p.message)).toEqual([
+      '“Count”: it chooses the entries the feed lists, so its default can’t follow a choice.'
+    ]);
+    const form = {
+      componentId: 'contact.form',
+      properties: {
+        simple: { type: 'boolean', label: 'Simple', default: false },
+        provider: {
+          type: 'enum',
+          label: 'Service',
+          default: 'endpoint',
+          options: [
+            { value: 'endpoint', label: 'Endpoint' },
+            { value: 'web3forms', label: 'Web3Forms' }
+          ],
+          conditionalDefaults: [{ when: { prop: 'simple', equals: true }, value: 'web3forms' }]
+        }
+      }
+    } as unknown as Def;
+    expect(propRuleProblems(form)[0].message).toMatch(/where the form sends visitors’ messages/);
+    // The same settings elsewhere are ordinary ones.
+    expect(propRuleProblems({ properties: { compact: feed.properties.compact, count: feed.properties.count } })).toEqual([]);
+  });
+
+  it('starts a new rule on the first source that closes no circle', () => {
+    const def: Def = {
+      properties: {
+        a: { type: 'boolean', label: 'A', default: false, rules: [{ effect: 'hide', when: { prop: 'b', equals: true } }] },
+        b: { type: 'boolean', label: 'B', default: false },
+        c: { type: 'boolean', label: 'C', default: false }
+      } as Record<string, PropSchema>
+    };
+    const sources = ruleSources(def, 'b');
+    expect(sources.map((x) => x.key)).toEqual(['prop:a', 'prop:c']);
+    const rule = (src: (typeof sources)[number]) => ({ rules: [{ effect: 'hide' as const, when: { prop: src.name, equals: true } }] });
+    expect(openSource(def, 'b', sources, rule)?.key).toBe('prop:c');
+    expect(openSource(def, 'b', sources.slice(0, 1), rule)).toBeUndefined();
+  });
+
   it('lists what a condition can test and who reads a property or an option', () => {
     const def = heroDef();
     expect(ruleSources(def, 'columns').map((s) => s.key)).toEqual(['axis:layout', 'prop:showButton', 'prop:side']);
@@ -209,13 +291,48 @@ describe('validating rules with the whole definition', () => {
     expect(ruleReaders(def, { axis: 'layout', option: 'centered' })).toEqual([]);
   });
 
-  it('keeps a code schema’s rules on a property renamed as it is edited', () => {
-    const rows = rowsFromProperties(heroDef().properties as Record<string, unknown>);
+  it('keeps a code schema’s rules on a property renamed as it is edited, through a name another one has', () => {
+    let rows = rowsFromProperties(heroDef().properties as Record<string, unknown>);
     const at = rows.findIndex((r) => r.name === 'side');
-    const renamed = rows.map((r, i) => (i === at ? { ...r, name: 'imageSide' } : r));
-    const next = withRuleRefsRenamed(renamed, 'side', 'imageSide');
-    const columns = next.find((r) => r.name === 'columns')!;
-    expect((columns.schema.conditionalDefaults as Array<{ when: unknown }>)[0].when).toEqual({ prop: 'imageSide', equals: 'right' });
+    const tested = (prop: string) => (rows.find((r) => r.name === prop)!.schema.conditionalDefaults as Array<{ when: unknown }>)[0].when;
+    // Typed past "columns", a name another property has: the rules stay on the old name until it is its own again.
+    rows = withRowRenamed(rows, at, { ...rows[at], name: 'columns' });
+    expect(rows.filter((r) => r.name === 'columns')).toHaveLength(2);
+    expect((rows.find((r, i) => i !== at && r.name === 'columns')!.schema.conditionalDefaults as Array<{ when: unknown }>)[0].when).toEqual(
+      {
+        prop: 'side',
+        equals: 'right'
+      }
+    );
+    rows = withRowRenamed(rows, at, { ...rows[at], name: 'imageSide' });
+    expect(tested('columns')).toEqual({ prop: 'imageSide', equals: 'right' });
+    expect(rows[at].ruleName).toBeUndefined();
+    // A rule's own property renamed: a rule naming another property is left alone.
+    const image = rows.find((r) => r.name === 'image')!;
+    expect((image.schema.rules as Array<{ when: unknown }>)[0].when).toEqual({ axis: 'layout', equals: 'split' });
+  });
+
+  it('keeps a code schema’s conditions on a choice’s option given another value', () => {
+    let rows = rowsFromProperties(heroDef().properties as Record<string, unknown>);
+    const at = rows.findIndex((r) => r.name === 'side');
+    const options = [
+      { key: 'o1', label: 'Left', value: 'left', was: 'left' },
+      { key: 'o2', label: 'Right', value: 'end', was: 'right' }
+    ];
+    rows = withRowRenamed(rows, at, withOptions(rows[at], options));
+    const columns = rows.find((r) => r.name === 'columns')!;
+    expect((columns.schema.conditionalDefaults as Array<{ when: unknown }>)[0].when).toEqual({ prop: 'side', equals: 'end' });
+    expect(rows[at].schema.conditionalDefaults).toEqual([{ when: { axis: 'layout', equals: 'split' }, value: 'end' }]);
+    expect(rows[at]).not.toHaveProperty('valueRenames');
+    // Saving waits on a rule that names what the component lacks, once asked to check rules.
+    const broken = rows.map((r) =>
+      r.name === 'title' ? { ...r, schema: { ...r.schema, rules: [{ effect: 'show', when: { prop: 'gone', equals: true } }] } } : r
+    );
+    expect(schemaProblems(broken)).toEqual([]);
+    expect(schemaProblems(broken, { variantAxes: LAYOUT_AXIS })).toEqual([
+      expect.stringMatching(/"gone", which is not one of the component’s properties/)
+    ]);
+    expect(schemaProblems(rows, { variantAxes: LAYOUT_AXIS })).toEqual([]);
   });
 });
 
@@ -274,16 +391,64 @@ function project() {
   return { s: put.state, defId, nodeId: put.results[0].nodeId as string };
 }
 
+/** The hero with a caption a rule requires while the layout is split. */
+function withCaption(s: ProjectState) {
+  const defId = Object.keys(s.components).find((id) => s.components[id].name === 'Hero')!;
+  const caption = {
+    type: 'string',
+    label: 'Caption',
+    default: '',
+    rules: [{ effect: 'required', when: { axis: 'layout', equals: 'split' } }]
+  };
+  return { s: applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'caption', schema: caption }]).state };
+}
+
+/** The hero with a tone required while Enforce is on, whose default goes to None in the split layout. */
+function withTone(s: ProjectState) {
+  const defId = Object.keys(s.components).find((id) => s.components[id].name === 'Hero')!;
+  const set = (prop: string, schema: Record<string, unknown>): EditOperation => ({
+    type: 'component.setPropSchema',
+    definitionId: defId,
+    prop,
+    schema
+  });
+  return {
+    s: applyOperations(s, [
+      set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
+      set('tone', {
+        type: 'enum',
+        label: 'Tone',
+        default: 'red',
+        options: [
+          { value: '', label: 'None' },
+          { value: 'red', label: 'Red' }
+        ],
+        rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
+        conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: '' }]
+      })
+    ]).state
+  };
+}
+
 describe('the engine', () => {
   it('stores rules and conditional defaults as normalized, and drops empty lists', () => {
     const { s, defId } = project();
     const def = s.components[defId];
     expect(def.properties.side.conditionalDefaults).toEqual([{ when: { axis: 'layout', equals: 'split' }, value: 'right' }]);
-    expect(def.properties.image.rules).toHaveLength(2);
+    expect(def.properties.image.rules).toEqual([
+      { effect: 'show', when: { axis: 'layout', equals: 'split' } },
+      { effect: 'required', when: { axis: 'layout', equals: 'split' } }
+    ]);
     const cleared = applyOperations(s, [
-      { type: 'component.setPropSchema', definitionId: defId, prop: 'side', schema: { ...def.properties.side, conditionalDefaults: [] } }
+      {
+        type: 'component.setPropSchema',
+        definitionId: defId,
+        prop: 'side',
+        schema: { ...def.properties.side, rules: [], conditionalDefaults: [] }
+      }
     ]).state;
     expect(cleared.components[defId].properties.side).not.toHaveProperty('conditionalDefaults');
+    expect(cleared.components[defId].properties.side).not.toHaveProperty('rules');
   });
 
   it('refuses a malformed rule, a conditional default on text and a rule on a list’s field as they are written', () => {
@@ -301,7 +466,7 @@ describe('the engine', () => {
         ...s.components[defId].properties.side,
         conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: 'top' }]
       })
-    ).toThrow();
+    ).toThrow(/conditional default 1: must be one of left, right/);
     expect(() =>
       set('items', {
         type: 'list',
@@ -323,6 +488,19 @@ describe('the engine', () => {
     expect(refused([{ type: 'component.removeVariant', definitionId: defId, axis: 'layout', variant: 'split' }])).toContain(
       'PROP_RULE_INVALID'
     );
+    // The option Columns test for, gone from Image side (whose own default for it goes too).
+    const { conditionalDefaults: _gone, ...side } = s.components[defId].properties.side as unknown as Record<string, unknown>;
+    const lessSide = { ...side, options: [{ value: 'left', label: 'Left' }] };
+    expect(refused([{ type: 'component.setPropSchema', definitionId: defId, prop: 'side', schema: lessSide }])).toContain(
+      'PROP_RULE_INVALID'
+    );
+    // The whole axis, both its options gone.
+    expect(
+      refused([
+        { type: 'component.removeVariant', definitionId: defId, axis: 'layout', variant: 'split' },
+        { type: 'component.removeVariant', definitionId: defId, axis: 'layout', variant: 'centered' }
+      ])
+    ).toContain('PROP_RULE_INVALID');
     // Side shown by the button switch, whose default follows side: a circle.
     expect(
       refused([
@@ -359,13 +537,83 @@ describe('the engine', () => {
     const introduced = introducedDiagnostics(saving(s), saving(split)).filter((d) => d.code === 'PROP_REQUIRED_EMPTY');
     expect(introduced).toHaveLength(1);
     expect(introduced.every((d) => madeRequiredBy(s, split, ops, d))).toBe(true);
-    // Writing an empty image while the rule holds is refused as it is written.
-    expect(() =>
-      applyOperations(split, [
-        { type: 'instance.setProp', owner, nodeId, prop: 'image', value: { assetId: 'as_x', alt: 'x' } },
-        { type: 'instance.setProp', owner, nodeId, prop: 'image', value: { assetId: null, alt: '' } }
-      ])
-    ).toThrow();
+    // Emptying a field while its rule requires it is refused as it is written; filling it, or emptying it while the
+    // rule doesn't hold, is not.
+    const captioned = withCaption(split);
+    const filled = applyOperations(captioned.s, [{ type: 'instance.setProp', owner, nodeId, prop: 'caption', value: 'Hi' }]).state;
+    expect(() => applyOperations(filled, [{ type: 'instance.setProp', owner, nodeId, prop: 'caption', value: '' }])).toThrow(
+      /required|needs/i
+    );
+    const centered = applyOperations(filled, [{ type: 'instance.setVariant', owner, nodeId, axis: 'layout', variant: 'centered' }]).state;
+    expect(() => applyOperations(centered, [{ type: 'instance.setProp', owner, nodeId, prop: 'caption', value: '' }])).not.toThrow();
+  });
+
+  it('refuses a choice that empties a field a rule already required, its default following the choice to nothing', () => {
+    const { s, nodeId } = project();
+    const owner = home(s);
+    const { s: toned } = withTone(s);
+    expect(requiredProblems(toned).filter((p) => p.nodeId === nodeId)).toEqual([]);
+    const ops: EditOperation[] = [{ type: 'instance.setVariant', owner, nodeId, axis: 'layout', variant: 'split' }];
+    const split = applyOperations(toned, ops).state;
+    // Split also reveals the empty image, which is reported; the tone it empties is refused.
+    const introduced = introducedDiagnostics(saving(toned), saving(split)).filter((d) => d.code === 'PROP_REQUIRED_EMPTY');
+    const tone = introduced.filter((d) => /→ Tone /.test(d.message));
+    expect(tone.map((d) => d.message)).toEqual([expect.stringMatching(/Tone is required while “Enforce” is on/)]);
+    expect(tone.some((d) => madeRequiredBy(toned, split, ops, d))).toBe(false);
+    expect(introduced.filter((d) => /→ Image /.test(d.message)).every((d) => madeRequiredBy(toned, split, ops, d))).toBe(true);
+    // Switched on with Split already chosen, the requirement is new and the tone already empty: reported, not refused.
+    const offFirst = applyOperations(toned, [{ type: 'instance.setProp', owner, nodeId, prop: 'enforce', value: false }, ...ops]).state;
+    const enforce: EditOperation[] = [{ type: 'instance.setProp', owner, nodeId, prop: 'enforce', value: true }];
+    const on = applyOperations(offFirst, enforce).state;
+    const revealed = introducedDiagnostics(saving(offFirst), saving(on)).filter(
+      (d) => d.code === 'PROP_REQUIRED_EMPTY' && /→ Tone /.test(d.message)
+    );
+    expect(revealed).toHaveLength(1);
+    expect(revealed.every((d) => madeRequiredBy(offFirst, on, enforce, d))).toBe(true);
+  });
+
+  it('checks every default a bound choice may give a required field, and only maybe empty while some are filled', () => {
+    const { s, defId } = project();
+    const toned = withTone(s);
+    const outer = applyOperations(toned.s, [{ type: 'component.create', name: 'Panel' }]);
+    const st = outer.state;
+    nestBound(st.components[outer.results[0].definitionId as string], defId);
+    const found = validateState(st, { sectionLinks: false }).filter((d) => d.code.startsWith('PROP_REQUIRED') && d.nodeId === 'nested');
+    // The image (required while Split, which the state may choose) and the tone (Split's default is empty): both maybe.
+    expect(found.map((d) => [d.code, d.message.match(/→ (\w+)/)?.[1]])).toEqual([
+      ['PROP_REQUIRED_MAYBE_EMPTY', 'Image'],
+      ['PROP_REQUIRED_MAYBE_EMPTY', 'Tone']
+    ]);
+    expect(found.some(blocksSaving)).toBe(false);
+  });
+
+  it('says a field a rule requires may be left empty by what the design around it passes in', () => {
+    const { s, defId } = project();
+    const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
+    const st = outer.state;
+    const panel = st.components[outer.results[0].definitionId as string];
+    nestBound(panel, defId);
+    panel.properties.pic = { type: 'image', label: 'Pic', default: { assetId: null, alt: '' } } as PropSchema;
+    const nested = panel.tree!.nodes.nested as InstanceNode;
+    nested.variants = { layout: 'split' };
+    nested.props = { image: { $prop: 'pic' } };
+    const found = validateState(st, { sectionLinks: false }).filter((d) => d.code.startsWith('PROP_REQUIRED') && d.nodeId === 'nested');
+    expect(found.map((d) => [d.code, d.severity])).toEqual([['PROP_REQUIRED_MAYBE_EMPTY', 'warning']]);
+    expect(found[0].message).toMatch(/takes “Pic”.* while “Layout” is “Split”/);
+  });
+
+  it('refuses a required property’s conditional default that leaves it empty, and survives a damaged rule', () => {
+    const { s, defId } = project();
+    const { s: toned } = withTone(s);
+    const def = toned.components[defId];
+    def.properties.tone = { ...def.properties.tone, required: true, rules: undefined } as PropSchema;
+    const found = validateState(toned, { sectionLinks: false }).filter((d) => d.code === 'PROP_REQUIRED_EMPTY');
+    expect(found.map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringMatching(/Tone \(conditional default 1\)/)]));
+    // A rule that is no rule (a damaged file) is said, never a crash.
+    const damaged = structuredClone(s);
+    damaged.components[defId].properties.image.rules = [null, ...damaged.components[defId].properties.image.rules!] as never;
+    expect(() => requiredProblems(damaged)).not.toThrow();
+    expect(validateState(damaged, { sectionLinks: false }).map((d) => d.code)).toContain('PROP_RULE_INVALID');
   });
 
   it('warns rather than refuses a requirement a bound axis may bring in', () => {
@@ -377,6 +625,7 @@ describe('the engine', () => {
     nestBound(panel, defId);
     const found = validateState(st, { sectionLinks: false }).filter((d) => d.code.startsWith('PROP_REQUIRED') && d.nodeId === 'nested');
     expect(found.map((d) => [d.code, d.severity])).toEqual([['PROP_REQUIRED_MAYBE_EMPTY', 'warning']]);
+    expect(found.some(blocksSaving)).toBe(false);
   });
 
   it('starts a theme placement without a copy of a setting whose default follows a choice, and lets it reset', () => {
@@ -413,6 +662,9 @@ describe('the Inspector and the site agree', () => {
     const ownPage = generateProject(own, { instrument: false }).get('src/routes/+page.svelte')!;
     expect(ownPage).toMatch(/side=\{"left"\}/);
     expect(ownPage).toMatch(/columns=\{1\}/);
+    // Reset, it follows its choices again.
+    const reset = applyOperations(own, [{ type: 'instance.resetProp', owner, nodeId, prop: 'side' }]).state;
+    expect(generateProject(reset, { instrument: false }).get('src/routes/+page.svelte')!).toMatch(/side=\{"right"\}/);
   });
 
   it('decides the default as the page runs where the axis is bound to the design’s UI state', () => {
@@ -423,10 +675,86 @@ describe('the Inspector and the site agree', () => {
     const panel = st.components[panelId];
     nestBound(panel, defId);
     const svelte = generateManagedComponent(st, panel, { instrument: false });
-    // Side follows the bound layout; columns follow side in turn.
-    const axis = String.raw`\(\[[^\]]*"split"[^\]]*\]\.includes\(so_state_mode\) \? so_state_mode : "centered"\)`;
-    expect(svelte).toMatch(new RegExp(String.raw`side=\{\(${axis} === "split" \? "right" : "left"\)\}`));
-    expect(svelte).toMatch(new RegExp(String.raw`columns=\{\(\(${axis} === "split" \? "right" : "left"\) === "right" \? 3 : 1\)\}`));
+    // Side follows the bound layout; columns follow side in turn, each as the page runs.
+    const run = (prop: string, mode: string) => new Function('so_state_mode', `return ${attribute(svelte, prop)};`)(mode);
+    expect([run('side', 'split'), run('side', 'centered'), run('side', 'gone')]).toEqual(['right', 'left', 'left']);
+    expect([run('columns', 'split'), run('columns', 'centered')]).toEqual([3, 1]);
+    expect(() => compile(svelte, { generate: 'client' })).not.toThrow();
     expect(placementDefault(st.components[defId], 'columns', { props: {}, variants: { layout: { $state: 'mode' } } })).toBe(1);
+  });
+
+  it('works out a long chain of defaults that follow each other once each, never doubling as it goes', () => {
+    const { s, defId } = project();
+    const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
+    const st = outer.state;
+    const panel = st.components[outer.results[0].definitionId as string];
+    nestBound(panel, defId);
+    const def = st.components[defId];
+    // f0 follows the bound layout; each next flag is the opposite of the one before, by two defaults reading it.
+    const DEPTH = 16;
+    def.properties.f0 = {
+      type: 'boolean',
+      label: 'F0',
+      default: false,
+      conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: true }]
+    } as PropSchema;
+    for (let i = 1; i <= DEPTH; i++)
+      def.properties[`f${i}`] = {
+        type: 'boolean',
+        label: `F${i}`,
+        default: false,
+        conditionalDefaults: [
+          { when: { prop: `f${i - 1}`, equals: true }, value: false },
+          { when: { prop: `f${i - 1}`, equals: false }, value: true }
+        ]
+      } as PropSchema;
+    expect(propRuleProblems(def)).toEqual([]);
+    const svelte = generateManagedComponent(st, panel, { instrument: false });
+    const last = attribute(svelte, `f${DEPTH}`);
+    expect(last.length).toBeLessThan(20_000);
+    const run = (mode: string) => new Function('so_state_mode', `return ${last};`)(mode);
+    // An even number of flips after f0: the same as f0.
+    expect([run('split'), run('centered')]).toEqual([true, false]);
+    expect(() => compile(svelte, { generate: 'client' })).not.toThrow();
+  });
+});
+
+/** The expression a generated placement passes for `prop`, read from between its braces. */
+function attribute(svelte: string, prop: string): string {
+  const start = svelte.indexOf(`\t${prop}={`);
+  expect(start).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = start + prop.length + 3; i < svelte.length; i++) {
+    if (svelte[i] === '{') depth++;
+    else if (svelte[i] === '}' && depth-- === 0) return svelte.slice(start + prop.length + 3, i);
+  }
+  throw new Error(`no end to ${prop}`);
+}
+
+describe('readers of a placement’s settings', () => {
+  it('shows a page’s breadcrumb where its switch’s default follows a choice to on, or one the page makes as it runs', () => {
+    const intro = {
+      id: 'p.intro',
+      kind: 'code',
+      name: 'Intro',
+      source: "const trail = getContext('siteorigin:breadcrumb');",
+      variantAxes: structuredClone(LAYOUT_AXIS),
+      properties: {
+        showBreadcrumbs: {
+          type: 'boolean',
+          label: 'Show breadcrumbs',
+          default: false,
+          conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: true }]
+        }
+      }
+    } as unknown as ComponentDefinition;
+    const s = { components: { [intro.id]: intro } } as unknown as ProjectState;
+    const tree = (variants: InstanceNode['variants']) => ({
+      rootIds: ['i'],
+      nodes: { i: { id: 'i', kind: 'instance', definitionId: intro.id, props: {}, variants } }
+    });
+    expect(treeShowsBreadcrumb(s, tree({ layout: 'centered' }) as never)).toBe(false);
+    expect(treeShowsBreadcrumb(s, tree({ layout: 'split' }) as never)).toBe(true);
+    expect(treeShowsBreadcrumb(s, tree({ layout: { $prop: 'mode' } }) as never)).toBe(true);
   });
 });

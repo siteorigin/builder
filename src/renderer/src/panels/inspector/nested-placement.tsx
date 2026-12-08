@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import type { ProjectState, ComponentDefinition, InstanceNode, OwnerRef } from '@shared/types';
 import { isStateRef, isBinding } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
-import { placementRuleFields } from '@shared/prop-rules';
+import { hasConditionalDefaults, placementRuleFields } from '@shared/prop-rules';
 import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxesInDesign } from '@shared/section-position';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
@@ -21,7 +21,7 @@ import { forwardedBinding } from '../../lib/design-content';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { TableExposeControl } from '../ContractControls';
 import { formServiceHostWarning } from '@pipeline/website-forms';
-import { contentEntries, LEVEL, redirectHint, Section } from './chrome';
+import { contentEntries, LEVEL, PropDefaultState, redirectHint, Section } from './chrome';
 import { useFieldRefusals, useFieldReveal } from './reveal';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 import { ForwardedDefault } from './definition-parts';
@@ -110,6 +110,7 @@ export function NestedInputs({
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
   // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
   // Why a visitor without JavaScript stays on Web3Forms' page after sending, as on a page (#3684).
   const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
@@ -252,6 +253,31 @@ export function NestedInputs({
                 />
               </CountsLinks.Provider>
             );
+            // A setting whose default follows the placement's choices (#4531) says which it shows, and can go back to it.
+            if (hasConditionalDefaults(schema) && !isBinding(raw)) {
+              const own = Object.hasOwn(node.props, key);
+              const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
+              return (
+                <PropDefaultState
+                  key={key}
+                  own={own}
+                  from={ruled.from(key)}
+                  varies={ruled.varies(key)}
+                  label={label ?? schema.label}
+                  reset={
+                    own && !readOnly
+                      ? () =>
+                          void applyOps(
+                            [resetOp],
+                            `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))} to the default`
+                          )
+                      : undefined
+                  }
+                >
+                  {input}
+                </PropDefaultState>
+              );
+            }
             // A table the placement holds itself can become one each placement of the design fills in (#3455).
             if (schema.type !== 'table') return input;
             return (

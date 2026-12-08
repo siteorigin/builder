@@ -12,6 +12,8 @@
  */
 import type { BindingRef, ComponentDefinition, ConditionalDefault, InstanceNode, PropCondition, PropRule, PropSchema } from './types';
 import { isBindingRef, PROP_RULE_EFFECTS } from './types';
+import { ENTRY_QUERY_PROPS, listsEntries } from './entry-feed';
+import { isFormDefinition } from './form-contract';
 
 /** A value a rule cannot decide where it is read: a binding whose value is known only on the site. */
 export const UNKNOWN: unique symbol = Symbol('unknown');
@@ -241,6 +243,24 @@ export interface RuleSource {
 /** The key of what a condition tests, as RuleSource.key. */
 export const conditionKey = (c: PropCondition): string => ('axis' in c ? `axis:${c.axis}` : `prop:${c.prop}`);
 
+/**
+ * The first of `sources` a new rule or conditional default of `prop` can test without closing a circle (#4531): `make`
+ * gives the property's rules and defaults with the new one testing a source. A condition reading a property that
+ * already depends on this one would make one, which saving refuses.
+ */
+export function openSource(
+  def: Def,
+  prop: string,
+  sources: RuleSource[],
+  make: (src: RuleSource) => Pick<PropSchema, 'rules' | 'conditionalDefaults'>
+): RuleSource | undefined {
+  const schema = own(def.properties, prop);
+  if (!schema) return sources[0];
+  return sources.find(
+    (src) => !ruleCycle({ ...def, properties: { ...def.properties, [prop]: { ...schema, ...make(src) } as PropSchema } })
+  );
+}
+
 /** A condition on a source, testing for `value`. */
 export const sourceCondition = (src: RuleSource, value: string | boolean): PropCondition =>
   src.kind === 'axis' ? { axis: src.name, equals: String(value) } : { prop: src.name, equals: value };
@@ -392,10 +412,18 @@ const NEVER_EMPTY = new Set(['boolean', 'number', 'token']);
  * options), conditional defaults only on settings with values they take, no rules on a list's or an object's fields,
  * and no cycle among the properties they read.
  */
-export function propRuleProblems(def: Def): PropRuleProblem[] {
+export function propRuleProblems(def: Def & Partial<Pick<ComponentDefinition, 'componentId' | 'provenance'>>): PropRuleProblem[] {
   const out: PropRuleProblem[] = [];
   if (!isRecord(def.properties)) return out;
   const say = (prop: string, site: string, message: string) => out.push({ prop, site, message });
+  // Settings the Builder reads itself, as it builds the site, keep one default: which entries a feed lists, and where a
+  // form sends visitors' messages.
+  const fixed = new Map<string, string>([
+    ...(listsEntries(def) ? ENTRY_QUERY_PROPS.map((p): [string, string] => [p, 'it chooses the entries the feed lists']) : []),
+    ...(isFormDefinition({ componentId: def.componentId ?? '', provenance: def.provenance })
+      ? [['provider', 'it chooses where the form sends visitors’ messages'] as [string, string]]
+      : [])
+  ]);
   for (const [name, s] of Object.entries(def.properties)) {
     if (!isRecord(s)) continue;
     const label = `“${s.label ?? name}”`;
@@ -425,6 +453,8 @@ export function propRuleProblems(def: Def): PropRuleProblem[] {
     if (raw.conditionalDefaults !== undefined) {
       if (!(CONDITIONAL_DEFAULT_TYPES as readonly string[]).includes(s.type))
         say(name, 'defaults', `${label}: only a yes/no, a choice or a number property has conditional defaults.`);
+      else if (fixed.has(name) && Array.isArray(raw.conditionalDefaults) && raw.conditionalDefaults.length)
+        say(name, 'defaults', `${label}: ${fixed.get(name)}, so its default can’t follow a choice.`);
       else if (!Array.isArray(raw.conditionalDefaults) || raw.conditionalDefaults.length > MAX_PROP_RULES)
         say(name, 'defaults', `${label}: its conditional defaults must be a list of at most ${MAX_PROP_RULES}.`);
       else
