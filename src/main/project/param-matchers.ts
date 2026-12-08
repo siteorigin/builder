@@ -1,17 +1,17 @@
 /**
  * The site's parameter matchers (#3040), as a new endpoint's address names them (`/api/posts/[id=integer]`): SvelteKit
  * refuses to build a site, the preview included, with a route whose matcher its params module does not export, so an
- * endpoint is made at such an address only once the module appears to define it. The module is parsed, never run.
+ * endpoint is made at such an address only once the module appears to define it. The module is found as SvelteKit
+ * finds it, read without following a link, and parsed (endpoint-parse.ts paramsModuleMatchers, on a task thread), never
+ * run.
  */
-import { promises as fs, type Stats } from 'node:fs';
+import { promises as fs, constants as fsConstants, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import { newEndpointParams } from '@shared/endpoints';
-import { acorn, acornTsParser } from '../lazy-packages';
+import { endpointCheck } from './endpoint-checks';
 
 /** The extensions SvelteKit gives a module it resolves (`moduleExtensions`), in its order. */
 const MODULE_EXTENSIONS = ['.js', '.ts'];
-
-type Node = { type: string; [key: string]: unknown };
 
 /** What `rel` below `dir` is, through plain folders with no link on the way. */
 async function kind(dir: string, rel: string): Promise<'file' | 'folder' | null> {
@@ -30,6 +30,21 @@ async function kind(dir: string, rel: string): Promise<'file' | 'folder' | null>
     if (!st.isDirectory()) return null;
   }
   return null;
+}
+
+/**
+ * The text of the regular file at `abs`, found as one by `kind`: read through a handle that does not follow a link, so
+ * a file put back as a link since it was looked at is refused rather than read wherever it points. Throws when it
+ * cannot be read, as a read of the module always has.
+ */
+async function readPlain(abs: string): Promise<string> {
+  const handle = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error(`${abs} is no longer a file.`);
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /** The first of `items` that `test` passes, asked one at a time in their order. */
@@ -63,109 +78,6 @@ async function resolveEntry(dir: string, entry: string): Promise<string | null> 
   return found ? `${parent}/${found}` : null;
 }
 
-/** An expression with what TypeScript wraps around it taken off: `{ … } satisfies ParamMatchers`, `{ … } as const`. */
-function unwrapped(n: Node | null | undefined): Node | null {
-  while (
-    n &&
-    (n.type === 'TSSatisfiesExpression' ||
-      n.type === 'TSAsExpression' ||
-      n.type === 'TSNonNullExpression' ||
-      n.type === 'ParenthesizedExpression')
-  )
-    n = n.expression as Node;
-  return n ?? null;
-}
-
-const isFunction = (n: Node | null) => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression';
-
-/**
- * The matchers a params module's text exports as `params`, each with whether SvelteKit can run it: every key of the
- * object `defineParams({ … })` (from `@sveltejs/kit/params`) makes, and of an object literal exported as it is, where a
- * plain function is no matcher SvelteKit can call (it calls a Standard Schema's validate) and anything else may be one.
- * An empty map when the module exports no `params`. Null when that cannot be told without running it (the text does
- * not parse, `params` is built some other way or comes from another module, the object spreads another in).
- */
-export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<string, boolean> | null {
-  let body: Node[];
-  try {
-    body = (
-      (language === 'ts' ? acornTsParser() : acorn().Parser).parse(text, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as {
-        body: Node[];
-      }
-    ).body;
-  } catch {
-    return null;
-  }
-  const declared = new Map<string, Node | null>();
-  const defineParams = new Set<string>();
-  for (const n of body) {
-    if (n.type === 'ImportDeclaration' && (n.source as Node).value === '@sveltejs/kit/params' && n.importKind !== 'type')
-      for (const s of n.specifiers as Node[])
-        if (
-          s.type === 'ImportSpecifier' &&
-          s.importKind !== 'type' &&
-          ((s.imported as Node).name ?? (s.imported as Node).value) === 'defineParams'
-        )
-          defineParams.add((s.local as Node).name as string);
-    const decl = n.type === 'ExportNamedDeclaration' ? (n.declaration as Node | null) : n;
-    if (decl?.type !== 'VariableDeclaration') continue;
-    for (const d of decl.declarations as Node[]) {
-      const id = d.id as Node;
-      if (id.type === 'Identifier') declared.set(id.name as string, unwrapped(d.init as Node | null));
-    }
-  }
-  let value: Node | null | undefined;
-  for (const n of body) {
-    if (n.type === 'ExportAllDeclaration' && n.exportKind !== 'type') return null;
-    if (n.type !== 'ExportNamedDeclaration' || n.exportKind === 'type') continue;
-    const decl = n.declaration as Node | null;
-    if (
-      decl?.type === 'VariableDeclaration' &&
-      (decl.declarations as Node[]).some((d) => (d.id as Node).type === 'Identifier' && (d.id as Node).name === 'params')
-    )
-      value = declared.get('params');
-    for (const s of (n.specifiers as Node[] | undefined) ?? []) {
-      const exported = s.exported as Node;
-      if ((exported.name ?? exported.value) !== 'params' || s.exportKind === 'type') continue;
-      // Exported from another module, or a binding imported from one: what it holds is not in this text.
-      const local = String((s.local as Node).name ?? (s.local as Node).value);
-      if (n.source || !declared.has(local)) return null;
-      value = declared.get(local);
-    }
-  }
-  if (value === undefined) return new Map();
-  let object = value;
-  let defined = false;
-  if (
-    value?.type === 'CallExpression' &&
-    (value.callee as Node).type === 'Identifier' &&
-    defineParams.has((value.callee as Node).name as string) &&
-    (value.arguments as Node[]).length === 1
-  ) {
-    object = unwrapped((value.arguments as Node[])[0]);
-    defined = true;
-  }
-  if (object?.type !== 'ObjectExpression') return null;
-  const keys = new Map<string, boolean>();
-  for (const p of object.properties as Node[]) {
-    if (p.type !== 'Property' || p.computed) return null;
-    const key = p.key as Node;
-    const name = String(key.type === 'Identifier' ? key.name : key.value);
-    // `__proto__: …` sets the object's prototype: no key of its own.
-    if (name === '__proto__' && !p.shorthand && !p.method) continue;
-    // defineParams takes a function or a schema: a number, text or list is neither. Outside it, a getter's value is what
-    // it returns, which may be a schema, but a plain function or method is no matcher on its own.
-    const v = unwrapped(p.value as Node);
-    keys.set(
-      name,
-      defined
-        ? !['Literal', 'TemplateLiteral', 'ArrayExpression'].includes(v?.type ?? '')
-        : p.kind !== 'init' || !(p.method || isFunction(v))
-    );
-  }
-  return keys;
-}
-
 /** How a matcher is defined, for a message that asks for one. */
 const EXAMPLE = (name: string) =>
   `import { defineParams } from '@sveltejs/kit/params'; export const params = defineParams({ ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`}: (param) => (/^\\d+$/.test(param) ? Number(param) : undefined) })`;
@@ -182,7 +94,11 @@ export async function endpointMatcherProblem(dir: string, route: string): Promis
   const file = await resolveEntry(dir, 'src/params');
   if (!file)
     return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
-  const defined = paramsModuleMatchers(await fs.readFile(join(dir, file), 'utf8'), file.endsWith('.ts') ? 'ts' : 'js');
+  const defined = await endpointCheck({
+    kind: 'matchers',
+    language: file.endsWith('.ts') ? 'ts' : 'js',
+    text: await readPlain(join(dir, file))
+  });
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));
   if (missing)

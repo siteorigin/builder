@@ -28,7 +28,7 @@ import {
   UPDATE_ENDPOINT_ARGS
 } from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
-import { endpointSyntax } from '../../src/main/project/agent-endpoints';
+import { endpointSyntax } from '../../src/main/project/endpoint-parse';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 
@@ -782,22 +782,25 @@ describe('the endpoint tools’ host, its checks', () => {
       restartPreview: () => undefined
     });
     // A closing tag would end the script TypeScript is read in: written escaped, which means the same, it parses.
-    expect(h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({
+    expect(await h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({
       ok: false,
       line: 1,
       message: expect.stringContaining('<\\/script')
     });
     expect(
-      h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")
+      await h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")
     ).toEqual({ ok: true, reads: { names: [], unnamed: false } });
     // JavaScript is read as it is: a closing tag cannot make broken code parse.
-    expect(h.check('js', 'export const GET = () => 1</script;\n')).toMatchObject({ ok: false });
-    expect(h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({ ok: false, line: 3 });
-    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({
+    expect(await h.check('js', 'export const GET = () => 1</script;\n')).toMatchObject({ ok: false });
+    expect(await h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({
+      ok: false,
+      line: 3
+    });
+    expect(await h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({
       ok: true,
       reads: { names: [], unnamed: false }
     });
-    expect(h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });
+    expect(await h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });
   });
 
   it('names a vendor JSON type as JSON, never in its own words, and lists an edited copy of the declarations as the developer’s', async () => {

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { endpointPrerenders, staticExportEndpoints } from '../../src/main/project/agent-endpoints';
+import { staticExportEndpoints } from '../../src/main/project/agent-endpoints';
+import { endpointPrerenders } from '../../src/main/project/endpoint-parse';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

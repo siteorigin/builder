@@ -7,7 +7,6 @@
  * here, nor does a test answer's text: it is checked here against what the request expects. Nothing here depends on
  * Electron, so it is unit tested directly.
  */
-import { acorn, acornTsParser, svelteCompiler } from '../lazy-packages';
 import {
   endpointAnswers,
   endpointFileFor,
@@ -20,14 +19,12 @@ import {
   type EndpointFile,
   type EndpointLanguage
 } from '@shared/endpoints';
-import { variablesRead } from '@shared/endpoint-reads';
 import {
   ENV_DECLARATIONS,
   ENV_DECLARATIONS_FILE,
   ENV_NAMES_FILE,
   envNameProblem,
   envNamesJson,
-  isPublicEnvName,
   MAX_ENV_NAMES,
   readEnvNames
 } from '@shared/endpoint-env';
@@ -44,6 +41,7 @@ import type {
 import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint, routeTaken } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
+import { endpointCheck } from './endpoint-checks';
 import { sendEndpointRequest } from '../runtime/endpoint-request';
 
 /** The session the run holds, as the host writes through it. */
@@ -73,179 +71,9 @@ export interface AgentEndpointDeps {
   fetch?: typeof fetch;
 }
 
-/** The opening of the script an endpoint's text is parsed in, for its syntax alone (endpointSyntax). */
-const scriptOpen = (language: EndpointLanguage) => `<script module${language === 'ts' ? ' lang="ts"' : ''}>`;
-
-/** A problem the Endpoints editor marks in an endpoint's text as it is typed: line from 1, column from 0. */
-export interface EndpointDiagnostic {
-  message: string;
-  line: number;
-  column: number;
-  severity: 'error';
-}
-
-/**
- * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it parsing,
- * or else each variable a static named import from `$app/env/private` or `$app/env/public` reads that `declared` (the
- * names the project declares, when the panel manages its declarations; null when it does not, or they are not known)
- * leaves out of that module, which SvelteKit refuses as it builds the endpoint: one never declared, or one declared in
- * the other module (#3041), a name starting with PUBLIC_ being public and every other private; and, whoever declares
- * them, a default import of either, which has none. The text is parsed as
- * a module of its own, by acorn (with TypeScript for a `.ts` endpoint); nothing is run or resolved.
- */
-export function endpointDiagnostics(language: EndpointLanguage, text: string, declared: readonly string[] | null): EndpointDiagnostic[] {
-  type Node = {
-    type?: string;
-    loc?: { start: { line: number; column: number } };
-    importKind?: string;
-    source?: { value?: unknown };
-    specifiers?: Node[];
-    imported?: { name?: unknown; value?: unknown };
-  };
-  let body: Node[];
-  try {
-    const options = { ecmaVersion: 'latest', sourceType: 'module', locations: true } as const;
-    // TypeScript as acorn reads it, the way the Svelte compiler does, so an endpoint is parsed as the module it is.
-    body = ((language === 'ts' ? acornTsParser() : acorn().Parser).parse(text, options) as unknown as { body: Node[] }).body;
-  } catch (e) {
-    const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;
-    const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/\s*\(\d+:\d+\)$/, '');
-    return [
-      {
-        message: why || 'This code does not parse',
-        line: typeof loc?.line === 'number' ? loc.line : 1,
-        column: typeof loc?.column === 'number' ? loc.column : 0,
-        severity: 'error'
-      }
-    ];
-  }
-  const known = declared && new Set(declared);
-  const found: EndpointDiagnostic[] = [];
-  for (const n of body) {
-    const from = n.source?.value;
-    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || (from !== '$app/env/private' && from !== '$app/env/public')) continue;
-    const wantsPublic = from === '$app/env/public';
-    for (const s of n.specifiers ?? []) {
-      if ((s.type !== 'ImportSpecifier' && s.type !== 'ImportDefaultSpecifier') || s.importKind === 'type' || !s.loc) continue;
-      const name = s.type === 'ImportDefaultSpecifier' ? 'default' : String(s.imported?.name ?? s.imported?.value ?? '');
-      if (!name) continue;
-      const at = { line: s.loc.start.line, column: s.loc.start.column, severity: 'error' as const };
-      // Each variable is a named export of its own, whoever declares them: the module has no default one.
-      if (name === 'default')
-        found.push({
-          message: `${from} has no default export: import each variable by its name, as in import { ${wantsPublic ? 'PUBLIC_MAP_KEY' : 'CRM_KEY'} } from '${from}'.`,
-          ...at
-        });
-      else if (!known) continue;
-      else if (!known.has(name))
-        found.push({
-          message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`,
-          ...at
-        });
-      else if (isPublicEnvName(name) !== wantsPublic)
-        found.push({
-          message: wantsPublic
-            ? `${name} is a private variable, which $app/env/public doesn’t have: import it from $app/env/private.`
-            : `${name} is a public variable, which $app/env/private doesn’t have: import it from $app/env/public.`,
-          ...at
-        });
-    }
-  }
-  return found;
-}
-
-/**
- * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything:
- * JavaScript by acorn, TypeScript by the Svelte compiler's parser (acorn, with TypeScript) as a module script. The
- * program parsed also says which variables the code reads.
- */
-export function endpointSyntax(language: EndpointLanguage, text: string): EndpointSyntax {
-  try {
-    // JavaScript is read as it is, a module of its own.
-    if (language === 'js')
-      return { ok: true, reads: variablesRead(acorn().parse(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true })) };
-    // TypeScript is read as a component's module script, which a closing tag anywhere in it would end early: written
-    // as <\/script, which means the same in a string or a pattern, it cannot.
-    const close = /<\/script/i.exec(text);
-    if (close) {
-      const line = text.slice(0, close.index).split('\n').length;
-      return { ok: false, message: `Line ${line}: write </script as <\\/script, which means the same in a string or a pattern.`, line };
-    }
-    const script = svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
-    return { ok: true, reads: variablesRead(script?.content) };
-  } catch (e) {
-    // Acorn's own position: line from 1, column from 0.
-    const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;
-    if (language === 'js' && typeof loc?.line === 'number' && typeof loc.column === 'number') {
-      const why = (e instanceof Error ? e.message : String(e)).replace(/\s*\(\d+:\d+\)$/, '');
-      return { ok: false, message: `Line ${loc.line}, column ${loc.column + 1}: ${why}.`, line: loc.line, column: loc.column + 1 };
-    }
-    const start = (e as { start?: { line?: unknown; column?: unknown } }).start;
-    const line = typeof start?.line === 'number' ? start.line : undefined;
-    const column = typeof start?.column === 'number' ? start.column - (line === 1 ? scriptOpen(language).length : 0) : undefined;
-    const why = (e instanceof Error ? e.message : String(e))
-      .split('\n')[0]
-      .replace(/^[a-z_]+:\s*/i, '')
-      .replace(/\s*https:\/\/svelte\.dev\S*$/, '');
-    return {
-      ok: false,
-      message: `${line !== undefined ? `Line ${line}${column !== undefined ? `, column ${column + 1}` : ''}: ` : ''}${why || 'it does not parse'}.`,
-      ...(line !== undefined ? { line } : {}),
-      ...(column !== undefined ? { column: column + 1 } : {})
-    };
-  }
-}
-
-/**
- * Whether an endpoint is always prerendered: it exports `const prerender = true` at the top level, which is the only way
- * a +server file is (layouts' options do not reach it). Missing, false, 'auto', anything computed or re-exported, and
- * text that does not parse all say no, so a static website's export is warned of it (#2141).
- */
-export function endpointPrerenders(language: EndpointLanguage, text: string): boolean {
-  let body: unknown[];
-  try {
-    if (language === 'js') body = acorn().parse(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
-    else {
-      if (/<\/script/i.test(text)) return false;
-      body =
-        (
-          svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as
-            { body?: unknown[] } | undefined
-        )?.body ?? [];
-    }
-  } catch {
-    return false;
-  }
-  type Node = {
-    type?: string;
-    declaration?: Node | null;
-    declarations?: Node[];
-    kind?: string;
-    id?: Node;
-    name?: string;
-    init?: Node | null;
-    value?: unknown;
-    expression?: Node;
-  };
-  // `true as const` and `true satisfies boolean` are true too.
-  const literal = (n: Node | null | undefined): unknown =>
-    n?.type === 'TSAsExpression' || n?.type === 'TSSatisfiesExpression'
-      ? literal(n.expression)
-      : n?.type === 'Literal'
-        ? n.value
-        : undefined;
-  return (body as Node[]).some(
-    (n) =>
-      n.type === 'ExportNamedDeclaration' &&
-      n.declaration?.type === 'VariableDeclaration' &&
-      n.declaration.kind === 'const' &&
-      !!n.declaration.declarations?.some((d) => d.id?.type === 'Identifier' && d.id.name === 'prerender' && literal(d.init) === true)
-  );
-}
-
 /**
  * The routes of the project's own endpoints that a static website cannot build (#2141): every one not always
- * prerendered (endpointPrerenders), one that cannot be read counted with them. `complete` is false when the list may
+ * prerendered (endpoint-parse.ts endpointPrerenders), one that cannot be read counted with them. `complete` is false when the list may
  * be missing some (endpointInventory).
  */
 export async function staticExportEndpoints(dir: string): Promise<{ routes: string[]; complete: boolean }> {
@@ -253,7 +81,7 @@ export async function staticExportEndpoints(dir: string): Promise<{ routes: stri
   const routes: string[] = [];
   for (const ep of endpoints) {
     const r = await readEndpoint(dir, ep.file);
-    if (!r.ok || !endpointPrerenders(ep.language, r.text)) routes.push(ep.route);
+    if (!r.ok || !(await endpointCheck({ kind: 'prerenders', language: ep.language, text: r.text }))) routes.push(ep.route);
   }
   return { routes: [...new Set(routes)], complete };
 }
@@ -350,7 +178,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       return readEndpoint(dir, file);
     },
 
-    check: endpointSyntax,
+    check: (language, text) => endpointCheck({ kind: 'syntax', language, text }),
 
     async create(route, language: EndpointLanguage, text) {
       const no = await deps.blocked(true);
@@ -359,7 +187,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (problem) return { ok: false, message: problem };
       if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
         return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-      const syntax = endpointSyntax(language, text);
+      const syntax = await endpointCheck({ kind: 'syntax', language, text });
       if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       const file = endpointFileFor(route, language);
       const refused = await endpointRefusal(dir, file);
@@ -387,7 +215,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (refused) return { ok: false, message: refused };
       if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
         return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-      const syntax = endpointSyntax(endpointLanguage(file), text);
+      const syntax = await endpointCheck({ kind: 'syntax', language: endpointLanguage(file), text });
       if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       let now: string | null;
       try {
