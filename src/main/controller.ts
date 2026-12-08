@@ -1281,7 +1281,7 @@ export class Controller {
   aiTurnChanges(entryId: string, key: string): Promise<AiTurnChanges> {
     return this.editing.aiTurnChanges(entryId, key);
   }
-  keepAiTurnChanges(entryId: string, items: string[], key: string): Promise<{ ok: boolean; message?: string }> {
+  keepAiTurnChanges(entryId: string, items: string[] | null, key: string): Promise<{ ok: boolean; message?: string }> {
     return this.editing.keepAiTurnChanges(entryId, items, key);
   }
 

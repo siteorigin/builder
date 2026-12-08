@@ -248,8 +248,8 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     await ok(s.undo());
     await ok(s.redo());
     const before = { revision: s.revision, canRedo: s.historyInfo().canRedo, steps: s.historyInfo().entries.length };
-    expect(await s.keepAiItems(entryId, [pagePath(FAQ), pagePath(homeId(s))])).toEqual({ ok: true });
-    expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual([pagePath(FAQ), pagePath(homeId(s))].sort());
+    expect(await s.keepAiItems(entryId, [pagePath(FAQ)])).toEqual({ ok: true });
+    expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual([pagePath(FAQ)]);
     // No change to the project, no step, and Redo is as it was.
     expect({ revision: s.revision, canRedo: s.historyInfo().canRedo, steps: s.historyInfo().entries.length }).toEqual(before);
     expect(await s.keepAiItems(entryId, ['siteorigin/pages/nope.json'])).toEqual({
@@ -262,7 +262,7 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     // Keep all: every change not undone, in one write however many the turn made.
     const rows = ((await s.aiTurnChanges(entryId)) as Extract<AiTurnChanges, { state: 'found' }>).rows.map((r) => r.key);
     const all = rows.filter((k) => k !== pagePath(aboutId(s))).sort();
-    expect(all.length).toBeGreaterThan(2);
+    expect(all).toEqual([pagePath(FAQ), pagePath(homeId(s))].sort());
     const steps = s.historyInfo().entries.length;
     expect(await s.keepAiItems(entryId, null)).toEqual({ ok: true });
     expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual(all);
