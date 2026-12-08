@@ -1121,7 +1121,7 @@ describe('gallery items that open a full image or a link (#75)', () => {
       wrapped(
         kitchen,
         new RegExp(
-          `^[^>]*><a href="/studio/images/kitchen\\.jpg" class="so-card-link so-action so-action--image" aria-haspopup="dialog" data-viewer-group="[^"]+" data-alt="The kitchen photo"[^>]*>${figure}<img `
+          `^[^>]*><a href="/studio/images/kitchen\\.jpg" class="so-card-link so-action so-action--image(?: svelte-[a-z0-9]+)?" aria-haspopup="dialog" data-viewer-group="[^"]+" data-alt="The kitchen photo"[^>]*>${figure}<img `
         ),
         '</figure><span class="so-visually-hidden">View full image</span></a>'
       )
@@ -1139,13 +1139,13 @@ describe('gallery items that open a full image or a link (#75)', () => {
     // The viewer is not part of the page until a visitor opens it.
     expect(section).not.toContain('<dialog');
     // A link goes to its page, around the whole figure, and its thumbnail is as any other.
-    expect(wrapped(bedroom, new RegExp(`^[^>]*><a href="/studio/about/" class="so-card-link so-action">${figure}<img `))).toBe(true);
+    expect(wrapped(bedroom, new RegExp(`^[^>]*><a href="/studio/about/" class="so-card-link so-action(?: svelte-[a-z0-9]+)?">${figure}<img `))).toBe(true);
     expect(bedroom).toContain('/studio/images/bedroom.jpg 1536w');
     expect(
       wrapped(
         barn,
         new RegExp(
-          `^[^>]*><a href="https://example\\.com/barn" class="so-card-link so-action" target="_blank" rel="noopener noreferrer">${figure}`
+          `^[^>]*><a href="https://example\\.com/barn" class="so-card-link so-action(?: svelte-[a-z0-9]+)?" target="_blank" rel="noopener noreferrer">${figure}`
         )
       )
     ).toBe(true);
@@ -1158,7 +1158,7 @@ describe('gallery items that open a full image or a link (#75)', () => {
     expect(
       wrapped(
         hall,
-        /^[^>]*><a href="\/studio\/images\/hall\.jpg" class="so-card-link so-action so-action--image" aria-haspopup="dialog" data-viewer-group="[^"]+" data-alt=""/,
+        /^[^>]*><a href="\/studio\/images\/hall\.jpg" class="so-card-link so-action so-action--image(?: svelte-[a-z0-9]+)?" aria-haspopup="dialog" data-viewer-group="[^"]+" data-alt=""/,
         '</figure><span class="so-visually-hidden">View full image</span></a>'
       )
     ).toBe(true);
@@ -1296,7 +1296,7 @@ describe('gallery items that open a full image or a link (#75)', () => {
     // The panel renders without its link; the photo inside it still opens.
     const [html] = placements(await renderHome(s), panel);
     expect(html).not.toContain('https://example.com/panel');
-    expect(html).toContain('<a href="/studio/images/kitchen.jpg" class="so-card-link so-action so-action--image"');
+    expect(html).toMatch(/<a href="\/studio\/images\/kitchen\.jpg" class="so-card-link so-action so-action--image(?: svelte-[a-z0-9]+)?"/);
   });
 
   it('takes what a click does only from a choice of nothing, the full image or the link', () => {

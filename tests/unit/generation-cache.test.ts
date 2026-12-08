@@ -119,7 +119,11 @@ describe('incremental generation (#183)', () => {
 
     // A local style: that page and the page stylesheet.
     s = apply(s, { type: 'node.setStyle', owner: page(about), nodeId: inst.id, scope: 'base', property: 'paddingBlock', value: '48px' });
-    expect(check(s, cache)).toEqual({ clean: [`site.css`, `page:${about}#clean`], dev: [`page:${about}#dev`] });
+    // The page stylesheet differs between the clean and the instrumented run, so each makes its own.
+    expect(check(s, cache)).toEqual({
+      clean: [`site.css#clean`, `page:${about}#clean`],
+      dev: [`site.css#dev`, `page:${about}#dev`]
+    });
 
     // An icon used for the first time, and given up again: the icon map follows.
     const unused = Object.keys(ICONS).find((n) => !usedIcons(s).includes(n))!;
