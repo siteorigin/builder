@@ -463,9 +463,6 @@ export function StyleRow({
       // The last one gone: Add style, or the form's Name when the form is open in its place.
       list?.querySelector<HTMLElement>('.ss-custom-add, .ss-new-style input') ??
       null;
-    // Removed from the project its uses were counted in: one changed since (an edit from elsewhere on its way) is
-    // refused rather than replacing uses never shown here.
-    const snap = getState().snapshot;
     const r = await commitOps(
       [
         {
@@ -474,9 +471,7 @@ export function StyleRow({
           ...(!used ? {} : replacement === '__keep' ? { detach: true } : { replacementTokenId: replacement })
         }
       ],
-      `Remove ${t.label}`,
-      undefined,
-      snap?.state === state ? snap.revision : undefined
+      `Remove ${t.label}`
     );
     if (!r?.ok) return;
     // Seen and heard (the notices are a live region), with the way back beside it.
