@@ -52,13 +52,14 @@ describe('a 12-column split restructured in one click (#4898)', () => {
     expect(offers.current).toBe('grid');
     expect(offers.switchTo).toEqual(['stack', 'row']);
     // Both columns are empty: Remove takes the last one away.
-    expect(offers.columns).toEqual({ add: true, remove: box(state).children[1], swap: 2 });
+    const [first, second] = box(state).children;
+    expect(offers.columns).toEqual({ add: true, remove: second, swaps: [[first, second]] });
   });
 
   it('swaps the two columns, each keeping its span, so 5 / 7 becomes 7 / 5 in document order too', () => {
     const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
     const before = box(state).children;
-    const { s, ops } = act(state, owner, { kind: 'swapColumns' });
+    const { s, ops } = act(state, owner, { kind: 'swapColumns', leftId: before[0] });
     expect(ops).toEqual([{ type: 'node.move', owner, nodeId: before[1], parentId: 'n_box', index: 0 }]);
     expect(box(s).children).toEqual([before[1], before[0]]);
     expect(spans(s)).toEqual(['7', '5']);
@@ -91,7 +92,7 @@ describe('a 12-column split restructured in one click (#4898)', () => {
     const { s } = act(state, owner, { kind: 'removeColumn', childId: box(state).children[0] });
     expect(spans(s)).toEqual(['12']);
     // One column left: nothing to remove or swap.
-    expect(layoutOffers(s, owner, 'n_box')!.columns).toEqual({ add: true, remove: null, swap: 0 });
+    expect(layoutOffers(s, owner, 'n_box')!.columns).toEqual({ add: true, remove: null, swaps: [] });
   });
 
   it('keeps a column that holds something: it is never offered, and a menu opened before it was filled takes nothing away', () => {
@@ -109,16 +110,62 @@ describe('a 12-column split restructured in one click (#4898)', () => {
     for (let i = 0; i < 11; i++) s = act(s, owner, { kind: 'addColumn' }).s;
     expect(spans(s)).toEqual(Array.from({ length: 12 }, () => '1'));
     expect(layoutOffers(s, owner, 'n_box')!.columns!.add).toBe(false);
-    expect(layoutActionOps(s, owner, 'n_box', { kind: 'addColumn' })).toMatch(/wide enough/);
+    expect(layoutActionOps(s, owner, 'n_box', { kind: 'addColumn' })).toMatch(/no room/);
   });
 
-  it('reverses more than two columns in one change', () => {
+  it('swaps two neighbours of three, leaving the third where it is, and a swap planned for columns since moved does nothing', () => {
     const { state, owner } = withInserted({ primitive: 'grid', starter: 'sidebar-4-8' });
     const three = act(state, owner, { kind: 'addColumn' }).s;
-    const before = box(three).children;
-    expect(layoutOffers(three, owner, 'n_box')!.columns!.swap).toBe(3);
-    const { s } = act(three, owner, { kind: 'swapColumns' });
-    expect(box(s).children).toEqual([...before].reverse());
+    const [a, b, c] = box(three).children;
+    expect(spans(three)).toEqual(['4', '4', '4']);
+    expect(layoutOffers(three, owner, 'n_box')!.columns!.swaps).toEqual([
+      [a, b],
+      [b, c]
+    ]);
+    const { s } = act(three, owner, { kind: 'swapColumns', leftId: b });
+    expect(box(s).children).toEqual([a, c, b]);
+    // `c` is last now: nothing after it to swap with.
+    expect(layoutActionOps(s, owner, 'n_box', { kind: 'swapColumns', leftId: b })).toMatch(/no longer side by side/);
+  });
+
+  it('keeps the sizes consistent: tablets showing the columns one to a track get a track more, desktops a share of the spans', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const [a, b] = box(state).children;
+    let s = styled(state, owner, 'n_box', [['tablet', 'columns', 2]]);
+    s = styled(s, owner, a, [['tablet', 'columnSpan', null]]);
+    s = styled(s, owner, b, [['tablet', 'columnSpan', null]]);
+    const added = act(s, owner, { kind: 'addColumn' }).s;
+    expect(spans(added)).toEqual(['5', '4', '3']);
+    expect(spans(added, 'tablet')).toEqual([undefined, undefined, undefined]);
+    expect(box(added).styles).toMatchObject({ base: { columns: 1 }, tablet: { columns: 3 }, desktop: { columns: 12 } });
+    const removed = act(added, owner, { kind: 'removeColumn', childId: box(added).children[2] }).s;
+    expect(spans(removed)).toEqual(['5', '7']);
+    expect(box(removed).styles).toMatchObject({ base: { columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 12 } });
+  });
+
+  it('gives a removed column’s tracks at each wide size, never summing spans for all sizes that no size shows', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const [a, b] = box(state).children;
+    let s = styled(state, owner, a, [['base', 'columnSpan', '8']]);
+    s = styled(s, owner, b, [['base', 'columnSpan', '8']]);
+    const { s: removed, ops } = act(s, owner, { kind: 'removeColumn', childId: b });
+    expect(ops.filter((op) => op.type === 'node.setStyle').map((op) => op.type === 'node.setStyle' && [op.scope, op.value])).toEqual([
+      ['tablet', '12'],
+      ['desktop', '12']
+    ]);
+    expect(kids(removed)[0].styles?.base?.columnSpan).toBe('8');
+  });
+
+  it('offers no column change where an item has an order of its own, which a swap could not follow', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const ordered = styled(state, owner, box(state).children[1], [['desktop', 'order', -1]]);
+    expect(layoutOffers(ordered, owner, 'n_box')!.columns).toBeNull();
+  });
+
+  it('adds no column inside a list, where a Stack can’t go', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const list = applyOperations(state, [{ type: 'node.setContent', owner, nodeId: 'n_box', field: 'tag', value: 'ul' }]).state;
+    expect(layoutOffers(list, owner, 'n_box')!.columns!.add).toBe(false);
   });
 });
 
@@ -129,6 +176,20 @@ describe('an even grid restructured in one click', () => {
     const { s } = act(state, owner, { kind: 'addColumn' });
     expect(kids(s).map((k) => k.name)).toEqual(['Column 1', 'Column 2', 'Column 3']);
     expect(box(s).styles).toMatchObject({ base: { columns: 1 }, tablet: { columns: 3 }, desktop: { columns: 3 } });
+  });
+
+  it('adds a cell to a plain Grid without putting phones side by side', () => {
+    const { state, owner } = withInserted({ primitive: 'grid' });
+    const one = applyOperations(state, [{ type: 'node.insert', owner, parentId: 'n_box', primitive: 'stack' }]).state;
+    expect(box(one).styles).toMatchObject({ base: { columns: 1 }, desktop: { columns: 3 } });
+    const { s } = act(one, owner, { kind: 'addColumn' });
+    expect(box(s).children).toHaveLength(2);
+    // Tablets showed the one item across their single track: two side by side now. Desktops already had room.
+    expect(box(s).styles).toEqual({
+      base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } },
+      tablet: { columns: 2 },
+      desktop: { columns: 3 }
+    });
   });
 
   it('removes an empty column with one track fewer, and keeps a phone’s one column', () => {
@@ -142,7 +203,8 @@ describe('an even grid restructured in one click', () => {
   it('offers no column change for a grid whose items wrap onto several rows, nor for one placed by line', () => {
     const { state, owner } = withInserted({ primitive: 'grid', columns: 3 });
     const narrow = styled(state, owner, 'n_box', [['desktop', 'columns', 2]]);
-    expect(layoutOffers(narrow, owner, 'n_box')!.columns!.add).toBe(false);
+    expect(layoutOffers(narrow, owner, 'n_box')!.columns).toBeNull();
+    expect(layoutActionOps(narrow, owner, 'n_box', { kind: 'removeColumn', childId: box(narrow).children[2] })).toMatch(/aren’t laid out/);
     const placed = styled(state, owner, box(state).children[0], [['desktop', 'columnStart', '2']]);
     expect(layoutOffers(placed, owner, 'n_box')!.columns).toBeNull();
     expect(layoutActionOps(placed, owner, 'n_box', { kind: 'addColumn' })).toMatch(/aren’t laid out as columns/);
@@ -162,7 +224,7 @@ describe('a grid sized by its column sizes', () => {
     const { state, owner } = withInserted({ primitive: 'grid', columns: 2 });
     const sized = styled(state, owner, 'n_box', [['base', 'gridTemplate', '2fr 1fr']]);
     const [a, b] = box(sized).children;
-    const swapped = act(sized, owner, { kind: 'swapColumns' }).s;
+    const swapped = act(sized, owner, { kind: 'swapColumns', leftId: a }).s;
     expect(box(swapped).children).toEqual([b, a]);
     expect(box(swapped).styles?.base?.gridTemplate).toBe('1fr 2fr');
     const added = act(sized, owner, { kind: 'addColumn' }).s;
@@ -194,7 +256,7 @@ describe('switching a container between a Stack, a Row and a Grid, keeping what 
       tablet: { columns: 12 },
       desktop: { columns: 12 }
     });
-    expect(layoutOffers(grid, owner, 'n_box')!.columns).toEqual({ add: true, remove: before[1], swap: 2 });
+    expect(layoutOffers(grid, owner, 'n_box')!.columns).toEqual({ add: true, remove: before[1], swaps: [[before[0], before[1]]] });
   });
 
   it('a Stack becomes a Grid with a column for each item, up to two on tablets and three on desktops', () => {
@@ -224,5 +286,53 @@ describe('switching a container between a Stack, a Row and a Grid, keeping what 
     const { state, owner } = withInserted({ primitive: 'heading' });
     expect(layoutOffers(state, owner, 'n_box')).toBeNull();
     expect(layoutActionOps(state, owner, 'n_box', { kind: 'switch', to: 'row' })).toMatch(/Only a Stack/);
+  });
+});
+
+describe('in a design edited everywhere', () => {
+  /** A design whose grid holds two empty Stacks, the second one of its public parts, with looks given in `variantAxes`. */
+  function design(variantAxes?: unknown) {
+    const state = structuredClone(createStarterState('blank', 'Plain', false));
+    const stack = (id: string) => ({ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'stack' } } });
+    state.components.d_cols = {
+      id: 'd_cols',
+      name: 'Columns',
+      kind: 'managed',
+      owner: 'project',
+      properties: {},
+      slots: {},
+      parts: { second: { nodeId: 'n_b', label: 'Second column' } },
+      ...(variantAxes ? { variantAxes } : {}),
+      tree: {
+        rootIds: ['n_root'],
+        nodes: {
+          n_root: { id: 'n_root', kind: 'element', tag: 'div', children: ['n_grid'], styles: { base: { layout: 'stack' } } },
+          n_grid: {
+            id: 'n_grid',
+            kind: 'element',
+            tag: 'div',
+            children: ['n_a', 'n_b'],
+            styles: { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 } }
+          },
+          n_a: stack('n_a'),
+          n_b: stack('n_b')
+        }
+      }
+    } as unknown as ProjectState['components'][string];
+    return { state, owner: { kind: 'component', id: 'd_cols' } as OwnerRef };
+  }
+
+  it('never offers to remove an empty column that placements style as a public part', () => {
+    const { state, owner } = design();
+    expect(layoutOffers(state, owner, 'n_grid')!.columns!.remove).toBe('n_a');
+    expect(layoutActionOps(state, owner, 'n_grid', { kind: 'removeColumn', childId: 'n_b' })).toMatch(/isn’t empty/);
+  });
+
+  it('offers no column change where a look styles the grid’s columns, which its own styles can’t follow', () => {
+    const { state, owner } = design({
+      size: { label: 'Size', options: { wide: { label: 'Wide', styles: { n_a: { desktop: { columnSpan: '5' } } } } } }
+    });
+    expect(layoutOffers(state, owner, 'n_grid')!.columns).toBeNull();
+    expect(layoutOffers(state, owner, 'n_grid')!.switchTo).toEqual(['stack', 'row']);
   });
 });

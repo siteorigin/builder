@@ -831,7 +831,11 @@ describe('the uneven layout starters come with their empty cells, in one change 
       for (const media of [TABLET, DESKTOP]) expect(rule(grid.id, media)).toContain('grid-template-columns: repeat(12, minmax(0, 1fr))');
       expect(css).not.toContain('2fr');
       cells.forEach((c, i) => {
-        for (const media of [TABLET, DESKTOP]) expect(rule(c.id, media)).toContain(`grid-column-end: span ${spans[i]};`);
+        for (const media of [TABLET, DESKTOP]) {
+          expect(rule(c.id, media)).toContain(`grid-column-end: span ${spans[i]};`);
+          // Placed by its span alone, never pinned to a line.
+          expect(c.styles?.[media === TABLET ? 'tablet' : 'desktop']).not.toHaveProperty('columnStart');
+        }
         // Phones keep the one column: no span there, nor for all sizes.
         for (const media of [null, PHONE]) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
       });
@@ -849,6 +853,7 @@ describe('the uneven layout starters come with their empty cells, in one change 
     const { cells, rule } = inserted('sidebar-4-8');
     const [sidebar, main] = cells;
     expect([main.styles?.tablet, main.styles?.desktop]).toEqual([{ columnSpan: '8' }, { columnSpan: '8' }]);
+    expect([sidebar.styles?.tablet?.columnSpan, sidebar.styles?.desktop?.columnSpan]).toEqual(['4', '4']);
     for (const media of [TABLET, DESKTOP]) expect(rule(main.id, media)).not.toContain('sticky');
     expect(sidebar.styles).toMatchObject({ tablet: STICKY_BELOW_HEADER, desktop: STICKY_BELOW_HEADER });
     for (const media of [TABLET, DESKTOP]) {
@@ -1366,6 +1371,7 @@ describe('the Card starts as a padded box holding a heading, its text and a butt
       ['link', undefined]
     ]);
     expect(kids[0].styles?.base).toEqual({ textStyle: { token: 'text.h3' } });
+    expect(kids[2]).toMatchObject({ kind: 'link', appearance: 'primary' });
     expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
     expect(insertSelection(ops, 'n_card')).toBe('n_card');
   });

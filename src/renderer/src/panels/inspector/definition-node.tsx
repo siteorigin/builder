@@ -656,7 +656,7 @@ export function DefinitionNodeInspector({
           ) : (
             <StyleControls
               spacingHints
-              layoutActions={node.kind === 'element' && ownRef ? layoutItems(getState().snapshot, ownRef) : undefined}
+              layoutActions={node.kind === 'element' && ownRef && !several ? layoutItems(getState().snapshot, ownRef) : undefined}
               styles={changed}
               inherited={original}
               start={original ? undefined : node.startStyles}

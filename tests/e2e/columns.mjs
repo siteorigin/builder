@@ -468,16 +468,43 @@ try {
       spans
     );
   };
+  /** The split's columns, in document order. */
+  const columnOrder = async () => (await page()).nodes[split].children;
   await eventually(async () => assert.deepEqual(await shape(), ['grid', ['5', '7']]), 15000);
+  const [first, second] = await columnOrder();
   await choose('Swap columns');
-  await eventually(async () => assert.deepEqual(await shape(), ['grid', ['7', '5']]), 15000);
+  // The columns themselves change places, each keeping its span.
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        [await shape(), await columnOrder()],
+        [
+          ['grid', ['7', '5']],
+          [second, first]
+        ]
+      ),
+    15000
+  );
   await eventually(() => laid([7, 5]), 30000);
   await choose('Add column');
   await eventually(async () => assert.deepEqual(await shape(), ['grid', ['4', '3', '5']]), 15000);
+  const added = (await columnOrder())[1];
+  assert.deepEqual(await columnOrder(), [second, added, first], 'the new column shares the wide one’s tracks, beside it');
   await eventually(() => laid([4, 3, 5]), 30000);
   await win.screenshot({ path: join(OUT, 'split-restructured.png') });
   await choose('Remove empty column');
-  await eventually(async () => assert.deepEqual(await shape(), ['grid', ['4', '8']]), 15000);
+  // The last empty column goes, its tracks given to the one before it.
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        [await shape(), await columnOrder()],
+        [
+          ['grid', ['4', '8']],
+          [second, added]
+        ]
+      ),
+    15000
+  );
   await choose('Switch to Row');
   await eventually(async () => {
     assert.deepEqual((await shape())[0], 'row');
@@ -485,15 +512,27 @@ try {
   }, 30000);
   // Each restructuring is one Undo, back to the 5 / 7 split as inserted.
   for (const back of [
-    ['grid', ['4', '8']],
-    ['grid', ['4', '3', '5']],
-    ['grid', ['7', '5']],
-    ['grid', ['5', '7']]
+    [
+      ['grid', ['4', '8']],
+      [second, added]
+    ],
+    [
+      ['grid', ['4', '3', '5']],
+      [second, added, first]
+    ],
+    [
+      ['grid', ['7', '5']],
+      [second, first]
+    ],
+    [
+      ['grid', ['5', '7']],
+      [first, second]
+    ]
   ]) {
     const n = await applied();
     await undo();
     await eventually(async () => assert.equal(await applied(), n - 1, 'one step back'), 15000);
-    await eventually(async () => assert.deepEqual(await shape(), back), 15000);
+    await eventually(async () => assert.deepEqual([await shape(), await columnOrder()], back), 15000);
     await shown();
   }
   await eventually(() => laid([5, 7]), 30000);

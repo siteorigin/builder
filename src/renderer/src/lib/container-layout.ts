@@ -24,7 +24,7 @@ export function layoutTarget(
 }
 
 /** How History names a restructuring: "Switch Features to a Row on Home", "Add a column to Split on Home". */
-function actionLabel(st: ProjectState, ref: ElementRef, action: LayoutAction, swapped: number): string {
+function actionLabel(st: ProjectState, ref: ElementRef, action: LayoutAction): string {
   const name = nodeLabel(st, ref.owner, ref.nodeId);
   const where = placeWords(st, ref.owner);
   switch (action.kind) {
@@ -35,7 +35,7 @@ function actionLabel(st: ProjectState, ref: ElementRef, action: LayoutAction, sw
     case 'removeColumn':
       return `Remove an empty column from ${name} ${where}`;
     case 'swapColumns':
-      return `${swapped > 2 ? 'Reverse the columns of' : 'Swap the columns of'} ${name} ${where}`;
+      return `Swap two columns of ${name} ${where}`;
   }
 }
 
@@ -49,7 +49,7 @@ export async function restructureContainer(ref: ElementRef, action: LayoutAction
   if (!snap || !target) return false;
   const ops = layoutActionOps(snap.state, target.ref.owner, target.ref.nodeId, action);
   if (typeof ops === 'string') return (toast(ops, 'error'), false);
-  const label = actionLabel(snap.state, target.ref, action, target.offers.columns?.swap ?? 0);
+  const label = actionLabel(snap.state, target.ref, action);
   const r = await commitOps(ops, label, undefined, snap.revision);
   return !!r?.ok;
 }
