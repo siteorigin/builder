@@ -222,7 +222,11 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
 });
 
 describe('Component Studio: the board’s backdrop (#4534)', () => {
-  const BAND = { vars: { '--band': '#123' }, text: { color: 'white' }, surface: { 'background-color': 'rgb(10, 20, 30)' } };
+  const BAND = {
+    vars: { '--band': '#123' },
+    text: { color: 'white', 'font-family': 'Georgia' },
+    surface: { 'background-color': 'rgb(10, 20, 30)' }
+  };
   const taken: StudioView = { ...NEW_STUDIO, board: 'tone', surround: { label: 'Home', scheme: 'light', styles: BAND } };
 
   it('shows what the studio’s preview shows until a backdrop is chosen', () => {
@@ -244,10 +248,10 @@ describe('Component Studio: the board’s backdrop (#4534)', () => {
       const board = studioBoard(def, { ...taken, boardSurface: surface }, undefined, undefined, 'light')!;
       for (const f of board.frames) {
         expect(f.spec.surround).toBeDefined();
-        // Nothing of the page's is left over: no custom properties or type, and its own surface replaced. The
-        // component keeps the site's palette and type on every backdrop.
+        // Nothing of the page's is left over: no custom properties, none of its type, and its own surface replaced.
         expect(f.spec.surround!.vars).toBeUndefined();
-        expect(f.spec.surround!.text).toBeUndefined();
+        expect(f.spec.surround!.text?.['font-family']).toBeUndefined();
+        expect(f.spec.surround!.text?.color).not.toBe('white');
         expect(f.spec.surround!.surface!['background-color']).not.toBe('rgb(10, 20, 30)');
         // The preview takes it as it is: nothing in it is trimmed away.
         expect(previewSurround(f.spec.surround)).toEqual(f.spec.surround);
@@ -255,6 +259,10 @@ describe('Component Studio: the board’s backdrop (#4534)', () => {
     }
     const colour = (surface: 'light' | 'dark') => boardSurround({ ...taken, boardSurface: surface })!.surface!;
     expect(colour('light')['background-color']).not.toBe(colour('dark')['background-color']);
+    // Light and dark hand down a text colour that reads on them, as a band of that kind does; the checkerboard none.
+    const text = (surface: 'light' | 'dark' | 'checker') => boardSurround({ ...taken, boardSurface: surface })!.text;
+    expect([text('light')?.['color-scheme'], text('dark')?.['color-scheme'], text('checker')]).toEqual(['light', 'dark', undefined]);
+    expect(text('light')!.color).not.toBe(text('dark')!.color);
     // A page's picture or gradient is cleared by a plain backdrop.
     expect([colour('light')['background-image'], colour('dark')['background-image']]).toEqual(['none', 'none']);
     expect(boardSurround({ ...taken, boardSurface: 'checker' })!.surface!['background-image']).toMatch(/conic-gradient/);

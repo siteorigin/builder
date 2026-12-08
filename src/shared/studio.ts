@@ -73,13 +73,20 @@ export type StudioBoardSurface = 'site' | 'light' | 'dark' | 'checker';
 export const STUDIO_BOARD_SURFACES: readonly StudioBoardSurface[] = ['site', 'light', 'dark', 'checker'];
 
 /**
- * The plain backdrops, as surroundings the preview sets (PreviewSurround): a surface on the page's body and nothing
- * else. They replace a page's surroundings whole, so none of that page's custom properties or type is left over; the
- * component keeps the site's own palette and type on each, so what it sets its colours by is what it shows.
+ * The plain backdrops, as surroundings the preview sets (PreviewSurround): a surface on the page's body and, for light
+ * and dark, the text colour and colour scheme a band of that kind hands down, as surroundings taken from a page carry
+ * them (#4533), so text the component inherits reads on it as it would placed there. They replace a page's surroundings
+ * whole: none of its custom properties or type is left over. The checkerboard keeps the site's own type and colours.
  */
 const BOARD_BACKDROPS: Record<Exclude<StudioBoardSurface, 'site'>, PreviewSurround> = {
-  light: { surface: { 'background-color': '#ffffff', 'background-image': 'none' } },
-  dark: { surface: { 'background-color': '#16181d', 'background-image': 'none' } },
+  light: {
+    text: { color: '#1f2328', 'color-scheme': 'light' },
+    surface: { 'background-color': '#ffffff', 'background-image': 'none' }
+  },
+  dark: {
+    text: { color: '#f2f3f5', 'color-scheme': 'dark' },
+    surface: { 'background-color': '#16181d', 'background-image': 'none' }
+  },
   checker: {
     surface: {
       'background-color': '#ffffff',
