@@ -281,7 +281,7 @@ try {
   await pause(300);
   await shot('git-08-hosts', '.modal [data-testid="git-publish-hosts"][open]', LIGHT, { block: 'end' });
 
-  // The saved token stops working (it expired at the host): the head says so, with Replace token.
+  // The saved token stops working (it expired at the host): the head says so, with Update access token.
   const userData = await app.evaluate(({ app: electron }) => electron.getPath('userData'));
   const credentialsFile = join(userData, 'remote-credentials.json');
   const credentials = JSON.parse(readFileSync(credentialsFile, 'utf8'));
@@ -293,7 +293,7 @@ try {
   await shot('git-09-refused', '.modal [data-testid="git-publish-refused"]', BOTH);
 
   // A new token, in place of the refused one: the branch and the last push stay.
-  await panel.getByRole('button', { name: 'Replace token' }).click();
+  await panel.getByRole('button', { name: 'Update access token' }).click();
   await panel.getByLabel('New access token').fill(TOKEN);
   await pause(300);
   await shot('git-10-replace', '.modal [data-testid="git-publish-replace"]', LIGHT, { block: 'start' });

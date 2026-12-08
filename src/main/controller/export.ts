@@ -602,14 +602,18 @@ const editorMarkup = (html: string) => EDITOR_MARKUP.test(html) || carriesCodeMa
 /** The same in a built script: the bridge, the editor's attributes, or a template that writes a code marker. */
 const editorScript = (js: string) => /siteorigin-bridge|data-so-ctx/.test(js) || carriesCodeMarker(js);
 
-/** What a publication says when the versions repository refused it: the repository's own words, which name no secret. */
-function publicationFailed(e: unknown): { ok: false; message: string; warnings: string[] } {
+/**
+ * What a publication says when the versions repository refused it: the repository's own words, which name no secret,
+ * and for a branch another Git held or a worker that ran out of time, its code, so a publish says to try it again (#4625).
+ */
+function publicationFailed(e: unknown): { ok: false; message: string; warnings: string[]; code?: 'locked' | 'timeout' } {
   if (e instanceof GitError && e.code === 'conflict')
     return { ok: false, message: 'Another publication was prepared while this one was. Prepare the publication again.', warnings: [] };
   return {
     ok: false,
     message: e instanceof GitError ? e.message : 'The versions repository could not be used, so the publication was not prepared.',
-    warnings: []
+    warnings: [],
+    ...(e instanceof GitError && (e.code === 'locked' || e.code === 'timeout') ? { code: e.code } : {})
   };
 }
 

@@ -1229,6 +1229,65 @@ describe('pushing for a host to import (#3820)', { timeout: 60_000 }, () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('says a publication branch another Git held as locked, so the editor offers to try again, and keeps the token out of what the tools say (#4625)', async () => {
+    const { c, pushed, answer, publish } = await connected(true);
+    // Another Git holds the publication branch once, as the publication is prepared: said as locked, never as not prepared.
+    const real = c.repository;
+    let held: InstanceType<typeof GitError> | null = new GitError(
+      'locked',
+      'Another Git is moving this branch of the versions repository; it was not moved.'
+    );
+    c.repository = (root) => {
+      const repo = real(root);
+      return new Proxy(repo, {
+        get: (target, key) =>
+          key === 'advanceRef' && held
+            ? async () => {
+                const e = held!;
+                held = null;
+                throw e;
+              }
+            : Reflect.get(target, key, target)
+      });
+    };
+    expect(await publish()).toEqual({
+      ok: false,
+      code: 'locked',
+      message: 'Another Git is moving this branch of the versions repository; it was not moved.'
+    });
+    expect(pushed).toEqual([]);
+    // The worker out of time as it moves the branch: said as a timeout, to try again.
+    held = new GitError('timeout', 'The versions repository took too long, so the publication was not prepared.');
+    expect(await publish()).toEqual({
+      ok: false,
+      code: 'timeout',
+      message: 'The versions repository took too long, so the publication was not prepared.'
+    });
+    expect(pushed).toEqual([]);
+    // Tried again, once the branch is free: pushed.
+    expect(await publish()).toMatchObject({ ok: true });
+    expect(pushed).toEqual(['refs/heads/main']);
+    // Setting up a host's build tools quoting the token: never said.
+    answer.now = `npm ERR! 401 for https://${USER}:${TOKEN}@registry.example/ so the build tools couldn’t be added.`;
+    const tools = await publish('vercel');
+    expect(tools).toMatchObject({ ok: false, code: 'tools' });
+    expect(JSON.stringify(tools)).not.toContain(TOKEN);
+    // Nor any other secret the publication is searched for, such as another host's key in a dependency's name.
+    const OTHER = 'hostkey_0f1e2d3c4b5a69788796a5b4';
+    const exports = (
+      c as unknown as { exports: { publicationSecrets: (s: unknown) => Promise<{ values: string[] } | { failed: string }> } }
+    ).exports;
+    const secrets = vi.spyOn(exports, 'publicationSecrets').mockResolvedValue({ values: [OTHER] });
+    answer.now = `npm ERR! 404 Not Found: @studio/${OTHER}-theme, so the build tools couldn’t be added.`;
+    const other = await publish('vercel');
+    expect(other).toMatchObject({ ok: false, code: 'tools' });
+    expect(JSON.stringify(other)).not.toContain(OTHER);
+    // Unreadable, they are said in the app's own words.
+    secrets.mockResolvedValue({ failed: 'The secrets could not be read.' });
+    expect(JSON.stringify(await publish('vercel'))).not.toContain(OTHER);
+    secrets.mockRestore();
+  });
+
   it('adds nothing for a static site, which every host builds with what it has', async () => {
     const { asked, pushed, publish } = await connected(false);
     expect(await publish('netlify')).toMatchObject({ ok: true });
