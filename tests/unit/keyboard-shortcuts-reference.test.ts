@@ -192,7 +192,7 @@ describe('the reference', () => {
     expect(rows('win32', 'Mod+Shift+L').get('Hide AI, from inside it')).toBe('Ctrl+Shift+L');
   });
 
-  it('lists the canvas’s own keys, which reach and move the selection (#4151)', () => {
+  it('lists the canvas’s own keys, which reach and move the selection (#4151), and open cursor chat (#4646)', () => {
     for (const platform of ['darwin', 'win32', 'linux']) {
       // In a group of their own, as the canvas takes them only while editing.
       const group = shortcutReference(platform, 'Mod+J').find((g) => g.title === 'The canvas, while editing');
@@ -200,7 +200,9 @@ describe('the reference', () => {
         ['Go to the selection’s toolbar', 'Tab'],
         ['Select the next or previous section or element', '↓ or ↑'],
         ['Select the first thing inside the selection', '→'],
-        ['Select what holds the selection', '←']
+        ['Select what holds the selection', '←'],
+        // While a live session shares the pointer (#4646).
+        ['Say something beside your pointer in a live session', '/']
       ]);
     }
   });
