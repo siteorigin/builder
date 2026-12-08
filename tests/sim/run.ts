@@ -76,6 +76,7 @@ export type Outcome =
   | 'conflict-resolved'
   | 'resolve-refused'
   | 'lock-taken'
+  | 'recovered'
   | 'refused';
 
 /** Where an edit's save is made to fail, or raced by an external edit. */
@@ -144,6 +145,7 @@ export type Action = (
   | { kind: 'resolve'; path: string; choice: 'keep' | 'restore' }
   | { kind: 'contend' }
   | { kind: 'takeover' }
+  | { kind: 'crash' }
 ) &
   Timing;
 
@@ -285,6 +287,8 @@ class Simulation {
   private fixed = new Map<string, string>();
   /** The fixture's own error diagnostics: a step may add none. */
   private baseline = new Set<string>();
+  /** Lock claims a power loss brought back from a process it ended: no one is left to take them away. */
+  readonly orphanClaims = new Set<string>();
   /** The unfinished save's journal was reported not durable (its folder could not be flushed) and not yet settled. */
   private journalUndurable = false;
 
@@ -411,7 +415,9 @@ class Simulation {
       ['retry', unsettled ? 30 : this.session.saveFailure ? 6 : 0],
       ['resolve', held.length ? 20 : 0],
       ['contend', 3],
-      ['takeover', pending ? 0 : 2]
+      ['takeover', pending ? 0 : 2],
+      // Most telling while a save is unfinished: its journal must finish it, or leave none of it.
+      ['crash', unsettled ? 10 : 2]
     ]);
     if (kind === 'fault') {
       const point = r.pick(FAULT_POINTS);
@@ -609,7 +615,74 @@ class Simulation {
       }
       case 'takeover':
         return this.takeover();
+      case 'crash':
+        return this.crash();
     }
+  }
+
+  /**
+   * The power goes between commands: the disk keeps only what was flushed, the app's process is gone (its timers with
+   * it, its lock left behind), and the project is opened again, which finishes an unfinished save from its journal.
+   * What it opens to must be what the session had saved; or, with a save unfinished, that save finished, where its
+   * journal was reported in place, and finished or not at all where it was not; or, with a save that landed but was not
+   * durable, that save or the version before it. An external edit is the external edit's (check() holds it).
+   */
+  private async crash(): Promise<StepRecord> {
+    const was = this.session;
+    const unsettled = inner(was).unsettled;
+    const journal = unsettled ? this.journal() : null;
+    const reliable = !!journal && !this.journalUndurable;
+    const memory = this.memory();
+    const history = structuredClone(this.history());
+    const landed = was.saveFailure?.kind === 'landed' ? history.entries[history.cursor - 1] : undefined;
+    this.disk.powerLoss();
+    vi.clearAllTimers();
+    this.live.delete(was);
+    // An external edit the power loss took (written into a file whose name was not yet flushed in its folder) is gone
+    // from the disk before the app could see it: nothing the app does can keep it.
+    for (const [p, text] of this.externals) if (this.disk.readText(p) !== text) this.externals.delete(p);
+    for (const p of this.disk.files('.siteorigin')) if (VOLATILE.test(p) && p !== '.siteorigin/lock.json') this.orphanClaims.add(p);
+    const id = `sim-c${++this.others}`;
+    let next: ProjectSession;
+    try {
+      next = await settle(ProjectSession.open(this.disk.root, id));
+    } catch (e) {
+      if (!(e instanceof ProjectLockedError)) throw e;
+      next = await settle(ProjectSession.open(this.disk.root, id, { force: e.owner.token }));
+    }
+    this.live.add(next);
+    this.session = next;
+    this.instance = id;
+    this.undone = null;
+    this.journalUndurable = false;
+    const now = this.memory();
+    const hashOf = (t: string | null | undefined) => (t === null || t === undefined ? null : sha(t));
+    for (const p of new Set([...memory.keys(), ...now.keys()])) {
+      if (this.externals.has(p)) continue;
+      const got = hashOf(now.get(p));
+      const allowed = new Set<string | null>();
+      const w = journal?.writes.find((x) => x.path === p);
+      const d = journal?.deletes.find((x) => x.path === p);
+      if (reliable && (w || d)) allowed.add(w ? w.blob : null);
+      else {
+        allowed.add(hashOf(memory.get(p)));
+        if (w) allowed.add(w.blob);
+        if (d) allowed.add(null);
+        if (landed?.docs[p]) allowed.add(landed.docs[p].before);
+      }
+      if (!allowed.has(got))
+        this.fail(`${p}: after a power loss the project opened to a version that is neither what was saved nor the unfinished save.`);
+    }
+    const held = next.conflicts.filter((c) => !this.externals.has(c.path));
+    if (held.length)
+      this.fail(
+        `After a power loss the project opened holding ${held.map((c) => c.path).join(', ')} in conflict, with no external edit there.`
+      );
+    const reopened = this.history();
+    const expected = reliable && journal?.history ? journal.history : !unsettled && !landed ? history : null;
+    if (expected && stable({ c: reopened.cursor, e: reopened.entries }) !== stable({ c: expected.cursor, e: expected.entries }))
+      this.fail('After a power loss the project opened with other History than it had saved.');
+    return { outcome: 'recovered' };
   }
 
   /**
@@ -689,6 +762,7 @@ class Simulation {
     writes: Array<{ path: string; blob: string; before: string | null }>;
     deletes: Array<{ path: string; before: string }>;
     versions?: Record<string, string>;
+    history?: HistoryFile;
   } | null {
     const text = this.disk.readText(JOURNAL);
     if (text === null) return null;
@@ -799,9 +873,9 @@ class Simulation {
       // History as stored is History as the session has it.
       const stored = this.disk.readText('.siteorigin/history/history.json');
       const h = this.history();
-      if (stored !== null) {
-        const file = JSON.parse(stored) as HistoryFile;
-        if (file.cursor !== h.cursor || stable(file.entries) !== stable(h.entries))
+      if (stored === null ? h.entries.length > 0 : true) {
+        const file = (stored === null ? null : JSON.parse(stored)) as HistoryFile | null;
+        if (!file || file.schemaVersion !== h.schemaVersion || file.cursor !== h.cursor || stable(file.entries) !== stable(h.entries))
           this.fail('History on disk is not the History the session holds, after a command that succeeded.');
       }
       // A removed document must stay removed. (An unused version the sweep deletes may come back: the next sweep takes it.)
@@ -968,8 +1042,30 @@ class Simulation {
     await settle(this.session.exclusive(async () => undefined));
   }
 
+  /** The operations the simulator knows what to expect of, and only with these fields: a script may use no others. */
+  private supported(ops: EditOperation[]) {
+    const fields: Record<string, string[]> = {
+      'page.update': ['type', 'pageId', 'title'],
+      'page.create': ['type', 'pageId', 'title', 'route'],
+      'page.remove': ['type', 'pageId'],
+      'node.rename': ['type', 'owner', 'nodeId', 'name'],
+      'node.setLocked': ['type', 'owner', 'nodeId', 'locked']
+    };
+    for (const op of ops) {
+      const allowed = fields[op.type];
+      const keys = Object.keys(op);
+      if (!allowed || keys.some((k) => !allowed.includes(k)) || (op.type === 'page.create' && !keys.includes('route')))
+        this.fail(
+          `The simulator cannot say what ${JSON.stringify(op)} should leave: it knows ${Object.entries(fields)
+            .map(([t, f]) => `${t} (${f.slice(1).join(', ')})`)
+            .join('; ')}.`
+        );
+    }
+  }
+
   async step(i: number, action: Action = this.choose()) {
     this.stepIndex = i;
+    if (action.kind === 'edit') this.supported(action.ops);
     await this.advance(action.wait);
     const before: Before = {
       docs: this.diskDocs(),
@@ -1031,6 +1127,7 @@ class Simulation {
       rev: this.session.revision,
       cur: h.cursor,
       n: h.entries.length,
+      lab: h.entries[h.cursor - 1]?.label ?? '',
       who: this.instance,
       ext: [...this.externals.keys()].sort(),
       mem: docsDigest(this.memory()),
@@ -1077,7 +1174,7 @@ export async function simulate(seed: number, steps: number, script?: (sim: Simul
     else for (let i = 0; i < steps; i++) await sim.step(i);
     await sim.close();
     closed = true;
-    const left = disk.files('.siteorigin').filter((p) => VOLATILE.test(p));
+    const left = disk.files('.siteorigin').filter((p) => VOLATILE.test(p) && !sim!.orphanClaims.has(p));
     if (left.length) sim.fail(`Closing the project left its lock behind: ${left.join(', ')}`);
     if (disk.violations.length) sim.fail(`Off the simulated disk: ${disk.violations.join('; ')}`);
     if (disk.openHandles) sim.fail(`${disk.openHandles} file handles were left open after closing.`);

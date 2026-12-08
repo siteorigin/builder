@@ -556,6 +556,31 @@ export class VirtualDisk {
     return new Map([...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   }
 
+  /**
+   * The power goes: every folder keeps only the entries it last flushed, and every file only the bytes it last flushed
+   * (one whose name was flushed but whose bytes never were comes back empty). The process goes with it, so a handle
+   * still open is an error of the run's, which waits for its commands first.
+   */
+  powerLoss() {
+    if (this.openHandles) throw new Error('A power loss with file handles open is not simulated.');
+    const seen = new Set<Inode>();
+    const walk = (node: Inode) => {
+      seen.add(node);
+      node.entries = new Map(node.flushedEntries);
+      for (const child of node.entries.values()) {
+        if (seen.has(child)) continue;
+        if (child.dir) walk(child);
+        else {
+          seen.add(child);
+          child.data = child.flushed ? Buffer.from(child.flushed) : Buffer.alloc(0);
+          child.flushed = Buffer.from(child.data);
+        }
+      }
+    };
+    walk(this.top);
+    this.log.push('power-loss');
+  }
+
   read(rel: string): Buffer | null {
     const node = this.find(rel.split('/'));
     return node && !node.dir ? Buffer.from(node.data) : null;
@@ -623,7 +648,7 @@ export class VirtualDisk {
     const abs = resolvePath(String(path instanceof URL ? fileURLToPath(path) : path));
     if (at.kind === 'inside') return { parts: at.parts, rel: at.rel, abs };
     // The other operand of a rename or link that names the disk: off it, it would move a file across the boundary.
-    if (at.kind === 'outside' && this.armed) this.violation(`${syscall} across the simulated disk's boundary: ${abs}`);
+    if (this.armed) this.violation(`${syscall} across the simulated disk's boundary: ${abs}`);
     // The root's own parents are there, and nothing else is: the disk holds one folder.
     throw failure(at.kind === 'above' ? 'EACCES' : 'ENOENT', syscall, abs);
   }

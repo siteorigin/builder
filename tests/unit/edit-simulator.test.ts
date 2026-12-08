@@ -24,7 +24,7 @@ const JOURNAL = '.siteorigin/journal.json';
  * there was a save) changes it: read the trace the failure prints, and pin the new digest once it is what the change
  * meant. It must never differ between machines or operating systems.
  */
-const PINNED = { seed: 1, steps: 40, digest: '281d47ac364de34b60a028ffc6b455247807ccecdf92cdb646e875abd68b1dd5' };
+const PINNED = { seed: 1, steps: 40, digest: '382142fa0b355ce63b866803665f7e23438d5c972540aa58f61cc5c80a384c2c' };
 
 const title = (pageId: string, value: string) => ({ type: 'page.update', pageId, title: value }) as EditOperation;
 /** `text`, a page document, with its title changed: the bytes a save of that title alone writes. */
@@ -228,6 +228,24 @@ describe('a save stopped at each fault point', () => {
       expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual([homeTitle, 'About']);
     }));
 
+  it('the second of two documents failing, then the power going, is finished from the journal when the project reopens', () =>
+    scripted(async (sim, home) => {
+      const homeDoc = `siteorigin/pages/${home}.json`;
+      const steps = sim.history().entries.length;
+      expect(await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'doc-rename' })).toMatchObject(
+        { outcome: 'write-failed', kind: 'unfinished' }
+      );
+      const was = sim.session;
+      expect(await sim.step(1, { kind: 'crash' })).toMatchObject({ outcome: 'recovered' });
+      expect(sim.session).not.toBe(was);
+      expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual(['Home 2', 'About 2']);
+      expect(sim.session.state.pages[ABOUT].title).toBe('About 2');
+      expect(sim.session.conflicts).toEqual([]);
+      expect(sim.history().entries.length).toBe(steps + 1);
+      expect(sim.disk.read(JOURNAL)).toBeNull();
+      expect(await sim.step(2, { kind: 'edit', ops: [title(ABOUT, 'After')] })).toMatchObject({ outcome: 'applied' });
+    }));
+
   it('documents in place whose folder cannot be flushed at the end have landed, but are not durable until a retry', () =>
     scripted(async (sim) => {
       const revision = sim.session.revision;
@@ -315,7 +333,10 @@ describe('an external edit racing a save', () => {
   it('saved between two documents and kept, it stays on disk and becomes what the session holds', () =>
     scripted(async (sim, home) => {
       const { path, text, mine } = await raced(sim, home);
+      const steps = sim.history().entries.length;
       expect(await sim.step(2, { kind: 'resolve', path, choice: 'keep' })).toMatchObject({ outcome: 'conflict-resolved' });
+      // Keeping it is a step of its own, which Undo can take back.
+      expect(sim.history().entries.length).toBe(steps + 1);
       expect(sim.disk.readText(path)).toBe(text);
       expect(sim.memory().get(path)).toBe(text);
       // The session's own version is kept as a saved copy, byte for byte, before the external one takes its place.
@@ -352,6 +373,22 @@ describe('edits, history and the lock', () => {
       expect(sim.disk.readText(ABOUT_DOC)).toBe(one);
       expect(await sim.step(4, { kind: 'external', path: ABOUT_DOC })).toMatchObject({ outcome: 'external-written' });
       expect(await sim.step(5, { kind: 'undo' })).toMatchObject({ outcome: 'undo-rejected', code: 'CONFLICT' });
+    }));
+
+  it('joins edits of one field made moments apart into one step, which one undo takes back', () =>
+    scripted(async (sim) => {
+      const start = sim.disk.readText(ABOUT_DOC);
+      const steps = sim.history().entries.length;
+      await sim.step(0, { kind: 'edit', ops: [title(ABOUT, 'Typing')], coalesce: true });
+      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Typing more')], coalesce: true, wait: 1_000 });
+      expect(titleOf(sim, ABOUT_DOC)).toBe('Typing more');
+      expect(sim.history().entries.length).toBe(steps + 1);
+      expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
+      expect(sim.disk.readText(ABOUT_DOC)).toBe(start);
+      // Apart by more than History waits, the same edits are two steps.
+      await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'One')], coalesce: true });
+      await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Two')], coalesce: true });
+      expect(sim.history().entries.length).toBe(steps + 2);
     }));
 
   it('steps through several entries both ways, from inside History as well as at its ends', () =>
