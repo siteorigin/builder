@@ -102,7 +102,7 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const open = async (stack: string) => {
+  const open = async (stack: string, withState?: typeof state) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -111,7 +111,7 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__stack = ${JSON.stringify(stack)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${withState ? JSON.stringify(withState).replace(/</g, '\\u003c') : project}; window.__stack = ${JSON.stringify(stack)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -178,6 +178,15 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
     expect(await chosen()).toEqual(["'Brand Sans', serif"]);
     await page.getByLabel('Add a fallback to Body').selectOption({ label: 'Serif' });
     expect((await chosen()).at(-1)).toBe("'Brand Sans', serif, 'Serif'");
+  });
+
+  it("keeps a project font named like a theme font's plain name when the theme font is taken out", async () => {
+    const lora = findTheme(state.site.themeId)!.fonts.find((f) => f.name === 'Lora')!;
+    const own = structuredClone(state);
+    own.assets.assets.lora = face('lora', 'Lora');
+    await open(`'Brand Sans', '${lora.family}', 'Lora', serif`, own);
+    await page.getByRole('button', { name: `Remove ${lora.family}` }).click();
+    expect(await chosen()).toEqual(["'Brand Sans', 'Lora', serif"]);
   });
 
   it('removes fallbacks down to the font alone, then adds generic, system and project families', async () => {

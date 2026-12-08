@@ -145,9 +145,12 @@ export function FontFallbacks({
   };
   const remove = (i: number) => {
     // A theme font goes with the plain name its stack names beside it ('Inter Variable', 'Inter'): saved alone, that
-    // name would bring the theme font back in front of itself (resolveFontStack).
+    // name would bring the theme font back in front of itself (resolveFontStack). A project font of that name is a
+    // font of its own, which the resolver leaves alone, so it stays.
     const t = themeFamily(fallbacks[i]);
-    const plain = t && stackEntryKey(webFamilyEntry(t.name));
+    const ownName =
+      t && projectFontFamilies(state).some((f) => stackEntryKey(webFamilyEntry(f.family)) === stackEntryKey(webFamilyEntry(t.name)));
+    const plain = t && !ownName && stackEntryKey(webFamilyEntry(t.name));
     const next = fallbacks.filter((e, j) => j !== i && !(plain && stackEntryKey(e) === plain));
     // Focus goes to the row that takes its place, else the one before, else the add menu.
     const after = next[i] ?? next[i - 1];

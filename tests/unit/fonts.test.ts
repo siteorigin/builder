@@ -872,7 +872,13 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     const long = (c: string) => `'${c.repeat(60)}'`;
     const fitted = carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, sans-serif`, lora, inter, 160);
     expect(fitted).toBe(`'Lora Variable', ${long('N')}, ${long('M')}, serif`);
-    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, ${long('O')}`, lora, inter, 160)).toBe(lora);
+    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, ${long('O')}`, lora, inter, 160)).toBe(
+      `'Lora Variable', ${long('N')}, ${long('M')}, serif`
+    );
+    // The new font's named fallbacks give way before its generic one.
+    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}`, lora, inter, 152)).toBe(
+      `'Lora Variable', ${long('N')}, ${long('M')}, serif`
+    );
   });
 });
 

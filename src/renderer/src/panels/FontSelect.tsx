@@ -64,10 +64,16 @@ export function fontPreset(state: ProjectState, stack: string, themeValue?: stri
   const lead = fontStackEntries(stack)[0];
   if (!lead) return undefined;
   const key = stackEntryKey(lead);
-  return [...(themeValue ? [themeValue] : []), ...fontChoiceStacks(state)].find((p) => {
-    const first = fontStackEntries(p)[0];
-    return !!first && stackEntryKey(first) === key;
-  });
+  const tail = new Set(fontStackEntries(stack).slice(1).map(stackEntryKey));
+  // An imported font of unknown kind is offered with each kind's fallback: the one it was chosen with shares the most.
+  let best: { stack: string; shared: number } | undefined;
+  for (const p of [...(themeValue ? [themeValue] : []), ...fontChoiceStacks(state)]) {
+    const [first, ...rest] = fontStackEntries(p);
+    if (!first || stackEntryKey(first) !== key) continue;
+    const shared = rest.filter((e) => tail.has(stackEntryKey(e))).length;
+    if (!best || shared > best.shared) best = { stack: p, shared };
+  }
+  return best?.stack;
 }
 
 /**

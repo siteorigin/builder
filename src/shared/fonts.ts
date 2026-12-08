@@ -445,8 +445,8 @@ export function carryFallbacks(current: string, chosen: string, preset: string |
       return true;
     });
   if (!added.length) return chosen;
-  // Past the longest stack a style takes, the new font's own named fallbacks give way first, then its generic ones;
-  // when the author's alone are too long, the new font's own stack is taken as it is.
+  // Past the longest stack a style takes (`max`), the new font's own named fallbacks give way first, then its generic
+  // ones, and last the author's own, from the end.
   const itsOwn = next.slice(1).filter((e) => !taken.has(stackEntryKey(e)));
   const fits = (tail: string[]) => joinFontStack([next[0], ...added, ...tail]).length <= max;
   let tail = itsOwn;
@@ -455,7 +455,14 @@ export function carryFallbacks(current: string, chosen: string, preset: string |
     tail = tail.filter((_, i) => i !== at);
   }
   while (!fits(tail) && tail.length) tail = tail.slice(0, -1);
-  return fits(tail) ? joinFontStack([next[0], ...added, ...tail]) : chosen;
+  if (fits(tail)) return joinFontStack([next[0], ...added, ...tail]);
+  // The author's own alone are too long beside the new font: as many of them as fit, in their order, before its generic
+  // family, rather than none.
+  const generic = itsOwn.filter(isGenericEntry).slice(-1);
+  let kept = added;
+  while (kept.length && joinFontStack([next[0], ...kept, ...generic]).length > max) kept = kept.slice(0, -1);
+  const fitted = joinFontStack([next[0], ...kept, ...generic]);
+  return fitted.length <= max ? fitted : chosen;
 }
 
 /** Does the stack lead with this family? */
