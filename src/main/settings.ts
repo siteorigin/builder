@@ -24,6 +24,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
+import { isAutoCompactThreshold } from '@shared/context-usage';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import { DEFAULT_DICTATION_SETTINGS, isDictationLanguage, isDictationTier, type DictationSettings } from '@shared/dictation';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
@@ -88,7 +89,9 @@ const DEFAULTS: SettingsFile = {
       frontier: null,
       sendOnEnter: true,
       setupAcknowledged: false,
-      askToKeepChanges: false
+      askToKeepChanges: false,
+      // A conversation is compacted only when the author asks, until they choose a share of the window for it (#4543).
+      autoCompact: null
     }
   },
   recents: [],
@@ -230,6 +233,8 @@ export async function loadSettings(): Promise<SettingsFile> {
     // Routing that is not one of its values is the default; a frontier that is not a frontier provider is none (#3866).
     if (!isRouting(cache.settings.ai.routing)) cache.settings.ai.routing = DEFAULTS.settings.ai.routing;
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
+    // A share of the window that is not one Settings offers compacts nothing automatically (#4543).
+    if (!isAutoCompactThreshold(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
     // reports it rather than quietly using the production relay.
     if (typeof cache.settings.liveRelayUrl !== 'string' || !cache.settings.liveRelayUrl.trim()) cache.settings.liveRelayUrl = null;
@@ -348,6 +353,7 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);
     take(raw.ai, ai, 'askToKeepChanges', bool);
+    take(raw.ai, ai, 'autoCompact', (v) => v === null || isAutoCompactThreshold(v));
     if (isRecord(raw.ai.models)) {
       const models: Record<string, unknown> = {};
       for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);

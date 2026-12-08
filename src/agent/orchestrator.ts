@@ -853,7 +853,8 @@ export class Orchestrator extends ConversationStore {
     // Nor does the author's request hear a guest's turns: a guest's words are never replayed as the author's own, to a
     // run with the author's reach.
     const earlier = delegation ? conv.messages.filter((m) => m.guest?.id === delegation.grantId) : conv.messages.filter((m) => !m.guest);
-    const replay = delegation ? { summary: null } : planReplay(earlier, conv.earlierSummary);
+    // The author's compactions (#4543) start the replayed window later; a collaborator's requests have none of their own.
+    const replay = delegation ? { summary: null, start: replayStart(earlier) } : planReplay(earlier, conv.earlierSummary, conv.compactions);
     if (!delegation) {
       if (replay.summary) conv.earlierSummary = replay.summary;
       else delete conv.earlierSummary;
@@ -957,7 +958,7 @@ export class Orchestrator extends ConversationStore {
     // The editor learns the request is running, and in which thread, from its status: sent at once, before the model
     // is set up (a local server can take a while), so it can be shown and stopped from the start.
     this.setStatus('preparing');
-    this.runEnded = this.execute(runId, userMsg, assistant, earlier, replay.summary, request, requestTask)
+    this.runEnded = this.execute(runId, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask)
       .catch((e: Error) => console.error('AI request failed', e))
       .finally(async () => {
         // A request that ended without a result (its rollback threw) still ends: nothing may wait on it.
@@ -1093,6 +1094,7 @@ export class Orchestrator extends ConversationStore {
     msg: ChatMessage,
     earlier: ChatMessage[],
     summary: EarlierSummary | null,
+    start: number,
     request?: string,
     requestTask?: 'component'
   ) {
@@ -1122,7 +1124,7 @@ export class Orchestrator extends ConversationStore {
         handedOff: null
       };
       try {
-        await this.attempt(runId, userMsg, msg, earlier, summary, request, requestTask, ctl);
+        await this.attempt(runId, userMsg, msg, earlier, summary, start, request, requestTask, ctl);
       } finally {
         // A handed-off attempt starts holding the checkpoint its rollback took: however it ends, the project is never
         // left held (an attempt that ended cleanly has let go already, and this does nothing).
@@ -1201,6 +1203,7 @@ export class Orchestrator extends ConversationStore {
     msg: ChatMessage,
     earlier: ChatMessage[],
     summary: EarlierSummary | null,
+    start: number,
     request: string | undefined,
     requestTask: 'component' | undefined,
     ctl: AttemptControl
@@ -2245,7 +2248,7 @@ export class Orchestrator extends ConversationStore {
     };
     // "Continue" after an unfinished request still owes the pages that one never created.
     /** Where the messages replayed in full start; anything before it reaches the model through the summary. */
-    let replayFrom = replayStart(earlier);
+    let replayFrom = start;
     const before = [...earlier.slice(replayFrom)].reverse().find((h) => h.role === 'assistant');
     const previousTurn = before ? turnState(before, steps) : null;
     const previous = previousTurn?.result;

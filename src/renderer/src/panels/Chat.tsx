@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -155,7 +155,10 @@ import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page
 import { chatSuggestions, workspaceStarters } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { auditOnce } from '../lib/seo-health';
-import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
+import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
+import { compactionPoint, readCompactions } from '@shared/earlier-summary';
+import type { AutoCompactThreshold } from '@shared/context-usage';
+import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
 import { groupName, liveGroup } from '../lib/actions';
 import { listedCollection, postShown } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
@@ -541,6 +544,22 @@ export function Chat() {
   // piece of a reply that streams while the box is empty.
   const replayWanted = configured && provider?.id === 'local' && !asking && !!draft.trim();
   const replayed = useMemo(() => (replayWanted ? replayedWords(conversation?.messages ?? []) : []), [replayWanted, conversation?.messages]);
+  // What the next request replays of the conversation, for the context ring (#4543), and where Compact conversation
+  // would cut it: the author's own turns, as their requests hear them. Worked out again when the messages settle, never
+  // at every piece of a reply that streams in while a request runs.
+  const settledMessages = running ? null : conversation?.messages;
+  const compactions = conversation?.compactions;
+  const meterReplay = useMemo(() => {
+    if (!configured || !conversation) return { words: [] as string[], compactable: false };
+    const author = conversation.messages.filter((m) => !m.guest);
+    return {
+      words: replayedWords(author, conversation.compactions),
+      compactable: !running && !!compactionPoint(author, conversation.compactions)
+    };
+  }, [configured, conversation?.id, settledMessages, compactions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [compacting, setCompacting] = useState(false);
+  /** The messages the log marks a compaction after. */
+  const compactedAfter = useMemo(() => new Set(readCompactions(compactions).map((c) => c.throughId)), [compactions]);
   const answerBox = useStore((s) => s.chatAnswer);
   const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) =>
     setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
@@ -1038,6 +1057,8 @@ export function Chat() {
 
   /** The starters last shown, which a hidden panel keeps (see `suggestions`). */
   const shownStarters = useRef<Array<{ text: string; kind: string }>>([]);
+  /** The context ring's last reading (#4543), for a message that compacts the conversation first (autoCompact). */
+  const meterNow = useRef<{ conversationId: string; ratio: number } | null>(null);
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
@@ -1106,6 +1127,13 @@ export function Chat() {
   // A message too long for the local model's context (a whole page's copy, pasted) says so while it is written, so it
   // can be split, or the model loaded with more room, before it is sent.
   const localModel = configured && provider?.id === 'local';
+  /** The next request may build pages, and so carries the page tools; `pageOnly`: only the open page. */
+  const pageTools =
+    !askMode &&
+    (wide ||
+      (toSelection && !!scope.additionalSelections) ||
+      (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection))));
+  const pageOnly = !askMode && !wide && chosen === 'page' && !component && !scope.post && !scope.template;
   const headroom =
     localModel && !asking && settings
       ? headroomWarning({
@@ -1115,17 +1143,16 @@ export function Chat() {
           model: contextModel,
           reportedWindow,
           toolMode: settings.ai.local.toolMode,
-          pageTools:
-            !askMode &&
-            (wide ||
-              (toSelection && !!scope.additionalSelections) ||
-              (!component &&
-                !scope.post &&
-                !scope.template &&
-                !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))),
-          pageOnly: !askMode && !wide && chosen === 'page' && !component && !scope.post && !scope.template
+          pageTools,
+          pageOnly
         })
       : null;
+  // How full the next request leaves the model's context window (#4543): the ring at the composer's foot.
+  const meterOn = configured && settings && !!conversation ? meterWindow(next, provider, settings.ai.local, reportedWindow) : null;
+  const meterUsed = meterOn
+    ? estimatedContext({ window: meterOn, pageTools, pageOnly, history: meterReplay.words, draft: asking ? '' : draft })
+    : 0;
+  meterNow.current = meterOn && conversation ? { conversationId: conversation.id, ratio: meterUsed / meterOn.tokens } : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
   // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
@@ -2442,6 +2469,37 @@ export function Chat() {
 
   // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
   // render would both see `sending` unset.
+  /**
+   * Compact the open conversation (#4543): its older messages reach the model as a summary from the next request on,
+   * and the log marks where. `quiet`: a message sending compacts it first (autoCompact), so only a failure that stops
+   * nothing is left unsaid.
+   */
+  const compactConversation = async (quiet = false): Promise<boolean> => {
+    if (!conversation || compacting) return false;
+    const id = conversation.id;
+    const opening = snap.workspaceKey;
+    setCompacting(true);
+    try {
+      const r = await api.ai.compactConversation(id, opening);
+      const now = getState();
+      if (now.snapshot?.workspaceKey !== opening || now.conversation?.id !== r.id) return false;
+      setState({
+        conversation: {
+          ...now.conversation,
+          compactions: r.compactions,
+          ...(r.earlierSummary ? { earlierSummary: r.earlierSummary } : {})
+        }
+      });
+      if (!quiet) setAnnounce('Conversation compacted. Its earlier messages now reach the AI as a summary.');
+      return true;
+    } catch (e) {
+      if (!quiet && getState().snapshot?.workspaceKey === opening)
+        toast(e instanceof Error && e.message ? e.message : 'Could not compact the conversation.', 'error');
+      return false;
+    } finally {
+      setCompacting(false);
+    }
+  };
   const sendLock = useRef(false);
   /** `started` hears the request main started for it, with the conversation it was filed in. */
   type SendOpts = { keepFocus?: boolean; started?: (run: { runId: string; conversationId: string }) => void };
@@ -2539,6 +2597,12 @@ export function Chat() {
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
     }
+    // Past the share of the window chosen in Settings, the conversation is compacted before the message goes (#4543), as
+    // Compact conversation does. Nothing to compact, or a compaction that fails, sends it all the same.
+    const autoCompact = getState().settings?.ai.autoCompact ?? null;
+    const reading = meterNow.current;
+    if (autoCompact !== null && reading?.conversationId === conversationId && reading.ratio * 100 >= autoCompact && meterReplay.compactable)
+      await compactConversation(true);
     // Sent for the model the composer names now: if Settings or the local server would send it elsewhere by the time it
     // runs, nothing is sent and the turn says so.
     let r: Awaited<ReturnType<typeof api.ai.send>>;
@@ -3794,37 +3858,39 @@ export function Chat() {
           )}
           <RevealContext.Provider value={reveal}>
             <FindContext.Provider value={findMatch}>
-              {msgs.map((m, i) =>
-                m.role === 'user' ? (
-                  <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
-                ) : (
-                  <AssistantMessage
-                    key={m.id}
-                    m={m}
-                    modelChanged={modelShown.has(m.id)}
-                    live={m.runId === activeRunId && runHere}
-                    awaiting={waiting}
-                    undoable={m.id === undoableId}
-                    reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
-                    latest={i === msgs.length - 1}
-                    // Edit and try again puts a request back in the box, which waits until the current run is over.
-                    canCompose={configured && !pending && !sending}
-                    asking={asking}
-                    onUndo={onUndoTurn}
-                    onReview={onReviewTurn}
-                    continueNote={configured && notice ? noticeId : undefined}
-                    onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
-                    // Continue sends the request it carries on with that request's own reach: said on the button when it is
-                    // the whole site and the composer, beside it, now says less.
-                    continueLabel={
-                      m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
-                        ? 'Continue whole-site edit'
-                        : undefined
-                    }
-                    onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
-                  />
-                )
-              )}
+              {msgs.map((m, i) => (
+                <Fragment key={m.id}>
+                  {m.role === 'user' ? (
+                    <UserMessage m={m} previous={previousRequest[i]} />
+                  ) : (
+                    <AssistantMessage
+                      m={m}
+                      modelChanged={modelShown.has(m.id)}
+                      live={m.runId === activeRunId && runHere}
+                      awaiting={waiting}
+                      undoable={m.id === undoableId}
+                      reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
+                      latest={i === msgs.length - 1}
+                      // Edit and try again puts a request back in the box, which waits until the current run is over.
+                      canCompose={configured && !pending && !sending}
+                      asking={asking}
+                      onUndo={onUndoTurn}
+                      onReview={onReviewTurn}
+                      continueNote={configured && notice ? noticeId : undefined}
+                      onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
+                      // Continue sends the request it carries on with that request's own reach: said on the button when it is
+                      // the whole site and the composer, beside it, now says less.
+                      continueLabel={
+                        m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
+                          ? 'Continue whole-site edit'
+                          : undefined
+                      }
+                      onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
+                    />
+                  )}
+                  {compactedAfter.has(m.id) && <CompactionMarker />}
+                </Fragment>
+              ))}
             </FindContext.Provider>
           </RevealContext.Provider>
         </div>
@@ -4668,6 +4734,32 @@ export function Chat() {
                     : null}
                 </span>
               </span>
+            )}
+            {!asking && meterOn && conversation && (
+              <ContextMeter
+                used={meterUsed}
+                total={meterOn.tokens}
+                assumed={meterOn.assumed}
+                model={!next ? 'the model' : routed ? `${recipientText(next)}, where automatic routing starts` : recipientText(next)}
+                conversationId={conversation.id}
+                compacting={compacting}
+                compactBlocked={
+                  running || sending || clearingHistory
+                    ? 'Available when the AI finishes.'
+                    : snap.readOnly
+                      ? 'Not available while this project is open read-only.'
+                      : !meterReplay.compactable
+                        ? 'There’s nothing older in this conversation to compact yet.'
+                        : null
+                }
+                onCompact={() => void compactConversation()}
+                autoCompact={settings?.ai.autoCompact ?? null}
+                onAutoCompact={(autoCompact: AutoCompactThreshold | null) =>
+                  void saveSettings({ ai: { autoCompact } }).catch((e: unknown) =>
+                    toast(e instanceof Error && e.message ? e.message : 'Could not save the setting.', 'error')
+                  )
+                }
+              />
             )}
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
               // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.

@@ -1,6 +1,13 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { type ChatGeneratedFile, type Conversation, type ConversationState, type ConversationSummary } from '@shared/api';
+import {
+  type ChatGeneratedFile,
+  type CompactedConversation,
+  type Conversation,
+  type ConversationState,
+  type ConversationSummary
+} from '@shared/api';
+import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-summary';
 import { byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { newId } from '@shared/ids';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
@@ -336,6 +343,48 @@ export abstract class ConversationStore {
       names.set(id, title);
     });
     return { id, title };
+  }
+
+  /**
+   * Compact the open conversation (#4543): its messages before the newest exchange reach the model through the summary
+   * from then on, so the next request carries less of it, and the transcript marks where. Worked out from the messages
+   * alone, as the summary always is, never by asking a model. Refused while a request runs (it saves the thread when it
+   * ends), and when it would leave the replay no shorter. Saved at once, in turn with every change already queued.
+   */
+  async compactConversation(id: unknown): Promise<CompactedConversation> {
+    const session = this.deps.session();
+    const dir = this.chatDir();
+    if (!session || !dir) throw new Error('No project open');
+    this.canChange(session, id, 'compacting the conversation');
+    const conv = this.conversation;
+    if (!conv || conv.id !== id) throw new Error('That conversation is no longer open, so it was not compacted.');
+    // The author's requests hear only the author's own turns, never a collaborator's: those are what it shortens.
+    const author = conv.messages.filter((m) => !m.guest);
+    const point = compactionPoint(author, conv.compactions, conv.earlierSummary);
+    if (!point) throw new Error('There’s nothing older in this conversation to compact yet.');
+    const before = { compactions: conv.compactions, earlierSummary: conv.earlierSummary };
+    const compactions = [...readCompactions(conv.compactions), { throughId: point.throughId, time: new Date().toISOString() }];
+    const { summary } = planReplay(author, conv.earlierSummary, compactions);
+    // Changed in memory before anything is awaited: a request sent from here on hears the conversation compacted.
+    conv.compactions = compactions;
+    if (summary) conv.earlierSummary = summary;
+    else delete conv.earlierSummary;
+    const held = this.unsaved.get(id);
+    try {
+      // Written whole: it holds whatever a request's save left unsaved.
+      const write = this.transcriptWrite({ opening: this.opening, session, dir, conv, deleted: this.deleted, names: this.names });
+      if (write && (await this.queueFileChange(write)) && held && this.unsaved.get(id) === held) this.unsaved.delete(id);
+    } catch (e) {
+      // Not saved, so not compacted: the next request hears the conversation as its file has it.
+      if (conv.compactions === compactions) {
+        if (before.compactions) conv.compactions = before.compactions;
+        else delete conv.compactions;
+        if (before.earlierSummary) conv.earlierSummary = before.earlierSummary;
+        else delete conv.earlierSummary;
+      }
+      throw e;
+    }
+    return { id, compactions, ...(conv.earlierSummary ? { earlierSummary: conv.earlierSummary } : {}) };
   }
 
   /**

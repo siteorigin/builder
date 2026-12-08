@@ -5,7 +5,8 @@
  * messages always give the same summary: the main process stores and extends one with the conversation, and the
  * composer works out the same one from the messages it shows.
  */
-import { answeredImage, turnQuestions, type ChatMessage } from './api';
+import { answeredImage, replayedChoices, turnQuestions, type ChatMessage } from './api';
+import { estimateTokens } from './tokens';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
 import { resultAsSaid, runStanding, withoutKeptClaims, type TurnHistory } from './turns';
 
@@ -216,27 +217,65 @@ export function summarizeEarlier(messages: readonly ChatMessage[], end: number, 
   return { covered: end, throughId: typeof through === 'string' ? through : '', turns, omitted };
 }
 
+/**
+ * A point the author compacted the conversation at (#4543): every message up to and including `throughId` reaches the
+ * model through the summary from then on, however recent, so the next request carries less of it. The transcript
+ * keeps every message, and shows a marker after that one.
+ */
+export interface Compaction {
+  /** The last message the compaction took into the summary. */
+  throughId: string;
+  /** When it was compacted, as an ISO time. */
+  time: string;
+}
+
+/** The compactions a stored conversation holds that can be read: anything malformed is left out. */
+export function readCompactions(raw: unknown): Compaction[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (c): c is Compaction => !!c && typeof c === 'object' && typeof c.throughId === 'string' && !!c.throughId && typeof c.time === 'string'
+  );
+}
+
+/**
+ * Where the newest compaction leaves the replayed window to start: just after the last message it took in, among
+ * `messages`. 0 without one, or when none of their messages is in `messages` (a collaborator's own turns, say).
+ */
+export function compactedStart(messages: readonly unknown[], compactions?: unknown): number {
+  let start = 0;
+  for (const c of readCompactions(compactions)) {
+    const at = messages.findIndex((m) => !!m && typeof m === 'object' && (m as { id?: unknown }).id === c.throughId);
+    if (at >= 0) start = Math.max(start, at + 1);
+  }
+  return start;
+}
+
 /** Where the replayed window starts: everything before it reaches the model through the summary. */
-export function replayStart(messages: readonly unknown[]): number {
-  return Math.max(0, messages.length - REPLAYED_MESSAGES);
+export function replayStart(messages: readonly unknown[], compactions?: unknown): number {
+  return Math.max(0, messages.length - REPLAYED_MESSAGES, compactedStart(messages, compactions));
 }
 
 /** What a request carries of the conversation before it: a summary of the older messages, and the recent ones in full. */
 export interface Replay {
   summary: EarlierSummary | null;
   recent: ChatMessage[];
+  /** The index of the first of `recent`: everything before it reaches the model through the summary. */
+  start: number;
 }
 
 /** Replays worked out from the messages alone, for the composer, which asks again at every key typed. */
-const planned = new WeakMap<readonly ChatMessage[], Replay>();
+const planned = new WeakMap<readonly ChatMessage[], { compactions: unknown; plan: Replay }>();
 
-/** The replay of a conversation as it stands, extending a stored summary when there is one. */
-export function planReplay(messages: readonly ChatMessage[], stored?: unknown): Replay {
+/**
+ * The replay of a conversation as it stands, extending a stored summary when there is one, with the window starting
+ * after the newest of its `compactions`.
+ */
+export function planReplay(messages: readonly ChatMessage[], stored?: unknown, compactions?: unknown): Replay {
   const cached = stored === undefined ? planned.get(messages) : undefined;
-  if (cached) return cached;
-  const start = replayStart(messages);
-  const plan = { summary: summarizeEarlier(messages, start, stored), recent: messages.slice(start) };
-  if (stored === undefined) planned.set(messages, plan);
+  if (cached && cached.compactions === compactions) return cached.plan;
+  const start = replayStart(messages, compactions);
+  const plan = { summary: summarizeEarlier(messages, start, stored), recent: messages.slice(start), start };
+  if (stored === undefined) planned.set(messages, { compactions, plan });
   return plan;
 }
 
@@ -245,9 +284,61 @@ export function planReplay(messages: readonly ChatMessage[], stored?: unknown): 
  * exchange the summary only counts is not among them.
  */
 export function sentMessages(messages: readonly ChatMessage[], replay: Replay = planReplay(messages)): ChatMessage[] {
-  const start = replayStart(messages);
-  const from = replay.summary?.turns[0]?.from ?? start;
-  return messages.slice(Math.min(from, start));
+  const from = replay.summary?.turns[0]?.from ?? replay.start;
+  return messages.slice(Math.min(from, replay.start));
+}
+
+/**
+ * The words a request replays of the conversation before it, as the assistant replays them: the summary of its older
+ * messages, then the last messages, and in each earlier turn the questions it asked with their answers (a long answer
+ * cut short) before its reply.
+ */
+export function replayedWords(
+  messages: readonly ChatMessage[],
+  compactions?: unknown,
+  replay = planReplay(messages, undefined, compactions)
+): string[] {
+  const { summary, recent } = replay;
+  return [
+    ...(summary ? [summaryText(summary)] : []),
+    ...recent.flatMap((m) => {
+      const said = typeof m.text === 'string' ? m.text : '';
+      if (m.role === 'user') return [said];
+      // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
+      const asked = turnQuestions(m).flatMap((q) =>
+        typeof q?.text === 'string'
+          ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : '']
+          : []
+      );
+      return [...asked, said];
+    })
+  ];
+}
+
+/** About the tokens a replay takes in a request. */
+export const replayTokens = (words: readonly string[]): number => words.reduce((n, w) => n + estimateTokens(w), 0);
+
+/**
+ * Where compacting the conversation now would cut it (#4543): before the newest exchange, which stays in full so the
+ * model still has the request and reply it is following on from, and only when that takes in messages the replayed
+ * window still sends in full and leaves the replay shorter than it is. `messages` are the ones the author's requests
+ * hear (no collaborator's turns). Null when there is nothing to gain.
+ */
+export function compactionPoint(
+  messages: readonly ChatMessage[],
+  compactions?: unknown,
+  stored?: unknown
+): { throughId: string; before: number; after: number } | null {
+  const last = messages.findLastIndex((m) => !!m && typeof m === 'object' && m.role === 'user');
+  if (last < 1) return null;
+  const through = messages[last - 1];
+  if (!through || typeof through.id !== 'string' || !through.id) return null;
+  const now = planReplay(messages, stored, compactions);
+  if (last <= now.start) return null;
+  const next = readCompactions(compactions).concat({ throughId: through.id, time: '' });
+  const before = replayTokens(replayedWords(messages, compactions, now));
+  const after = replayTokens(replayedWords(messages, next, planReplay(messages, stored, next)));
+  return after < before ? { throughId: through.id, before, after } : null;
 }
 
 /** Where an earlier turn's change stands, in words, read from History now. */

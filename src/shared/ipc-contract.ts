@@ -384,6 +384,7 @@ const settingsPatch = shape({
       sendOnEnter: opt(bool),
       setupAcknowledged: opt(bool),
       askToKeepChanges: opt(bool),
+      autoCompact: opt(nullable(oneOf(70, 80, 90))),
       models: opt(shape({ siteorigin: opt(str), openai: opt(str), anthropic: opt(str), local: opt(str) })),
       local: opt(
         shape({
@@ -852,6 +853,7 @@ export const IPC = {
   'ai:renameConversation': ch('ai.renameConversation', str, str, str),
   'ai:deleteConversation': ch('ai.deleteConversation', str, str),
   'ai:clearHistory': ch('ai.clearHistory', opt(str)),
+  'ai:compactConversation': ch('ai.compactConversation', str, str),
   'ai:send': ch('ai.send', str, chatContext, opt(str), opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.

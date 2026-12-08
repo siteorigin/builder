@@ -2980,6 +2980,116 @@
     flex-direction: column;
     gap: 4px;
   }
+  /* How full the context window is (#4543): a ring at the composer's foot, neutral, then amber from 70% and red from 90%. */
+  .context-meter .context-ring {
+    width: 16px;
+    height: 16px;
+  }
+  .context-ring-track {
+    stroke: var(--border-strong);
+  }
+  .context-ring-fill {
+    stroke: var(--text-2);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 200ms;
+  }
+  .context-meter.warn .context-ring-fill {
+    stroke: var(--amber);
+  }
+  .context-meter.full .context-ring-fill {
+    stroke: var(--red);
+  }
+  .context-popover {
+    position: fixed;
+    width: 280px;
+    max-width: calc(100vw - 16px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    outline: none;
+  }
+  .context-popover-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .context-popover-head h3 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+  }
+  .context-popover-pct {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .context-popover-pct.warn {
+    color: var(--amber);
+  }
+  .context-popover-pct.full {
+    color: var(--red);
+  }
+  .context-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .context-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--text-2);
+  }
+  .context-bar.warn > span {
+    background: var(--amber);
+  }
+  .context-bar.full > span {
+    background: var(--red);
+  }
+  .context-popover p {
+    margin: 0;
+  }
+  .context-popover-count {
+    font-variant-numeric: tabular-nums;
+  }
+  .context-popover-note {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .context-compact {
+    align-self: flex-start;
+  }
+  .context-auto {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  /* Where the conversation was compacted (#4543): a quiet rule across the log, with what it means. */
+  .chat-compacted {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .chat-compacted::before,
+  .chat-compacted::after {
+    content: '';
+    flex: 1 1 0;
+    border-top: 1px solid var(--border);
+  }
+  .chat-compacted svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
   .chip-popover .chip-search {
     width: 100%;
     flex: none;

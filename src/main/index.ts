@@ -3040,6 +3040,13 @@ function registerIpc() {
       throw e;
     }
   });
+  // Compacted only in the opening of the project the author asked in (#4543); a read-only view changes nothing.
+  handle('ai:compactConversation', (id: string, key: string) => {
+    if (key !== controller.openingKey) throw new Error('The project changed, so the conversation was not compacted.');
+    const blocked = readOnlyReason();
+    if (blocked) throw new Error(blocked);
+    return orchestrator.compactConversation(id);
+  });
   // Chat history belongs to the app editing the project; a read-only view never clears it.
   handle('ai:clearHistory', async (key?: string) => {
     // Cleared only in the opening of the project the confirmation was given in.
