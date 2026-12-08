@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
 import { promises as fs, statSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import type { PackageUsage, SavedCopy } from '@shared/api';
@@ -1279,6 +1279,7 @@ export async function publishGeneratedNow(
   // Left alone when the file already holds these exact bytes (an unchanged reopen, a reload that publishes nothing):
   // read only through a regular file with no link on the way, and written as ever when it is missing, unreadable,
   // different, or anything else the check cannot vouch for.
+  const recordBytes = Buffer.from(record);
   const recordFile = (() => {
     try {
       return safeJoinLooking(devRoot, CLEAN_HASHES);
@@ -1286,8 +1287,17 @@ export async function publishGeneratedNow(
       return null; // a link on the way: the record is written afresh in its place
     }
   })();
-  const recorded = recordFile?.st ? await readFileAt(recordFile.abs) : null;
-  if (!recorded || typeof recorded === 'string' || !recorded.bytes.equals(Buffer.from(record))) {
+  // Only a file of the right size is read, and only when nothing from the project down to it is a link
+  // (the cache folder itself included, which `safeJoinLooking` starts below).
+  const unlinked =
+    recordFile?.st && recordFile.st.size === BigInt(recordBytes.length)
+      ? await Promise.all([fs.realpath(recordFile.abs), fs.realpath(session.dir)]).then(
+          ([real, root]) => real === join(root, relativePath(session.dir, recordFile.abs)),
+          () => false
+        )
+      : false;
+  const recorded = unlinked && recordFile ? await readFileAt(recordFile.abs) : null;
+  if (!recorded || typeof recorded === 'string' || !recorded.bytes.equals(recordBytes)) {
     await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
   }
   session.cleanRecord = record;

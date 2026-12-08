@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -626,6 +627,15 @@ describe('publishing only what an edit changes (#183)', () => {
       for (const prepare of [
         (dir: string) => rmSync(record(dir)),
         (dir: string, text: string) => writeFileSync(record(dir), text.replace('{', '{ ')),
+        (dir: string, text: string) => writeFileSync(record(dir), text.replace(/.$/, 'x')), // same size, other bytes
+        (dir: string) => {
+          // The cache folder is a link to a copy holding the very same bytes.
+          const cache = join(dir, '.siteorigin', 'cache', 'dev');
+          const copy = join(dir, 'dev-copy');
+          cpSync(cache, copy, { recursive: true });
+          rmSync(cache, { recursive: true });
+          symlinkSync(copy, cache);
+        },
         (dir: string, text: string) => {
           const target = join(dir, 'elsewhere.json');
           writeFileSync(target, text);
