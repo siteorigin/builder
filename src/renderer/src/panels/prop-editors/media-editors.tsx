@@ -12,6 +12,7 @@ import { sectionOptions, SECTION_NODE } from '../../lib/sections';
 import { type ShellPart } from '@shared/page-shell';
 import { libraryDocuments, documentLabels, isLibraryDocument, isLinkedFile } from '../../lib/documents';
 import { libraryVideos, videoLabels, isLibraryVideo, videoDetails } from '../../lib/videos';
+import { HostedPickButton } from '../media-hosts/HostedPicker';
 import { videoAssetId, videoAddress, MAX_FILE_URL } from '@shared/video';
 import { libraryAudio, audioName, isLibraryAudio, audioFacts } from '../../lib/audio';
 import { isAudioValue, audioUrlProblem } from '@shared/audio';
@@ -493,6 +494,17 @@ export function VideoEditor({
         <FilePlus />
         {importing ? 'Importing…' : 'Import a video…'}
       </button>
+      <HostedPickButton
+        kind="video"
+        label={label}
+        disabled={importing}
+        onPick={(url) => {
+          // A file picked from a host wins over an import still on its way.
+          turn.current++;
+          setAddressing(false);
+          commit({ url });
+        }}
+      />
     </div>
   );
 }
@@ -644,6 +656,17 @@ export function AudioEditor({
         <FilePlus />
         {importing ? 'Importing…' : 'Import recording…'}
       </button>
+      <HostedPickButton
+        kind="audio"
+        label={title}
+        disabled={importing}
+        onPick={(next) => {
+          turn.current++;
+          setTyping(false);
+          setProblem(null);
+          if (next !== url) onChange({ url: next });
+        }}
+      />
     </div>
   );
 }

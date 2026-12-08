@@ -113,6 +113,19 @@ import { rowStep } from '../lib/row-keys';
 import { contentMode } from '../lib/content-mode';
 import './AssetsPanel.css';
 import { AltRunStrip } from './AltRunDialog';
+import { isRemoteShell } from '../lib/remote-session';
+import {
+  changeMediaHosts,
+  loadMediaHosts,
+  PROJECT_SOURCE,
+  rememberedSource,
+  rememberSource,
+  sourceShown,
+  useMediaHosts
+} from '../lib/media-hosts';
+import { SourceSwitcher } from './media-hosts/SourceSwitcher';
+import { HostedMedia } from './media-hosts/HostedMedia';
+import { ConnectorDialog } from './media-hosts/ConnectorDialog';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
 const assetAlive = (id: string) => () => Object.hasOwn(getState().snapshot?.state.assets.assets ?? {}, id);
@@ -1083,6 +1096,31 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // What a toast's Add to a group runs: set on every render, so it acts on the panel as it is then.
   const selectImported = useRef<(ids: string[], opening: string) => void>(() => {});
   const [replacing, setReplacing] = useState(false);
+  // Where the files shown come from (#4644): the project's library, or a connected media host by its ID. Kept per
+  // project when the author chooses it; a request to show a library file shows the library without changing what is kept.
+  const projectId = snap?.state.manifest.projectId ?? '';
+  const remoteShell = useStore(isRemoteShell);
+  const mediaHosts = useMediaHosts(remoteShell ? undefined : snap?.workspaceKey);
+  const [source, setSource] = useState(() => rememberedSource(projectId));
+  useEffect(() => setSource(rememberedSource(projectId)), [projectId]);
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const chooseSource = (to: string) => {
+    if (projectId) rememberSource(projectId, to);
+    setSource(to);
+  };
+  // A connection kept as the source but no longer listed (removed elsewhere) gives way to the library, for good.
+  const shownSource = sourceShown(source, mediaHosts.connections);
+  useEffect(() => {
+    if (source !== shownSource && projectId) {
+      rememberSource(projectId, PROJECT_SOURCE);
+      setSource(PROJECT_SOURCE);
+    }
+  }, [source, shownSource, projectId]);
+  // A drag over one source never carries over to the other.
+  useEffect(() => {
+    dragDepth.current = 0;
+    setOver(false);
+  }, [shownSource]);
   const replaceSession = useRef(0);
   const replacingNow = useRef(false);
   const [q, setQ] = useState('');
@@ -1317,6 +1355,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const show = ({ opening, assetId }: { opening?: string; assetId?: string }) => {
       const s = getState().snapshot;
       if (!s || s.workspaceKey !== opening) return;
+      // A library file is shown in the library, whatever source the panel was showing.
+      setSource(PROJECT_SOURCE);
       // The library itself: whatever file's details were open close, so the library shows.
       if (!assetId) {
         replaceSession.current++;
@@ -1400,7 +1440,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const watch = new ResizeObserver(fit);
     watch.observe(bar);
     return () => watch.disconnect();
-  }, [counted, !!snap, sel?.id, replacing]);
+  }, [counted, !!snap, sel?.id, replacing, shownSource]);
   // AI's alt text still to check (#4263): whether the open image's is, and whether any image's is.
   const toCheck = !!sel && altUnchecked(sel);
   const anyToCheck = assets.some(altUnchecked);
@@ -3417,6 +3457,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   }
 
   const browsing = !sel && !replacing;
+  // A media host is shown only while the library is browsed: replacing an image, choosing one for places, or selecting
+  // images for a group picks from the library alone, so the switcher and its hosts step aside then.
+  const switchable = !remoteShell && browsing && !choosing && !picking;
+  const hosted = switchable && shownSource !== PROJECT_SOURCE ? (mediaHosts.connections?.find((c) => c.id === shownSource) ?? null) : null;
   const imagesView = (
     <>
       {tools}
@@ -3473,23 +3517,35 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         />
       )}
       {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
-      <div className="panel-head asset-head" {...dropProps}>
-        <h3>Assets</h3>
-        {browsing && section === 'fonts' && (
+      <div className="panel-head asset-head" {...(hosted ? {} : dropProps)}>
+        {switchable ? (
+          <SourceSwitcher
+            source={hosted ? hosted.id : PROJECT_SOURCE}
+            connections={mediaHosts.connections}
+            error={mediaHosts.error}
+            readOnly={snap.readOnly?.reason ?? null}
+            onChoose={chooseSource}
+            onAdd={() => setConnecting(snap.workspaceKey)}
+            onRetry={() => loadMediaHosts(snap.workspaceKey)}
+          />
+        ) : (
+          <h3>Assets</h3>
+        )}
+        {!hosted && browsing && section === 'fonts' && (
           <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
             <button className="icon-btn md asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
               <BookType />
             </button>
           </Tooltip>
         )}
-        {browsing && section === 'images' && (
+        {!hosted && browsing && section === 'images' && (
           <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
             <button className="icon-btn md asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
               <Link />
             </button>
           </Tooltip>
         )}
-        {browsing && (
+        {!hosted && browsing && (
           <Tooltip side="right" state={add.title}>
             <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing}>
               <Plus aria-hidden="true" /> {add.label}
@@ -3498,229 +3554,257 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         )}
         {fontLibrary && <FontLibraryDialog onClose={() => setFontLibrary(false)} />}
       </div>
-      <div className="asset-host" ref={hostRef} {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
-        {adding && (
-          <p className="asset-importing" role="status">
-            <Spinner decorative /> Adding files…
-          </p>
-        )}
-        {browsing ? (
-          <Tabs<Section>
-            value={section}
-            onChange={setSection}
-            label="Kinds of asset"
-            idBase="asset-section"
-            className="dock-tabs asset-sections"
-            panelClassName="asset-section"
-            options={[
-              {
-                value: 'images',
-                label: <>Images {tabCount(assets.length)}</>,
-                // Images with missing files are flagged on their tab too, seen from Fonts or Documents.
-                extra: damaged.length ? tabWarn : undefined,
-                hint: damaged.length ? `${plural(damaged.length, 'image has', 'images have')} missing files` : undefined,
-                panel: () => imagesView
-              },
-              {
-                value: 'videos',
-                label: <>Videos {tabCount(videos.length)}</>,
-                // A video whose file has gone is flagged on its tab, so it is found without opening the tab.
-                extra: missingVideos ? tabWarn : undefined,
-                hint: missingVideos ? `${plural(missingVideos, 'video has', 'videos have')} a missing file` : undefined,
-                panel: () => (
-                  <>
-                    {fileFind('videos', videos, 'video', 'videos')}
-                    <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
-                      <FileList
-                        view={viewOf('videos')}
-                        onView={setView('videos')}
-                        kind="video"
-                        state={snap.state}
-                        docs={videos}
-                        usage={usage}
-                        missingOf={missingOf}
-                        reveal={shownVideo}
-                        onRevealed={videoRevealed}
-                        onAdd={() => void addVideos()}
-                        adding={importing}
-                        over={over}
-                      />
-                    </div>
-                  </>
-                )
-              },
-              {
-                value: 'fonts',
-                label: <>Fonts {tabCount(fonts.length)}</>,
-                extra: lostFonts ? tabWarn : undefined,
-                hint: lostFonts
-                  ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}`
-                  : undefined,
-                panel: () => (
-                  <>
-                    {fileFind('fonts', fonts, 'font file', 'font files')}
-                    <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
-                      {fonts.length > 0 ? (
-                        <>
-                          {!fonts.some((a) => matchesSearch(a, searchTerms(viewOf('fonts').q))) && (
-                            <NoFiles noun="fonts" view={viewOf('fonts')} onView={setView('fonts')} />
-                          )}
-                          <FontList
-                            fonts={fonts}
-                            usage={usage}
-                            missingOf={missingOf}
-                            reveal={shownFont}
-                            onRevealed={fontRevealed}
-                            terms={searchTerms(viewOf('fonts').q)}
-                            sort={viewOf('fonts').sort}
-                          />
-                        </>
-                      ) : (
-                        // The empty kinds' one pattern: a drop target that is also the chooser, then where the fonts go next.
-                        <div className="asset-empty">
-                          <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
-                            <span className="asset-drop-icon">
-                              <FileType aria-hidden="true" />
-                            </span>
-                            <b>Add fonts</b>
-                            <span>Drop files here, or click to choose</span>
-                            <small>WOFF2, WOFF, TTF or OTF</small>
-                          </button>
-                          <p>
-                            Or add families from the{' '}
-                            <button className="link-btn" onClick={() => setFontLibrary(true)}>
-                              font library
-                            </button>
-                            . Then choose them for headings or body text in{' '}
-                            <button className="link-btn" onClick={() => openSiteStyles()}>
-                              Site styles
-                            </button>
-                            .
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )
-              },
-              {
-                value: 'documents',
-                // Five tabs fit the sidebar only with this one's shorter name (CSS swaps it by the bar's width). The form not
-                // drawn is display:none, so the tab's name is always the word on screen (WCAG 2.5.3).
-                label: (
-                  <>
-                    <span className="asset-tab-long">Documents</span>
-                    <span className="asset-tab-short">
-                      Docs<span className="sr-only"> (Documents)</span>
-                    </span>{' '}
-                    {tabCount(documents.length)}
-                  </>
-                ),
-                // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
-                extra: missingDocs ? tabWarn : undefined,
-                hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
-                panel: () => (
-                  <>
-                    {fileFind('documents', documents, 'document', 'documents')}
-                    <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
-                      <FileList
-                        view={viewOf('documents')}
-                        onView={setView('documents')}
-                        kind="document"
-                        state={snap.state}
-                        docs={documents}
-                        usage={usage}
-                        missingOf={missingOf}
-                        reveal={shownDocument}
-                        onRevealed={revealed}
-                        onAdd={() => void addDocuments()}
-                        adding={importing}
-                        over={over}
-                      />
-                    </div>
-                  </>
-                )
-              },
-              {
-                value: 'audio',
-                label: <>Audio {tabCount(recordings.length)}</>,
-                // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
-                extra: missingAudio ? tabWarn : undefined,
-                hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
-                panel: () => (
-                  <>
-                    {fileFind('audio', recordings, 'recording', 'recordings')}
-                    <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
-                      <FileList
-                        view={viewOf('audio')}
-                        onView={setView('audio')}
-                        kind="audio"
-                        state={snap.state}
-                        docs={recordings}
-                        usage={usage}
-                        missingOf={missingOf}
-                        reveal={shownAudio}
-                        onRevealed={audioRevealed}
-                        onAdd={() => void addAudio()}
-                        adding={importing}
-                        over={over}
-                        devUrl={devUrl}
-                      />
-                    </div>
-                  </>
-                )
-              }
-            ]}
-          />
-        ) : (
-          imagesView
-        )}
-        {browsing && storage.info && (
-          <StorageSummary
-            info={storage.info}
-            onFree={() => {
-              // The dialog shows the figures as they are when it opens.
-              storage.refresh();
-              setFreeing(true);
+      {connecting === snap.workspaceKey && (
+        <ConnectorDialog
+          opening={connecting}
+          onClose={() => setConnecting(null)}
+          onSaved={(c) => {
+            changeMediaHosts(connecting, { saved: c });
+            setConnecting(null);
+            chooseSource(c.id);
+            toast(`${c.label} is connected. Its files show here.`);
+          }}
+        />
+      )}
+      {hosted ? (
+        <div className="asset-host">
+          <HostedMedia
+            key={hosted.id}
+            opening={snap.workspaceKey}
+            connection={hosted}
+            readOnly={snap.readOnly?.reason ?? null}
+            onRemoved={() => {
+              changeMediaHosts(snap.workspaceKey, { removed: hosted.id });
+              chooseSource(PROJECT_SOURCE);
+              toast(`${hosted.label} was disconnected. Its files are still on the host.`);
             }}
           />
-        )}
-        {freeing && storage.info && <FreeSpaceDialog info={storage.info} onClose={() => setFreeing(false)} refresh={storage.refresh} />}
-        {cropping && (
-          <CropRotateDialog
-            asset={cropping.asset}
-            devUrl={devUrl}
-            busy={editing}
-            onApply={(edit) => void applyEdit(cropping, edit)}
-            rebuild={!!missingOf.get(cropping.asset.id)?.original}
-            // Only an edited image has an original of its own to locate; any other's file is located in its details.
-            onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
-            onClose={() => setCropping(null)}
-          />
-        )}
-        {converting && (
-          <ConvertFormatDialog
-            asset={converting.asset}
-            busy={convertBusy}
-            error={convertError}
-            onChoose={() => setConvertError(null)}
-            onConvert={(target) => {
-              setConvertError(null);
-              void applyConvert(converting, target);
-            }}
-            onClose={() => setConverting(null)}
-          />
-        )}
-        {over && (assets.length > 0 || section !== 'images' || !!sel) && (
-          <div className="asset-drop-overlay" aria-hidden="true">
-            <div>
-              <Upload />
-              <b>Drop to add files</b>
-              <span>They’re copied into this project</span>
+        </div>
+      ) : (
+        <div className="asset-host" ref={hostRef} {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
+          {adding && (
+            <p className="asset-importing" role="status">
+              <Spinner decorative /> Adding files…
+            </p>
+          )}
+          {browsing ? (
+            <Tabs<Section>
+              value={section}
+              onChange={setSection}
+              label="Kinds of asset"
+              idBase="asset-section"
+              className="dock-tabs asset-sections"
+              panelClassName="asset-section"
+              options={[
+                {
+                  value: 'images',
+                  label: <>Images {tabCount(assets.length)}</>,
+                  // Images with missing files are flagged on their tab too, seen from Fonts or Documents.
+                  extra: damaged.length ? tabWarn : undefined,
+                  hint: damaged.length ? `${plural(damaged.length, 'image has', 'images have')} missing files` : undefined,
+                  panel: () => imagesView
+                },
+                {
+                  value: 'videos',
+                  label: <>Videos {tabCount(videos.length)}</>,
+                  // A video whose file has gone is flagged on its tab, so it is found without opening the tab.
+                  extra: missingVideos ? tabWarn : undefined,
+                  hint: missingVideos ? `${plural(missingVideos, 'video has', 'videos have')} a missing file` : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('videos', videos, 'video', 'videos')}
+                      <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
+                        <FileList
+                          view={viewOf('videos')}
+                          onView={setView('videos')}
+                          kind="video"
+                          state={snap.state}
+                          docs={videos}
+                          usage={usage}
+                          missingOf={missingOf}
+                          reveal={shownVideo}
+                          onRevealed={videoRevealed}
+                          onAdd={() => void addVideos()}
+                          adding={importing}
+                          over={over}
+                        />
+                      </div>
+                    </>
+                  )
+                },
+                {
+                  value: 'fonts',
+                  label: <>Fonts {tabCount(fonts.length)}</>,
+                  extra: lostFonts ? tabWarn : undefined,
+                  hint: lostFonts
+                    ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}`
+                    : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('fonts', fonts, 'font file', 'font files')}
+                      <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
+                        {fonts.length > 0 ? (
+                          <>
+                            {!fonts.some((a) => matchesSearch(a, searchTerms(viewOf('fonts').q))) && (
+                              <NoFiles noun="fonts" view={viewOf('fonts')} onView={setView('fonts')} />
+                            )}
+                            <FontList
+                              fonts={fonts}
+                              usage={usage}
+                              missingOf={missingOf}
+                              reveal={shownFont}
+                              onRevealed={fontRevealed}
+                              terms={searchTerms(viewOf('fonts').q)}
+                              sort={viewOf('fonts').sort}
+                            />
+                          </>
+                        ) : (
+                          // The empty kinds' one pattern: a drop target that is also the chooser, then where the fonts go next.
+                          <div className="asset-empty">
+                            <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
+                              <span className="asset-drop-icon">
+                                <FileType aria-hidden="true" />
+                              </span>
+                              <b>Add fonts</b>
+                              <span>Drop files here, or click to choose</span>
+                              <small>WOFF2, WOFF, TTF or OTF</small>
+                            </button>
+                            <p>
+                              Or add families from the{' '}
+                              <button className="link-btn" onClick={() => setFontLibrary(true)}>
+                                font library
+                              </button>
+                              . Then choose them for headings or body text in{' '}
+                              <button className="link-btn" onClick={() => openSiteStyles()}>
+                                Site styles
+                              </button>
+                              .
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )
+                },
+                {
+                  value: 'documents',
+                  // Five tabs fit the sidebar only with this one's shorter name (CSS swaps it by the bar's width). The form not
+                  // drawn is display:none, so the tab's name is always the word on screen (WCAG 2.5.3).
+                  label: (
+                    <>
+                      <span className="asset-tab-long">Documents</span>
+                      <span className="asset-tab-short">
+                        Docs<span className="sr-only"> (Documents)</span>
+                      </span>{' '}
+                      {tabCount(documents.length)}
+                    </>
+                  ),
+                  // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
+                  extra: missingDocs ? tabWarn : undefined,
+                  hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('documents', documents, 'document', 'documents')}
+                      <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
+                        <FileList
+                          view={viewOf('documents')}
+                          onView={setView('documents')}
+                          kind="document"
+                          state={snap.state}
+                          docs={documents}
+                          usage={usage}
+                          missingOf={missingOf}
+                          reveal={shownDocument}
+                          onRevealed={revealed}
+                          onAdd={() => void addDocuments()}
+                          adding={importing}
+                          over={over}
+                        />
+                      </div>
+                    </>
+                  )
+                },
+                {
+                  value: 'audio',
+                  label: <>Audio {tabCount(recordings.length)}</>,
+                  // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
+                  extra: missingAudio ? tabWarn : undefined,
+                  hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('audio', recordings, 'recording', 'recordings')}
+                      <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
+                        <FileList
+                          view={viewOf('audio')}
+                          onView={setView('audio')}
+                          kind="audio"
+                          state={snap.state}
+                          docs={recordings}
+                          usage={usage}
+                          missingOf={missingOf}
+                          reveal={shownAudio}
+                          onRevealed={audioRevealed}
+                          onAdd={() => void addAudio()}
+                          adding={importing}
+                          over={over}
+                          devUrl={devUrl}
+                        />
+                      </div>
+                    </>
+                  )
+                }
+              ]}
+            />
+          ) : (
+            imagesView
+          )}
+          {browsing && storage.info && (
+            <StorageSummary
+              info={storage.info}
+              onFree={() => {
+                // The dialog shows the figures as they are when it opens.
+                storage.refresh();
+                setFreeing(true);
+              }}
+            />
+          )}
+          {freeing && storage.info && <FreeSpaceDialog info={storage.info} onClose={() => setFreeing(false)} refresh={storage.refresh} />}
+          {cropping && (
+            <CropRotateDialog
+              asset={cropping.asset}
+              devUrl={devUrl}
+              busy={editing}
+              onApply={(edit) => void applyEdit(cropping, edit)}
+              rebuild={!!missingOf.get(cropping.asset.id)?.original}
+              // Only an edited image has an original of its own to locate; any other's file is located in its details.
+              onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
+              onClose={() => setCropping(null)}
+            />
+          )}
+          {converting && (
+            <ConvertFormatDialog
+              asset={converting.asset}
+              busy={convertBusy}
+              error={convertError}
+              onChoose={() => setConvertError(null)}
+              onConvert={(target) => {
+                setConvertError(null);
+                void applyConvert(converting, target);
+              }}
+              onClose={() => setConverting(null)}
+            />
+          )}
+          {over && (assets.length > 0 || section !== 'images' || !!sel) && (
+            <div className="asset-drop-overlay" aria-hidden="true">
+              <div>
+                <Upload />
+                <b>Drop to add files</b>
+                <span>They’re copied into this project</span>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

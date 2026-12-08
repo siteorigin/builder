@@ -27,7 +27,7 @@ function get(url: string, opts: { method?: string; headers?: Record<string, stri
 
 const file =
   (text: string): PreviewRead =>
-  async (range) => {
+  async (range): Promise<MediaResponse> => {
     const m = /^bytes=(\d+)-(\d*)$/.exec(range ?? '');
     if (!m)
       return { status: 200, headers: { 'content-length': String(text.length), 'content-type': 'text/html' }, body: Readable.from([text]) };
