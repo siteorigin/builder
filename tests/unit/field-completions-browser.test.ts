@@ -206,6 +206,22 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     expect(await field().inputValue()).toBe(typed);
   });
 
+  it('never takes in what was typed after its list was made, when a key comes before the field says it changed', async () => {
+    await mount('');
+    await field().click();
+    await page.keyboard.type(':root { --base: red; --brand: var(--ba');
+    await options().first().waitFor();
+    // Typed on and Enter pressed in one go, before the browser reports the caret moved.
+    await page.evaluate(`(() => {
+      const el = document.getElementById('site-global-css');
+      document.execCommand('insertText', false, 'se); }');
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    // The list, made again for the text as it is, has nothing there: the field's own Enter starts a line.
+    expect(await field().inputValue()).toBe(':root { --base: red; --brand: var(--base); }\n');
+    expect(await list().count()).toBe(0);
+  });
+
   it('opens nowhere a name is not being written: an ordinary property, a value, a number', async () => {
     await mount('');
     await field().click();

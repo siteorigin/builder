@@ -33,6 +33,9 @@ interface Option {
 interface Open {
   from: number;
   to: number;
+  /** The field's text and caret the list was made for. */
+  text: string;
+  caret: number;
   /** Below the caret's line, from the box's top; or above it, from the box's bottom, when there is no room below. */
   top?: number;
   bottom?: number;
@@ -74,7 +77,13 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     let composing = false;
     /** An Escape that closed the list is still held. */
     let escaping = false;
-    const close = () => setOpen(null);
+    /** Shown at once, and known at once to the keys, which can come before React draws it. */
+    const show = (next: Open | null) => {
+      openRef.current = next;
+      setOpen(next);
+      return next;
+    };
+    const close = () => show(null);
 
     const options = (text: string, spot: Extract<CompletionSpot, { kind: 'variable' | 'class' }>): Option[] => {
       const typed = text.slice(spot.from, spot.to);
@@ -131,9 +140,11 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       const padLeft = parseFloat(getComputedStyle(el).paddingLeft) || 0;
       // Kept inside the field's column, so it never runs off a narrow panel's edge.
       const room = Math.max(0, b.width - Math.min(LIST_WIDTH, b.width));
-      setOpen({
+      return show({
         from: spot.from,
         to: spot.to,
+        text,
+        caret,
         options: list,
         active: 0,
         ...place(r.top - b.top + PAD + (before.length - 1) * LINE - el.scrollTop, b),
@@ -189,9 +200,17 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         ask(true);
         return;
       }
-      const o = openRef.current;
+      let o = openRef.current;
       if (!o) return;
-      const move = (to: number) => setOpen({ ...o, active: (to + o.options.length) % o.options.length });
+      // Typed on since the list was made (a key can come before the browser says the text changed): made again for the
+      // text as it is, so a pick never takes in what was typed after it.
+      if (o.text !== el.value || o.caret !== el.selectionStart) {
+        seen = el.value;
+        o = ask(false);
+        if (!o) return;
+      }
+      const at = o;
+      const move = (to: number) => show({ ...at, active: (to + at.options.length) % at.options.length });
       const spend = () => {
         e.preventDefault();
         // Only the list hears it: the field's Enter, and Escape's discard or the dialog's close, are not run.

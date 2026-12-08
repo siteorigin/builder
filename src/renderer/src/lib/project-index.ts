@@ -135,7 +135,8 @@ export function useProjectIndex(on: boolean): ProjectIndex {
     ];
   }, [on, state?.site.themeId, state?.site.globalCss, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const componentFiles = useMemo(
-    () => (on && state ? Object.values(state.components).flatMap((d) => (d.kind === 'code' && d.sourcePath ? [d.sourcePath] : [])) : []),
+    () =>
+      on && state ? Object.values(state.components ?? {}).flatMap((d) => (d.kind === 'code' && d.sourcePath ? [d.sourcePath] : [])) : [],
     [on, state?.components] // eslint-disable-line react-hooks/exhaustive-deps
   );
   return useMemo(() => {
