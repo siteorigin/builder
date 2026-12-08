@@ -184,7 +184,9 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
     await add.selectOption({ label: 'Any sans-serif (sans-serif)' });
     await add.selectOption({ label: '-apple-system' });
     expect((await chosen()).at(-1)).toBe("'Brand Sans', 'Hiragino Sans', sans-serif, -apple-system");
-    expect(await page.locator('.font-fallbacks > summary .font-fallbacks-summary').textContent()).toBe('Hiragino Sans, Any sans-serif, -apple-system');
+    expect(await page.locator('.font-fallbacks > summary .font-fallbacks-summary').textContent()).toBe(
+      'Hiragino Sans, Any sans-serif, -apple-system'
+    );
   });
 
   it('shows nothing for a stack CSS reads as a whole', async () => {
