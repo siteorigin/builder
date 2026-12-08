@@ -439,11 +439,6 @@ const packs = createPacksGate(async () => {
     end();
   }
 });
-/**
- * Load the themes again after one was installed or removed, and tell the editor: new projects, Insert and Add page
- * offer it at once. A project already open keeps the components it has; the next theme update check sees the new
- * release.
- */
 /** Installs and removals of themes, one at a time, each with the reload that follows it. */
 let themeQueue: Promise<unknown> = Promise.resolve();
 function themeChanges<T>(run: () => Promise<T>): Promise<T> {
@@ -453,14 +448,18 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Whether a theme the open project needs (its own, or an AI run's checkpoint's) reuses code that `reviewed` does not
- * hold, so it would stop loading once a theme it borrows from is replaced or removed.
+ * Whether a theme the open project needs (`needed`: its own, and an AI run's checkpoint's) reuses code that `reviewed`
+ * does not hold, so it would stop loading once a theme it borrows from is replaced or removed.
  */
-function neededThemeReusesBeyond(reviewed: ReadonlySet<string>): boolean {
-  return controller.themeIdsInUse().some((id) => reusesBeyond(findTheme(id), reviewed));
+function neededThemeReusesBeyond(reviewed: ReadonlySet<string>, needed = controller.themeIdsInUse()): boolean {
+  return needed.some((id) => reusesBeyond(findTheme(id), reviewed));
 }
 
-/** Register the themes as they now are on disk, and tell the editor and the theme catalogue. */
+/**
+ * Load the themes again after one was installed or removed, and tell the editor and the theme catalogue: new projects,
+ * Insert and Add page offer it at once. A project already open keeps the components it has; the next theme update
+ * check sees the new release.
+ */
 async function registerThemes(): Promise<void> {
   // The development folders' releases as they were last read (#3781): only reloading them reads them again.
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
@@ -506,12 +505,13 @@ function installGuards(): Required<Pick<InstallOptions, 'committed' | 'reviewedW
     // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under the
     // project would stop it saving, and so would replacing the release whose code its theme reuses. A project open
     // read-only for want of its theme is not held to it (#4993): installing the release it needs repairs it.
-    inUse: (id, reviewed) =>
-      controller.themeIdsInstallsKeep().includes(id)
-        ? 'The open project uses this theme. Open another project first, then install it.'
-        : reviewed && neededThemeReusesBeyond(reviewed)
-          ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
-          : null,
+    inUse: (id, reviewed) => {
+      const kept = controller.themeIdsInstallsKeep();
+      if (kept.includes(id)) return 'The open project uses this theme. Open another project first, then install it.';
+      if (reviewed && neededThemeReusesBeyond(reviewed, kept))
+        return 'The open project’s theme reuses code from this theme. Open another project first, then install it.';
+      return null;
+    },
     whileQuiet: (swap) => changeThemesQuietly(swap, (done: InstallResult) => done.ok)
   };
 }

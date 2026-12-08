@@ -255,6 +255,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'openThemeId',
       'whileProjectQuiet',
       'themeIdsInUse',
+      'themeIdsInstallsKeep',
       'themesReloaded',
       'fontLibraryPreview',
       'fontsourceFamilies',
