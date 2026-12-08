@@ -15,7 +15,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://crawler-policy.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
-// Every save is recorded and applied as site.update applies it, so the panel shows the policy it leaves.
+// Every save is recorded and applied as site.update applies it, so the panel shows the policy it leaves. While
+// `window.hold` is set a save waits in `window.held` until `window.land()`, as a slow project would.
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -23,12 +24,16 @@ const ENTRY = [
   `import { CrawlerPolicyFields } from ${src('renderer/src/panels/CrawlerPolicy')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   'window.saves = [];',
+  'window.held = [];',
   'function App() {',
   '  const [state, setState] = useState(window.initial);',
   '  const onChange = (patch) => {',
   '    window.saves.push(patch);',
-  "    setState((s) => applyOperations(s, [{ type: 'site.update', ...patch }]).state);",
+  "    const apply = () => setState((s) => applyOperations(s, [{ type: 'site.update', ...patch }]).state);",
+  '    if (!window.hold) return Promise.resolve(apply());',
+  '    return new Promise((done) => window.held.push(() => done(apply())));',
   '  };',
+  '  window.land = () => { window.hold = false; for (const f of window.held.splice(0)) f(); };',
   "  return h('div', { className: 'panel-body' }, h(CrawlerPolicyFields, { state, onChange }));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
@@ -188,6 +193,16 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await expect.poll(() => rows.count()).toBe(2);
     expect(await rows.filter({ hasText: '/*.pdf$' }).textContent()).toContain('Matches no page of the site');
     expect(await rows.filter({ hasText: '/thanks/$' }).textContent()).toContain('It is hidden from search engines already');
+  });
+
+  it('keeps both of two quick removals when the first has not landed yet', async () => {
+    await open(run(customSite(), { type: 'site.update', crawlerPolicy: { disallowPaths: ['/a/', '/b/'] } }));
+    await page.evaluate('window.hold = true');
+    await page.getByRole('button', { name: 'Remove /a/' }).click();
+    await page.getByRole('button', { name: 'Remove /b/' }).click();
+    expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }, { crawlerPolicy: { disallowPaths: [] } }]);
+    await page.evaluate('window.land()');
+    await expect.poll(() => page.locator('.crawler-path').count()).toBe(0);
   });
 
   it('refuses a rule that would slip into the whole site, saving nothing', async () => {

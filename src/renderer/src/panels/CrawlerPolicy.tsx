@@ -203,12 +203,18 @@ function ClosedPaths({
   const [problem, setProblem] = useState<string | null>(null);
   // The rule just added, with the text it was added from: that text is cleared once the saved list has the rule, and
   // kept when the save was refused or the author has typed on since.
-  const adding = useRef<{ patterns: string[]; text: string } | null>(null);
+  const adding = useRef<{ patterns: string[]; text: string; mode: CrawlerPathMode } | null>(null);
+  // The kind of rule chosen now, for a save that lands after the author has moved on.
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // The list the last save sends, until it lands or is refused: a second change made before then builds on it, never on
+  // the list the panel last showed, so two quick removals both stand.
+  const pending = useRef<readonly string[] | null>(null);
   useEffect(() => {
     const was = adding.current;
     if (was && was.patterns.every((p) => paths.includes(p))) {
       adding.current = null;
-      setText((t) => (t === was.text ? '' : t));
+      if (modeRef.current === was.mode) setText((t) => (t === was.text ? '' : t));
     }
   }, [paths]);
   const choices = useMemo(() => crawlerRouteChoices(routes), [routes]);
@@ -220,22 +226,28 @@ function ClosedPaths({
   const builtKey = built?.ok ? built.value.join('\n') : '';
   const draftReach = useMemo(() => (builtKey ? crawlerPathMatchesRoutes(builtKey.split('\n'), routes) : null), [builtKey, routes]);
   const shown = problem ?? (built && !built.ok ? built.message : null);
-  const send = (list: string[]): boolean => {
+  const send = (change: (list: readonly string[]) => string[]): boolean => {
+    const list = change(pending.current ?? paths);
     const patch = toPatch(list);
     if (!patch.ok) {
       setProblem(patch.message);
       return false;
     }
     setProblem(null);
-    commitDraft(shownSnapshot, () => onSave(patch.value));
+    const sent = commitDraft(shownSnapshot, () => onSave(patch.value));
+    pending.current = list;
+    void Promise.resolve(sent).finally(() => {
+      if (pending.current === list) pending.current = null;
+    });
     return true;
   };
   const add = () => {
     const rule = built ?? crawlerPathPatterns(mode, text);
     if (!rule.ok) return setProblem(rule.message);
-    const fresh = rule.value.filter((p) => !paths.includes(p));
+    const have = pending.current ?? paths;
+    const fresh = rule.value.filter((p) => !have.includes(p));
     if (!fresh.length) return setProblem(`${rule.value.join(' and ')} ${rule.value.length > 1 ? 'are' : 'is'} closed already.`);
-    if (send([...paths, ...fresh])) adding.current = { patterns: fresh, text };
+    if (send((list) => [...list, ...fresh])) adding.current = { patterns: fresh, text, mode };
   };
   const inputId = 'site-crawler-path-text';
   return (
@@ -258,7 +270,7 @@ function ClosedPaths({
                   className="btn btn-sm btn-ghost"
                   aria-label={`Remove ${p}`}
                   aria-describedby={`${uid}-reach-${i}`}
-                  onClick={() => send(paths.filter((x) => x !== p))}
+                  onClick={() => send((list) => list.filter((x) => x !== p))}
                 >
                   Remove
                 </button>

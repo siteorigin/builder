@@ -304,7 +304,10 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
     if (kinds.length) patch.groups = Object.fromEntries(kinds.map(([kind, access]) => [kind, access === 'default' ? null : access]));
     // The list changes only the crawlers it names, so an empty one would change nothing while the call reported success.
     if (overrides && !overrides.length)
-      issues.push({ field: 'crawlerPolicy.overrides', message: 'name each crawler to change; "default" leaves one to the base preset' });
+      issues.push({
+        field: 'crawlerPolicy.overrides',
+        message: 'name each crawler to change; "default" leaves one to its group, else the base preset'
+      });
     if (overrides?.length) {
       // One entry per crawler: robots.txt compares their names whatever the case, so two rows for one would leave
       // only the last, and the other would be lost without a word.

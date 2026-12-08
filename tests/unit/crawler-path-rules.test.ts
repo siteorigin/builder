@@ -97,6 +97,9 @@ describe('crawlerPathRule and describeCrawlerPath', () => {
     expect(describeCrawlerPath('/*.pdf$')).toBe('Every address ending with .pdf');
     expect(describeCrawlerPath('/drafts')).toBe('Every address starting with /drafts');
     expect(describeCrawlerPath('/*print')).toBe('Every address with print in it');
+    // The deeper half of a piece starting with "/" says it reaches only inside another folder, should its top-level half go.
+    expect(describeCrawlerPath('/*/private/')).toBe('Every address with /private/ in it inside another folder');
+    expect(describeCrawlerPath('/*/draft/$')).toBe('Every address ending with /draft/ inside another folder');
     expect(describeCrawlerPath('/a/*/b')).toBe('A robots.txt pattern');
   });
 });

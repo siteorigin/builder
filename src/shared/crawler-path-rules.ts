@@ -105,10 +105,11 @@ export function describeCrawlerPath(pattern: string): string {
       return `The page at ${value} alone`;
     case 'starts':
       return `Every address starting with ${value}`;
+    // A piece starting with "/" was added as two rules: this one covers only the levels below the top.
     case 'ends':
-      return `Every address ending with ${value}`;
+      return value.startsWith('/') ? `Every address ending with ${value} inside another folder` : `Every address ending with ${value}`;
     case 'contains':
-      return `Every address with ${value} in it`;
+      return value.startsWith('/') ? `Every address with ${value} in it inside another folder` : `Every address with ${value} in it`;
     case 'pattern':
       return 'A robots.txt pattern';
   }

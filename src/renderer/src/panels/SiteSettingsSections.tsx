@@ -78,7 +78,12 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
 
         <Section title="Crawlers" id="site-crawlers" {...section} keepMounted scope={crawlersScope(st)}>
           {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
-          <CrawlerPolicyFields key={`crawlers-${opening}`} state={st} onChange={updSite} />
+          <CrawlerPolicyFields
+            key={`crawlers-${opening}`}
+            state={st}
+            // The save's outcome goes back to the panel, so a closed path's next change waits on it (see ClosedPaths).
+            onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
+          />
         </Section>
 
         <Section title="AI agents" id="site-agents" {...closed} scope={agentsScope(site)}>
