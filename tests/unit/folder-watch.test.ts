@@ -848,4 +848,49 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(3), { timeout: 10_000 });
     expect(errors).toEqual([]);
   });
+
+  it('reports the folder itself for changes past the most that wait their turn by name', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    // Each told and gone at once: by the time their turn comes, a read of the folder finds none of them.
+    for (let i = 0; i <= 1000; i++) made.get(dir)![0].emit('change', 'change', `burst-${i}.txt`);
+    expect(events.filter((e) => e === null)).toEqual([]);
+    read.release();
+    await ready;
+    await vi.waitFor(() => expect(events).toContain(null));
+    expect(errors).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'lets a folder go, not the whole watch, when one above it is replaced by a link to a folder that cannot be searched',
+    async () => {
+      const dir = temp();
+      const outside = temp();
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'b', 'x.txt'), '');
+      mkdirSync(join(dir, 'other'));
+      mkdirSync(join(outside, 'locked', 'b'), { recursive: true });
+      writeFileSync(join(outside, 'locked', 'b', 'x.txt'), '');
+      const made = silentWatches();
+      const read = holdRead((path) => path === join(dir, 'a', 'b'));
+      const { events, errors, ready } = start(dir, { tree: true });
+      await read.held;
+      renameSync(join(dir, 'a'), join(outside, 'aside'));
+      symlinkSync(join(outside, 'locked'), join(dir, 'a'));
+      fs.chmodSync(join(outside, 'locked'), 0);
+      try {
+        read.release();
+        await ready;
+        writeFileSync(join(dir, 'other', 'later.txt'), '');
+        await vi.waitFor(() => expect(events).toContain(join('other', 'later.txt')), { timeout: 10_000 });
+        expect(made.get(join(dir, 'a'))![0].close).toHaveBeenCalled();
+        expect(errors).toEqual([]);
+      } finally {
+        fs.chmodSync(join(outside, 'locked'), 0o700);
+      }
+    }
+  );
 });

@@ -258,7 +258,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       this.pending.set(key, watcher);
       void this.enqueue(async () => {
         if (this.pending.get(key) === watcher) this.pending.delete(key);
-        if (current()) await this.settle(dir, event, look, told);
+        if (current()) await this.settle(dir, event, look, told, look !== name);
       });
     } catch (e) {
       // The listener's failure, as any other step's, ends the watch rather than reaching the event loop.
@@ -271,11 +271,14 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /** Bring the watch up to date with a change a folder's watch told of at `told`. */
-  private async settle(dir: string, event: string, name: string | null, told: number) {
+  private async settle(dir: string, event: string, name: string | null, told: number, coarse = false) {
     try {
       if (name === null) {
         // Something in this folder changed, but not what: it is read again.
         await this.recheck(dir, false);
+        // Looked at as its folder, the change told by name may be of a file gone again since, which a read of the folder
+        // cannot tell of: the folder itself is, standing for whatever is in it.
+        if (coarse) this.report(event, dir === this.root ? null : dir);
         return;
       }
       const path = join(dir, name);
@@ -314,7 +317,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       } else if (dir === this.root && !(await this.stillSame(dir)) && !this.closed) this.gone(dir);
     } catch (e) {
       // A failure below a folder that is no longer the one watched (moved, replaced) is its going, not the watch's end.
-      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillSame(dir))) throw e;
+      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
       if (!this.closed) this.gone(dir);
     }
   }
@@ -405,7 +408,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         await this.recheck(d, true);
       } catch (e) {
         // As for an event: a failure below a folder that has since been replaced is that folder's going.
-        if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillSame(dirname(d)))) throw e;
+        if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillThere(dirname(d)))) throw e;
         this.forget(d);
       }
     }
@@ -455,11 +458,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     // One that cannot be looked at (a link to a folder that cannot be searched, put in its place) is not the same.
     const same = await lookAtAll(
       above,
-      (d) =>
-        this.stillSame(d).catch((e: unknown) => {
-          if (PATH_CODES.has(errorCode(e))) return false;
-          throw e;
-        }),
+      (d) => this.stillThere(d),
       () => this.closed
     );
     if (this.closed) return;
@@ -480,7 +479,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     try {
       await this.read(dir, report);
     } catch (e) {
-      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillSame(dir))) throw e;
+      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
       if (!this.closed) this.gone(dir);
     }
   }
@@ -592,6 +591,20 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private async stillSame(dir: string) {
     const stat = await lstat(dir);
     return !!stat?.isDirectory() && identity(stat) === this.folders.get(dir)?.id;
+  }
+
+  /**
+   * As `stillSame`, deciding whether a failure about a path is that folder's going: one that cannot even be reached (a
+   * folder on the way to it replaced by a link to one that cannot be searched) is not the one watched. One that can be
+   * reached but not read is still there, and its failure is the watch's.
+   */
+  private async stillThere(dir: string) {
+    try {
+      return await this.stillSame(dir);
+    } catch (e) {
+      if (PATH_CODES.has(errorCode(e))) return false;
+      throw e;
+    }
   }
 
   private report(event: string, path: string | null) {
