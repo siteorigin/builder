@@ -65,6 +65,9 @@ const deps = vi.hoisted(() => ({
   discard: null as null | (() => Promise<void>),
   atInstall: null as null | { manifest: boolean; lock: boolean },
   onStage: null as null | (() => void),
+  /** Whether the New project form is setting the starter's tools up now (#4393), and the package files each creation asked about. */
+  seeding: false,
+  seedAsked: [] as Array<Record<string, string>>,
   // The site's document as each preview server found it when it started.
   startedWith: [] as string[]
 }));
@@ -86,6 +89,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
     dependenciesReady: async (dir: string) => deps.ready ?? deps.installed.has(dir),
     prepareDependencies,
     previewOutputReady: async () => {},
+    seedUnderWay: (files: Record<string, string>) => (deps.seedAsked.push(files), deps.seeding),
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
       const staged = { dir, held: readdirSync(dir).sort(), discarded: false, files };
       deps.staged.push(staged);
@@ -147,6 +151,8 @@ afterEach(async () => {
   deps.discard = null;
   deps.atInstall = null;
   deps.onStage = null;
+  deps.seeding = false;
+  deps.seedAsked = [];
   deps.startedWith = [];
   settings.recentsFail = false;
   settings.atTrust = null;
@@ -294,6 +300,26 @@ describe('New project after Cancel', () => {
     // In the project once its documents are written and it holds its lock.
     expect(deps.atInstall).toEqual({ manifest: true, lock: true });
     expect(existsSync(join(parent, 'meadow-studio', 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('waits on the tools the New project form is setting up from the start, before its documents, photos or none (#4393)', async () => {
+    for (const sampleImages of [true, false]) {
+      const { c, parent } = setup();
+      deps.seeding = true;
+      deps.staged = [];
+      deps.seedAsked = [];
+      expect(await c.create({ ...opts(parent), sampleImages })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+      await vi.waitFor(() => expect(deps.starts).toBeGreaterThan(0), { timeout: 5000 });
+      // Asked about the package files it wrote, and waiting on that setup before anything else of the project is written.
+      const [asked] = deps.seedAsked;
+      expect(JSON.parse(asked['package.json']).name).toBe(JSON.parse(deps.staged[0].files['package.json']).name);
+      expect(deps.staged).toHaveLength(1);
+      expect(deps.staged[0].held).not.toContain('siteorigin.project.json');
+      expect(deps.staged[0].held).not.toContain('static');
+      expect(deps.staged[0].discarded).toBe(false);
+      await c.close();
+      deps.starts = 0;
+    }
   });
 
   it('installs from the package files it wrote, made from its own template, whatever the folder held after the copy', async () => {

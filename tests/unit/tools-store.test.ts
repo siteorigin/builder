@@ -15,8 +15,17 @@ const DAY = 24 * 60 * 60 * 1000;
 
 let root = '';
 let now = 0;
-/** Each install the store asked for: the folder it ran in, and what ends it (`finish`, or `fail`). */
-let installs: Array<{ dir: string; signal: AbortSignal; finish: () => void; fail: (e: Error) => void; say: (line: string) => void }> = [];
+/** Each install the store asked for: the folder it ran in, whether for a seed, and what ends it (`finish`, or `fail`). */
+let installs: Array<{
+  dir: string;
+  signal: AbortSignal;
+  seed: boolean;
+  finish: () => void;
+  fail: (e: Error) => void;
+  say: (line: string) => void;
+}> = [];
+/** Each seed's entry put in place, with the native modules handed over to load (hooks.seeded). */
+let seeded: Array<{ dir: string; natives: string[] }> = [];
 /** Folders a project is served from now. */
 let used = new Set<string>();
 /** Whether the next installs leave a whole install (their stand-in check passes). */
@@ -24,7 +33,7 @@ let whole = true;
 
 /** An install that writes the lock's key as its contents once finished, and stops when its signal aborts. */
 const hooks: ToolsStoreHooks = {
-  install: (dir, onLine, signal) =>
+  install: (dir, onLine, signal, _key, seed) =>
     new Promise<string[]>((resolve, reject) => {
       onLine(`installing in ${dir}`);
       const finish = () => {
@@ -34,11 +43,12 @@ const hooks: ToolsStoreHooks = {
         resolve(['node_modules/native/binding.node']);
       };
       signal.addEventListener('abort', () => reject(new Error('Canceled')), { once: true });
-      installs.push({ dir, signal, finish, fail: reject, say: onLine });
+      installs.push({ dir, signal, seed, finish, fail: reject, say: onLine });
     }),
   serves: async (dir, key) =>
     existsSync(join(dir, 'node_modules', 'whole')) && readFileSync(join(dir, 'node_modules', 'whole'), 'utf8') === key,
   inUse: (dir) => used.has(dir),
+  seeded: (dir, natives) => void seeded.push({ dir, natives }),
   now: () => now
 };
 const files = (key: string) => ({ 'package.json': '{"name":"site"}', 'package-lock.json': JSON.stringify({ key }) });
@@ -52,6 +62,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'so-tools-store-'));
   now = Date.UTC(2026, 11, 6);
   installs = [];
+  seeded = [];
   used = new Set();
   whole = true;
 });
@@ -187,6 +198,138 @@ describe('the shared store of website tools', () => {
     expect((await again).root).toBe(join(root, 'entries', A));
     expect(readFileSync(join(root, 'entries', A, 'node_modules', 'whole'), 'utf8')).toBe(A);
     await vi.waitFor(() => expect(folder('trash')).toEqual([]));
+  });
+
+  describe('set up ahead of any project (a seed, #4393)', () => {
+    it('sets the entry up from what the app has to hand, and a project asking meanwhile waits on that same work', async () => {
+      const store = make();
+      const hold = new AbortController();
+      const seed = store.seed(A, files(A), hold.signal);
+      await asked(1);
+      expect(installs[0].seed).toBe(true);
+      expect(store.seeding(A)).toBe(true);
+      const lines: string[] = [];
+      const project = store.acquire(A, files(A), (l) => lines.push(l));
+      // The form closes as the editor opens: the project still waits on the copy, which goes on.
+      hold.abort();
+      await expect(seed).rejects.toThrow('Canceled');
+      expect(installs[0].signal.aborted).toBe(false);
+      installs[0].say('copied');
+      installs[0].finish();
+      const got = await project;
+      expect(got).toEqual({ root: join(root, 'entries', A), installed: true, natives: [] });
+      expect(lines).toEqual(['copied']);
+      // Its native modules handed over once, as the entry went in place: the project has none left to load.
+      expect(seeded).toEqual([{ dir: got.root, natives: ['node_modules/native/binding.node'] }]);
+      expect(installs).toHaveLength(1);
+      expect(store.seeds).toBe(false);
+    });
+
+    it('hands the native modules over once when the seed alone waits, and gives it none to load itself', async () => {
+      const store = make();
+      const seed = store.seed(A, files(A), new AbortController().signal);
+      await asked(1);
+      installs[0].finish();
+      expect(await seed).toEqual({ root: join(root, 'entries', A), installed: true, natives: [] });
+      expect(seeded).toHaveLength(1);
+      // Found there by the project after it: nothing installed, nothing to load, nothing handed over again.
+      expect(await store.acquire(A, files(A), () => undefined)).toEqual({ root: join(root, 'entries', A), installed: false, natives: [] });
+      expect(seeded).toHaveLength(1);
+    });
+
+    it('stops once its hold ends with no project waiting, publishes nothing, and a later seed starts anew', async () => {
+      const store = make();
+      const hold = new AbortController();
+      const seed = store.seed(A, files(A), hold.signal);
+      await asked(1);
+      hold.abort();
+      await expect(seed).rejects.toThrow('Canceled');
+      expect(installs[0].signal.aborted).toBe(true);
+      await vi.waitFor(() => expect(folder('staging')).toEqual([]));
+      expect(entries()).toEqual([]);
+      const again = store.seed(A, files(A), new AbortController().signal);
+      await asked(2);
+      installs[1].finish();
+      expect((await again)?.root).toBe(join(root, 'entries', A));
+      expect(seeded).toHaveLength(1);
+    });
+
+    it('never joins a project’s own setup, which then stops with that project as before', async () => {
+      const store = make();
+      const stop = new AbortController();
+      const project = store.acquire(A, files(A), () => undefined, stop.signal);
+      await asked(1);
+      expect(installs[0].seed).toBe(false);
+      expect(await store.seed(A, files(A), new AbortController().signal)).toBeNull();
+      expect(store.seeding(A)).toBe(false);
+      stop.abort();
+      await expect(project).rejects.toThrow('Canceled');
+      // Nothing of the seed's kept it going for the seed alone.
+      expect(installs[0].signal.aborted).toBe(true);
+      expect(installs).toHaveLength(1);
+    });
+
+    it('leaves a project that joined a seed that failed to set the entry up anew, as any project would', async () => {
+      const store = make();
+      const hold = new AbortController();
+      const seed = store.seed(A, files(A), hold.signal);
+      await asked(1);
+      const early = store.acquire(A, files(A), () => undefined);
+      installs[0].fail(new Error('the shipped tools would not copy'));
+      // One asking just as it failed, before what it staged is gone, joins it and is set up anew too.
+      const late = store.acquire(A, files(A), () => undefined);
+      await expect(seed).rejects.toThrow('would not copy');
+      await asked(2);
+      // Set up by a project's own install (npm, when the copy fails again), and only once for both.
+      expect(installs[1].seed).toBe(false);
+      installs[1].finish();
+      expect((await early).root).toBe(join(root, 'entries', A));
+      expect((await late).root).toBe(join(root, 'entries', A));
+      expect((await early).natives).toEqual(['node_modules/native/binding.node']);
+      expect(installs).toHaveLength(2);
+      expect(seeded).toEqual([]);
+      expect(folder('staging')).toEqual([]);
+    });
+
+    it('stops the setup a failed seed left to a project when that project gives up, though the seed’s hold is still on', async () => {
+      const store = make();
+      const hold = new AbortController();
+      void store.seed(A, files(A), hold.signal).catch(() => undefined);
+      await asked(1);
+      const stop = new AbortController();
+      const project = store.acquire(A, files(A), () => undefined, stop.signal);
+      installs[0].fail(new Error('the shipped tools would not copy'));
+      await asked(2);
+      stop.abort();
+      await expect(project).rejects.toThrow('Canceled');
+      // The project's own install (npm) never runs on for the seed.
+      expect(installs[1].signal.aborted).toBe(true);
+      expect(hold.signal.aborted).toBe(false);
+      await vi.waitFor(() => expect(folder('staging')).toEqual([]));
+      expect(entries()).toEqual([]);
+    });
+
+    it('stops every seed as the app quits, whoever waits on it, and settles once what each staged is gone', async () => {
+      const store = make();
+      const seed = store.seed(A, files(A), new AbortController().signal);
+      await asked(1);
+      const project = store.acquire(A, files(A), () => undefined);
+      // A project's own setup of another entry is none of the quit's.
+      const other = store.acquire(B, files(B), () => undefined);
+      await asked(2);
+      expect(store.seeds).toBe(true);
+      await store.endSeeds();
+      expect(installs[0].signal.aborted).toBe(true);
+      expect(installs[1].signal.aborted).toBe(false);
+      await expect(seed).rejects.toThrow('Canceled');
+      // Stopped outright, never set up anew for the project.
+      await expect(project).rejects.toThrow('Canceled');
+      expect(installs).toHaveLength(2);
+      expect(folder('staging')).toEqual([installs[1].dir.split(/[\\/]/).pop()]);
+      expect(store.seeds).toBe(false);
+      installs[1].finish();
+      expect((await other).root).toBe(join(root, 'entries', B));
+    });
   });
 
   describe('removing what no project uses', () => {

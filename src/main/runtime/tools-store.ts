@@ -78,6 +78,8 @@ interface Acquisition {
   lines: Set<(line: string) => void>;
   /** Started by a seed (ToolsStore.seed): set up only from what the app has to hand. */
   seed: boolean;
+  /** Stopped outright (endSeeds), whoever waits on it: none is set up anew. */
+  ended?: boolean;
 }
 
 const canceled = () => new Error('Canceled');
@@ -122,7 +124,7 @@ export class ToolsStore {
   async acquire(key: string, files: EntryFiles, onLine: (line: string) => void, signal?: AbortSignal): Promise<Acquired> {
     this.entry(key);
     if (signal?.aborted) throw canceled();
-    await this.stopped(key);
+    if (this.acquiring.get(key)?.abort.signal.aborted) await this.stopped(key);
     if (signal?.aborted) throw canceled();
     const acquisition = this.acquiring.get(key) ?? this.begin(key, files, false);
     try {
@@ -131,7 +133,7 @@ export class ToolsStore {
       // A seed that could not set the entry up (the tools shipped with the app would not copy) is no answer for a
       // project: once it has removed what it staged, the entry is set up for this one as for any other, with npm
       // when need be. A seed stopped outright (the app quitting) stops this too.
-      if (!acquisition.seed || signal?.aborted || acquisition.abort.signal.aborted) throw e;
+      if (!acquisition.seed || signal?.aborted || acquisition.ended) throw e;
       return this.acquire(key, files, onLine, signal);
     }
   }
@@ -145,7 +147,7 @@ export class ToolsStore {
    */
   async seed(key: string, files: EntryFiles, signal: AbortSignal): Promise<Acquired | null> {
     this.entry(key);
-    await this.stopped(key);
+    if (this.acquiring.get(key)?.abort.signal.aborted) await this.stopped(key);
     const found = this.acquiring.get(key);
     if (signal.aborted || (found && !found.seed)) return null;
     return this.wait(found ?? this.begin(key, files, true), () => undefined, signal);
@@ -168,11 +170,17 @@ export class ToolsStore {
    */
   async endSeeds(): Promise<void> {
     const ending = [...this.acquiring.values()].filter((a) => a.seed);
-    for (const a of ending) a.abort.abort();
+    for (const a of ending) {
+      a.ended = true;
+      a.abort.abort();
+    }
     await Promise.all(ending.map((a) => a.done.catch(() => undefined)));
   }
 
-  /** Until no acquisition for `key` is being stopped: one every project waiting on gave up is let finish first. */
+  /**
+   * Until no acquisition for `key` is being stopped: one every project waiting on gave up is let finish first. Only
+   * waited on when there is one, so a project asking for work under way joins it at once, before anything else runs.
+   */
   private async stopped(key: string): Promise<void> {
     for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
       await found.done.catch(() => undefined);
