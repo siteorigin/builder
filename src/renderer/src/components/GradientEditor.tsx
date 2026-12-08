@@ -17,6 +17,7 @@ import {
   between,
   dialAngle,
   gradientCss,
+  isStopColor,
   parseGradient,
   round2,
   sortedStops,
@@ -122,6 +123,11 @@ export function GradientEditor({
   const gesture = useRef<{ kind: 'pointer' | 'key'; base: string; end: () => void } | null>(null);
   /** A drag's pointer listeners, released when it ends or the editor goes. */
   const untrack = useRef<(() => void) | null>(null);
+  /**
+   * A drag called off (Escape, the window left, the value changed) while the pointer is still down: the colour controls
+   * keep following it until it is let go, and nothing they send counts until the next press.
+   */
+  const dead = useRef(false);
   const latest = useRef({ value, commit, live, problemOf, sel });
   latest.current = { value, commit, live, problemOf, sel };
   const stops = g?.stops ?? [];
@@ -142,6 +148,7 @@ export function GradientEditor({
   /** Call the change off: nothing is saved, and the sample and swatch show the saved gradient again. */
   const cancel = () => {
     const had = !!gesture.current || !!draftRef.current;
+    if (gesture.current?.kind === 'pointer') dead.current = true;
     stop();
     draftRef.current = null;
     setDraft(null);
@@ -158,9 +165,12 @@ export function GradientEditor({
     setProblem(refused ? refused.message : null);
     if (refused) return;
     const at = sortedStops(next.stops).indexOf(next.stops[latest.current.sel]);
-    if (at >= 0) setSel(at);
+    if (at >= 0) {
+      setSel(at);
+      latest.current.sel = at;
+    }
     // A stop dragged past another sorts to a new place: focus follows it there, so the keys move the same stop.
-    if (at >= 0 && bar.current?.contains(document.activeElement)) focusStop(at);
+    if (at >= 0 && bar.current?.contains(document.activeElement)) focusStop();
     if (css !== latest.current.value) latest.current.commit(css);
   };
   /** The drag or held key is let go: what it shows is saved, once. */
@@ -169,28 +179,32 @@ export function GradientEditor({
     if (!d) return void stop();
     save(d);
   };
+  /** Begin a change: from here, Escape or the window losing focus calls a drag off, and the value changing calls either off. */
+  const begin = (kind: 'pointer' | 'key') => {
+    if (gesture.current) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || gesture.current?.kind !== 'pointer') return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    };
+    // A window left mid-drag never sends the release (a click in the page preview).
+    const blur = () => gesture.current?.kind === 'pointer' && cancel();
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('blur', blur);
+    gesture.current = {
+      kind,
+      base: latest.current.value,
+      end: () => {
+        window.removeEventListener('keydown', key, true);
+        window.removeEventListener('blur', blur);
+      }
+    };
+  };
   /** Show a step of a change at once, and on the swatch at most once a frame; the first step begins it. */
   const edit = (next: Gradient, kind: 'pointer' | 'key') => {
-    if (!gesture.current) {
-      const key = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || gesture.current?.kind !== 'pointer') return;
-        e.preventDefault();
-        e.stopPropagation();
-        cancel();
-      };
-      // A window left mid-drag never sends the release (a click in the page preview).
-      const blur = () => gesture.current?.kind === 'pointer' && cancel();
-      window.addEventListener('keydown', key, true);
-      window.addEventListener('blur', blur);
-      gesture.current = {
-        kind,
-        base: latest.current.value,
-        end: () => {
-          window.removeEventListener('keydown', key, true);
-          window.removeEventListener('blur', blur);
-        }
-      };
-    }
+    if (kind === 'pointer' && dead.current) return;
+    begin(kind);
     draftRef.current = next;
     setDraft(next);
     setProblem(null);
@@ -242,18 +256,23 @@ export function GradientEditor({
     const r = bar.current!.getBoundingClientRect();
     return clampPct(Math.round(((clientX - r.left - INSET) / Math.max(1, r.width - INSET * 2)) * 100));
   };
-  /** The colour the gradient paints at a place: its neighbours mixed, or the nearest one's colour as written. */
+  /**
+   * The colour the gradient paints at a place: its neighbours mixed as a browser mixes them (each weighed by its opacity,
+   * so white fading to transparent stays white), or the nearest one's colour as written.
+   */
   const colorAt = (gr: Gradient, at: number) => {
     const { before, after, t } = between(gr.stops, at);
     const a = resolveCssColor(paintOf(before.color));
     const b = resolveCssColor(paintOf(after.color));
     if (t <= 0 || !a || !b) return t < 0.5 || !b ? before.color : after.color;
     if (t >= 1) return after.color;
-    const mix = (x: number, y: number) => x + (y - x) * t;
-    return colorText({ r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) });
+    const alpha = a.a + (b.a - a.a) * t;
+    const mix = (x: number, y: number) => (alpha > 0 ? (x * a.a * (1 - t) + y * b.a * t) / alpha : x + (y - x) * t);
+    return colorText({ r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: alpha });
   };
-  const focusStop = (i: number) =>
-    requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>(`[data-stop="${i}"]`)?.focus({ preventScroll: true }));
+  /** Focus the chosen stop once the bar has drawn: whichever it is then, after a sort or a stop taken away. */
+  const focusStop = () =>
+    requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>('.gradient-stop.chosen')?.focus({ preventScroll: true }));
 
   if (!g)
     return (
@@ -304,7 +323,7 @@ export function GradientEditor({
     // Added and placed in one go: where it is let go is saved, as one step.
     edit(added, 'pointer');
     track(e.currentTarget, e.pointerId, (ev) => edit(withStop(added, i, { at: barAt(ev.clientX) }), 'pointer'));
-    focusStop(i);
+    focusStop();
   };
   const onStopDown = (i: number) => (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -318,6 +337,8 @@ export function GradientEditor({
     const start = from.stops[i].at;
     const x = e.clientX;
     const r = bar.current!.getBoundingClientRect();
+    // Begun at the press, so a change landing while the stop is held still calls the drag off.
+    begin('pointer');
     track(e.currentTarget, e.pointerId, (ev) => {
       const at = clampPct(Math.round(start + ((ev.clientX - x) / Math.max(1, r.width - INSET * 2)) * 100));
       if (at !== from.stops[i].at || draftRef.current) edit(withStop(from, i, { at }), 'pointer');
@@ -329,7 +350,7 @@ export function GradientEditor({
     latest.current.sel = next;
     setSel(next);
     save({ ...g, stops: g.stops.filter((_, n) => n !== i) });
-    focusStop(next);
+    focusStop();
   };
   const onStopKey = (i: number) => (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -345,7 +366,8 @@ export function GradientEditor({
   const keyUp = () => gesture.current?.kind === 'key' && finish();
 
   return (
-    <div className="gradient-editor" ref={box}>
+    // A new press starts afresh after a drag called off.
+    <div className="gradient-editor" ref={box} onPointerDownCapture={() => (dead.current = false)}>
       <div className="gradient-row">
         <Segmented<GradientKind>
           label={`${label} gradient type`}
@@ -493,6 +515,8 @@ export function GradientEditor({
             paint={paintOf}
             onEdit={(color, kind) => edit(withStop(g, chosen, { color }), kind)}
             onEnd={finish}
+            onKeyEnd={keyUp}
+            onCancel={cancel}
           />
           <DraftInput
             className="input sm mono color-pop-hex"
@@ -501,8 +525,10 @@ export function GradientEditor({
             aria-invalid={problem ? true : undefined}
             aria-describedby={problem ? problemId : undefined}
             check={(t) => {
-              const next = gradientCss(withStop(g, chosen, { color: normalizeColorText(t.trim()) }));
-              return parseGradient(next)?.stops.length === stops.length
+              const color = normalizeColorText(t.trim());
+              const next = gradientCss(withStop(g, chosen, { color }));
+              // One colour: `90deg, red` would read as a direction and a stop.
+              return isStopColor(color) && parseGradient(next)?.stops.length === stops.length
                 ? latest.current.problemOf(next)
                 : { message: 'A stop’s color is one color, such as #1c2742, rgb(28 39 66 / 0.5) or a site color.' };
             }}
@@ -701,12 +727,19 @@ function StopColor({
   color,
   paint,
   onEdit,
-  onEnd
+  onEnd,
+  onKeyEnd,
+  onCancel
 }: {
   color: string;
   paint: (css: string) => string;
   onEdit: (color: string, kind: 'pointer' | 'key') => void;
+  /** A drag let go: saved. */
   onEnd: () => void;
+  /** A held key let go, or focus leaving: saved, and only a change made from the keys. */
+  onKeyEnd: () => void;
+  /** A drag the browser took back: called off. */
+  onCancel: () => void;
 }) {
   const painted = resolveCssColor(paint(color));
   const [hsv, setHsv] = useState<Hsva>(() => (painted ? rgbToHsv(painted) : GREY));
@@ -737,7 +770,7 @@ function StopColor({
   const solid = toHex6(hsvToRgb({ ...hsv, a: 1 }));
   return (
     <div className="gradient-stop-color">
-      <Area hsv={hsv} hueCss={hueCss} placed={!!painted} onChange={change} onEnd={onEnd} />
+      <Area hsv={hsv} hueCss={hueCss} placed={!!painted} onChange={change} onEnd={onEnd} onKeyEnd={onKeyEnd} onCancel={onCancel} />
       <Track
         kind="hue"
         value={hsv.h}
@@ -747,6 +780,8 @@ function StopColor({
         placed={!!painted}
         onChange={(h, how) => change({ ...hsv, h }, how)}
         onEnd={onEnd}
+        onKeyEnd={onKeyEnd}
+        onCancel={onCancel}
       />
       <Track
         kind="alpha"
@@ -758,6 +793,8 @@ function StopColor({
         style={{ '--solid': solid } as React.CSSProperties}
         onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
         onEnd={onEnd}
+        onKeyEnd={onKeyEnd}
+        onCancel={onCancel}
       />
     </div>
   );

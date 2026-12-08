@@ -675,6 +675,8 @@ function ColorPopover({
                 { value: 'gradient', label: 'Gradient' }
               ]}
               onChange={(m) => {
+                // A change to a stop still held from the keyboard is saved before the editor goes.
+                gradient.current?.flush();
                 // Gradient chosen over a colour makes one from it, as the first change: one save, one Undo step.
                 if (m === 'gradient' && !isGradient(written)) startFrom();
                 setMode(m);
@@ -816,8 +818,17 @@ function stepOf(e: ReactKeyboardEvent, max: number): ((v: number) => number) | n
   return null;
 }
 
-/** Follow a pointer from a press on `el` until it is released, reporting where it is inside `el` (0-1 each way). A press alone jumps there. */
-function drag(e: ReactPointerEvent<HTMLElement>, onMove: (x: number, y: number) => void, onEnd: () => void, focus?: string) {
+/**
+ * Follow a pointer from a press on `el` until it is released, reporting where it is inside `el` (0-1 each way). A press
+ * alone jumps there. A pointer the browser takes back (`pointercancel`) ends it through `onCancel` when there is one.
+ */
+function drag(
+  e: ReactPointerEvent<HTMLElement>,
+  onMove: (x: number, y: number) => void,
+  onEnd: () => void,
+  focus?: string,
+  onCancel?: () => void
+) {
   if (e.button !== 0) return;
   const el = e.currentTarget;
   el.setPointerCapture(e.pointerId);
@@ -828,15 +839,22 @@ function drag(e: ReactPointerEvent<HTMLElement>, onMove: (x: number, y: number) 
   };
   at(e);
   const move = (ev: PointerEvent) => at(ev);
-  const up = () => {
+  const off = () => {
     el.removeEventListener('pointermove', move);
     el.removeEventListener('pointerup', up);
-    el.removeEventListener('pointercancel', up);
+    el.removeEventListener('pointercancel', lost);
+  };
+  const up = () => {
+    off();
     onEnd();
+  };
+  const lost = () => {
+    off();
+    (onCancel ?? onEnd)();
   };
   el.addEventListener('pointermove', move);
   el.addEventListener('pointerup', up);
-  el.addEventListener('pointercancel', up);
+  el.addEventListener('pointercancel', lost);
   e.preventDefault();
 }
 
@@ -849,13 +867,20 @@ export function Area({
   hueCss,
   placed,
   onChange,
-  onEnd
+  onEnd,
+  onKeyEnd,
+  onCancel
 }: {
   hsv: Hsva;
   hueCss: string;
   placed: boolean;
   onChange: (h: Hsva, how?: 'key' | 'press') => void;
+  /** A drag or a held key let go. */
   onEnd: () => void;
+  /** A held key let go, or focus leaving: when given, the keys end through it and not `onEnd`. */
+  onKeyEnd?: () => void;
+  /** A drag the browser took back: when given, it ends through it and not `onEnd`. */
+  onCancel?: () => void;
 }) {
   const keys = (e: ReactKeyboardEvent<HTMLInputElement>, own: 's' | 'v') => {
     const step = stepOf(e, 100);
@@ -876,7 +901,7 @@ export function Area({
       // Saturation runs left to right and the pointer is read that way, whichever way the editor reads (#4564).
       dir="ltr"
       style={{ '--hue': hueCss } as CSSProperties}
-      onPointerDown={(e) => drag(e, (x, y) => onChange({ ...hsv, s: x, v: 1 - y }, 'press'), onEnd, 'input')}
+      onPointerDown={(e) => drag(e, (x, y) => onChange({ ...hsv, s: x, v: 1 - y }, 'press'), onEnd, 'input', onCancel)}
     >
       <input
         type="range"
@@ -890,7 +915,8 @@ export function Area({
         aria-valuetext={none ?? `Saturation ${pct(hsv.s)}%, brightness ${pct(hsv.v)}%`}
         onChange={(e) => onChange({ ...hsv, s: Number(e.target.value) / 100 })}
         onKeyDown={(e) => keys(e, 's')}
-        onKeyUp={onEnd}
+        onKeyUp={onKeyEnd ?? onEnd}
+        onBlur={onKeyEnd}
       />
       <input
         type="range"
@@ -904,7 +930,8 @@ export function Area({
         aria-valuetext={none ?? `Brightness ${pct(hsv.v)}%`}
         onChange={(e) => onChange({ ...hsv, v: Number(e.target.value) / 100 })}
         onKeyDown={(e) => keys(e, 'v')}
-        onKeyUp={onEnd}
+        onKeyUp={onKeyEnd ?? onEnd}
+        onBlur={onKeyEnd}
       />
       {placed && <span className="color-pop-thumb" style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} aria-hidden="true" />}
     </div>
@@ -920,7 +947,9 @@ export function Track({
   placed,
   style,
   onChange,
-  onEnd
+  onEnd,
+  onKeyEnd,
+  onCancel
 }: {
   kind: 'hue' | 'alpha';
   value: number;
@@ -931,6 +960,10 @@ export function Track({
   style?: CSSProperties;
   onChange: (v: number, how: 'key' | 'press') => void;
   onEnd: () => void;
+  /** As Area's. */
+  onKeyEnd?: () => void;
+  /** As Area's. */
+  onCancel?: () => void;
 }) {
   return (
     <div
@@ -944,14 +977,15 @@ export function Track({
       aria-valuenow={Math.round(value)}
       aria-valuetext={placed ? text : 'No color chosen'}
       style={style}
-      onPointerDown={(e) => drag(e, (x) => onChange(Math.round(x * max), 'press'), onEnd)}
+      onPointerDown={(e) => drag(e, (x) => onChange(Math.round(x * max), 'press'), onEnd, undefined, onCancel)}
       onKeyDown={(e) => {
         const step = stepOf(e, max);
         if (!step) return;
         e.preventDefault();
         onChange(step(value), 'key');
       }}
-      onKeyUp={onEnd}
+      onKeyUp={onKeyEnd ?? onEnd}
+      onBlur={onKeyEnd}
     >
       {placed && <span className="color-pop-thumb" style={{ left: `${(value / max) * 100}%` }} aria-hidden="true" />}
     </div>

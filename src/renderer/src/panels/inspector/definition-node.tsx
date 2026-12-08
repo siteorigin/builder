@@ -666,7 +666,7 @@ export function DefinitionNodeInspector({
                 return commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
-                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, value),
+                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value),
                   expectedRevision
                 );
               }}

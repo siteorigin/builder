@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { SCRIM_PRESETS } from '@shared/scrim-color';
 import type { BackgroundImageValue, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
 import { BACKGROUND_SIZES, TILE_SIZE, canonicalBackgroundImage, isBackgroundImageValue } from '@shared/background-image';
@@ -160,8 +160,10 @@ export function BackgroundImageControl({
   // since is a draft: the overlay there still applies.
   const [draftFrom, setDraftFrom] = useState<string | null>(null);
   // An overlay picked or dragged in its picker, shown on the thumbnail before its save: only while the overlay it
-  // began from is still the one saved, so a save landing (or any other change) puts the saved one back.
-  const [live, setLive] = useState<{ from: string; css: string } | null>(null);
+  // began from is still the one saved, so a save landing (or any other change) puts the saved one back. Each has its
+  // own id, so a refusal coming back late drops only the preview it was for.
+  const [live, setLive] = useState<{ from: string; css: string; id: number } | null>(null);
+  const liveId = useRef(0);
   const value = isBackgroundImageValue(raw) ? raw : undefined;
   const drafting = draftFrom !== null && draftFrom === ((value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '');
   if (!state) return null;
@@ -171,6 +173,9 @@ export function BackgroundImageControl({
   const inherited = !value && isBackgroundImageValue(under) ? under : undefined;
   const shown = value ?? inherited;
   const scrim = shown?.scrim ?? '';
+  // The saved overlay moved on (its save landed, an Undo, another window): a preview begun from the one before is over,
+  // and an Undo back to that one never shows it again.
+  if (live && live.from !== scrim) setLive(null);
   // Custom chosen over a preset keeps the field open, seeded with that preset, until something is saved.
   // A preset following a site colour is offered only on a site that has it (one chosen already stays named).
   const presets = SCRIM_PRESETS.filter((p) => p.value === scrim || overlayPaint(p.value, tokens) !== undefined);
@@ -276,11 +281,12 @@ export function BackgroundImageControl({
                   // An overlay can be a gradient, built in the picker's Gradient mode (#4520), whose stops may follow site colours.
                   gradients
                   paint={(css) => overlayPaint(css, tokens)}
-                  onLive={(css) => setLive(css === null ? null : { from: scrim, css })}
+                  onLive={(css) => setLive(css === null ? null : { from: scrim, css, id: ++liveId.current })}
                   onPreview={(css) => {
-                    setLive({ from: scrim, css });
+                    const id = ++liveId.current;
+                    setLive({ from: scrim, css, id });
                     // Refused, or never sent: the thumbnail shows the saved overlay again.
-                    const drop = () => setLive((l) => (l?.css === css ? null : l));
+                    const drop = () => setLive((l) => (l?.id === id ? null : l));
                     return {
                       handOver: (saved: unknown) => void Promise.resolve(saved).then((r) => (r === null || r === false) && drop(), drop),
                       cancel: drop

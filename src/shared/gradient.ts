@@ -36,8 +36,11 @@ export const MIN_STOPS = 2;
 export interface GradientStop {
   color: string;
   at: number;
-  /** As read: where it was (`at` then), and its place as written there (null: none, the browser placed it). */
-  read?: { at: number; written: string | null };
+  /**
+   * As read: where it was (`at` then), its place as written there (null: none, the browser placed it), and which of
+   * the gradient's arguments it came from (a stop at two places is two stops from one).
+   */
+  read?: { at: number; written: string | null; part: number };
 }
 
 export interface Gradient {
@@ -99,8 +102,9 @@ function position(words: string[]): { x: number; y: number } | null {
   }
   if (w.length !== 2) return null;
   const [a, b] = w;
-  // Keywords may come down first (`top left`), as long as each says which way it goes.
+  // Keywords may come down first (`top left`, `center left`), as long as the other says which way it goes.
   if (a in DOWN && a !== 'center' && b in ACROSS) return { x: ACROSS[b], y: DOWN[a] };
+  if (a === 'center' && b in ACROSS && b !== 'center') return { x: ACROSS[b], y: 50 };
   const x = a in ACROSS ? ACROSS[a] : pct(a);
   const y = b in DOWN ? DOWN[b] : pct(b);
   return x === null || y === null ? null : { x, y };
@@ -115,7 +119,8 @@ function place(word: string, conic: boolean): number | null {
   return deg === null ? null : (deg / 360) * 100;
 }
 
-const isStopColor = (c: string) => isColorText(c) || /^var\(\s*--so-[a-z0-9-]+\s*\)$/i.test(c) || /^color-mix\(.*\)$/is.test(c);
+/** One colour as a stop takes it: a colour, a site colour's variable, or a color-mix() of colours. */
+export const isStopColor = (c: string) => isColorText(c) || /^var\(\s*--so-[a-z0-9-]+\s*\)$/i.test(c) || /^color-mix\(.*\)$/is.test(c);
 
 /** Places the browser gives stops written without one: the first at 0, the last at 100, the rest evenly between. */
 function fixUp(places: Array<number | null>): number[] {
@@ -169,7 +174,7 @@ export function parseGradient(raw: string): Gradient | null {
     if (lead && !readLead(g, lead)) return null;
   }
   const places: Array<number | null> = [];
-  for (const p of parts) {
+  for (const [part, p] of parts.entries()) {
     const [color, ...at] = words(p);
     // A colour hint (a place alone) or a stop at three places is more than the editor shows.
     if (!color || !isStopColor(color) || at.length > 2) return null;
@@ -178,7 +183,7 @@ export function parseGradient(raw: string): Gradient | null {
     // A stop at two places is two stops of one colour.
     if (!read.length) read.push(null);
     for (let i = 0; i < read.length; i++) {
-      g.stops.push({ color, at: 0, read: { at: 0, written: at[i] ?? null } });
+      g.stops.push({ color, at: 0, read: { at: 0, written: at[i] ?? null, part } });
       places.push(read[i]);
     }
   }
@@ -253,6 +258,9 @@ function cornerAngle(corner: string): number {
 }
 
 const pct = (n: number) => `${round2(n)}%`;
+/** A place written as precisely as the editor holds it, so the browser draws the stop exactly where the bar shows it. */
+const exact = (n: number) => `${Math.round(n * 10000) / 10000 + 0}%`;
+const ANGLE_UNIT_RE = /(deg|turn|rad|grad)$/i;
 
 /** The geometry a lead states, for telling whether an edit changed it. */
 const leadKey = (g: Gradient) =>
@@ -274,13 +282,34 @@ export function gradientCss(g: Gradient): string {
 
 function stopTexts(g: Gradient): string[] {
   const sorted = sortedStops(g.stops);
-  const kept = (s: GradientStop) => !!s.read && s.read.at === s.at;
-  let places = sorted.map((s) => (kept(s) ? s.read!.written : pct(s.at)));
-  // Places left out are where the browser puts them: spelled out once that is somewhere else, after a stop moved.
   const conic = g.kind === 'conic';
-  const drawn = fixUp(places.map((t) => (t === null ? null : place(t, conic))));
-  if (drawn.some((n, i) => Math.abs(n - sorted[i].at) > 1e-6)) places = places.map((t, i) => t ?? pct(sorted[i].at));
-  return sorted.map((s, i) => (places[i] === null ? s.color : `${s.color} ${places[i]}`));
+  // A place stays as written while its stop is where it was read, in a unit the kind takes (an angle only goes round a
+  // conic gradient: one changed to linear or radial has its places as percentages of the line).
+  const kept = (s: GradientStop) =>
+    !!s.read && s.read.at === s.at && (conic || s.read.written === null || !ANGLE_UNIT_RE.test(s.read.written));
+  const places = sorted.map((s) => (kept(s) ? s.read!.written : pct(s.at)));
+  // The browser places a stop left without one between its neighbours, and draws one written before an earlier stop
+  // at that stop's place: once a stop has moved, either can land somewhere other than the bar shows, and is then
+  // spelled out where it shows. Each pass settles the stops beside the last ones settled.
+  for (let pass = 0; pass <= sorted.length; pass++) {
+    const drawn = fixUp(places.map((t) => (t === null ? null : place(t, conic))));
+    // Within what a place written to two decimals carries; a stop drawn further off is written where the bar has it.
+    const off = drawn.map((n, i) => Math.abs(n - sorted[i].at) > 0.006);
+    if (!off.includes(true)) break;
+    off.forEach((o, i) => o && (places[i] = exact(sorted[i].at)));
+  }
+  const out: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const s = sorted[i];
+    const next = sorted[i + 1];
+    // A stop read at two places is written at two places again, while its halves still sit side by side.
+    if (next && s.read && next.read?.part === s.read.part && next.color === s.color && places[i] !== null && places[i + 1] !== null) {
+      out.push(`${s.color} ${places[i]} ${places[++i]}`);
+      continue;
+    }
+    out.push(places[i] === null ? s.color : `${s.color} ${places[i]}`);
+  }
+  return out;
 }
 
 function newLead(g: Gradient): string {

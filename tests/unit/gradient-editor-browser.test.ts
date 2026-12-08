@@ -212,6 +212,8 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
 
   it('adds a stop where the bar is pressed, and removes stops with Delete down to two', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
+    // Focus elsewhere in the picker as the bar is pressed: it still goes to the stop added, wherever that sorts to.
+    await page.getByRole('dialog').getByRole('slider', { name: 'Angle' }).focus();
     const bar = (await page.locator('.gradient-bar').boundingBox())!;
     await page.mouse.click(bar.x + 7 + (bar.width - 14) * 0.5, bar.y + bar.height / 2);
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #808080 50%, #ffffff)');
@@ -298,6 +300,91 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
       .poll(async () => (await last(page))?.scrim)
       .toBe('linear-gradient(195deg, rgba(0, 0, 0, 0.5) 0%, var(--so-color-background) 100%)');
     expect(await saved(page)).toHaveLength(3);
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
+  it('calls a stop colour drag off with Escape or a pointer the browser takes back, and saves nothing as it is let go', async () => {
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
+    const area = (await page.locator('.gradient-stop-color .color-pop-area').boundingBox())!;
+    // Escape mid-drag, then the pointer moved on and let go: the colour area still follows it, but nothing counts.
+    await page.mouse.move(area.x + area.width * 0.2, area.y + area.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.3, { steps: 3 });
+    await page.keyboard.press('Escape');
+    await page.mouse.move(area.x + area.width * 0.8, area.y + area.height * 0.5, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toEqual([]);
+    // A pointer the browser takes back (a touch turned into a scroll) is called off too.
+    await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width * 0.7, area.y + area.height * 0.4, { steps: 3 });
+    await page.evaluate(() =>
+      document
+        .querySelector('.gradient-stop-color .color-pop-area')!
+        .dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toEqual([]);
+    // A fresh drag after both saves as usual.
+    await page.mouse.move(area.x + area.width * 0.5, area.y + area.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width * 0.9, area.y + area.height * 0.1, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(async () => (await saved(page)).length).toBe(1);
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
+  it('saves a hue drag once at release, even with Shift let go while the pointer is held', async () => {
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#ff0000, #ffffff)' });
+    const hue = (await page.locator('.gradient-stop-color .color-pop-track.hue').boundingBox())!;
+    await page.mouse.move(hue.x + hue.width * 0.1, hue.y + hue.height / 2);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.mouse.move(hue.x + hue.width * 0.3, hue.y + hue.height / 2, { steps: 3 });
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(50);
+    expect(await saved(page)).toEqual([]);
+    await page.mouse.move(hue.x + hue.width * 0.5, hue.y + hue.height / 2, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(async () => (await saved(page)).length).toBe(1);
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toHaveLength(1);
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
+  it('refuses a stop colour typed with a direction in it', async () => {
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
+    const field = page.getByRole('textbox', { name: 'Stop 1 color' });
+    await field.fill('90deg, #ff0000');
+    await field.press('Enter');
+    await page.getByRole('dialog').getByRole('alert').waitFor();
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toEqual([]);
+    await field.fill('#ff0000');
+    await field.press('Enter');
+    await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#ff0000, #ffffff)');
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
+  it('shows the saved overlay on the thumbnail after an Undo back to it, not the edit undone', async () => {
+    const A = 'linear-gradient(#000000, #ffffff)';
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: A });
+    const before = await thumb(page);
+    await stops(page).nth(1).focus();
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.up('Shift');
+    await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 90%)');
+    await expect.poll(() => thumb(page)).not.toBe(before);
+    // Undo: the saved overlay goes back to A.
+    await page.evaluate((scrim) => (window as unknown as { __set: (v: unknown) => void }).__set({ assetId: 'a_hero', scrim }), A);
+    await expect.poll(() => thumb(page)).toBe(before);
     expect(errors).toEqual([]);
     await page.context().close();
   });

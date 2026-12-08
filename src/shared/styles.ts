@@ -2498,16 +2498,14 @@ const SCRIM_SHAPE_RE =
   /^(((circle|ellipse)( (closest-side|closest-corner|farthest-side|farthest-corner))?|(closest-side|closest-corner|farthest-side|farthest-corner)( (circle|ellipse))?)( at( [^ ]+){1,2})?|at( [^ ]+){1,2})$/i;
 /** Where a radial gradient is centred: one keyword or percentage, across then down, or a down keyword then an across one. */
 function scrimPosition(lead: string): boolean {
-  const at =
-    lead.toLowerCase().split(' at ').length > 1
-      ? lead.toLowerCase().split(' at ')[1]
-      : lead.toLowerCase().startsWith('at ')
-        ? lead.slice(3).toLowerCase()
-        : null;
-  if (at === null) return true;
+  const words = lead.toLowerCase().split(' ');
+  const i = words.indexOf('at');
+  if (i < 0) return true;
+  // One `at`, with the place after it: `at at center` is no gradient a browser draws.
+  if (words.lastIndexOf('at') !== i) return false;
   const pct = (x: string) => /^-?\d+(\.\d+)?%$/.test(x);
-  const [a, b, ...more] = at.trim().split(' ');
-  if (more.length) return false;
+  const [a, b, ...more] = words.slice(i + 1);
+  if (a === undefined || more.length) return false;
   if (b === undefined) return pct(a) || ['center', 'top', 'bottom', 'left', 'right'].includes(a);
   return (
     ((pct(a) || ['left', 'center', 'right'].includes(a)) && (pct(b) || ['top', 'center', 'bottom'].includes(b))) ||
@@ -2517,7 +2515,8 @@ function scrimPosition(lead: string): boolean {
 const SCRIM_STOP_RE = /^(0|-?(\d+(\.\d+)?|\.\d+)(%|px))$/;
 const SCRIM_ANGLE_STOP_RE = /^(0|-?(\d+(\.\d+)?|\.\d+)(%|deg|turn|rad|grad))$/i;
 /** Where a conic gradient's turn starts, and where it is centred, each optional but one of them there. */
-const SCRIM_CONIC_RE = /^(from -?(\d+(\.\d+)?|\.\d+)(deg|turn|rad|grad)( at( [^ ]+){1,2})?|at( [^ ]+){1,2})$/i;
+const SCRIM_CONIC_RE =
+  /^(from (0|-?(\d+(\.\d+)?|\.\d+)(deg|turn|rad|grad))( at( (?!at |from )[^ ]+){1,2})?|at( (?!at |from )[^ ]+){1,2})$/i;
 
 /**
  * The image layers a `background` value paints (a gradient, or several), without the colour a value may end with:

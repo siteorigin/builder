@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { between, dialAngle, gradientCss, paintsGradient, parseGradient, sortedStops, startGradient, wrapAngle } from '@shared/gradient';
-import { isValidGradient } from '@shared/styles';
+import {
+  between,
+  dialAngle,
+  gradientCss,
+  isStopColor,
+  paintsGradient,
+  parseGradient,
+  sortedStops,
+  startGradient,
+  wrapAngle
+} from '@shared/gradient';
+import { isScrim, isValidGradient } from '@shared/styles';
 
 describe('parseGradient', () => {
   it('reads a linear gradient with its angle and stops', () => {
@@ -119,14 +129,50 @@ describe('gradientCss', () => {
 
   it('places stops a browser would place elsewhere once one moves, and keeps them in order', () => {
     const g = parseGradient('linear-gradient(red, white, blue)')!;
-    expect(gradientCss({ ...g, stops: [...g.stops, { color: 'green', at: 25 }] })).toBe(
-      'linear-gradient(red 0%, green 25%, white 50%, blue 100%)'
-    );
+    // White, written without a place, would move to 62.5% with green added: it is written at 50%. Red and blue, at the
+    // ends, are drawn there without one.
+    expect(gradientCss({ ...g, stops: [...g.stops, { color: 'green', at: 25 }] })).toBe('linear-gradient(red, green 25%, white 50%, blue)');
     // Moving the last stop past the middle one reorders them; the untouched first keeps no place.
     const moved = { ...g, stops: g.stops.map((s, i) => (i === 2 ? { ...s, at: 30 } : s)) };
-    expect(gradientCss(moved)).toBe('linear-gradient(red 0%, blue 30%, white 50%)');
+    expect(gradientCss(moved)).toBe('linear-gradient(red, blue 30%, white 50%)');
+    // A stop placed by the browser between two others at a third keeps that place exactly once its neighbour moves.
+    const thirds = parseGradient('linear-gradient(red, white, black, blue)')!;
+    const shifted = { ...thirds, stops: thirds.stops.map((s, i) => (i === 0 ? { ...s, at: 10 } : s)) };
+    expect(gradientCss(shifted)).toBe('linear-gradient(red 10%, white 33.3333%, black 66.6667%, blue)');
     // A stop moved back to where it was is written as it was.
     expect(gradientCss({ ...g, stops: g.stops.map((s) => ({ ...s, at: s.at })) })).toBe('linear-gradient(red, white, blue)');
+  });
+
+  it('writes a stop drawn somewhere other than its written place where it is drawn, once another moves', () => {
+    // Blue is written at 20% but drawn at 60%, after red: moving red away leaves blue where the bar shows it.
+    const g = parseGradient('linear-gradient(red 60%, blue 20%, green 100%)')!;
+    expect(g.stops.map((s) => s.at)).toEqual([60, 60, 100]);
+    const moved = { ...g, stops: g.stops.map((s, i) => (i === 0 ? { ...s, at: 10 } : s)) };
+    expect(gradientCss(moved)).toBe('linear-gradient(red 10%, blue 60%, green 100%)');
+    // Written as precisely as it is held, not to two decimals.
+    const third = parseGradient('linear-gradient(red 10%, white, blue)')!;
+    const nudged = { ...third, stops: third.stops.map((s, i) => (i === 2 ? { ...s, at: 99 + 1 / 3 } : s)) };
+    expect(gradientCss(nudged)).toBe('linear-gradient(red 10%, white 55%, blue 99.33%)');
+  });
+
+  it('turns a conic gradient’s angles into percentages when it becomes linear or radial', () => {
+    const g = parseGradient('conic-gradient(red 90deg, blue 0.5turn)')!;
+    expect(gradientCss(g)).toBe('conic-gradient(red 90deg, blue 0.5turn)');
+    expect(gradientCss({ ...g, kind: 'linear' })).toBe('linear-gradient(red 25%, blue 50%)');
+    expect(gradientCss({ ...g, kind: 'radial' })).toBe('radial-gradient(red 25%, blue 50%)');
+  });
+
+  it('keeps a stop written at two places as one entry while its halves stay together', () => {
+    const css = 'linear-gradient(45deg, #11223344 0% 50%, #55667788 50% 100%)';
+    const g = parseGradient(css)!;
+    expect(g.stops).toHaveLength(4);
+    expect(gradientCss({ ...g, angle: 90 })).toBe('linear-gradient(90deg, #11223344 0% 50%, #55667788 50% 100%)');
+    // A long striped gradient of pairs still fits after its angle changes.
+    const stripes = `linear-gradient(${Array.from({ length: 18 }, () => '#12345678 0% 100%').join(', ')})`;
+    expect(gradientCss({ ...parseGradient(stripes)!, angle: 90 })).toBe(stripes.replace('(', '(90deg, '));
+    // A half recoloured is a stop of its own.
+    const recoloured = { ...g, stops: g.stops.map((s, i) => (i === 1 ? { ...s, color: 'red' } : s)) };
+    expect(gradientCss(recoloured)).toBe('linear-gradient(45deg, #11223344 0%, red 50%, #55667788 50% 100%)');
   });
 
   it('writes what the style validator takes, for every kind', () => {
@@ -181,5 +227,28 @@ describe('paintsGradient', () => {
     expect(paintsGradient('backgroundImage', { assetId: 'a', scrim: '#0008' })).toBe(false);
     expect(paintsGradient('backgroundImage', { assetId: 'a' })).toBe(false);
     expect(paintsGradient('color', 'linear-gradient(red, blue)')).toBe(false);
+  });
+});
+
+describe('one stop colour, and an overlay centred once', () => {
+  it('takes one colour for a stop, never a direction with it', () => {
+    expect(isStopColor('#1c2742')).toBe(true);
+    expect(isStopColor('var(--so-color-background)')).toBe(true);
+    expect(isStopColor('90deg, red')).toBe(false);
+    expect(isStopColor('red 50%')).toBe(false);
+  });
+
+  it('reads a centre given down then across with center first', () => {
+    expect(parseGradient('radial-gradient(at center left, red, blue)')!.at).toEqual({ x: 0, y: 50 });
+    expect(parseGradient('radial-gradient(at center right, red, blue)')!.at).toEqual({ x: 100, y: 50 });
+  });
+
+  it('takes an overlay centred with one `at`, and a conic start of 0', () => {
+    expect(isScrim('conic-gradient(at at center, #000c, #000c)')).toBe(false);
+    expect(isScrim('radial-gradient(circle at at center, #000c, #0000)')).toBe(false);
+    expect(isScrim('radial-gradient(at, #000c, #0000)')).toBe(false);
+    expect(isScrim('conic-gradient(at center, #000c, #0000)')).toBe(true);
+    expect(isScrim('conic-gradient(from 0 at 20% 30%, #000c, #0000)')).toBe(true);
+    expect(isScrim('radial-gradient(at center left, #000c, #0000)')).toBe(true);
   });
 });
