@@ -621,7 +621,9 @@ export function CodeEditor({
             key: 'Escape',
             run: (v: EditorView) => {
               // What code intelligence has open is put away first (#4628), the completion list before anything, so
-              // Escape never acts on code it is covering; then an open diagnostic or type.
+              // Escape never acts on code it is covering; then an open diagnostic or type. A path waiting on the
+              // project's files is forgotten too, so the list put away is not brought back when they arrive.
+              missed.current = null;
               if (dismissCompletion(v)) return true;
               if (hasHoverTooltips(v.state)) {
                 v.dispatch({ effects: [closeHoverTooltips, quietHover] });
@@ -700,13 +702,6 @@ export function CodeEditor({
               editorCompletions({
                 project: completing ? projectCompletions(() => hints.current, { typescript: smart }) : undefined,
                 ask: smart ? () => asker.current : undefined
-              }),
-              // A list put away with Escape is not brought back when the project's files arrive.
-              EditorView.domEventHandlers({
-                keydown: (e) => {
-                  if (e.key === 'Escape') missed.current = null;
-                  return false;
-                }
               })
             ]
           : []),

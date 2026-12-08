@@ -12,11 +12,14 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { tokenVar } from '@shared/styles';
+import { CompletionContext } from '@codemirror/autocomplete';
+import { projectCompletions } from '../../src/renderer/src/components/project-completions';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import {
   completionSpot,
   declaredVariables,
+  EMPTY_INDEX,
   documentClasses,
   outsidePath,
   pathOptions,
@@ -35,9 +38,11 @@ const LANGS = { svelte: svelte(), css: css(), ts: javascript({ typescript: true 
 function at(lang: keyof typeof LANGS, text: string) {
   const pos = text.indexOf('|');
   const doc = text.slice(0, pos) + text.slice(pos + 1);
-  const state = EditorState.create({ doc, extensions: [LANGS[lang]] });
-  ensureSyntaxTree(state, doc.length, 5000);
-  return { state, pos };
+  const made = EditorState.create({ doc, extensions: [LANGS[lang]] });
+  ensureSyntaxTree(made, doc.length, 5000);
+  // A state shows what was parsed for it only from its next update on (as parseCode has it): on a slow machine the
+  // first parse can run past its share of state creation, leaving the tree read before then unfinished.
+  return { state: made.update({}).state, pos };
 }
 
 const spot = (lang: keyof typeof LANGS, text: string) => {
@@ -310,7 +315,6 @@ describe('classes', () => {
     expect(documentClasses(state, here as { from: number; to: number }).sort()).toEqual(['big', 'open', 'tag', 'title']);
     // A long class list is read once, not once for each of its words.
     const long = at('svelte', `<div class="${'a '.repeat(39500)}"></div><style>.|</style>`);
-    ensureSyntaxTree(long.state, long.state.doc.length, 5000);
     const started = performance.now();
     expect(documentClasses(long.state, { from: long.pos, to: long.pos })).toEqual(['a']);
     expect(performance.now() - started).toBeLessThan(300);
@@ -416,5 +420,26 @@ describe('paths', () => {
     expect(outsidePath('#l', 'script')).toBe(false);
     expect(outsidePath('#libx', 'script')).toBe(true);
     expect(outsidePath('node:fs', 'script')).toBe(true);
+  });
+});
+
+describe('the completion source', () => {
+  const ask = (text: string, importer = 'src/lib/app.css') => {
+    const { state, pos } = at('css', text);
+    const source = projectCompletions(() => ({ index: { ...EMPTY_INDEX, ready: true }, importer }));
+    return source(new CompletionContext(state, pos, true));
+  };
+  const labels = (r: ReturnType<ReturnType<typeof projectCompletions>>) => (r ? r.options.map((o) => o.label) : []);
+
+  it('offers a file’s own variable past thousands of others, and by an abbreviation of its name', () => {
+    const many = Array.from({ length: 2100 }, (_, i) => `--alpha-${i}: ${i}px;`).join(' ');
+    const sheet = `:root { ${many} --quartz: red; --brand-primary: blue; }\n.a { color: var(--`;
+    // Cut at the cap, it is asked again at every key rather than kept.
+    const first = ask(`${sheet}|) }`);
+    expect(first?.validFor).toBeUndefined();
+    expect(labels(ask(`${sheet}q|) }`))).toContain('--quartz');
+    expect(labels(ask(`:root { --brand-primary: blue; }\n.a { color: var(--bp|) }`))).toContain('--brand-primary');
+    // Not cut, it is kept while more is typed.
+    expect(ask(`:root { --brand-primary: blue; }\n.a { color: var(--b|) }`)?.validFor).toBeTypeOf('function');
   });
 });

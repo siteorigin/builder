@@ -75,12 +75,22 @@ function variableInfo(v: VariableHint): HTMLElement {
   return root;
 }
 
+/** Whether every character of `part` is in `name`, in order: what CodeMirror's matching needs at the least. */
+function inOrder(part: string, name: string): boolean {
+  let at = 0;
+  for (const ch of part) {
+    at = name.indexOf(ch, at) + 1;
+    if (!at) return false;
+  }
+  return true;
+}
+
 /** The most custom properties one file offers of its own: a stylesheet of thousands lists its first. */
 const MOST_OWN = 2000;
 
 /** The file's stylesheet text: a component's style blocks, as its syntax tree has them, or the whole of a stylesheet. */
 function styleText(state: EditorState, importer: string): string {
-  if (!importer.endsWith('.svelte')) return state.doc.toString();
+  if (!importer.toLowerCase().endsWith('.svelte')) return state.doc.toString();
   let out = '';
   syntaxTree(state).iterate({
     enter: (n) => {
@@ -103,13 +113,18 @@ function variables(
   known.add(typed);
   const own: VariableHint[] = [];
   // The file's own custom properties, apart from the one being typed: in a component, only what its styles declare.
-  // Those with what is typed in their names come first to the cap, so none that matches is left out.
-  const part = typed.replace(/^-+/, '');
+  // Those the list would match (what is typed, in order, as CodeMirror's own matching allows) fill the cap, so none
+  // that matches is left out.
+  const part = typed.replace(/^-+/, '').toLowerCase();
+  let capped = false;
   for (const [name, value] of declaredVariables(styleText(ctx.state, importer))) {
-    if (known.has(name) || (part && !name.includes(part))) continue;
+    if (known.has(name) || !inOrder(part, name.toLowerCase())) continue;
+    if (own.length >= MOST_OWN) {
+      capped = true;
+      break;
+    }
     known.add(name);
     own.push({ name, value, resolved: value, source: 'This file' });
-    if (own.length >= MOST_OWN) break;
   }
   const options = [...own, ...index.variables].map((v): VariableCompletion => {
     const swatch = colorOf(v.resolved);
@@ -122,8 +137,11 @@ function variables(
       ...(swatch ? { swatch } : {})
     };
   });
-  // Narrowed by what was typed, the list holds for more typing only; deleting back asks again.
-  return { from: spot.from, to: spot.to, options, validFor: (text) => /^[\w-]*$/.test(text) && text.startsWith(typed) };
+  // Narrowed by what was typed, the list holds for more typing only; deleting back asks again. One cut at the cap is
+  // asked for again at every key, so a name past the first matches is reached as it is typed.
+  return capped
+    ? { from: spot.from, to: spot.to, options }
+    : { from: spot.from, to: spot.to, options, validFor: (text) => /^[\w-]*$/.test(text) && text.startsWith(typed) };
 }
 
 function classes(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: 'class' }>, index: ProjectIndex, importer: string) {
