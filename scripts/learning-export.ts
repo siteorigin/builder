@@ -13,7 +13,9 @@ if ('error' in args) {
 try {
   const { report, out } = await runLearningExport(args);
   process.stdout.write(formatExportReport(report));
-  console.log(`\nWrote ${report.totals.exported} examples to ${out}/${EXPORT_FILES.examples}, and the report to ${EXPORT_FILES.report} and ${EXPORT_FILES.summary}.`);
+  console.log(
+    `\nWrote ${report.totals.exported} examples to ${out}/${EXPORT_FILES.examples}, and the report to ${EXPORT_FILES.report} and ${EXPORT_FILES.summary}.`
+  );
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);

@@ -34,7 +34,9 @@ class Recording {
     this.add({ type: 'header', labels: { experiment: 'teacher-v1' }, app: 'SiteOrigin Builder', teacher: 'siteorigin' });
   }
   add(record: Record<string, unknown>, runId?: string) {
-    this.lines.push(JSON.stringify({ ...record, conversationId: this.conversationId, time: '2026-12-08T00:00:00.000Z', ...(runId ? { runId } : {}) }));
+    this.lines.push(
+      JSON.stringify({ ...record, conversationId: this.conversationId, time: '2026-12-08T00:00:00.000Z', ...(runId ? { runId } : {}) })
+    );
   }
   run(runId: string, text: string) {
     this.add({ type: 'user', mode: 'edit', project: '/p', message: { role: 'user', text } }, runId);
@@ -58,40 +60,43 @@ class Run {
     return this;
   }
   /** A teacher request, its reply (or error), and the results of the reply's calls. */
-  turn(
-    opts: {
-      step: number;
-      attempt?: number;
-      items: CanonicalItem[];
-      tools?: ToolDefinition[];
-      groups?: string[];
-      reply?: { text?: string; calls?: Array<{ id: string; name: string; args: unknown }>; stopReason?: string };
-      error?: Record<string, unknown>;
-      resend?: boolean;
-      results?: Array<{ id: string; ok: boolean; content: unknown; error?: Record<string, unknown> }>;
-      teacher?: boolean;
-    }
-  ) {
+  turn(opts: {
+    step: number;
+    attempt?: number;
+    items: CanonicalItem[];
+    tools?: ToolDefinition[];
+    groups?: string[];
+    reply?: { text?: string; calls?: Array<{ id: string; name: string; args: unknown }>; stopReason?: string };
+    error?: Record<string, unknown>;
+    resend?: boolean;
+    results?: Array<{ id: string; ok: boolean; content: unknown; error?: Record<string, unknown> }>;
+    teacher?: boolean;
+  }) {
     const ctx = { call: 'turn', provider: 'openai', requestIndex: this.rec.nextIndex(), step: opts.step, attempt: opts.attempt ?? 0 };
     const tools = opts.tools ?? BASE_TOOLS;
     const request = { model: 'gpt-6.2-sol', system: TEACHER_SYSTEM, items: opts.items, tools, maxOutputTokens: 4096 };
-    const teacher = opts.teacher === false
-      ? {}
-      : {
-          student: { system: STUDENT_SYSTEM, stableSystem: 10 },
-          teacher: {
-            v: 1,
-            target: 'siteorigin',
-            studentModel: SITEORIGIN_AI_MODEL.id,
-            toolMode: 'site',
-            focused: true,
-            groups: opts.groups ?? [],
-            toolsDigest: toolsDigest(tools)
-          }
-        };
+    const teacher =
+      opts.teacher === false
+        ? {}
+        : {
+            student: { system: STUDENT_SYSTEM, stableSystem: 10 },
+            teacher: {
+              v: 1,
+              target: 'siteorigin',
+              studentModel: SITEORIGIN_AI_MODEL.id,
+              toolMode: 'site',
+              focused: true,
+              groups: opts.groups ?? [],
+              toolsDigest: toolsDigest(tools)
+            }
+          };
     this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
     if (opts.resend) this.add({ type: 'resend', ...ctx, kind: 'resend', reason: 'server fallback' });
-    const calls = (opts.reply?.calls ?? []).map((c) => ({ id: c.id, name: c.name, arguments: typeof c.args === 'string' ? c.args : JSON.stringify(c.args) }));
+    const calls = (opts.reply?.calls ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      arguments: typeof c.args === 'string' ? c.args : JSON.stringify(c.args)
+    }));
     if (opts.error) this.add({ type: 'response', ...ctx, error: { type: 'error', ...opts.error } });
     else if (opts.reply)
       this.add({
@@ -118,7 +123,11 @@ class Run {
     return { calls, items: opts.items };
   }
   end(status = 'completed', extra: Record<string, unknown> = {}) {
-    return this.add({ type: 'outcome', status, message: { role: 'assistant', result: { status, summary: 'Done.', changes: [], validation: [], ...extra } } });
+    return this.add({
+      type: 'outcome',
+      status,
+      message: { role: 'assistant', result: { status, summary: 'Done.', changes: [], validation: [], ...extra } }
+    });
   }
 }
 
@@ -146,7 +155,11 @@ function requestToolsRun(rec: Recording) {
     reply: { text: 'Opening the collection tools.', calls: [{ id: 'c1', name: 'request_tools', args: { groups: ['collections'] } }] },
     results: [{ id: 'c1', ok: true, content: { ok: true, opened: ['collections'] } }]
   });
-  const items2 = [user, assistant('Opening the collection tools.', one.calls), result('c1', 'request_tools', { ok: true, opened: ['collections'] })];
+  const items2 = [
+    user,
+    assistant('Opening the collection tools.', one.calls),
+    result('c1', 'request_tools', { ok: true, opened: ['collections'] })
+  ];
   const two = run.turn({
     step: 2,
     items: items2,
@@ -156,7 +169,13 @@ function requestToolsRun(rec: Recording) {
     results: [{ id: 'c2', ok: true, content: { ok: true, collections: ['posts'] } }]
   });
   const items3 = [...items2, assistant('', two.calls), result('c2', 'list_collections', { ok: true, collections: ['posts'] })];
-  run.turn({ step: 3, items: items3, tools: [...BASE_TOOLS, LIST_COLLECTIONS], groups: ['collections'], reply: { text: 'You have one: posts.' } });
+  run.turn({
+    step: 3,
+    items: items3,
+    tools: [...BASE_TOOLS, LIST_COLLECTIONS],
+    groups: ['collections'],
+    reply: { text: 'You have one: posts.' }
+  });
   run.end();
   return { items2, items3 };
 }
@@ -213,14 +232,20 @@ function compileRun(rec: Recording, fixed: boolean) {
       reply: { calls: [{ id: 'p2', name: 'apply_source_patch', args: { definitionId: 'card', source: '<p>ok</p>' } }] },
       results: [{ id: 'p2', ok: true, content: clean }]
     });
-    run.turn({ step: 3, items: [...items2, assistant('', second.calls), result('p2', 'apply_source_patch', clean)], reply: { text: 'Fixed.' } });
+    run.turn({
+      step: 3,
+      items: [...items2, assistant('', second.calls), result('p2', 'apply_source_patch', clean)],
+      reply: { text: 'Fixed.' }
+    });
   } else run.turn({ step: 2, items: items2, reply: { text: 'Done.' } });
   run.end();
 }
 
 function undoneRun(rec: Recording, redone: boolean) {
   const runId = redone ? 'run_redone' : 'run_undone';
-  rec.run(runId, 'Make the title bigger.').turn({ step: 1, items: [{ kind: 'user', text: 'Make the title bigger.' }], reply: { text: 'Done.' } });
+  rec
+    .run(runId, 'Make the title bigger.')
+    .turn({ step: 1, items: [{ kind: 'user', text: 'Make the title bigger.' }], reply: { text: 'Done.' } });
   new Run(rec, runId).end();
   rec.add({ type: 'header', continued: true, labels: {} });
   rec.add({ type: 'undo', via: 'toolbar' }, runId);
@@ -241,7 +266,7 @@ const byRun = (r: ExportResult, runId: string) => r.examples.filter((e) => e.met
 const findings = (r: ExportResult, runId: string) => r.report.findings.filter((f) => f.runId === runId);
 
 describe('hosted teacher export (#4922)', () => {
-  it('exports each step with the student system message, that step\'s exact tools and its history', () => {
+  it("exports each step with the student system message, that step's exact tools and its history", () => {
     const rec = new Recording('c_groups');
     const { items2, items3 } = requestToolsRun(rec);
     const { examples, report } = exportHostedTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
@@ -263,7 +288,9 @@ describe('hosted teacher export (#4922)', () => {
     expect(two.tools).toEqual(wireTools([...BASE_TOOLS, LIST_COLLECTIONS]));
     expect(two.meta.groups).toEqual(['collections']);
     expect(two.messages.slice(0, -1)).toEqual(wireMessages(STUDENT_SYSTEM, items2));
-    expect(three.messages).toEqual(wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'You have one: posts.', toolCalls: [] }]));
+    expect(three.messages).toEqual(
+      wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'You have one: posts.', toolCalls: [] }])
+    );
     expect(three.meta).toMatchObject({
       runId: 'run_groups',
       requestIndex: 3,
@@ -372,7 +399,7 @@ describe('hosted teacher export (#4922)', () => {
     expect(r.report.findings.find((f) => f.code === 'unreadable_line')).toMatchObject({ scope: 'line', line: 5 });
   });
 
-  it('rejects calls to tools the request did not offer, and a reply whose tools are not the digest\'s', () => {
+  it("rejects calls to tools the request did not offer, and a reply whose tools are not the digest's", () => {
     const rec = new Recording('c_tools');
     const run = rec.run('run_tools', 'Go.');
     run.turn({
@@ -421,7 +448,11 @@ describe('hosted teacher export (#4922)', () => {
       { kind: 'user', text: 'While you worked on that request, I added: Make it blue.' }
     ];
     run.turn({ step: 2, items, reply: { text: 'Blue it is.' } });
-    run.turn({ step: 3, items: [...items, assistant('Blue it is.', []), { kind: 'user', text: 'Check: the page has no title.' }], reply: { text: 'Titled.' } });
+    run.turn({
+      step: 3,
+      items: [...items, assistant('Blue it is.', []), { kind: 'user', text: 'Check: the page has no title.' }],
+      reply: { text: 'Titled.' }
+    });
     run.end();
     const r = exportHostedTeacher([{ file: 'nudge.jsonl', jsonl: rec.jsonl }]);
     expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([[], ['app_nudge']]);

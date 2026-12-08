@@ -300,12 +300,24 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
         record = JSON.parse(text);
       } catch {
         totals.unreadableLines++;
-        findings.push({ code: 'unreadable_line', scope: 'line', file: p.input.file, line: no, message: 'The line is not JSON (cut off part way?).' });
+        findings.push({
+          code: 'unreadable_line',
+          scope: 'line',
+          file: p.input.file,
+          line: no,
+          message: 'The line is not JSON (cut off part way?).'
+        });
         return;
       }
       if (!isObj(record) || typeof record.type !== 'string' || typeof record.conversationId !== 'string') {
         totals.unreadableLines++;
-        findings.push({ code: 'unreadable_record', scope: 'line', file: p.input.file, line: no, message: 'The line is not a learning record.' });
+        findings.push({
+          code: 'unreadable_record',
+          scope: 'line',
+          file: p.input.file,
+          line: no,
+          message: 'The line is not a learning record.'
+        });
         return;
       }
       const runId = str(record.runId);
@@ -405,7 +417,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
   const statuses = [...new Set(outcomes.map((l) => str(l.record.status) ?? '?'))];
   let outcome = statuses[0] ?? '';
-  if (!outcomes.length) runFinding('missing_outcome', lines.at(-1)!.no, 'The run has no outcome record: it never ended, or its end was not recorded.');
+  if (!outcomes.length)
+    runFinding('missing_outcome', lines.at(-1)!.no, 'The run has no outcome record: it never ended, or its end was not recorded.');
   else if (statuses.length > 1) {
     runFinding('conflicting_outcome', outcomes[1].no, `The run has outcomes that disagree: ${statuses.join(', ')}.`);
     outcome = '';
@@ -419,21 +432,36 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   if (stop) runFinding('stopped', stop.no, 'The author stopped the run.');
   const history = lines.filter((l) => l.record.type === 'undo' || l.record.type === 'redo');
   if (history.at(-1)?.record.type === 'undo')
-    runFinding('undone', history.at(-1)!.no, `The run's changes were undone${history.length > 1 ? ' again after a redo' : ''}, and not redone.`);
+    runFinding(
+      'undone',
+      history.at(-1)!.no,
+      `The run's changes were undone${history.length > 1 ? ' again after a redo' : ''}, and not redone.`
+    );
   // A handoff takes back what the model before it did: everything recorded before the last `escalate` was rolled back.
   const lastEscalate = lines.findLast((l) => l.record.type === 'escalate');
-  const patches = lines.filter((l) => l.record.type === 'tool_result' && isCall(l.record.call) && l.record.call.name === 'apply_source_patch');
+  const patches = lines.filter(
+    (l) => l.record.type === 'tool_result' && isCall(l.record.call) && l.record.call.name === 'apply_source_patch'
+  );
   const lastPatch = patches.findLast((l) => compileState('apply_source_patch', resultContent(l.record.item)) !== null);
   if (lastPatch && (!lastEscalate || lastPatch.no > lastEscalate.no)) {
     const state = compileState('apply_source_patch', resultContent(lastPatch.record.item));
-    if (state === 'errors') runFinding('unresolved_compile_error', lastPatch.no, 'The run\'s last source patch left components that do not build.');
+    if (state === 'errors')
+      runFinding('unresolved_compile_error', lastPatch.no, "The run's last source patch left components that do not build.");
   }
 
-  const out: RunExport = { examples: [], rejected: [], findings, runRejected: runReasons.length > 0, skippedFixer: 0, skippedNotTeacher: 0 };
+  const out: RunExport = {
+    examples: [],
+    rejected: [],
+    findings,
+    runRejected: runReasons.length > 0,
+    skippedFixer: 0,
+    skippedNotTeacher: 0
+  };
   const steps = new Set<number>();
   const authored = new Set<string>();
   for (const l of lines) {
-    if (l.record.type === 'user' && isObj(l.record.message) && typeof l.record.message.text === 'string') authored.add(l.record.message.text);
+    if (l.record.type === 'user' && isObj(l.record.message) && typeof l.record.message.text === 'string')
+      authored.add(l.record.message.text);
     if (l.record.type === 'steer' && typeof l.record.text === 'string') authored.add(l.record.text);
   }
 
@@ -472,7 +500,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         `The request's teacher record is not one this exporter reads (teacher block version ${TEACHER_RECORD_VERSION} for siteorigin, a student system message, items and tools).`
       );
     else if (teacher.toolsDigest !== toolsDigest(tools))
-      reject('tools_digest_mismatch', req.no, 'The request\'s tools are not the ones its teacher block\'s digest names.');
+      reject('tools_digest_mismatch', req.no, "The request's tools are not the ones its teacher block's digest names.");
     if (items?.some(pictured)) reject('image_dependent', req.no, 'The request shows pictures, whose bytes were not recorded.');
 
     const reply = response && isObj(response.record.reply) ? response.record.reply : null;
@@ -491,9 +519,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         reject('invalid_tool_call', response.no, 'A tool call in the reply has no ID, name or arguments.');
       if (stopReason === 'max_tokens') reject('truncated_reply', response.no, 'The reply was cut off at its output cap.');
       else if (stopReason === 'refusal') reject('refused_reply', response.no, 'The model refused.');
-      else if (stopReason !== 'end' && stopReason !== 'tool_use') reject('unfinished_reply', response.no, `The reply ended "${stopReason}".`);
+      else if (stopReason !== 'end' && stopReason !== 'tool_use')
+        reject('unfinished_reply', response.no, `The reply ended "${stopReason}".`);
       else if (!replyText.trim() && !calls.length) reject('empty_reply', response.no, 'The reply has neither text nor tool calls.');
-      else if (stopReason === 'tool_use' && !calls.length) reject('unfinished_reply', response.no, 'The reply stopped for tool calls but made none.');
+      else if (stopReason === 'tool_use' && !calls.length)
+        reject('unfinished_reply', response.no, 'The reply stopped for tool calls but made none.');
 
       // Each call against the tools this request offered, as the student would be held to them.
       const offered = new Map((tools ?? []).map((t) => [t.name, t]));
@@ -540,14 +570,16 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           continue;
         }
         const compiled = compileState(c.name, resultContent(res.record.item));
-        if (compiled === 'errors') reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
+        if (compiled === 'errors')
+          reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
         else if (compiled === 'unknown')
-          reject('compile_unverified', res.no, 'The source patch\'s result was cut short, so whether it built cannot be read.', c.id);
+          reject('compile_unverified', res.no, "The source patch's result was cut short, so whether it built cannot be read.", c.id);
       }
     }
 
     // A rolled-back attempt: everything before the run's last handoff.
-    if (lastEscalate && req.no < lastEscalate.no) reject('rolled_back', req.no, 'The run was handed to another model, which took back what this request did.');
+    if (lastEscalate && req.no < lastEscalate.no)
+      reject('rolled_back', req.no, 'The run was handed to another model, which took back what this request did.');
 
     // A step asked before, kept or not, makes this request a repeat of it.
     const repeated = step !== null && steps.has(step);
@@ -563,7 +595,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (resends.length) repairReasons.push('resend');
     if (repeated) repairReasons.push('step_repeated');
     if (items.some((it) => it.kind === 'tool_result' && it.isError)) repairReasons.push('after_tool_error');
-    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it)) === 'errors')) repairReasons.push('after_compile_error');
+    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it)) === 'errors'))
+      repairReasons.push('after_compile_error');
     const firstUser = items.findIndex((it) => it.kind === 'user');
     if (items.some((it, i) => it.kind === 'user' && i > firstUser && ![...authored].some((t) => t && it.text.includes(t))))
       repairReasons.push('app_nudge');
@@ -620,7 +653,12 @@ export function formatExportReport(report: ExportReport): string {
   if (report.findings.length) {
     out.push('', 'Findings:');
     for (const f of report.findings) {
-      const where = [`${f.file}:${f.line}`, f.runId && `run ${f.runId}`, f.requestIndex !== undefined && `request ${f.requestIndex}`, f.callId && `call ${f.callId}`]
+      const where = [
+        `${f.file}:${f.line}`,
+        f.runId && `run ${f.runId}`,
+        f.requestIndex !== undefined && `request ${f.requestIndex}`,
+        f.callId && `call ${f.callId}`
+      ]
         .filter(Boolean)
         .join(', ');
       out.push(`  [${f.code}] ${where}: ${f.message}`);

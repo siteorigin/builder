@@ -141,4 +141,31 @@ is changed starts a new file in the new folder, and an undo of a request recorde
 recorded. Point one app profile at a folder at a time: two profiles continuing the
 same conversation into one folder at the same moment can start two files for it.
 
-Turning the recordings into a particular fine-tuning format is not part of the app.
+## Exporting teacher recordings
+
+The app itself never turns recordings into training data. A script in this repository does, offline, for teacher
+recordings: it checks them and writes fine-tuning examples for the SiteOrigin AI model's native tool calling (its chat
+messages with OpenAI-style function tools, as `src/agent/siteorigin.ts` sends them):
+
+```sh
+npm run learning:export -- --out /data/teacher/export-1 /data/teacher/run-1
+```
+
+Name recordings or folders of them (each folder's `.jsonl` files are read) and a new folder for the export, outside the
+recordings' folders. The recordings are only read, never changed, so they can be exported again as prompts or the
+format change. The export folder gets three files:
+
+| File | What it holds |
+| --- | --- |
+| `examples.jsonl` | One example per teacher request kept: `messages` (the request's `student.system` in place of the teacher's, its items, and the reply as the last assistant message), `tools` (the request's own tools, in order) and `meta` (where it came from, the run's tool mode, groups and digest, how it ended, and `repaired` with `repairReasons`). |
+| `summary.json` | The counts, the rejected requests by reason, the repaired examples by reason, and each finding with its file and line. |
+| `summary.txt` | The same, in words. |
+
+A request is left out, with the reason in the summary, when its reply failed, was cut off or was empty, called a tool
+the request did not offer or with arguments its schema refuses, has a call with no result or one that failed, or
+patched a component's source that then did not build (even though the patch itself applied); when it showed pictures,
+which were never recorded; and when its run has no outcome, did not end `completed` or `no-changes`, ended with work
+still missing, was stopped, was handed to another model, was undone (and not redone), or left a source patch that does
+not build. A request kept after a provider retry, an adapter resend, a repeated step, a failed tool call, a source patch
+that did not build or a message the app added has `repaired: true`, and `repairReasons` says which, so a training
+pipeline can include, weight or leave out those turns on purpose.

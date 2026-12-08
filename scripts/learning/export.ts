@@ -70,7 +70,8 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
 
   const out = real(args.out);
   for (const folder of [...folders, ...unique.map(dirname)])
-    if (within(folder, out)) throw new Error(`The export can't go in ${out}: it is in the recordings' folder ${folder}. Name a folder of its own.`);
+    if (within(folder, out))
+      throw new Error(`The export can't go in ${out}: it is in the recordings' folder ${folder}. Name a folder of its own.`);
   for (const file of unique) if (within(out, file)) throw new Error(`The export can't go in ${out}: it holds the recording ${file}.`);
   if (existsSync(out) && (!statSync(out).isDirectory() || readdirSync(out).length))
     throw new Error(`${out} already exists and is not an empty folder. Name a new one, so no earlier export is overwritten.`);
