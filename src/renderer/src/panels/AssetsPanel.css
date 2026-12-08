@@ -13,17 +13,25 @@
     display: flex;
     flex-direction: column;
   }
-  /* The head holds one labelled Add for every kind, empty or not, always in the same place (and, on Fonts, the Font
-     library icon before it). Its words stay at every width: the head has room for "Add documents" at 200px, and the
-     kind it adds is what tells one tab's Add from another's. The tabs below are the head's toolbar, so no gap between. */
+  /* The head holds one labelled Add for every kind, empty or not (and, on Fonts, the Font library icon before it). Its
+     words stay at every width: the kind it adds is what tells one tab's Add from another's. The title stays whole too, so
+     the head is one line, closed up to fit it at the default width, and where the sidebar or the system's type leaves no
+     room Add takes a second line, on the same edge. The tabs below are the head's toolbar, so no gap between. */
   .side-panel .panel-head.asset-head {
+    flex-wrap: wrap;
+    gap: 4px 2px;
+    height: auto;
+    min-height: 44px;
     margin-bottom: 0;
+    padding-block: 6px;
+    padding-inline-end: 8px;
   }
   .panel-head .asset-add {
     flex: none;
-    gap: 5px;
+    gap: 4px;
+    margin-inline-start: auto;
     padding-block: 0;
-    padding-inline: 7px 9px;
+    padding-inline: 5px 7px;
   }
   .panel-head .asset-add svg {
     width: 14px;
@@ -31,29 +39,21 @@
   }
   .side-panel.narrow .panel-head.asset-head > .btn {
     font-size: 12px;
-    gap: 5px;
-    padding-block: 0;
-    padding-inline: 7px 9px;
   }
   .panel-head .asset-lib {
     flex: none;
   }
-  /* At the narrowest, the icon (Font library, Import from URL) and Add close up so both stay whole, with room for wider
-     system fonts (Linux's). Should the words still not fit, the title gives way, never the buttons or the sidebar's edge. */
+  /* A narrow sidebar gives the head's words more of the line. */
   .side-panel.narrow .panel-head.asset-head {
-    gap: 2px;
-    padding-block: 0;
-    padding-inline: 12px 8px;
+    padding-inline-start: 12px;
   }
   .side-panel.narrow .panel-head.asset-head > .asset-lib {
     width: 24px;
   }
-  .side-panel.narrow .panel-head.asset-head > .btn.asset-add {
-    gap: 4px;
-    padding-block: 0;
-    padding-inline: 5px 7px;
-  }
+  /* Sized by its words, so the buttons wrap before it is cut. Only a title longer than a whole line (a media host's
+     name) is. */
   .panel-head.asset-head h3 {
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -188,6 +188,17 @@
   .asset-search-row .search {
     flex: 1;
     min-width: 0;
+  }
+  /* The field has its own Clear: Chromium's, hidden while the field is empty, still takes the placeholder's room. */
+  .asset-search-row .input::-webkit-search-cancel-button {
+    display: none;
+  }
+  /* A narrow sidebar's buttons beside the field close up, so its placeholder stays whole. */
+  .side-panel.narrow .asset-search-row {
+    gap: 2px;
+  }
+  .side-panel.narrow .asset-search-row .icon-btn:not(.search-clear) {
+    width: 26px;
   }
   /* A file tab's search and order, pinned over its list. */
   .file-find .search .input {

@@ -2781,12 +2781,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       <div className="asset-search-row">
         <div className={`search${query ? ' has-query' : ''}`}>
           <Search />
-          {/* The tab above already says Images: a narrow field keeps its one word whole. */}
+          {/* The tab above already says Images, and one word stays whole beside the buttons at every width. */}
           <input
             ref={searchRef}
             className="input"
             type="search"
-            placeholder={narrow ? 'Search' : 'Search images'}
+            placeholder="Search"
             value={query}
             onChange={(e) => search(e.target.value)}
             aria-label="Search images"

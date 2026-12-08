@@ -12,7 +12,8 @@
     align-items: center;
     gap: 5px;
     min-width: 0;
-    max-width: 100%;
+    /* The heading's width and the inset the button hangs into, or its own words are cut by that much. */
+    max-width: calc(100% + 6px);
     height: 26px;
     margin-inline-start: -6px;
     padding: 0 6px;
