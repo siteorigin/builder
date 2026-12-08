@@ -597,7 +597,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
         }
       ])}; window.__holdApply = true;`
     );
-    await page.getByRole('button', { name: 'Updates and security' }).click();
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
     // The updates chosen are asked for as one change; dismissing its review makes nothing.
     await page.getByTestId('updates-result').getByRole('button', { name: 'Review updates' }).click();
     const picker = page.getByTestId('update-picker');
@@ -756,7 +756,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
   it('checks for updates and advisories only once each is allowed, and shows what they found by kind and severity (#4632)', async () => {
     await open({ registry: ANY_DETAILS });
-    await page.getByRole('button', { name: 'Updates and security' }).click();
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
     const updates = page.getByTestId('updates-check');
     const security = page.getByTestId('security-check');
     // Nothing is asked until allowed: each says what it sends.
@@ -813,7 +813,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect((await calls()).filter((c) => c[0] === 'review')).toEqual([]);
     await picker.getByRole('button', { name: 'Cancel' }).click();
     // Back with the packages, what the checks found is summed up above them.
-    await page.getByRole('button', { name: 'Updates and security' }).click();
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
     await page.getByTestId('checks-summary').waitFor();
     expect(await page.getByTestId('checks-summary').textContent()).toContain('2 security advisories: 1 high, 1 low.');
     // Turning the security check off forgets its answer.
@@ -826,7 +826,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   it('says why a check for updates failed, and tries it again', async () => {
     await open({ allowed: true, registry: ANY_DETAILS });
     await page.evaluate(`window.__checkFails = true; window.__nextUpdates = ${JSON.stringify(UPDATES)}`);
-    await page.getByRole('button', { name: 'Updates and security' }).click();
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
     const updates = page.getByTestId('updates-check');
     await updates.getByRole('button', { name: 'Check for updates' }).click();
     await updates.getByRole('alert').getByText('couldn’t be reached', { exact: false }).waitFor();
