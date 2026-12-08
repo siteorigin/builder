@@ -469,6 +469,9 @@ describe('checking the catalogue', () => {
     clock.now = new Date(NOW.getTime() + 60_000);
     await service.check();
     expect(server.requests[1].headers['if-none-match']).toBeUndefined();
+    // Nor is the ETag of a 304 nobody asked for taken up as the copy's own.
+    await service.check();
+    expect(server.requests[2].headers['if-none-match']).toBeUndefined();
     expect(await service.view()).toMatchObject({
       state: 'stale',
       checkedAt: NOW.toISOString(),
@@ -681,6 +684,8 @@ describe('the schedule', () => {
     expect(next).toHaveLength(1);
     next[0].fn();
     await vi.waitFor(() => expect(server.requests).toHaveLength(2));
+    // Asked about the copy it saved before the quit.
+    expect(server.requests[1].headers['if-none-match']).toBe('"v1"');
     (held as unknown as () => void)();
     await service.settled();
     expect(await service.view()).toMatchObject({ state: 'fresh' });
