@@ -429,10 +429,10 @@ async function installShipped(dir: string, key: string, onLine: (line: string) =
 /**
  * Link the commands of every package installed in `root` (`root`/node_modules/.bin, and a nested package's beside it)
  * as `npm ci` does, with npm's own module (LINK_COMMANDS) and in npm's order: shallower packages first, then by path,
- * the first to claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the update zip have to
- * carry), and a project's own scripts run commands from there (ToolsLocation.bin). One that cannot be linked fails
- * the copy, which npm then installs as any other: a pass tried again could meet the writes of the one that failed still
- * landing (cmd-shim writes a command's three shims at once on Windows).
+ * the first to claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the
+ * update zip have to carry), and a project's own scripts run commands from there (ToolsLocation.bin). One that cannot
+ * be linked fails the copy, which npm then installs as any other: a pass tried again could meet the writes of the one
+ * that failed still landing (cmd-shim writes a command's three shims at once on Windows).
  */
 async function linkCommands(root: string): Promise<void> {
   const installed = lockEntries(parsed(await readRecord(root))) ?? {};
