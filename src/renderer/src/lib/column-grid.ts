@@ -5,9 +5,10 @@ import { scopeForWidth } from '@shared/styles';
 import { readNumberDraft } from './number-draft';
 
 /**
- * How the grid is drawn. A null size follows the site: its widest content (`container.content`) for the max width,
- * and the space it keeps between the content and the window's edge (`container.gutter`) for the margin and the gutter,
- * each as the page works it out at the width it is previewed at. A null count follows the width too (autoColumns).
+ * How the grid is drawn. A null size follows the site, as the page works it out at the width it is previewed at: its
+ * widest content (`container.content`) for the max width, the space it keeps between the content and the window's edge
+ * (`container.gutter`) for the margin, and its grid (`grid.columns`, `grid.gutter`, #4899) for the count and the
+ * gutter between columns. The site's count is its desktop one, so a narrower width takes no more than autoColumns gives it.
  */
 export interface ColumnGridSettings {
   columns: number | null;
@@ -46,7 +47,7 @@ export const COLUMN_GRID_LIMITS = {
 
 type Sized = 'columns' | 'gutter' | 'margin' | 'maxWidth';
 
-/** The count a width gets when none is set: 12 columns on a desktop, 8 on a tablet and 4 on a phone. */
+/** The most columns a width gets when none is set: 12 on a desktop, 8 on a tablet and 4 on a phone. */
 export function autoColumns(width: number): number {
   const size = scopeForWidth(width);
   return size === 'desktop' ? 12 : size === 'tablet' ? 8 : 4;
@@ -80,20 +81,29 @@ export function parseColumnGridSettings(raw: unknown): ColumnGridSettings {
   };
 }
 
-/** The site's own sizes as the page works them out at the width it is previewed at, in CSS pixels; null where the
- *  page has none (or has not said yet). */
-export interface SiteContainer {
+/** The site's own sizes as the page works them out at the width it is previewed at, in CSS pixels (the count is a
+ *  count); null where the page has none (or has not said yet). */
+export interface SiteGrid {
   /** `--so-container-content`: the widest the content gets. */
   content: number | null;
   /** `--so-container-gutter`: the space between the content and the window's edge. */
+  margin: number | null;
+  /** `--so-grid-columns`: how many columns the site lays its sections out on at desktop width. */
+  columns: number | null;
+  /** `--so-grid-gutter`: the space between two of those columns. */
   gutter: number | null;
 }
 
-/** The custom properties the page is asked for, in SiteContainer's order. */
-export const SITE_CONTAINER_VARS = ['--so-container-content', '--so-container-gutter'] as const;
+/** What the grid uses where the site has said nothing: Foundation's content width, and a common margin and gutter. A
+ *  theme without a grid of its own gets this gutter, never its page margin: the two are different spaces. */
+export const SITE_GRID_FALLBACK = { content: 1200, margin: 24, gutter: 24 } as const;
 
-/** What the grid uses where the site has said nothing: Foundation's content width, and a common margin and gutter. */
-export const SITE_CONTAINER_FALLBACK = { content: 1200, gutter: 24 } as const;
+/** The site's count at `width`: its own, when it has a whole one in range, as many as the width takes at most. */
+export function siteColumns(width: number, own: number | null): number {
+  const auto = autoColumns(width);
+  const { min, max } = COLUMN_GRID_LIMITS.columns;
+  return own !== null && Number.isInteger(own) && own >= min && own <= max ? Math.min(own, auto) : auto;
+}
 
 export interface ColumnGridLayout {
   /** The content box the columns fill: from the page's left edge, and its width. */
@@ -110,16 +120,16 @@ export interface ColumnGridLayout {
  * each two. A gutter too wide for the columns to show is narrowed until each keeps a pixel; a page narrower than its
  * margins has none.
  */
-export function columnGridLayout(width: number, settings: ColumnGridSettings, site: SiteContainer): ColumnGridLayout | null {
+export function columnGridLayout(width: number, settings: ColumnGridSettings, site: SiteGrid): ColumnGridLayout | null {
   if (!Number.isFinite(width) || width <= 0) return null;
   const fromSite = (v: number | null, fallback: number) => (v !== null && Number.isFinite(v) && v >= 0 ? v : fallback);
-  const margin = settings.margin ?? fromSite(site.gutter, SITE_CONTAINER_FALLBACK.gutter);
-  const maxWidth = settings.maxWidth ?? fromSite(site.content, SITE_CONTAINER_FALLBACK.content);
-  const count = settings.columns ?? autoColumns(width);
+  const margin = settings.margin ?? fromSite(site.margin, SITE_GRID_FALLBACK.margin);
+  const maxWidth = settings.maxWidth ?? fromSite(site.content, SITE_GRID_FALLBACK.content);
+  const count = settings.columns ?? siteColumns(width, site.columns);
   const inner = Math.min(maxWidth, width - 2 * margin);
   if (!(inner > 0) || count < 1) return null;
   const left = (width - inner) / 2;
-  const asked = settings.gutter ?? fromSite(site.gutter, SITE_CONTAINER_FALLBACK.gutter);
+  const asked = settings.gutter ?? fromSite(site.gutter, SITE_GRID_FALLBACK.gutter);
   const gutter = count > 1 ? Math.max(0, Math.min(asked, (inner - count) / (count - 1))) : 0;
   const col = (inner - gutter * (count - 1)) / count;
   return {
