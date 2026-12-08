@@ -105,9 +105,9 @@ describe('a picture shown at its own size', () => {
         nodes: [{ kind: 'image', id: 'media', image: { $prop: 'image' }, styles: styles ?? { base: { maxWidth: '400px' } } }]
       }
     ]);
-    const photo = r.results[1].definitionId!;
+    const photo = r.results[1].definitionId as string;
     r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: photo }]);
-    return { state: r.state, owner, photo, placement: r.results[0].nodeId! };
+    return { state: r.state, owner, photo, placement: r.results[0].nodeId as string };
   }
   const markup = (state: ProjectState) =>
     [...generateProject(state).values()].filter((f) => f.includes('<SoImage image={image}')).join('\n');
@@ -130,17 +130,22 @@ describe('a picture shown at its own size', () => {
     expect(code.source).toContain(natural);
   });
 
-  it('follows a fit set on a design that places the picture’s own', () => {
+  it('follows a fit set on a design that places a design with the picture at its root', () => {
     const { state, photo } = project();
-    const wrapped = applyOperations(state, [
+    let r = applyOperations(state, [
+      { type: 'component.upsert', name: 'Frame', parts: {}, nodes: [{ kind: 'instance', id: 'inner', definitionId: photo }] }
+    ]);
+    const frame = r.results[0].definitionId as string;
+    expect(markup(r.state)).not.toContain(natural);
+    r = applyOperations(r.state, [
       {
         type: 'component.upsert',
-        name: 'Frame',
+        name: 'Wall',
         parts: {},
-        nodes: [{ kind: 'instance', id: 'inner', definitionId: photo, overrides: { root: { base: { objectFit: 'none' } } } }]
+        nodes: [{ kind: 'instance', id: 'framed', definitionId: frame, overrides: { root: { base: { objectFit: 'none' } } } }]
       }
     ]);
-    expect(markup(wrapped.state)).toContain(natural);
+    expect(markup(r.state)).toContain(natural);
   });
 
   it('reports a pasted or imported ratio that writes nothing', () => {

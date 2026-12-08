@@ -2145,6 +2145,9 @@ export interface CodeFieldSupport {
 
 interface DraftInputProps {
   id?: string;
+  /** Fields that write one value (an aspect ratio's width and height) hand each the same object: they count as one
+   *  control, so a save from one is no change the other's author did not see. */
+  shares?: object;
   /**
    * Code (HTML, CSS, an ID or a verification code): kept exactly as typed, with no spelling check, correction or
    * capitals, in the app's code face. A multi-line field is drawn in the frame every field of code shares (CodeFrame):
@@ -2319,7 +2322,8 @@ function DraftField({
   prose,
   autosave,
   sameText,
-  list
+  list,
+  shares
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
@@ -2346,7 +2350,7 @@ function DraftField({
   const restoredAs = keptRefusal(restored);
   // Each control keeps its place's text as its own; a newer one (text handed over from a rename, or taken up by the
   // same field in another place) is never overwritten or dropped by a control that has gone.
-  const owner = useRef({});
+  const owner = useRef(shares ?? {});
   const mine = () => !field || !keptDraft(field) || keptDraft(field)!.owner === owner.current;
   const [draft, setDraft] = useState(restored?.text ?? value);
   // Text over the limit was refused: it stays, marked as not saved, until it is shortened and saved, or the

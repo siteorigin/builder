@@ -108,6 +108,8 @@ export function RatioControl({
   };
 
   const id = useId();
+  // The two fields save one value, so the store takes them as one control.
+  const [oneValue] = useState(() => ({}));
   const width = useRef<DraftHandle | null>(null);
   const height = useRef<DraftHandle | null>(null);
   const handles: Record<Side, RefObject<DraftHandle | null>> = { w: width, h: height };
@@ -137,6 +139,7 @@ export function RatioControl({
     <DraftInput
       id={`${id}-${side}`}
       handle={handles[side]}
+      shares={oneValue}
       className={`input sm style-input${stateClass}`}
       value={bad[side] ?? String(pair[side])}
       ariaLabel={`${label} ${SIDE_NAME[side].toLowerCase()}`}
