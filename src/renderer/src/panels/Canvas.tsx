@@ -906,13 +906,13 @@ export function Canvas() {
   // one's address, which the page kept must never be given.
   if (shown !== shownState && !serverChanging) setShownState(shown);
   if (!serverChanging) shownNow.current = shown;
-  const leaving = leavingLoad(shown, currentLoad);
+  const leavingFrame = leavingLoad(shown, currentLoad);
   const serverStarting = runtime.state === 'starting' || runtime.state === 'preparing';
   useEffect(() => {
-    if (!leaving || serverStarting) return;
-    const t = setTimeout(() => setHandoffExpired(leaving.session), HANDOFF_MS);
+    if (!leavingFrame || serverStarting) return;
+    const t = setTimeout(() => setHandoffExpired(leavingFrame.session), HANDOFF_MS);
     return () => clearTimeout(t);
-  }, [leaving?.session, serverStarting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leavingFrame?.session, serverStarting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -4391,7 +4391,7 @@ export function Canvas() {
 
   // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
   // onScroll), so the chip meets them in the same paint.
-  const wrapShown = !!(url && initialSrc) || keptShown || !!leaving;
+  const wrapShown = !!(url && initialSrc) || keptShown || !!leavingFrame;
   useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, nudge.y, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" dir="ltr" />;
@@ -4399,7 +4399,7 @@ export function Canvas() {
   // The frame shows a page the editor has not confirmed (one leaving, or one that never arrived): it takes no picks,
   // nothing is drawn on it, and it steps back. "Opening" is that, before anything has been reported wrong.
   // So does the frame on its way while the page it replaces stays on screen (#4508), the server's restart included.
-  const staleFrame = ((runtime.state === 'ready' && !!url) || !!leaving) && !frameReady && mode === 'edit';
+  const staleFrame = ((runtime.state === 'ready' && !!url) || !!leavingFrame) && !frameReady && mode === 'edit';
   // A layout with no entry to show it on: the page left behind is covered, and out of the tab order with it.
   const noEntries = !!templateMode && !!state && !view?.route;
   const opening = staleFrame && !frameError && runtime.state === 'ready';
@@ -4619,12 +4619,12 @@ export function Canvas() {
     <>
       {/* The page shown before, kept on screen while the frame after it loads (#4508): the same frame, in the same
           place, so its page stays as it was drawn, out of reach and unheard (its reports are another session's). */}
-      {leaving && (
-        <div key={leaving.session} className="frame-leaving" style={frameBox} inert aria-hidden="true">
+      {leavingFrame && (
+        <div key={leavingFrame.session} className="frame-leaving" style={frameBox} inert aria-hidden="true">
           <iframe
-            name={leaving.session}
+            name={leavingFrame.session}
             title="Website preview, leaving"
-            src={leaving.src}
+            src={leavingFrame.src}
             sandbox="allow-scripts allow-same-origin allow-forms"
             style={{ pointerEvents: 'none', colorScheme: frameScheme }}
             tabIndex={-1}
@@ -4633,7 +4633,7 @@ export function Canvas() {
       )}
       {/* Keyed by the frame's session, so the frame becomes the one kept above when another replaces it. Out of sight
           while one is kept, and loading under it at full size. */}
-      <div key={session} className="frame-box" style={leaving ? { ...frameBox, opacity: 0 } : frameBox}>
+      <div key={session} className="frame-box" style={leavingFrame ? { ...frameBox, opacity: 0 } : frameBox}>
         {/* Given its page once the preview has one to give: until then the box holds the place of the picture
             kept of it. */}
         {initialSrc && (
@@ -4644,8 +4644,8 @@ export function Canvas() {
             src={initialSrc}
             sandbox="allow-scripts allow-same-origin allow-forms"
             // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-            style={{ pointerEvents: dragging || staleFrame || leaving ? 'none' : undefined, colorScheme: frameScheme }}
-            tabIndex={staleFrame || noEntries || leaving ? -1 : undefined}
+            style={{ pointerEvents: dragging || staleFrame || leavingFrame ? 'none' : undefined, colorScheme: frameScheme }}
+            tabIndex={staleFrame || noEntries || leavingFrame ? -1 : undefined}
           />
         )}
       </div>
@@ -5750,7 +5750,7 @@ export function Canvas() {
         // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
         onMouseDown={(e) => e.target === e.currentTarget && !keptShownRef.current && setState({ selection: null })}
       >
-        {((url && initialSrc) || keptShown || leaving) && (
+        {((url && initialSrc) || keptShown || leavingFrame) && (
           // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown. The
           // picture kept of it is drawn in the frame's place before the preview has a page to give the frame (#1766).
           <div
