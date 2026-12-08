@@ -61,14 +61,14 @@ tail).
 
 | Condition                         | Engine   | rAF p50 | rAF p95 | Worst run's longest interval | Intervals over 1.5× idle | rAF callback time | rAF requests |
 | --------------------------------- | -------- | ------: | ------: | ---------------------------: | -----------------------: | ----------------: | -----------: |
-| Idle                              | WAAPI    | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |              0 ms |            0 |
-| Idle                              | Anime.js | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |            3.4 ms |           59 |
+| Idle                              | WAAPI    | 16.7 ms | 16.7 ms |                      16.8 ms |                       0% |              0 ms |            0 |
+| Idle                              | Anime.js | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |            5.0 ms |           59 |
 | 100 ms main-thread task at 475 ms | WAAPI    | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |              0 ms |            0 |
-| 100 ms main-thread task at 475 ms | Anime.js | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |            2.5 ms |           55 |
+| 100 ms main-thread task at 475 ms | Anime.js | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |            2.9 ms |           55 |
 
 requestAnimationFrame shows only the main thread's cadence, and the blocking task stalls it the same for both engines.
 The callback time is the synchronous JavaScript inside requestAnimationFrame callbacks the page asked for: Anime's engine
-tick, about 0.04 ms a frame on this machine, measured with the browser's coarse clock and without the style and paint
+tick, under 0.1 ms a frame on this machine, measured with the browser's coarse clock and without the style and paint
 work those writes cause. The native engine asks for no callbacks at all.
 
 A separate traced contention run per engine counts the frames the page's compositor drew while its main thread was
