@@ -2180,7 +2180,7 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     const untrust = trusted();
     try {
       await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not allow/);
-      await expect(loadPackDir(dir, dev(root))).rejects.toThrow(/does not allow/);
+      await expect(loadPackDir(dir, { dir: root, source: 'dev' })).rejects.toThrow(/does not allow/);
     } finally {
       untrust();
     }
