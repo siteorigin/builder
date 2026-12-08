@@ -328,7 +328,7 @@ export type MixSpace = 'srgb' | 'srgb-linear' | 'oklab';
 
 /**
  * The space `g` mixes in: the one it names, or (naming none) sRGB for colours written the old way (hex, rgb(), hsl(),
- * names) and OKLab once one of the two is written in a newer form, as browsers do. A space the editor doesn't follow is
+ * names) and OKLab once any of its stops is written in a newer form, across the whole gradient, as browsers do. A space the editor doesn't follow is
  * taken as sRGB.
  */
 export function mixSpace(g: Pick<Gradient, 'interpolation'>, colors: string[]): MixSpace {

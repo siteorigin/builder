@@ -274,7 +274,17 @@ export function GradientEditor({
     const b = resolveCssColor(paintOf(after.color));
     if (t <= 0 || !a || !b) return t < 0.5 || !b ? before.color : after.color;
     if (t >= 1) return after.color;
-    return colorText(mixStops(a, b, t, mixSpace(gr, [paintOf(before.color), paintOf(after.color)])));
+    return colorText(
+      mixStops(
+        a,
+        b,
+        t,
+        mixSpace(
+          gr,
+          gr.stops.map((s) => paintOf(s.color))
+        )
+      )
+    );
   };
   /** Focus the chosen stop once the bar has drawn: whichever it is then, after a sort or a stop taken away. */
   const focusStop = () =>
