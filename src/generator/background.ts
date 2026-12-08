@@ -87,13 +87,22 @@ const PAINT_VAR_RE = /--so-bg-paint-(\d+):/g;
 /** One paint variable registered as an image: a value a browser can't paint becomes a transparent layer instead. */
 export const paintPropertyCss = (index: number): string =>
   `@property ${paintVar(index)} {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n`;
-/** The registrations of every paint variable a stylesheet sets, in order, each once. */
+/**
+ * An element's own clip, registered so it doesn't inherit: a link or box inside a clipped one paints its background to
+ * its own clip, never the box around it.
+ */
+export const CLIP_ALL_PROPERTY_CSS = `@property ${BG_CLIP_ALL_VAR} {\n\tsyntax: '*';\n\tinherits: false;\n}\n`;
+/** The registrations of every paint variable a stylesheet sets, in order, each once, and of the element's own clip. */
 export function paintPropertiesCss(css: string): string {
   const used = new Set([...css.matchAll(PAINT_VAR_RE)].map((m) => Number(m[1])));
-  return [...used]
-    .sort((a, b) => a - b)
-    .map(paintPropertyCss)
-    .join('');
+  const clip = css.includes(`${BG_CLIP_ALL_VAR}:`) ? CLIP_ALL_PROPERTY_CSS : '';
+  return (
+    clip +
+    [...used]
+      .sort((a, b) => a - b)
+      .map(paintPropertyCss)
+      .join('')
+  );
 }
 
 /** The widest a phone and a tablet screen can be, in CSS pixels (see MEDIA_QUERIES): the most a background spans there. */
@@ -117,7 +126,10 @@ const CLIP = `var(${BG_CLIP_ALL_VAR}, var(${BG_EXTRA_VARS.clip}, ${DEFAULT_CLIP}
  * A link's or button's clip painted again after its background shorthand (which resets it): links paint no layers of
  * their own, so only the element's own clip is replayed, while the project uses one anywhere.
  */
-export const clipReplayDecls = (): string[] => [`-webkit-background-clip: ${CLIP}`, `background-clip: ${CLIP}`];
+export const clipReplayDecls = (): string[] => [
+  `-webkit-background-clip: var(${BG_CLIP_ALL_VAR}, ${DEFAULT_CLIP})`,
+  `background-clip: var(${BG_CLIP_ALL_VAR}, ${DEFAULT_CLIP})`
+];
 
 /**
  * The longhands that paint the element's layers from their variables, or `own` (what its `background` paints) without

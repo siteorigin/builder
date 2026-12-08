@@ -145,6 +145,7 @@ const READ_PROPS = new Set([
   'color',
   'background',
   'backgroundImage',
+  'backgroundClip',
   'opacity',
   'hidden',
   'customCss',
@@ -816,16 +817,20 @@ function treeContrast(
         // One the site can't paint writes nothing, so a picture set elsewhere for this size may still show.
         if (image !== undefined) next.bgProp = undefined;
         if (image !== undefined && isBackgroundImageValue(image) && !imageLayers(image).length) {
-          // Colours and gradients alone, or none (which turns off the layers beneath, leaving the background colour): laid
-          // over what is beneath from the bottom layer up. A gradient, or a layer cut to less than the whole box, could
-          // be any colour where the text sits, until an opaque colour above covers it.
+          // Colours and gradients alone, or none (which turns off this element's layers and leaves what is beneath):
+          // laid over what is beneath from the bottom layer up, as a background colour is. A gradient, or a layer cut
+          // to less than the whole box, could be any colour where the text sits, until an opaque colour above covers it.
           if (picked(size, 'backgroundImage')) next.chosen = true;
           for (const layer of [...image.layers].reverse()) {
             const boxed = (layer.origin ?? DEFAULT_ORIGIN) !== DEFAULT_ORIGIN || (layer.clip ?? DEFAULT_CLIP) !== DEFAULT_CLIP;
             const solid = layer.type === 'color' && !boxed ? scrimColor(layer.color, tokens) : null;
-            next.ground = solid ? over(solid, next.ground) : null;
+            if (!solid) {
+              next.ground = null;
+              continue;
+            }
+            next.ground = next.picture === 'gradient' && solid.a < 1 ? null : over(solid, next.picture === 'bare' ? ANY : next.ground);
+            if (solid.a >= 1 || (solid.a > 0 && next.picture === 'bare')) next.picture = null;
           }
-          next.picture = null;
         } else if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;

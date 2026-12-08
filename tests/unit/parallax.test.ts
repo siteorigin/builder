@@ -248,8 +248,8 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-shift: 3%;\n\t--so-px-scale: 1\.08;/);
     // The layer paints the picture alone and the scrim over it, each only from what a filling picture gives it.
     const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
-    expect(motion).toContain('background: var(--so-px-image, none) var(--so-px-position, 50% 50%) / cover no-repeat;');
-    expect(motion).toContain('background: var(--so-px-scrim, none) no-repeat;');
+    expect(motion).toContain('background: var(--so-px-off, var(--so-px-image, none)) var(--so-px-position, 50% 50%) / cover no-repeat;');
+    expect(motion).toContain('background: var(--so-px-off, var(--so-px-scrim, none)) no-repeat;');
     expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n}');
   });
 

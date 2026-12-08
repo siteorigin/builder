@@ -246,10 +246,11 @@ export function BackgroundImageControl({
 
   // A picture being chosen for a layer (by its key) or for a new one ('new'): nothing is saved until one is chosen.
   const [choosing, setChoosingState] = useState<number | 'new' | null>(null);
-  // Read when a picker answers, which can be long after the render it was opened from.
-  const choosingNow = useRef(choosing);
+  // Each choice started is its own: a picker that answers after its choice was given up (and perhaps started again
+  // for the same layer) is told apart by the choice it was opened for.
+  const choice = useRef(0);
   const setChoosing = (next: number | 'new' | null) => {
-    choosingNow.current = next;
+    choice.current++;
     setChoosingState(next);
   };
   // A gradient being dragged in its picker, by layer key: shown on the thumbnails before it is saved.
@@ -301,6 +302,8 @@ export function BackgroundImageControl({
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
     if (!layer || layer.type !== type) return false;
+    // A colour set here supersedes one still waiting to be saved for the same layer.
+    if ('color' in patch) picked.current.delete(key);
     const next = { ...layer, ...patch } as BackgroundLayer;
     for (const k of Object.keys(patch)) if (patch[k] === undefined) delete (next as Record<string, unknown>)[k];
     if (backgroundLayerError(next, isScrim)) return false;
@@ -361,7 +364,8 @@ export function BackgroundImageControl({
     }
     if (choosing === key) setChoosing(null);
     // A colour turned gradient fades from it; a gradient turned colour takes its first colour where it can.
-    const from = layer.type === 'color' ? layer.color : layer.type === 'gradient' ? layer.gradient : '';
+    const from = layer.type === 'color' ? (picked.current.get(key) ?? layer.color) : layer.type === 'gradient' ? layer.gradient : '';
+    picked.current.delete(key);
     const faded = `linear-gradient(to bottom, ${from}, transparent)`;
     const payload =
       type === 'gradient'
@@ -374,19 +378,20 @@ export function BackgroundImageControl({
         : { color: START_COLOR };
     replace(key, switchLayerType(layer, type, payload));
   };
-  const chosen = (key: number | 'new', assetId: string | null) => {
-    // A picture that comes back after its choice was given up (Cancel, or the kind chosen again) is not taken.
-    const given = choosingNow.current !== key;
-    setChoosing(null);
+  // `opened`: the choice the picker was opened for, or null for a picture already shown, which is replaced.
+  const chosen = (key: number | 'new', assetId: string | null, opened: number | null) => {
+    // A picture that comes back after its choice was given up (Cancel, the kind chosen again, another choice) is not
+    // taken, and leaves the choice under way alone.
+    if (opened !== null && opened !== choice.current) return;
+    if (opened !== null) setChoosing(null);
     if (!assetId) return;
     if (key === 'new') {
-      if (given) return;
       keys.current.push(nextKey.current++);
       return save([...latest.current, { type: 'image', assetId }], true);
     }
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
-    if (!layer || (layer.type !== 'image' && given)) return;
+    if (!layer || (layer.type !== 'image' && opened === null)) return;
     replace(key, layer.type === 'image' ? { ...layer, assetId } : switchLayerType(layer, 'image', { assetId }));
   };
 
@@ -420,27 +425,30 @@ export function BackgroundImageControl({
     setChoosing(null);
     focus(key === 'new' ? '[data-layer-add]' : `[data-layer="${key}"] [data-type]`);
   };
-  const pictureCard = (key: number | 'new', assetId: string | null, name: string) => (
-    <>
-      <ImageEditor
-        title={name}
-        plain="featured"
-        picture={{ inherited: null, from: '', none: 'None', back: key === 'new' || assetId === null ? 'Cancel' : 'Remove' }}
-        state={state}
-        value={{ assetId, alt: '' }}
-        onChange={(v) => {
-          if (v.assetId) return chosen(key, v.assetId);
-          if (key === 'new' || choosing === key) return cancelChoice(key);
-          remove(key);
-        }}
-      />
-      {assetId === null && (
-        <button type="button" className="btn btn-sm btn-ghost" data-cancel onClick={() => cancelChoice(key)}>
-          Cancel
-        </button>
-      )}
-    </>
-  );
+  const pictureCard = (key: number | 'new', assetId: string | null, name: string) => {
+    const opened = assetId === null ? choice.current : null;
+    return (
+      <>
+        <ImageEditor
+          title={name}
+          plain="featured"
+          picture={{ inherited: null, from: '', none: 'None', back: key === 'new' || assetId === null ? 'Cancel' : 'Remove' }}
+          state={state}
+          value={{ assetId, alt: '' }}
+          onChange={(v) => {
+            if (v.assetId) return chosen(key, v.assetId, opened);
+            if (opened !== null) return opened === choice.current ? cancelChoice(key) : undefined;
+            remove(key);
+          }}
+        />
+        {assetId === null && (
+          <button type="button" className="btn btn-sm btn-ghost" data-cancel onClick={() => cancelChoice(key)}>
+            Cancel
+          </button>
+        )}
+      </>
+    );
+  };
 
   const boxFields = (l: BackgroundLayer, key: number, name: string) => (
     <details className="style-layer-boxes" open={l.origin !== undefined || l.clip !== undefined || undefined}>

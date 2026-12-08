@@ -33,7 +33,7 @@ import { authorAvatarIds } from '@shared/authors';
 import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
-import { variantBackgrounds, iconTokenPlaces, definitionIconTokens } from './image-uses';
+import { variantBackgrounds, iconTokenPlaces, definitionIconTokens, isBackgroundPath } from './image-uses';
 import type { CheckParts } from './validation-cache';
 import { pageLinkUses } from './page-links';
 import { dropOwnMenuLinks, followsPageOrder, dropHeaderLinks } from './header-order';
@@ -192,26 +192,28 @@ export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[
   return out;
 }
 
-/** The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. */
-function valueUses(root: unknown, out = new Map<string, number>()): Map<string, number> {
-  const walk = (v: unknown, key?: string) => {
-    if (Array.isArray(v)) v.forEach((x) => walk(x));
-    else if (key === 'backgroundImage' && isBackgroundImageValue(v)) {
-      // Background layers are one use of each picture they show, however many of their layers show it. Only a style's
-      // value is a stack: a content value that happens to hold `layers` is walked as any other.
+/**
+ * The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. In a
+ * tree's nodes (`nodes`), a node's background layers in its style rules are one use of each picture they show, however
+ * many of their layers show it (see isBackgroundPath); any other value holding a list called `layers` is walked as any.
+ */
+function valueUses(root: unknown, out = new Map<string, number>(), nodes = false): Map<string, number> {
+  const walk = (v: unknown, path: (string | number)[]) => {
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i]));
+    else if (nodes && isBackgroundImageValue(v) && isBackgroundPath(path.slice(1))) {
       for (const id of backgroundAssetIds(v)) out.set(id, (out.get(id) ?? 0) + 1);
     } else if (v && typeof v === 'object') {
       countUse(out, v);
-      for (const [k, x] of Object.entries(v)) walk(x, k);
+      for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
     }
   };
-  walk(root);
+  walk(root, []);
   return out;
 }
 
 /** The assets a tree uses: its values' (valueUses), and each library SVG an icon of it shows (#2112, see iconTokenPlaces). */
 function treeUses(state: ProjectState, nodes: NodeTree['nodes']): Map<string, number> {
-  const out = valueUses(nodes);
+  const out = valueUses(nodes, undefined, true);
   for (const n of Object.values(nodes)) iconTokenPlaces(n, (id) => out.set(id, (out.get(id) ?? 0) + 1), state);
   return out;
 }

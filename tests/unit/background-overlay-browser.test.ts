@@ -144,8 +144,8 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     return { page, errors };
   }
 
-  /** The top layer's preset picker ("Start from"), and what it names. */
-  const preset = (page: Page) => page.getByLabel('Start from', { exact: true }).first();
+  /** The top layer's preset picker ("Start from", named for its layer), and what it names. */
+  const preset = (page: Page) => page.getByLabel(/: start from$/).first();
   const presetText = (page: Page) => preset(page).evaluate((el) => (el as unknown as Picker).selectedOptions[0].text);
   const swatch = (page: Page) => page.getByRole('button', { name: /^Background layers: Color, / });
   const saved = (page: Page) => page.evaluate<BackgroundImageValue[]>('window.__saved');
@@ -183,7 +183,7 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
       await page.context().close();
     }
     const { page } = await open({ layers: [HERO] });
-    expect(await page.getByLabel('Start from', { exact: true }).count()).toBe(0);
+    expect(await page.getByLabel(/: start from$/).count()).toBe(0);
     expect(await swatch(page).count()).toBe(0);
     // The picture alone: nothing painted over it.
     expect(await thumb(page, 0)).not.toContain('gradient');

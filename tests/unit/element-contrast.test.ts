@@ -1629,5 +1629,10 @@ describe('text over background layers with no picture (#4602)', () => {
     // Black on black, cut to its letters: the page shows black letters on white.
     const s = page([text('n_t', 'Sail with us', { base: { color: '#000000', background: '#000000', backgroundClip: 'text' } as never })]);
     expect(contrast(s).map((d) => d.code)).not.toContain(LOW);
+    // The same, cut to its letters only in a narrow container: what it reads isn't known.
+    const narrow = page([
+      text('n_t', 'Sail with us', { base: { color: '#000000', background: '#000000' }, 'cq-narrow': { backgroundClip: 'text' } } as never)
+    ]);
+    expect(contrast(narrow).map((d) => d.code)).not.toContain(LOW);
   });
 });

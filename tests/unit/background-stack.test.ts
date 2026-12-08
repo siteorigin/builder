@@ -318,6 +318,8 @@ describe('background clip', () => {
     expect(rest).toContain('-webkit-background-clip: text');
     expect(rest).toContain('background-clip: text');
     expect(rest).toContain('--so-bg-clip-all: text');
+    // Registered so a box or link inside never takes the heading's clip.
+    expect(css).toContain("@property --so-bg-clip-all {\n\tsyntax: '*';\n\tinherits: false;\n}");
     // The hover's background shorthand resets the clip; the rule paints it again from the element's own.
     const hover = css.slice(css.indexOf(`.${pageNodeClass('n_title')}:where(:hover)`));
     const body = hover.slice(0, hover.indexOf('\n}'));
@@ -450,6 +452,11 @@ describe('review cases (#4602)', () => {
     const s = studio();
     (home(s).nodes.n_band as unknown as Record<string, unknown>).content = { layers: [], cover: { assetId: 'a_dots', alt: 'Dots' } };
     expect(assetUsages(s).a_dots).toBe(1);
+    // Even under a name a style takes: only a style rule's value is background layers.
+    (home(s).nodes.n_band as unknown as Record<string, unknown>).content = {
+      backgroundImage: { layers: [], cover: { assetId: 'a_dots', alt: 'Dots' } }
+    };
+    expect(assetUsages(s).a_dots).toBe(1);
   });
 
   it('asks the library of a design only for the pictures its layers show', () => {
@@ -515,6 +522,7 @@ describe('review cases (#4602)', () => {
     const css = generateSiteCss(s);
     expect(ruleOf(css, 'n_link')).toContain('--so-bg-clip-all: text');
     const hover = css.slice(css.indexOf(`.${pageNodeClass('n_link')}:where(:hover)`));
-    expect(hover.slice(0, hover.indexOf('\n}'))).toMatch(/background: [^;]+;[\s\S]*background-clip: var\(--so-bg-clip-all/);
+    // Only the link's own clip: never a box's layer clips around it.
+    expect(hover.slice(0, hover.indexOf('\n}'))).toMatch(/background: [^;]+;[\s\S]*background-clip: var\(--so-bg-clip-all, border-box\);/);
   });
 });

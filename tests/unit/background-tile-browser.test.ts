@@ -423,7 +423,7 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
   });
 
   it('sets the tile and its width, keeps the focus for Cover, and refuses a width it cannot save', async () => {
-    const fill = page.getByLabel('Fill', { exact: true });
+    const fill = page.getByLabel('Background layers: Picture: fill', { exact: true });
     const width = page.getByRole('textbox', { name: 'Background layers: Picture: width in pixels' });
     const focus = page.getByRole('group', { name: 'Focus', exact: true });
     await fill.waitFor();
