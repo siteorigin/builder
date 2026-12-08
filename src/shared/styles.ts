@@ -3,6 +3,7 @@ import { normalSettings } from './font-features';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, backgroundLonghands, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
+import { canonicalTransform, isOperand, isOriginValue, isTransformValue, isZero, transformCss, transformError } from './transforms';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
 import { parseRatioPair } from './ratio';
@@ -10,6 +11,7 @@ import type {
   ComponentDefinition,
   ContainerScope,
   FilterValue,
+  TransformValue,
   ResponsiveScope,
   ResponsiveStyles,
   StyleScope,
@@ -50,7 +52,9 @@ export type StyleValueKind =
   | 'area'
   | 'fontFeatures'
   | 'fontVariations'
-  | 'clipPath';
+  | 'clipPath'
+  | 'transform'
+  | 'origin';
 
 export interface StylePropDef {
   id: string;
@@ -142,7 +146,6 @@ export const CURSORS: ReadonlyArray<{ value: string; label: string; group: (type
 ];
 /** Browsers only transform boxes: an inline run of text has none of its own. */
 const INLINE_NOTE = ' Plain inline text, such as a link inside a sentence, does not move.';
-const TRANSFORM_ORIGINS = ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'];
 
 /** The most tracks a column-size list can make, and the most rows an item can span. */
 export const MAX_GRID_TRACKS = 12;
@@ -981,13 +984,54 @@ export const STYLE_PROPS: StylePropDef[] = [
     description: `Degrees clockwise; negative turns it the other way.${INLINE_NOTE}`
   },
   {
+    id: 'transform',
+    label: 'Transforms',
+    group: 'motion',
+    kind: 'transform',
+    advanced: true,
+    description: `Moves, scales, rotates and skews it in turn, in two or three dimensions, without moving anything around it. Perspective gives a turn about X or Y its depth.${INLINE_NOTE}`
+  },
+  {
     id: 'transformOrigin',
-    label: 'Turn and scale from',
+    label: 'Transform origin',
+    group: 'motion',
+    kind: 'origin',
+    advanced: true,
+    placeholder: '50% 50%',
+    description: 'The point it rotates, scales and skews around, across and down its own box.'
+  },
+  {
+    id: 'backfaceVisibility',
+    label: 'Back face',
     group: 'motion',
     kind: 'enum',
     advanced: true,
-    description: 'The point it rotates and scales around.',
-    options: TRANSFORM_ORIGINS.map((value) => ({ value, label: value.replace(/^./, (c) => c.toUpperCase()) }))
+    placeholder: 'visible',
+    description: 'Hidden makes it disappear while it is turned away from the viewer, as the back of a flipping card.',
+    options: [
+      { value: 'visible', label: 'Visible' },
+      { value: 'hidden', label: 'Hidden' }
+    ]
+  },
+  {
+    id: 'perspective',
+    label: 'Children perspective',
+    group: 'motion',
+    kind: 'length',
+    advanced: true,
+    placeholder: '800px',
+    options: [{ value: 'none', label: 'None' }],
+    description:
+      'How far the viewer stands from what sits inside it, so children turned in 3D share one depth: smaller is deeper. 0 is none.'
+  },
+  {
+    id: 'perspectiveOrigin',
+    label: 'Children perspective origin',
+    group: 'motion',
+    kind: 'origin',
+    advanced: true,
+    placeholder: '50% 50%',
+    description: 'Where the viewer looks from at the children, across and down this box.'
   },
   {
     id: 'transition',
@@ -1081,13 +1125,13 @@ export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter(
  * What an element's own hover and keyboard focus may set besides: a shift or scale, which moves the element as drawn
  * and nothing around it (a card lifted on hover, a picture zoomed). A press keeps to how it looks.
  */
-export const OWN_STATE_MOTION_PROPS: readonly string[] = ['translateX', 'translateY', 'scale'];
+export const OWN_STATE_MOTION_PROPS: readonly string[] = ['translateX', 'translateY', 'scale', 'transform'];
 /**
  * What a group state (the group around it hovered or focused) may set besides: a shift, scale or turn, which moves the
  * element as drawn and nothing around it (a card's arrow nudged along). Where it turns and scales from, and how the
  * change is animated, stay on the resting style.
  */
-export const GROUP_STATE_EXTRA_PROPS: readonly string[] = ['translateX', 'translateY', 'scale', 'rotate'];
+export const GROUP_STATE_EXTRA_PROPS: readonly string[] = ['translateX', 'translateY', 'scale', 'rotate', 'transform'];
 export const GROUP_STATE_STYLE_PROPS: readonly string[] = [...STATE_STYLE_PROPS, ...GROUP_STATE_EXTRA_PROPS];
 const HOVER_FOCUS_STYLE_PROPS: readonly string[] = [...STATE_STYLE_PROPS, ...OWN_STATE_MOTION_PROPS];
 const STATE_STYLE_PROP_SET = new Set(STATE_STYLE_PROPS);
@@ -1125,7 +1169,7 @@ export function stateStyleError(prop: string, state?: StyleState | null): string
 const inWords = (items: readonly string[]): string =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 /** What an element's own hover, focus, press or selection may style, in words for the agent's instructions. */
-export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift and scale it`;
+export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift, scale and transform it`;
 /** The values an enum style property takes, for the agent's instructions: "ease, ease-out ... or overshoot", or with `last` ", " a plain list. */
 export function styleOptionWords(id: string, last = ' or '): string {
   const values = (STYLE_PROP_MAP[id]?.options ?? []).map((o) => o.value);
@@ -1208,7 +1252,18 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
   // How an item sits inside a grid or stack parent.
   const child = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', ...INSET_SIDES, 'zIndex', 'float', 'clear'];
-  const motion = ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing'];
+  const motion = [
+    'translateX',
+    'translateY',
+    'scale',
+    'rotate',
+    'transform',
+    'transformOrigin',
+    'backfaceVisibility',
+    'transition',
+    'transitionDuration',
+    'transitionEasing'
+  ];
   const end = [...motion, 'hidden', 'customCss'];
   // A picture that drifts inside its frame: an image's own crop, or a box's background image.
   const drifting = [...motion, 'parallax', 'hidden', 'customCss'];
@@ -1316,6 +1371,9 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
         'textAlign',
         ...boxAppearance,
         ...placed,
+        // A box's children can share one depth to turn in.
+        'perspective',
+        'perspectiveOrigin',
         ...drifting
       ];
     default:
@@ -1369,7 +1427,7 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   if (!part || !part.styleControls?.length) return part?.styleControls;
   const node = def.tree && Object.hasOwn(def.tree.nodes, part.nodeId) ? def.tree.nodes[part.nodeId] : undefined;
-  const list = columned(withRadiusCorners(part.styleControls), node, partId, partId === 'container' && isSection(def));
+  const list = withTransforms(columned(withRadiusCorners(part.styleControls), node, partId, partId === 'container' && isSection(def)));
   const after = (list: string[], prop: string, add: string) => {
     const at = list.indexOf(prop);
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
@@ -1394,6 +1452,18 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   // to (`so_px`, see the generator's codeFrameKind).
   if (node?.kind === 'image') return clipped(list.includes('aspectRatio') ? after(pictured, 'objectPosition', 'parallax') : pictured);
   return node?.kind === 'element' ? clipped(after(pictured, 'backgroundImage', 'parallax')) : pictured;
+}
+
+/**
+ * A part that offers a shift, scale or turn offers the transform stack after them too (#4600): it moves the part as
+ * drawn the same way, in 3D as well, with the origin it turns about and whether its back shows, so a flip can be made.
+ */
+function withTransforms(list: string[]): string[] {
+  const at = Math.max(...['translateX', 'translateY', 'scale', 'rotate', 'transform'].map((p) => list.lastIndexOf(p)));
+  if (at < 0) return list;
+  // With what a turn in 3D needs to read as one: where it turns about, and whether its back shows.
+  const extra = ['transform', 'transformOrigin', 'backfaceVisibility'].filter((p) => !list.includes(p));
+  return [...list.slice(0, at + 1), ...extra, ...list.slice(at + 1)];
 }
 
 /**
@@ -1647,6 +1717,7 @@ export function tokenRefCss(ref: StyleTokenRef): string {
 export function canonicalStyleValue(v: StyleValue): StyleValue {
   if (isBackgroundImageValue(v)) return backgroundImageError(v, isScrim) ? v : canonicalBackgroundImage(v);
   if (isFilterValue(v)) return filterError(v, isStrictColor) ? v : canonicalFilter(v);
+  if (isTransformValue(v)) return transformError(v) ? v : canonicalTransform(v);
   if (typeof v !== 'object' || v === null || typeof v.token !== 'string') return v;
   // A malformed link (another key, a strength out of range) is left as it is, so it never compares equal to a good one.
   if (
@@ -2573,6 +2644,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   // A picture is named by its library asset, never by a token or an address.
   if (def.kind === 'media') return backgroundImageError(value, isScrim);
   if (def.kind === 'filter') return filterError(value, isStrictColor);
+  if (def.kind === 'transform') return transformError(value);
   if (def.kind === 'clipPath') return clipPathError(value);
   if (typeof value === 'object' && value !== null) {
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
@@ -2625,6 +2697,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         : `${def.label} must be one of: ${def.options!.map((o) => o.value).join(', ')}.`;
     case 'ratio':
       return s === 'auto' || parseRatioPair(s) ? null : `${def.label} must be auto, or two numbers above zero such as 16/9.`;
+    case 'origin':
+      return typeof value === 'string' && isOriginValue(s)
+        ? null
+        : `${def.label} must be two percentages across and down its box, each 0 to 100, such as "50% 50%" for the middle or "0% 0%" for the top left corner.`;
     case 'focus':
       return typeof value === 'string' && isFocusValue(s)
         ? null
@@ -2642,6 +2718,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         return isTranslate(s)
           ? null
           : `"${s.slice(0, 40)}" is not a valid shift. Use 0 or one length such as -4px, 0.5rem or 10%, at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}% either way.`;
+      if (propId === 'perspective')
+        return s === 'none' || isOperand(s, 'perspective')
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid perspective. Use a length such as 800px or 50rem, 0 or none for none, or one calc() or var().`;
       if (propId === 'backdropBlur')
         return isBackdropBlur(s)
           ? null
@@ -2732,6 +2812,9 @@ const CHECKED_AT_OUTPUT = new Set([
   'scale',
   'rotate',
   'transformOrigin',
+  'backfaceVisibility',
+  'perspective',
+  'perspectiveOrigin',
   'transition',
   'transitionDuration',
   'transitionEasing',
@@ -2781,6 +2864,8 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
 export function styleToCss(propId: string, raw: StyleValue): string[] {
   // A list, not a token link: read whole, so a hand-edited document with one bad layer writes nothing.
   if (propId === 'filter') return filterError(raw, isStrictColor) ? [] : [`filter: ${filterCss(raw as FilterValue)}`];
+  // The same for a transform stack: its self perspective first, then each layer showing, or none.
+  if (propId === 'transform') return transformError(raw) ? [] : [`transform: ${transformCss(raw as TransformValue)}`];
   // A shape is written as it is stored, canonical; one a hand-edited document holds outside the grammar writes nothing.
   if (propId === 'clipPath') {
     const css = canonicalClipPath(raw);
@@ -3036,6 +3121,13 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`rotate: ${Number(value)}deg`];
     case 'transformOrigin':
       return [`transform-origin: ${v}`];
+    case 'perspectiveOrigin':
+      return [`perspective-origin: ${v}`];
+    case 'backfaceVisibility':
+      return [`backface-visibility: ${v}`];
+    case 'perspective':
+      // Zero is no perspective, which CSS writes as none.
+      return [`perspective: ${isZero(v, 'perspective') ? 'none' : v}`];
     case 'underlineReveal':
       // A line in the text's own colour, painted at the foot of the text and grown across it, so it draws in where a
       // transition animates background-size. It wraps with the text, and the usual underline gives way to it.
@@ -3091,7 +3183,7 @@ export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
  */
 export const MOTION_OK_QUERY = '(prefers-reduced-motion: no-preference)';
 /** The style properties that move an element as drawn, which a state applies only under MOTION_OK_QUERY. */
-export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 'translateY', 'scale', 'rotate']);
+export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 'translateY', 'scale', 'rotate', 'transform']);
 
 /**
  * Declarations one style property needs for visitors who ask for reduced motion, at zero specificity: a transition

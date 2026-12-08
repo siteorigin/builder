@@ -113,7 +113,9 @@ export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; ste
  * can show it early), without moving the box the observer watches; coming in starts the entrance afresh, after its
  * stagger delay. (Delaying the waiting animation itself would send it back to before its start, which ends it.) Lift
  * and scale animate `transform`, which the editor's own shift, scale and turn styles (`translate`, `scale`, `rotate`)
- * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once. A heading
+ * never use, so a moved card lands where it was placed. A transform stack of the design's own (#4600) is: those two
+ * entrances add theirs to it, ending on nothing added, so a turned or flipped card keeps its turn throughout instead of
+ * starting flat (a card turned away, its back face hidden, would otherwise flash in face on). Keyboard focus inside shows an element at once. A heading
  * whose words the observer split (`data-appear-words`) does not fade itself: each word rises and fades in after its own
  * delay, as an inline block (a transform needs one) only while it does, so the heading lays out as written before and
  * after. One whose lines the observer set apart (`data-appear-lines`) holds each line in a block of its own, as tall as
@@ -133,9 +135,9 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
 ${appearTimingCss(speed)}
 @keyframes so-appear-wait { from, to { opacity: 0; } }
 @keyframes so-appear-fade { from { opacity: 0; } }
-@keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
-@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }
-@keyframes so-appear-scale { from { transform: scale(0.96); } }
+@keyframes so-appear-lift { from { transform: translateY(1.25rem); } to { transform: translateY(0); } }
+@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } to { transform: translateY(0); } }
+@keyframes so-appear-scale { from { transform: scale(0.96); } to { transform: scale(1); } }
 @keyframes so-appear-settle { from { transform: scale(1.03); } }
 ${REVEAL_KEYFRAMES}
 @keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
@@ -143,9 +145,9 @@ ${REVEAL_KEYFRAMES}
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-  [data-appear="lift"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-lift; }
+  [data-appear="lift"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-lift; animation-composition: replace, add; }
   [data-appear="lift"][data-appear-from="above"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-drop; }
-  [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; }
+  [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; animation-composition: replace, add; }
   .so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`).join('\n')}
   [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }

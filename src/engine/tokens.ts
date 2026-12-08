@@ -9,6 +9,7 @@ import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
 import { backgroundPaints, isBackgroundImageValue } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
+import { isTransformValue, transformTexts } from '@shared/transforms';
 import { buttonOnlyIds, buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
 
@@ -213,10 +214,11 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   for (const d of Object.values(state.components))
     if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
   const styles = (rs: unknown, place: string) => {
-    // A background layer's colour or gradient and a drop shadow's colour are CSS text too, inside their values.
+    // A background layer's colour or gradient, a drop shadow's colour and a transform's axes are CSS text too, inside their values.
     for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>))
       for (const x of Object.values(sc ?? {})) {
         if (isFilterValue(x)) for (const color of filterColors(x)) add(place, color);
+        else if (isTransformValue(x)) for (const text of transformTexts(x)) add(place, text);
         else if (isBackgroundImageValue(x)) for (const paint of backgroundPaints(x)) add(place, paint);
         else add(place, x);
       }

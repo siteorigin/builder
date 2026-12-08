@@ -3082,7 +3082,7 @@ describe('selection tools', () => {
       'active'
     ]);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
-    expect(tool?.description).toContain('hover and focus may also shift and scale it');
+    expect(tool?.description).toContain('hover and focus may also shift, scale and transform it');
     expect(tool?.description).not.toContain('groupHover');
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
@@ -3644,9 +3644,10 @@ describe('selection tools', () => {
     // widths (#4598): 3 over the limit before it measured (3618), 8 allowed; and for the text column properties with a
     // sentence of guidance (#4526): 71 measured, 75 allowed; and for background layers in place of the one picture, with
     // a picture's, a gradient's and a color's fields, and background clip among the style properties (#4602), its
-    // descriptions trimmed: 7 over the limit, 15 allowed.
+    // descriptions trimmed: 7 over the limit, 15 allowed; and for the transform stack, its origins, perspective and
+    // back face among the style properties, with the shape of a stack's layers (#4925): 154 over the limit before it measured (3867), 155 allowed.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155
     );
   });
 });

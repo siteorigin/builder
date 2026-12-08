@@ -31,9 +31,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * among the style properties (#4523), and to 4112 (4104 measured) with the four offsets, float and clear in place of one
  * offset (#4869) to 4120 with a grid's Row sizes and Extra column widths (#4598), to 4194 with the text column
  * properties and their guidance (#4526), and to 4202 with background layers in place of one picture and background clip
- * among the style properties (#4602, 5 measured over the 4120 before it).
+ * among the style properties (#4602, 5 measured over the 4120 before it), and to 4370 (4362 measured) with the
+ * transform stack, its origins, perspective and back face (#4925).
  */
-export const SMALL_OVERHEAD_TOKENS = 4202;
+export const SMALL_OVERHEAD_TOKENS = 4370;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
@@ -152,11 +153,12 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * About what the instructions, the full set of page tools and the editor context take before the messages: a hosted
  * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
  * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest). It grew from 34_816 to
- * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602).
+ * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602), and to
+ * 35_104 (35_096 measured) with the transform stack, its origins, perspective and back face (#4925).
  */
-export const FULL_OVERHEAD_TOKENS = 34_944;
-/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602). */
-export const SITE_OVERHEAD_TOKENS = 86_016;
+export const FULL_OVERHEAD_TOKENS = 35_104;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925). */
+export const SITE_OVERHEAD_TOKENS = 86_736;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(

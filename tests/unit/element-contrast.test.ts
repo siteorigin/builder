@@ -166,6 +166,14 @@ describe('text whose own colours disappear into its background (#1489)', () => {
       text('n_t', undefined, { base: { position: 'absolute' } })
     ]);
     expect(contrast(s)).toEqual([]);
+    // So may text a transform stack moves (#4600); not one whose every layer is hidden, which moves nothing.
+    const stacked = (hidden: boolean) =>
+      page([
+        el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']),
+        text('n_t', undefined, { base: { transform: { transforms: [{ kind: 'move', x: '0px', y: '40px', z: '0px', hidden }] } } })
+      ]);
+    expect(contrast(stacked(false))).toEqual([]);
+    expect(contrast(stacked(true)).map((d) => d.nodeId)).toEqual(['n_t']);
     // An inset shadow paints over the card's background.
     s = page([el('n_card', { base: { background: CARD, color: ACCENT, shadow: 'inset 0 0 0 1000px #000' } }, ['n_t']), text('n_t')]);
     expect(contrast(s)).toEqual([]);

@@ -390,6 +390,9 @@ describe('where Image focus is offered', () => {
       'radius',
       ...RADIUS_CORNERS,
       'scale',
+      'transform',
+      'transformOrigin',
+      'backfaceVisibility',
       'transition',
       'transitionDuration',
       'transitionEasing'
@@ -401,6 +404,9 @@ describe('where Image focus is offered', () => {
       'radius',
       ...RADIUS_CORNERS,
       'scale',
+      'transform',
+      'transformOrigin',
+      'backfaceVisibility',
       'transition',
       'transitionDuration',
       'transitionEasing'

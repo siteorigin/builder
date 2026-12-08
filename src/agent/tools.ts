@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
+import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
 import { MAX_POLYGON_POINTS, MIN_POLYGON_POINTS } from '@shared/clip-path';
 import { MAX_AREA_TRACKS } from '@shared/grid-areas';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
@@ -4084,6 +4085,10 @@ function valueHint(p: StylePropDef): string {
   if (p.group !== 'motion') return '';
   if (p.id === 'parallax')
     return ' (an image cropped to a frame, or a box whose backgroundImage fills it: the picture drifts gently inside its frame as the page scrolls, in CSS alone; "subtle" suits most, "standard" a hero or banner; "none" turns a design\'s off; resting styles only, never a state)';
+  if (p.kind === 'transform')
+    return `: {"transforms": up to ${MAX_TRANSFORM_LAYERS}, applied in order, "perspective": optional distance such as "800px", written first}, each {"kind": move, scale, rotate or skew, "x", "y", "z" (not skew)} as CSS text: move lengths ("12px", "10%"), scale factors ("1.1", z "1" when flat), rotate and skew angles ("30deg"); a calc() or var() also; "hidden": true keeps a layer unapplied, and {"transforms": []} turns off one set elsewhere. Hover, focus and group states may set it`;
+  if (p.kind === 'origin') return ' ("X% Y%" across and down its own box, each 0 to 100; "50% 50%" is the middle)';
+  if (p.id === 'perspective') return ' (on a box: a length such as "800px" for its children turned in 3D; 0 or "none" for none)';
   if (p.id === 'translateX' || p.id === 'translateY')
     return ` (0 or one length such as "-4px": at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or em, or ${TRANSLATE_LIMITS['%']}% either way)`;
   if (p.kind === 'number') return ` (${p.integer ? 'whole number ' : ''}${p.min} to ${p.max}${p.unit ? ` ${p.unit}` : ''})`;

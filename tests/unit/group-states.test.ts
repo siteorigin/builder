@@ -92,8 +92,8 @@ describe('group states in the style map', () => {
     expect(parseStyleScopeKey('base:group')).toBeNull();
   });
 
-  it('may also shift, scale and turn the element; its own hover and focus only shift and scale it, and a press neither', () => {
-    for (const p of ['translateX', 'translateY', 'scale', 'rotate']) {
+  it('may also shift, scale, turn and transform the element; its own hover and focus only shift, scale and transform it, and a press none', () => {
+    for (const p of ['translateX', 'translateY', 'scale', 'rotate', 'transform']) {
       expect(isStateStyleProp(p, 'groupHover'), p).toBe(true);
       expect(isStateStyleProp(p, 'groupFocus'), p).toBe(true);
       expect(isStateStyleProp(p, 'hover'), p).toBe(p !== 'rotate');

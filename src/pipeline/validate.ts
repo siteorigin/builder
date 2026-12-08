@@ -2881,7 +2881,11 @@ const GRAMMAR_PROPS = new Set([
   'columnWidth',
   'columnRuleStyle',
   'columnRuleWidth',
-  'multicolSpan'
+  'multicolSpan',
+  'transformOrigin',
+  'backfaceVisibility',
+  'perspective',
+  'perspectiveOrigin'
 ]);
 
 /**
@@ -2994,8 +2998,9 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           }
           continue;
         }
-        // A clip shape is text in its own grammar, never a site style: a link or anything else writes nothing.
-        if (prop === 'clipPath' && !isStylePropRef(v)) {
+        // A clip shape is text in its own grammar, and a transform stack a value of its own, never a site style: a link
+        // or anything else writes nothing.
+        if ((prop === 'clipPath' || prop === 'transform') && !isStylePropRef(v)) {
           const invalid = validateStyleValue(prop, v as StyleValue);
           if (invalid)
             out.push({

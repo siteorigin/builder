@@ -42,6 +42,7 @@ import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
+import { isTransformValue, transformTexts } from '@shared/transforms';
 import { canonicalClipPath } from '@shared/clip-path';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
@@ -413,7 +414,7 @@ function tokenRef(property: string, v: StyleValue): string | null {
 function isStyleValue(v: unknown): v is StyleValue {
   if (typeof v === 'string' || typeof v === 'boolean') return true;
   if (typeof v === 'number') return Number.isFinite(v);
-  if (isBackgroundImageValue(v) || isFilterValue(v)) return true;
+  if (isBackgroundImageValue(v) || isFilterValue(v) || isTransformValue(v)) return true;
   if (!v || typeof v !== 'object' || Array.isArray(v) || typeof (v as { token?: unknown }).token !== 'string') return false;
   const keys = Object.keys(v);
   return keys.length === 1 || (keys.length === 2 && typeof (v as { alpha?: unknown }).alpha === 'number');
@@ -476,8 +477,9 @@ function prepare(
   }
   // CSS text naming a site style's variable (or one of a text style's metrics): only a style there was when copied,
   // and is no longer, is missing.
-  if (typeof v === 'string')
-    for (const [, name] of v.matchAll(CSS_VAR_RE)) {
+  // A transform's axes are CSS text too.
+  for (const text of typeof v === 'string' ? [v] : isTransformValue(v) ? transformTexts(v) : [])
+    for (const [, name] of text.matchAll(CSS_VAR_RE)) {
       const metric =
         known.copied.has(name) || !name.startsWith('--so-text-')
           ? undefined

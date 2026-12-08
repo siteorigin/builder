@@ -757,7 +757,7 @@ describe('motion rows in the inspector (#351)', () => {
     expect(shown('transformOrigin', undefined, { tablet: { scale: 1.05 } }, undefined, 'phone')).toBe(false);
     // Under All sizes a rotation set for one size counts: an origin set for all sizes applies to it there.
     expect(shown('transformOrigin', { tablet: { rotate: 4 } }, undefined)).toBe(true);
-    expect(shown('transformOrigin', undefined, { base: { transformOrigin: 'top left' } })).toBe(true);
+    expect(shown('transformOrigin', undefined, { base: { transformOrigin: '0% 0%' } })).toBe(true);
     // Offered on its own, with nothing here to scale or rotate it, it is the control.
     expect(shown('transformOrigin', undefined, undefined, ['transformOrigin'])).toBe(true);
   });

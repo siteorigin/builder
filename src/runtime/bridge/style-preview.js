@@ -86,6 +86,12 @@ const STYLE_PREVIEW_PROPS = new Set([
   'border-end-start-radius',
   'border-end-end-radius',
   'box-shadow',
+  // A transform stack dragged in the Inspector, and its origins and perspective (#4600).
+  'transform',
+  'transform-origin',
+  'backface-visibility',
+  'perspective',
+  'perspective-origin',
   // A link's or button's colours, which it paints from (the generator's restingDecls).
   '--so-btn-fg',
   '--so-btn-bg',
@@ -110,10 +116,11 @@ const STYLE_LONGHANDS = {
 };
 /**
  * The longest value a pick may show: a clip shape's polygon of 24 points, written out, runs past the usual 300, and so
- * can a gradient of many stops.
+ * can a gradient of many stops, and a stack of several transforms in 3D.
  */
 const STYLE_VALUE_MAX = {
   'clip-path': 400,
+  transform: 1200,
   background: 1000,
   'background-image': 1000,
   '--so-btn-bg': 1000,
