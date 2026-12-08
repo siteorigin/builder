@@ -34,6 +34,7 @@ import { propertiesHash } from '@shared/ops';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
+import { CUSTOM_DIR } from '@shared/component-paths';
 import {
   MAX_PROPERTIES,
   codePropsSync,
@@ -965,6 +966,7 @@ export function ComponentSourceEditor({
                     problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
                     onAddPackage={addPackage.can ? (name) => void addPackage.add(name) : undefined}
                     manifest={manifest}
+                    completeFor={src.path}
                     handle={editor}
                   />
                 ) : src ? (
@@ -1548,6 +1550,7 @@ export function NewCodeComponentModal() {
                   problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
                   onAddPackage={addPackage.can ? (name) => void addPackage.add(name) : undefined}
                   manifest={manifest}
+                  completeFor={`${CUSTOM_DIR}/New.svelte`}
                   handle={editor}
                 />
               )

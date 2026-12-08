@@ -4,6 +4,7 @@
  */
 import { useRef, useState } from 'react';
 import { api, useStore } from '../store';
+import { staleProjectIndex } from './project-index';
 
 /** A package being added, or what came of it. */
 export type AddingPackage = { name: string; working: boolean; ok?: boolean; message?: string };
@@ -31,8 +32,7 @@ export function useAddPackage(onAdded?: (name: string) => void): AddPackage {
       // Worked out and applied as reviewed (#4634): the quick action is the author's own ask, so there is nothing to look over.
       const id = `add-package-${name}`;
       const reviewed = await api.project.reviewPackageChange({ add: name }, opening, id);
-      const r =
-        reviewed.ok && reviewed.review ? await api.project.applyPackageChange(opening, reviewed.review.token, id) : reviewed;
+      const r = reviewed.ok && reviewed.review ? await api.project.applyPackageChange(opening, reviewed.review.token, id) : reviewed;
       ok = r.ok;
       setAdding({ name, working: false, ok, message: r.message ?? (ok ? `Added “${name}”.` : 'Nothing was changed.') });
     } catch (e) {
@@ -40,7 +40,11 @@ export function useAddPackage(onAdded?: (name: string) => void): AddPackage {
     } finally {
       working.current = false;
     }
-    if (ok) onAdded?.(name);
+    if (ok) {
+      // The code editors' completions offer the packages package.json declares: they list them again.
+      staleProjectIndex();
+      onAdded?.(name);
+    }
     return ok;
   };
   return { can: can && !!opening, adding, add };

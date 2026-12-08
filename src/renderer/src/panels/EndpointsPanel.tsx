@@ -539,6 +539,7 @@ export function EndpointsPanel({ frame }: { frame?: (parts: EndpointParts) => Re
             check={(text) => checkEndpoint(text, open.language)}
             checkKey={JSON.stringify(declared)}
             label={`${open.file} source`}
+            completeFor={open.file}
             height="320px"
             readOnly={readOnly}
             locked={saving || deleting || creating || !!pending}

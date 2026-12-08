@@ -18,6 +18,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
+import { closeCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
@@ -30,7 +31,9 @@ import { api } from '../store';
 import { codeHighlight } from '../lib/code-highlight';
 import { Spinner } from './ui';
 import { Tooltip } from './Tooltip';
-import { codeIntel, dismissCodeIntel, dismissCompletion, quietHover, type CodeIntelAsker } from './code-intel';
+import { codeIntel, dismissCodeIntel, dismissCompletion, editorCompletions, quietHover, type CodeIntelAsker } from './code-intel';
+import { projectCompletions, type ProjectHints } from './project-completions';
+import { useProjectIndex } from '../lib/project-index';
 import { intelFindings } from '../lib/code-intel';
 
 /** Severity glyphs for the gutter, drawn as masks so they take the theme's colour: a round mark for an error, a
@@ -136,6 +139,24 @@ const theme = EditorView.theme({
   // Shown dimmed while it is asked for again: Enter and Tab do nothing until the new list comes.
   '&.cm-editor .cm-tooltip-autocomplete-disabled > ul > li[aria-selected]': { backgroundColor: 'var(--hover)' },
   '.cm-completionIcon': { width: '1.2em', paddingRight: '4px', opacity: '0.75' },
+  // A variable that comes to a colour shows it (#4629), ringed so a pale one still reads on the list.
+  '.cm-swatch': {
+    display: 'inline-block',
+    width: '10px',
+    height: '10px',
+    marginRight: '6px',
+    verticalAlign: '-1px',
+    borderRadius: '2px',
+    background: 'var(--swatch)',
+    boxShadow: 'inset 0 0 0 1px var(--border-strong)'
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section': {
+    padding: '4px 10px 2px',
+    fontFamily: 'var(--font)',
+    fontSize: '11px',
+    color: 'var(--text-3)',
+    borderBottom: 'none'
+  },
   '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '600' },
   '.cm-completionDetail': { marginLeft: '12px', fontStyle: 'normal', fontFamily: 'var(--font)', fontSize: '11px', color: 'var(--text-3)' },
   '.cm-tooltip.cm-completionInfo': { padding: '0', maxWidth: '420px' },
@@ -347,7 +368,8 @@ export function CodeEditor({
   checked = language === 'svelte' || !!check,
   inDialog = true,
   wrapScope,
-  intel
+  intel,
+  completeFor
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -400,9 +422,21 @@ export function CodeEditor({
    * editor completes names, shows types and signatures, and checks the text as it is typed with it, in place of `check`.
    */
   intel?: CodeIntelAsker;
+  /**
+   * The project path the text is saved at, or will be (#4629): given, the editor completes the site's CSS variables,
+   * the classes of the code and of the site's stylesheets, and the files and packages an import may name, read from
+   * that path's folder.
+   */
+  completeFor?: string;
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
   const smart = !readOnly && !!intel;
+  const completing = !readOnly && !!completeFor;
+  const index = useProjectIndex(completing);
+  const hints = useRef<ProjectHints | null>(null);
+  /** A path asked for before the project's files were read: where the caret was, to ask again once they are. */
+  const missed = useRef<EditorState | null>(null);
+  hints.current = completing && completeFor ? { index, importer: completeFor, missed: (s) => (missed.current = s) } : null;
   const live = !readOnly && (checked || smart);
   const asker = useRef(intel);
   asker.current = intel;
@@ -552,7 +586,14 @@ export function CodeEditor({
           message: d.message,
           renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message),
           ...(callbacks.current.onAddPackage && missingPackageOf(d.message)
-            ? { actions: [{ name: `Add “${missingPackageOf(d.message)}”`, apply: () => callbacks.current.onAddPackage?.(missingPackageOf(d.message) as string) }] }
+            ? {
+                actions: [
+                  {
+                    name: `Add “${missingPackageOf(d.message)}”`,
+                    apply: () => callbacks.current.onAddPackage?.(missingPackageOf(d.message) as string)
+                  }
+                ]
+              }
             : {})
         }));
         const items = found
@@ -580,7 +621,9 @@ export function CodeEditor({
             key: 'Escape',
             run: (v: EditorView) => {
               // What code intelligence has open is put away first (#4628), the completion list before anything, so
-              // Escape never acts on code it is covering; then an open diagnostic or type.
+              // Escape never acts on code it is covering; then an open diagnostic or type. A path waiting on the
+              // project's files is forgotten too, so the list put away is not brought back when they arrive.
+              missed.current = null;
               if (dismissCompletion(v)) return true;
               if (hasHoverTooltips(v.state)) {
                 v.dispatch({ effects: [closeHoverTooltips, quietHover] });
@@ -654,6 +697,14 @@ export function CodeEditor({
         // The gutter is there in read-only code too, so code starts at the same column in every view.
         lintGutter(),
         ...(live ? [svelteLint] : []),
+        ...(smart || completing
+          ? [
+              editorCompletions({
+                project: completing ? projectCompletions(() => hints.current, { typescript: smart }) : undefined,
+                ask: smart ? () => asker.current : undefined
+              })
+            ]
+          : []),
         ...(smart ? [codeIntel(() => asker.current)] : []),
         EditorView.updateListener.of((u) => {
           if (u.focusChanged) {
@@ -692,7 +743,7 @@ export function CodeEditor({
       resize.disconnect();
       view.current?.destroy();
     };
-  }, [readOnly, smart]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readOnly, smart, completing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Replace the document when the value changes from outside (revert, reload, a repaired save).
   useEffect(() => {
@@ -707,8 +758,25 @@ export function CodeEditor({
   }, [value]);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: lockSlot.current.reconfigure(EditorState.readOnly.of(!!readOnly || !!locked)) });
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ effects: lockSlot.current.reconfigure(EditorState.readOnly.of(!!readOnly || !!locked)) });
+    // A list open as the save starts would still take a click: it is put away with the lock.
+    if (locked) closeCompletion(v);
   }, [readOnly, locked]);
+
+  // The project's index changed (a file added, a stylesheet read): a list on screen is asked for again, so it never
+  // keeps filtering what was there before.
+  // A path asked for while they were still being read is asked again once they are, if nothing has moved since.
+  useEffect(() => {
+    const v = view.current;
+    const waiting = missed.current;
+    if (index.ready) missed.current = null;
+    if (!v || !completing) return;
+    if (completionStatus(v.state) === 'active') startCompletion(v);
+    else if (index.ready && waiting && waiting.doc === v.state.doc && waiting.selection.eq(v.state.selection) && v.hasFocus)
+      startCompletion(v);
+  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A property added, renamed or removed changes what the code is held to: check it again.
   const linted = useRef(manifestKey);

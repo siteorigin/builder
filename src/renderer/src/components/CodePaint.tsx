@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { EditorState } from '@codemirror/state';
 import { enterEdit, matchRanges, parseCode, tokenRanges, type CodeRange, type FieldLanguage } from '../lib/code-field-language';
 import type { CodeFieldSupport } from './ui';
+import { FieldCompletions } from './FieldCompletions';
 
 /** A line of a field of code and the space above the first (.code-input in primitives.css). */
 const LINE = 18;
@@ -144,3 +145,5 @@ const support = (language: FieldLanguage): CodeFieldSupport => ({
 
 export const htmlField = support('html');
 export const cssField = support('css');
+/** The site's Custom CSS: CSS that completes the site's variables and classes as it is typed (#4629). */
+export const customCssField: CodeFieldSupport = { ...cssField, complete: (input) => <FieldCompletions input={input} /> };
