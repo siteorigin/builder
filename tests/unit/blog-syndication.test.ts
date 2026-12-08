@@ -130,6 +130,28 @@ describe('the RSS feed', () => {
     expect(xml.match(/<guid isPermaLink="false">/g)).toHaveLength(3);
   });
 
+  it('writes one escaped creator per credit, in the byline’s order (#4338)', () => {
+    const { state } = seoSite();
+    const s = run(
+      state,
+      { type: 'author.create', authorId: 'au_sam1', name: 'Sam <Lee>', slug: 'sam' } as EditOperation,
+      { type: 'author.create', authorId: 'au_ana1', name: 'Ana  Ruiz', slug: 'ana' } as EditOperation,
+      create('en_joint', 'Joint kiln report', {
+        publishedAt: '2026-12-01',
+        authors: [{ authorId: 'au_sam1' }, { credit: 'the Harbour & Trust' }, { authorId: 'au_ana1' }]
+      })
+    );
+    const { xml } = feedOf(s);
+    const item = /<item>((?:(?!<\/item>)[\s\S])*?Joint kiln report[\s\S]*?)<\/item>/.exec(xml)![1];
+    expect([...item.matchAll(/<dc:creator>([^<]*)<\/dc:creator>/g)].map((m) => m[1])).toEqual([
+      'Sam &lt;Lee&gt;',
+      'the Harbour &amp; Trust',
+      'Ana Ruiz'
+    ]);
+    // No comma-joined byline as one creator any more.
+    expect(xml).not.toContain('<dc:creator>Sam &lt;Lee&gt;, ');
+  });
+
   it('summarizes a post without an excerpt from the start of its text, in the feed and in llms.txt alike', () => {
     const { state } = seoSite();
     const sentence = 'The kiln was loaded on Friday and opened again on Monday morning. ';
