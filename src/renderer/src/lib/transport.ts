@@ -48,6 +48,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   // On-device dictation (#4535): this computer's microphone and models, whichever project is shown.
   'dictation:models',
   'dictation:event',
+  // The AI model bundled with the app (#4996), on this computer whichever project is shown.
+  'ai:bundledModel',
   'remote:state',
   'remote:changed',
   'remote:reload',

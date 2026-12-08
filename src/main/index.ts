@@ -190,6 +190,9 @@ import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED } from './image-describer';
 import { createAutoAlt } from './auto-alt';
+import { createBundledModel } from './bundled-model';
+import { createPersonalizer } from './personalize';
+import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setReopenRecords } from './project/reopen-record';
@@ -1180,6 +1183,14 @@ controller.autoAlt = autoAlt;
 const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
 
 /**
+ * The model bundled with the app (#128): unavailable until the process that runs it attaches itself. Personalize with
+ * AI (#4996) drafts with it alone, while AI features are on.
+ */
+const bundledModel = createBundledModel();
+bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
+const personalizer = createPersonalizer({ model: bundledModel, aiOn: async () => !(await aiFeaturesOff()) });
+
+/**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
  * asked for, while marks are on (scripts/perf/README.md, the `aiEdit` scenario); the adapter itself when they are off.
  */
@@ -1802,6 +1813,7 @@ function registerIpc() {
       aiFeaturesOn = false;
       for (const test of cloudTestAborts) test.abort();
       imageDescriber.stopAll();
+      personalizer.stopAll();
       // A SiteOrigin AI session being issued stops, and the token in memory is forgotten.
       siteOriginSession().reset();
       // A guest's own request on the host's AI stops with it: nothing more is asked of a provider on its behalf.
@@ -3410,6 +3422,21 @@ function registerIpc() {
   // Which model a bulk run of descriptions would use (#4266): it opens the model as a description would, and sends nothing.
   // A model that has become available since (a local server started) takes new pictures for automatic alt text (#4269).
   handle('ai:describerChoice', () => autoAlt.ask());
+  handle('ai:bundledModel', () => bundledModel.status());
+  // A quick brief's draft for a new starter's home page (#4996): it changes nothing, and the editor writes what it keeps.
+  handle('ai:personalize', async (request: PersonalizeRequest): Promise<PersonalizeResult> => {
+    if (aiJournal && !aiJournal.admit()) return { ok: false, reason: 'failed', message: AI_TURNS_SPENT };
+    const session = controller.session;
+    const opening = request.opening;
+    if (!session || controller.quitting || opening !== controller.openingKey)
+      return { ok: false, reason: 'cancelled', message: 'The project was closed before the draft was written.' };
+    return personalizer.draft(
+      session,
+      request,
+      () => !controller.quitting && controller.session === session && controller.openingKey === opening
+    );
+  });
+  handle('ai:cancelPersonalize', (requestId: string) => personalizer.cancel(requestId));
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {

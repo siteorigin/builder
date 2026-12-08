@@ -36,6 +36,7 @@ import {
   restorePlan
 } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
+import { readPersonalizeRecord } from '@shared/personalize';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
 import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
 import { Welcome } from './Welcome';
@@ -629,6 +630,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     sampleKeep: null,
     sampleReview: null,
     firstSteps: readFirstSteps(local.firstSteps),
+    personalize: readPersonalizeRecord(local.personalize),
     conversation: null,
     pagePlaces,
     selection: placeOn(snap.state, pagePlaces, pageId),

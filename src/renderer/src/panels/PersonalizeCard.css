@@ -1,0 +1,94 @@
+/* Personalize with AI (PersonalizeCard.tsx): at the canvas's foot, over the page. Offered and done, it is a canvas notice
+   (Canvas.css); taken up, the brief opens on the same surface, a little wider, with its two questions, a line that says
+   what is happening or why nothing was written, and its one action. */
+@layer components {
+  .personalize {
+    display: contents;
+  }
+  /* A long site name wraps rather than running into Start. */
+  .personalize-offer .canvas-notice-more {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* The brief never takes the canvas: its questions scroll under the heading, with Close in reach, and its action and
+     status stay at its foot. */
+  .personalize-card {
+    width: min(400px, 100%);
+    max-height: min(440px, 55vh);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .personalize-head,
+  .personalize-problem,
+  .personalize-actions {
+    flex: none;
+  }
+  .personalize-body {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .personalize-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .personalize-head > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--accent-text);
+  }
+  .personalize-head h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .personalize-lead {
+    margin: 0;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .personalize-question {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .personalize-question > span {
+    font-weight: 500;
+  }
+  .personalize-question .textarea {
+    resize: none;
+  }
+  .personalize-problem {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    min-height: 20px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .personalize-problem:empty {
+    display: none;
+  }
+  .personalize-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+}

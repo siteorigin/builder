@@ -1,0 +1,483 @@
+/**
+ * Personalize with AI's card (#4996), in a real browser with the real store: it is offered on a new starter's home page
+ * only once the AI model bundled with the app is ready; the brief asks two questions and sends them, with the project
+ * name's opening and revision, to that model alone (ai.personalize); the draft is written as one edit against that
+ * revision, then said as drafted on this computer with Undo and Preview; a model that isn't ready, a failed draft and a
+ * project that moved on keep the answers for a retry; and Close puts the card away for good.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
+import { personalizeTarget, type PersonalizeRecord, type PersonalizeRequest, type PersonalizeResult } from '@shared/personalize';
+import type { ProjectState } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://personalize.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+const NAME = 'Kestrel Coffee Roasters';
+const THEME = JSON.stringify(findTheme(createStarterState('business', NAME, false).site.themeId)).replace(/</g, '\\u003c');
+const DRAFT = {
+  eyebrow: 'Small-batch coffee roasters',
+  heading: 'Fresh coffee, roasted every week',
+  lead: 'We roast single-origin beans for home brewers and local cafés.',
+  primaryLabel: 'Get in touch'
+};
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks([window.__theme]);',
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PersonalizeCard } from ${src('renderer/src/panels/PersonalizeCard')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  'window.useStore = useStore;',
+  "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
+  'window.show = (state, record) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(state, 1), pageId: state.site.homePageId, personalize: record }));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(PersonalizeCard)));",
+  '};',
+  // The project moving on, as main's next snapshot would say.
+  'window.moveOn = () => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision: s.revision + 1 } }); };',
+  // Main's snapshot after an apply or undo: its revision and History's entries.
+  'window.publish = (revision, entries) => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision, history: { ...s.history, entries } } }); };'
+].join('\n');
+
+/** The app's bridge: the bundled model's status and drafts answered from the test, edits and the workspace recorded. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => Promise.resolve(undefined)
+  });
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, landApply: null, undoAnswer: { ok: true, revision: 3 } };
+  // A cancel is only recorded: a reply that comes after it anyway is the test's to send.
+  const ai = new Proxy({
+    bundledModel: () => Promise.resolve(window.t.status),
+    personalize: (request) => new Promise((resolve) => { window.t.requests.push(request); window.t.answer = resolve; }),
+    cancelPersonalize: (id) => { window.t.cancels.push(id); return Promise.resolve(true); }
+  }, { get: (o, key) => (key in o ? o[key] : any('ai.' + String(key))) });
+  const project = new Proxy({
+    apply: (batch, opts) => {
+      window.t.applied.push({ batch, opts });
+      const result = { ok: true, revision: 2, entryId: 'e1', results: [] };
+      if (!window.t.applyLater) return Promise.resolve(result);
+      return new Promise((resolve) => { window.t.landApply = () => resolve(result); });
+    },
+    saveLocalState: (state, key) => { window.t.saved.push({ state, key }); return Promise.resolve(); },
+    undoEntry: (id, key) => { window.t.undone.push({ id, key }); return Promise.resolve(window.t.undoAnswer); }
+  }, { get: (o, key) => (key in o ? o[key] : any('project.' + String(key))) });
+  const on = (channel, cb) => { (window.t.listeners[channel] ??= []).push(cb); return () => {}; };
+  window.emit = (channel, payload) => { for (const cb of window.t.listeners[channel] ?? []) cb(payload); };
+  const root = any('');
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'on' ? on : root[key]) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'personalize-card',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The card did not bundle');
+  return chunk.code;
+}
+
+interface T {
+  requests: PersonalizeRequest[];
+  cancels: string[];
+  applied: Array<{
+    batch: { operations: Array<{ type: string; prop: string; value: unknown }>; expectedRevision?: number };
+    opts: { label: string };
+  }>;
+  saved: Array<{ state: { personalize?: PersonalizeRecord }; key: string }>;
+  undone: Array<{ id: string; key: string }>;
+}
+
+describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let state: ProjectState;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    state = createStarterState('business', NAME, false);
+    context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const show = (record: PersonalizeRecord | null = null, s: ProjectState = state) =>
+    page.evaluate(([s, r]) => (globalThis as unknown as { show(s: unknown, r: unknown): void }).show(s, r), [
+      s as unknown,
+      record
+    ] as const);
+  const model = (status: { state: string }) =>
+    page.evaluate((s) => (globalThis as unknown as { emit(c: string, p: unknown): void }).emit('ai:bundledModel', s), status);
+  const t = () => page.evaluate<T>('window.t');
+  const answer = (r: PersonalizeResult) =>
+    page.evaluate((r) => (globalThis as unknown as { t: { answer(r: unknown): void } }).t.answer(r), r);
+  const offer = () => page.getByRole('group', { name: 'Personalize with AI' });
+  const brief = () => page.getByRole('form', { name: 'Personalize with AI' });
+  const fill = async () => {
+    await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).fill('We roast coffee for cafés and home brewers');
+    await page.getByRole('textbox', { name: 'What should visitors do next?' }).fill('Order a bag of beans');
+  };
+  const draftButton = () => page.getByRole('button', { name: 'Draft my home page' });
+  const ok = (): PersonalizeResult => ({ ok: true, draft: DRAFT, target: personalizeTarget(state, { eyebrow: true })!, revision: 1 });
+  const publish = (revision: number, entries: Array<{ id: string; applied: boolean }>) =>
+    page.evaluate(([r, e]) => (globalThis as unknown as { publish(r: number, e: unknown): void }).publish(r, e), [
+      revision,
+      entries
+    ] as const);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState(p), patch);
+  /** The card's own line of status (the live region says the same to a screen reader). */
+  const line = (text: string | RegExp) => page.locator('.personalize-problem').filter({ hasText: text }).count();
+  const drafted = () => page.locator('.personalize-done strong').filter({ hasText: 'Drafted on this computer' }).count();
+
+  it('is offered once the bundled model is ready, and writes the draft as one edit against the revision it was asked for', async () => {
+    await show();
+    // Unavailable (no bundled model on this computer yet): nothing is offered.
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'warming' });
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'ready' });
+    await expect.poll(() => offer().count()).toBe(1);
+    expect(await offer().textContent()).toContain(`Write your home page’s opening for ${NAME}.`);
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect.poll(() => brief().count()).toBe(1);
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    const [sent] = (await t()).requests;
+    expect(sent).toMatchObject({
+      opening: 'w',
+      revision: 1,
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans'
+    });
+    expect(await line('Drafting on this computer…')).toBe(1);
+    // The answers are kept for a retry, in this project's workspace.
+    expect((await t()).saved.at(-1)).toEqual({
+      state: { personalize: { doing: 'We roast coffee for cafés and home brewers', next: 'Order a bag of beans' } },
+      key: 'w'
+    });
+    await answer(ok());
+    await expect.poll(async () => (await t()).applied.length).toBe(1);
+    const [{ batch, opts }] = (await t()).applied;
+    expect(opts.label).toBe('Personalize with AI');
+    expect(batch.expectedRevision).toBe(1);
+    expect(batch.operations.map((op) => [op.type, op.prop, op.value])).toEqual([
+      ['instance.setProp', 'eyebrow', DRAFT.eyebrow],
+      ['instance.setProp', 'heading', DRAFT.heading],
+      ['instance.setProp', 'lead', DRAFT.lead],
+      ['instance.setProp', 'primaryLabel', DRAFT.primaryLabel]
+    ]);
+    await expect.poll(drafted).toBe(1);
+    // Drafted: not offered again on reopening, while the answers stay for Undo's brief.
+    expect((await t()).saved.at(-1)?.state.personalize).toEqual({
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans',
+      drafted: true
+    });
+    await publish(2, [{ id: 'e1', applied: true }]);
+    expect(await page.getByRole('button', { name: 'Preview your site' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await t()).undone).toEqual([{ id: 'e1', key: 'w' }]);
+    // Asked, not yet undone: the card waits for History to say so.
+    expect(await brief().count()).toBe(0);
+    await publish(3, [{ id: 'e1', applied: false }]);
+    // Undone: the brief is back with its answers, to try again, its first question focused.
+    await expect.poll(() => brief().count()).toBe(1);
+    expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order a bag of beans');
+    await expect
+      .poll(() => page.evaluate<string>("document.activeElement?.closest('label')?.textContent ?? ''"))
+      .toContain('What do you do, and for whom?');
+    expect((await t()).saved.at(-1)?.state.personalize).toEqual({
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans'
+    });
+    // Redone: the draft is back, and so is its notice.
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true });
+    // History dropping the entry as it grows is no Undo: the words are still on the page, and the card offers no
+    // Undo it can no longer do.
+    await publish(5, []);
+    await expect.poll(() => page.getByRole('button', { name: 'Undo' }).count()).toBe(0);
+    expect(await drafted()).toBe(1);
+  });
+
+  it('follows a Redo from History after a retry that came to nothing', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(2, [{ id: 'e1', applied: true }]);
+    // Undone from History, then a second draft that fails.
+    await publish(3, [{ id: 'e1', applied: false }]);
+    await expect.poll(() => brief().count()).toBe(1);
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await answer({ ok: false, reason: 'failed', message: 'The draft could not be read.' });
+    await expect.poll(() => line(/could not be read/)).toBe(1);
+    // Redone from History: the first draft is back, and so is its notice.
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true });
+  });
+
+  it('says so when the model fails to open though it reports itself ready', async () => {
+    await show();
+    // A status main never sends is no model.
+    await model({ state: 'yes' });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'ready', model: 42 } as { state: string });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer isn’t ready, so nothing was sent.' });
+    await expect.poll(() => line(/isn’t ready, so nothing was sent/)).toBe(1);
+    // Ready heard just before the reply, with no render between: still said.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await model({ state: 'warming' });
+    // Rendered warming first, so only the status heard can tell the reply the model is ready.
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { emit(c: string, p: unknown): void; t: { answer(r: unknown): void } };
+      w.emit('ai:bundledModel', { state: 'ready' });
+      w.t.answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer isn’t ready, so nothing was sent.' });
+    });
+    await expect.poll(() => line(/isn’t ready, so nothing was sent/)).toBe(1);
+    await page.waitForTimeout(100);
+    expect(await line(/isn’t ready, so nothing was sent/)).toBe(1);
+  });
+
+  it('follows a Redo from History while a retry is drafting, and stops the retry', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(2, [{ id: 'e1', applied: true }]);
+    await publish(3, [{ id: 'e1', applied: false }]);
+    await expect.poll(() => brief().count()).toBe(1);
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    const retry = (await t()).requests[1].requestId;
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).cancels).toEqual([retry]);
+    // Its reply, if it comes, writes nothing.
+    await answer(ok());
+    await page.waitForTimeout(100);
+    expect((await t()).applied).toHaveLength(1);
+    expect(await drafted()).toBe(1);
+  });
+
+  it('keeps its Undo when History refuses it, and offers Preview your site', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await page.evaluate(() => {
+      (globalThis as unknown as { t: { undoAnswer: unknown } }).t.undoAnswer = {
+        ok: false,
+        error: { code: 'CONFLICT', message: 'A later edit is in the way.' }
+      };
+    });
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await t()).undone.length).toBe(1);
+    await expect.poll(() => page.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).toBe(null);
+    expect(await drafted()).toBe(1);
+    await page.getByRole('button', { name: 'Preview your site' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { useStore: { getState(): { mode: string } } }).useStore.getState().mode))
+      .toBe('preview');
+    expect((await t()).saved.at(-1)?.state).toEqual({ personalize: { closed: true } });
+  });
+
+  it('keeps the answers when the model isn’t ready or the draft fails, and writes nothing over a project that moved on', async () => {
+    await show({ doing: 'We roast coffee', next: 'Order beans' });
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    // The answers kept from before are there.
+    expect(await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).inputValue()).toBe('We roast coffee');
+    // The model warms up again: the brief stays, says so, and sends nothing.
+    await model({ state: 'warming' });
+    await expect.poll(() => line(/getting ready/)).toBe(1);
+    expect(await draftButton().getAttribute('aria-disabled')).toBe('true');
+    // aria-disabled keeps it in the tab order, so a press still reaches it: it sends nothing.
+    await draftButton().click({ force: true });
+    expect((await t()).requests).toHaveLength(0);
+    await model({ state: 'ready' });
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await model({ state: 'warming' });
+    await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer stopped before it finished.' });
+    await expect.poll(() => line(/stopped before it finished/)).toBe(1);
+    expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order beans');
+    // Ready again: a wait that was only for the model is no longer said.
+    await draftButton().click({ force: true });
+    await expect.poll(() => line(/getting ready/)).toBe(1);
+    await model({ state: 'ready' });
+    await expect.poll(() => line(/getting ready/)).toBe(0);
+    // A draft that comes back after the project moved on is not written.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await page.evaluate('window.moveOn()');
+    await answer(ok());
+    await expect.poll(() => line(/home page changed while the draft was written/)).toBe(1);
+    expect((await t()).applied).toHaveLength(0);
+  });
+
+  it('cancels a draft under way, whose reply then writes nothing, and closes for good', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    const id = (await t()).requests[0].requestId;
+    await expect.poll(async () => (await t()).cancels).toEqual([id]);
+    // The reply comes anyway: it is dropped.
+    await answer(ok());
+    await page.waitForTimeout(100);
+    expect((await t()).applied).toHaveLength(0);
+    expect(await brief().count()).toBe(1);
+    // Closed while a second draft is under way: that one is stopped too, and its reply writes nothing.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    const second = (await t()).requests[1].requestId;
+    await page.getByRole('button', { name: 'Close Personalize with AI' }).click();
+    await expect.poll(() => brief().count()).toBe(0);
+    await expect.poll(async () => (await t()).cancels).toEqual([id, second]);
+    await answer(ok());
+    await page.waitForTimeout(100);
+    expect((await t()).applied).toHaveLength(0);
+    expect((await t()).saved.at(-1)?.state).toEqual({ personalize: { closed: true } });
+  });
+
+  it('can’t be cancelled once the draft is on its way to the project', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await page.evaluate(() => {
+      (globalThis as unknown as { t: { applyLater: boolean } }).t.applyLater = true;
+    });
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(async () => (await t()).applied.length).toBe(1);
+    expect(await line('Writing the draft into your home page…')).toBe(1);
+    expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Close Personalize with AI' }).count()).toBe(0);
+    await page.evaluate(() => (globalThis as unknown as { t: { landApply(): void } }).t.landApply());
+    await expect.poll(drafted).toBe(1);
+  });
+
+  it('offers answers kept from an earlier opening again, though the site has changed, unless they were drafted with', async () => {
+    const edited = structuredClone(state);
+    edited.site.name = 'Renamed';
+    await show({ doing: 'We roast coffee', next: 'Order beans' }, edited);
+    await model({ state: 'ready' });
+    await expect.poll(() => offer().count()).toBe(1);
+    await set({ personalize: { doing: 'We roast coffee', next: 'Order beans', drafted: true } });
+    await expect.poll(() => offer().count()).toBe(0);
+  });
+
+  it('is not offered once closed, on a site whose hero was changed, or away from the home page', async () => {
+    await show({ closed: true });
+    await model({ state: 'ready' });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await set({ personalize: null });
+    await expect.poll(() => offer().count()).toBe(1);
+    // Another of the starter's pages shown: the card waits for the home page.
+    const other = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
+    await set({ pageId: other });
+    await expect.poll(() => offer().count()).toBe(0);
+    // A site whose hero the author has already changed is not offered it.
+    const edited = structuredClone(state);
+    const home = edited.pages[edited.site.homePageId];
+    (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.lead = 'Our own words.';
+    await page.evaluate(
+      (s) =>
+        (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore.setState({
+          pageId: s.site.homePageId,
+          snapshot: {
+            ...(globalThis as unknown as { useStore: { getState(): { snapshot: object } } }).useStore.getState().snapshot,
+            state: s
+          }
+        }),
+      edited as unknown as ProjectState
+    );
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+  });
+});
