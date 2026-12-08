@@ -92,6 +92,8 @@ export interface FrameCollapse {
 /** The most children a stack's gap handles are placed between, and the most rows a grid's are. */
 export const MAX_LAYOUT_ITEMS = 50;
 const MAX_COLUMNS = 12;
+/** The most columns the grid around a selected item reports: a grid that matches the site's has the site's (#4902). */
+const MAX_CELL_COLUMNS = 24;
 
 /**
  * The selected box's layout, in frame pixels, as its gap, max width and column handles need it. `box` is its
@@ -191,7 +193,7 @@ const placedIn = (v: unknown, n: number): [number, number] | null =>
 export function cellOf(v: unknown): FrameCell | null {
   if (!v || typeof v !== 'object') return null;
   const r = v as Record<string, unknown>;
-  const cols = tracksOf(r.cols, MAX_COLUMNS);
+  const cols = tracksOf(r.cols, MAX_CELL_COLUMNS);
   const rows = tracksOf(r.rows, MAX_LAYOUT_ITEMS);
   if (!cols || !rows) return null;
   const col = placedIn(r.col, cols.length);

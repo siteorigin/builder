@@ -525,7 +525,8 @@ function gridCell(el, s, box, parent, ps) {
     (v === 'left' && ps.direction !== 'rtl') ||
     (v === 'right' && ps.direction === 'rtl');
   const rtl = ps.direction === 'rtl';
-  const cols = placeTracks(trackSizes(ps.gridTemplateColumns, 12), usedGap(ps.columnGap, w), x, x + w, packed(ps.justifyContent), rtl);
+  // Up to 24: a grid that matches the site's (#4902) has as many columns as the site.
+  const cols = placeTracks(trackSizes(ps.gridTemplateColumns, 24), usedGap(ps.columnGap, w), x, x + w, packed(ps.justifyContent), rtl);
   const rowGap = usedGap(ps.rowGap, setHeight(parent) ? h : null);
   const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;

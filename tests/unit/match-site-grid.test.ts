@@ -16,8 +16,8 @@ import {
   STYLE_PROP_MAP,
   VIEWPORT_PRESETS,
   gridTemplateShares,
+  gridCapCss,
   parseGridTemplate,
-  styleFallbackCss,
   styleToCss,
   validateStyleValue,
   wideOnlyStyle
@@ -27,7 +27,8 @@ import { GRID_COLUMNS, GRID_GUTTER, SITE_GRID_PRESET, siteGridColumnsAt } from '
 import { siteColumns } from '../../src/renderer/src/lib/column-grid';
 
 const SIZES = ['phone', 'tablet', 'desktop'] as const;
-const TRACKS = 'repeat(var(--so-grid-columns-at-width, var(--so-grid-columns, 12)), minmax(0, 1fr))';
+const COUNT = 'var(--so-grid-columns-at-width, var(--so-grid-columns, 12))';
+const TRACKS = `repeat(${COUNT}, minmax(0, 1fr))`;
 
 const site = () => createStarterState('blank', 'Grid Studio', false);
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -42,16 +43,20 @@ describe('the Match site grid preset', () => {
     expect(parseGridTemplate('site')).toEqual({ css: TRACKS, fr: [] });
   });
 
-  it('writes the site’s columns, its grid gutter between them, and the count its items keep inside', () => {
+  it('writes the site’s columns and its grid gutter between them, narrowed as the column grid narrows it', () => {
     expect(styleToCss('gridTemplate', 'site')).toEqual([
       `grid-template-columns: ${TRACKS}`,
-      'column-gap: var(--so-grid-gutter, var(--so-space-lg))',
-      '--_so-grid-cap: var(--so-grid-columns-at-width, var(--so-grid-columns, 12))'
+      `column-gap: min(var(--so-grid-gutter, var(--so-space-lg)), calc((100% - ${COUNT} * 1px) / max(${COUNT} - 1, 1)))`
     ]);
-    // A grid with columns of its own starts the count again beneath its rules, so its items go where they ask.
-    expect(styleFallbackCss('gridTemplate', '1fr 2fr')).toEqual(['--_so-grid-cap: initial']);
-    expect(styleFallbackCss('columns', 3)).toEqual(['--_so-grid-cap: initial']);
-    expect(styleFallbackCss('gridTemplate', 'site')).toEqual(['--_so-grid-cap: initial']);
+  });
+
+  it('holds the grid’s items to the site’s count, and any other columns to none', () => {
+    expect(gridCapCss('gridTemplate', 'site')).toBe(`--_so-grid-cap: ${COUNT}`);
+    expect(gridCapCss('gridTemplate', '1fr 2fr')).toBe('--_so-grid-cap: initial');
+    expect(gridCapCss('columns', 3)).toBe('--_so-grid-cap: initial');
+    // Nothing for another property, or a value the stylesheet does not write.
+    expect(gridCapCss('gap', '8px')).toBeNull();
+    expect(gridCapCss('gridTemplate', 'nonsense(')).toBeNull();
   });
 
   it('applies from tablet up when set for all sizes, so phones keep their own columns', () => {
@@ -143,47 +148,56 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     await browser?.close();
   });
 
-  /** A page whose grid holds two items, styled as the site's stylesheets write them. */
-  function pageOf(state: ProjectState, grid: ResponsiveStyles, first: ResponsiveStyles, second: ResponsiveStyles = {}) {
+  type Box = { id: string; styles: ResponsiveStyles; children?: Box[] };
+  /** A page of the boxes, styled as the site's stylesheets write a page's own elements, the outer one 1000px wide. */
+  function pageOf(state: ProjectState, root: Box) {
     const home = state.pages[state.site.homePageId];
-    home.nodes.n_grid = { id: 'n_grid', kind: 'element', tag: 'div', children: ['n_a', 'n_b'], styles: grid };
-    home.nodes.n_a = { id: 'n_a', kind: 'element', tag: 'div', children: [], styles: first };
-    home.nodes.n_b = { id: 'n_b', kind: 'element', tag: 'div', children: [], styles: second };
-    home.rootIds.push('n_grid');
-    return `<style>${generateTokensCss(state)}\n${generateSiteCss(state)}</style>
-      <div id="grid" class="so-n-n_grid" style="width: 1000px"><div id="a" class="so-n-n_a"></div><div id="b" class="so-n-n_b"></div></div>`;
+    const add = (b: Box): string => {
+      home.nodes[`n_${b.id}`] = {
+        id: `n_${b.id}`,
+        kind: 'element',
+        tag: 'div',
+        children: (b.children ?? []).map((c) => `n_${c.id}`),
+        styles: b.styles
+      };
+      return `<div id="${b.id}" class="so-n-n_${b.id}">${(b.children ?? []).map(add).join('')}</div>`;
+    };
+    const markup = add(root);
+    home.rootIds.push(`n_${root.id}`);
+    return `<style>${generateTokensCss(state)}\n${generateSiteCss(state)}\n#${root.id} { width: 1000px; }</style>${markup}`;
   }
 
-  /** At each size: the grid's column count and gap, and where each item starts and ends, by line. */
-  async function laidOut(html: string) {
+  /**
+   * At each size: each named box's grid (its column count and gap) and where it sits in the grid around it, as
+   * `first-last` lines read from the tracks laid out, implicit ones too, so a column the grid adds shows.
+   */
+  const MEASURE = `(ids) => Object.fromEntries(ids.map((id) => {
+    const el = document.getElementById(id);
+    const own = getComputedStyle(el);
+    const grid = el.parentElement;
+    const g = getComputedStyle(grid);
+    const widths = g.gridTemplateColumns === 'none' ? [] : g.gridTemplateColumns.split(' ').map(parseFloat);
+    // The gap as laid out: a computed column-gap with a percentage in it is the expression, not its length.
+    const usedGap = (box, widths) => widths.length > 1 ? (box.clientWidth - widths.reduce((a, b) => a + b, 0)) / (widths.length - 1) : 0;
+    const gap = usedGap(grid, widths);
+    const starts = [], ends = [];
+    let x = 0;
+    for (const w of widths) { starts.push(x); ends.push(x + w); x += w + gap; }
+    const left = grid.getBoundingClientRect().left;
+    const r = el.getBoundingClientRect();
+    const first = starts.findIndex((at) => Math.abs(at - (r.left - left)) < 1);
+    const last = ends.findIndex((at) => Math.abs(at - (r.right - left)) < 1);
+    const mine = own.gridTemplateColumns === 'none' ? [] : own.gridTemplateColumns.split(' ').map(parseFloat);
+    return [id, { columns: mine.length, gap: Math.round(usedGap(el, mine) * 100) / 100, at: first < 0 || last < 0 ? '?' : (first + 1) + '-' + (last + 2) }];
+  }))`;
+  async function laidOut(html: string, ids: string[]) {
     const page = await browser.newPage();
     try {
       await page.setContent(html);
-      const out: Array<{ columns: number; gap: string; a: string; b: string }> = [];
+      const out: Array<Record<string, { columns: number; gap: number; at: string }>> = [];
       for (const size of SIZES) {
         await page.setViewportSize({ width: VIEWPORT_PRESETS[size], height: 800 });
-        out.push(
-          await page.evaluate(() => {
-            const grid = document.getElementById('grid')!;
-            const g = getComputedStyle(grid);
-            // Each line's x, from the tracks laid out (implicit ones too), so a column the grid adds shows.
-            const widths = g.gridTemplateColumns.split(' ').map(parseFloat);
-            const gap = parseFloat(g.columnGap) || 0;
-            const xs = [0];
-            widths.forEach((w, i) => xs.push(xs[i] + w + (i < widths.length - 1 ? gap : 0)));
-            const left = grid.getBoundingClientRect().left;
-            const line = (x: number, end: boolean) => {
-              // An item's right edge is the line less the gap after it.
-              const i = xs.findIndex((at, n) => Math.abs((end && n < widths.length ? at - gap : at) - x) < 1);
-              return i < 0 ? -1 : i + 1;
-            };
-            const lines = (id: string) => {
-              const r = document.getElementById(id)!.getBoundingClientRect();
-              return `${line(r.left - left, false)}-${line(r.right - left, true)}`;
-            };
-            return { columns: widths.length, gap: g.columnGap, a: lines('a'), b: lines('b') };
-          })
-        );
+        out.push(await page.evaluate(`(${MEASURE})(${JSON.stringify(ids)})`));
       }
       return out;
     } finally {
@@ -192,40 +206,100 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
   }
 
   it('follows the site’s count and gutter, up to 8 columns on a tablet, and stacks on a phone', async () => {
-    const html = pageOf(
-      apply(withColumns('16'), [{ type: 'token.set', tokenId: GRID_GUTTER, value: '20px' }]),
-      { base: { layout: 'grid', columns: 1, gridTemplate: 'site', gap: '8px' } },
-      {}
-    );
-    const [phone, tablet, desktop] = await laidOut(html);
-    expect(phone).toMatchObject({ columns: 1, gap: '8px' });
-    expect(tablet).toMatchObject({ columns: 8, gap: '20px' });
-    expect(desktop).toMatchObject({ columns: 16, gap: '20px' });
+    const html = pageOf(apply(withColumns('16'), [{ type: 'token.set', tokenId: GRID_GUTTER, value: '20px' }]), {
+      id: 'grid',
+      styles: { base: { layout: 'grid', columns: 1, gridTemplate: 'site', gap: '8px' } },
+      children: [{ id: 'a', styles: {} }]
+    });
+    const [phone, tablet, desktop] = (await laidOut(html, ['grid'])).map((m) => m.grid);
+    expect(phone).toMatchObject({ columns: 1 });
+    expect(tablet).toMatchObject({ columns: 8, gap: 20 });
+    expect(desktop).toMatchObject({ columns: 16, gap: 20 });
+  });
+
+  it('narrows a gutter too wide for the site’s columns, as the column grid does, so each keeps a pixel', async () => {
+    const html = pageOf(apply(withColumns('24'), [{ type: 'token.set', tokenId: GRID_GUTTER, value: '80px' }]), {
+      id: 'grid',
+      styles: { base: { layout: 'grid', gridTemplate: 'site' } },
+      children: [{ id: 'a', styles: {} }]
+    });
+    const desktop = (await laidOut(html, ['grid']))[2].grid;
+    expect(desktop.columns).toBe(24);
+    // (1000 - 24) / 23
+    expect(desktop.gap).toBeCloseTo(976 / 23, 1);
   });
 
   it('keeps an item’s start and span inside a site with fewer columns than it asks for', async () => {
-    const html = pageOf(
-      withColumns('4'),
-      { base: { layout: 'grid', gridTemplate: 'site' } },
-      { base: { columnStart: '3', columnSpan: '4' } },
-      { base: { columnStart: '6', columnSpan: '6' } }
-    );
-    for (const at of (await laidOut(html)).slice(1)) {
-      // Four columns and no more: the first runs from line 3 to the last, the second takes the last column.
-      expect(at.columns).toBe(4);
-      expect(at.a).toBe('3-5');
-      expect(at.b).toBe('4-5');
+    const html = pageOf(withColumns('4'), {
+      id: 'grid',
+      styles: { base: { layout: 'grid', gridTemplate: 'site' } },
+      children: [
+        { id: 'a', styles: { base: { columnStart: '3', columnSpan: '4' } } },
+        { id: 'b', styles: { base: { columnStart: '6', columnSpan: '6' } } },
+        { id: 'c', styles: { base: { columnSpan: '6' } } }
+      ]
+    });
+    for (const at of (await laidOut(html, ['grid', 'a', 'b', 'c'])).slice(1)) {
+      // Four columns and no more: the first runs from line 3 to the last, the second takes the last column, the
+      // third all four.
+      expect(at.grid.columns).toBe(4);
+      expect([at.a.at, at.b.at, at.c.at]).toEqual(['3-5', '4-5', '1-5']);
     }
   });
 
+  it('holds a grid of its own placed in one to the site’s columns, and lets its items go where they ask', async () => {
+    const html = pageOf(withColumns('4'), {
+      id: 'grid',
+      styles: { base: { layout: 'grid', gridTemplate: 'site' } },
+      children: [
+        {
+          id: 'inner',
+          styles: { base: { layout: 'grid', columns: 6, columnStart: '3', columnSpan: '4' } },
+          children: [{ id: 'cell', styles: { base: { columnStart: '2', columnSpan: '5' } } }]
+        }
+      ]
+    });
+    const desktop = (await laidOut(html, ['grid', 'inner', 'cell']))[2];
+    expect(desktop.grid.columns).toBe(4);
+    expect(desktop.inner).toMatchObject({ columns: 6, at: '3-5' });
+    expect(desktop.cell.at).toBe('2-7');
+  });
+
+  it('places a grid that matches the site’s as its own grid asks, and lets columns of a size’s own release its items', async () => {
+    const html = pageOf(withColumns('4'), {
+      id: 'outer',
+      styles: { base: { layout: 'grid', columns: 12 } },
+      children: [
+        {
+          id: 'grid',
+          styles: {
+            base: { layout: 'grid', gridTemplate: 'site', columnStart: '6', columnSpan: '6' },
+            desktop: { gridTemplate: '1fr 1fr 1fr 1fr 1fr 1fr' }
+          },
+          children: [{ id: 'a', styles: { base: { columnStart: '2', columnSpan: '5' } } }]
+        }
+      ]
+    });
+    const [, tablet, desktop] = await laidOut(html, ['grid', 'a']);
+    // Its own place in the twelve columns around it is not the site's to hold.
+    expect(desktop.grid).toMatchObject({ columns: 6, at: '6-12' });
+    expect(tablet.grid).toMatchObject({ columns: 4, at: '6-12' });
+    // Desktop's own six columns take the site's count away: the item spans the five it asks for.
+    expect(desktop.a.at).toBe('2-7');
+    expect(tablet.a.at).toBe('2-5');
+  });
+
   it('lets an item span as it asks in a grid with columns of its own', async () => {
-    const html = pageOf(
-      withColumns('4'),
-      { base: { layout: 'grid', columns: 12 } },
-      { base: { columnStart: '3', columnSpan: '4' } },
-      { base: { columnStart: '6', columnSpan: '6' } }
-    );
-    const [, , desktop] = await laidOut(html);
-    expect(desktop).toMatchObject({ columns: 12, a: '3-7', b: '6-12' });
+    const html = pageOf(withColumns('4'), {
+      id: 'grid',
+      styles: { base: { layout: 'grid', columns: 12 } },
+      children: [
+        { id: 'a', styles: { base: { columnStart: '3', columnSpan: '4' } } },
+        { id: 'b', styles: { base: { columnStart: '6', columnSpan: '6' } } }
+      ]
+    });
+    const desktop = (await laidOut(html, ['grid', 'a', 'b']))[2];
+    expect(desktop.grid.columns).toBe(12);
+    expect([desktop.a.at, desktop.b.at]).toEqual(['3-7', '6-12']);
   });
 });

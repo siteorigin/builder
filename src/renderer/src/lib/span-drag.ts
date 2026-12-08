@@ -5,7 +5,7 @@
  */
 import type { ElementRef, ProjectState, ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
-import { MAX_ROW_SPAN, STYLE_PROP_MAP, cascadeStyles } from '@shared/styles';
+import { MAX_GRID_TRACKS, MAX_ROW_SPAN, STYLE_PROP_MAP, cascadeStyles } from '@shared/styles';
 import type { FrameCell, FrameRect, FrameTrack } from './payload';
 import { isGridChild, withChildProps } from './grid-child';
 import { beaten, customSets, rulesAt, setsSide, type SpacingTarget } from './spacing-drag';
@@ -105,13 +105,18 @@ export function planSpan(
     [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => writes.some((p) => setsSide(r, p, null, CSS_NAMES[p])));
   if (target.everyItem && target.items && Object.values(target.items).some(cardKeeps)) return null;
   const [first, count] = rows ? cell.row : cell.col;
-  const most = edge === 'start' ? first + count - 1 : rows ? MAX_ROW_SPAN : tracks.length - first + 1;
+  // A grid that matches the site's can have more columns than a start or span can name (#4902): an item past them
+  // has no edge to drag, and a span stops at the most there can be.
+  if (!rows && first + count - 1 > MAX_GRID_TRACKS) return null;
+  const most = edge === 'start' ? first + count - 1 : rows ? MAX_ROW_SPAN : Math.min(MAX_GRID_TRACKS, tracks.length - first + 1);
   const property = edge === 'start' ? 'columnStart' : rows ? 'rowSpan' : 'columnSpan';
   // Rows are always placed by the grid (a row span writes no start); columns stay where a start line is set.
   const line = Number(shownStyles.columnStart);
   const lined = shownStyles.columnSpan !== 'full' && Number.isInteger(line) && line >= 1;
   // Not on the line its start sets (an end line in Custom CSS reverses it): a span from there is not one the page shows.
-  if (!rows && lined && line !== first) return null;
+  // A grid that matches the site's holds a start past its columns to its last (#4902): the item shows there.
+  const held = line > first && first + count - 1 === tracks.length;
+  if (!rows && lined && line !== first && !held) return null;
   const anchored = !rows && (pinStart || lined);
   return {
     edge,

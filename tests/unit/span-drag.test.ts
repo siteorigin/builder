@@ -136,6 +136,25 @@ describe('which edges a grid item gets', () => {
     expect(plan(s, grid12([4, 2]), 'end')).toMatchObject({ anchored: true, place: { first: 4, count: 2 } });
   });
 
+  it('gets its edges in a grid that matches a site of more than 12 columns, a span stopping at 12 (#4902)', () => {
+    const s = site();
+    const cols = Array.from({ length: 16 }, (_, i) => [100 + i * 50, 40] as [number, number]);
+    const cell = (col: [number, number]): FrameCell => ({ ...grid12(col), cols });
+    expect(plan(s, cell([3, 2]), 'end')).toMatchObject({ place: { first: 3, count: 2 }, most: 12 });
+    expect(plan(s, cell([10, 2]), 'end')).toMatchObject({ most: 7 });
+    // Past the lines a start can name, there is no edge to drag.
+    expect(plan(s, cell([12, 2]), 'end')).toBeNull();
+  });
+
+  it('gets its edges where a grid that matches the site’s holds its start to the last column (#4902)', () => {
+    const s = site();
+    s.style(s.item, 'columnStart', '10', 'desktop');
+    const eight = (col: [number, number]): FrameCell => ({ ...grid12(col), cols: grid12(col).cols.slice(0, 8) });
+    expect(plan(s, eight([8, 1]), 'end')).toMatchObject({ anchored: true, place: { first: 8, count: 1 } });
+    // Short of the last column, it is not the start held there.
+    expect(plan(s, eight([7, 1]), 'end')).toBeNull();
+  });
+
   it('gets none at a size other than the one shown, whichever size that is', () => {
     const s = site();
     expect(plan(s, grid12([1, 2]), 'end', 'tablet', 'phone' as never)).toBeNull();
@@ -395,7 +414,9 @@ describe('the grid around an item, as the frame reports it', () => {
     expect(cellOf({ ...report, col: [0, 1] })).toBeNull();
     expect(cellOf({ ...report, row: [1.5, 1] })).toBeNull();
     expect(cellOf({ ...report, cols: [[0, 100], [120]] })).toBeNull();
-    expect(cellOf({ ...report, cols: Array.from({ length: 13 }, (_, i) => [i * 10, 5]) })).toBeNull();
+    // As many columns as a site's grid can have, which a grid that matches it lays out (#4902), and no more.
+    expect(cellOf({ ...report, cols: Array.from({ length: 24 }, (_, i) => [i * 10, 5]) })).not.toBeNull();
+    expect(cellOf({ ...report, cols: Array.from({ length: 25 }, (_, i) => [i * 10, 5]) })).toBeNull();
     expect(cellOf({ ...report, rows: [] })).toBeNull();
     expect(cellOf({ ...report, col: [1, 0] })).toBeNull();
     expect(
