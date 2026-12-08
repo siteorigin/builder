@@ -9,7 +9,7 @@
  * app's is the generated manifest's to say, and taking the record writes and removes nothing. A digest of it kept in
  * the app's own profile says this app wrote it, so a record put in the project by anything else is never taken.
  */
-import { promises as fs } from 'node:fs';
+import { promises as fs, lstatSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { GENERATOR_VERSION, type ProjectState } from '@shared/types';
@@ -19,7 +19,8 @@ import type { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
 import { packFileInfo, readPackFile } from '../packs/files';
 import { atomicWrite, FolderPass, inBatches, safeJoin, safeJoinLooking, sha, syncDir } from './fsutil';
-import { absent, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { isMissing, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { openRegularFile, readAtMost } from '../regular-file';
 import { ownServerHook } from './server-hook';
 import { ownRouteFiles } from './page-module';
 import { type IconInput, SITE_ICON_PATHS, type SiteIconMaker, siteIconRecord } from './site-icons';
@@ -56,8 +57,9 @@ interface ReopenRecord {
   clean: Record<string, Entry>;
   /** Their preview variants, under .siteorigin/cache/dev. */
   dev: Record<string, Entry>;
-  /** The SHA-256 of the record of the app's own files the preview reads (CLEAN_HASHES), as written. */
+  /** The SHA-256 of the record of the app's own files the preview reads (CLEAN_HASHES), as written, and its length. */
   cleanHashes: string;
+  cleanHashesSize: number;
   /** Every page route module the generation made (generator/static-pages.ts), and those the project's own route files kept out. */
   pageModules: string[];
   kept: string[];
@@ -196,6 +198,9 @@ function parseRecord(text: string): ReopenRecord | null {
     typeof raw.day !== 'string' ||
     typeof raw.cleanHashes !== 'string' ||
     !HASH.test(raw.cleanHashes) ||
+    typeof raw.cleanHashesSize !== 'number' ||
+    !Number.isSafeInteger(raw.cleanHashesSize) ||
+    raw.cleanHashesSize < 0 ||
     !clean ||
     !dev ||
     !yielded ||
@@ -217,6 +222,7 @@ function parseRecord(text: string): ReopenRecord | null {
     clean,
     dev,
     cleanHashes: raw.cleanHashes,
+    cleanHashesSize: raw.cleanHashesSize,
     pageModules,
     kept,
     hook: raw.hook as string | null,
@@ -232,6 +238,50 @@ const digestFile = (dir: string) => (keeping ? join(keeping.records, `${sha(dir)
 function parseDigest(text: string | undefined): { hash: string; length: number } | null {
   const m = text === undefined ? null : /^([0-9a-f]{64}) (\d{1,12})$/.exec(text);
   return m ? { hash: m[1], length: Number(m[2]) } : null;
+}
+
+/**
+ * A file of `size` bytes as recorded, read through one handle and never more than that: its text and the handle's
+ * stamp, when it is a regular file of that size (no link at the path) that did not change while read; else null.
+ */
+async function readSized(abs: string, size: number): Promise<{ text: string; stamp: string } | null> {
+  perf.count('files.read');
+  let handle: Awaited<ReturnType<typeof openRegularFile>>['handle'];
+  try {
+    handle = (await openRegularFile(abs)).handle;
+  } catch {
+    return null;
+  }
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.size !== BigInt(size)) return null;
+    const bytes = await readAtMost(handle, size, size);
+    const after = await handle.stat({ bigint: true });
+    return bytes && stampOf(after) === stampOf(before) ? { text: bytes.toString('utf8'), stamp: stampOf(before) } : null;
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** Whether nothing at all is at `abs` now, looked at without waiting. */
+function goneNow(abs: string): boolean {
+  try {
+    return lstatSync(abs, { throwIfNoEntry: false }) === undefined;
+  } catch (e) {
+    return isMissing(e);
+  }
+}
+
+/** The stamp of what `abs` reaches now (as `lookAt` looks), looked at without waiting; null when nothing can be. */
+function stampNow(abs: string): string | null {
+  try {
+    const st = statSync(abs, { bigint: true, throwIfNoEntry: false });
+    return st ? stampOf(st) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A small file of the app's own (a record, a digest): its text, read through one handle, else undefined. */
@@ -308,8 +358,8 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   const digest = digestFile(host.dir);
   const signed = digest ? parseDigest(await readMeta(digest)) : null;
   const at = signed && ownFile(host.dir, `${local}/${REOPEN_RECORD}`);
-  const text = at && at.st.size === BigInt(signed.length) ? await readMeta(at.abs) : undefined;
-  memo.text = text !== undefined && signed && sha(text) === signed.hash ? text : null;
+  const read = at && at.st.size === BigInt(signed.length) ? await readSized(at.abs, signed.length) : null;
+  memo.text = read && signed && sha(read.text) === signed.hash ? read.text : null;
   if (memo.text === null) return false;
   const rec = parseRecord(memo.text);
   if (!rec || rec.day !== day || rec.key !== reopenKey(memo, host.state, host.absentSources, day)) return false;
@@ -317,11 +367,10 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   const clean = Object.entries(rec.clean);
   if (clean.length !== Object.keys(files).length || clean.some(([path, [hash]]) => files[path] !== hash)) return false;
   const known = (path: string) => Object.hasOwn(files, path);
-  // A kept page's preview variant stays gone, as the publication removes it.
-  for (const path of rec.kept) if (!(await absent(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
   // A file of the project's own that the publication gave way to is still there, still read as it is, and still not
   // what it generates (it would claim one that is).
   const yieldedRead: Array<{ path: string; abs: string }> = [];
+  const yieldedSeen: Array<{ abs: string; stamp: string }> = [];
   for (const [path, [hash, stamp]] of Object.entries(rec.yielded)) {
     let abs: string;
     try {
@@ -331,33 +380,33 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
     }
     const st = await lookAt(abs);
     if (st === 'missing') return false;
-    if (stamp !== null && typeof st !== 'string' && stampOf(st) === stamp) continue;
-    const there = (await host.readHash(abs)).hash;
-    if (there === null || there === hash || !HASH.test(there)) return false;
+    if (stamp !== null && typeof st !== 'string' && stampOf(st) === stamp) {
+      yieldedSeen.push({ abs, stamp });
+      continue;
+    }
+    const there = await host.readHash(abs);
+    if (there.hash === null || there.hash === hash || !HASH.test(there.hash) || there.stamp === null) return false;
     yieldedRead.push({ path, abs });
+    yieldedSeen.push({ abs, stamp: there.stamp });
   }
   // The theme's font copies are still what their pack supplies, read and checked as the publication reads them
   // (readPackFile), and held as it holds them, so the next save copies them from those bytes as it would.
-  const fonts = new Map<string, Buffer>();
-  for (const c of packFileCopies(host.state, host.generation)) {
-    if (!known(c.path)) continue;
-    if (packFileInfo(c.pack, c.file)?.sha256 !== files[c.path]) return false;
-    const bytes = await readPackFile(c.pack, c.file).catch(() => null);
-    if (!bytes) return false;
-    fonts.set(c.path, bytes);
-  }
+  const copies = packFileCopies(host.state, host.generation).filter((c) => known(c.path));
+  if (copies.some((c) => packFileInfo(c.pack, c.file)?.sha256 !== files[c.path])) return false;
+  const copied = await inBatches(copies, (c) => readPackFile(c.pack, c.file).catch(() => null));
+  if (copied.some((bytes) => !bytes)) return false;
+  const fonts = new Map(copies.map((c, i) => [c.path, copied[i]!]));
   // The icons are made from what they were, and the record of them names that drawing.
   const input = await host.siteIcons.input(host.dir, host.state);
   if (input.key !== rec.icons.key || (siteIconRecord(host.dir)?.renderer ?? null) !== rec.icons.renderer) return false;
   if (SITE_ICON_PATHS.some(known) && !(await iconsRecorded(host.dir, input, files))) return false;
-  // The record of the app's own files the preview reads: a regular file of the project's own, with no other name (the
-  // publication writes it afresh), read as it stood, as written.
+  // The record of the app's own files the preview reads: a regular file of the project's own of the length written,
+  // read as it stood, as written (as the publication finds it before leaving it as it is).
   const cleanHashesAt = `${local}/dev/${cleanHashesFile}`;
   const recordAt = ownFile(host.dir, cleanHashesAt);
-  const cleanRecord = recordAt && recordAt.st.nlink === 1n ? await readTextAt(recordAt.abs) : null;
-  perf.count('files.read');
-  if (!recordAt || !cleanRecord?.st || sha(cleanRecord.text) !== rec.cleanHashes) return false;
-  if (process.platform !== 'win32' && stampOf(cleanRecord.st) !== stampOf(recordAt.st)) return false;
+  const cleanRecord = recordAt ? await readSized(recordAt.abs, rec.cleanHashesSize) : null;
+  if (!recordAt || !cleanRecord || sha(cleanRecord.text) !== rec.cleanHashes) return false;
+  if (process.platform !== 'win32' && cleanRecord.stamp !== stampOf(recordAt.st)) return false;
   // Every generated file and preview variant: looked at together in one pass, each a regular file reached with no link
   // on the way, from the project's folder down (the cache's folders included). One whose stat is the one recorded holds
   // the recorded bytes; any other is read.
@@ -388,13 +437,18 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   const now = await fs.lstat(manifestPath, { bigint: true }).catch(() => null);
   if (!now?.isFile() || stampOf(now) !== manifest.stamp) return false;
   await syncDir(dirname(manifestPath));
-  // Looked at again with nothing awaited from here until the session is set: nothing moved on meanwhile, the project's
-  // own server hook and route files are as the publication found them (both look for files alone), every file is as
-  // first looked at (each one read is the very file read), and no folder on the way became a link.
+  // Looked at again with nothing awaited from here until the session is set: nothing moved on meanwhile, the manifest
+  // is still the file read, the project's own server hook and route files are as the publication found them (both
+  // look for files alone), a kept page's preview variant is gone (the publication removes it), the files of the
+  // project's own it gave way to are as found, every file is as first looked at (each one read is the very file read),
+  // and no folder on the way became a link.
   if (packsGeneration() !== packs || todayDate() !== day) return false;
+  if (stampNow(manifestPath) !== manifest.stamp) return false;
   if ((ownServerHook(host.dir, known(SERVER_HOOK_FILE)) ?? null) !== rec.hook) return false;
   const kept = rec.pageModules.filter((path) => ownRouteFiles(host.dir, path, known)).sort();
   if (kept.join('\0') !== [...rec.kept].sort().join('\0')) return false;
+  if (!kept.every((path) => goneNow(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
+  if (yieldedSeen.some(({ abs, stamp }) => stampNow(abs) !== stamp)) return false;
   const final = look();
   if (!final || final.some((o, i) => stampOf(o.at.st) !== stampOf(outputs[i].at.st))) return false;
   if (unproven.some(({ i }, j) => hashes[j].stamp !== stampOf(final[i].at.st))) return false;
@@ -540,6 +594,7 @@ export async function recordReopen(host: ReopenHost, p: Published): Promise<void
     clean: table(p.clean),
     dev: table(p.dev),
     cleanHashes: sha(p.cleanHashes),
+    cleanHashesSize: Buffer.byteLength(p.cleanHashes),
     pageModules: [...p.pageModules].sort(),
     kept: [...p.kept].sort(),
     hook: p.hook,

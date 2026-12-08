@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
+  linkSync,
   mkdtempSync,
   promises as fsp,
   readFileSync,
@@ -419,6 +420,13 @@ describe('reopening a settled project (#4395)', () => {
     }
   );
 
+  it('takes the record the preview reads under another name too, as the full publication leaves it', async () => {
+    const dir = await project();
+    linkSync(join(devRoot(dir), '.clean-hashes.json'), join(tmp(), 'clean-hashes.json'));
+    later(10_000);
+    expect((await open(dir)).generated).toBe(0);
+  });
+
   it('takes no record it cannot prove this app wrote, or whose icons it cannot recall', async () => {
     const dir = await project();
     const record = join(dir, '.siteorigin', 'cache', REOPEN_RECORD);
@@ -444,9 +452,12 @@ describe('reopening a settled project (#4395)', () => {
   it('keeps no record without a build to name, and takes none then', async () => {
     // One kept by a build that named itself is not taken by one that cannot.
     const kept = await project();
+    const record = readFileSync(join(kept, '.siteorigin', 'cache', REOPEN_RECORD), 'utf8');
     setReopenRecords(null);
     later(10_000);
     expect((await open(kept)).generated).toBeGreaterThan(0);
+    // Left as it is: a build that keeps none neither writes nor removes one.
+    expect(readFileSync(join(kept, '.siteorigin', 'cache', REOPEN_RECORD), 'utf8')).toBe(record);
     const dir = await project();
     expect(existsSync(join(dir, '.siteorigin', 'cache', REOPEN_RECORD))).toBe(false);
   });
