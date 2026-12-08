@@ -1,0 +1,470 @@
+import './AuthorsManager.css';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronRight, Plus, UserRound } from 'lucide-react';
+import { authorWithSlug, freeAuthorSlug, projectAuthors } from '@shared/authors';
+import type { EditOperation } from '@shared/ops';
+import type { AuthorProfile, ProjectState } from '@shared/types';
+import { checkProfileUrl } from '@shared/site-identity';
+import { validateSegment } from '@shared/routes';
+import { authorUses, offeredAuthors, removeAuthorOps } from '../lib/bylines';
+import { claimRefusals, commitOps, useStore } from '../store';
+import { Field, Modal, SwitchRow } from '../components/ui';
+import { SiteImageField } from './PropEditors';
+
+/** Save `ops` as one change, and say why it was not saved, or null once it was. */
+async function save(ops: EditOperation[], label: string, revision?: number): Promise<string | null> {
+  let why: string | undefined;
+  const r = await claimRefusals(
+    (error) => (
+      (why = error.code === 'STALE_REVISION' ? 'The project changed meanwhile. Check what changes, then try again.' : error.message),
+      true
+    ),
+    () => commitOps(ops, label, undefined, revision)
+  );
+  return r ? null : (why ?? 'It was not saved.');
+}
+
+/** How many posts credit an author, in words. */
+const creditedOn = (n: number) => (n ? `credited on ${n} ${n === 1 ? 'post' : 'posts'}` : 'credited on no post');
+
+/** Text with its first letter a capital, to open a line. */
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+type View = { kind: 'list' } | { kind: 'edit'; authorId: string | null } | { kind: 'remove'; authorId: string };
+
+/**
+ * The site's authors (#4331): the public directory posts credit, each with their name, address, role, bio, portrait,
+ * website and profiles elsewhere. An author is added, changed, retired (kept on the posts that credit them, offered
+ * for no new one) or removed, with every post crediting them credited to another author or their name written out in
+ * the same change. Only the host has it: a live session's guests never change the directory.
+ */
+export function AuthorsManager({ onClose }: { onClose: () => void }) {
+  const snap = useStore((s) => s.snapshot);
+  const opening = useRef(snap?.workspaceKey);
+  const [view, setView] = useState<View>({ kind: 'list' });
+  // Another project opened meanwhile: this one's authors are no longer what is open.
+  useEffect(() => {
+    if (snap?.workspaceKey !== opening.current) onClose();
+  }, [snap?.workspaceKey, onClose]);
+  if (!snap) return null;
+  const state = snap.state;
+  const readOnly = !!snap.readOnly;
+  const authors = projectAuthors(state);
+  const back = () => setView({ kind: 'list' });
+  if (view.kind === 'edit' && (view.authorId === null || Object.hasOwn(authors, view.authorId)))
+    return (
+      <AuthorForm
+        key={view.authorId ?? 'new'}
+        state={state}
+        author={view.authorId ? authors[view.authorId] : null}
+        readOnly={readOnly}
+        onBack={back}
+        onClose={onClose}
+        onRemove={(id) => setView({ kind: 'remove', authorId: id })}
+      />
+    );
+  if (view.kind === 'remove' && Object.hasOwn(authors, view.authorId))
+    return (
+      <RemoveAuthor
+        key={view.authorId}
+        state={state}
+        revision={snap.revision}
+        author={authors[view.authorId]}
+        onBack={() => setView({ kind: 'edit', authorId: view.authorId })}
+        onDone={back}
+        onClose={onClose}
+      />
+    );
+  const list = Object.values(authors).sort(
+    (a, b) => Number(a.retired) - Number(b.retired) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+  return (
+    <Modal
+      title="Authors"
+      subtitle="The people the site’s posts credit. Each can have a page listing their posts."
+      onClose={onClose}
+      footer={
+        <>
+          {!readOnly && (
+            <button className="btn" onClick={() => setView({ kind: 'edit', authorId: null })}>
+              <Plus aria-hidden="true" /> New author
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={onClose}>
+            Done
+          </button>
+        </>
+      }
+    >
+      {list.length ? (
+        <ul className="list authors-list" aria-label="Authors">
+          {list.map((a) => {
+            const uses = authorUses(state, a.id);
+            const n = uses.entries.length + uses.synced.length;
+            return (
+              <li key={a.id}>
+                <button className="list-item author-row" onClick={() => setView({ kind: 'edit', authorId: a.id })}>
+                  <span className="post-glyph" aria-hidden="true">
+                    <UserRound />
+                  </span>
+                  <span className="post-text">
+                    <span className="post-title">
+                      {a.name} {a.retired && <span className="badge">Retired</span>}
+                    </span>
+                    <span className="post-meta">{a.role ? `${a.role}, ${creditedOn(n)}` : sentence(creditedOn(n))}</span>
+                  </span>
+                  <ChevronRight className="content-collection-go" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="authors-empty">
+          No authors yet. Add the people who write for the site, so posts can credit them by name and each can have a page of their own.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+/** An author's details as the form holds them while they are changed. */
+interface AuthorDraft {
+  name: string;
+  slug: string;
+  role: string;
+  bio: string;
+  avatar: string | null;
+  url: string;
+  sameAs: string;
+  retired: boolean;
+}
+
+const draftOf = (a: AuthorProfile | null): AuthorDraft => ({
+  name: a?.name ?? '',
+  slug: a?.slug ?? '',
+  role: a?.role ?? '',
+  bio: a?.bio ?? '',
+  avatar: a?.avatar ?? null,
+  url: a?.url ?? '',
+  sameAs: (a?.sameAs ?? []).join('\n'),
+  retired: a?.retired ?? false
+});
+
+/** The profile addresses one per line, as the form takes them. */
+const linesOf = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** Why the draft cannot be saved as it is, by field, or null. */
+function draftProblem(state: ProjectState, d: AuthorDraft, id: string | null): { field: keyof AuthorDraft; message: string } | null {
+  const name = d.name.trim();
+  if (!name) return { field: 'name', message: 'An author needs a name.' };
+  const slug = d.slug.trim();
+  if (slug) {
+    const bad = validateSegment(slug);
+    if (bad) return { field: 'slug', message: bad };
+    const taken = authorWithSlug(projectAuthors(state), slug, id ?? undefined);
+    if (taken) return { field: 'slug', message: `The address “${slug}” is already ${taken.name}’s. Choose another.` };
+  } else if (id) return { field: 'slug', message: 'An author needs an address.' };
+  if (d.url.trim()) {
+    const url = checkProfileUrl(d.url.trim(), 'The website');
+    if (!url.ok) return { field: 'url', message: url.message };
+  }
+  for (const line of linesOf(d.sameAs)) {
+    const url = checkProfileUrl(line, `“${line.slice(0, 60)}”`);
+    if (!url.ok) return { field: 'sameAs', message: url.message };
+  }
+  return null;
+}
+
+function AuthorForm({
+  state,
+  author,
+  readOnly,
+  onBack,
+  onClose,
+  onRemove
+}: {
+  state: ProjectState;
+  author: AuthorProfile | null;
+  readOnly: boolean;
+  onBack: () => void;
+  onClose: () => void;
+  onRemove: (authorId: string) => void;
+}) {
+  const uid = useId();
+  const [draft, setDraft] = useState<AuthorDraft>(() => draftOf(author));
+  const [problem, setProblem] = useState<{ field: keyof AuthorDraft | 'save'; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof AuthorDraft>(key: K, value: AuthorDraft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setProblem((p) => (p?.field === key || p?.field === 'save' ? null : p));
+  };
+  const errorFor = (field: keyof AuthorDraft) => (problem?.field === field ? problem.message : undefined);
+  const suggestedSlug = freeAuthorSlug(projectAuthors(state), draft.name.trim() || 'author');
+
+  const submit = async () => {
+    if (readOnly || busy) return;
+    const bad = draftProblem(state, draft, author?.id ?? null);
+    if (bad) return setProblem(bad);
+    const was = draftOf(author);
+    const fields: Record<string, unknown> = {};
+    const text = (k: 'name' | 'slug' | 'role' | 'bio' | 'url') => {
+      const v = draft[k].trim();
+      if (v !== was[k].trim()) fields[k] = v || (author && k !== 'name' && k !== 'slug' ? null : undefined);
+    };
+    (['name', 'slug', 'role', 'bio', 'url'] as const).forEach(text);
+    if (draft.avatar !== was.avatar) fields.avatar = draft.avatar ?? (author ? null : undefined);
+    const profiles = linesOf(draft.sameAs);
+    if (profiles.join('\n') !== linesOf(was.sameAs).join('\n')) fields.sameAs = profiles.length ? profiles : author ? null : undefined;
+    if (draft.retired !== was.retired) fields.retired = draft.retired;
+    for (const k of Object.keys(fields)) if (fields[k] === undefined) delete fields[k];
+    if (author && !Object.keys(fields).length) return onBack();
+    const ops: EditOperation[] = [
+      (author ? { type: 'author.update', authorId: author.id, ...fields } : { type: 'author.create', ...fields }) as EditOperation
+    ];
+    // A retired author is offered for no new post: no collection keeps crediting new posts to them.
+    if (author && draft.retired && !was.retired)
+      for (const d of authorUses(state, author.id).defaults)
+        ops.push({ type: 'collection.update', collectionId: d.collectionId, defaultAuthorId: null } as EditOperation);
+    setBusy(true);
+    const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`);
+    setBusy(false);
+    if (why) setProblem({ field: 'save', message: why });
+    else onBack();
+  };
+
+  const defaults = author ? authorUses(state, author.id).defaults : [];
+  return (
+    <Modal
+      title={author ? author.name : 'New author'}
+      subtitle={author ? 'Their details as the website shows them.' : 'Someone the site’s posts can credit.'}
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          {author && !readOnly && (
+            <button className="btn btn-danger authors-remove" onClick={() => onRemove(author.id)} disabled={busy}>
+              Remove author…
+            </button>
+          )}
+          <button className="btn" onClick={onBack} disabled={busy}>
+            Back
+          </button>
+          {!readOnly && (
+            <button className="btn btn-primary" onClick={() => void submit()} disabled={busy}>
+              {author ? 'Save' : 'Add author'}
+            </button>
+          )}
+        </>
+      }
+    >
+      <form
+        className="author-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset disabled={readOnly || busy} className="author-fields">
+          <Field label="Name" error={errorFor('name')}>
+            <input className="input" value={draft.name} autoFocus maxLength={200} onChange={(e) => set('name', e.target.value)} />
+          </Field>
+          <Field label="Address" hint="The last part of their author page’s address." error={errorFor('slug')}>
+            <input
+              className="input"
+              value={draft.slug}
+              placeholder={suggestedSlug}
+              spellCheck={false}
+              onChange={(e) => set('slug', e.target.value)}
+            />
+          </Field>
+          <Field label="Role" hint="A short title, such as Editor or Staff photographer." error={errorFor('role')}>
+            <input className="input" value={draft.role} onChange={(e) => set('role', e.target.value)} />
+          </Field>
+          <div className="author-field-wide">
+            <Field label="Bio" hint="A few words about them, as plain text." error={errorFor('bio')}>
+              <textarea className="textarea" rows={3} value={draft.bio} onChange={(e) => set('bio', e.target.value)} />
+            </Field>
+          </div>
+          <div className="author-field-wide">
+            <SiteImageField title="Portrait" plain="portrait" state={state} value={draft.avatar} onChange={(id) => set('avatar', id)} />
+          </div>
+          <Field label="Website" hint="Their own site, if they have one." error={errorFor('url')}>
+            <input
+              className="input"
+              type="url"
+              value={draft.url}
+              placeholder="https://"
+              spellCheck={false}
+              onChange={(e) => set('url', e.target.value)}
+            />
+          </Field>
+          <div className="author-field-wide">
+            <Field
+              label="Profiles elsewhere"
+              hint="One address per line: social networks, Wikidata and the like."
+              error={errorFor('sameAs')}
+            >
+              <textarea
+                className="textarea"
+                rows={3}
+                value={draft.sameAs}
+                spellCheck={false}
+                onChange={(e) => set('sameAs', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="author-field-wide">
+            <SwitchRow
+              id={`${uid}-retired`}
+              checked={draft.retired}
+              onChange={(v) => set('retired', v)}
+              label="Retired"
+              hint={
+                draft.retired
+                  ? defaults.length && !author?.retired
+                    ? `Kept on the posts that credit them, and offered for no new post. New posts in ${defaults.map((d) => d.name).join(', ')} will be credited to no one.`
+                    : 'Kept on the posts that credit them, and offered for no new post.'
+                  : 'Writing for the site, so posts can credit them.'
+              }
+            />
+          </div>
+        </fieldset>
+        {problem?.field === 'save' && (
+          <p className="field-error" role="alert">
+            {problem.message}
+          </p>
+        )}
+        {/* Enter in a field saves, as the footer's button does. */}
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Removing an author: each post crediting them is credited to another author or their name written out instead, and
+ * each collection whose new posts were theirs follows, in one change with the removal. A synced collection's posts
+ * are its source's to change, so an author they credit is retired instead.
+ */
+function RemoveAuthor({
+  state,
+  revision,
+  author,
+  onBack,
+  onDone,
+  onClose
+}: {
+  state: ProjectState;
+  revision: number;
+  author: AuthorProfile;
+  onBack: () => void;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const uid = useId();
+  // What was reviewed: a change to the project meanwhile asks for the review again rather than removing on old facts.
+  const [reviewed] = useState(revision);
+  const others = offeredAuthors(state).filter((a) => a.id !== author.id);
+  const [instead, setInstead] = useState<'author' | 'written'>(others.length ? 'author' : 'written');
+  const [to, setTo] = useState(others[0]?.id ?? '');
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
+  const uses = authorUses(state, author.id);
+  const named = uses.entries.length + uses.defaults.length > 0;
+  const stale = revision !== reviewed;
+  const ops = uses.synced.length
+    ? null
+    : removeAuthorOps(state, author.id, instead === 'author' && named ? { authorId: to } : { written: true });
+  const remove = async () => {
+    if (!ops || busy || stale) return;
+    setBusy(true);
+    const refused = await save(ops, `Remove author ${author.name}`, reviewed);
+    setBusy(false);
+    if (refused) setWhy(refused);
+    else onDone();
+  };
+  const posts = uses.entries.length;
+  const where = [
+    posts ? creditedOn(posts) : '',
+    uses.defaults.length ? `the author for new posts in ${uses.defaults.map((d) => d.name).join(', ')}` : ''
+  ].filter(Boolean);
+  return (
+    <Modal
+      title={`Remove ${author.name}?`}
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <button className="btn" onClick={onBack} disabled={busy}>
+            Back
+          </button>
+          <button className="btn btn-danger-fill" onClick={() => void remove()} disabled={busy || !ops || stale}>
+            Remove author
+          </button>
+        </>
+      }
+    >
+      <div className="author-remove">
+        {uses.synced.length > 0 ? (
+          <p>
+            {uses.synced.length === 1 ? 'A post' : `${uses.synced.length} posts`} synced from an external source{' '}
+            {uses.synced.length === 1 ? 'credits' : 'credit'} {author.name}, and only the source can change{' '}
+            {uses.synced.length === 1 ? 'it' : 'them'}. Retire {author.name} instead, so they are offered for no new post.
+          </p>
+        ) : !named ? (
+          <p>No post credits {author.name}. They leave the site’s authors, and their author page goes.</p>
+        ) : (
+          <>
+            <p>
+              {author.name} is {where.join(' and ')}. Choose who takes their place there.
+            </p>
+            <fieldset className="author-instead" disabled={busy}>
+              <legend className="sr-only">Who takes their place</legend>
+              {others.length > 0 && (
+                <label className="author-instead-choice">
+                  <input type="radio" name={`${uid}-instead`} checked={instead === 'author'} onChange={() => setInstead('author')} />
+                  <span>Credit another author</span>
+                  <select
+                    className="select"
+                    aria-label="Author who takes their place"
+                    value={to}
+                    disabled={instead !== 'author'}
+                    onChange={(e) => setTo(e.target.value)}
+                  >
+                    {others.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="author-instead-choice">
+                <input type="radio" name={`${uid}-instead`} checked={instead === 'written'} onChange={() => setInstead('written')} />
+                <span>
+                  Write “{author.name}” out on those posts
+                  {uses.defaults.length ? ', and credit new posts to no one' : ''}
+                </span>
+              </label>
+            </fieldset>
+          </>
+        )}
+        {stale && !busy && (
+          <p className="field-error" role="alert">
+            The project changed while this was open. Go back and remove them again, to see what changes now.
+          </p>
+        )}
+        {why && (
+          <p className="field-error" role="alert">
+            {why}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

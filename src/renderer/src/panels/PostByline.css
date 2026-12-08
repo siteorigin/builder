@@ -1,0 +1,116 @@
+@layer components {
+  /* A post's byline (#4331): its credits in order, one per line with their actions, then the field that adds one. */
+  .byline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .byline-credits {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .byline-credit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 2px 4px 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+  }
+  .byline-name {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .byline-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .byline-kind {
+    flex: none;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .byline-rename {
+    flex: 1;
+    min-width: 0;
+  }
+  .byline-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  .byline-add {
+    position: relative;
+  }
+  .byline-options {
+    position: absolute;
+    z-index: var(--z-popover);
+    inset-inline: 0;
+    top: calc(100% + 4px);
+    max-height: 240px;
+    margin: 0;
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-md);
+    list-style: none;
+  }
+  .byline-options[hidden] {
+    display: none;
+  }
+  .byline-option {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .byline-option.active {
+    background: var(--hover);
+  }
+  .byline-option-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .byline-option-detail {
+    flex: none;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .byline-clear {
+    align-self: flex-start;
+  }
+  .byline-default {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .byline-default > .switch-row {
+    flex: 1;
+    min-width: 0;
+  }
+  .byline-default-note {
+    margin-top: 6px;
+  }
+}

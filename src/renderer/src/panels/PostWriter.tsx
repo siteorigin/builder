@@ -1,4 +1,4 @@
-import { entryByline, soleWrittenCredit, writtenCredits } from '@shared/authors';
+import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
@@ -215,13 +215,13 @@ import { EntryValueFields } from './EntryValueFields';
 import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
 import { entryRequest } from '../lib/image-placement';
 import { AddCollection } from './AddCollection';
-import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection } from '@shared/content';
+import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
+import { PostByline } from './PostByline';
 import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
 const REFUSAL_WINDOW_MS = 1500;
-const MAX_AUTHOR = TEXT_LIMITS.entryCredit;
 
 /** A checked write's outcome, as the draft hears it. */
 /** "Nov 12, 2026": a date short enough to keep its room in a closed section's one-line summary. */
@@ -2620,31 +2620,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         </LockedFields>
       </fieldset>
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
-      <div data-entry-field="author" style={{ display: 'contents' }}>
-        {/* One name written out is typed here; a byline that credits an author of the site's directory, or several
-            names, reads as its names and is changed with the authors themselves (#4327). */}
-        {/* Keyed apart, so a draft typed in one never carries into the other when the credits change under it. */}
-        {soleWrittenCredit(entry) === null ? (
-          <Field
-            key="credited"
-            label="Author"
-            hint="It credits an author of the site’s author directory or several names, so it is shown here as visitors read it."
-          >
-            <DraftInput value={entryByline(state, entry)} readOnly onCommit={() => undefined} />
-          </Field>
-        ) : (
-          <Field key="written" label="Author">
-            <DraftInput
-              autosave
-              quietCount
-              value={soleWrittenCredit(entry) ?? ''}
-              limit={MAX_AUTHOR}
-              placeholder={bodyOn ? 'Who wrote it' : undefined}
-              onCommit={(v) => update({ authors: writtenCredits(v) }, `Change ${nounLower} author`)}
-            />
-          </Field>
-        )}
-      </div>
+      <PostByline
+        state={state}
+        collection={collection}
+        entry={entry}
+        noun={nounLower}
+        pluralNoun={pluralNoun(nounLower)}
+        guest={guest}
+        locked={readOnly || gone}
+        send={(ops, label) => follow(applyOps(ops, label)).then((r) => !!r)}
+      />
       {paged && (
         <fieldset disabled={guest} style={{ display: 'contents' }}>
           <LockedFields value={guest}>
