@@ -197,6 +197,8 @@ const CLOCK_SLACK_MS = 5 * 60 * 1000;
  */
 export function discoveryProblem(index: Pick<CatalogueIndex, 'issuedAt' | 'expiresAt'>, now: Date): string | null {
   const at = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+  if (!Number.isFinite(now.getTime()))
+    return "This computer's clock can't be read, so the theme catalogue can't be checked for being current.";
   if (now.getTime() < Date.parse(index.issuedAt) - CLOCK_SLACK_MS)
     return `This computer's clock is behind: the theme catalogue was issued at ${at(index.issuedAt)}. Themes can be browsed and installed once the clock is right.`;
   if (now.getTime() >= Date.parse(index.expiresAt))
@@ -261,12 +263,20 @@ export function catalogueRelease(
   const t = index.themes.find((x) => x.id === want.theme);
   const release = t?.releases.find((r) => r.version === want.version);
   const label = `${t?.name ?? `"${want.theme}"`} ${want.version}`;
-  const withdrawn =
-    revocationOf(index.revoked, release ?? want) ?? index.revoked.find((r) => r.theme === want.theme && r.version === want.version);
-  if (withdrawn) return { ok: false, reason: `SiteOrigin withdrew ${label}: ${withdrawn.reason}` };
-  if (!t || !release) return { ok: false, reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
-  if (want.digest !== undefined && want.digest !== release.digest)
+  // The project's own copy withdrawn, or the catalogue's copy another one; then the catalogue's copy withdrawn, or (with
+  // no copy of its own to compare) a revocation of that theme and version.
+  const withdrawn = (r: RevokedRelease) => ({ ok: false as const, reason: `SiteOrigin withdrew ${label}: ${r.reason}` });
+  const own = want.digest === undefined ? null : revocationOf(index.revoked, want);
+  if (own) return withdrawn(own);
+  if (release && want.digest !== undefined && want.digest !== release.digest)
     return { ok: false, reason: `The theme catalogue's ${label} is not the copy this project was made with: their contents differ.` };
+  const revoked = release
+    ? revocationOf(index.revoked, release)
+    : want.digest === undefined
+      ? (index.revoked.find((r) => r.theme === want.theme && r.version === want.version) ?? null)
+      : null;
+  if (revoked) return withdrawn(revoked);
+  if (!t || !release) return { ok: false, reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
   if (!runsIn(release, app)) return { ok: false, reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };
 }
