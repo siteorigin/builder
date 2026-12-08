@@ -267,11 +267,9 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     expect((await c.undo())?.ok).toBe(true);
     await c.copiesMade();
 
-    // The same release installed without a SiteOrigin signature is no first-party theme: its pictures carry nothing.
+    // The same release as no first-party theme (installed without a SiteOrigin signature): its pictures carry nothing.
     const packs = listThemes();
-    registerPacks(
-      packs.map((p) => (p.id === 'foundation' ? { ...p, source: 'user' as const, signed: undefined, firstParty: undefined } : p))
-    );
+    registerPacks(packs.map((p) => (p.id === 'foundation' ? { ...p, firstParty: undefined } : p)));
     try {
       expect((await insert()).ok).toBe(true);
       for (const id of GALLERY) {
