@@ -15,10 +15,15 @@
  * only passed over) and moves on, Escape closes and changes nothing.
  * An unavailable option is still listed and reached by the keys, with its reason as its visible state, and it is never
  * chosen. A click on an option chooses it; a click elsewhere closes the list.
+ *
+ * With `search` (a long list, such as every CSS cursor), the open list starts with a field that narrows it to the
+ * options whose name or value holds what is typed, and focus moves into that field: it is then the combobox, and Up,
+ * Down, Page Up, Page Down, Enter, Escape and Tab work the list from it as they do from the button. Typing on the closed
+ * button opens it with that letter in the field. Escape, a choice, or Tab hands focus back to the button.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 import { isImeComposing } from '../lib/ime';
 import { openDialogs, watchDialogs } from './ui';
 
@@ -37,16 +42,34 @@ export interface OptionSelectOption<T extends string> {
   disabled?: boolean;
 }
 
+/** A field at the top of the open list that narrows it (see OptionSelect). */
+export interface OptionSelectSearch {
+  /** The field's accessible name. */
+  label: string;
+  placeholder?: string;
+  /** Said in the list when nothing matches. */
+  empty: string;
+}
+
+/** The options whose name or value holds the query, ignoring case; every option for an empty query. */
+export function matchingOptions<T extends string>(options: Array<OptionSelectOption<T>>, query: string): Array<OptionSelectOption<T>> {
+  const q = query.trim().toLowerCase();
+  if (!q) return options;
+  return options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+}
+
 export function OptionSelect<T extends string>({
   value,
-  options,
+  options: all,
   onChange,
   labelledBy,
   describedBy,
   disabled,
   className,
   testId,
-  onOpenChange
+  onOpenChange,
+  search,
+  listClassName
 }: {
   value: T;
   options: Array<OptionSelectOption<T>>;
@@ -57,6 +80,8 @@ export function OptionSelect<T extends string>({
   className?: string;
   testId?: string;
   /** The list opened or closed. */ onOpenChange?: (open: boolean) => void;
+  /** A field that narrows a long list as the author types. */ search?: OptionSelectSearch;
+  /** A class for the open list, which is in the body, out of reach of the select's own. */ listClassName?: string;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -65,25 +90,52 @@ export function OptionSelect<T extends string>({
   const [active, setActive] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
   const typed = useRef({ text: '', at: 0 });
   // The highlighted option was reached by the keys, not the pointer passing over it: only then does Tab choose it.
   const keyed = useRef(false);
-  const chosen = Math.max(
-    0,
-    options.findIndex((o) => o.value === value)
-  );
-  const current = options[chosen];
+  // What the list shows: every option, or with a search, those matching what is typed.
+  const options = search ? matchingOptions(all, query) : all;
+  const at = options.findIndex((o) => o.value === value);
+  const chosen = search ? at : Math.max(0, at);
+  const current = all.find((o) => o.value === value) ?? (search ? undefined : all[0]);
 
   const setOpen = (o: boolean) => {
     setOpenState(o);
     onOpenChange?.(o);
   };
   const show = (at = chosen) => {
-    if (disabled || !options.length) return;
+    if (disabled || !all.length) return;
     keyed.current = false;
-    setActive(Math.max(0, Math.min(options.length - 1, at)));
+    if (search) setQuery('');
+    const list = search ? all : options;
+    setActive(
+      Math.max(
+        0,
+        Math.min(
+          list.length - 1,
+          search && at < 0
+            ? Math.max(
+                0,
+                list.findIndex((o) => o.value === value)
+              )
+            : at
+        )
+      )
+    );
     setOpen(true);
   };
+  /** Closed, with focus back on the button: from the search field, where focus would otherwise be lost with the list. */
+  const close = () => {
+    setOpen(false);
+    if (search) button.current?.focus();
+  };
+  // The search field takes focus as the list opens.
+  useEffect(() => {
+    if (open && search) field.current?.focus();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (i: number) => {
     const o = options[i];
     if (!o || o.disabled) return false;
@@ -107,7 +159,8 @@ export function OptionSelect<T extends string>({
       if (!el || !b || e?.target === el) return;
       if (outOfSight(b)) return setOpen(false);
       const a = b.getBoundingClientRect();
-      const width = Math.min(a.width, innerWidth - 16);
+      // At the button's width, or wider where the list's style asks for more (a narrow inspector field).
+      const width = Math.min(Math.max(a.width, Number.parseFloat(getComputedStyle(el).minWidth) || 0), innerWidth - 16);
       el.style.width = `${Math.round(width)}px`;
       // Its whole height, measured under any cap it has, so the cap never lifts and its scroll is kept.
       const h = el.scrollHeight + el.offsetHeight - el.clientHeight;
@@ -135,12 +188,12 @@ export function OptionSelect<T extends string>({
       window.removeEventListener('animationend', settled, true);
       covered();
     };
-  }, [open, options]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, all, query]); // eslint-disable-line react-hooks/exhaustive-deps
   // The highlighted option kept in view within the list (never by scrolling what holds the select).
   useEffect(() => {
     const el = open && list.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(active))}`);
-    if (el) scrollWithin(list.current!, el);
-  }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (el) scrollWithin(list.current!, el, head.current?.offsetHeight ?? 0);
+  }, [open, active, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The next option whose name starts with what has been typed in the last moment, from the one after `from`. */
   const typeAhead = (key: string, from: number): number => {
@@ -167,7 +220,12 @@ export function OptionSelect<T extends string>({
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') show();
       else if (e.key === 'Home') (show(0), (keyed.current = true));
       else if (e.key === 'End') (show(last), (keyed.current = true));
-      else if (printable) {
+      else if (printable && search) {
+        show();
+        setQuery(e.key);
+        setActive(0);
+        keyed.current = true;
+      } else if (printable) {
         const at = typeAhead(e.key, chosen);
         show(at < 0 ? chosen : at);
         // A name typed is a choice the keys made: Tab takes it.
@@ -203,6 +261,27 @@ export function OptionSelect<T extends string>({
       const at = typeAhead(e.key, active);
       if (at >= 0) setActive(at);
     } else return;
+    e.preventDefault();
+  };
+
+  // The search field's keys: those that move and choose, as on the button; the rest type.
+  const fieldKeys = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
+    const last = options.length - 1;
+    if (e.key === 'ArrowDown') setActive(Math.min(last, active + 1));
+    else if (e.key === 'ArrowUp') setActive(Math.max(0, active - 1));
+    else if (e.key === 'PageDown') setActive(Math.min(last, active + 10));
+    else if (e.key === 'PageUp') setActive(Math.max(0, active - 10));
+    else if (e.key === 'Enter') {
+      if (choose(active)) close();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      if (keyed.current) choose(active);
+      close();
+    } else return;
+    if (e.key !== 'Enter' && e.key !== 'Escape' && e.key !== 'Tab') keyed.current = true;
     e.preventDefault();
   };
 
@@ -251,12 +330,32 @@ export function OptionSelect<T extends string>({
     );
   };
 
+  // Options in their groups, a group listed only while it has some; options of no group are listed on their own.
+  const listed =
+    groups.length > 1
+      ? groups.map((g, gi) =>
+          g ? (
+            <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">
+              <span className="option-select-group-name" id={`${id}-g${gi}`}>
+                {g}
+              </span>
+              {options.filter((o) => (o.group ?? '') === g).map(row)}
+            </div>
+          ) : (
+            options.filter((o) => !o.group).map(row)
+          )
+        )
+      : options.map(row);
+
   return (
     <div
       className={`option-select${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
       data-testid={testId}
+      // The list is in the body, but its events reach here through the portal: focus moving between the button and the
+      // search field keeps it open.
       onBlur={(e) => {
-        if (open && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+        const to = e.relatedTarget as Node | null;
+        if (open && !e.currentTarget.contains(to) && !list.current?.contains(to)) setOpen(false);
       }}
     >
       <button
@@ -269,7 +368,7 @@ export function OptionSelect<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
-        aria-activedescendant={open ? optionId(active) : undefined}
+        aria-activedescendant={open && !search ? optionId(active) : undefined}
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={keys}
@@ -287,29 +386,65 @@ export function OptionSelect<T extends string>({
         <ChevronDown className="option-select-chevron" aria-hidden />
       </button>
       {/* Always mounted, so the button always controls a list; shown while open, in the body (above). */}
-      {/* Never focused: a press anywhere in it (a group's name, its padding) leaves focus on the button, whose keys work it. */}
+      {/* Never focused: a press anywhere in it (a group's name, its padding) leaves focus on the button, whose keys work it,
+          or with a search, in its field. */}
       {createPortal(
-        <div
-          ref={list}
-          className="option-select-list"
-          role="listbox"
-          id={listId}
-          aria-labelledby={labelledBy}
-          data-testid={testId ? `${testId}-list` : undefined}
-          hidden={!open}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          {groups.length > 1
-            ? groups.map((g, gi) => (
-                <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">
-                  <span className="option-select-group-name" id={`${id}-g${gi}`}>
-                    {g}
-                  </span>
-                  {options.filter((o) => (o.group ?? '') === g).map(row)}
-                </div>
-              ))
-            : options.map(row)}
-        </div>,
+        search ? (
+          <div
+            ref={list}
+            className={`option-select-list has-search${listClassName ? ` ${listClassName}` : ''}`}
+            data-testid={testId ? `${testId}-list` : undefined}
+            hidden={!open}
+            // A press in the list (a group's name, an option) leaves focus in the field; a press in the field places the caret.
+            onMouseDown={(e) => e.target !== field.current && e.preventDefault()}
+          >
+            <div className="option-select-search" ref={head}>
+              <Search aria-hidden />
+              <input
+                ref={field}
+                type="search"
+                role="combobox"
+                className="option-select-field"
+                value={query}
+                placeholder={search.placeholder}
+                aria-label={search.label}
+                aria-expanded={open}
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={open && options.length ? optionId(active) : undefined}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActive(0);
+                  keyed.current = true;
+                }}
+                onKeyDown={fieldKeys}
+              />
+            </div>
+            <div role="listbox" id={listId} aria-labelledby={labelledBy}>
+              {listed}
+            </div>
+            {!options.length && (
+              <p className="option-select-empty" role="status">
+                {search.empty}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div
+            ref={list}
+            className={`option-select-list${listClassName ? ` ${listClassName}` : ''}`}
+            role="listbox"
+            id={listId}
+            aria-labelledby={labelledBy}
+            data-testid={testId ? `${testId}-list` : undefined}
+            hidden={!open}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {listed}
+          </div>
+        ),
         document.body
       )}
     </div>
@@ -333,9 +468,9 @@ function outOfSight(el: HTMLElement): boolean {
   return false;
 }
 
-/** Scrolls `list`, and nothing that holds it, so `el` shows in full. */
-function scrollWithin(list: HTMLElement, el: HTMLElement) {
+/** Scrolls `list`, and nothing that holds it, so `el` shows in full below a header `inset` tall that stays put. */
+function scrollWithin(list: HTMLElement, el: HTMLElement, inset = 0) {
   const top = el.offsetTop;
-  if (top < list.scrollTop) list.scrollTop = top;
+  if (top - inset < list.scrollTop) list.scrollTop = top - inset;
   else if (top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + el.offsetHeight - list.clientHeight;
 }

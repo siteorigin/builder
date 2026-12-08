@@ -65,6 +65,7 @@ import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
 import { DraftInput, Segmented, useMenu, type MenuItem } from '../components/ui';
+import { CursorPicker } from './CursorPicker';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
@@ -1650,6 +1651,36 @@ function Control({
       </select>
     );
   }
+  if (def.id === 'pointerEvents') {
+    // Two choices, both always in view; unset chooses neither, and the row's reset takes a choice away.
+    return (
+      <span className={`style-pointer${state}`}>
+        <Segmented<string>
+          full
+          label={label}
+          describedBy={describedBy}
+          value={set ? String(value) : null}
+          onChange={(v) => onSet(v)}
+          options={[
+            { value: 'auto', label: 'Auto', title: 'Auto: takes clicks, taps and hovers as usual' },
+            { value: 'none', label: 'None', title: 'None: lets them through to whatever is behind' }
+          ]}
+        />
+      </span>
+    );
+  }
+  if (def.id === 'cursor')
+    return (
+      <CursorPicker
+        label={label}
+        value={set ? String(value) : undefined}
+        ghost={ghostText}
+        ghostFrom={underFrom}
+        state={state}
+        describedBy={describedBy}
+        onSet={onSet}
+      />
+    );
   if (def.kind === 'enum' || def.kind === 'ratio' || def.kind === 'focus') {
     return (
       <select
