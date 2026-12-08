@@ -35,7 +35,7 @@ import {
   TRANSITION_VALUE,
   type EditOperation
 } from '@shared/ops';
-import { MAX_TRANSITION_LAYERS, TRANSITION_EASINGS, TRANSITION_PROPERTIES } from '@shared/transitions';
+import { MAX_TRANSITION_LAYERS, TRANSITION_EASINGS } from '@shared/transitions';
 import {
   BACKGROUND_ATTACHMENTS,
   BACKGROUND_BOXES,
@@ -149,13 +149,9 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transform {"transforms":[...]} (move, scale, rotate, skew), transformOrigin "X% Y%" such as "0% 0%" for the top left, transition a list timing each property itself, {"transitions":[{"property":"opacity","duration":"200ms"},{"property":"movement","duration":"1.2s","delay":"100ms","easing":"smooth"}]} (times in ms or s; property a CSS property such as box-shadow, filter or gap, "all", or a group: colors, movement, common; easing ' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transform {"transforms":[...]} (move, scale, rotate, skew), transformOrigin "X% Y%" such as "0% 0%" for the top left, transition {"transitions":[{"property":"opacity","duration":"200ms"},{"property":"movement","duration":"1.2s","delay":"0.1s","easing":"smooth"}]}, each property eased with its own timing (property a CSS property, "all", or colors, movement, common; easing ' +
   TRANSITION_EASINGS.map((e) => e.value).join(', ') +
-  ' or a cubic-bezier(); "hidden": true keeps one unwritten; {"transitions":[]} turns off a transition set elsewhere), or a preset (' +
-  styleOptionWords('transition', ', ') +
-  ') timed by transitionDuration milliseconds such as 200 and transitionEasing ' +
-  styleOptionWords('transitionEasing') +
-  ' or cubic-bezier(). Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Text columns are apart from grids: columnCount (auto, 1 to 12) or columnWidth flows a layout "block" box\'s content down columns (set phone "1"), and multicolSpan "all" runs a heading inside across them. Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. gridTemplateAreas names a grid\'s regions (\'"hero hero" "side main"\', "." empty) and a child takes one with gridArea "main", from tablet up for all sizes. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes row heights ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+  ' or a cubic-bezier(); {"transitions":[]} turns off one set elsewhere; a list is timed by itself, never by transitionDuration or transitionEasing). Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Text columns are apart from grids: columnCount (auto, 1 to 12) or columnWidth flows a layout "block" box\'s content down columns (set phone "1"), and multicolSpan "all" runs a heading inside across them. Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. gridTemplateAreas names a grid\'s regions (\'"hero hero" "side main"\', "." empty) and a child takes one with gridArea "main", from tablet up for all sizes. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes row heights ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
 /** What the style brief adds where a part repeats per item, so itemId is offered. */
 const STYLE_ITEM_BRIEF =
   ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
@@ -180,11 +176,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_table:
     'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transform {"transforms":[...]}, transformOrigin "X% Y%", transition a list {"transitions":[{"property":"opacity","duration":"200ms","delay":"0.1s","easing":"smooth"}]} (property a CSS property, "all", or colors, movement, common) or a preset (' +
-    styleOptionWords('transition', ', ') +
-    ') with transitionDuration ms, transitionEasing ' +
-    styleOptionWords('transitionEasing') +
-    '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows takes row sizes. gridTemplateAreas names regions (\'"a a" "b c"\'); a child takes one with gridArea.',
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transform {"transforms":[...]}, transformOrigin "X% Y%", transition {"transitions":[{"property":"opacity","duration":"200ms","delay":"0.1s","easing":"smooth"}]} (property a CSS property, "all", colors, movement or common). gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows takes row sizes. gridTemplateAreas names regions (\'"a a" "b c"\'); a child takes one with gridArea.',
   // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.
   request_wider_scope: ''
 };
@@ -437,14 +429,14 @@ export const STYLE_VALUE: JsonSchema = {
         transitions: {
           type: 'array',
           maxItems: MAX_TRANSITION_LAYERS,
-          description: 'transition only, in order: each property eases with its own timing.',
+          description: 'transition only.',
           items: {
             type: 'object',
             properties: {
-              property: { type: 'string', enum: TRANSITION_PROPERTIES.map((p) => p.value) },
-              duration: { type: 'string', description: 'A time such as "200ms" or "1.2s".' },
-              delay: { type: 'string', description: 'A time before it starts, such as "100ms".' },
-              easing: { type: 'string', description: `${TRANSITION_EASINGS.map((e) => e.value).join(', ')}, or a cubic-bezier().` },
+              property: { type: 'string' },
+              duration: { type: 'string', description: 'Such as "200ms" or "1.2s".' },
+              delay: { type: 'string' },
+              easing: { type: 'string' },
               hidden: { type: 'boolean' }
             },
             required: ['property', 'duration'],

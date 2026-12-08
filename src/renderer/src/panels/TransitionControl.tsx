@@ -108,6 +108,8 @@ export function TransitionControl({
 
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
+  // Where a layer moved from the keyboard went, said aloud: the grip keeps focus, and its new name alone is not always read.
+  const [said, setSaid] = useState('');
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
@@ -121,6 +123,8 @@ export function TransitionControl({
           ? { transitions: next }
           : canonicalTransition({ transitions: next });
     const text = list ? JSON.stringify(list) : '';
+    // What is already saved, or on its way, is not sent again: nothing would come back to say it was saved.
+    if (text === (sent.current.at(-1) ?? saved)) return;
     sent.current.push(text);
     setPending(text);
     const refused = () => {
@@ -144,7 +148,9 @@ export function TransitionControl({
     for (const k of ['delay', 'easing'] as const) if (next[k] === undefined) delete next[k];
     // A layer a hand-edited document holds wrong is only ever removed, never saved on.
     if (transitionLayerError(next)) return false;
-    if (JSON.stringify(next) === JSON.stringify(layer)) return;
+    // A change the stored list cannot hold apart (a zero delay, Ease written out) changes nothing, and saves nothing.
+    const stored = (l: TransitionLayer) => JSON.stringify(canonicalTransition({ transitions: [l] }));
+    if (stored(next) === stored(layer)) return;
     return save(latest.current.map((l, i) => (i === at ? next : l)));
   };
   const move = (from: number, to: number) => {
@@ -154,7 +160,11 @@ export function TransitionControl({
   };
   const step = (key: number, by: -1 | 1) => {
     const at = keys.current.indexOf(key);
-    move(at, at + by);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= latest.current.length) return;
+    const name = transitionPropertyLabel(latest.current[at].property);
+    move(at, to);
+    setSaid(`${name} moved to ${to + 1} of ${latest.current.length}.`);
     focus(`[data-layer="${key}"] [data-grip]`);
   };
   const remove = (key: number) => {
@@ -181,6 +191,9 @@ export function TransitionControl({
 
   return (
     <div className="style-transition" ref={root} role="group" aria-label={`${label} layers`} aria-describedby={describedBy}>
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
       {value !== undefined && isTransitionValue(value) && !layers.length && (
         <p className="style-custom-hint">No transition here, whatever shows through.</p>
       )}

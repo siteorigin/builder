@@ -101,13 +101,16 @@ const presets = STYLE_PROP_MAP.transition.options!.map((o) => o.value);
 const stateLabels = STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase());
 
 describe('agent instructions match the tool definitions (#815)', () => {
-  it('lists every easing and transition preset the style properties define', () => {
+  it('teaches a transition as a list, timed by itself, with every easing the style properties define', () => {
     expect(easings).toEqual(expect.arrayContaining(['ease-in', 'ease-in-out', 'overshoot']));
-    const list = `${easings.slice(0, -1).join(', ')} or ${easings.at(-1)}`;
-    for (const text of [SELECTION_DESCRIPTIONS.style_selected_element, SELECTION_BRIEFS.style_selected_element]) {
-      expect(text).toContain(`transitionEasing ${list}`);
-      expect(text).toContain(`a preset (${presets.join(', ')})`);
-      expect(text).toContain('{"transitions":[{"property":"opacity"');
+    const description = SELECTION_DESCRIPTIONS.style_selected_element;
+    expect(description).toContain(`easing ${easings.join(', ')} or a cubic-bezier()`);
+    expect(description).toContain('a list is timed by itself, never by transitionDuration or transitionEasing');
+    // The preset words are no longer taught: a preset beside a list at another size would take that list's timing.
+    expect(description).not.toContain(`(${presets.join(', ')})`);
+    for (const text of [description, SELECTION_BRIEFS.style_selected_element]) {
+      const example = /transition (\{"transitions":.*?\]\})/.exec(text)?.[1];
+      expect(JSON.parse(example ?? 'null')).toMatchObject({ transitions: [{ property: 'opacity', duration: '200ms' }] });
     }
   });
 

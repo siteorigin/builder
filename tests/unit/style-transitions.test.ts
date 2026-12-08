@@ -15,12 +15,15 @@ import {
   canonicalStyleValue
 } from '@shared/styles';
 import {
+  canonicalTransition,
   describeTransition,
+  easingCss,
   easingPoints,
   presetTransitionLayers,
   readTransitionTime,
   timeInUnitOf,
   transitionCss,
+  transitionError,
   TRANSITION_PROPERTIES
 } from '@shared/transitions';
 import { hoverPresetRules } from '@shared/hover-presets';
@@ -176,6 +179,15 @@ describe('transition lists', () => {
     expect(canonicalStyleValue({ transitions: [{ property: 'opacity', duration: '1s', easing: 'cubic-bezier(.3,0,.7,1)' }] })).toEqual({
       transitions: [{ property: 'opacity', duration: '1s', easing: 'cubic-bezier(0.3, 0, 0.7, 1)' }]
     });
+  });
+
+  it('write a curve back in a spelling the grammar reads again, never in exponent notation', () => {
+    const tiny = canonicalTransition({
+      transitions: [{ property: 'opacity', duration: '1s', easing: 'cubic-bezier(0.0000001, 0, 0, 1)' }]
+    });
+    expect(tiny.transitions[0].easing).toBe('cubic-bezier(0, 0, 0, 1)');
+    expect(transitionError(tiny)).toBeNull();
+    expect(easingCss('cubic-bezier(0.1234567, -0.00000002, 1, 4.9999999)')).toBe('cubic-bezier(0.123457, 0, 1, 5)');
   });
 
   it('are values the assistant tools accept', () => {

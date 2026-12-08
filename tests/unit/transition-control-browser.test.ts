@@ -138,7 +138,12 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await expect.poll(names).toEqual(['Shadow', 'Opacity']);
     expect((await last())?.transitions.map((l) => l.property)).toEqual(['box-shadow', 'opacity']);
     // Focus stays on the grip it moved, so it can be moved again.
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Reorder Opacity, 2 of 2');
+    await expect.poll(() => page.locator(':focus').getAttribute('aria-label')).toBe('Reorder Opacity, 2 of 2');
+    await expect.poll(() => page.locator('.style-transition [aria-live]').textContent()).toBe('Opacity moved to 2 of 2.');
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(names).toEqual(['Opacity', 'Shadow']);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(names).toEqual(['Shadow', 'Opacity']);
     await layer(1)
       .getByRole('button', { name: /^Reorder Opacity/ })
       .dragTo(layer(0), { targetPosition: { x: 20, y: 4 } });
@@ -150,6 +155,8 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await page.getByRole('button', { name: 'Hide Opacity' }).click();
     await expect.poll(async () => (await last())?.transitions[0]).toEqual({ property: 'opacity', duration: '200ms', hidden: true });
     await expect.poll(() => page.getByRole('button', { name: 'Hide Opacity' }).getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('button', { name: 'Hide Opacity' }).click();
+    await expect.poll(async () => (await last())?.transitions[0]).toEqual({ property: 'opacity', duration: '200ms' });
     await page.getByRole('button', { name: 'Remove Shadow' }).click();
     await expect.poll(names).toEqual(['Opacity']);
   });
@@ -182,6 +189,10 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await expect.poll(() => layer(0).getByRole('combobox', { name: 'Colors easing' }).inputValue()).toBe('linear');
     expect(await sets()).toEqual([]);
     const delay = layer(0).getByRole('textbox', { name: 'Colors delay' });
+    // A zero delay is no change to what is stored, so the preset stays a preset.
+    await delay.fill('0ms');
+    await delay.press('Enter');
+    expect(await sets()).toEqual([]);
     await delay.fill('100');
     await delay.press('Enter');
     await expect.poll(last).toEqual({ transitions: [{ property: 'colors', duration: '600ms', delay: '100ms', easing: 'linear' }] });

@@ -1430,7 +1430,14 @@
     flex: none;
     font-size: 11px;
   }
-  /* A transition list (#4601): each layer its grip, name and actions, then its property, timing and easing. */
+  /* A transition list (#4601): the whole row under its label, as background layers take it, so a duration's slider
+     has room beside its time; each layer its grip, name and actions, then its property, timing and easing. */
+  .style-row:has(> .style-control > .style-transition) > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-row:has(> .style-control > .style-transition) {
+    margin-bottom: 6px;
+  }
   .style-transition {
     display: flex;
     flex-direction: column;
