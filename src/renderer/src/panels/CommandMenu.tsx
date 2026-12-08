@@ -1330,6 +1330,8 @@ export function CommandMenu() {
     const pages = snap ? pageChoices(snap.state) : [];
     return new Map(pages.filter((p) => pages.some((o) => o.id !== p.id && o.title === p.title)).map((p) => [p.id, p.address]));
   }, [snap]);
+  // Today, as this render finds it: a search is asked again on a new day (see SearchAnswer's day).
+  const today = new Date().toDateString();
   // What is already on the site comes before what can be added: the sections placed on each page, the collections and
   // entries the search names (#2297), and a few of the words and destinations it finds (the full list is in Find and
   // replace). The project worker looks for them (#4298), away from this thread, once something is typed: the commands
@@ -1345,7 +1347,7 @@ export function CommandMenu() {
     const ask = () =>
       projectWorker.ask(commandSearch, { query: q, role }, { signal: asking.signal }).then(
         (result) => {
-          if (!asking.signal.aborted) setAnswer({ q, state: projectState, role, result, day: new Date().toDateString() });
+          if (!asking.signal.aborted) setAnswer({ q, state: projectState, role, result, day: today });
         },
         (e: unknown) => {
           if (asking.signal.aborted) return;
@@ -1358,17 +1360,14 @@ export function CommandMenu() {
           // Not found: the commands are what this search lists, and an Enter held for it is let go rather than run on
           // rows the search never ranked.
           heldEnter.current = null;
-          setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true, day: new Date().toDateString() });
+          setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true, day: today });
         }
       );
     void ask();
     return () => asking.abort();
-  }, [projectState, role, q]);
+  }, [projectState, role, q, today]);
   // An answer from another day is not this one's, whatever its text: the search is asked again before Enter runs a row.
-  const listedAnswer =
-    searching && answer && answer.state === projectState && answer.role === role && answer.day === new Date().toDateString()
-      ? answer
-      : null;
+  const listedAnswer = searching && answer && answer.state === projectState && answer.role === role && answer.day === today ? answer : null;
   // Whether the worker is still looking for what is typed now.
   const pending = searching && !!projectState && listedAnswer?.q !== q;
   const result = listedAnswer?.result ?? NO_ANSWER;
