@@ -42,6 +42,7 @@ import { placementStart } from './detach';
 import { paintStyles, type PaintNode } from '@shared/section-paint';
 import { bundledPaint } from '@engine/shipped-copy';
 import { paintsPicture } from '@generator/background';
+import { DEFAULT_CLIP, DEFAULT_ORIGIN, imageLayers, isBackgroundImageValue, topOverlay } from '@shared/background-image';
 import { scrimColor } from '@shared/scrim-color';
 import { photoVariants } from '@generator/photo-tone';
 import { displayName } from '@engine/tree';
@@ -144,6 +145,7 @@ const READ_PROPS = new Set([
   'color',
   'background',
   'backgroundImage',
+  'backgroundClip',
   'opacity',
   'hidden',
   'customCss',
@@ -814,15 +816,29 @@ function treeContrast(
         const image = at.backgroundImage;
         // One the site can't paint writes nothing, so a picture set elsewhere for this size may still show.
         if (image !== undefined) next.bgProp = undefined;
-        if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
+        if (image !== undefined && isBackgroundImageValue(image) && !imageLayers(image).length) {
+          // Colours and gradients alone, or none (which turns off this element's layers and leaves what is beneath):
+          // laid over what is beneath from the bottom layer up, as a background colour is. A gradient, or a layer cut
+          // to less than the whole box, could be any colour where the text sits, until an opaque colour above covers it.
+          if (picked(size, 'backgroundImage')) next.chosen = true;
+          for (const layer of [...image.layers].reverse()) {
+            const boxed = (layer.origin ?? DEFAULT_ORIGIN) !== DEFAULT_ORIGIN || (layer.clip ?? DEFAULT_CLIP) !== DEFAULT_CLIP;
+            const solid = layer.type === 'color' && !boxed ? scrimColor(layer.color, tokens) : null;
+            // As a gradient background does, it hides what is beneath without being a colour to measure against.
+            if (!solid) {
+              [next.ground, next.picture] = [null, null];
+              continue;
+            }
+            next.ground = next.picture === 'gradient' && solid.a < 1 ? null : over(solid, next.picture === 'bare' ? ANY : next.ground);
+            if (solid.a >= 1 || (solid.a > 0 && next.picture === 'bare')) next.picture = null;
+          }
+        } else if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;
-          const scrim =
-            typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string'
-              ? (image as { scrim: string }).scrim.trim()
-              : '';
+          // The top layer is what the text reads against first: a picture bare, or a colour or gradient over it.
+          const scrim = isBackgroundImageValue(image) ? topOverlay(image) : null;
           const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens) : null;
-          if (!scrim) [next.ground, next.picture] = [null, 'bare'];
+          if (scrim === '') [next.ground, next.picture] = [null, 'bare'];
           else if (!solid) [next.ground, next.picture] = [null, 'gradient'];
           else {
             // The picture may be any colour where the text sits: an overlay over it is between its own colour over
@@ -832,6 +848,8 @@ function treeContrast(
             if (next.ground && solid.a > 0) next.overlay = { cover: { ...solid, a: 1 }, ground: next.ground };
           }
         }
+        // Cut to its letters, the background paints the text itself over what is around it: neither is known here.
+        if (at.backgroundClip !== undefined && String(at.backgroundClip).trim() === 'text') [next.ground, next.picture] = [null, null];
         // An inset shadow paints over the background, beneath the text.
         const shadow = at.shadow;
         const shadowCss =

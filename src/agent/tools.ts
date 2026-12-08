@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
+import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_POLYGON_POINTS, MIN_POLYGON_POINTS } from '@shared/clip-path';
 import { MAX_AREA_TRACKS } from '@shared/grid-areas';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
@@ -4079,7 +4080,7 @@ function valueHint(p: StylePropDef): string {
   if (p.kind === 'color')
     return ' (a color token at part strength is {"token": "color.surface", "alpha": 0.7} for 70%, a see-through surface)';
   if (p.kind === 'media')
-    return ': {"assetId": a library image\'s ID, "size": "cover" (default), "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": one tile\'s width in whole CSS pixels (tile only; default the picture\'s own size), "position": "X% Y%" focus (default center), "scrim": a color or one gradient over the picture}; give it a scrim whenever text sits on top, so the text stays readable';
+    return `: {"layers": up to ${MAX_BACKGROUND_LAYERS}, the top one first}, each {"type": "image", "assetId": a library image\'s ID, "size": "cover" (default), "contain" or "tile" (its own size, for a pattern or grain), "tileSize": one tile\'s width in whole CSS pixels (tile only), "position": "X% Y%" focus (default center), "repeat": "repeat", "repeat-x", "repeat-y" or "no-repeat" (a tile repeats, any other doesn\'t by default), "attachment": "fixed" to stay put as the page scrolls}, {"type": "gradient", "gradient": one linear-gradient() or radial-gradient()} or {"type": "color", "color": a color}; any layer may take "origin" and "clip" (border-box, padding-box or content-box); put a color or gradient layer over a picture whenever text sits on top, so the text stays readable; {"layers": []} turns off layers set elsewhere`;
   if (p.group !== 'motion') return '';
   if (p.id === 'parallax')
     return ' (an image cropped to a frame, or a box whose backgroundImage fills it: the picture drifts gently inside its frame as the page scrolls, in CSS alone; "subtle" suits most, "standard" a hero or banner; "none" turns a design\'s off; resting styles only, never a state)';

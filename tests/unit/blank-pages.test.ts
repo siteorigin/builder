@@ -99,11 +99,16 @@ describe('published pages with nothing on them (#1550)', () => {
       kind: 'element',
       tag: 'section',
       children: [],
-      styles: { base: { backgroundImage: { assetId: 'a_hero' }, minHeight: '400px' } }
+      styles: { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, minHeight: '400px' } }
     };
     page.rootIds = ['n_photo'];
     expect(health(s)).toEqual([]);
     expect(notes(s)).toEqual([]);
+    // A gradient alone shows too (#4602); an empty stack, a reset, shows nothing.
+    page.nodes.n_photo.styles!.base!.backgroundImage = { layers: [{ type: 'gradient', gradient: 'linear-gradient(#000, #fff)' }] };
+    expect(health(s)).toEqual([]);
+    page.nodes.n_photo.styles!.base!.backgroundImage = { layers: [] };
+    expect(health(s)).toHaveLength(1);
     delete page.nodes.n_photo.styles!.base!.backgroundImage;
     expect(health(s)).toHaveLength(1);
   });

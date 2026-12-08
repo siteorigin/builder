@@ -291,7 +291,10 @@ describe('a basic element straight from Insert', () => {
     (nodes(odd)[id] as unknown as { startStyles: unknown }).startStyles = { base: 'h2' };
     expect(validateState(odd).filter((d) => d.code === 'START_STYLES_INVALID')).toHaveLength(1);
     // Nor a size that isn't one, or a background picture the library may take away.
-    for (const startStyles of [{ sideways: { textStyle: { token: 'text.h2' } } }, { base: { backgroundImage: { assetId: 'as_gone' } } }]) {
+    for (const startStyles of [
+      { sideways: { textStyle: { token: 'text.h2' } } },
+      { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_gone' }] } } }
+    ]) {
       const bad = structuredClone(inserted);
       (nodes(bad)[id] as unknown as { startStyles: unknown }).startStyles = startStyles;
       expect(
@@ -299,6 +302,12 @@ describe('a basic element straight from Insert', () => {
         JSON.stringify(startStyles)
       ).toHaveLength(1);
     }
+    // Colour and gradient layers alone name no picture (#4602).
+    const faded = structuredClone(inserted);
+    (nodes(faded)[id] as unknown as { startStyles: unknown }).startStyles = {
+      base: { backgroundImage: { layers: [{ type: 'color', color: '#00000080' }] } }
+    };
+    expect(validateState(faded).filter((d) => d.code === 'START_STYLES_INVALID')).toEqual([]);
   });
 
   it('never keeps a background picture as how it started: the library replaces and removes those wherever they show', () => {
@@ -308,8 +317,8 @@ describe('a basic element straight from Insert', () => {
       tag: 'div',
       children: [],
       styles: {
-        base: { backgroundImage: { assetId: 'as_photo' }, paddingBlock: { token: 'space.lg' } },
-        phone: { backgroundImage: { assetId: 'as_photo' } }
+        base: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_photo' }] }, paddingBlock: { token: 'space.lg' } },
+        phone: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_photo' }] } }
       }
     } as ElementNode);
     expect(n.startStyles).toEqual({ base: { paddingBlock: { token: 'space.lg' } } });
@@ -317,6 +326,17 @@ describe('a basic element straight from Insert', () => {
       { key: 'base', prop: 'backgroundImage' },
       { key: 'phone', prop: 'backgroundImage' }
     ]);
+    // Colour and gradient layers alone (#4602) name no picture: they are kept as any other style, and pass validation.
+    const fade = { layers: [{ type: 'gradient', gradient: 'linear-gradient(#000, #fff)' }] };
+    const g = withStartStyles({
+      id: 'n_fade',
+      kind: 'element',
+      tag: 'div',
+      children: [],
+      styles: { base: { backgroundImage: fade } }
+    } as ElementNode);
+    expect(g.startStyles).toEqual({ base: { backgroundImage: fade } });
+    expect(styleChanges(g.styles, g.startStyles)).toEqual([]);
   });
 
   it('saves a starting rule naming a site style the site has lost, and its reset leaves that rule out for good', () => {

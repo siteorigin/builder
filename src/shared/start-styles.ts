@@ -4,6 +4,7 @@
  * A change is a rule set, changed or taken away since: one equal to its starting value is none.
  */
 import { TEXT_TOKEN_RE, canonicalStyleValue } from './styles';
+import { backgroundAssetIds } from './background-image';
 import type { GraphNode, ResponsiveStyles, StyleScopeKey, StyleValue } from './types';
 
 /** One rule: the size-and-state key it is stored under, and its property. */
@@ -79,11 +80,12 @@ export function startStylesOf(node: GraphNode | undefined): ResponsiveStyles | u
  */
 export function withStartStyles<N extends GraphNode>(node: N): N {
   if (node.kind === 'instance' || node.kind === 'repeat' || node.kind === 'slot') return node;
-  // A background picture is a library image, which the library replaces, crops and removes wherever it shows: it
-  // stays a change of its own rather than a value a reset could bring back after the picture is gone.
+  // A background picture is a library image, which the library replaces, crops and removes wherever it shows: layers
+  // that show one stay a change of their own rather than a value a reset could bring back after the picture is gone.
+  // Colour and gradient layers alone are kept as any other style.
   const start: ResponsiveStyles = {};
   for (const [key, sc] of Object.entries(node.styles ?? {})) {
-    const kept = Object.entries(sc ?? {}).filter(([prop]) => prop !== 'backgroundImage');
+    const kept = Object.entries(sc ?? {}).filter(([prop, v]) => prop !== 'backgroundImage' || !backgroundAssetIds(v).length);
     if (kept.length) start[key as StyleScopeKey] = structuredClone(Object.fromEntries(kept));
   }
   if (Object.keys(start).length) node.startStyles = start;

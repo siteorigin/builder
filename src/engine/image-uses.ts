@@ -15,6 +15,7 @@ import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
 import { projectAuthors } from '@shared/authors';
+import { backgroundAssetIds, isBackgroundImageValue } from '@shared/background-image';
 
 /**
  * A use in a collection entry: its featured image, the image it is shared with, the `n`th picture in its text
@@ -327,11 +328,18 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
         if (!iconAt(x, at, step, v, i)) walk(x, at, step);
       });
     } else if (v && typeof v === 'object') {
+      // An element's own style rule's background layers are one use, however many of its layers show the picture: a
+      // replacement changes each of them, in the rule as it is then (see assetReplace), so no layer is reached by position.
+      if ('nodeId' in at && holder && isBackgroundPath(path) && isBackgroundImageValue(v)) {
+        if (backgroundAssetIds(v).includes(assetId)) {
+          const place: ValuePlace = { owner: at.owner, nodeId: at.nodeId, path };
+          out.push({ place, value: v as unknown as ImageValue, target: targetOf(place), background: true, holder });
+        }
+        return;
+      }
       if ((v as { assetId?: unknown }).assetId === assetId) {
         const place: ValuePlace = 'node' in at ? { owner: at.owner, nodeId: at.nodeId, path } : { ...at, path };
-        // Only an element's own style rules hold a background image; a starting value's path is a property's.
-        const background = 'nodeId' in at && holder && isBackgroundPath(path);
-        out.push({ place, value: v as ImageValue, target: targetOf(place), ...(background ? { background: true as const, holder } : {}) });
+        out.push({ place, value: v as ImageValue, target: targetOf(place) });
       }
       for (const [k, x] of Object.entries(v))
         if (!iconAt(x, at, [...path, k], v as Record<string, unknown>, k)) walk(x, at, [...path, k], v as Record<string, unknown>);
@@ -392,7 +400,8 @@ export function variantBackgrounds(state: ProjectState, assetId?: string): Varia
         for (const [nodeId, rules] of Object.entries(obj(o?.styles) ? o.styles : {}))
           for (const [scope, props] of Object.entries(obj(rules) ? rules : {})) {
             const value: unknown = obj(props) ? props.backgroundImage : undefined;
-            if (obj(value) && typeof value.assetId === 'string' && (assetId === undefined || value.assetId === assetId))
+            const shown = backgroundAssetIds(value);
+            if (shown.length && (assetId === undefined || shown.includes(assetId)))
               out.push({
                 definitionId: d.id,
                 axis,

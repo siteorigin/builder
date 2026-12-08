@@ -46,9 +46,14 @@ export function isFilterLength(text: unknown, max: Record<'px' | 'rem' | 'em', n
   return (signed || n >= 0) && Math.abs(n) <= max[m[2] as keyof typeof max];
 }
 
-/** Whether a stored style value is shaped as a filter list. */
+/**
+ * Whether a stored style value is shaped as a filter list. Background layers are a list too (#4602): a layer with a
+ * `type` is one of theirs, never a filter's, so a stack is never read as a filter with no colors in it.
+ */
 export function isFilterValue(v: unknown): v is FilterValue {
-  return !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray((v as { layers?: unknown }).layers) && !('token' in v);
+  if (!v || typeof v !== 'object' || Array.isArray(v) || 'token' in v) return false;
+  const layers = (v as { layers?: unknown }).layers;
+  return Array.isArray(layers) && !layers.some((l) => !!l && typeof l === 'object' && typeof (l as { type?: unknown }).type === 'string');
 }
 
 const keysOf = (kind: FilterKind) =>

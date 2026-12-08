@@ -70,6 +70,11 @@ const STYLE_PREVIEW_PROPS = new Set([
   'background-size',
   'background-position',
   'background-repeat',
+  // And, where the project's layers use them, their scrolling, origin and clip (#4602).
+  'background-attachment',
+  'background-origin',
+  'background-clip',
+  '-webkit-background-clip',
   'border',
   'border-block-start',
   'border-block-end',

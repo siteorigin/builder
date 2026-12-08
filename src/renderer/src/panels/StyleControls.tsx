@@ -1243,6 +1243,10 @@ export function StyleControls({
               underText={underText}
               under={under}
               underFrom={underFrom}
+              // At any screen size with no layers beneath, the last one removed removes the rule: an empty stack there
+              // would also turn off a gradient the Background row paints for all sizes. A container width's rule can sit
+              // over another size's own layers whichever size is previewed, so it keeps an empty stack.
+              clears={!state && under === undefined && !isContainerScope(scope)}
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
               size={edited ?? preview}

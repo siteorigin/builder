@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { AssetRecord, InstanceNode, ProjectState } from '@shared/types';
+import type { AssetRecord, BackgroundImageValue, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject, pageFile } from '@generator/index';
@@ -33,6 +33,15 @@ const FADE = SCRIM_PRESETS.find((p) => p.label === 'Fade to the page background'
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const apply = (s: ProjectState, ops: unknown[]) => applyOperations(s, ops as EditOperation[]).state;
+/** The photo as a background stack, under an overlay layer (a gradient or a colour) when one is given. */
+const photo = (overlay?: string): BackgroundImageValue => ({
+  layers: [
+    ...(overlay
+      ? [/gradient\(/i.test(overlay) ? { type: 'gradient' as const, gradient: overlay } : { type: 'color' as const, color: overlay }]
+      : []),
+    { type: 'image', assetId: 'a_photo' }
+  ]
+});
 
 /** A blank Foundation site with a Centered hero (or another section) at the top of Home, and a photo in the library. */
 function placed(componentId = 'hero.centered'): { s: ProjectState; id: string } {
@@ -112,7 +121,7 @@ describe('a theme section over a darkened picture (#4089)', () => {
     let { s, id } = placed();
     const file = (st: ProjectState) => generateProject(st).get(pageFile(home(st)))!;
     expect(file(s)).toContain('variant_tone="default"');
-    s = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+    s = bg(s, id, photo(DARKEN));
     expect(tone(s, id)).toBe('inverse');
     expect(file(s)).toContain('variant_tone="inverse"');
     expect(file(s)).not.toContain('variant_tone="default"');
@@ -134,7 +143,7 @@ describe('a theme section over a darkened picture (#4089)', () => {
     expect(photoVariants(s, s.components[n.definitionId], n)).toEqual({ layout: 'start', tone: 'inverse' });
     n.variants = {};
     // Removing the overlay, or the picture, shows the tone chosen again.
-    const plain = bg(s, id, { assetId: 'a_photo' });
+    const plain = bg(s, id, photo());
     expect(tone(plain, id)).toBe('default');
     expect(file(plain)).toContain('variant_tone="default"');
     const none = bg(s, id, null);
@@ -145,10 +154,10 @@ describe('a theme section over a darkened picture (#4089)', () => {
   it('leaves a Section’s tone alone, and a picture the site can’t show', () => {
     // What is placed in a Section may paint a light card of its own, whose words take the Section's colour.
     let { s, id } = placed('layout.section');
-    s = bg(s, id, { assetId: 'a_photo', scrim: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))' });
+    s = bg(s, id, photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))'));
     expect(tone(s, id)).toBe('default');
     ({ s, id } = placed());
-    s = bg(s, id, { assetId: 'a_photo', scrim: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))' });
+    s = bg(s, id, photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))'));
     expect(tone(s, id)).toBe('inverse');
     s.assets.assets.a_photo.file = 'static/assets/studio photo.jpg';
     expect(tone(s, id)).toBe('default');
@@ -156,35 +165,34 @@ describe('a theme section over a darkened picture (#4089)', () => {
 
   it('leaves a lightening overlay, Fade to the page background and a picture with no overlay as they are', () => {
     const { s, id } = placed();
-    for (const scrim of [FADE, 'rgba(255, 255, 255, 0.7)', undefined])
-      expect(tone(bg(s, id, { assetId: 'a_photo', ...(scrim ? { scrim } : {}) }), id)).toBe('default');
+    for (const scrim of [FADE, 'rgba(255, 255, 255, 0.7)', undefined]) expect(tone(bg(s, id, photo(scrim)), id)).toBe('default');
   });
 
   it('keeps the tone chosen where the darkened picture is not what every screen size shows', () => {
     const { s, id } = placed();
     // Only from tablet up: phones see the light tone's own band.
-    expect(tone(bg(s, id, { assetId: 'a_photo', scrim: DARKEN }, 'tablet'), id)).toBe('default');
+    expect(tone(bg(s, id, photo(DARKEN), 'tablet'), id)).toBe('default');
     // Darkened for every size but lightened on phones.
-    const lightened = bg(bg(s, id, { assetId: 'a_photo', scrim: DARKEN }), id, { assetId: 'a_photo', scrim: FADE }, 'phone');
+    const lightened = bg(bg(s, id, photo(DARKEN)), id, photo(FADE), 'phone');
     expect(tone(lightened, id)).toBe('default');
     // A size of its own darkened too: every size is.
-    const darkened = bg(bg(s, id, { assetId: 'a_photo', scrim: DARKEN }), id, { assetId: 'a_photo', scrim: '#000000b3' }, 'phone');
+    const darkened = bg(bg(s, id, photo(DARKEN)), id, photo('#000000b3'), 'phone');
     expect(tone(darkened, id)).toBe('inverse');
     // A picture set for a width of the container, or for a state, shows in place of the size's there: darkened too, or
     // the tone stays as chosen.
     for (const key of ['cq-narrow', 'cq-wide', 'base:hover']) {
-      const ranged = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+      const ranged = bg(s, id, photo(DARKEN));
       const root = (home(ranged).nodes[id] as InstanceNode).overrides!.root;
-      root[key as keyof typeof root] = { backgroundImage: { assetId: 'a_photo' } };
+      root[key as keyof typeof root] = { backgroundImage: photo() };
       expect(tone(ranged, id)).toBe('default');
-      root[key as keyof typeof root] = { backgroundImage: { assetId: 'a_photo', scrim: '#000000b3' } };
+      root[key as keyof typeof root] = { backgroundImage: photo('#000000b3') };
       expect(tone(ranged, id)).toBe('inverse');
     }
   });
 
   it('only where the Dark tone’s words are light in every palette visitors see', () => {
     let { s, id } = placed();
-    s = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+    s = bg(s, id, photo(DARKEN));
     s.tokens.overrides['color.on-inverse'] = '#1a1a1a';
     expect(tone(s, id)).toBe('default');
     delete s.tokens.overrides['color.on-inverse'];
@@ -200,7 +208,7 @@ describe('a theme section over a darkened picture (#4089)', () => {
 
   it('carries over to a copy of the Centered hero made for the placement (Make unique), and to nothing that only shares its ID', () => {
     let { s, id } = placed();
-    s = bg(s, id, { assetId: 'a_photo', scrim: DARKEN });
+    s = bg(s, id, photo(DARKEN));
     const release = (home(s).nodes[id] as InstanceNode).definitionId;
     s = apply(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: id }]);
     const n = home(s).nodes[id] as InstanceNode;
@@ -223,7 +231,7 @@ describe('a theme section over a darkened picture (#4089)', () => {
     for (const other of ['cta.banner', 'hero.split']) {
       const { s, id } = placed(other);
       const n = home(s).nodes[id] as InstanceNode;
-      n.overrides = { root: { base: { backgroundImage: { assetId: 'a_photo', scrim: DARKEN } } } };
+      n.overrides = { root: { base: { backgroundImage: photo(DARKEN) } } };
       expect(photoVariants(s, s.components[n.definitionId], n)).toBe(n.variants);
     }
   });

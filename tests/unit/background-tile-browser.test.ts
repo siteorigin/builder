@@ -8,7 +8,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
+import type { AssetRecord, BackgroundImageLayer, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateSiteCss, generateTokensCss } from '@generator/index';
@@ -90,6 +90,18 @@ const setBg = (s: ProjectState, value: BackgroundImageValue) =>
 
 type Rgb = number[];
 
+/** A picture layer of the stack. */
+const pic = (assetId: string, more: Partial<BackgroundImageLayer> = {}): BackgroundImageLayer => ({ type: 'image', assetId, ...more });
+/** A stack of one picture, under a colour or gradient overlay when one is given. */
+const stack = (picture: BackgroundImageLayer, overlay?: string): BackgroundImageValue => ({
+  layers: [
+    ...(overlay
+      ? [/gradient\(/i.test(overlay) ? ({ type: 'gradient', gradient: overlay } as const) : ({ type: 'color', color: overlay } as const)]
+      : []),
+    picture
+  ]
+});
+
 describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137)', { timeout: 120_000 }, () => {
   let browser: Browser;
   beforeAll(async () => {
@@ -137,7 +149,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
   const WHITE = [255, 255, 255];
 
   it('repeats a viewBox-only SVG at its own width, and at the width set', async () => {
-    const own = setBg(studio(), { assetId: 'a_dots', size: 'tile' });
+    const own = setBg(studio(), stack(pic('a_dots', { size: 'tile' })));
     // 20 across and 10 down.
     expect(
       await paint(own, [
@@ -151,7 +163,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
       ])
     ).toEqual([RED, WHITE, RED, WHITE, RED, RED, WHITE]);
     // 40 across, and 20 down in proportion.
-    const wide = setBg(studio(), { assetId: 'a_dots', size: 'tile', tileSize: 40 });
+    const wide = setBg(studio(), stack(pic('a_dots', { size: 'tile', tileSize: 40 })));
     expect(
       await paint(wide, [
         [15, 7],
@@ -165,7 +177,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
   });
 
   it('repeats a raster grain, takes its place on replacement, and stops repeating when it fills the box again', async () => {
-    const dots = setBg(studio(), { assetId: 'a_dots', size: 'tile', tileSize: 16 });
+    const dots = setBg(studio(), stack(pic('a_dots', { size: 'tile', tileSize: 16 })));
     const grain = applyOperations(dots, [{ type: 'asset.replace', assetId: 'a_dots', withAssetId: 'a_grain' }]).state;
     expect(
       await paint(grain, [
@@ -178,7 +190,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     ).toEqual([BLUE, WHITE, BLUE, BLUE, WHITE]);
     // Without a width, the grain keeps its own 8px.
     expect(
-      await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile' }), [
+      await paint(setBg(studio(), stack(pic('a_grain', { size: 'tile' }))), [
         [2, 2],
         [6, 2],
         [10, 2],
@@ -187,7 +199,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     ).toEqual([BLUE, WHITE, BLUE, BLUE]);
     // Filling a 100 by 60 box: the square grain drawn once at 100px, cropped top and bottom around its centre, so one
     // blue corner 50 across and 30 deep, reaching the box's left edge (shown whole, it would start 20px in).
-    const covered = setBg(grain, { assetId: 'a_grain', tileSize: 16 });
+    const covered = setBg(grain, stack(pic('a_grain', { tileSize: 16 })));
     expect(
       await paint(
         covered,
@@ -203,12 +215,12 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     ).toEqual([BLUE, BLUE, WHITE, WHITE, WHITE]);
   });
 
-  it('paints a scrim that follows a site colour in each palette, and the picture under one a browser can’t paint (#2330)', async () => {
+  it('paints an overlay layer that follows a site colour in each palette, and the picture under one a browser can’t paint (#2330)', async () => {
     const s = studio();
     s.tokens.overrides['color.background'] = '#ff0000';
     s.tokens.colorSchemeMode = 'system';
     s.tokens.darkOverrides = { ...s.tokens.darkOverrides, 'color.background': '#00ff00' };
-    const faded = setBg(s, { assetId: 'a_grain', size: 'tile', scrim: 'color-mix(in srgb, var(--so-color-background) 50%, transparent)' });
+    const faded = setBg(s, stack(pic('a_grain', { size: 'tile' }), 'color-mix(in srgb, var(--so-color-background) 50%, transparent)'));
     const near = (got: Rgb[], want: Rgb[]) => got.every((c, i) => c.every((v, k) => Math.abs(v - want[i][k]) <= 2));
     // Half red over the grain's blue and white corners; in dark, half green.
     const light = await paint(faded, [
@@ -238,7 +250,7 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
       ]),
       JSON.stringify(dark)
     ).toBe(true);
-    // A dark value the colour field lets through but no browser paints: the scrim is a clear layer, the picture stays.
+    // A dark value the colour field lets through but no browser paints: the overlay is a clear layer, the picture stays.
     faded.tokens.darkOverrides = { ...faded.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
     expect(
       await paint(
@@ -252,15 +264,15 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
         true
       )
     ).toEqual([BLUE, WHITE, BLUE]);
-    // So does a scrim the grammar lets through but no browser can paint: a site colour the site no longer has. The engine
-    // refuses to store one, so the project is written with a valid scrim and the missing colour put in its place directly.
+    // So does an overlay the grammar lets through but no browser can paint: a site colour the site no longer has. The engine
+    // refuses to store one, so the project is written with a valid overlay and the missing colour put in its place directly.
     // (Colour syntax the grammar itself refuses, such as comma channels of mixed kinds, drops the picture as well; see
     // src/generator/background.ts.)
-    const refused = setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'var(--so-color-background)' });
+    const refused = setBg(studio(), stack(pic('a_grain', { size: 'tile' }), 'var(--so-color-background)'));
     const bandStyles = (refused.pages[refused.site.homePageId].nodes.n_band as ElementNode).styles as unknown as {
       base: { backgroundImage: BackgroundImageValue };
     };
-    bandStyles.base.backgroundImage.scrim = 'var(--so-color-gone)';
+    bandStyles.base.backgroundImage.layers[0] = { type: 'color', color: 'var(--so-color-gone)' };
     expect(
       await paint(refused, [
         [2, 2],
@@ -269,8 +281,8 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     ).toEqual([BLUE, WHITE]);
   });
 
-  it('draws the scrim once over the whole box while the tile repeats under it', async () => {
-    const s = setBg(studio(), { assetId: 'a_dots', size: 'tile', scrim: 'linear-gradient(rgba(0, 0, 0, 0), #000000)' });
+  it('draws the overlay layer once over the whole box while the tile repeats under it', async () => {
+    const s = setBg(studio(), stack(pic('a_dots', { size: 'tile' }), 'linear-gradient(rgba(0, 0, 0, 0), #000000)'));
     // The same point of the white part of a tile, down the box: ever darker, never starting over.
     const down = (
       await paint(s, [
@@ -294,6 +306,12 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
 
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
+/** What the panel starts with: Darken-ish over the grain, its focus set. */
+const OVER = { type: 'color', color: '#0008' } as const;
+const START: BackgroundImageValue = { layers: [OVER, pic('a_grain', { position: '30% 20%' })] };
+/** What shows through on a phone from All sizes: the grain tiled 64px wide. */
+const UNDER: BackgroundImageValue = { layers: [pic('a_grain', { size: 'tile', tileSize: 64 })] };
+
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -306,8 +324,8 @@ const ENTRY = [
   'window.__saved = [];',
   'function Host() {',
   "  const inherited = location.search === '?inherited';",
-  "  const [value, setValue] = useState(inherited ? undefined : { assetId: 'a_grain', position: '30% 20%', scrim: '#0008' });",
-  "  return h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', under: inherited ? { assetId: 'a_grain', size: 'tile', tileSize: 64 } : undefined, underFrom: 'From All sizes', scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });",
+  `  const [value, setValue] = useState(inherited ? undefined : ${JSON.stringify(START)});`,
+  `  return h(BackgroundImageControl, { label: 'Background layers', value, tokens: window.__tokens, underText: '', under: inherited ? ${JSON.stringify(UNDER)} : undefined, underFrom: 'From All sizes', clears: !inherited, scope: inherited ? 'phone' : 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); setValue(v ?? undefined); return Promise.resolve({ ok: true, revision: 1 }); } });`,
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -380,38 +398,46 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
   const saved = () => page.evaluate<BackgroundImageValue[]>('window.__saved');
   const last = async () => (await saved()).at(-1);
 
-  it('names a tiled picture in its summary, with the width when one is set', async () => {
-    const described = (value: BackgroundImageValue) => page.evaluate<string>(`window.__describe(${JSON.stringify(value)})`);
-    expect(await described({ assetId: 'a_grain', size: 'tile' })).toBe('Picture, tiled, no overlay');
-    expect(await described({ assetId: 'a_grain', size: 'tile', tileSize: 24 })).toBe('Picture, tiled at 24px, no overlay');
-    expect(await described({ assetId: 'a_grain', tileSize: 24 })).toBe('Picture, filling, no overlay');
+  it('names the layers in its summary, top first, whatever the picture’s fill (#4602)', async () => {
+    const described = (value: unknown) => page.evaluate<string>(`window.__describe(${JSON.stringify(value)})`);
+    expect(await described(stack(pic('a_grain', { size: 'tile' })))).toBe('Picture');
+    expect(await described(stack(pic('a_grain', { size: 'tile', tileSize: 24 })))).toBe('Picture');
+    expect(await described(stack(pic('a_grain', { tileSize: 24 }), '#0008'))).toBe('Color, picture');
+    expect(await described(stack(pic('a_grain'), 'linear-gradient(#000, #fff)'))).toBe('Gradient, picture');
+    expect(await described({ layers: [pic('a_grain'), pic('a_dots', { size: 'tile' })] })).toBe('Picture, picture');
+    // An empty stack turns off the layers beneath; anything else is no stack at all.
+    expect(await described({ layers: [] })).toBe('None');
+    expect(await described({ assetId: 'a_grain', size: 'tile' })).toBe('');
   });
 
   it('shows an inherited tile’s width as it comes through', async () => {
     await page.goto(`${SITE}/?inherited`);
-    const width = page.getByRole('textbox', { name: 'Background image: tile width in pixels' });
+    const width = page.getByRole('textbox', { name: 'Background layers: Picture: width in pixels' });
     await width.waitFor();
     expect(await width.inputValue()).toBe('64');
+    // Shown quietly, as coming from elsewhere: nothing is saved here until it is changed.
+    expect(await width.getAttribute('class')).toContain('is-inherited');
+    expect(await page.locator('.style-custom-hint').textContent()).toContain('Showing the layers from All sizes.');
     expect(await saved()).toEqual([]);
     await page.goto(`${SITE}/`);
   });
 
   it('sets the tile and its width, keeps the focus for Cover, and refuses a width it cannot save', async () => {
-    const fill = page.getByLabel('Fill', { exact: true });
-    const width = page.getByRole('textbox', { name: 'Background image: tile width in pixels' });
+    const fill = page.getByLabel('Background layers: Picture: fill', { exact: true });
+    const width = page.getByRole('textbox', { name: 'Background layers: Picture: width in pixels' });
     const focus = page.getByRole('group', { name: 'Focus', exact: true });
     await fill.waitFor();
     expect(await width.count()).toBe(0);
     expect(await focus.count()).toBe(1);
 
     await fill.selectOption('tile');
-    expect(await last()).toEqual({ assetId: 'a_grain', size: 'tile', position: '30% 20%', scrim: '#0008' });
+    expect(await last()).toEqual({ layers: [OVER, pic('a_grain', { size: 'tile', position: '30% 20%' })] });
     expect(await focus.count()).toBe(0);
     expect(await width.getAttribute('placeholder')).toBe('Automatic');
 
     await width.fill('48px');
     await width.press('Enter');
-    await expect.poll(last).toEqual({ assetId: 'a_grain', size: 'tile', tileSize: 48, position: '30% 20%', scrim: '#0008' });
+    await expect.poll(last).toEqual({ layers: [OVER, pic('a_grain', { size: 'tile', tileSize: 48, position: '30% 20%' })] });
 
     const count = (await saved()).length;
     for (const refused of ['0', '1.5', '4001']) {
@@ -423,14 +449,14 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
 
     await width.fill('');
     await width.press('Enter');
-    await expect.poll(last).toEqual({ assetId: 'a_grain', size: 'tile', position: '30% 20%', scrim: '#0008' });
+    await expect.poll(last).toEqual({ layers: [OVER, pic('a_grain', { size: 'tile', position: '30% 20%' })] });
     expect(await page.getByRole('alert').count()).toBe(0);
 
     await width.fill('32');
     await width.press('Enter');
-    await expect.poll(async () => (await last())?.tileSize).toBe(32);
+    await expect.poll(async () => ((await last())?.layers.at(-1) as BackgroundImageLayer | undefined)?.tileSize).toBe(32);
     await fill.selectOption('cover');
-    expect(await last()).toEqual({ assetId: 'a_grain', tileSize: 32, position: '30% 20%', scrim: '#0008' });
+    expect(await last()).toEqual({ layers: [OVER, pic('a_grain', { tileSize: 32, position: '30% 20%' })] });
     expect(await width.count()).toBe(0);
     expect(await focus.count()).toBe(1);
 

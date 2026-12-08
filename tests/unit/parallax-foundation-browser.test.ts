@@ -54,7 +54,12 @@ function site(): ProjectState {
   const style = (nodeId: string, partId: string, property: string, value: unknown) => {
     s = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId, partId, scope: 'base', property, value } as EditOperation]).state;
   };
-  const photo = { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.6)' };
+  const photo = {
+    layers: [
+      { type: 'color', color: 'rgba(0, 0, 0, 0.6)' },
+      { type: 'image', assetId: 'a_hero', position: '50% 40%' }
+    ]
+  };
   const hero = place('hero.centered');
   style(hero.id, 'root', 'backgroundImage', photo);
   style(hero.id, 'root', 'parallax', 'subtle');

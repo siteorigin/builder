@@ -50,7 +50,8 @@ describe('ownStyleChanges', () => {
 
   it('lists nothing in a new project: its starter content starts with the styles it arrives with', () => {
     for (const theme of listThemes().map((t) => t.id))
-      for (const kind of ['business', 'blank'] as const) expect(ownStyleChanges(createStarterState(kind, 'New', false, theme), refLabel)).toEqual([]);
+      for (const kind of ['business', 'blank'] as const)
+        expect(ownStyleChanges(createStarterState(kind, 'New', false, theme), refLabel)).toEqual([]);
   });
 
   it('shows nothing new for an element with only the styles it started with', () => {
@@ -123,7 +124,8 @@ describe('ownStylesWords', () => {
 });
 
 describe('what ownStyleChanges reads, and what it leaves out', () => {
-  const at = (s: ProjectState, test: (e: ReturnType<typeof ownStyleChanges>[number]) => boolean) => ownStyleChanges(s, refLabel).filter(test);
+  const at = (s: ProjectState, test: (e: ReturnType<typeof ownStyleChanges>[number]) => boolean) =>
+    ownStyleChanges(s, refLabel).filter(test);
 
   it('marks a basic element with a changed or taken-away starting style, and reads the shared footer', () => {
     const { s, home } = project();
@@ -136,14 +138,19 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     ]);
   });
 
-  it('calls a value that reads a site style by its variable a site style, in a literal and a drop shadow', () => {
+  it('calls a value that reads a site style by its variable a site style, in a literal, a background layer and a drop shadow', () => {
     const { s, home } = project();
     s.pages[home.id].nodes.n_text.styles = {
       base: {
         borderColor: 'var(--so-color-brand)',
         filter: { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] },
         outlineColor: 'var(--so-header-offset)',
-        backgroundImage: { assetId: 'as_photo', scrim: 'VAR(--so-color-surface)' },
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: 'VAR(--so-color-surface)' },
+            { type: 'image', assetId: 'as_photo' }
+          ]
+        },
         fontFamily: 'var(--so-text-h1-family)'
       }
     } as never;

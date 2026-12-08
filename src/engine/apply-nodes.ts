@@ -80,7 +80,7 @@ import { findTheme } from '@catalogue/index';
 import { effectiveTokens } from './effective-tokens';
 import { isCarouselTrack } from '@engine/card-links';
 import { iconTokenPlaces } from './image-uses';
-import { isPictureAsset } from '@shared/background-image';
+import { backgroundAssetIds, backgroundPaints, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
 import { canonicalGridAreas } from '@shared/grid-areas';
 import { canonicalClipPath } from '@shared/clip-path';
@@ -1160,9 +1160,18 @@ function styleTokens(n: GraphNode): string[] {
   return out;
 }
 
-/** The site colour a drop shadow or an outline names by its variable that this site doesn't have, if any. */
+/**
+ * The site colour a drop shadow, an outline or a background layer names by its variable that this site doesn't have,
+ * if any.
+ */
 function missingRuleColor(state: ProjectState, prop: string, v: unknown): string | undefined {
-  const written = isFilterValue(v) ? filterColors(v) : prop === 'outlineColor' && typeof v === 'string' ? [v] : [];
+  const written = isFilterValue(v)
+    ? filterColors(v)
+    : prop === 'backgroundImage'
+      ? backgroundPaints(v)
+      : prop === 'outlineColor' && typeof v === 'string'
+        ? [v]
+        : [];
   return written.map((c) => missingScrimColor(state, c)).find(Boolean);
 }
 
@@ -1359,18 +1368,22 @@ function checkTokenRef(state: ProjectState, value: StyleValue) {
   }
 }
 
-/** A background image names a library image, never a font, a document or an asset the library no longer has. */
+/** Each background layer's picture is a library image, never a font, a document or an asset the library no longer has. */
 function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) {
-  const a = own(state.assets.assets, value.assetId);
-  if (!a) fail(`Background image: asset "${value.assetId}" does not exist.`);
-  if (!isPictureAsset(a)) fail(`Background image: "${a!.name}" is not an image.`);
-  // A scrim may follow a site colour by its variable, but only one the site has: one naming anything else would paint
-  // nothing (see the generator's SCRIM_PROPERTY_CSS).
-  const missing = typeof value.scrim === 'string' ? missingScrimColor(state, value.scrim) : undefined;
-  if (missing)
-    fail(
-      `Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`
-    );
+  for (const assetId of backgroundAssetIds(value)) {
+    const a = own(state.assets.assets, assetId);
+    if (!a) fail(`Background layers: asset "${assetId}" does not exist.`);
+    if (!isPictureAsset(a)) fail(`Background layers: "${a!.name}" is not an image.`);
+  }
+  // A color or gradient may follow a site colour by its variable, but only one the site has: one naming anything else
+  // would paint nothing (see the generator's paintPropertiesCss).
+  for (const paint of backgroundPaints(value)) {
+    const missing = missingScrimColor(state, paint);
+    if (missing)
+      fail(
+        `Background layers: a layer names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`
+      );
+  }
 }
 
 /** A drop shadow may follow a site colour by its variable, but only one the site has. */

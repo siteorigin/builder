@@ -1177,6 +1177,13 @@ describe('what a constrained local run sends first (#364)', () => {
    * 180 bytes measured on the section run and 181 on the part run. Made room for the same way.
    */
   const MULTICOL_BYTES = 190;
+  /**
+   * Background layer stacks and background clip (#4602): the style value's layer items take a picture's, a gradient's
+   * and a color's fields with their enums in place of the one picture's object, and backgroundClip joins the property
+   * list. 420 bytes measured on the section run and 421 on the part run (the brief's words were trimmed to hold the
+   * full-schema runs). Made room for the same way.
+   */
+  const LAYER_BYTES = 425;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1293,7 +1300,8 @@ describe('what a constrained local run sends first (#364)', () => {
         CLIP_BYTES +
         POSITION_BYTES +
         TRACK_BYTES +
-        MULTICOL_BYTES,
+        MULTICOL_BYTES +
+        LAYER_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1325,7 +1333,8 @@ describe('what a constrained local run sends first (#364)', () => {
         CLIP_BYTES +
         POSITION_BYTES +
         TRACK_BYTES +
-        MULTICOL_BYTES
+        MULTICOL_BYTES +
+        LAYER_BYTES
     },
     part: {
       code: false,
@@ -1348,7 +1357,8 @@ describe('what a constrained local run sends first (#364)', () => {
         CLIP_BYTES +
         POSITION_BYTES +
         TRACK_BYTES +
-        MULTICOL_BYTES,
+        MULTICOL_BYTES +
+        LAYER_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1380,7 +1390,8 @@ describe('what a constrained local run sends first (#364)', () => {
         CLIP_BYTES +
         POSITION_BYTES +
         TRACK_BYTES +
-        MULTICOL_BYTES
+        MULTICOL_BYTES +
+        LAYER_BYTES
     },
     ask: {
       code: false,

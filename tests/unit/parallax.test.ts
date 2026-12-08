@@ -134,7 +134,14 @@ describe('the parallax style', () => {
         ])
     });
     expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS, 'clipPath']);
-    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'clipPath']);
+    expect(partStyleControls(def, 'root')).toEqual([
+      'paddingBlock',
+      'background',
+      'backgroundImage',
+      'parallax',
+      'backgroundClip',
+      'clipPath'
+    ]);
     // An image its design does not let authors crop is not offered it.
     expect(partStyleControls(def, 'thumb')).toEqual(['radius', ...RADIUS_CORNERS, 'clipPath']);
     const release = {
@@ -169,7 +176,7 @@ describe('the stylesheet', () => {
   const pic = `.${pageNodeClass('n_pic')}`;
 
   it('adds nothing to a site without parallax, and leaves its pictures painted as before', () => {
-    const s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    const s = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     const css = generateSiteCss(s);
     expect(css).not.toContain('so-parallax');
     expect(css).not.toContain('--so-px');
@@ -223,11 +230,16 @@ describe('the stylesheet', () => {
   });
 
   it('moves a filling background in a layer of its own under a still scrim, and has the box paint it only where the layer is not drawn', () => {
-    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
+    let s = style(studio(), 'n_band', 'backgroundImage', {
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.55)' },
+        { type: 'image', assetId: 'a_hero', position: '50% 30%' }
+      ]
+    });
     s = style(s, 'n_band', 'parallax', 'subtle');
     const css = generateSiteCss(s);
     expect(css).toContain(
-      `${band} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg"));\n\t--so-px-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-position: 50% 30%;\n\t--so-px-scrim: var(--so-bg-scrim);\n\t--so-bg-size: 100% 100%, cover;`
+      `${band} {\n\t--so-bg-paint-0: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-paint-0), url("/assets/harbour-1a2b3c4d.jpg"));\n\t--so-px-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-position: 50% 30%;\n\t--so-px-scrim: var(--so-bg-paint-0);\n\t--so-bg-size: 100% 100%, cover;`
     );
     // A phone's copy of the picture reaches the layer too.
     expect(block(css, '@media (max-width: 767.98px)')).toContain(
@@ -236,29 +248,50 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-shift: 3%;\n\t--so-px-scale: 1\.08;/);
     // The layer paints the picture alone and the scrim over it, each only from what a filling picture gives it.
     const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
-    expect(motion).toContain('background: var(--so-px-image, none) var(--so-px-position, 50% 50%) / cover no-repeat;');
-    expect(motion).toContain('background: var(--so-px-scrim, none) no-repeat;');
-    expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n}');
+    expect(motion).toContain('background: var(--so-px-off, var(--so-px-image, none)) var(--so-px-position, 50% 50%) / cover no-repeat;');
+    expect(motion).toContain('background: var(--so-px-off, var(--so-px-scrim, none)) no-repeat;');
+    expect(PARALLAX_CSS).toContain(':where(.so-px) {\n\t--so-px-image: none;\n\t--so-px-scrim: none;\n\t--so-px-off: initial;\n}');
   });
 
   it('leaves a tile or a whole picture to the box, still, with its scrim painted once', () => {
-    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' });
+    let s = style(studio(), 'n_band', 'backgroundImage', {
+      layers: [
+        { type: 'color', color: '#0008' },
+        { type: 'image', assetId: 'a_hero', size: 'tile' }
+      ]
+    });
     s = style(s, 'n_band', 'parallax', 'standard');
     const css = generateSiteCss(s);
     expect(css).toContain(
-      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-image: none;\n\t--so-px-scrim: none;`
+      `${band} {\n\t--so-bg-paint-0: linear-gradient(#0008, #0008);\n\t--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-image: none;\n\t--so-px-scrim: none;`
     );
     expect(css).not.toContain('var(--so-px-hide');
     // A filling picture for every size and a tile on phones: the phone rule takes the layer's picture and scrim away again.
-    let mixed = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', scrim: '#0008' });
-    mixed = style(mixed, 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' }, 'phone');
+    let mixed = style(studio(), 'n_band', 'backgroundImage', {
+      layers: [
+        { type: 'color', color: '#0008' },
+        { type: 'image', assetId: 'a_hero' }
+      ]
+    });
+    mixed = style(
+      mixed,
+      'n_band',
+      'backgroundImage',
+      {
+        layers: [
+          { type: 'color', color: '#0008' },
+          { type: 'image', assetId: 'a_hero', size: 'tile' }
+        ]
+      },
+      'phone'
+    );
     mixed = style(mixed, 'n_band', 'parallax', 'subtle');
     const phone = block(generateSiteCss(mixed), '@media (max-width: 767.98px)');
     expect(phone).toContain(
-      `--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`
+      `--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`
     );
     // A whole picture (Fit) is left to the box as a tile is.
-    let whole = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'contain' });
+    let whole = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero', size: 'contain' }] });
     whole = style(whole, 'n_band', 'parallax', 'standard');
     const wholeCss = generateSiteCss(whole);
     expect(wholeCss).not.toContain('var(--so-px-hide');
@@ -266,7 +299,7 @@ describe('the stylesheet', () => {
   });
 
   it('positions a moving box set to Normal only where its picture moves, so the layer stays inside it, and leaves its offsets to a later size', () => {
-    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    let s = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     s = style(s, 'n_band', 'parallax', 'subtle');
     s = style(s, 'n_band', 'position', 'static');
     s = style(s, 'n_band', 'top', '0');
@@ -287,7 +320,7 @@ describe('the stylesheet', () => {
     // A box without parallax keeps Normal everywhere.
     expect(generateSiteCss(style(studio(), 'n_box', 'position', 'static'))).not.toContain('inset: auto');
     // Normal at every size, an offset kept from another position stays idle where the picture moves too.
-    let normal = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    let normal = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     normal = style(normal, 'n_band', 'parallax', 'subtle');
     normal = style(normal, 'n_band', 'position', 'static');
     normal = style(normal, 'n_band', 'top', '24px');
@@ -356,7 +389,7 @@ describe('the markup', () => {
   });
 
   it('gives a box with parallax its layer, first, and its class', () => {
-    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    let s = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     s = style(s, 'n_band', 'parallax', 'subtle');
     const own = generateProject(s).get(pageFile(home(s)))!;
     expect(own).toMatch(
@@ -440,7 +473,7 @@ describe('a page served as plain HTML', () => {
     const on = (s: ProjectState, nodeId: string, property: string, value: unknown) =>
       apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_harbour' }, nodeId, scope: 'base', property, value }]);
     expect(staticPageIds(s)).toEqual(['pg_harbour']);
-    s = on(s, 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    s = on(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     s = on(s, 'n_band', 'parallax', 'subtle');
     s = on(s, 'n_pic', 'parallax', 'standard');
     expect(staticPageIds(s)).toEqual(['pg_harbour']);

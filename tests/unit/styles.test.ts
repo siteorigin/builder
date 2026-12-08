@@ -615,12 +615,13 @@ describe('style registry', () => {
       parallax: 'subtle',
       fontFeatureSettings: '"tnum" 1',
       fontVariationSettings: '"opsz" 32',
-      clipPath: 'circle(40% at 50% 50%)'
+      clipPath: 'circle(40% at 50% 50%)',
+      backgroundClip: 'text'
     };
     for (const p of STYLE_PROPS) {
-      // A background image names a library image, which only the generator writes (background-image.test.ts).
+      // Background layers name library images, which only the generator writes (background-stack.test.ts).
       if (p.kind === 'media') {
-        expect(validateStyleValue(p.id, { assetId: 'a_photo' }), p.id).toBeNull();
+        expect(validateStyleValue(p.id, { layers: [{ type: 'image', assetId: 'a_photo' }] }), p.id).toBeNull();
         continue;
       }
       const value = (sample[p.id] ?? '12px') as string;

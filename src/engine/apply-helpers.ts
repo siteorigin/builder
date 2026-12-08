@@ -1,4 +1,5 @@
 /** Helpers the operation handlers share: targets, asset usage and route allocation. A leaf: it imports no other apply-* module but the types. */
+import { backgroundAssetIds, isBackgroundImageValue } from '@shared/background-image';
 import {
   type ProjectState,
   type OwnerRef,
@@ -32,7 +33,7 @@ import { authorAvatarIds } from '@shared/authors';
 import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
-import { variantBackgrounds, iconTokenPlaces, definitionIconTokens } from './image-uses';
+import { variantBackgrounds, iconTokenPlaces, definitionIconTokens, isBackgroundPath } from './image-uses';
 import type { CheckParts } from './validation-cache';
 import { pageLinkUses } from './page-links';
 import { dropOwnMenuLinks, followsPageOrder, dropHeaderLinks } from './header-order';
@@ -139,8 +140,8 @@ export function walkValues(state: ProjectState, fn: (v: unknown) => void) {
   };
   for (const t of allTrees(state)) walk(t.tree.nodes);
   for (const d of Object.values(state.components)) walk(d.properties);
-  // A design's variant options style its elements, a background image among them.
-  for (const v of variantBackgrounds(state)) fn(v.value);
+  // A design's variant options style its elements, background layers among them.
+  for (const v of variantBackgrounds(state)) walk(v.value);
   for (const p of Object.values(state.pages)) walk(p.seo);
   for (const c of Object.values(state.collections ?? {})) for (const v of collectionAssetValues(c)) walk(v.value);
 }
@@ -191,22 +192,28 @@ export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[
   return out;
 }
 
-/** The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. */
-function valueUses(root: unknown, out = new Map<string, number>()): Map<string, number> {
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') {
+/**
+ * The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. In a
+ * tree's nodes (`nodes`), a node's background layers in its style rules are one use of each picture they show, however
+ * many of their layers show it (see isBackgroundPath); any other value holding a list called `layers` is walked as any.
+ */
+function valueUses(root: unknown, out = new Map<string, number>(), nodes = false): Map<string, number> {
+  const walk = (v: unknown, path: (string | number)[]) => {
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i]));
+    else if (nodes && isBackgroundImageValue(v) && isBackgroundPath(path.slice(1))) {
+      for (const id of backgroundAssetIds(v)) out.set(id, (out.get(id) ?? 0) + 1);
+    } else if (v && typeof v === 'object') {
       countUse(out, v);
-      Object.values(v).forEach(walk);
+      for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
     }
   };
-  walk(root);
+  walk(root, []);
   return out;
 }
 
 /** The assets a tree uses: its values' (valueUses), and each library SVG an icon of it shows (#2112, see iconTokenPlaces). */
 function treeUses(state: ProjectState, nodes: NodeTree['nodes']): Map<string, number> {
-  const out = valueUses(nodes);
+  const out = valueUses(nodes, undefined, true);
   for (const n of Object.values(nodes)) iconTokenPlaces(n, (id) => out.set(id, (out.get(id) ?? 0) + 1), state);
   return out;
 }
@@ -242,7 +249,8 @@ function componentUses(state: ProjectState): Map<string, number> {
     // Each library SVG a property starts with as an icon (#2112).
     definitionIconTokens(state, d, (id) => out.set(id, (out.get(id) ?? 0) + 1));
   }
-  for (const v of variantBackgrounds(state)) countUse(out, v.value);
+  // Each picture the layers show, once: the stack has no picture of its own.
+  for (const v of variantBackgrounds(state)) for (const id of backgroundAssetIds(v.value)) out.set(id, (out.get(id) ?? 0) + 1);
   return out;
 }
 

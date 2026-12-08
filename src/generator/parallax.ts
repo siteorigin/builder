@@ -25,7 +25,7 @@
  */
 import { PARALLAX_PRESETS, PARALLAX_VARS } from '@shared/styles';
 import type { ResponsiveStyles } from '@shared/types';
-import { PARALLAX_BG_VARS, PARALLAX_HIDE_VAR } from './background';
+import { PARALLAX_BG_VARS, PARALLAX_HIDE_VAR, PARALLAX_OFF_VAR } from './background';
 
 /** The mark of an image's frame whose picture moves, and the class of a box that carries a moving background, and of that box's layer. */
 export const PARALLAX_FRAME_CLASS = 'so-px-frame';
@@ -70,6 +70,7 @@ export const PARALLAX_CSS = `/* Parallax: a picture drifting inside its frame, o
 :where(.${PARALLAX_HOST_CLASS}) {
 \t${PARALLAX_BG_VARS.image}: none;
 \t${PARALLAX_BG_VARS.scrim}: none;
+\t${PARALLAX_OFF_VAR}: initial;
 }
 .${PARALLAX_LAYER_CLASS} {
 \tdisplay: none;
@@ -103,10 +104,10 @@ ${SUPPORTS} {
 \t\t\tinset: 0;
 \t\t}
 \t\t.${PARALLAX_LAYER_CLASS}::before {
-\t\t\tbackground: var(${PARALLAX_BG_VARS.image}, none) var(${PARALLAX_BG_VARS.position}, 50% 50%) / cover no-repeat;
+\t\t\tbackground: var(${PARALLAX_OFF_VAR}, var(${PARALLAX_BG_VARS.image}, none)) var(${PARALLAX_BG_VARS.position}, 50% 50%) / cover no-repeat;
 \t\t}
 \t\t.${PARALLAX_LAYER_CLASS}::after {
-\t\t\tbackground: var(${PARALLAX_BG_VARS.scrim}, none) no-repeat;
+\t\t\tbackground: var(${PARALLAX_OFF_VAR}, var(${PARALLAX_BG_VARS.scrim}, none)) no-repeat;
 \t\t}
 \t\t${MOVED} {
 \t\t\tanimation: so-parallax linear both;

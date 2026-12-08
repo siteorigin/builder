@@ -57,7 +57,7 @@ describe('typed colour text', () => {
     );
     expect(colorFieldProblem('reddish')?.message).toMatch(/not a color/);
     expect(colorFieldProblem('url(photo.jpg)', 'background')?.message).toBe(
-      'Background takes a color or a gradient, not a picture. Add a picture with Background image instead.'
+      'Background takes a color or a gradient, not a picture. Add a picture with Background layers instead.'
     );
     expect(colorFieldProblem('url(photo.jpg)')?.message).toMatch(/takes a color, not a picture/);
     // Unsafe text in a colour field is still refused, as a colour rather than as "invalid characters".

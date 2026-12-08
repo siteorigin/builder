@@ -184,7 +184,7 @@ describe('the clip shape style', () => {
       }
     } as unknown as Parameters<typeof partStyleControls>[0];
     expect(partStyleControls(def, 'photo')).toEqual(['shadow', 'opacity', 'clipPath', 'aspectRatio', 'objectPosition', 'parallax']);
-    expect(partStyleControls(def, 'panel')).toEqual(['background', 'backgroundImage', 'parallax', 'opacity', 'clipPath']);
+    expect(partStyleControls(def, 'panel')).toEqual(['background', 'backgroundImage', 'parallax', 'backgroundClip', 'opacity', 'clipPath']);
     expect(partStyleControls(def, 'title')).toEqual(['color', 'opacity']);
   });
 

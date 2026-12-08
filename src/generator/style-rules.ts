@@ -42,6 +42,7 @@ import {
   hasStateStyles,
   isStateStyleProp,
   isValidGradient,
+  isScrim,
   backgroundImageLayers,
   customDisplay,
   displayWinner,
@@ -60,16 +61,24 @@ import {
 } from '@shared/styles';
 import {
   RANGE_WIDTHS,
-  SCRIM_PROPERTY_CSS,
-  SCRIM_VAR,
   backgroundImageAt,
   backgroundImageDecls,
+  clipDecls,
+  clipReplayDecls,
   offersTypes,
   paintDecls,
+  paintPropertiesCss,
   resetDecls,
   typesCss
 } from './background';
-import { hasBackgroundImage } from '@shared/background-image';
+import {
+  backgroundExtras,
+  backgroundImageError,
+  hasBackgroundPaint,
+  isBackgroundImageValue,
+  type BackgroundExtra
+} from '@shared/background-image';
+import { allTrees } from '@engine/tree';
 import { DRAFT_NOTE_CSS, PAGE_TRANSITION_CSS } from './runtime-files';
 import { sha256Hex } from '@shared/sha256';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
@@ -341,6 +350,8 @@ const ORDER = styleDeclOrder;
 /** What a background image is written from (see RuleOpts.media). */
 interface MediaOpts {
   assets: Record<string, AssetRecord>;
+  /** What the project's layers and clips use anywhere (see BackgroundExtra): every rule that paints says them. */
+  extras: ReadonlySet<BackgroundExtra>;
   /**
    * A design's rules: each picture is named by its file variable (see background.ts), whose value is kept here for
    * the design's own file to define. Without it (page rules, in site.css), each rule names its file.
@@ -365,7 +376,7 @@ function addBackgroundImage(
   parallax = false
 ) {
   const span = scope === 'phone' ? RANGE_WIDTHS.phone : scope === 'tablet' ? RANGE_WIDTHS.tablet : undefined;
-  const own = backgroundImageDecls(value, media.assets, span, media.files, parallax);
+  const own = backgroundImageDecls(value, media.assets, span, media.files, parallax, media.extras);
   if (!own.length) return;
   decls.push(...own);
   if (scope !== 'base') return;
@@ -503,10 +514,12 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
+  // A link paints no layers, but its own clip is replayed after its background as a box's is.
+  const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
   // A picture's variables never come from an element around this one.
   if (media)
     rules.base.push(
-      `${quiet} {\n${resetDecls()
+      `${quiet} {\n${resetDecls(media.extras)
         .map((d) => `\t${d};`)
         .join('\n')}\n}`
     );
@@ -533,8 +546,11 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
-      // The background shorthand resets the picture's longhands: they paint it again, from wherever it is set.
-      if (media && k === 'background' && safe.length) target.push(...paintDecls(backgroundImageLayers(props[k])));
+      // The background shorthand resets the layers' longhands: they paint them again, from wherever they are set.
+      if (media && k === 'background' && safe.length) target.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
+      // A clip of the element's own, for each of those repaints to cut to.
+      if ((media || linkClip) && k === 'backgroundClip' && safe.length) target.push(...clipDecls(props[k], opts.frame === 'box'));
+      if (linkClip && k === 'background' && safe.length) target.push(...clipReplayDecls());
       fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
@@ -591,6 +607,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
   const selector = wrap(raw);
   const quiet = wrap(`:where(${raw})`);
   const media = opts.link ? undefined : opts.media;
+  // A link paints no layers, but its own clip is replayed after its background as a box's is.
+  const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
   const mark = (d: string) => (opts.important ? important(d) : d);
   for (const scope of CONTAINER_SCOPES) {
     const props = styles[scope];
@@ -608,7 +626,9 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
       const safe = out.filter(safeDecl);
       decls.push(...safe);
-      if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k])));
+      if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
+      if ((media || linkClip) && k === 'backgroundClip' && safe.length) decls.push(...clipDecls(props[k], opts.frame === 'box'));
+      if (linkClip && k === 'background' && safe.length) decls.push(...clipReplayDecls());
       fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
@@ -703,6 +723,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       // A shift, scale or turn, written apart so it moves the element only for visitors who have not asked for less motion.
       const motion: string[] = [];
       const media = opts.link ? undefined : opts.media;
+      const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
       const selector = wrap(
         group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
       );
@@ -740,7 +761,9 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
         }
         decls.push(...safe);
         if (media && k === 'background' && safe.length && safe.some((d) => d.startsWith('background:')))
-          decls.push(...paintDecls(backgroundImageLayers(props[k])));
+          decls.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
+        if ((media || linkClip) && k === 'backgroundClip' && safe.length) decls.push(...clipDecls(props[k], opts.frame === 'box'));
+        if (linkClip && k === 'background' && safe.some((d) => d.startsWith('background:'))) decls.push(...clipReplayDecls());
       }
       const rule = (list: string[]) =>
         `${selector} {\n${lastCopies(list)
@@ -835,14 +858,14 @@ export function designMedia(state: ProjectState, def: ComponentDefinition | unde
   seen.add(`${def.id}/${nodeId}`);
   const n = tree.nodes[nodeId];
   if (
-    hasBackgroundImage(n.styles) ||
+    hasBackgroundPaint(n.styles) ||
     axesOf(def).some(([, a]) =>
-      Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId) && hasBackgroundImage(o.styles[nodeId]))
+      Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId) && hasBackgroundPaint(o.styles[nodeId]))
     )
   )
     return true;
   if (n.kind !== 'instance') return false;
-  if (hasBackgroundImage(n.overrides?.root)) return true;
+  if (hasBackgroundPaint(n.overrides?.root)) return true;
   const inner = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
   return !!inner?.tree && designMedia(state, inner, inner.tree.rootIds[0], seen);
 }
@@ -1041,10 +1064,52 @@ export function ruleFrame(
   return zoomFramed(node) ? (frame ?? 'image') : frame;
 }
 
-/** The background image options for an element that can carry one (see RuleOpts.media). */
+/** The background longhands beyond the four the project's stylesheet writes and paints again (see projectExtras). */
+export const backgroundExtrasOf = (state: ProjectState): ReadonlySet<BackgroundExtra> =>
+  isTracked(state) ? derived(state, 'backgroundExtras', projectExtras, { opaque: true }) : perRun(state, 'backgroundExtras', projectExtras);
+
+/** The background options for an element that can carry layers or a clip (see RuleOpts.media). */
 function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, string>): MediaOpts | undefined {
-  return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
+  return capable ? { assets: state.assets.assets, extras: backgroundExtrasOf(state), ...(files ? { files } : {}) } : undefined;
 }
+
+/**
+ * What the project's background layers and clips use anywhere, in every tree and every design's options: a layer
+ * fixed as the page scrolls, placed or cut in another box, or an element's own clip. Only a project that uses one
+ * writes its longhands, so a site without them keeps its stylesheet as it was.
+ */
+function projectExtras(state: ProjectState): ReadonlySet<BackgroundExtra> {
+  const out = new Set<BackgroundExtra>();
+  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const rules = (rs: unknown) => {
+    if (!plain(rs)) return;
+    for (const props of Object.values(rs)) {
+      if (!plain(props)) continue;
+      const v = props.backgroundImage;
+      if (isBackgroundImageValue(v) && !backgroundImageError(v, isScrim)) for (const x of backgroundExtras(v)) out.add(x);
+      if (props.backgroundClip !== undefined) out.add('clip');
+    }
+  };
+  for (const t of allTrees(state))
+    for (const n of Object.values(t.tree.nodes ?? {})) {
+      if (!plain(n)) continue;
+      rules(n.styles);
+      if (plain(n.overrides)) Object.values(n.overrides).forEach(rules);
+      if (plain(n.itemOverrides))
+        for (const part of Object.values(n.itemOverrides)) if (plain(part) && plain(part.items)) Object.values(part.items).forEach(rules);
+    }
+  for (const def of Object.values(state.components))
+    for (const [, a] of axesOf(def)) for (const o of Object.values(a.options)) if (plain(o.styles)) Object.values(o.styles).forEach(rules);
+  // The same set for the same uses, so a run's cache sees an unchanged answer as unchanged (it compares sets by identity).
+  const key = [...out].sort().join(' ');
+  const known = EXTRA_SETS.get(key);
+  if (known) return known;
+  EXTRA_SETS.set(key, out);
+  return out;
+}
+
+/** Each set of background extras worked out so far, by its members: at most one for each of the eight there can be. */
+const EXTRA_SETS = new Map<string, ReadonlySet<BackgroundExtra>>();
 
 /**
  * The files a design's pictures are drawn from, for its own .svelte file's <style> block: each picture's variable (see
@@ -1375,11 +1440,11 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
 }
 
 /**
- * A stylesheet that paints a background image: the scrim's variable registered ahead of its rules, when it paints a
- * scrim, and the switch its modern formats are offered behind (see typesCss), when it offers them.
+ * A stylesheet that paints background layers: each colour or gradient layer's variable registered ahead of its rules
+ * (see paintPropertiesCss), and the switch its pictures' modern formats are offered behind (see typesCss), when it
+ * offers them.
  */
-const withScrimProperty = (css: string) =>
-  `${css.includes(`${SCRIM_VAR}:`) ? SCRIM_PROPERTY_CSS : ''}${offersTypes(css) ? typesCss() : ''}${css}`;
+const withScrimProperty = (css: string) => `${paintPropertiesCss(css)}${offersTypes(css) ? typesCss() : ''}${css}`;
 
 /**
  * Overrides set on an instance that sits inside a definition (`owner`) use descendant selectors from the nested
@@ -1496,7 +1561,7 @@ function overrideOpts(
     unhide: unhider(def, nodeId, inst.variants, inst.overrides?.[partId] ?? {}),
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
-    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files),
+    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundPaint(inst.overrides?.[partId]), files),
     frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId]),
     zoom: zoomFramed(def.tree?.nodes[nodeId])
   };
@@ -1523,7 +1588,7 @@ function itemOverrideOpts(
       Boolean
     ) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
-    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]) || hasBackgroundImage(own)),
+    media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundPaint(inst.overrides?.[partId]) || hasBackgroundPaint(own)),
     frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]),
     zoom: zoomFramed(def.tree?.nodes[nodeId])
   };
@@ -1565,7 +1630,7 @@ export const LAYOUT_FILL_CSS = `/* A short page with a footer fills the window: 
 function addPageNodeRules(rules: RuleSet, state: ProjectState, n: GraphNode, grouped: boolean) {
   addRules(rules, `.${pageNodeClass(n.id)}`, n.styles, {
     link: n.kind === 'link',
-    media: mediaFor(state, hasBackgroundImage(n.styles)),
+    media: mediaFor(state, hasBackgroundPaint(n.styles)),
     frame: parallaxFrame(state, undefined, n),
     zoom: zoomFramed(n),
     grouped
@@ -1584,9 +1649,9 @@ export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (n && n.kind !== 'instance') addPageNodeRules(rules, state, n, group(id) !== null);
   }
-  const css = emitRules(rules);
-  // A stand-in's picture offers its modern formats behind the same switch as the site's own (see typesCss).
-  return offersTypes(css) ? `${typesCss()}${css}` : css;
+  // A stand-in's picture offers its modern formats behind the same switch as the site's own (see typesCss), and its
+  // layers' variables are registered as the site's are.
+  return withScrimProperty(emitRules(rules));
 }
 
 /**

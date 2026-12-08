@@ -155,7 +155,12 @@ describe.skipIf(!browserInstalled)('a darkened Centered hero’s Tone in the Ins
   it('says a light tone shows as Dark while the picture is darkened, and keeps the choice', async () => {
     await expect.poll(() => tone().inputValue()).toBe('default');
     await expect.poll(() => note().count()).toBe(0);
-    await picture({ assetId: 'a_photo', scrim: 'rgba(0, 0, 0, 0.45)' });
+    await picture({
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.45)' },
+        { type: 'image', assetId: 'a_photo' }
+      ]
+    });
     await expect.poll(() => note().count()).toBe(1);
     expect(await tone().inputValue()).toBe('default');
     // Dark chosen is what shows: nothing to say.
@@ -164,7 +169,7 @@ describe.skipIf(!browserInstalled)('a darkened Centered hero’s Tone in the Ins
     await tone().selectOption('muted');
     await expect.poll(() => note().count()).toBe(1);
     // Without the overlay, the tone chosen shows.
-    await picture({ assetId: 'a_photo' });
+    await picture({ layers: [{ type: 'image', assetId: 'a_photo' }] });
     await expect.poll(() => note().count()).toBe(0);
     expect(await tone().inputValue()).toBe('muted');
   });
