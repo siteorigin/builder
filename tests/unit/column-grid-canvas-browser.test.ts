@@ -153,8 +153,14 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     await expect.poll(async () => (await asked()).at(-1)?.on).toBe(true);
     return (await asked()).at(-1)!.watch as number;
   };
-  const sizes = (watch: number, width: number, content: number | null = 600, gutter: number | null = 30) =>
-    send('columnGridMeasured', { watch, width, content, gutter });
+  /** The page's report: its content's widest and its margin, and its grid (#4899), none unless given. */
+  const sizes = (
+    watch: number,
+    width: number,
+    content: number | null = 600,
+    margin: number | null = 30,
+    grid: { columns?: number | null; gutter?: number | null } = {}
+  ) => send('columnGridMeasured', { watch, width, content, margin, columns: grid.columns ?? null, gutter: grid.gutter ?? null });
   const grid = () => page.locator('[data-testid="column-grid"]');
   /** Once what the page has sent has reached the canvas and been drawn. */
   const settle = () => page.evaluate('new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))');
@@ -177,11 +183,12 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     // Nothing is drawn before the page says its sizes.
     expect(await grid().count()).toBe(0);
     await sizes(watch, 900);
-    // 900px is a tablet's width: 8 columns across the 600px content, centred, with 30px between them.
+    // 900px is a tablet's width: 8 columns across the 600px content, centred, with the common 24px between them.
     await expect.poll(async () => (await columns()).length).toBe(8);
     const cols = await columns();
     expect(cols[0].left).toBe(150);
     expect(cols[7].left + cols[7].width).toBe(750);
+    expect(cols[1].left - (cols[0].left + cols[0].width)).toBeCloseTo(24);
     // Numbered only when asked.
     expect(await grid().locator('.ov-grid-num').count()).toBe(0);
     // Under everything else drawn on the page, and never what a click lands on.
@@ -193,6 +200,24 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     // At twice the scale, twice as far across.
     await set({ zoom: 2 });
     await expect.poll(async () => (await columns())[0].left).toBe(300);
+  });
+
+  it('draws the site’s own count and gutter between its columns, its margin kept to the window’s edge (#4899)', async () => {
+    await set({ columnGridShown: true, viewport: 1280 });
+    const watch = await watching();
+    // Foundation at a desktop width: 1200px of content inside 40px margins, 12 columns 24px apart.
+    await sizes(watch, 1280, 1200, 40, { columns: 12, gutter: 24 });
+    await expect.poll(async () => (await columns()).length).toBe(12);
+    let cols = await columns();
+    expect(cols[0].left).toBe(40);
+    expect(cols[1].left - (cols[0].left + cols[0].width)).toBeCloseTo(24);
+    expect(cols[11].left + cols[11].width).toBeCloseTo(1240);
+    // The count and the gutter changed in Site styles: the page says them again, and the columns follow.
+    await sizes(watch, 1280, 1200, 40, { columns: 6, gutter: 48 });
+    await expect.poll(async () => (await columns()).length).toBe(6);
+    cols = await columns();
+    expect(cols[0].left).toBe(40);
+    expect(cols[1].left - (cols[0].left + cols[0].width)).toBeCloseTo(48);
   });
 
   it('follows the settings, and draws numbers only when asked', async () => {
@@ -223,14 +248,14 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     await ready();
     await expect.poll(watching).toBeGreaterThan(first);
     const second = await watching();
-    await sizes(first, 900, 800, 10);
+    await sizes(first, 900, 800, 10, { gutter: 10 });
     await sizes(second, 1280);
     // The frame is 900px wide: sizes the page measured at 1280px are not this width's.
     expect(await grid().count()).toBe(0);
     await sizes(second, 900);
     await expect.poll(async () => (await columns())[0]?.left).toBe(150);
     // Nor from a watch the canvas never started (at 800px wide and 10px apart, the first column would start at 50px).
-    await sizes(second + 1, 900, 800, 10);
+    await sizes(second + 1, 900, 800, 10, { gutter: 10 });
     await settle();
     expect((await columns())[0].left).toBe(150);
     // The frame made wider: nothing is drawn until the page says the sizes at its new width.
