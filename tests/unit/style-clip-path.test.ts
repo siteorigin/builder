@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import type { ElementNode, ProjectState, StyleState, StyleValue } from '@shared/types';
-import { STYLE_PROP_MAP, isStateStyleProp, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, isStateStyleProp, partStyleControls, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import {
   CLIP_PRESETS,
   MAX_POLYGON_POINTS,
@@ -78,6 +78,9 @@ describe('clip shape grammar', () => {
     ['circle(40%)', 'circle(40% at 50% 50%)'],
     ['Circle( 40.50%  at 20% 30% )', 'circle(40.5% at 20% 30%)'],
     ['ellipse()', 'ellipse(50% 50% at 50% 50%)'],
+    ['ellipse(at 50% 50%)', 'ellipse(50% 50% at 50% 50%)'],
+    ['circle(at 20% 30%)', 'circle(closest-side at 20% 30%)'],
+    ['inset(10%\n\t5%)', 'inset(10% 5% 10% 5%)'],
     ['ellipse(50% 35% at 50% 0)', 'ellipse(50% 35% at 50% 0%)'],
     ['polygon(50% 0, 100% 100%,0% 100%)', 'polygon(50% 0%, 100% 100%, 0% 100%)']
   ])('reads %s as %s', (text, canonical) => {
@@ -93,6 +96,12 @@ describe('clip shape grammar', () => {
     'circle(0%)',
     'circle(50% at center)',
     'ellipse(50%)',
+    // Fitted to the nearest sides away from the middle, which is not half the box.
+    'ellipse(at 20% 30%)',
+    // A fitted circle centered on an edge has no size.
+    'circle(closest-side at 50% 0%)',
+    'circle(at 100% 50%)',
+    'inset(0% 60% 0% 40%)',
     'ellipse(0% 10%)',
     'inset(60% 0% 40% 0%)',
     'inset(-5%)',
@@ -117,10 +126,21 @@ describe('clip shape grammar', () => {
   it('refuses a site style link and anything that is not text', () => {
     expect(validateStyleValue('clipPath', { token: 'radius.md' })).toMatch(/must be text/);
     expect(validateStyleValue('clipPath', 5)).toMatch(/must be text/);
+    expect(validateStyleValue('clipPath', false)).toMatch(/must be text/);
     expect(styleToCss('clipPath', { token: 'radius.md' })).toEqual([]);
   });
 
   it('takes every preset as it is written, and names each by its shape', () => {
+    expect(CLIP_PRESETS.map((p) => p.label)).toEqual([
+      'Circle',
+      'Ellipse',
+      'Rounded inset',
+      'Arch',
+      'Diagonal',
+      'Triangle',
+      'Diamond',
+      'Hexagon'
+    ]);
     for (const p of CLIP_PRESETS) expect(canonicalClipPath(p.value), p.label).toBe(p.value);
     expect(describeClipPath('none')).toBe('None');
     expect(describeClipPath('inset(10%)')).toBe('Inset');
@@ -136,6 +156,7 @@ describe('clip shape grammar', () => {
     const css = canonicalClipPath(`polygon(${points})`);
     expect(css).not.toBeNull();
     expect(css!.length).toBeLessThanOrEqual(400);
+    expect(parseClipPath(css)).toMatchObject({ kind: 'polygon', points: { length: MAX_POLYGON_POINTS } });
   });
 });
 
@@ -148,6 +169,23 @@ describe('the clip shape style', () => {
     for (const state of states) expect(isStateStyleProp('clipPath', state), state).toBe(false);
     // The other appearance controls are untouched.
     expect(isStateStyleProp('filter', 'hover')).toBe(true);
+  });
+
+  it('is offered on a design’s own image or box whatever its list names, and never on its text', () => {
+    const def = {
+      parts: {
+        photo: { nodeId: 'n_img', styleControls: ['shadow', 'opacity', 'aspectRatio'] },
+        panel: { nodeId: 'n_box', styleControls: ['background', 'opacity'] },
+        title: { nodeId: 'n_text', styleControls: ['color', 'opacity'] }
+      },
+      tree: {
+        rootIds: ['n_box'],
+        nodes: { n_img: { kind: 'image' }, n_box: { kind: 'element' }, n_text: { kind: 'text' } }
+      }
+    } as unknown as Parameters<typeof partStyleControls>[0];
+    expect(partStyleControls(def, 'photo')).toEqual(['shadow', 'opacity', 'clipPath', 'aspectRatio', 'objectPosition', 'parallax']);
+    expect(partStyleControls(def, 'panel')).toEqual(['background', 'backgroundImage', 'parallax', 'opacity', 'clipPath']);
+    expect(partStyleControls(def, 'title')).toEqual(['color', 'opacity']);
   });
 
   it('is stored as its canonical CSS and exported as plain clip-path', () => {
@@ -233,14 +271,31 @@ describe('clip shape handles', () => {
     expect(circleRadius(dragged as Extract<ClipShape, { kind: 'circle' }>, wide)).toBeCloseTo(1, 2);
   });
 
+  it('keep a fitted circle’s size as its center moves, so it never shrinks to nothing at an edge', () => {
+    const fit = shape('circle(closest-side at 50% 50%)');
+    const moved = moveClipHandle(fit, 'center', 50, 0, 2);
+    expect(clipPathCss(moved)).toBe(`circle(${Math.round((0.5 / (Math.hypot(2, 1) / Math.SQRT2)) * 1000) / 10}% at 50% 0%)`);
+    expect(validateStyleValue('clipPath', clipPathCss(moved))).toBeNull();
+    // A circle of a set size keeps it.
+    expect(clipPathCss(moveClipHandle(shape('circle(40% at 50% 50%)'), 'center', 10, 20, 2))).toBe('circle(40% at 10% 20%)');
+  });
+
   it('keep an inset’s edges apart and inside the box', () => {
     const inset = shape('inset(10% 10% 10% 10%)');
     expect(clipPathCss(moveClipHandle(inset, 'top', 50, 95, 1))).toBe('inset(89% 10% 10% 10%)');
     expect(clipPathCss(moveClipHandle(inset, 'left', -20, 50, 1))).toBe('inset(10% 10% 10% 0%)');
     expect(clipPathCss(moveClipHandle(inset, 'right', 70, 50, 1))).toBe('inset(10% 30% 10% 10%)');
     expect(clipPathCss(nudgeClipHandle(inset, 'bottom', 0, -10, 1))).toBe('inset(10% 10% 20% 10%)');
-    // Every shape a drag makes is one the grammar takes.
+    expect(clipPathCss(moveClipHandle(inset, 'bottom', 50, 50, 1))).toBe('inset(10% 10% 50% 10%)');
+    // Every shape a drag makes is one the grammar takes, even from an inset already thinner than the gap a drag keeps.
     expect(validateStyleValue('clipPath', clipPathCss(moveClipHandle(inset, 'top', 50, 100, 1)))).toBeNull();
+    const thin = shape('inset(99.5% 0% 0% 0%)');
+    for (const id of ['top', 'right', 'bottom', 'left'])
+      for (const [x, y] of [
+        [0, 0],
+        [100, 100]
+      ])
+        expect(validateStyleValue('clipPath', clipPathCss(moveClipHandle(thin, id, x, y, 1))), id).toBeNull();
   });
 
   it('move an ellipse’s center and each radius on its own', () => {

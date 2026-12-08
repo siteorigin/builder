@@ -1214,7 +1214,7 @@ export function StyleControls({
               under={under}
               underText={underText}
               describedBy={lines.length ? sourceId : undefined}
-              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
             />
           ) : p.kind === 'filter' ? (

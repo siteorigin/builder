@@ -1185,7 +1185,7 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
  * crop to an aspect ratio (and before it Image fit, on a release section's picture part, which its code always crops,
  * so the whole picture can show instead), and Background image on a box whose background it lets authors change,
- * each followed by Parallax on a design's own image or box. An image is an image node of a design, or any part of a
+ * each followed by Parallax on a design's own image or box, which also offers Clip shape (see clipped). An image is an image node of a design, or any part of a
  * release section written in code that offers an aspect ratio: the release
  * crops only pictures that way. A box is an element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree
  * says what other code draws. Derived rather than stored, so components already in a project offer them too.
@@ -1212,8 +1212,18 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   // Parallax on a design's own cropped image or picture-backed box, which its markup frames (generator/parallax.ts);
   // code draws its own markup, and offers it only where its manifest lists it, for a part its code frames when told
   // to (`so_px`, see the generator's codeFrameKind).
-  if (node?.kind === 'image') return list.includes('aspectRatio') ? after(pictured, 'objectPosition', 'parallax') : pictured;
-  return node?.kind === 'element' ? after(pictured, 'backgroundImage', 'parallax') : pictured;
+  if (node?.kind === 'image') return clipped(list.includes('aspectRatio') ? after(pictured, 'objectPosition', 'parallax') : pictured);
+  return node?.kind === 'element' ? clipped(after(pictured, 'backgroundImage', 'parallax')) : pictured;
+}
+
+/**
+ * A design's own image or box offers Clip shape whatever its list names (#4523), after its opacity or shadow where it has
+ * them: a shape masks any picture or box. Code draws its own markup, and offers it only where its manifest lists it.
+ */
+function clipped(list: string[]): string[] {
+  if (list.includes('clipPath')) return list;
+  const at = Math.max(list.lastIndexOf('opacity'), list.lastIndexOf('shadow'));
+  return at < 0 ? [...list, 'clipPath'] : [...list.slice(0, at + 1), 'clipPath', ...list.slice(at + 1)];
 }
 
 /** What a code component's part offers when it names no controls of its own. */

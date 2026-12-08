@@ -14,11 +14,11 @@ import {
 } from '@shared/clip-path';
 import { addPolygonPoint, clipHandles, moveClipHandle, nudgeClipHandle, removePolygonPoint } from '../lib/clip-handles';
 import { DraftInput } from '../components/ui';
-import { selectedRatio, useOverlay } from '../store';
+import { selectedRatio, stylePartKey, useOverlay, useStore } from '../store';
 
 /** The sample's shape when the canvas has no box to measure, and the widest and tallest it is drawn. */
 const FALLBACK_RATIO = 4 / 3;
-const clampRatio = (r: number) => Math.min(3, Math.max(1 / 3, r));
+const clampRatio = (r: number) => Math.min(10, Math.max(1 / 10, r));
 
 /** A shape drawn small: a tile clipped as the element would be, so the browser draws it exactly. */
 export function ClipGlyph({ css }: { css: string | null }) {
@@ -56,22 +56,32 @@ export function ClipPathControl({
   underText: string;
   describedBy?: string;
   /** May return the change's promise, settling to null when the project refused it. */
-  onSet: (v: StyleValue | null) => unknown;
+  onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
   /** Show a shape on the canvas before it is saved; null takes it off, the drag that showed it called off. */
   onPreview?: (v: StyleValue | null) => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const pad = useRef<HTMLDivElement>(null);
-  const measured = useOverlay(selectedRatio);
+  // The box the shape is drawn on: a code placement's part chosen in Style, Part, as measured on its own; else the
+  // selection's first box.
+  const marked = useStore((s) => s.stylePart);
+  const markedKey = marked ? stylePartKey(marked.selection, marked.part) : null;
+  const measured = useOverlay((o) => {
+    if (!markedKey) return selectedRatio(o);
+    const b = o.stylePart?.key === markedKey ? o.stylePart.boxes[0] : undefined;
+    return b && b.width > 0 && b.height > 0 ? b.width / b.height : null;
+  });
   const ratio = clampRatio(measured ?? FALLBACK_RATIO);
+  const revision = useStore((s) => s.snapshot?.revision ?? 0);
 
-  // What was sent and has not come back as the saved value yet ('' for the rule removed).
+  // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next change
+  // is made to the newest, so two made before the first save lands both hold.
   const savedKey = JSON.stringify(value ?? null);
+  const sent = useRef<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => setPending(null), [savedKey]);
 
-  // The shape being dragged or nudged, before it is saved.
+  // The shape being dragged, before it is saved.
   const [draft, setDraft] = useState<ClipShape | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -83,47 +93,78 @@ export function ClipPathControl({
   const set = own !== undefined;
   const unreadable = set && !ownShape;
 
-  const commit = (next: string | null) => {
+  /** Save a shape (null takes the rule away), made only to the project as it was at `expectedRevision` when given. */
+  const commit = (next: string | null, expectedRevision?: number) => {
     // An unreadable value is compared as it is written, so choosing to remove it still saves.
     const current = own === undefined ? null : typeof own === 'string' ? (canonicalClipPath(own) ?? own) : undefined;
     if (next === current) return;
-    setPending(next ?? '');
-    void Promise.resolve(onSet(next)).then(
-      (r) => r === null && setPending(null),
-      () => setPending(null)
-    );
+    const text = next ?? '';
+    sent.current.push(text);
+    setPending(text);
+    const refused = () => {
+      const at = sent.current.indexOf(text);
+      if (at < 0) return;
+      sent.current.splice(at, 1);
+      setPending(sent.current.at(-1) ?? null);
+    };
+    void Promise.resolve(onSet(next, expectedRevision)).then((r) => r === null && refused(), refused);
   };
 
-  // The drag under way: which pointer, which handle, the sample's box and the saved value as they were at its start.
-  const gesture = useRef<{ pointer: number; handle: string; rect: DOMRect; from: ClipShape; savedKey: string; el: HTMLElement } | null>(
-    null
-  );
+  // The drag under way: which pointer and handle, the sample's box, where the pointer took the handle, and the saved
+  // value and revision at its start.
+  const gesture = useRef<{
+    pointer: number;
+    handle: string;
+    rect: DOMRect;
+    offset: { x: number; y: number };
+    from: ClipShape;
+    savedKey: string;
+    /** The project the drag's save applies to; none while one of this control's saves was still on its way. */
+    revision?: number;
+    moved: boolean;
+    /** Whether it showed a step on the canvas, which calling it off takes away. */
+    shown: boolean;
+    el: HTMLElement;
+  } | null>(null);
   const frame = useRef(0);
   const unlisten = useRef<(() => void) | null>(null);
   const latest = useRef({ savedKey, onPreview });
   latest.current = { savedKey, onPreview };
 
-  /** Stop the drag without saving it: its listeners, its frame and what it showed on the canvas all go. */
+  /** End the drag's listeners and frame; what it showed is the caller's to keep or take away. */
+  const finish = () => {
+    gesture.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    unlisten.current?.();
+    unlisten.current = null;
+    setDraft(null);
+  };
+  /** Stop the drag without saving it: its listeners, its frame and any step it showed on the canvas all go. */
   const cancel = () => {
     const g = gesture.current;
     if (!g) return;
-    gesture.current = null;
-    cancelAnimationFrame(frame.current);
-    unlisten.current?.();
-    unlisten.current = null;
+    finish();
     if (g.el.hasPointerCapture(g.pointer)) g.el.releasePointerCapture(g.pointer);
-    setDraft(null);
-    latest.current.onPreview?.(null);
+    if (g.shown) latest.current.onPreview?.(null);
   };
   useEffect(() => cancel, []);
-  // Another value saved under the drag (an undo, another window) calls it off.
+  // A save coming back retires what was sent up to it. Another value saved under a drag (an undo, another window)
+  // calls the drag off; one of this control's own saves landing does not.
   useEffect(() => {
-    if (gesture.current && gesture.current.savedKey !== savedKey) cancel();
-  }, [savedKey]);
+    const at = sent.current.indexOf(value === undefined ? '' : typeof value === 'string' ? value : '\0');
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1) ?? null);
+    const g = gesture.current;
+    if (g && g.savedKey !== savedKey) {
+      if (at < 0) cancel();
+      else g.savedKey = savedKey;
+    }
+  }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const at = (g: { rect: DOMRect }, e: { clientX: number; clientY: number }) => ({
-    x: ((e.clientX - g.rect.left) / g.rect.width) * 100,
-    y: ((e.clientY - g.rect.top) / g.rect.height) * 100
+  const at = (g: { rect: DOMRect; offset: { x: number; y: number } }, e: { clientX: number; clientY: number }) => ({
+    x: ((e.clientX - g.rect.left) / g.rect.width) * 100 + g.offset.x,
+    y: ((e.clientY - g.rect.top) / g.rect.height) * 100 + g.offset.y
   });
 
   const onHandleDown = (handle: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -132,7 +173,23 @@ export function ClipPathControl({
     const el = e.currentTarget;
     el.focus();
     el.setPointerCapture(e.pointerId);
-    gesture.current = { pointer: e.pointerId, handle, rect: pad.current.getBoundingClientRect(), from: shownShape, savedKey, el };
+    const rect = pad.current.getBoundingClientRect();
+    // Where the handle really is, which may be past the sample's edge where it is drawn: the drag moves it from there,
+    // so taking hold of it never makes it jump.
+    const h = clipHandles(shownShape, ratio).find((c) => c.id === handle);
+    const pointer = { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 };
+    gesture.current = {
+      pointer: e.pointerId,
+      handle,
+      rect,
+      offset: h ? { x: h.x - pointer.x, y: h.y - pointer.y } : { x: 0, y: 0 },
+      from: shownShape,
+      savedKey,
+      revision: sent.current.length ? undefined : revision,
+      moved: false,
+      shown: false,
+      el
+    };
     setActive(handle);
     // Keys typed into the preview never reach this window, and a window left mid-drag never sends the release.
     if (document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
@@ -153,35 +210,34 @@ export function ClipPathControl({
     const g = gesture.current;
     if (g?.pointer !== e.pointerId) return;
     const p = at(g, e);
-    const next = moveClipHandle(g.from, g.handle, p.x, p.y, ratio);
-    g.from = next;
-    setDraft(next);
+    g.from = moveClipHandle(g.from, g.handle, p.x, p.y, ratio);
+    g.moved = true;
+    setDraft(g.from);
     // One step shown on the canvas per frame, however fast the pointer moves.
     if (onPreview && !frame.current)
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
-        if (gesture.current === g) onPreview(clipPathCss(g.from));
+        if (gesture.current !== g) return;
+        g.shown = true;
+        onPreview(clipPathCss(g.from));
       });
   };
   const onHandleUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     const g = gesture.current;
     if (g?.pointer !== e.pointerId) return;
-    const next = moveClipHandle(g.from, g.handle, at(g, e).x, at(g, e).y, ratio);
     // Cleared first, so the capture's release that follows finds no drag to cancel.
-    gesture.current = null;
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
-    unlisten.current?.();
-    unlisten.current = null;
-    setDraft(null);
-    // The value changed under the drag: the drag no longer applies.
-    if (g.savedKey !== latest.current.savedKey) {
-      onPreview?.(null);
+    finish();
+    // A handle pressed and let go without moving changes nothing (a fitted circle stays fitted).
+    if (!g.moved) return;
+    const next = moveClipHandle(g.from, g.handle, at(g, e).x, at(g, e).y, ratio);
+    const css = clipPathCss(next);
+    // The value changed under the drag, or it ends where it began: nothing to save, and nothing left showing.
+    if (g.savedKey !== latest.current.savedKey || css === (typeof own === 'string' ? canonicalClipPath(own) : null)) {
+      if (g.shown) onPreview?.(null);
       return;
     }
-    const css = clipPathCss(next);
-    if (css === (typeof own === 'string' ? canonicalClipPath(own) : null)) onPreview?.(null);
-    else commit(css);
+    // Made only to the project as it was when the drag began (another window's change meanwhile refuses it).
+    commit(css, g.revision);
   };
   const onHandleLost = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (gesture.current?.pointer === e.pointerId) cancel();
@@ -201,7 +257,9 @@ export function ClipPathControl({
     }
   };
 
-  const activeIndex = shownShape?.kind === 'polygon' && active && /^p\d+$/.test(active) ? Number(active.slice(1)) : null;
+  // The chosen point, while the polygon still has it.
+  const chosen = shownShape?.kind === 'polygon' && active && /^p\d+$/.test(active) ? Number(active.slice(1)) : null;
+  const activeIndex = chosen !== null && shownShape?.kind === 'polygon' && chosen < shownShape.points.length ? chosen : null;
   const removePoint = (i: number) => {
     if (shownShape?.kind !== 'polygon' || shownShape.points.length <= MIN_POLYGON_POINTS) return;
     commit(clipPathCss(removePolygonPoint(shownShape, i)));
@@ -238,7 +296,10 @@ export function ClipPathControl({
         aria-describedby={describedBy}
         data-testid="style-clip-toggle"
         onClick={() => {
-          if (open) cancel();
+          if (open) {
+            cancel();
+            setProblem(null);
+          }
           setOpen(!open);
         }}
       >

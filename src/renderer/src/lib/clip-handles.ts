@@ -79,18 +79,23 @@ export function moveClipHandle(shape: ClipShape, id: string, x: number, y: numbe
       return shape;
     case 'inset':
       switch (id) {
+        // Never past the edge across from it, nor below 0 where that edge is already nearer than the gap.
         case 'top':
-          return { ...shape, top: clamp(py, 0, 100 - shape.bottom - MIN_SIZE) };
+          return { ...shape, top: clamp(py, 0, Math.max(0, 100 - shape.bottom - MIN_SIZE)) };
         case 'bottom':
-          return { ...shape, bottom: clamp(tenth(100 - py), 0, 100 - shape.top - MIN_SIZE) };
+          return { ...shape, bottom: clamp(tenth(100 - py), 0, Math.max(0, 100 - shape.top - MIN_SIZE)) };
         case 'left':
-          return { ...shape, left: clamp(px, 0, 100 - shape.right - MIN_SIZE) };
+          return { ...shape, left: clamp(px, 0, Math.max(0, 100 - shape.right - MIN_SIZE)) };
         case 'right':
-          return { ...shape, right: clamp(tenth(100 - px), 0, 100 - shape.left - MIN_SIZE) };
+          return { ...shape, right: clamp(tenth(100 - px), 0, Math.max(0, 100 - shape.left - MIN_SIZE)) };
       }
       return shape;
     case 'circle': {
-      if (id === 'center') return { ...shape, x: px, y: py };
+      // A fitted circle moved keeps the size it has: fitted to the sides it nears, it would shrink to nothing at an edge.
+      if (id === 'center')
+        return shape.r === 'closest-side'
+          ? { kind: 'circle', r: clamp(tenth((circleRadius(shape, ratio) / circleBase(ratio)) * 100), MIN_SIZE, 100), x: px, y: py }
+          : { ...shape, x: px, y: py };
       if (id !== 'r') return shape;
       // The pointer's distance from the center, in the sample's own units, wherever the pointer is.
       const d = Math.hypot(((x - shape.x) / 100) * ratio, (y - shape.y) / 100);

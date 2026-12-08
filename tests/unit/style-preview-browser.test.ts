@@ -178,7 +178,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
     expect(await css('box', 'clip-path')).toBe('none');
     // Anything past the longest shape is never shown.
-    await showOwn('a', 3, 'box', [['clip-path', `polygon(${points}, ${points.slice(0, 120)})`]]);
+    const longer = `polygon(${Array.from({ length: 30 }, () => '99.99% 99.99%').join(', ')})`;
+    expect(longer.length).toBeGreaterThan(400);
+    await showOwn('a', 3, 'box', [['clip-path', longer]]);
     expect(await shown()).toBe(0);
   });
 

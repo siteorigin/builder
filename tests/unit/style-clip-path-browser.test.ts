@@ -121,6 +121,7 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
   const toggle = () => page.getByTestId('style-clip-toggle');
   const handle = (name: RegExp) => page.getByRole('group', { name: /handles$/ }).getByRole('button', { name });
   const pad = () => page.locator('.style-clip-pad');
+  const sample = () => page.locator('.style-clip-sample').evaluate((el) => (el as HTMLElement).style.clipPath);
 
   it('names the shape, and opens to presets that save their shape', async () => {
     await open({ base: { clipPath: 'ellipse(30% 20% at 50% 50%)' } });
@@ -161,6 +162,8 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     expect(prop).toBe('clipPath');
     expect(value).toMatch(/^ellipse\(30% 20% at 2\d(\.\d)?% 7\d(\.\d)?%\)$/);
     expect((await previews()).every(([p, v]) => p === 'clipPath' && typeof v === 'string' && v.startsWith('ellipse('))).toBe(true);
+    // Each step shown is where the pointer had taken it, not where it started.
+    expect((await previews()).at(-1)?.[1]).not.toBe('ellipse(30% 20% at 50% 50%)');
     expect(await ends()).toEqual([]);
   });
 
@@ -173,11 +176,33 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.95, box.y + box.height * 0.5, { steps: 5 });
     await expect.poll(async () => (await previews()).length).toBeGreaterThan(0);
+    expect(await sample()).not.toBe('ellipse(30% 20% at 50% 50%)');
     await page.keyboard.press('Escape');
     await page.mouse.up();
     expect(await ends()).toEqual(['clipPath']);
     expect(await sets()).toEqual([]);
     expect(await toggle().getAttribute('aria-label')).toBe('Clip shape: Ellipse');
+    // The sample is back to the saved shape.
+    expect(await sample()).toBe('ellipse(30% 20% at 50% 50%)');
+    // The next drag shows its steps on the canvas again.
+    const center = (await handle(/^Center/).boundingBox())!;
+    await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3, { steps: 5 });
+    const before = (await previews()).length;
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2, { steps: 5 });
+    await expect.poll(async () => (await previews()).length).toBeGreaterThan(before);
+    await page.mouse.up();
+    await expect.poll(() => sets()).toHaveLength(1);
+  });
+
+  it('changes nothing when a handle is pressed and let go without moving', async () => {
+    await open({ base: { clipPath: 'circle(closest-side at 50% 50%)' } });
+    await toggle().click();
+    await handle(/^Radius/).click();
+    await handle(/^Center/).click();
+    expect(await sets()).toEqual([]);
+    expect(await previews()).toEqual([]);
   });
 
   it('nudges a handle with the arrow keys', async () => {
@@ -200,6 +225,11 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     await handle(/^Point 2/).focus();
     await page.keyboard.press('Delete');
     await expect.poll(() => sets()).toContainEqual(['clipPath', 'polygon(50% 0%, 100% 100%, 0% 100%)']);
+    await page.getByRole('button', { name: 'Add point' }).click();
+    await expect.poll(() => sets()).toHaveLength(3);
+    await page.getByRole('button', { name: /^Remove point/ }).click();
+    await expect.poll(() => sets()).toHaveLength(4);
+    expect((await sets()).at(-1)?.[1]).toMatch(/^polygon\((\S+ \S+, ){2}\S+ \S+\)$/);
   });
 
   it('refuses CSS outside the grammar, saving nothing, and saves what it takes as canonical', async () => {
@@ -213,5 +243,9 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     await field.fill('circle(25%)');
     await field.press('Enter');
     await expect.poll(() => sets()).toEqual([['clipPath', 'circle(25% at 50% 50%)']]);
+    // An emptied field takes the shape away.
+    await field.fill('');
+    await field.press('Enter');
+    await expect.poll(() => sets()).toContainEqual(['clipPath', null]);
   });
 });

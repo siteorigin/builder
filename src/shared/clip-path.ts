@@ -102,12 +102,19 @@ export function parseClipPath(value: unknown): ClipShape | string {
       const [x, y] = center as number[];
       const radii = splitWords(size);
       if (fn === 'circle') {
-        if (radii.length === 0 || (radii.length === 1 && radii[0] === 'closest-side')) return { kind: 'circle', r: 'closest-side', x, y };
+        if (radii.length === 0 || (radii.length === 1 && radii[0] === 'closest-side'))
+          // On an edge, the circle that fits has no size at all, and nothing would show.
+          return x === 0 || x === 100 || y === 0 || y === 100
+            ? 'A circle clip shape that fits its box (closest-side) needs its center inside the box, not on an edge. Give it a radius, such as circle(40% at 50% 0%).'
+            : { kind: 'circle', r: 'closest-side', x, y };
         const r = radii.length === 1 ? percent(radii[0]) : null;
         if (r === null || r === 0)
           return 'A circle clip shape takes one radius, a percentage above 0% such as 50%, or closest-side for the largest circle that fits.';
         return { kind: 'circle', r, x, y };
       }
+      // With no radii CSS fits the ellipse to the nearest sides, which is half the box only around its middle.
+      if (radii.length === 0 && (x !== 50 || y !== 50))
+        return 'An ellipse clip shape away from the middle takes its two radii, across and down, such as ellipse(30% 20% at 20% 30%).';
       const rs = radii.length === 0 ? [50, 50] : radii.length === 2 ? radii.map((t) => percent(t)) : [];
       if (rs.length !== 2 || rs.some((n) => n === null || n === 0))
         return 'An ellipse clip shape takes two radii, across and down, each a percentage above 0% such as ellipse(50% 35% at 50% 50%).';
