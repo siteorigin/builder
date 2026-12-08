@@ -600,12 +600,13 @@ export function GitPublish({
           // In place of what a check said, or a choice the branch has moved on from; a push's or a pull's own result, or a
           // failure to act on, stays unless the branch now needs a choice.
           if (!said || said.check || said.action || action) {
-            keepFocus();
-            say({ ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}), check: found });
+            const next: Outcome = { ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}), check: found };
+            keepFocus(next);
+            say(next);
           }
         } else if (r.code === 'auth-rejected') {
           // Said by the head, as a check says it, with Replace token: asked again once it is replaced.
-          keepFocus();
+          keepFocus('refused');
           setRefusedSaved(true);
           if (said?.check || said?.action) say(null);
         } else if (r.code === 'not-bound') {
@@ -627,16 +628,17 @@ export function GitPublish({
   // What had the focus when a check in the background changed what is said: when it went with what was there before
   // (Check, moved into a choice's block), it goes to the control drawn in its place, and never from where the author is.
   // When that control went too (Push, once the branch has history of its own), the next action there has it, as after
-  // the author's own work. Kept for a moment only: one that never changed what is said is let go.
-  const refocus = useRef<{ id: string; at: number } | null>(null);
-  const keepFocus = () => {
+  // the author's own work. Kept for what the check said (`for`: that outcome, or the refusal) and only until it is drawn:
+  // one superseded before then is let go.
+  const refocus = useRef<{ id: string; for: Outcome | 'refused' } | null>(null);
+  const keepFocus = (said: Outcome | 'refused') => {
     const at = document.activeElement;
-    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? { id: at.id, at: Date.now() } : null;
+    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? { id: at.id, for: said } : null;
   };
   useEffect(() => {
     const kept = refocus.current;
     refocus.current = null;
-    if (!kept || Date.now() - kept.at > 1_000) return;
+    if (!kept || (kept.for === 'refused' ? !refusedSaved : kept.for !== outcome)) return;
     const next = [kept.id, ...['push', 'choose-branch', 'pull', 'replace', 'check'].map((n) => `${formId}-${n}`)];
     requestAnimationFrame(() => {
       const at = document.activeElement;
