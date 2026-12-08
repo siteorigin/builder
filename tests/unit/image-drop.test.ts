@@ -665,7 +665,10 @@ describe('the image a drop changes (#505)', () => {
     expect(pick(s.state, targets, at)).toBeNull();
     // A page that hides the header has none of its images.
     s.step([{ type: 'page.update', pageId: s.owner.id, showHeader: false }]);
-    expect(imageDropTargets(s.state, s.owner.id).some((t) => t.owner.kind === 'shell')).toBe(false);
+    const left = imageDropTargets(s.state, s.owner.id).filter((t) => t.owner.kind === 'shell');
+    expect(left.some((t) => t.owner.id === 'header')).toBe(false);
+    // The footer is its own part with its own logo field (#4892), so its logo stays while the header's is gone.
+    expect(left.map((t) => [t.owner.id, t.field?.prop])).toEqual([['footer', 'logo']]);
   });
 });
 
