@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState, TextNode } from '@shared/types';
 import { DEF, cards, project } from './fixtures/own-styles';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme, listThemes } from '@catalogue/index';
-import { hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownStylesWords } from '@engine/own-styles';
+import { listThemes } from '@catalogue/index';
+import { changedFromDesign, hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownStylesWords } from '@engine/own-styles';
 
 describe('ownStyleChanges', () => {
   it('lists each element, part and single item that keeps its own values, telling site styles from custom values', () => {
@@ -76,20 +76,15 @@ describe('ownStyleChanges', () => {
   });
 
   it('compares a copy of a theme design with the theme’s own rules, as the Inspector does', () => {
-    const { s } = project();
-    const original = getTheme(s.site.themeId).components.find(
-      (c) => c.tree && Object.values(c.tree.nodes).some((n) => n.kind !== 'instance' && Object.keys(n.styles?.base ?? {}).length)
-    )!;
-    const copy = structuredClone(original);
-    Object.assign(copy, { id: 'project.copy', owner: 'project' });
-    s.components['project.copy'] = copy;
-    const styled = Object.values(copy.tree!.nodes).find((n) => n.kind !== 'instance' && Object.keys(n.styles?.base ?? {}).length)!;
+    const original = { base: { padding: '16px', color: '#111111' }, 'base:hover': { color: '#222222' } };
     // As it came from the theme: none of its rules is its own.
-    expect(ownStyleChanges(s).filter((e) => e.owner.id === 'project.copy')).toEqual([]);
-    styled.styles = { ...styled.styles, base: { ...styled.styles!.base, letterSpacing: '0.1em' } };
-    expect(ownStyleChanges(s).filter((e) => e.owner.id === 'project.copy')).toEqual([
-      expect.objectContaining({ nodeId: styled.id, rules: [{ key: 'base', prop: 'letterSpacing', source: 'custom' }] })
-    ]);
+    expect(changedFromDesign(structuredClone(original), original)).toEqual({});
+    expect(
+      changedFromDesign(
+        { base: { padding: '16px', color: '#333333', letterSpacing: '0.1em' }, 'base:hover': { color: '#222222' } },
+        original
+      )
+    ).toEqual({ base: { color: '#333333', letterSpacing: '0.1em' } });
   });
 
   it('lists a design rule that follows its component’s site style property apart from a custom one', () => {

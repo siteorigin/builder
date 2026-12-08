@@ -16,7 +16,8 @@ vi.stubGlobal('window', {
   removeEventListener: () => undefined,
   dispatchEvent: () => true
 });
-vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
+// The Inspector is never drawn here: nothing waits a frame to land on its Style section.
+vi.stubGlobal('requestAnimationFrame', () => 0);
 vi.stubGlobal(
   'CustomEvent',
   class {
