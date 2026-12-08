@@ -32,7 +32,7 @@ const zero: BridgeCounts = {
 describe('the bridge benchmark’s page', () => {
   it.each([500, 2000, 23])('marks exactly %i placements, each named once', (nodes) => {
     const html = bridgePage(nodes);
-    const ids = [...html.matchAll(/data-so-node="([^"]+)"/g)].map((m) => m[1]);
+    const ids = [...html.slice(html.indexOf('<body>')).matchAll(/data-so-node="([^"]+)"/g)].map((m) => m[1]);
     expect(ids).toHaveLength(nodes);
     expect(new Set(ids).size).toBe(nodes);
     for (const id of ['perf-a', 'perf-b', 'perf-c']) expect(ids).toContain(id);
