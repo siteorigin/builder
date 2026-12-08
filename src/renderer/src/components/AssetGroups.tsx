@@ -23,7 +23,7 @@ import { Tooltip } from './Tooltip';
  * Apply a change to the author's groups (#4223) as one step of History, planned against the project as it is now: a
  * change made meanwhile (another window, the AI) is refused rather than undone by this one. True once it has landed.
  */
-export async function applyGroupChange(plan: (images: AssetRecord[]) => EditOperation[], label: string, said: string): Promise<boolean> {
+async function applyGroupChange(plan: (images: AssetRecord[]) => EditOperation[], label: string, said: string): Promise<boolean> {
   const snap = getState().snapshot;
   if (!snap) return false;
   const images = Object.values(snap.state.assets.assets).filter((a) => a?.kind === 'image');

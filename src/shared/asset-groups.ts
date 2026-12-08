@@ -14,8 +14,6 @@ export const GROUP_NAME_LIMIT = 60;
 /** The most groups one image can be in. */
 export const GROUPS_PER_IMAGE = 50;
 
-const text = (v: unknown) => (typeof v === 'string' ? v : '');
-
 /** A group name as it is kept: trimmed, its runs of spaces made one, in composed form. */
 export const cleanGroupName = (name: string): string => name.normalize('NFC').replace(/\s+/gu, ' ').trim();
 
@@ -128,13 +126,3 @@ export function renameGroupOps(all: readonly AssetRecord[], key: string, name: s
 
 /** Remove a group: every image in it leaves it, as one change, and stays in the library. */
 export const removeGroupOps = (all: readonly AssetRecord[], key: string): EditOperation[] => removeFromGroupOps(all, key);
-
-/** The group of these images whose name is `name` however it is spelled, if any. */
-export const findGroup = (groups: readonly AssetGroup[], name: string): AssetGroup | undefined =>
-  groups.find((g) => g.key === groupKey(name));
-
-/** How an image's groups read in a sentence: "Kitchen, Lounge and Garden". */
-export function groupList(names: readonly string[]): string {
-  const list = names.map(text).filter(Boolean);
-  return list.length < 2 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
-}
