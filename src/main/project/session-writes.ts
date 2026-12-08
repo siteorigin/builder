@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
-import { existsSync, promises as fs, statSync } from 'node:fs';
+import { promises as fs, statSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
@@ -35,6 +35,7 @@ import {
   eachAtMost,
   ensureDir,
   ensureParents,
+  pathExists,
   FolderPass,
   inBatches,
   landingDir,
@@ -72,7 +73,7 @@ import {
   stateToDocs
 } from './documents';
 import { perf, timed } from '../perf';
-import { absent, handleStamp, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { absent, handleStamp, isMissing, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { foldName } from './snapshot-inventory';
 import type {
   ActiveRunInfo,
@@ -324,6 +325,18 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
   }
 }
 
+/**
+ * The versions in `named` (by hash) that are not stored in History yet, each looked for once, several at a time, off
+ * the main thread. One that cannot be looked at is stored again: writing a version is always safe, as it is named by
+ * its content.
+ */
+async function unstoredBlobs(session: WritesHost, named: Map<string, string>): Promise<Map<string, string>> {
+  const versions = [...named];
+  perf.count('files.stats', versions.length);
+  const stored = await inBatches(versions, ([h]) => pathExists(session.local('history', 'blobs', `${h}.json`)));
+  return new Map(versions.filter((_, i) => !stored[i]));
+}
+
 export async function writeState(session: WritesHost, next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
   session.journalInPlace = false;
   // Frozen now, as it will be once it is the project: generated and serialized as it will stay.
@@ -351,11 +364,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   const changed: Record<string, { before: string | null; after: string | null }> = {};
   const writes: Array<{ path: string; blob: string; content: string; before: string | null }> = [];
   const deletes: Array<{ path: string; before: string }> = [];
-  // The versions this change's journal and History step name that are not stored yet: stored with the journal.
-  const blobs = new Map<string, string>();
+  // Every version this change's journal and History step name, by hash, each once: looked for together below.
+  const named = new Map<string, string>();
   const blobOf = (content: string) => {
     const h = sha(content);
-    if (!blobs.has(h) && !existsSync(session.local('history', 'blobs', `${h}.json`))) blobs.set(h, content);
+    if (!named.has(h)) named.set(h, content);
     return h;
   };
   for (const [path, content] of rewritten) {
@@ -406,6 +419,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       const a = rebased.get(path);
       if (b !== a) step[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
     }
+  // The versions named that are not stored yet: stored with the journal. Saves and sweeps take turns (serialize), so
+  // none found here is swept before the journal or History that names it is on disk.
+  const blobs = await unstoredBlobs(session, named);
   // Authored sources go before the definitions that name them, so a component's definition is never missing
   // beside its source part way through a delete: recovery can then tell that from a definition deleted outside.
   // Entries go before their collection's settings for the same reason: an entry is never left without the collection
@@ -1221,10 +1237,17 @@ export async function publishGeneratedNow(
   const variantsChanged = new Set<string>();
   for (const [i, { path, content, abs }] of variants.entries()) {
     if (keptExternal.has(path)) {
+      // Removed if it is there, in one call: a variant already gone, or one that cannot be seen at all, leaves nothing
+      // to drop; one there that cannot be removed stops the publication.
       const variant = safeJoin(devRoot, path);
-      perf.count('fs.syncCalls');
-      if (existsSync(variant)) {
-        await fs.rm(variant, { force: true });
+      const dropped = await fs.rm(variant).then(
+        () => true,
+        async (e: unknown) => {
+          if (isMissing(e) || !(await pathExists(variant))) return false;
+          throw e;
+        }
+      );
+      if (dropped) {
         session.seenOnDisk.delete(abs);
         // The preview may have cached the variant; touching the real file makes it load that file instead.
         const now = new Date();
