@@ -40,7 +40,7 @@ export interface CodeProblem {
 }
 
 /** Where project code components live; relative imports resolve from here and must stay inside src/lib. */
-const COMPONENT_DIR = 'src/lib/siteorigin/custom';
+export const COMPONENT_DIR = 'src/lib/siteorigin/custom';
 
 const inLib = (p: string) => !p.includes('\0') && (p === 'src/lib' || p.startsWith('src/lib/'));
 /** The site's own name for src/lib (`#lib`, `#lib/…`), which its package.json maps there as SvelteKit 3 has it. */
@@ -48,7 +48,7 @@ const LIB_ALIAS = /^#lib(?=$|[/?])/;
 /** The alias SvelteKit 3 removed, spelled as its build refuses it (`$lib`, `$lib/…`, `$lib?…`). */
 const REMOVED_LIB = /^\$lib(?:\/.*|\?.*)?$/;
 /** The project path an import names, query and all, or null when it names no project file. */
-const resolveSpec = (spec: string): string | null =>
+export const resolveSpec = (spec: string): string | null =>
   LIB_ALIAS.test(spec)
     ? posix.normalize(`src/lib${spec.slice(4)}`)
     : spec.startsWith('./') || spec.startsWith('../')
@@ -590,6 +590,11 @@ const packagesIn = (specs: string[]): string[] => [
  * own, so the text is read once through, however it is written.
  */
 const IMPORT_TEXT = /\b(?:from|import)(?:\s|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\n]*\n|\()*(['"])([^'"\n]+)\1/g;
+/**
+ * The modules code names in its imports, read as text (IMPORT_TEXT): what the parsed code imports, but for a name
+ * written with escapes (`'\\u002e/x.js'`), which the parser reads as the module it spells and this as written.
+ */
+export const importTextSpecs = (source: string): string[] => [...source.matchAll(IMPORT_TEXT)].map((m) => m[2]);
 /**
  * A stylesheet's `@import '…'`, `@import url('…')` or `@import url(…)` where a rule may start, which Vite resolves as it
  * resolves the code's (text in a declaration, `content: "@import …"`, is none).

@@ -54,7 +54,8 @@ import {
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { IMPORTED_MEDIA_FILE as IMPORTED_ASSET_RE, assetSearchText, assetToken, libraryFiles } from './asset-files';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
-import { checkSvelteSource, componentSources } from '../codecheck';
+import { componentSources } from '../codecheck';
+import { checkSvelteSource, inOrder } from '../codecheck-offload';
 import {
   COMPONENT_DOC,
   type DocVersions,
@@ -1122,12 +1123,17 @@ export async function restorePlan(
   const resolve = componentSources(state.components);
   // The package files stay as they are now: restored code may import what the project declares now.
   const packages = await session.declaredPackages();
-  for (const def of Object.values(state.components)) {
-    if (def.kind !== 'code' || def.source === undefined || def.source === session.state.components[def.id]?.source) continue;
-    if (def.owner === 'theme' && listThemes().some((t) => t.components.some((c) => c.id === def.id && c.source === def.source))) continue;
-    const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, packages })).filter(
-      (p) => p.severity === 'error'
-    );
+  // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
+  const changed = Object.values(state.components).filter(
+    (def) =>
+      def.kind === 'code' &&
+      def.source !== undefined &&
+      def.source !== session.state.components[def.id]?.source &&
+      !(def.owner === 'theme' && listThemes().some((t) => t.components.some((c) => c.id === def.id && c.source === def.source)))
+  );
+  const checks = inOrder(changed, (def) => checkSvelteSource(def.source!, { filename: def.sourcePath, resolve, packages }));
+  for (const [i, def] of changed.entries()) {
+    const bad = (await checks[i]()).filter((p) => p.severity === 'error');
     if (bad.length) return refuse(`The code for “${def.name}” in “${v.name}” has problems, so it can’t be restored: ${bad[0].message}`);
   }
   const files: Array<{ path: string; hash: string; replaces: boolean }> = [];
@@ -3037,11 +3043,13 @@ export async function aiTurnReview(
     return true;
   };
   const packages = await session.declaredPackages();
-  for (const def of Object.values(next.components)) {
-    if (def.kind !== 'code' || def.source === undefined || def.source === session.state.components[def.id]?.source) continue;
-    const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, modules, packages })).filter(
-      (p) => p.severity === 'error'
-    );
+  // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
+  const changed = Object.values(next.components).filter(
+    (def) => def.kind === 'code' && def.source !== undefined && def.source !== session.state.components[def.id]?.source
+  );
+  const checks = inOrder(changed, (def) => checkSvelteSource(def.source!, { filename: def.sourcePath, resolve, modules, packages }));
+  for (const [i, def] of changed.entries()) {
+    const bad = (await checks[i]()).filter((p) => p.severity === 'error');
     if (bad.length) return problem(`the code for “${def.name}” would have problems: ${bad[0].message}`);
   }
   // Nor may restored code close a loop with code changed since, a component that ends up rendering itself.
