@@ -3061,9 +3061,7 @@ export class ProjectSession extends EventEmitter {
   }> {
     return undoHistory.storagePlan(this.host, h);
   }
-  async storageInfo(): Promise<StorageInfo> {
-    // What the saved versions take is counted whole, measured now if the opening has not yet (#4398).
-    await this.measureVersionSizes();
+  storageInfo(): Promise<StorageInfo> {
     return undoHistory.storageInfo(this.host);
   }
   /**

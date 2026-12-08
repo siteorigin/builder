@@ -243,6 +243,7 @@ export interface HistoryHost {
   sweepTimer: NodeJS.Timeout | null;
   readonly unsettled: boolean;
   readonly versions: VersionStore;
+  measureVersionSizes: () => Promise<boolean>;
   readonly wholeFiles: Map<string, { stamp: string; own: boolean }>;
   writeBlocked: () => Promise<ApplyResult | null>;
   wroteWhole: (dir: string, f: AssetFile) => Promise<boolean>;
@@ -904,6 +905,8 @@ export async function storagePlan(
  * it never holds up a save, from a copy of history taken as it starts; reclaimStorage checks the plan again in turn.
  */
 export async function storageInfo(session: HistoryHost): Promise<StorageInfo> {
+  // What the saved versions take is counted whole, measured now if the opening has not yet (#4398).
+  await session.measureVersionSizes();
   return (await session.storagePlan({ ...session.history, entries: [...session.history.entries] })).info;
 }
 
