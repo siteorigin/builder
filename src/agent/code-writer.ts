@@ -201,11 +201,12 @@ export function codeWriterOutside(tool: { parameters: unknown } | undefined, arg
   return null;
 }
 
-/** What the tool needs of the run beyond the frontier model: the project as it is, and what the run may change. */
+/** What the tool needs of the run beyond the frontier model: the project as it is, what the run may change, and its compile. */
 interface WriterRun extends CodeWriterHost {
   state(): ProjectState;
   revision(): number;
   outsideReach?(operations: EditOperation[]): string | null;
+  compileAll(): Promise<Array<{ severity: string; message: string }>>;
 }
 
 /** A tool handler run on the call's behalf, with arguments the tool makes: apply_operations or apply_source_patch. */
@@ -311,10 +312,14 @@ export async function runWriteComponentCode(
   }
   const made =
     target.kind === 'new' ? (landed.content as { results?: Array<{ definitionId?: string }> }).results?.[0]?.definitionId : undefined;
+  // A new component is compiled with the project, as a patch is, so the hosted model hears what to fix while it has it.
+  const compiled =
+    target.kind === 'new' ? { compileErrors: (await host.compileAll()).filter((d) => d.severity === 'error').map((d) => d.message) } : {};
   return {
     ...landed,
     content: {
       ...landed.content,
+      ...compiled,
       definitionId: target.kind === 'rewrite' ? target.definitionId : made,
       writtenBy: by,
       ...(answer.properties ? { propertiesChanged: true } : {})

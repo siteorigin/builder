@@ -112,16 +112,12 @@ const reply = (source: string, properties?: Record<string, unknown>): ModelEvent
   );
 
 const TICKER = `<script>
-  let { items = ['One', 'Two'] } = $props();
+  let { headline = 'News' } = $props();
 </script>
 
-<ul class="ticker">
-  {#each items as item}
-    <li>{item}</li>
-  {/each}
-</ul>
+<p class="ticker">{headline}</p>
 `;
-const TICKER_PROPS = { items: { type: 'list', label: 'Items', itemLabel: 'Item', default: ['One', 'Two'] } };
+const TICKER_PROPS = { headline: { type: 'string', label: 'Headline', default: 'News' } };
 
 interface Options {
   options?: Partial<RouteOptions>;
@@ -177,7 +173,12 @@ async function setup(
     codeEnabled: async () => opts.codeEnabled ?? true,
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
-  const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient = ROUTED, delegation?: RunDelegation) => {
+  const run = async (
+    text: string,
+    extra: Partial<ChatContext> = {},
+    recipient: Recipient | undefined = ROUTED,
+    delegation?: RunDelegation
+  ) => {
     const ctx: ChatContext = {
       pageId: session.state.site.homePageId,
       pageTitle: 'Home',
@@ -255,7 +256,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     // Opened only for that call, as routing offers it.
     expect(env.opened.filter((w) => w?.provider === 'openai')).toEqual([FRONTIER]);
     // Its code is the project's, as the hosted model's own would be: checked, saved and compiling.
-    expect(written).toMatchObject({ ok: true, writtenBy: WRITER, compileErrors: undefined });
+    expect(written).toMatchObject({ ok: true, writtenBy: WRITER, compileErrors: [] });
     const def = codeOf(env.session.state, 'Countdown')!;
     expect(written.definitionId).toBe(def.id);
     expect(def).toMatchObject({ kind: 'code', owner: 'project', source: COUNTDOWN });
@@ -296,14 +297,10 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
 
   it('rewrites a project code component with a new property, sending its source and properties', async () => {
     const SCROLLING = `<script>
-  let { items = ['One', 'Two'], speed = 20 } = $props();
+  let { headline = 'News', speed = 20 } = $props();
 </script>
 
-<ul class="ticker" style="--speed: {speed}s">
-  {#each items as item}
-    <li>{item}</li>
-  {/each}
-</ul>
+<p class="ticker" style="--speed: {speed}s">{headline}</p>
 
 <style>
   @media screen and (prefers-reduced-motion: no-preference) {
@@ -357,7 +354,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     const sent = (env.top.requests[0].items[0] as { text: string }).text;
     expect(sent).toContain('Rewrite the component "Ticker"');
     expect(sent).toContain(TICKER);
-    expect(sent).toContain('"itemLabel": "Item"');
+    expect(sent).toContain('"label": "Headline"');
     expect(written).toMatchObject({ ok: true, definitionId: id, writtenBy: WRITER, propertiesChanged: true, compileErrors: [] });
     const def = env.session.state.components[id];
     expect(def.source).toBe(SCROLLING);
@@ -373,7 +370,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
         () => widen(),
         () =>
           call('c1', 'write_component_code', {
-            task: 'Add a heading above the list.',
+            task: 'Add a heading above the headline.',
             definitionId: id,
             expectedRevision: session.revision
           }),
@@ -391,15 +388,16 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
             { label: 'Meanwhile', source: 'ai', runId: session.activeRun!.id, history: false }
           );
           expect(r.ok, r.error?.message).toBe(true);
-          return reply(TICKER.replace('<ul', '<h2>News</h2>\n<ul'));
+          return reply(TICKER.replace('<p', '<h2>News</h2>\n<p'));
         }
       ],
       {
         prepare: async (session) => {
-          await session.apply(
+          const r = await session.apply(
             { operations: [{ type: 'component.createCode', name: 'Ticker', source: TICKER, properties: TICKER_PROPS }] },
             { label: 'Add Ticker', source: 'user' }
           );
+          expect(r.ok, r.error?.message).toBe(true);
           id = codeOf(session.state, 'Ticker')!.id;
         }
       }
@@ -441,8 +439,8 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
         (req) => {
           // Not asked for Svelte or a component: the run may rewrite code it has, and writes no new component.
           expect(Object.keys(paramsOf(req, 'write_component_code')!.properties)).not.toContain('name');
-          const hero = Object.values(session.state.components).find((d) => d.kind !== 'code')!;
-          return call('c1', 'write_component_code', { task: 'Rewrite it.', definitionId: hero.id, expectedRevision: session.revision });
+          // A component that is no project code component of the site is refused before anything is sent.
+          return call('c1', 'write_component_code', { task: 'Rewrite it.', definitionId: 'c_missing', expectedRevision: session.revision });
         },
         (req) => {
           managed = resultOf(req, 'c1');
@@ -502,7 +500,13 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     const guest: RunDelegation | undefined = c.guest
       ? { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null }
       : undefined;
-    await env.run('Add a custom Svelte countdown to the home page', c.scope ? { scope: c.scope } : {}, c.recipient ?? ROUTED, guest);
+    // A guest's request names no model (it goes to the host's, here the free tier), and an edit says it is one.
+    await env.run(
+      'Add a custom Svelte countdown to the home page',
+      { ...(c.scope ? { scope: c.scope } : {}), ...(guest ? { mode: 'edit' as const } : {}) },
+      guest ? undefined : (c.recipient ?? ROUTED),
+      guest
+    );
     expect(env.small.requests.length).toBeGreaterThan(0);
     for (const tools of seen) expect(tools).not.toContain('write_component_code');
     expect(refused).toMatchObject({ ok: false });

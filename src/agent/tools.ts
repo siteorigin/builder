@@ -2295,9 +2295,9 @@ function withCodeWriter(run: RunTools, opts: { codeWriter?: string; delegated?: 
 function codeWriterTool(rewrite: boolean, create: boolean, pinned?: string): ToolDefinition {
   const base = WRITE_COMPONENT_CODE_ARGS;
   const args = !create
-    ? base.omit({ name: true, description: true }).extend({ definitionId: base.shape.definitionId.unwrap() })
+    ? base.omit({ name: true, description: true }).extend({ definitionId: z.string().describe('The project code component to rewrite.') })
     : !rewrite
-      ? base.omit({ definitionId: true }).extend({ name: base.shape.name.unwrap() })
+      ? base.omit({ definitionId: true }).extend({ name: z.string().min(1).max(60).describe('The new component’s name.') })
       : base;
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as { properties: Record<string, unknown> } & Record<
     string,
