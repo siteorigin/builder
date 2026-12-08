@@ -1225,7 +1225,7 @@ export function PublishPanel({
   onPublish: (press?: PublishPress) => void;
   publishRef: Ref<HTMLButtonElement>;
   outcomeRef: Ref<HTMLDivElement>;
-  /** Publishing to a Git repository (#2289): a destination beside the hosts, drawn for whether it is chosen. */ git?: (
+  /** Publishing to a Git repository (#2289): a destination beside the hosts, drawn for whether it is chosen and on show. */ git?: (
     shown: boolean,
     onConnected: (connected: boolean) => void
   ) => ReactNode;
@@ -2366,7 +2366,9 @@ export function PublishPanel({
         {/* Always mounted, so a repository being connected or published to keeps its work while another destination shows. */}
         {git && (
           <div className="publish-host" data-host="git" hidden={!gitChosen}>
-            <HostStateId.Provider value={`${targetId}-git-state`}>{git(gitChosen, setGitConnected)}</HostStateId.Provider>
+            <HostStateId.Provider value={`${targetId}-git-state`}>
+              {git(gitChosen && destinationsOpen, setGitConnected)}
+            </HostStateId.Provider>
           </div>
         )}
       </section>

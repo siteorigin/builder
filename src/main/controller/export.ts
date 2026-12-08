@@ -1590,10 +1590,22 @@ export class ExportCoordinator {
 
   /** The publication being prepared or checked, so one waits for the other (#1154). */
   private publishing: Promise<unknown> = Promise.resolve();
+  /** Looks taken in the background (#4622), waiting or under way: each gives way to the next publication that comes. */
+  private yielding = new Set<AbortController>();
 
-  onePublication<T>(fn: () => Promise<T>): Promise<T> {
+  /**
+   * Run `fn` once the publication before it is done. Given `yieldTo`, it is a look in the background (a refresh of what a
+   * Git branch holds, #4622) that any other publication joining the queue calls off, so a refresh never holds one up.
+   */
+  onePublication<T>(fn: () => Promise<T>, yieldTo?: AbortController): Promise<T> {
+    if (yieldTo) this.yielding.add(yieldTo);
+    else for (const run of this.yielding) run.abort(STOPPED);
     const run = this.publishing.then(fn, fn);
     this.publishing = run.catch(() => undefined);
+    if (yieldTo) {
+      const done = () => void this.yielding.delete(yieldTo);
+      void run.then(done, done);
+    }
     return run;
   }
 

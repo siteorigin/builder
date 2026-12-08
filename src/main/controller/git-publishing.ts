@@ -81,6 +81,10 @@ function decodeURIComponentSafe(v: string): string {
 }
 
 /** Said when an action asked for one connection to a host finds another (#2289): connected again, or changed on disk. */
+/** How long a check of the branch taken in the background (#4622) may take, its wait for a turn included. */
+const BACKGROUND_CHECK_MS = 30_000;
+/** Why a check in the background was given up: it ran past BACKGROUND_CHECK_MS. */
+const TIMED_OUT = 'timed-out';
 const BINDING_CHANGED = 'Where this project publishes to has changed since. Check it, then try again.';
 
 /** Said when the host's branch holds history of its own (#2289), with what can be done about it (#3896). */
@@ -641,53 +645,75 @@ export class GitPublishing {
   /**
    * Ask the host where the branch of connection `bindingId` stands against the project's publications (RemoteComparison):
    * whether publishing would make it, move it forward, or find history of its own there and leave it. Sends nothing
-   * and writes nothing, so a project open read-only can be checked too.
+   * and writes nothing, so a project open read-only can be checked too. Given `{ background: true }`, a refresh while Git
+   * Publish is open (#4622): it gives way to any publication asked for after it, and gives up after BACKGROUND_CHECK_MS,
+   * the wait for its turn included, so it never holds a push up.
    */
-  gitRemoteCheck(bindingId: unknown): Promise<GitRemoteCheckResult> {
+  gitRemoteCheck(bindingId: unknown, options?: unknown): Promise<GitRemoteCheckResult> {
     const s = this.context.session;
     const run = new AbortController();
     this.gitCheckRuns.add(run);
-    const stopped: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' };
-    return this.exports
-      .onePublication(async (): Promise<GitRemoteCheckResult> => {
-        if (run.signal.aborted) return stopped;
-        if (!s || this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
-        let state: RemoteState | null;
-        try {
-          state = await readRemoteState(s.dir);
-        } catch (e) {
-          return shownRemoteFailure(remoteFailed(e));
-        }
-        if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
-        if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
-        const { binding } = state;
-        let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
-        try {
-          credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
-        } catch (e) {
-          return shownRemoteFailure(remoteFailed(e));
-        }
-        if (!credential)
-          return {
-            ok: false,
-            code: 'auth-rejected',
-            message: 'No credential is saved for this project here, so the host was not asked. Connect the project to its repository again.'
-          };
-        try {
-          const c = await this.remoteTransport.compare(s.dir, {
-            endpoint: binding.url,
-            binding: binding.id,
-            ref: publishBranchRef(binding.branch),
-            credentials: async (url) => (url === binding.url ? credential : null),
-            signal: run.signal
-          });
-          return { ok: true, relation: c.relation, tip: c.tip, local: c.local };
-        } catch (e) {
-          if (run.signal.aborted) return stopped;
-          return shownRemoteFailure(remoteFailed(e, [credential.token]));
-        }
-      })
-      .finally(() => this.gitCheckRuns.delete(run));
+    const background = !!options && typeof options === 'object' && (options as { background?: unknown }).background === true;
+    const deadline = background ? setTimeout(() => run.abort(TIMED_OUT), BACKGROUND_CHECK_MS) : null;
+    const stoppedFailure: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' };
+    const timedOut: GitRemoteFailure = { ok: false, code: 'timeout', message: 'The host took too long to say what the branch holds.' };
+    const stopped = () => (run.signal.reason === TIMED_OUT ? timedOut : stoppedFailure);
+    const queued = this.exports
+      .onePublication(
+        async (): Promise<GitRemoteCheckResult> => {
+          if (run.signal.aborted) return stopped();
+          if (!s || this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+          let state: RemoteState | null;
+          try {
+            state = await readRemoteState(s.dir);
+          } catch (e) {
+            return shownRemoteFailure(remoteFailed(e));
+          }
+          if (!state) return { ok: false, code: 'not-bound', message: 'This project is not connected to a Git repository.' };
+          if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
+          const { binding } = state;
+          let credential: Awaited<ReturnType<RemoteCredentialStore['resolve']>>;
+          try {
+            credential = await this.remoteCredentials.resolve(binding.id, this.credentialOwner(s, binding));
+          } catch (e) {
+            return shownRemoteFailure(remoteFailed(e));
+          }
+          if (!credential)
+            return {
+              ok: false,
+              code: 'auth-rejected',
+              message:
+                'No credential is saved for this project here, so the host was not asked. Connect the project to its repository again.'
+            };
+          try {
+            const c = await this.remoteTransport.compare(s.dir, {
+              endpoint: binding.url,
+              binding: binding.id,
+              ref: publishBranchRef(binding.branch),
+              credentials: async (url) => (url === binding.url ? credential : null),
+              signal: run.signal
+            });
+            // One in the background called off while it was answered says it was stopped, as it already has (below).
+            if (background && run.signal.aborted) return stopped();
+            return { ok: true, relation: c.relation, tip: c.tip, local: c.local };
+          } catch (e) {
+            if (run.signal.aborted) return stopped();
+            return shownRemoteFailure(remoteFailed(e, [credential.token]));
+          }
+        },
+        background ? run : undefined
+      )
+      .finally(() => {
+        if (deadline) clearTimeout(deadline);
+        this.gitCheckRuns.delete(run);
+      });
+    if (!background) return queued;
+    // Answered as soon as it is called off or runs out of time, though its turn in the queue may come later, when it does
+    // nothing: the editor is never left waiting on a check that gave way.
+    const called = new Promise<GitRemoteCheckResult>((resolve) =>
+      run.signal.addEventListener('abort', () => resolve(stopped()), { once: true })
+    );
+    return Promise.race([queued, called]);
   }
 
   /**

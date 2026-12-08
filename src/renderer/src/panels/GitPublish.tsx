@@ -56,7 +56,19 @@ type Outcome = {
   quiet?: boolean;
   /** A first push: what to do next is importing the repository at a host, not pushing again. */
   next?: 'import';
+  /**
+   * Said of what a check of the branch found (branchSeen), or of a check that failed (`failed`): a later check, in the
+   * background too (#4622), may say something else in its place, and says nothing when it found what is said already.
+   */
+  check?: string;
 };
+
+/** How often what the branch holds is asked again while Git Publish is on show (#4622). */
+const BRANCH_POLL_MS = 60_000;
+/** The least time between two checks of the branch taken in the background: a burst of focus asks once. */
+const BRANCH_POLL_GAP_MS = 5_000;
+/** Work that finds out what the branch holds, or moves it: a check in the background held back by it isn't owed after. */
+const BRANCH_WORK: ReadonlySet<GitBusy> = new Set(['check', 'publish', 'pull', 'connect']);
 
 const shortCommit = (oid: string) => oid.slice(0, 7);
 
@@ -102,6 +114,22 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
 
 /** The question a push asks before it writes anything (#4623): taken back unanswered once it no longer applies. */
 const CONFIRM_KEY = 'git-publish-confirm';
+
+/** What a check found, for which opening, connection and branch (#4622): the same answer again is no news. */
+function branchSeen(
+  opening: string | undefined,
+  remote: Pick<GitRemote, 'bindingId' | 'branch'>,
+  r: { relation: GitRemoteRelation; tip: string | null; local?: string | null }
+): string {
+  return JSON.stringify([opening ?? null, remote.bindingId, remote.branch, r.relation, r.tip, r.local ?? null]);
+}
+
+/** Whether two choices about a branch are the same: the same kind, for the same connection, at the same commits. */
+function sameChoice(a: BranchAction, b: BranchAction): boolean {
+  return (
+    a.kind === b.kind && a.bindingId === b.bindingId && a.tip === b.tip && (a.kind !== 'pull' || (b.kind === 'pull' && a.local === b.local))
+  );
+}
 
 /**
  * Where the yes to pushing to a shared branch is kept (#4623): this project, in this folder, publishing to this repository's
@@ -162,7 +190,7 @@ export function GitPublish({
   busy,
   onBusy,
   stopper,
-  shown = true,
+  shown: panelShown = true,
   onConnected
 }: {
   workspaceKey: string | undefined;
@@ -172,7 +200,7 @@ export function GitPublish({
   busy: GitBusy | null;
   onBusy: (b: GitBusy | null) => void;
   /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null>;
-  /** Chosen as the destination. */ shown?: boolean;
+  /** On show: chosen as the destination, on the tab that is open. What the branch holds is checked again meanwhile (#4622). */ shown?: boolean;
   /** Told whether a repository is connected, once that is read: Publish to web opens on it for a project that publishes there. */ onConnected?: (
     connected: boolean
   ) => void;
@@ -249,6 +277,36 @@ export function GitPublish({
       if (r?.ok === false && typeof r.message === 'string') setOutcome({ tone: 'danger', message: r.message });
     }
   };
+  // Work the author started (#4622): each start is counted, so a check taken in the background before it says nothing
+  // after it. Connecting or disconnecting also lets a read of the connection under way go. Work on the branch (BRANCH_WORK)
+  // is news of it: its end counts as a check for the poll's gap, and a check held back by it isn't owed after it.
+  const started = useRef(0);
+  const lastCheck = useRef(0);
+  const working = useRef<GitBusy | null>(null);
+  // A check in the background held back by other work or an open editor: taken as soon as it can be, gap or not.
+  const owed = useRef(false);
+  const setBusy = (b: GitBusy | null) => {
+    if (b) {
+      started.current++;
+      if (b === 'connect' || b === 'disconnect') asked.current++;
+      if (BRANCH_WORK.has(b)) {
+        owed.current = false;
+        branchWork.current++;
+      }
+      setPollProblem(null);
+    } else if (working.current && BRANCH_WORK.has(working.current)) lastCheck.current = Date.now();
+    working.current = b;
+    onBusy(b);
+  };
+  // The check of the branch in the background under way (#4622), if any: one at a time, until its answer comes. Each
+  // showing of the panel, and each start of work on the branch, is counted, to tell an answer let go for news of the
+  // branch from one let go for anything else.
+  const polling = useRef(0);
+  const polls = useRef(0);
+  const showing = useRef(0);
+  const branchWork = useRef(0);
+  // Said quietly when a check in the background couldn't reach the host: what was said before stays.
+  const [pollProblem, setPollProblem] = useState<string | null>(null);
   // Read once for the card: a fold and reopen keeps what is being typed, and a save made meanwhile wins over the read.
   const authorAsked = useRef(0);
   const loadAuthor = async () => {
@@ -325,7 +383,7 @@ export function GitPublish({
     setAuthorTried(true);
     if (anyBusy || authorProblem) return;
     authorAsked.current++;
-    onBusy('author');
+    setBusy('author');
     try {
       const r = await api.project.gitSetPublicationAuthor({ name: authorName.trim(), email: authorEmail.trim() });
       if (r.ok) {
@@ -338,7 +396,7 @@ export function GitPublish({
     } catch {
       say({ tone: 'danger', message: 'Who you push as could not be saved.' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
   };
   /** Close the author's fields unchanged, back to the line with its Change. */
@@ -380,7 +438,7 @@ export function GitPublish({
     }
     const opening = workspaceKey;
     let checkNext: GitRemote | null = null;
-    onBusy('connect');
+    setBusy('connect');
     try {
       const r = await api.project.gitRemoteConnect({ url: url.trim(), username: username.trim(), token, ...(branch ? { branch } : {}) });
       if (key.current !== opening) return;
@@ -437,7 +495,7 @@ export function GitPublish({
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be connected.' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
     if (checkNext && key.current === opening) void runCheck(checkNext, opening, true);
   };
@@ -455,23 +513,169 @@ export function GitPublish({
     // with history of its own takes away, hands it on to what is offered instead.
     const at = document.activeElement?.id;
     if (!focusAfter.current && (at === `${formId}-check` || at === `${formId}-push`)) focusAfter.current = at;
-    onBusy('check');
+    setBusy('check');
     try {
       const r: GitRemoteCheckResult = await api.project.gitRemoteCheck(shown.bindingId);
       if (key.current !== opening) return;
       if (r.ok) {
         setRefusedSaved(false);
         const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
-        if (!connected || action) say({ ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}) });
+        if (!connected || action)
+          say({ ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}), check: branchSeen(opening, shown, r) });
       } else if (r.code === 'auth-rejected') refusedFound();
-      else say({ tone: 'danger', message: r.message });
+      else say({ tone: 'danger', message: r.message, check: 'failed' });
       if (!r.ok && r.code === 'not-bound') void load(opening);
     } catch {
-      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be checked.' });
+      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be checked.', check: 'failed' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
   };
+
+  // What a check in the background reads as it is asked and as its answer comes: the panel as last drawn.
+  const latest = useRef({ remote, anyBusy, editorOpen, refusedSaved, outcome, panelShown, workspaceKey });
+  latest.current = { remote, anyBusy, editorOpen, refusedSaved, outcome, panelShown, workspaceKey };
+  /**
+   * Ask again, in the background, what the branch holds (#4622): on show, on the window's focus, and every
+   * BRANCH_POLL_MS while Git Publish is on show, so a branch another computer moved is known before a push is built.
+   * Never while anything else is at work, an editor is open or the saved sign-in was refused, never two at once, and
+   * never sooner than BRANCH_POLL_GAP_MS after the last check. Nothing is shown busy and nothing is disabled: what was
+   * said stays until the answer differs. An answer for another project, connection or branch, or one asked before work
+   * the author started since, is let go. It only reads: the main process sends and writes nothing for it.
+   */
+  const poll = (owing = false) => {
+    const at = latest.current;
+    const shown = at.remote;
+    if (!at.panelShown || !shown || at.refusedSaved || polling.current) return;
+    if (document.hidden || (!owing && Date.now() - lastCheck.current < BRANCH_POLL_GAP_MS)) return;
+    if (at.anyBusy || at.editorOpen || attempt.current) {
+      // Owed once it ends, unless that work finds out what the branch holds itself.
+      if (!working.current || !BRANCH_WORK.has(working.current)) owed.current = true;
+      return;
+    }
+    owed.current = false;
+    lastCheck.current = Date.now();
+    const id = ++polls.current;
+    polling.current = id;
+    const opening = at.workspaceKey;
+    const before = started.current;
+    const branchWorkBefore = branchWork.current;
+    const shownAs = showing.current;
+    // Still the question on show: the same showing, opening, connection and branch, with nothing started and no editor
+    // opened since.
+    const current = () => {
+      const now = latest.current;
+      return (
+        polling.current === id &&
+        live.current &&
+        now.panelShown &&
+        showing.current === shownAs &&
+        key.current === opening &&
+        started.current === before &&
+        now.remote?.bindingId === shown.bindingId &&
+        now.remote.branch === shown.branch &&
+        !now.anyBusy &&
+        !now.editorOpen
+      );
+    };
+    // Let go for a reason that isn't news of the branch (shown again since, or work that didn't look at it): asked again.
+    let askAgain = false;
+    void api.project
+      .gitRemoteCheck(shown.bindingId, { background: true })
+      .catch((): GitRemoteCheckResult => ({ ok: false, code: 'failed', message: 'The repository could not be checked.' }))
+      .then((r) => {
+        if (!current()) {
+          askAgain = showing.current !== shownAs || (started.current !== before && branchWork.current === branchWorkBefore);
+          return;
+        }
+        const said = latest.current.outcome;
+        if (r.ok) {
+          setPollProblem(null);
+          const found = branchSeen(opening, shown, r);
+          // Said already: nothing changes on screen, and nothing is announced again.
+          if (said?.check === found) return;
+          const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
+          // The same choice offered already (by a push that found it, with the host it was for): it stays as it is.
+          if (action && said?.action && sameChoice(action, said.action)) return;
+          // In place of what a check said, or a choice the branch has moved on from; a push's or a pull's own result, or a
+          // failure to act on, stays unless the branch now needs a choice.
+          if (!said || said.check || said.action || action) {
+            const next: Outcome = { ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}), check: found };
+            keepFocus(next);
+            say(next);
+          }
+        } else if (r.code === 'auth-rejected') {
+          // Said by the head, as a check says it, with Replace token: asked again once it is replaced.
+          keepFocus('refused');
+          setRefusedSaved(true);
+          if (said?.check || said?.action) say(null);
+        } else if (r.code === 'not-bound') {
+          // The connection went: what was said of its branch goes with it, and the connection is read again.
+          setPollProblem(null);
+          if (said?.check || said?.action) say(null);
+          void load(opening);
+        } else if (r.code !== 'cancelled' && r.code !== 'closed')
+          setPollProblem('The host couldn’t be reached to check the branch again. It is asked again in a minute.');
+      })
+      .finally(() => {
+        if (polling.current !== id) return;
+        polling.current = 0;
+        if (askAgain && live.current) pollNow.current(true);
+      });
+  };
+  const pollNow = useRef(poll);
+  pollNow.current = poll;
+  // What had the focus when a check in the background changed what is said: when it went with what was there before
+  // (Check, moved into a choice's block), it goes to the control drawn in its place, and never from where the author is.
+  // When that control went too (Push, once the branch has history of its own), the next action there has it, as after
+  // the author's own work. Kept for what the check said (`for`: that outcome, or the refusal) and only until it is drawn:
+  // one superseded before then is let go.
+  const refocus = useRef<{ id: string; for: Outcome | 'refused' } | null>(null);
+  const keepFocus = (said: Outcome | 'refused') => {
+    const at = document.activeElement;
+    refocus.current = at instanceof HTMLElement && at.id && section.current?.contains(at) ? { id: at.id, for: said } : null;
+  };
+  useEffect(() => {
+    const kept = refocus.current;
+    refocus.current = null;
+    if (!kept || (kept.for === 'refused' ? !refusedSaved : kept.for !== outcome)) return;
+    const next = [kept.id, ...['push', 'choose-branch', 'pull', 'replace', 'check'].map((n) => `${formId}-${n}`)];
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      next
+        .map((n) => document.getElementById(n))
+        .find(Boolean)
+        ?.focus();
+    });
+  }, [outcome, refusedSaved]);
+  // While on show: again every BRANCH_POLL_MS, on the window's focus, and as the window is seen again. Gone with the
+  // panel, its project or its connection: no more checks, and the showing is counted, so an answer still on its way is
+  // let go when it comes (`current`) and asked again for the showing then, if any. Before the effect below, so a check
+  // asked on show is of this showing.
+  const pollable = panelShown && !!remote;
+  useEffect(() => {
+    if (!pollable) return;
+    showing.current++;
+    const again = () => pollNow.current(owed.current);
+    const seenAgain = () => {
+      if (!document.hidden) pollNow.current(owed.current);
+    };
+    const every = window.setInterval(again, BRANCH_POLL_MS);
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', seenAgain);
+    return () => {
+      showing.current++;
+      window.clearInterval(every);
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', seenAgain);
+    };
+  }, [pollable, remote?.bindingId, remote?.branch]);
+  // On show, and whenever what held a check back is gone: the gap keeps it to one, after a check or a push included, but
+  // a check owed since other work or an editor held it back is taken at once.
+  useEffect(() => {
+    pollNow.current(owed.current);
+  }, [panelShown, remote?.bindingId, remote?.branch, anyBusy, editorOpen, refusedSaved]);
 
   /**
    * Push the website. Given `host`, for that host to import (#3820): its build tools added first, its page opened once
@@ -504,7 +708,7 @@ export function GitPublish({
     // Where focus goes back to once a question is cancelled, should what had it (Stop pushing) be gone by then.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const asks = !!over || (shared && !remembered);
-    onBusy('publish');
+    setBusy('publish');
     setImporting(host ?? null);
     // What the section said stays until the author says yes: a Cancel leaves it as it was.
     if (asks) setAsking(true);
@@ -714,7 +918,7 @@ export function GitPublish({
       if (attempt.current === mine) attempt.current = null;
       setAsking(false);
       setImporting(null);
-      onBusy(null);
+      setBusy(null);
     }
   };
 
@@ -724,7 +928,7 @@ export function GitPublish({
     const opening = workspaceKey;
     const shown = remote;
     if (!opening) return;
-    onBusy('pull');
+    setBusy('pull');
     say(null);
     // Its button goes with the recovery: focus waits on Stop pulling, then comes back to Push.
     focusAfter.current = `${formId}-push`;
@@ -753,7 +957,7 @@ export function GitPublish({
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The branch could not be pulled.' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
   };
 
@@ -789,7 +993,7 @@ export function GitPublish({
   const disconnect = async () => {
     if (anyBusy || readOnly || !remote) return;
     const opening = workspaceKey;
-    onBusy('disconnect');
+    setBusy('disconnect');
     try {
       const r = await api.project.gitRemoteDisconnect();
       if (key.current !== opening) return;
@@ -804,7 +1008,7 @@ export function GitPublish({
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be disconnected.' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
   };
 
@@ -840,7 +1044,7 @@ export function GitPublish({
     }
     const opening = workspaceKey;
     let checkNext: GitRemote | null = null;
-    onBusy('connect');
+    setBusy('connect');
     try {
       const r = await api.project.gitRemoteConnect({ url: remote.url, username: '', token: '', branch: next });
       if (key.current !== opening) return;
@@ -866,7 +1070,7 @@ export function GitPublish({
     } catch {
       if (key.current === opening) setBranchEditProblem('The branch could not be changed.');
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
     if (checkNext && key.current === opening) void runCheck(checkNext, opening, true);
   };
@@ -901,7 +1105,7 @@ export function GitPublish({
     }
     const opening = workspaceKey;
     const shown = remote;
-    onBusy('connect');
+    setBusy('connect');
     try {
       const r = await api.project.gitRemoteConnect({
         url: shown.url,
@@ -942,7 +1146,7 @@ export function GitPublish({
     } catch {
       if (key.current === opening) setReplaceProblem({ field: null, message: 'The token could not be replaced.' });
     } finally {
-      onBusy(null);
+      setBusy(null);
     }
   };
 
@@ -1568,6 +1772,12 @@ export function GitPublish({
             </button>
           )}
         </div>
+        {/* A check in the background that couldn't reach the host (#4622): said quietly, under what was said before. */}
+        {pollProblem && remote && !busy && !refusedSaved && (
+          <p className="git-publish-poll-note" data-testid="git-publish-poll-note">
+            {pollProblem}
+          </p>
+        )}
       </div>
       {remote !== undefined && hostsHelp}
     </section>

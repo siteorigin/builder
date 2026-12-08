@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { IPC } from '@shared/ipc-contract';
+import { IPC, checkIpcArgs } from '@shared/ipc-contract';
 import { canCall } from '@shared/live/capabilities';
 import { GUEST_ROLES } from '@shared/live/limits';
 
@@ -45,6 +45,22 @@ describe('the Git repository IPC', () => {
       expect(body(method), method).not.toContain('readOnlyReason()');
       expect(body(method), method).not.toContain('unlessReadOnly(');
     }
+  });
+
+  it('takes a check in the background as one asked with { background } alone, and a plain check as before (#4622)', () => {
+    for (const ok of [['rb_1'], ['rb_1', undefined], ['rb_1', {}], ['rb_1', { background: true }], ['rb_1', { background: false }]])
+      expect(() => checkIpcArgs('project:gitRemoteCheck', ok), JSON.stringify(ok)).not.toThrow();
+    for (const bad of [
+      ['rb_1', { background: 'yes' }],
+      ['rb_1', 'background'],
+      ['rb_1', null],
+      ['rb_1', {}, 'more'],
+      [{ background: true }]
+    ])
+      expect(() => checkIpcArgs('project:gitRemoteCheck', bad), JSON.stringify(bad)).toThrow();
+    expect(main).toContain(
+      "handle('project:gitRemoteCheck', (bindingId: unknown, options: unknown) => controller.gitRemoteCheck(bindingId, options));"
+    );
   });
 
   it('is never offered to a live session’s guests, whose project is not theirs to publish', () => {

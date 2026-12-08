@@ -324,6 +324,8 @@ const SOURCE_BRIDGE = `
  * The bridge with publishing to a Git repository answered (#2289): no connection at first, then the one each connect
  * names; every call recorded on window.__calls, and a check and a publish answered as window.__check and
  * window.__publish say (a check held while window.__holdCheck, until window.__releaseCheck()). Never answers with the token.
+ * A check taken in the background while the section is on show (#4622) is recorded as `poll`, held while
+ * window.__holdPoll until window.__releasePoll(answer), which answers it with `answer` or else window.__check.
  */
 const GIT_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -341,7 +343,9 @@ const GIT_BRIDGE = `
     : key === 'gitSetPublicationAuthor' ? async (a) => (window.__calls.push(['set-author', a]), (window.__author = a), { ok: true, author: a })
     : key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
     : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
-    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__holdCheck && (await new Promise((r) => (window.__releaseCheck = r))), window.__check)
+    : key === 'gitRemoteCheck' ? async (id, o) => o?.background
+      ? (window.__calls.push(['poll', id]), (window.__holdPoll ? await new Promise((r) => (window.__releasePoll = r)) : undefined) ?? window.__check)
+      : (window.__calls.push(['check', id]), window.__holdCheck && (await new Promise((r) => (window.__releaseCheck = r))), window.__check)
     : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
     : key === 'gitRemotePull' ? async (r) => (window.__calls.push(['pull', r]), window.__pull)
     : key === 'gitRemoteCancel' ? async () => void window.__calls.push(['cancel'])
@@ -873,10 +877,20 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       state,
       recent,
       unexported,
-      ask
-    }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[]; unexported?: object | null; ask?: object } = {}
+      ask,
+      clock = false
+    }: {
+      quiet?: boolean;
+      bridge?: string;
+      state?: ProjectState;
+      recent?: object[];
+      unexported?: object | null;
+      ask?: object;
+      /** The page's timers under the test's control. */ clock?: boolean;
+    } = {}
   ) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
+    if (clock) await page.clock.install();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
@@ -2998,7 +3012,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
-    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
+    // (A check of the branch in the background, held back while the author was edited, may come after it: #4622.)
+    expect(await page.evaluate(`window.__calls.filter((c) => c[0] !== 'poll').at(-1)`)).toEqual([
+      'set-author',
+      { name: 'Jane Citizen', email: 'jane@example.com' }
+    ]);
 
     // A branch with history of its own is said to be left as it is, before publishing.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
@@ -3203,6 +3221,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const push = section.getByRole('button', { name: 'Push to branch', exact: true });
     const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
     const sharedQuestion = page.getByRole('dialog', { name: 'Push to “main”?' });
+    // Checked in the background as Git is shown (#4622): what it found is said before anything is pushed.
+    const opening = 'The branch “main” holds this project’s latest push (c0ffee1).';
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain(opening);
+    expect(await calls('poll')).toEqual([['poll', SHOWN]]);
 
     // main holding commits: checked again, then asked, before anything is prepared or sent; clicked twice at once, once.
     await page.evaluate(
@@ -3212,12 +3234,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await calls('check')).toEqual([['check', SHOWN]]);
     expect(await sharedQuestion.innerText()).toContain('main at c0ffee1');
     expect(await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).isChecked()).toBe(false);
-    // Cancel: nothing sent, nothing said, and the section free again.
+    // Cancel: nothing sent, nothing more said, and the section free again.
     await sharedQuestion.getByRole('button', { name: 'Cancel' }).click();
     await sharedQuestion.waitFor({ state: 'hidden' });
     await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
     expect(await calls('publish')).toEqual([]);
-    expect(await section.getByTestId('git-publish-outcome').count()).toBe(0);
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain(opening);
     // The box ticked, then cancelled: nothing kept.
     await push.click();
     await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).check();
@@ -3362,6 +3384,196 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('dialog', { name: 'Push to “main”?' }).count()).toBe(0);
   });
 
+  describe('what the branch holds, checked again while Git is on show (#4622)', () => {
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const TIP = 'c0ffee1234567890c0ffee1234567890c0ffee12';
+    const ELSEWHERE = 'beef0123456789abcdef0123456789abcdef0123';
+    const AHEAD = `{ ok: true, relation: 'ahead', tip: '${ELSEWHERE}', local: '${TIP}' }`;
+    const DIVERGED = `{ ok: true, relation: 'diverged', tip: '${ELSEWHERE}', local: null }`;
+    // gh-pages: a branch that is not shared, so a push asks nothing first (#4623).
+    const connected = (setup = '') =>
+      `${GIT_BRIDGE}window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'gh-pages', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' };${setup}`;
+    const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const section = () => page.getByTestId('git-publish');
+    const said = () => section().getByTestId('git-publish-outcome').innerText();
+    const focusWindow = () => page.evaluate(`window.dispatchEvent(new Event('focus'))`);
+    const CURRENT = 'The branch “gh-pages” holds this project’s latest push (c0ffee1).';
+
+    it('checks as Git is shown, on the window’s focus and every minute, showing nothing busy, and offers Pull once another computer pushed', async () => {
+      await open(1100, 900, {
+        quiet: true,
+        clock: true,
+        bridge: connected('window.__holdPoll = true;'),
+        ask: { kind: 'export', tab: 'files' }
+      });
+      // Read as the dialog opens, but not checked until Git is on show.
+      await expect.poll(() => calls('status')).toHaveLength(1);
+      await page.clock.runFor(120_000);
+      expect(await calls('poll')).toEqual([]);
+      await page.getByRole('tab', { name: 'Publish to web' }).click();
+      await chooseGit();
+      await expect.poll(() => calls('poll')).toEqual([['poll', SHOWN]]);
+      // Asked in the background: nothing is shown busy, and nothing waits on it.
+      expect(await section().locator('.git-publish-progress').innerText()).not.toContain('Asking the host');
+      expect(await section().getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
+      expect(await section().getByRole('button', { name: 'Check branch' }).getAttribute('aria-disabled')).toBeNull();
+      expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
+      await page.evaluate('window.__holdPoll = false; window.__releasePoll()');
+      await expect.poll(said).toContain(CURRENT);
+
+      // A burst of focus soon after asks nothing; once the gap has passed, it asks once.
+      await focusWindow();
+      expect(await calls('poll')).toHaveLength(1);
+      await page.clock.runFor(5_000);
+      await focusWindow();
+      await focusWindow();
+      await focusWindow();
+      await expect.poll(() => calls('poll')).toHaveLength(2);
+      await page.clock.runFor(1_000);
+      expect(await calls('poll')).toHaveLength(2);
+
+      // Another computer pushed: the next minute's check says so, with Pull offered, and nothing is sent or written. Check,
+      // which had the focus, moves into the block with Pull: the focus goes with it.
+      await section().getByRole('button', { name: 'Check branch' }).focus();
+      await page.evaluate(`window.__check = ${AHEAD}`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => calls('poll')).toHaveLength(3);
+      await expect.poll(said).toContain('Another computer has pushed to “gh-pages” (now at beef012) since this one did.');
+      expect(await section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(1);
+      await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Check branch');
+      // Checked by hand while the host can't be reached: said as a failure, in place of Pull, until the next check finds
+      // the same pushes again and offers Pull once more.
+      await page.evaluate(`window.__check = { ok: false, code: 'unreachable', message: 'The host could not be reached.' }`);
+      await section().getByRole('button', { name: 'Check branch' }).click();
+      await expect.poll(said).toContain('The host could not be reached.');
+      expect(await section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(0);
+      await page.evaluate(`window.__check = ${AHEAD}`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => calls('poll')).toHaveLength(4);
+      await expect.poll(() => section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(1);
+      expect(
+        (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => !['status', 'author', 'poll', 'check'].includes(c[0] as string))
+      ).toEqual([]);
+
+      // Another tab on show: no more checks, on the minute or on focus.
+      await page.getByRole('tab', { name: 'Export files' }).click();
+      await page.clock.runFor(180_000);
+      await focusWindow();
+      expect(await calls('poll')).toHaveLength(4);
+    });
+
+    it('keeps what it said through a check that couldn’t reach the host, asking one at a time, and stops on a refused sign-in', async () => {
+      await open(1100, 900, { quiet: true, clock: true, bridge: connected(), ask: { kind: 'export' } });
+      await chooseGit();
+      await expect.poll(said).toContain(CURRENT);
+      expect(await calls('poll')).toHaveLength(1);
+
+      // Held past two minutes and a burst of focus: one check under way, never another beside it.
+      await page.evaluate('window.__holdPoll = true');
+      await page.clock.runFor(60_000);
+      await expect.poll(() => calls('poll')).toHaveLength(2);
+      await page.clock.runFor(60_000);
+      await focusWindow();
+      await focusWindow();
+      expect(await calls('poll')).toHaveLength(2);
+      // The host couldn't be reached: said quietly, under what was said before, which stays.
+      await page.evaluate(`window.__releasePoll({ ok: false, code: 'unreachable', message: 'The host could not be reached.' })`);
+      await expect.poll(() => section().getByTestId('git-publish-poll-note').innerText()).toContain('couldn’t be reached');
+      expect(await said()).toContain(CURRENT);
+      expect(await section().locator('[role="alert"]').count()).toBe(0);
+      // Reached again: the note goes.
+      await page.evaluate('window.__holdPoll = false');
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByTestId('git-publish-poll-note').count()).toBe(0);
+      expect(await said()).toContain(CURRENT);
+
+      // The saved sign-in refused: said by the head, with Replace token, and not asked again on its own.
+      await page.evaluate(`window.__check = { ok: false, code: 'auth-rejected', message: 'The host refused the saved sign-in.' }`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByTestId('git-publish-refused').count()).toBe(1);
+      expect(await section().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+      const polls = (await calls('poll')).length;
+      await page.clock.runFor(180_000);
+      await focusWindow();
+      expect(await calls('poll')).toHaveLength(polls);
+    });
+
+    it('lets an answer go once the author started something since, or Git, the branch or the project is no longer shown', async () => {
+      await open(1100, 900, { quiet: true, clock: true, bridge: connected(), ask: { kind: 'export' } });
+      await chooseGit();
+      await expect.poll(said).toContain(CURRENT);
+      await page.evaluate('window.__holdPoll = true');
+      const held = async (n: number) => {
+        await page.clock.runFor(60_000);
+        await expect.poll(async () => (await calls('poll')).length).toBe(n);
+      };
+
+      // Check branch while one is held: the author's check is what is said, and the held one's answer is let go.
+      await held(2);
+      await section().getByRole('button', { name: 'Check branch' }).click();
+      await expect.poll(() => calls('check')).toEqual([['check', SHOWN]]);
+      await expect.poll(said).toContain(CURRENT);
+      await page.evaluate(`window.__releasePoll(${DIVERGED})`);
+      await page.clock.runFor(1_000);
+      expect(await said()).toContain(CURRENT);
+      expect(await section().getByRole('button', { name: 'Publish over “gh-pages”' }).count()).toBe(0);
+
+      // Pushed while one is held: what the push said stays, whatever the held one found.
+      await held(3);
+      await section().getByRole('button', { name: 'Push to branch', exact: true }).click();
+      await expect.poll(said).toContain('Pushed to “gh-pages”');
+      await page.evaluate(`window.__releasePoll(${DIVERGED})`);
+      await page.clock.runFor(1_000);
+      expect(await said()).toContain('Pushed to “gh-pages”');
+      // The next check finds nothing new: what the push said still stays.
+      await page.evaluate('window.__holdPoll = false');
+      await page.clock.runFor(60_000);
+      await expect.poll(async () => (await calls('poll')).length).toBe(4);
+      expect(await said()).toContain('Pushed to “gh-pages”');
+
+      // Push had the focus, and a check finds history of its own: Push goes, and the choice offered in its place has it.
+      await section().getByRole('button', { name: 'Push to branch', exact: true }).focus();
+      await page.evaluate(`window.__check = ${DIVERGED}`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByRole('button', { name: 'Choose another branch' }).count()).toBe(1);
+      await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Choose another branch');
+      await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => section().getByRole('button', { name: 'Push to branch', exact: true }).count()).toBe(1);
+
+      // Another destination shown while one is held: its answer is let go, and nothing more is asked meanwhile.
+      await page.evaluate('window.__holdPoll = true');
+      await held(7);
+      await showAnotherDestination();
+      await page.evaluate(`window.__releasePoll(${DIVERGED})`);
+      await page.clock.runFor(180_000);
+      await focusWindow();
+      expect(await calls('poll')).toHaveLength(7);
+      expect(await section().textContent()).not.toContain('holds history this project didn’t push');
+
+      // Hidden and shown again while one is held: its answer is of the showing before, so it is let go and asked again.
+      await page.evaluate('window.__holdPoll = true');
+      await chooseGit();
+      await held(8);
+      await showAnotherDestination();
+      await chooseGit();
+      expect(await calls('poll')).toHaveLength(8);
+      await page.evaluate(`window.__holdPoll = false; window.__releasePoll(${DIVERGED})`);
+      await expect.poll(async () => (await calls('poll')).length).toBe(9);
+      await page.clock.runFor(1_000);
+      expect(await section().textContent()).not.toContain('holds history this project didn’t push');
+
+      // Another project opened while one is held: its answer is never shown for this one.
+      await page.evaluate('window.__holdPoll = true');
+      await held(10);
+      // (The new opening's own check is answered at once, as the branch is now: only the held one finds it diverged.)
+      await page.evaluate(`window.__stale = window.__releasePoll; window.__holdPoll = false; window.__setOpening('w2')`);
+      await page.evaluate(`window.__stale(${DIVERGED})`);
+      await page.clock.runFor(1_000);
+      expect(await page.getByTestId('git-publish').textContent()).not.toContain('holds history this project didn’t push');
+    });
+  });
+
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {
     await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
     await chooseGit();
@@ -3440,7 +3652,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await again.getByRole('button', { name: 'Save author' }).click();
     await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Commits by Jane Citizen <jane@example.com>.');
-    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
+    // (A check of the branch in the background, held back while the author was edited, may come after it: #4622.)
+    expect(await page.evaluate(`window.__calls.filter((c) => c[0] !== 'poll').at(-1)`)).toEqual([
+      'set-author',
+      { name: 'Jane Citizen', email: 'jane@example.com' }
+    ]);
     expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
   });
 
