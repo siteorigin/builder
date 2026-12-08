@@ -109,6 +109,10 @@ style.textContent =
   // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
   // hands it back, so the author can play the video or move the map.
   ' html[data-so-editing] :is(iframe, embed, object):not(#so-editor) { pointer-events: none !important; }' +
+  // An element styled to let the pointer pass through (Pointer events: None) writes it through this variable on the
+  // canvas (generator/style-rules.ts, EDITOR_POINTER_VAR): Edit keeps it hoverable, selectable and editable, and
+  // Preview, which sets nothing, lets the pointer through as the website does.
+  ' html[data-so-editing] { --_so-editor-pointer-events: auto; }' +
   ' html:not([data-so-editing]) :is([data-so-unlinked], [data-so-editor-only]):not(#so-editor) { display: none !important; }' +
   // A blog feed that lists nothing is left off the website (the theme's base styles); Edit shows it, to be changed.
   " html[data-so-editing] :is([class$='-blog-posts__root'], [class*='-blog-posts__root ']):not(:has(li)):not(#so-editor)," +

@@ -1313,4 +1313,76 @@
   .style-area-pick > .input {
     flex: 1 0 100%;
   }
+  /* The Cursor picker (#4607): an OptionSelect at the inspector's field size, read as the selects beside it are
+     (quiet when it shows what comes through, tinted when changed here), and a list wide enough for its names. */
+  .style-cursor {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-cursor .option-select-button {
+    min-height: 26px;
+    padding: 2px 8px;
+    gap: 6px;
+  }
+  .style-cursor .option-select-button > .option-select-name {
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .style-cursor.is-inherited .option-select-button {
+    background-color: transparent;
+  }
+  .style-cursor.is-inherited .option-select-button > :is(.option-select-name, .option-select-mark) {
+    color: var(--text-3);
+  }
+  .style-cursor.is-set .option-select-button {
+    background-color: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .style-cursor.is-set .option-select-button > .option-select-name {
+    font-weight: 500;
+  }
+  .editor.defining .style-cursor.is-set .option-select-button {
+    background-color: color-mix(in srgb, var(--plum) 10%, var(--raised));
+  }
+  :where(:root[data-appearance='dark']) {
+    .style-cursor.is-set .option-select-button {
+      background-color: color-mix(in srgb, var(--accent) 7%, var(--raised));
+    }
+    .editor.defining .style-cursor.is-set .option-select-button {
+      background-color: color-mix(in srgb, var(--plum) 7%, var(--raised));
+    }
+  }
+  .style-cursor-list {
+    min-width: 248px;
+    max-width: 320px;
+  }
+  .style-cursor-list .option-select-option {
+    min-height: 30px;
+    padding: 5px 8px;
+    align-items: center;
+  }
+  .style-cursor-list .option-select-name {
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .style-cursor-list .option-select-detail code {
+    font-size: 11.5px;
+  }
+  /* Pointer events: two choices at the inspector's field size. */
+  .style-pointer {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+  }
+  .style-pointer > .segmented {
+    flex: 1 0 100%;
+  }
+  .style-pointer-shows {
+    font-size: 12px;
+    color: var(--text-2);
+  }
 }

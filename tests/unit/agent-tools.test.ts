@@ -3636,9 +3636,10 @@ describe('selection tools', () => {
     // the site takes from its theme, told with its source (#3510): 11; and for the domains a small model asks for itself
     // in that menu (#3863), Undo and Redo and find and replace: 6; and for filter, blend mode and outline among the
     // style properties, with the shape of a filter's layers (#4522): 240; for the four corner radii among them (#4521): 40;
-    // and for a grid's named areas and an item's area (#4599): 44 measured, 50 allowed.
+    // and for a grid's named areas and an item's area (#4599): 44 measured, 50 allowed; and for cursor and pointer events
+    // among the style properties (#4607): 12 measured, 15 allowed.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15
     );
   });
 });

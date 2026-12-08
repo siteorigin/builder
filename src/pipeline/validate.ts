@@ -2859,7 +2859,9 @@ const GRAMMAR_PROPS = new Set([
   'outlineStyle',
   'outlineWidth',
   'outlineOffset',
-  'outlineColor'
+  'outlineColor',
+  'cursor',
+  'pointerEvents'
 ]);
 
 /**

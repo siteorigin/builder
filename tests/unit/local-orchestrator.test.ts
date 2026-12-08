@@ -1147,6 +1147,11 @@ describe('what a constrained local run sends first (#364)', () => {
    * radius (#4817) reuses the corner properties budgeted above and added nothing to the prompt.
    */
   const AREA_BYTES = 185;
+  /**
+   * Cursor and pointer events (#4607): two more property names in the style tool's grammar and brief, 46 bytes measured
+   * on the section and part runs.
+   */
+  const POINTER_BYTES = 50;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1281,7 +1286,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
-      effects: EFFECT_BYTES + CORNER_BYTES + AREA_BYTES
+      effects: EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES
     },
     part: {
       code: false,
@@ -1322,7 +1327,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
       parallax: 0,
-      effects: PART_EFFECT_BYTES + CORNER_BYTES + AREA_BYTES
+      effects: PART_EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES
     },
     ask: {
       code: false,
