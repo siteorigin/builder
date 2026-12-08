@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFil
 import { basename, join } from 'node:path';
 import sharp from 'sharp';
 import { createProject, eventually, launch, openInspector, scratch, step, withTimeout } from './harness.mjs';
+import { short, tiff } from '../unit/fixtures/photos.ts';
 
 /** A record's copies in one format, as their widths. */
 const widthsIn = (record, ext) => (record.variants ?? []).filter((v) => v.file.endsWith(`.${ext}`)).map((v) => v.width);
@@ -282,7 +283,7 @@ const after = await win.evaluate(() => window.builder.project.snapshot());
 assert.equal(after.history.canUndo, false, 'the steps that could bring them back are gone');
 assert.deepEqual(after.state.assets.assets, {}, 'the library stays empty');
 
-step('phone photos: Add images offers HEIC, and the review says what each file of a mixed batch becomes');
+step('phone photos: Add images offers HEIC and TIFF, and the review says what each file of a mixed batch becomes');
 /** sips is part of macOS: elsewhere a HEIC photo is refused with a way forward. */
 const CONVERTS = process.platform === 'darwin' && existsSync('/usr/bin/sips');
 const heic = join(WORK, 'IMG_0042.heic');
@@ -302,6 +303,13 @@ await sharp({ create: { width: 800, height: 600, channels: 3, background: '#4060
   .toFile(plain);
 const notes = join(WORK, 'notes.unsupported');
 writeFileSync(notes, 'not a picture');
+// TIFF images (#4639): one page converts on every platform; a second page is refused.
+const sitePlan = join(WORK, 'site-plan.tif');
+await sharp({ create: { width: 900, height: 600, channels: 3, background: '#608040' } })
+  .tiff({ compression: 'lzw' })
+  .toFile(sitePlan);
+const booklet = join(WORK, 'booklet.tiff');
+writeFileSync(booklet, tiff(true, { ifd0: [short(true, 0x0100, 8)], ifd1: [short(true, 0x0100, 8)] }));
 // The native chooser answers with the next batch, and records what it offered.
 await app.evaluate(({ dialog }) => {
   globalThis.chosen = [];
@@ -320,7 +328,7 @@ const openTab = async (label) => {
 };
 const before = new Set(Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets));
 await openTab('Assets');
-await choose([heic, scan, plain, notes]);
+await choose([heic, scan, plain, notes, sitePlan, booklet]);
 // The library is empty by now: its Add images is the empty state's.
 await win.locator('.asset-add, .asset-drop').first().click();
 const rows = win.locator('[data-testid="import-review-row"]');
@@ -330,7 +338,21 @@ assert.ok(
   offered.filters.some((f) => f.extensions.includes('heic') && f.extensions.includes('heif')),
   'the chooser offers HEIC photos'
 );
-assert.equal(await rows.count(), 3, 'the review lists the photo to convert, the large PNG and the file that can’t be added');
+assert.ok(
+  offered.filters.some((f) => f.extensions.includes('tif') && f.extensions.includes('tiff')),
+  'the chooser offers TIFF images'
+);
+assert.equal(await rows.count(), 5, 'the review lists the pictures to convert, the large PNG and the files that can’t be added');
+assert.match(
+  await rows.filter({ hasText: 'site-plan.tif' }).innerText(),
+  /site-plan\.tif[^]*TIFF[^]*900 × 600[^]*JPEG at 900 × 600/,
+  'the TIFF becomes a JPEG of its size'
+);
+assert.match(
+  await rows.filter({ hasText: 'booklet.tiff' }).innerText(),
+  /Can’t be added: it is a TIFF with more than one page/,
+  'a TIFF of several pages is refused rather than flattened'
+);
 // By name: a photo to convert is listed first, but one that can't be added (no converter) after what will be added.
 const heicRow = await rows.filter({ hasText: 'IMG_0042.heic' }).innerText();
 const scanRow = await rows.filter({ hasText: 'field-scan.png' }).innerText();
@@ -375,9 +397,10 @@ const arrived = Object.values(now.state.assets.assets).filter((a) => !before.has
 const byName = Object.fromEntries(arrived.map((a) => [a.name, a]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  [...(CONVERTS ? ['IMG 0042'] : []), 'field scan', 'plain'].sort(),
-  'the photos and the plain picture arrive; the text file does not'
+  [...(CONVERTS ? ['IMG 0042'] : []), 'field scan', 'plain', 'site plan'].sort(),
+  'the photos and the plain picture arrive; the text file and the TIFF of two pages do not'
 );
+assert.deepEqual([byName['site plan'].mime, byName['site plan'].width, byName['site plan'].height], ['image/jpeg', 900, 600]);
 assert.deepEqual(
   [byName['field scan'].mime, byName['field scan'].width, byName['field scan'].height],
   ['image/jpeg', 2560, 1707],

@@ -2488,7 +2488,7 @@ export interface ImportReviewRow {
   /** The SHA-256 of the content a convert, offer or refuse row describes: a file that changes before the author confirms is skipped. */
   fingerprint?: string;
   /**
-   * import: added as it is. convert: a photo browsers can't show (HEIC), always added as a web-sized copy.
+   * import: added as it is. convert: a picture browsers can't show (HEIC, TIFF), always added as a web-sized copy.
    * offer: a large photo that can be added as a web-sized copy instead. refuse: can't be added here (`reason`).
    */
   action: 'import' | 'convert' | 'offer' | 'refuse';

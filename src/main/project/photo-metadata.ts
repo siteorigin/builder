@@ -49,7 +49,8 @@ export function sniffImageType(head: Buffer): 'image/jpeg' | 'image/png' | 'imag
     HEIF_BRANDS.test(head.toString('latin1', 8, Math.min(head.length, 64)))
   )
     return 'image/heif';
-  // TIFF carries EXIF and GPS natively and cannot be rewritten here: recognised so it is refused, not passed on.
+  // TIFF carries EXIF and GPS natively and cannot be rewritten here: recognised so it is refused, not passed on (an
+  // import converts one instead: tiffFile, tiffCredits).
   if (head.length >= 4 && /^(II\*\0|MM\0\*)$/.test(head.toString('latin1', 0, 4))) return 'image/tiff';
   return null;
 }
@@ -756,6 +757,122 @@ function filterPhotoshop(block: Buffer, found: PhotoMetadata): Buffer | null {
   const size = Buffer.alloc(4);
   size.writeUInt32BE(iptc.length);
   return Buffer.concat([Buffer.from('8BIM', 'latin1'), Buffer.from([0x04, 0x04, 0, 0]), size, iptc, Buffer.alloc(iptc.length & 1)]);
+}
+
+// ---------------------------------------------------------------------------
+// TIFF files (#4639): read before they are converted, never published as they are
+// ---------------------------------------------------------------------------
+
+/**
+ * What a TIFF file's first directory says of it, or why it can't be converted: 'damaged' (its directories can't be
+ * followed), 'incomplete' (cut short), 'pages' (it holds more than one), 'preview' (its first image is a small stand-in
+ * for one kept elsewhere, as in camera raw files), 'channels' (it has channels the decoder would take for
+ * transparency), or 'samples' (colours in floating point, signed or over 16 bits, which come out black or white).
+ */
+export type TiffFile =
+  | { problem: 'damaged' | 'incomplete' | 'pages' | 'preview' | 'channels' | 'samples' }
+  | {
+      /** The size it is shown at: turned as its orientation says. */
+      width: number;
+      height: number;
+      /** It stores a channel beside its colours, which may make pixels see-through. */
+      alpha: boolean;
+    };
+
+/**
+ * A classic TIFF's structure, read without decoding; null when the bytes don't start as one (II*\0 or MM\0*). Only
+ * single values are read, never a table whose length the file chooses. Pixel data cut short is left for the decoder.
+ */
+export function tiffFile(buf: Buffer): TiffFile | null {
+  if (sniffImageType(buf.subarray(0, 4)) !== 'image/tiff') return null;
+  try {
+    const t = new Tiff(buf);
+    const first = t.u32(4);
+    const fields = t.ifd(first);
+    const field = (tag: number) => fields.find((f) => f.tag === tag);
+    /** The first value of a SHORT or LONG field. */
+    const value = (tag: number): number | undefined => {
+      const f = field(tag);
+      if (!f || (f.type !== 3 && f.type !== 4) || !f.count) return undefined;
+      // A value that lies past the end of the file was not read.
+      if (f.value.length < TYPE_SIZE[f.type]) throw new RangeError('cut short');
+      if (f.type === 3) return t.le ? f.value.readUInt16LE(0) : f.value.readUInt16BE(0);
+      return t.le ? f.value.readUInt32LE(0) : f.value.readUInt32BE(0);
+    };
+    // The next directory is the next page. Thumbnails kept inside a page's own directory are not pages.
+    const next = t.u32(first + 2 + fields.length * 12);
+    if (next) {
+      let page = false;
+      try {
+        page = next !== first && t.ifd(next).some((f) => f.tag === 0x0100);
+      } catch {
+        // A link that leads to no directory.
+      }
+      return { problem: page ? 'pages' : 'damaged' };
+    }
+    // NewSubfileType's first bit: a reduced-resolution copy of another image in the file.
+    if ((value(0x00fe) ?? 0) & 1) return { problem: 'preview' };
+    const width = value(0x0100);
+    const height = value(0x0101);
+    // Strips or tiles: where its pixels are.
+    if (!width || !height || !(field(0x0111) ?? field(0x0144))) return { problem: 'damaged' };
+    const format = value(0x0153) ?? 1;
+    if ((format !== 1 && format !== 4) || (value(0x0102) ?? 1) > 16) return { problem: 'samples' };
+    // ExtraSamples: one channel of transparency, premultiplied (1) or not (2), and nothing else.
+    const extra = field(0x0152);
+    if (extra && (extra.count !== 1 || (value(0x0152) !== 1 && value(0x0152) !== 2))) return { problem: 'channels' };
+    const alpha = !!extra || (value(0x0106) === 2 && (value(0x0115) ?? 1) > 3);
+    const orientation = value(TAG.orientation) ?? 1;
+    const turned = orientation >= 5 && orientation <= 8;
+    return { width: turned ? height : width, height: turned ? width : height, alpha };
+  } catch {
+    // A read past the end: the file promised more than it holds.
+    return { problem: 'incomplete' };
+  }
+}
+
+/** The longest block of XMP or IPTC credits a TIFF's copy is given: far past any real one, and quick to write. */
+const MAX_CREDITS = 1024 * 1024;
+
+/**
+ * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
+ * photo's: the credits its converted copy is given. Nothing else in the file is carried over. Its fields can be as large
+ * as the file, so it is read in the media worker.
+ */
+export function tiffCredits(buf: Buffer): PhotoCredits {
+  const credits: PhotoCredits = {};
+  try {
+    const t = new Tiff(buf);
+    const fields = t.ifd(t.u32(4));
+    const field = (tag: number) => fields.find((f) => f.tag === tag && f.value.length);
+    const exif = filterExif(buf).credits;
+    if (exif) credits.tiff = exif;
+    const xmp = field(0x02bc);
+    // A block made to be enormous is left out, so the editor's process never builds a copy's metadata from it.
+    const fits = (b: Buffer | null | undefined): b is Buffer => !!b && b.length <= MAX_CREDITS;
+    const filtered = xmp ? filterXmp(xmp.value).credits : null;
+    if (fits(filtered)) credits.xmp = filtered;
+    // IPTC is a tag of its own (the bare datasets), or one resource of Photoshop's block.
+    const iptc = field(0x83bb);
+    const photoshop = field(0x8649);
+    const found: PhotoMetadata = { location: false, device: false };
+    // Some writers store the datasets as 32-bit words, which a little-endian file holds back to front.
+    let datasets = iptc?.value;
+    if (datasets && iptc!.type === 4 && datasets[0] !== 0x1c && datasets[3] === 0x1c) datasets = Buffer.from(datasets).swap32();
+    const block =
+      (datasets ? filterPhotoshop(photoshopIptc(datasets), found) : null) ?? (photoshop ? filterPhotoshop(photoshop.value, found) : null);
+    if (fits(block)) credits.iptc = block;
+  } catch {
+    // Metadata that can't be followed gives no credits: the picture converts all the same.
+  }
+  return credits;
+}
+
+/** Bare IPTC datasets as the Photoshop resource block a JPEG carries them in. */
+function photoshopIptc(iptc: Buffer): Buffer {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(iptc.length);
+  return Buffer.concat([Buffer.from('8BIM', 'latin1'), Buffer.from([0x04, 0x04, 0, 0]), size, iptc]);
 }
 
 // ---------------------------------------------------------------------------

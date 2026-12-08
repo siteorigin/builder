@@ -3353,7 +3353,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/import.mjs',
         kind: 'e2e',
-        step: 'phone photos: Add images offers HEIC, and the review says what each file of a mixed batch becomes'
+        step: 'phone photos: Add images offers HEIC and TIFF, and the review says what each file of a mixed batch becomes'
       },
       {
         test: 'tests/e2e/import.mjs',

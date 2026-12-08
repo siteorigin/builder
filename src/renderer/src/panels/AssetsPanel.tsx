@@ -3217,7 +3217,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </span>
           <b>Add images</b>
           <span>Drop files here, or click to choose</span>
-          <small>JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC</small>
+          <small>JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF</small>
         </button>
         <p>
           Or{' '}

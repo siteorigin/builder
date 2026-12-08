@@ -147,7 +147,8 @@ export type VariantReply = (
       id: number;
       ok: true;
       variants: Array<{ width: number; mime: CopyMime; data: Uint8Array }>;
-      web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number };
+      /** `credits` are a TIFF's, read here: only this request carries them (tiffCredits). */
+      web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number; credits?: PhotoCredits };
       opaque?: boolean;
       icons?: Uint8Array[];
       library?: LibraryReply;
@@ -272,6 +273,17 @@ const LOST = Symbol('lost');
 
 /** What a client was asked for, as the benchmark's marks name it. */
 export type MediaKind = NonNullable<VariantRequest['kind']>;
+
+/** Bytes as the worker sent them (a plain byte array), as a Buffer over the same memory. */
+const toBuffer = (d: Uint8Array) => Buffer.from(d.buffer, d.byteOffset, d.byteLength);
+
+/** Credits as the worker sent them. */
+const creditBuffers = (c: PhotoCredits): PhotoCredits => ({
+  ...(c.tiff ? { tiff: toBuffer(c.tiff) } : {}),
+  ...(c.xmp ? { xmp: toBuffer(c.xmp) } : {}),
+  ...(c.iptc ? { iptc: toBuffer(c.iptc) } : {}),
+  ...(c.text ? { text: c.text.map(toBuffer) } : {})
+});
 
 /**
  * `parallel` requests at most go to the worker at once (one by default), and while more than one is in flight, the
@@ -488,7 +500,6 @@ export function createVariantClient(
     }
   };
   const bytes = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  const toBuffer = (d: Uint8Array) => Buffer.from(d.buffer, d.byteOffset, d.byteLength);
   const inspected = (r: VariantReply | null): Inspected =>
     r?.ok
       ? { unreadable: false, variants: (r.variants ?? []).map((v) => ({ width: v.width, mime: v.mime, data: toBuffer(v.data) })) }
@@ -509,21 +520,14 @@ export function createVariantClient(
         pixels
       ).then((r): WebCopyResult =>
         r?.ok && r.web
-          ? { ok: true, copy: { ...r.web, data: toBuffer(r.web.data) } }
+          ? {
+              ok: true,
+              copy: { ...r.web, data: toBuffer(r.web.data), ...(r.web.credits ? { credits: creditBuffers(r.web.credits) } : {}) }
+            }
           : { ok: false, unreadable: !!(r && !r.ok && r.unreadable) }
       ),
     library: (path, mime, ask, maxEdge, pixels, early) => {
-      // Buffers arrive as plain byte arrays.
-      const found = (l: LibraryReply): LibraryReply => {
-        const c = l.credits;
-        const credits = c && {
-          ...(c.tiff ? { tiff: toBuffer(c.tiff) } : {}),
-          ...(c.xmp ? { xmp: toBuffer(c.xmp) } : {}),
-          ...(c.iptc ? { iptc: toBuffer(c.iptc) } : {}),
-          ...(c.text ? { text: c.text.map(toBuffer) } : {})
-        };
-        return { ...l, ...(credits ? { credits } : {}) };
-      };
+      const found = (l: LibraryReply): LibraryReply => ({ ...l, ...(l.credits ? { credits: creditBuffers(l.credits) } : {}) });
       return request(
         { kind: 'library', path, data: new Uint8Array(0), mime, width: 0, maxEdge, library: ask },
         pixels,

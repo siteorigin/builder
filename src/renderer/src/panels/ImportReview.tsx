@@ -240,7 +240,7 @@ function Row({ r, folder, copy, onCopy }: { r: ImportReviewRow; folder: string; 
 }
 
 /**
- * What an import will add, shown before anything is converted or written: each HEIC photo becomes a JPEG copy, each
+ * What an import will add, shown before anything is converted or written: each HEIC photo or TIFF image becomes a JPEG or PNG copy, each
  * large photo can be added as a web-sized copy instead, and a file that can't be added says what to do. The facts
  * come first (how many are added, changed and left out, and where they come from); then every file chosen is named, in
  * one of three groups: a size to choose, changed on the way in, and can't be added. The author's own files stay where
@@ -288,7 +288,7 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
     : rows.length === 1
       ? 'Add this photo'
       : `Review ${rows.length} files`;
-  // "converted to JPEG" only when every converted photo's copy is known to be one (a see-through HEIC may be a PNG).
+  // "converted to JPEG" only when every converted photo's copy is known to be one (a see-through HEIC or TIFF may be a PNG).
   const toJpeg = changed.every((r) => r.action !== 'convert' || r.copy?.format === 'JPEG');
   // The copies' format too, when they share one: "1 web-sized JPEG copy" says it is a JPEG as the conversion does.
   const copyFormats = new Set(changed.filter((r) => r.action === 'offer' && (r.copyOnly || copies.has(r.path))).map((r) => r.copy?.format));
