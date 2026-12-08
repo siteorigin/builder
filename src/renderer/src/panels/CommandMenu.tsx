@@ -308,6 +308,8 @@ interface SearchAnswer {
   state: ProjectState;
   role: GuestRole | null;
   result: CommandSearchResult;
+  /** The worker could not search: the rows are the commands alone, which the search never ranked. */
+  failed?: boolean;
 }
 /** Nothing of the site's content: before anything is typed, and when the worker could not search it. */
 const NO_ANSWER: CommandSearchResult = {
@@ -1354,7 +1356,7 @@ export function CommandMenu() {
           // Not found: the commands are what this search lists, and an Enter held for it is let go rather than run on
           // rows the search never ranked.
           heldEnter.current = null;
-          setAnswer({ q, state: projectState, role, result: NO_ANSWER });
+          setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true });
         }
       );
     void ask();
@@ -2067,7 +2069,9 @@ export function CommandMenu() {
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
                 if (pending && !chosen)
                   heldEnter.current = { q, state: snap?.state, key: snap?.workspaceKey, readOnly: snap?.readOnly, role };
-                else pick(activeCmd);
+                // A search the worker could not answer runs only a row chosen with the keys or the pointer: its first
+                // row may not be the one the text names (a slug typed for an entry is not a command's name).
+                else if (!listedAnswer?.failed || chosen) pick(activeCmd);
               }
             }}
           />
