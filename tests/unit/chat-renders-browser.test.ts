@@ -266,7 +266,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     }
   });
 
-  it('renders only the blocks of a streaming reply still coming in, and reads its finished ones once (#4306)', async () => {
+  it('renders and reads only the blocks of a streaming reply still coming in (#4306)', async () => {
     const counted = (name: string) =>
       page.evaluate<number, string>((n) => (globalThis as unknown as { so: { counted(n: string): number } }).so.counted(n), name);
     const stream = (piece: string, at: number) =>
@@ -302,8 +302,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const drawn = (await counted('chat.textBlockRenders')) - blocks;
     expect(drawn).toBeGreaterThanOrEqual(2 * pieces);
     expect(drawn).toBeLessThanOrEqual(2 * pieces + 2);
-    // None of the pieces reads the reply from its start, and each reads only those two paragraphs.
-    expect((await counted('chat.textParses')) - parses).toBe(0);
+    // Each piece is read once, and only those two paragraphs of it.
+    expect((await counted('chat.textParses')) - parses).toBe(pieces);
     expect((await counted('chat.textParsedChars')) - chars).toBeLessThan(pieces * 120);
     // Settling moved past the paragraph before once the line after it was whole: one more piece reads only the last two.
     const charsBefore = await counted('chat.textParsedChars');

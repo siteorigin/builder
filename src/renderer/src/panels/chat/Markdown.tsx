@@ -160,8 +160,8 @@ export function Md({ text }: { text: string }) {
   const read = useRef<StreamedText | undefined>(undefined);
   const now = useMemo(() => {
     const next = streamedBlocks(text, read.current);
-    // Counted only when the text is read from its start: a streaming reply reads its finished blocks once.
-    if (!next.readFrom) perfCount('chat.textParses');
+    perfCount('chat.textParses');
+    // What the read took in: a streaming reply's settled blocks are not read again.
     perfCount('chat.textParsedChars', text.length - next.readFrom);
     return next;
   }, [text]);
