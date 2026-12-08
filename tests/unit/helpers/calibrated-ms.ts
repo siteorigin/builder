@@ -48,3 +48,7 @@ export function calibratedMs(baseMs: number): number {
 export function resetCalibration(): void {
   memo = undefined;
 }
+
+// Measured when a test file first imports the helper, before its timed blocks run, so the scale reflects the load the
+// worker started under rather than whatever the machine is doing when an assertion is read.
+calibrationScale();
