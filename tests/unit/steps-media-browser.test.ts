@@ -266,10 +266,12 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
       const root = document.querySelector('[class*="features--layout-sticky-split"]');
       const box = (sel) => root.querySelector(sel).getBoundingClientRect();
       const intro = box('[class*="features__intro"]');
-      return { introTop: intro.top, introBottom: intro.bottom, cardTop: box('li').top, innerBottom: box('[class*="features__inner"]').bottom, header: document.getElementById('stand-in-header')?.getBoundingClientRect().bottom ?? 0, position: getComputedStyle(root.querySelector('[class*="features__intro"]')).position, columns: getComputedStyle(root.querySelector('[class*="features__inner"]')).gridTemplateColumns, sectionTop: root.getBoundingClientRect().top + scrollY, sectionHeight: root.offsetHeight };
+      return { introTop: intro.top, introBottom: intro.bottom, introRight: intro.right, cardLeft: box('li').left, cardTop: box('li').top, innerBottom: box('[class*="features__inner"]').bottom, header: document.getElementById('stand-in-header')?.getBoundingClientRect().bottom ?? 0, position: getComputedStyle(root.querySelector('[class*="features__intro"]')).position, columns: getComputedStyle(root.querySelector('[class*="features__inner"]')).gridTemplateColumns, sectionTop: root.getBoundingClientRect().top + scrollY, sectionHeight: root.offsetHeight };
     })()`) as Promise<{
       introTop: number;
       introBottom: number;
+      introRight: number;
+      cardLeft: number;
       cardTop: number;
       innerBottom: number;
       header: number;
@@ -288,7 +290,9 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     try {
       const at = await pinned(site);
       expect(at.position).toBe('sticky');
-      expect(at.columns.split(' ')).toHaveLength(2);
+      // The heading and the cards side by side on the site's twelve columns (#4903).
+      expect(at.columns.split(' ')).toHaveLength(12);
+      expect(at.cardLeft).toBeGreaterThan(at.introRight);
       // Partway down the section: the cards have moved up past the heading, which holds 1.5rem below the header.
       await scrollTo(site, at.sectionTop + 400);
       let now = await pinned(site);

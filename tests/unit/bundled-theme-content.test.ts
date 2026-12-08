@@ -34,12 +34,12 @@ const DECLARED: Record<string, Record<string, TextShownWhen | TextShownWhen[]>> 
     secondaryLabel: inParts('root', 'container', 'actions', 'secondaryAction')
   },
   'hero.split': {
-    primaryLabel: inParts('root', 'container', 'actions', 'action'),
-    secondaryLabel: inParts('root', 'container', 'actions', 'secondaryAction')
+    primaryLabel: inParts('root', 'container', 'content', 'actions', 'action'),
+    secondaryLabel: inParts('root', 'container', 'content', 'actions', 'secondaryAction')
   },
   'hero.screenshot': {
-    primaryLabel: inParts('root', 'container', 'actions', 'action'),
-    secondaryLabel: inParts('root', 'container', 'actions', 'secondaryAction'),
+    primaryLabel: inParts('root', 'container', 'content', 'actions', 'action'),
+    secondaryLabel: inParts('root', 'container', 'content', 'actions', 'secondaryAction'),
     frameTitle: { variant: { frame: ['window'] } }
   },
   'logos.strip': { 'logos.name': { lacks: ['logos.logo'] } },
@@ -492,7 +492,7 @@ describe('what a bundled release declares about its marked text, against its sou
     ]);
     // A button declares every part it sits in, which hide it with them.
     expect(markedTextProblems(as('hero.split', { shownWhen: { secondaryLabel: DECLARED['hero.split'].secondaryLabel } }))).toEqual([
-      'hero.split primaryLabel: shownWhen does not declare the parts its button sits in: root › container › actions › action.'
+      'hero.split primaryLabel: shownWhen does not declare the parts its button sits in: root › container › content › actions › action.'
     ]);
   });
 

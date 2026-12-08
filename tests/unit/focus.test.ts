@@ -414,8 +414,17 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const def = (componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
     expect(def('hero.split').kind).toBe('code');
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual([
+    // The Split hero's picture takes its shape from its Image container (#4903), which hands it its fit and focus too.
+    expect(partStyleControls(def('hero.split'), 'figure')).toEqual([
+      'width',
+      'maxWidth',
+      'height',
       'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'columnSpan'
+    ]);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual([
       'objectFit',
       'objectPosition',
       'parallax',
@@ -453,21 +462,23 @@ describe('where Image focus is offered', () => {
       'transitionEasing'
     ]);
     // The inspector offers what the part does.
-    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual([
+    expect(placementStyleControls(def('hero.split'), 'figure', true)).toEqual([
+      'width',
+      'maxWidth',
+      'height',
       'aspectRatio',
       'objectFit',
       'objectPosition',
-      'parallax',
-      'radius',
-      ...RADIUS_CORNERS,
-      'shadow',
+      'columnSpan',
       'hidden'
     ]);
   });
 
-  it('trusts only the release: every release part with an aspect ratio is a picture', () => {
+  it('trusts only the release: every release part with an aspect ratio is a picture, or hands its fit and focus to one', () => {
     // The derivation above assumes the release crops nothing but pictures to an aspect ratio. Each such part must
-    // pass its override class to an SoImage, which the release always covers with object-fit, so focus moves it.
+    // pass its override class to an SoImage, which the release always covers with object-fit, so focus moves it; or be
+    // the box around one (a hero's Image container, #4903), covering with object-fit itself, which the picture inside
+    // takes by inheriting its fit and focus.
     for (const file of ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json']) {
       const pack = JSON.parse(readFileSync(file, 'utf8')) as {
         components: Array<{ id: string; source?: string; parts?: Record<string, { styleControls?: string[] }> }>;
@@ -489,8 +500,19 @@ describe('where Image focus is offered', () => {
             continue;
           }
           const cls = new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['([\\w-]+)', so_o\\?\\.${part}\\b`, 's').exec(c.source ?? '')?.[1];
+          const box = cls
+            ? undefined
+            : new RegExp(`<(div|figure)\\b[^>]*\\bclass=\\{\\['([\\w-]+)', so_o\\?\\.${part}\\]`).exec(c.source ?? '')?.[2];
+          if (box) {
+            expect(new RegExp(`\\n\\t\\.${box} \\{[^}]*object-fit: cover;`).test(c.source!), at).toBe(true);
+            expect(c.source!.includes('object-fit: inherit;') && c.source!.includes('object-position: inherit;'), at).toBe(true);
+            continue;
+          }
           expect(cls, at).toBeDefined();
-          expect(new RegExp(`:global\\(\\.${cls}\\) \\{[^}]*object-fit: cover;`).test(c.source!), at).toBe(true);
+          // Covering its box, or taking the fit of the box around it (the Screenshot hero's, from its Screenshot part).
+          const fit = new RegExp(`:global\\(\\.${cls}\\) \\{[^}]*object-fit: (cover|inherit);`).exec(c.source!)?.[1];
+          expect(fit, at).toBeDefined();
+          if (fit === 'inherit') expect(c.source!.includes('object-fit: cover;'), at).toBe(true);
         }
       }
       expect(seen, file).toBeGreaterThan(5);
@@ -500,14 +522,18 @@ describe('where Image focus is offered', () => {
   it('adds nothing to code a project wrote, where no tree says a part is a picture', () => {
     const s = fresh();
     const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
-    // Parallax is listed by the manifest itself (#3504), so it stays wherever the manifest goes.
-    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual([
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'figure')).toEqual([
+      'width',
+      'maxWidth',
+      'height',
       'aspectRatio',
-      'parallax',
-      'radius',
-      ...RADIUS_CORNERS,
-      'shadow'
+      'columnSpan'
     ]);
+    // Parallax is listed by the manifest itself (#3504), so it stays wherever the manifest goes.
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(
+      hero.parts.media.styleControls!.flatMap((p) => (p === 'radius' ? [p, ...RADIUS_CORNERS] : [p]))
+    );
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toContain('parallax');
   });
 
   it('still offers a background image on a release photo section whose root also names an aspect ratio', () => {
@@ -524,14 +550,14 @@ describe('where Image focus is offered', () => {
     const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
     expect(copy.owner).toBe('project');
     expect(copy.kind).toBe('code');
-    expect(partStyleControls(copy, 'media')).toEqual([
+    expect(partStyleControls(copy, 'figure')).toEqual([
+      'width',
+      'maxWidth',
+      'height',
       'aspectRatio',
       'objectFit',
       'objectPosition',
-      'parallax',
-      'radius',
-      ...RADIUS_CORNERS,
-      'shadow'
+      'columnSpan'
     ]);
     // The other parts keep the lists the release gave them.
     expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);

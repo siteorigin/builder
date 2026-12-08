@@ -31,6 +31,12 @@ const HERO: AssetRecord = {
   kind: 'image',
   createdAt: ''
 };
+/**
+ * The split heroes' photograph, with a WebP copy at its full width, so each is a <picture> of sources, as an imported
+ * picture is: the still one's then sits in the runtime's unframed <picture>, which its fit and focus must pass through
+ * from its Image container (#4903).
+ */
+const MODERN: AssetRecord = { ...HERO, id: 'a_modern', variants: [{ width: 2400, file: 'static/assets/harbour.webp' }] };
 /** A 1x1 PNG, served for every picture, so each image has something to draw. */
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
@@ -45,6 +51,7 @@ const parts: Record<'hero' | 'cta' | 'split' | 'still', string> = { hero: '', ct
 function site(): ProjectState {
   let s = createStarterState('blank', 'Harbour Studio', false);
   s.assets.assets.a_hero = structuredClone(HERO);
+  s.assets.assets.a_modern = structuredClone(MODERN);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   const place = (componentId: string) => {
     s = applyOperations(s, [{ type: 'node.insert', owner, componentId, index: 0 } as EditOperation]).state;
@@ -71,15 +78,23 @@ function site(): ProjectState {
   // Both show the photograph, focused off centre.
   for (const inst of [split, still]) {
     s = applyOperations(s, [
-      { type: 'instance.setProp', owner, nodeId: inst.id, prop: 'image', value: { assetId: 'a_hero', alt: 'The harbour' } } as EditOperation
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: inst.id,
+        prop: 'image',
+        value: { assetId: 'a_modern', alt: 'The harbour' }
+      } as EditOperation
     ]).state;
-    style(inst.id, 'media', 'objectPosition', '30% 70%');
+    // Set on the Image container, whose ratio, fit and focus its picture takes (#4903).
+    style(inst.id, 'figure', 'objectPosition', '30% 70%');
   }
   style(split.id, 'media', 'parallax', 'standard');
   parts.hero = overrideClass(hero.id, 'root');
   parts.cta = overrideClass(cta.id, 'panel');
   parts.split = overrideClass(split.id, 'media');
-  parts.still = overrideClass(still.id, 'media');
+  // The still one's Image container: its picture has no style of its own to name it by.
+  parts.still = overrideClass(still.id, 'figure');
   const page = s.pages[s.site.homePageId];
   const spacer = (id: string) =>
     (page.nodes[id] = { id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode);
@@ -195,7 +210,12 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
       new RegExp(`<div class="cta__panel so-px ${parts.cta}\\b[^"]*"><span class="so-px-layer[^"]*" aria-hidden="true"></span>`)
     );
     expect(body).toMatch(new RegExp(`<span class="so-img so-img-frame so-px-frame hero__media ${parts.split}\\b`));
-    expect(body).toMatch(new RegExp(`<img [^>]*class="so-img hero__media ${parts.still}\\b`));
+    // The still one is bare: its <picture> of sources holds the <img> itself, with no frame around it.
+    expect(body).toMatch(
+      new RegExp(
+        `<figure class="hero__figure ${parts.still}\\b[^"]*"[^>]*><picture[^>]*>(?:(?!</picture>)[^])*<source type="image/webp"[^>]*> <img [^>]*class="so-img hero__media"`
+      )
+    );
     expect(body.split('so-px-layer').length - 1).toBe(2);
     expect(body).not.toContain('<script');
   });
@@ -267,7 +287,7 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
             const box = await page.evaluate<{ frame: number[]; img: number[]; still: number[]; fit: string; stillFit: string }>(`(() => {
               const size = (el) => { const r = el.getBoundingClientRect(); return [r.width, r.height]; };
               const frame = document.querySelector('.${parts.split}');
-              const still = document.querySelector('.${parts.still}');
+              const still = document.querySelector('.${parts.still} img');
               return { frame: size(frame), img: size(frame.querySelector('img')), still: size(still), fit: [getComputedStyle(frame.querySelector('img')).objectFit, getComputedStyle(frame.querySelector('img')).objectPosition].join(' / '), stillFit: [getComputedStyle(still).objectFit, getComputedStyle(still).objectPosition].join(' / ') };
             })()`);
             expect(box.frame[0]).toBeGreaterThan(100);

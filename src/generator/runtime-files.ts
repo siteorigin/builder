@@ -233,8 +233,14 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 {/if}
 
 <style>
+	/* A <picture> of sources is laid out as its contents, the <img> in its place. Styles still inherit through it, so
+	   it passes on the ratio, fit and focus an <img> asks its parent for with \`inherit\` (a theme's image that takes
+	   them from the box around it), which would otherwise read the <picture>'s own: no ratio, and stretched. */
 	picture${framing ? ':not(.so-img-mask)' : ''} {
 		display: contents;
+		aspect-ratio: inherit;
+		object-fit: inherit;
+		object-position: inherit;
 	}
 	/* With the <picture> laid out as its contents, its <source> elements would each be an item of a flex or grid
 	   parent, taking a gap of their own above the picture. They are never drawn, so they take no place either. */

@@ -2,9 +2,10 @@
 // the page, Escape puts it back with nothing saved, and a release saves one Max width edit that one Undo takes back;
 // an image's corner keeps its shape (saving its width alone) and, with Shift, snaps to 16:9 and saves its width and
 // shape as one edit; a stack's bottom edge drags its min height, from the pointer and from the keyboard. No size
-// handle covers another handle or the move grip. A Split hero's picture, a code component's part that declares Aspect
-// ratio alone (#4900), has a bottom edge that sets its shape and no other handle, saved as one edit to the placement's
-// styles for the part; a part that declares no size has none.
+// handle covers another handle or the move grip. A part that declares no size has none (#4900): a Split hero's picture,
+// whose Image container is what is sized, and a card's title. Content with image's picture, a code component's part
+// that declares Aspect ratio alone, has a bottom edge that sets its shape and no other handle, saved as one edit to the
+// placement's styles for the part.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -308,27 +309,72 @@ try {
   const stepped = await landed(back, (s) => assert.match(String(stylesOf(s, ids.stack).minHeight), /^\d+px$/));
   assert.equal(applied(stepped).length, applied(back).length + 1, 'one history entry');
 
-  step('a Split hero’s picture, a code component’s part declaring Aspect ratio alone (#4900): its bottom edge sets its shape');
+  step('a part that declares no size of its own has no handles: a Split hero’s picture, and a card’s title');
   const heroId = await win.evaluate(async (home) => {
     const s = (await window.builder.project.snapshot()).state;
     const p = s.pages[home];
     return p.rootIds.find((id) => s.components[p.nodes[id].definitionId]?.componentId === 'hero.split');
   }, ids.home);
   assert.ok(heroId, 'the starter has a Split hero');
-  const heroPart = (part) => frame.locator(`[data-so-node="${heroId}"] .so-part--${part}`).first();
+  const heroPicture = frame.locator(`[data-so-node="${heroId}"] .so-part--media`).first();
+  await heroPicture.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  // Alt-click picks the element itself, not its section.
+  await heroPicture.click({ modifiers: ['Alt'] });
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Image/));
+  await win.waitForTimeout(500);
+  assert.equal(await win.locator('.ov-space-handle').count(), 0, 'no handles on the hero’s picture');
+  const gridId = await win.evaluate(async (home) => {
+    const s = (await window.builder.project.snapshot()).state;
+    const p = s.pages[home];
+    return p.rootIds.find((id) => s.components[p.nodes[id].definitionId]?.componentId === 'features.grid');
+  }, ids.home);
+  const cardTitle = frame.locator(`[data-so-node="${gridId}"] .so-part--cardTitle`).first();
+  await cardTitle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  // At its centre as the canvas shows the page, at its zoom.
+  const at = await cardTitle.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const shown = await win.locator('.frame-box iframe').boundingBox();
+  const scale = await zoom();
+  await win.keyboard.down('Alt');
+  await win.mouse.click(shown.x + at.x * scale, shown.y + at.y * scale);
+  await win.keyboard.up('Alt');
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Card title/i));
+  await win.waitForTimeout(500);
+  assert.equal(await win.locator('.ov-space-handle').count(), 0, 'no handles on it');
+
+  step('Content with image’s picture, a code component’s part declaring Aspect ratio alone (#4900): its bottom edge sets its shape');
+  await win.locator('.toolbar-page').click();
+  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: /^About/ }).click();
+  await win.locator('[role="menu"]').waitFor({ state: 'detached' });
+  await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), /About/, 'About is open'));
+  const about = await win.evaluate(async () => {
+    const s = (await window.builder.project.snapshot()).state;
+    const page = Object.values(s.pages).find((p) => p.title === 'About');
+    return { id: page.id, mediaId: page.rootIds.find((id) => s.components[page.nodes[id].definitionId]?.componentId === 'content.media') };
+  });
+  assert.ok(about.mediaId, 'About has a Content with image section');
+  const sectionPart = (part) => frame.locator(`[data-so-node="${about.mediaId}"] .so-part--${part}`).first();
+  await sectionPart('media').waitFor();
   const extent = (loc) =>
     loc.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { width: Math.round(r.width), height: Math.round(r.height) };
     });
-  const mediaShape = (s) => s.state.pages[ids.home].nodes[heroId].overrides?.media?.base?.aspectRatio;
-  const media = heroPart('media');
+  const mediaShape = (s) => s.state.pages[about.id].nodes[about.mediaId].overrides?.media?.base?.aspectRatio;
+  const media = sectionPart('media');
   await media.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   // Alt-click picks the element itself, not its section.
   await media.click({ modifiers: ['Alt'] });
   await win.getByTestId('layout-size-ratio-bottom').waitFor({ timeout: 15000 });
   const mediaHandles = await apart();
-  assert.ok(!mediaHandles.some((id) => id.startsWith('spacing-')), `size handles alone: ${mediaHandles}`);
+  // Its one declared size gives it one handle: no width, height, corner or spacing handle beside it.
+  assert.deepEqual(
+    mediaHandles.filter((id) => id.startsWith('layout-') || id.startsWith('spacing-')),
+    ['layout-size-ratio-bottom'],
+    `the ratio handle alone: ${mediaHandles}`
+  );
   const startMedia = await extent(media);
   const beforeMedia = await snap();
   await dragBy('layout-size-ratio-bottom', 0, 120);
@@ -355,28 +401,6 @@ try {
   await undo();
   await landed(reshaped, (s) => assert.equal(mediaShape(s), undefined));
   await eventually(async () => assert.deepEqual(await extent(media), startMedia));
-
-  step('a part that declares no size of its own has no handles');
-  const gridId = await win.evaluate(async (home) => {
-    const s = (await window.builder.project.snapshot()).state;
-    const p = s.pages[home];
-    return p.rootIds.find((id) => s.components[p.nodes[id].definitionId]?.componentId === 'features.grid');
-  }, ids.home);
-  const cardTitle = frame.locator(`[data-so-node="${gridId}"] .so-part--cardTitle`).first();
-  await cardTitle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  // At its centre as the canvas shows the page, at its zoom.
-  const at = await cardTitle.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
-  const shown = await win.locator('.frame-box iframe').boundingBox();
-  const cardZoom = await zoom();
-  await win.keyboard.down('Alt');
-  await win.mouse.click(shown.x + at.x * cardZoom, shown.y + at.y * cardZoom);
-  await win.keyboard.up('Alt');
-  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Card title/i));
-  await win.waitForTimeout(500);
-  assert.equal(await win.locator('.ov-space-handle').count(), 0, 'no handles on it');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nsize-handles: ok');
