@@ -24,7 +24,12 @@ const state = () =>
         id: 'p',
         rootIds: ['s', 'h'],
         nodes: {
-          s: { id: 's', kind: 'element', tag: 'section', children: ['box', 'named', 'plain', 'track', 'two', 'wide', 'folds', 'list'] },
+          s: {
+            id: 's',
+            kind: 'element',
+            tag: 'section',
+            children: ['box', 'named', 'plain', 'track', 'picked', 'two', 'wide', 'folds', 'list']
+          },
           box: { id: 'box', kind: 'element', tag: 'div', styles: stack, children: ['only'] },
           only: { id: 'only', kind: 'text', tag: 'p', text: 'Only' },
           named: { id: 'named', kind: 'element', tag: 'div', name: ' Column 1 ', styles: stack, children: ['n1'] },
@@ -33,6 +38,8 @@ const state = () =>
           p1: { id: 'p1', kind: 'text', tag: 'p', text: 'One' },
           track: { id: 'track', kind: 'element', tag: 'ul', carousel: true, styles: { base: { layout: 'row' } }, children: ['t1'] },
           t1: { id: 't1', kind: 'element', tag: 'li', children: [] },
+          picked: { id: 'picked', kind: 'element', tag: { $prop: 'tag' }, children: ['k1'] },
+          k1: { id: 'k1', kind: 'text', tag: 'p', text: 'One' },
           two: { id: 'two', kind: 'element', tag: 'div', styles: stack, children: ['w1', 'w2'] },
           w1: { id: 'w1', kind: 'text', tag: 'p', text: 'One' },
           w2: { id: 'w2', kind: 'text', tag: 'p', text: 'Two' },
@@ -89,6 +96,9 @@ describe('what the page takes off for a deletion', () => {
     // What a placement's slot renders, and a slot's own content, likewise; an element an element holds is none.
     expect(deletionShow(state(), page, ['g2'])?.descs).toEqual([{ ctx: 'page:p', node: 'g2', edge: true }]);
     expect(deletionShow(state(), page, ['w2'])?.descs).toEqual([{ ctx: 'page:p', node: 'w2' }]);
+    // What a container renders through a component or a snippet of its own: a carousel's track, a tag a property picks.
+    expect(deletionShow(state(), page, ['t1'])?.descs).toEqual([{ ctx: 'page:p', node: 't1', edge: true }]);
+    expect(deletionShow(state(), page, ['k1'])?.descs).toEqual([{ ctx: 'page:p', node: 'k1', edge: true }]);
     const hero = { kind: 'component', id: 'hero' } as const;
     expect(deletionShow(state(), hero, ['fb'], (r) => [{ ctx: 'x', node: r.nodeId }])?.descs).toEqual([
       { ctx: 'x', node: 'fb', edge: true }

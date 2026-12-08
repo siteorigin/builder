@@ -7,12 +7,12 @@
  * only: the change is saved exactly as before, and nothing of it reaches the website. Plain functions, tested without
  * a renderer.
  */
-import { isCarouselTrack } from '@engine/card-links';
+import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { elementKind, findParent, isEmptyLayout } from '@engine/tree';
 import { descOf, treeFor } from '@shared/model';
 import { partsShown } from '@shared/page-shell';
 import type { ApplyResult } from '@shared/ops';
-import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import { isBinding, type ElementRef, type NodeTree, type OwnerRef, type ProjectState } from '@shared/types';
 
 /** An element as the page finds it, in every row it is repeated in. */
 export interface DeletionDesc {
@@ -108,11 +108,14 @@ export function deletionShow(
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
   const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
-  // What a list's row, a placement's slot or a slot's own content renders: a block of Svelte's, whose ends are among them.
+  // What a list's row, a placement's slot or a slot's own content renders: a block of Svelte's, whose ends are among
+  // them. So is what a container renders through a component or a snippet of its own (generator/markup.ts): a card's
+  // link, a carousel's track, a tag chosen by a property.
   const atEdge = (id: string) => {
     const pid = findParent(tree, id)?.parentId;
-    const kind = pid ? tree.nodes[pid]?.kind : undefined;
-    return kind === 'repeat' || kind === 'instance' || kind === 'slot';
+    const parent = pid ? tree.nodes[pid] : undefined;
+    if (parent?.kind === 'repeat' || parent?.kind === 'instance' || parent?.kind === 'slot') return true;
+    return parent?.kind === 'element' && (isCardLink(parent) || isCarouselTrack(parent) || isBinding(parent.tag));
   };
   const descs = ids
     .flatMap((id) => rendered(tree, id))

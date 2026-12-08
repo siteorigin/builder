@@ -329,6 +329,16 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
   });
 
+  it('puts back an element taken out with the one holding it, whichever is refused first', async () => {
+    await del([d('only')]);
+    const inner = `d${n}`;
+    await del([d('box')]);
+    expect(await inFrame(`return !!doc.getElementById('box');`)).toBe(false);
+    await send('deletePreview', { id: inner, clear: true });
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#box p')).toEqual(['only']);
+  });
+
   it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {
     await del([d('b')]);
     await send('mode', { mode: 'preview' });

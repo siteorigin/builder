@@ -128,7 +128,8 @@ function end(d, restore) {
   clearTimeout(d.timer);
   crossed(d);
   for (const p of d.parked) {
-    if (!placeOf(p).isConnected) continue;
+    // A comment inside an element another deletion took out goes back with it; one the page dropped is not put back.
+    if (!placeOf(p).parentNode) continue;
     if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
     else drop(p);
   }
@@ -151,9 +152,17 @@ function end(d, restore) {
  */
 function crossed(d) {
   if (d.navigationId === bridge.navigationId) return;
-  d.parked = d.parked.filter((p) => placeOf(p).isConnected);
+  d.parked = d.parked.filter((p) => kept(placeOf(p)));
   d.navigationId = bridge.navigationId;
   d.tries = 0;
+}
+
+/** Whether `n` is on the page, or inside an element a deletion took out (which keeps it, to go back with it). */
+function kept(n) {
+  if (n.isConnected) return true;
+  const top = n.getRootNode();
+  for (const d of shown.values()) if (d.parked.some((p) => p.mark && p.unit === top && kept(p.mark))) return true;
+  return false;
 }
 
 /** Take every deletion off the page, putting back what it took out (Preview, a build error). */
