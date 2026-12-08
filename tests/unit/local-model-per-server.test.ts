@@ -59,7 +59,7 @@ describe('the local model, per server', () => {
     expect(both.ai.models.local).toBe('studio-b');
   });
 
-  it('keeps the model saved before choices were per server, for the server saved with it', async () => {
+  it('reads a lone `ai.models.local` from disk as no choice: the model is chosen per server only', async () => {
     writeFileSync(
       join(env.userData, 'settings.json'),
       JSON.stringify({
@@ -70,13 +70,9 @@ describe('the local model, per server', () => {
     );
     const m = await settingsModule();
     const { ai } = (await m.loadSettings()).settings;
-    expect(ai.local.modelsByServer).toEqual({ [A]: 'studio-a' });
-    expect(ai.models.local).toBe('studio-a');
-    await m.updateSettings({ ai: { local: { baseURL: B } } });
+    expect(ai.local.modelsByServer).toEqual({});
+    expect(ai.models.local).toBe('');
     expect((await m.localEndpoint()).model).toBe('');
-    expect(JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).settings.ai.local.modelsByServer).toEqual({
-      [A]: 'studio-a'
-    });
   });
 
   it('reads per-server choices from disk under their normalized address, and drops ones that are not text', async () => {

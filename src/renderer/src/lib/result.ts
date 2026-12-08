@@ -12,15 +12,12 @@ import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, restoredGroup, targetableDesign } from './chatTarget';
 import { keepTemplateValid } from '@shared/template-view';
 import { postAt } from './posts';
-import { canCarryOn, resultAsSaid, turnState, type TurnHistory } from '@shared/turns';
+import { canCarryOn, turnState, type TurnHistory } from '@shared/turns';
 
 /** Checks that need attention, read from the wording of results stored before checks carried a status. */
-const ISSUE =
-  /wider than the screen|overflows its box|(?<!no )horizontal overflow detected|issues? remains?|could(?: not|n['’]t) (?:run|check)|^stopped at /i;
-
-/** Each check's text by status: stored with newer results, read from the wording of older ones. */
-export function checksOf(r: Pick<NonNullable<ChatMessage['result']>, 'checks' | 'validation'>) {
-  const checks = r.checks ?? r.validation.map((text) => ({ status: ISSUE.test(text) ? ('issue' as const) : ('pass' as const), text }));
+/** Each check's text by status. A result without `checks` ran none (`validation` is their text alone). */
+export function checksOf(r: Pick<NonNullable<ChatMessage['result']>, 'checks'>) {
+  const checks = Array.isArray(r.checks) ? r.checks : [];
   return {
     issues: checks.filter((c) => c.status === 'issue').map((c) => c.text),
     unverified: checks.filter((c) => c.status === 'unverified').map((c) => c.text),
@@ -28,12 +25,8 @@ export function checksOf(r: Pick<NonNullable<ChatMessage['result']>, 'checks' | 
   };
 }
 
-/**
- * What a change says, and its technical detail. Results stored before changes had readable labels can carry a
- * raw operation name ("node.setContent") as the label; that is detail, not words for an author.
- */
+/** What a change says, and its technical detail (the raw operations, shown only in Developer mode). */
 export function changeText(c: ChatChange): { label: string; operations: string[] } {
-  if (!c.operations && /^[a-z]+\.[A-Za-z]+$/.test(c.label)) return { label: 'Made a change', operations: [c.label] };
   return { label: c.label, operations: c.operations ?? [] };
 }
 
@@ -258,8 +251,6 @@ export function standingNote(
   const unfinished = !!turn.result.incomplete && turn.result.canUndo && !canCarryOn(turn);
   // Only the conversation's last turn is ever continued: an earlier one gets no word on continuing.
   const again = last ? ' This request can no longer be continued: send it again to start over.' : '';
-  if (turn.undoneEarlier)
-    return `These changes were undone once. History no longer shows whether they were redone since.${unfinished ? again : ''}`;
   if (!unfinished) return undefined;
   if (turn.standing === 'undone') {
     if (!last) return undefined;
@@ -285,9 +276,7 @@ export function standingNote(
 export function undoableId(messages: ChatMessage[], history: (TurnHistory & { canUndo: boolean }) | null | undefined): string | undefined {
   if (!history?.canUndo) return undefined;
   const top = [...history.entries].reverse().find((e) => e.applied)?.runId;
-  return top
-    ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result && resultAsSaid(m.result, m.text).result.canUndo)?.id
-    : undefined;
+  return top ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result?.canUndo)?.id : undefined;
 }
 
 /**
@@ -299,7 +288,7 @@ export function reviewEntryId(
   history: { entries: ReadonlyArray<{ id: string; runId?: string }> } | null | undefined,
   undoable: boolean
 ): string | undefined {
-  if (undoable || m.role !== 'assistant' || !m.runId || !m.result || !resultAsSaid(m.result, m.text).result.canUndo) return undefined;
+  if (undoable || m.role !== 'assistant' || !m.runId || !m.result?.canUndo) return undefined;
   return history?.entries.find((e) => e.runId === m.runId)?.id;
 }
 
@@ -350,23 +339,13 @@ export function retryableId(messages: ChatMessage[]): string | undefined {
 export function continueContext(
   user: ChatMessage | undefined,
   state: ProjectState,
-  viewport: number,
   next = 'send "Continue"'
 ): { ctx: ChatContext } | { error: string } {
   const choose = `Choose what to change, then ${next}.`;
   if (user?.role !== 'user') return { error: choose };
   const ctx = user.context;
-  // Requests saved before messages carried a context were about the whole site.
-  if (!ctx)
-    return {
-      ctx: {
-        pageId: state.site.homePageId,
-        pageTitle: state.pages[state.site.homePageId]?.title ?? '',
-        selection: null,
-        selectionLabel: null,
-        viewport
-      }
-    };
+  // Every request is sent with its context: one without is no request to carry on.
+  if (!ctx) return { error: choose };
   // A request about a post carries on with that post, whichever one is open now, while its collection still has it.
   let repairedPost: ChatContext['post'] | undefined;
   if (ctx.post !== undefined) {

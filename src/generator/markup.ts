@@ -1753,7 +1753,9 @@ function tagChoices(ctx: EmitCtx, node: GraphNode & { kind: 'text' | 'element' }
   const plain = node.kind === 'text' ? 'p' : 'div';
   if (!isBinding(node.tag)) return { tags: [allowed.has(node.tag) ? node.tag : plain] };
   const schema = bindingSchema(ctx, node.tag);
-  const options = schema?.type === 'enum' ? schema.options.map((o) => o.value).filter((o) => allowed.has(o)) : [];
+  // A hand-edited choice can lack its options: it then offers none, and the plain tag shows.
+  const options =
+    schema?.type === 'enum' && Array.isArray(schema.options) ? schema.options.map((o) => o?.value).filter((o) => allowed.has(o)) : [];
   const fallback = schema?.type === 'enum' && options.includes(schema.default) ? schema.default : (options[0] ?? plain);
   return { value: bindExpr(ctx, node.tag), tags: [...options.filter((o) => o !== fallback), fallback] };
 }

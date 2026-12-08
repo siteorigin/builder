@@ -1004,7 +1004,14 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         const comparison = condition && isComparison(slot.value) ? slot.value : undefined;
         const problem = schema ? bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema) : null;
         if (problem)
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} ${problem}`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: ${nodeLabel(n)} ${problem}`,
+            owner,
+            nodeId: id,
+            site: `${id}|${slot.field}|${slot.prop ?? ''}`
+          });
       }
       if (Object.hasOwn(n, 'stateAction')) {
         const action = (n as { stateAction?: unknown }).stateAction;

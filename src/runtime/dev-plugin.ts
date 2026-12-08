@@ -20,7 +20,6 @@ import {
 } from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
 import { stampOf, statTrusted } from '@shared/file-stamp';
-import { languageDirection } from '@shared/languages';
 import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
@@ -519,8 +518,7 @@ function previewLanguage(meta: string | null): { lang: string; dir: 'ltr' | 'rtl
     if (!meta || statSync(meta).size > 4096) return { lang: 'en', dir: 'ltr' };
     const { lang, dir } = JSON.parse(readFileSync(meta, 'utf8')) as { lang?: unknown; dir?: unknown };
     const code = typeof lang === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : 'en';
-    // Written before previews knew the way the text runs: the language says.
-    return { lang: code, dir: dir === 'ltr' || dir === 'rtl' ? dir : languageDirection(code) };
+    return { lang: code, dir: dir === 'rtl' ? 'rtl' : 'ltr' };
   } catch {
     return { lang: 'en', dir: 'ltr' };
   }

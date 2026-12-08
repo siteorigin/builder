@@ -1363,6 +1363,79 @@ describe('gallery items that open a full image or a link (#75)', () => {
     ).toThrow(/takes what a click does from a choice whose options "zoom"/);
   });
 
+  it('refuses on load a property of the wrong type on every bindable field, not only the newer ones (#4312)', () => {
+    const s = fresh();
+    const bad = addDef(s, {
+      componentId: 'test.mistyped',
+      name: 'Mistyped',
+      properties: { caption: P.str('Caption', 'A caption'), pic: P.image('Picture'), on: P.bool('On', true) },
+      parts: {},
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.image('pic', prop('caption')),
+          b.text('heading', 'h2', prop('pic')),
+          b.link('go', prop('caption'), prop('on'), 'primary'),
+          b.icon('mark', prop('pic'))
+        ])
+    });
+    const found = errors(s).filter((d) => d.code === 'BINDING_INVALID' && d.owner?.id === bad.id);
+    expect(found.map((d) => d.message)).toEqual([
+      expect.stringMatching(/shows a string property as its image, which needs a image property/),
+      expect.stringMatching(/shows a image property as its text, which needs a string or number or enum property/),
+      expect.stringMatching(/shows a string property as its link, which needs a link property/),
+      expect.stringMatching(/shows a boolean property as its label, which needs a string or number or enum property/),
+      expect.stringMatching(/shows a image property as its icon, which needs a icon or enum or string property/)
+    ]);
+  });
+
+  it('refuses on load a property passed to a nested component that takes another type (#4312)', () => {
+    const s = fresh();
+    const inner = addDef(s, {
+      componentId: 'test.inner-photo',
+      name: 'Inner photo',
+      properties: { pic: P.image('Picture') },
+      parts: {},
+      build: (b) => b.el('root', 'figure', {}, [b.image('pic', prop('pic'))])
+    });
+    const outer = addDef(s, {
+      componentId: 'test.outer-photo',
+      name: 'Outer photo',
+      properties: { caption: P.str('Caption', 'A caption'), pic: P.image('Picture') },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
+    const pass = (from: string) => {
+      const node = makeInstance(inner, {});
+      node.props = { ...node.props, pic: { $prop: from } };
+      const tree = s.components[outer.id].tree!;
+      tree.nodes[node.id] = node;
+      (tree.nodes[tree.rootIds[0]] as { children: string[] }).children = [node.id];
+    };
+    pass('pic');
+    expect(errors(s).filter((d) => d.owner?.id === outer.id)).toEqual([]);
+    pass('caption');
+    expect(
+      errors(s)
+        .filter((d) => d.code === 'BINDING_INVALID' && d.owner?.id === outer.id)
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/passes a string property to “Picture” of “Inner photo”, which takes a image/)]);
+  });
+
+  it('checks and generates a hand-edited choice without its options, bound to plain text, without failing (#4312)', () => {
+    const s = fresh();
+    const def = addDef(s, {
+      componentId: 'test.optionless',
+      name: 'Optionless',
+      properties: { tone: P.choice('Tone', 'calm', [['calm', 'Calm']]) },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'p', prop('tone'))])
+    });
+    delete (s.components[def.id].properties.tone as { options?: unknown }).options;
+    place(s, def);
+    expect(() => validateState(s)).not.toThrow();
+    expect(compileErrors(s)).toEqual([]);
+  });
+
   it('lets a component’s own design unbind, set and bind what a click does', () => {
     const base = fresh();
     const def = addDef(base, {

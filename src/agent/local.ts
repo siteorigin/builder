@@ -836,7 +836,7 @@ export class LocalAdapter implements AgentModelAdapter {
       yield fail({ code: 'invalid_request', message: this.url.message, setup: 'server' });
       return;
     }
-    // A key saved before cloud keys were refused is still never sent.
+    // The key is checked again as it is sent: a cloud provider's key never goes to a local server, whatever wrote it.
     const keyProblem = localKeyProblem(this.endpoint.apiKey) ?? (await localhostProblem(this.url.url, this.opts.lookup, signal));
     if (signal.aborted) {
       yield { type: 'error', ...CANCELLED };

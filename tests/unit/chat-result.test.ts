@@ -20,7 +20,7 @@ import {
   storedLocations,
   undoableId
 } from '../../src/renderer/src/lib/result';
-import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
+import { canCarryOn, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
 describe('AI result card', () => {
   it('pictures the components of its own AI step, whether or not it still offers Undo turn (#3477)', () => {
@@ -76,7 +76,6 @@ describe('AI result card', () => {
 
   it('counts only passing checks as passed, keeping unchecked ones apart from site problems', () => {
     const r = checksOf({
-      validation: [],
       checks: [
         { status: 'pass', text: 'Fits the screen at phone width.' },
         { status: 'issue', text: 'An image failed to load at phone width (gone.jpg).' },
@@ -89,20 +88,9 @@ describe('AI result card', () => {
     expect(r.unverified).toEqual(["Couldn't confirm that an image loaded at desktop width."]);
   });
 
-  it('still reads results stored before checks had a status from their wording', () => {
-    const r = checksOf({
-      validation: [
-        'Fits the screen at phone width.',
-        'No horizontal overflow detected.',
-        'Content is wider than the screen at tablet width.',
-        "Couldn't check the layout at desktop width.",
-        '2 pre-existing issues remain.',
-        'Stopped at the limit of 40 tool calls before the request was finished.'
-      ]
-    });
-    expect(r.passes).toEqual(['Fits the screen at phone width.', 'No horizontal overflow detected.']);
-    expect(r.issues).toHaveLength(4);
-    expect(r.unverified).toEqual([]);
+  it('reads checks only from their stored status, never guessed from their wording (#4312)', () => {
+    const r = checksOf({ validation: ['Content is wider than the screen at tablet width.'] } as never);
+    expect(r).toEqual({ issues: [], unverified: [], passes: [] });
   });
 
   it('opens page elements, shared header elements on a page that shows them, and says when one is gone', () => {
@@ -290,8 +278,7 @@ describe('AI result card', () => {
     });
   });
 
-  it('shows a raw operation name stored by an older version as technical detail, not as the change', () => {
-    expect(changeText({ label: 'node.setContent' })).toEqual({ label: 'Made a change', operations: ['node.setContent'] });
+  it('shows a change by its label, with its operations as technical detail', () => {
     expect(changeText({ label: 'Added image to Home', operations: ['node.insert'] })).toEqual({
       label: 'Added image to Home',
       operations: ['node.insert']
@@ -340,23 +327,21 @@ describe('continuing an unfinished request (#88)', () => {
     const hero = about.rootIds[0];
     const selection = { owner: { kind: 'page' as const, id: about.id }, instancePath: [], nodeId: hero };
     const ctx = { pageId: about.id, pageTitle: 'About', selection, selectionLabel: 'Hero', viewport: 390 };
-    expect(continueContext(user('u', ctx), state, 1280)).toEqual({ ctx });
-    // A request saved before messages carried a context was about the whole site.
-    expect(continueContext(user('u'), state, 1280)).toEqual({
-      ctx: { pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, viewport: 1280 }
-    });
+    expect(continueContext(user('u', ctx), state)).toEqual({ ctx });
+    // A request without a context is no request to carry on: the user chooses (#4312).
+    expect(continueContext(user('u'), state)).toEqual({ error: 'Choose what to change, then send "Continue".' });
     // The user picks the target: a selection is never dropped (it would widen the request), a page never swapped.
     const { state: without } = applyOperations(state, [{ type: 'node.remove', owner: { kind: 'page', id: about.id }, nodeId: hero }]);
-    expect(continueContext(user('u', ctx), without, 1280)).toEqual({
+    expect(continueContext(user('u', ctx), without)).toEqual({
       error: 'Hero is no longer in the site. Choose what to change, then send "Continue".'
     });
     const { state: noAbout } = applyOperations(state, [{ type: 'page.remove', pageId: about.id, replacementPageId: home }]);
-    expect(continueContext(user('u', { ...ctx, selection: null, selectionLabel: null }), noAbout, 1280)).toEqual({
+    expect(continueContext(user('u', { ...ctx, selection: null, selectionLabel: null }), noAbout)).toEqual({
       error: 'About is no longer in the site. Choose what to change, then send "Continue".'
     });
     // A card without its request before it (an irregular saved conversation) is not continued blind.
-    expect(continueContext(reply('a'), state, 1280)).toEqual({ error: 'Choose what to change, then send "Continue".' });
-    expect(continueContext(undefined, state, 1280)).toEqual({ error: 'Choose what to change, then send "Continue".' });
+    expect(continueContext(reply('a'), state)).toEqual({ error: 'Choose what to change, then send "Continue".' });
+    expect(continueContext(undefined, state)).toEqual({ error: 'Choose what to change, then send "Continue".' });
   });
 
   it('continues with the images the request attached, and names one removed since (#12)', () => {
@@ -400,15 +385,15 @@ describe('continuing an unfinished request (#88)', () => {
         { assetId: kitchen.id, name: 'Kitchen' }
       ]
     };
-    expect(continueContext(request, both, 1280)).toEqual({ ctx });
+    expect(continueContext(request, both)).toEqual({ ctx });
     // The second image has gone: the request is not continued without it, and the message names that one.
     const { state: noKitchen } = applyOperations(both, [{ type: 'asset.remove', assetId: kitchen.id }]);
-    expect(continueContext(request, noKitchen, 1280)).toEqual({
+    expect(continueContext(request, noKitchen)).toEqual({
       error: 'The image “Kitchen” is no longer in Assets. Attach the images you want, then send "Continue".'
     });
     // With both gone, the first is named.
     const { state: neither } = applyOperations(noKitchen, [{ type: 'asset.remove', assetId: nook.id }]);
-    expect(continueContext(request, neither, 1280)).toEqual({
+    expect(continueContext(request, neither)).toEqual({
       error: 'The image “Reading nook” is no longer in Assets. Attach the images you want, then send "Continue".'
     });
     // An attached font goes with it too (#2021), and one removed since is named as a font.
@@ -420,13 +405,13 @@ describe('continuing an unfinished request (#88)', () => {
         { assetId: font.id, name: 'Brand Sans', kind: 'font' as const }
       ]
     };
-    expect(continueContext(fontRequest, both, 1280)).toEqual({ ctx: fontCtx });
+    expect(continueContext(fontRequest, both)).toEqual({ ctx: fontCtx });
     const { state: noFont } = applyOperations(both, [{ type: 'asset.remove', assetId: font.id }]);
-    expect(continueContext(fontRequest, noFont, 1280)).toEqual({
+    expect(continueContext(fontRequest, noFont)).toEqual({
       error: 'The font “Brand Sans” is no longer in Assets. Attach the files you want, then send "Continue".'
     });
     // An ID the library never had is not an image either.
-    expect(continueContext(user('u', { ...ctx, assetIds: ['a_unknown'] }), both, 1280)).toEqual({
+    expect(continueContext(user('u', { ...ctx, assetIds: ['a_unknown'] }), both)).toEqual({
       error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".'
     });
     // A downloadable document goes with it too (#1924), and one removed since is named as a document.
@@ -449,8 +434,8 @@ describe('continuing an unfinished request (#88)', () => {
         { assetId: nook.id, name: 'Reading nook' }
       ]
     };
-    expect(continueContext(docRequest, withGuide, 1280)).toEqual({ ctx: docCtx });
-    expect(continueContext(docRequest, both, 1280)).toEqual({
+    expect(continueContext(docRequest, withGuide)).toEqual({ ctx: docCtx });
+    expect(continueContext(docRequest, both)).toEqual({
       error: 'The document “Guide” is no longer in Assets. Attach the files you want, then send "Continue".'
     });
   });
@@ -509,10 +494,10 @@ describe('trying a request again after the AI setup failed (#83)', () => {
     const state = createStarterState('business', 'Test', false);
     const home = state.site.homePageId;
     const ctx = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 390, mode: 'ask' as const };
-    expect(continueContext(user('u', ctx), state, 1280, 'use Edit and try again')).toEqual({ ctx });
-    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone', pageTitle: 'Old page' }), state, 1280, 'use Edit and try again')).toEqual(
-      { error: 'Old page is no longer in the site. Choose what to change, then use Edit and try again.' }
-    );
+    expect(continueContext(user('u', ctx), state, 'use Edit and try again')).toEqual({ ctx });
+    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone', pageTitle: 'Old page' }), state, 'use Edit and try again')).toEqual({
+      error: 'Old page is no longer in the site. Choose what to change, then use Edit and try again.'
+    });
   });
 });
 
@@ -635,14 +620,11 @@ describe('where an AI turn stands, read from History (issue 276)', () => {
     }
   });
   const ask = (id: string): ChatMessage => ({ id, role: 'user', text: 'Use the reading nook photo', time: '' });
-  /** What an earlier version saved for a turn undone from chat. */
-  const marked = (id: string, runId: string) => turn(id, runId, { summary: 'Swapped the hero photo. (Undone.)', canUndo: false });
 
   it('reads a turn as applied or undone from its step, wherever History moved it from', () => {
     const t = turn('a1', 'r1');
     expect(turnState(t, steps([{ runId: 'r1', applied: true }]))).toMatchObject({
       standing: 'applied',
-      undoneEarlier: false,
       result: { summary: 'Swapped the hero photo.', canUndo: true }
     });
     expect(turnState(t, steps([{ runId: 'r1', applied: false }]))?.standing).toBe('undone');
@@ -703,42 +685,14 @@ describe('where an AI turn stands, read from History (issue 276)', () => {
     expect(undoableId(msgs, { ...steps([{ runId: 'r2', applied: true }]), canUndo: false })).toBeUndefined();
   });
 
-  it('reads a turn an earlier version marked "(Undone.)" as it was said, by where its step stands now', () => {
-    const old = marked('a1', 'r1');
-    expect(resultAsSaid(old.result!)).toEqual({
-      result: { ...old.result, summary: 'Swapped the hero photo.', canUndo: true },
-      undoneOnce: true
-    });
-    // Redone from the toolbar since: applied, and offered Undo again.
-    expect(turnState(old, steps([{ runId: 'r1', applied: true }]))).toMatchObject({
-      standing: 'applied',
-      undoneEarlier: false,
-      result: { summary: 'Swapped the hero photo.' }
-    });
-    expect(undoableId([ask('u1'), old], steps([{ runId: 'r1', applied: true }]))).toBe('a1');
-    expect(turnState(old, steps([{ runId: 'r1', applied: false }]))).toMatchObject({ standing: 'undone', undoneEarlier: false });
-    // History has nothing on it: undone once, and not called either applied or undone now.
-    expect(turnState(old, steps([]))).toMatchObject({ standing: 'unknown', undoneEarlier: true });
-    // Only the mark that earlier versions wrote is read so: a summary of a turn that changed nothing, or one that
-    // can still be undone, keeps its words.
-    expect(resultAsSaid(turn('a2', 'r2', { summary: 'Removed the note (Undone.)', canUndo: true }).result!).undoneOnce).toBe(false);
-    expect(
-      resultAsSaid(turn('a3', 'r3', { status: 'no-changes', summary: 'Nothing to do. (Undone.)', canUndo: false }).result!)
-    ).toMatchObject({ undoneOnce: false, result: { summary: 'Nothing to do. (Undone.)' } });
-    expect(resultAsSaid(turn('a4', 'r4', { summary: 'Labelled it (Undone.) for now.', canUndo: false }).result!).undoneOnce).toBe(false);
-    // The mark was only ever added to the summary: words the turn's own text says too are the assistant's.
-    const said = {
-      ...turn('a5', 'r5', { summary: 'The label now reads (Undone.)', canUndo: false }),
-      text: 'The label now reads (Undone.)'
-    };
-    expect(turnState(said, steps([]))).toMatchObject({
+  it('reads a summary ending "(Undone.)" as the assistant said it: where a turn stands comes from History alone (#4312)', () => {
+    const said = turn('a1', 'r1', { summary: 'Swapped the hero photo. (Undone.)', canUndo: false });
+    expect(turnState(said, steps([]))).toEqual({
       standing: 'unknown',
-      undoneEarlier: false,
-      result: { summary: 'The label now reads (Undone.)', canUndo: false }
+      partlyUndone: false,
+      result: said.result
     });
-    expect(resultAsSaid(old.result!, old.text).undoneOnce).toBe(true);
-    // Read the same way for Undo turn: the assistant's own words never make a turn undoable.
-    expect(undoableId([ask('u1'), said], steps([{ runId: 'r5', applied: true }]))).toBeUndefined();
+    expect(undoableId([ask('u1'), said], steps([{ runId: 'r1', applied: true }]))).toBeUndefined();
   });
 
   it('offers Continue on an unfinished turn that changed the site only while its changes are known to be in it', () => {
@@ -750,12 +704,6 @@ describe('where an AI turn stands, read from History (issue 276)', () => {
     // History has nothing on it, so its changes may be gone.
     expect(resumableId(msgs, steps([]))).toBeUndefined();
     expect(resumableId(msgs, null)).toBeUndefined();
-    expect(
-      resumableId(
-        [ask('u1'), marked('a1', 'r1')].map((m) => (m.result ? { ...m, result: { ...m.result, incomplete: true } } : m)),
-        steps([])
-      )
-    ).toBeUndefined();
     // One that changed nothing is offered whatever History says.
     expect(
       resumableId([ask('u1'), turn('a1', 'r1', { status: 'no-changes', canUndo: false, changes: [], incomplete: true })], steps([]))
@@ -785,18 +733,9 @@ describe('where an AI turn stands, read from History (issue 276)', () => {
     expect(
       standingNote(turn('a3', 'r3', { status: 'no-changes', canUndo: false, changes: [], incomplete: true }), steps([]))
     ).toBeUndefined();
-    expect(standingNote(marked('a4', 'r4'), steps([]))).toBe(
-      'These changes were undone once. History no longer shows whether they were redone since.'
-    );
-    expect(standingNote({ ...marked('a5', 'r5'), result: { ...marked('a5', 'r5').result!, incomplete: true } }, steps([]))).toBe(
-      'These changes were undone once. History no longer shows whether they were redone since. This request can no longer be continued: send it again to start over.'
-    );
     // An earlier turn is never continued, so it gets no word on continuing.
     expect(standingNote(partial, steps([{ runId: 'r1', applied: false }]), false)).toBeUndefined();
     expect(standingNote(partial, steps([]), false)).toBe('History no longer shows whether these changes are in the site.');
-    expect(standingNote({ ...marked('a5', 'r5'), result: { ...marked('a5', 'r5').result!, incomplete: true } }, steps([]), false)).toBe(
-      'These changes were undone once. History no longer shows whether they were redone since.'
-    );
   });
 
   it('drops the app saying an unfinished turn’s changes are kept once that no longer holds, keeping what the assistant said', () => {

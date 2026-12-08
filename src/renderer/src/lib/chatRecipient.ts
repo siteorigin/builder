@@ -96,7 +96,7 @@ export interface SwitchNotice {
   next: NextRecipient;
   /** The other models those messages were for, newest first. */
   earlier: TurnModel[];
-  /** Some of them name no model: stored before turns did, or never sent to one. */
+  /** Some of them name no model: they ended before reaching one. */
   unknown: boolean;
   /**
    * They would go off this computer (a hosted provider, or a local provider's server on another machine), and may have

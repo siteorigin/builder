@@ -6209,38 +6209,6 @@ describe('clarification questions', () => {
     expect(turn.questions).toMatchObject([{ text: 'Which colour should the brand use?', answered: 'Forest green' }]);
   });
 
-  it('reads a question stored by an earlier version into the next request (#22)', async () => {
-    const env = await setup([() => finish('Sure.')]);
-    const dir = env.session.local('sessions', 'chat');
-    mkdirSync(dir, { recursive: true });
-    const legacy: Conversation = {
-      id: 'c_legacy1',
-      title: 'Tone',
-      createdAt: '2026-01-01T00:00:00.000Z',
-      messages: [
-        { id: 'm_u', role: 'user', text: 'Ask me about the tone', time: '2026-01-01T00:00:00.000Z' },
-        {
-          id: 'm_a',
-          role: 'assistant',
-          text: 'Calm it is.',
-          time: '2026-01-01T00:00:01.000Z',
-          runId: 'run_old',
-          question: { text: 'Which tone?', choices: ['Calm', 'Bold'], answered: 'Calm' },
-          result: { status: 'no-changes', summary: 'Going calm.', changes: [], validation: [], canUndo: false }
-        }
-      ]
-    };
-    writeFileSync(join(dir, 'c_legacy1.json'), JSON.stringify(legacy));
-    await env.orch.openConversation('c_legacy1');
-    await env.run('And the headline?');
-    expect(env.adapter.requests[0].items.slice(0, -1).map((i) => (i.kind === 'tool_result' ? '' : i.text))).toEqual([
-      'Ask me about the tone',
-      'Which tone?\nChoices: Calm | Bold',
-      'Calm',
-      'Going calm.'
-    ]);
-  });
-
   it('leaves out malformed stored questions instead of failing the next request, and refuses answers while idle (#22)', async () => {
     const env = await setup([() => finish('Sure.'), () => finish('Again.')]);
     expect((env.orch.answer as (...a: unknown[]) => boolean)()).toBe(false);
@@ -9910,26 +9878,6 @@ describe('requests that create pages over several steps (#88)', () => {
     const staff = pageAt(session.state, '/staff-picks/')!;
     const cta = staff.nodes[staff.rootIds[0]] as unknown as { props: Record<string, unknown> };
     expect(cta.props.primaryLink).toEqual({ type: 'page', target: pageAt(session.state, '/reader-requests/')!.id });
-  });
-
-  it('tells the model a turn an earlier version marked undone may have been redone, when History no longer knows (issue 276)', async () => {
-    const { run, orch, adapter } = await setup([
-      () => [call('e1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'site.update', name: 'Renamed' }] })],
-      () => finish('Renamed the site.'),
-      () => finish('It is called Renamed.')
-    ]);
-    const { runId } = await run('Rename the site');
-    // As an earlier version saved an undone turn, for a step History has since forgotten.
-    const saved = orch.conversation!.messages.find((m) => m.role === 'assistant' && m.runId === runId)!;
-    saved.runId = 'run_forgotten';
-    saved.result = { ...saved.result!, summary: `${saved.result!.summary} (Undone.)`, canUndo: false };
-    await run('What is the site called?', { mode: 'ask' });
-    const said = adapter.requests
-      .at(-1)!
-      .items.flatMap((i) => (i.kind === 'assistant' ? [i.text] : []))
-      .join('\n');
-    expect(said).toContain('Renamed the site. These changes were undone afterwards, and may have been redone since.');
-    expect(said).not.toContain('(Undone.)');
   });
 
   it('carries nothing on from an unfinished request that was undone since (issue 276)', async () => {

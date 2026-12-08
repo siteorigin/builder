@@ -2342,7 +2342,7 @@ export interface ChatMessage {
   runId?: string;
   /**
    * The provider and model that received this turn's request, fixed when the run started. Absent on user messages,
-   * on turns that never reached a model, and on turns stored before it existed; read through `readTurnModel`.
+   * and on turns that never reached a model; read through `readTurnModel`.
    */
   model?: TurnModel;
   activities?: ChatActivity[];
@@ -2350,7 +2350,7 @@ export interface ChatMessage {
     status: RunStatus;
     summary: string;
     changes: ChatChange[];
-    /** The check lines in plain words. Results stored before `checks` existed have only these. */
+    /** The check lines in plain words: the text of `checks`. */
     validation: string[];
     /** The same checks with their status; `validation` is their text. */
     checks?: ChatCheck[];
@@ -2415,8 +2415,6 @@ export interface ChatMessage {
   };
   /** Every question the assistant asked during this turn, in the order asked. */
   questions?: ChatQuestion[];
-  /** The only question of a turn stored before `questions` existed; read through `turnQuestions`. */
-  question?: ChatQuestion;
   /** What the author added to the request while it ran (#4540), in the order they sent it; read through `turnSteers`. */
   steers?: ChatSteer[];
   /** A request's attached library images, as they were when it was sent (its context holds their IDs). */
@@ -2559,10 +2557,9 @@ export function replayedChoices(q: Pick<ChatQuestion, 'choices' | 'choiceDescrip
   });
 }
 
-/** A turn's questions in order, including one stored by an earlier version as `question`. */
-export function turnQuestions(m: Pick<ChatMessage, 'questions' | 'question'>): ChatQuestion[] {
-  if (Array.isArray(m.questions)) return m.questions;
-  return m.question ? [m.question] : [];
+/** A turn's questions in order: none when the turn asked none, or its list was read back damaged. */
+export function turnQuestions(m: Pick<ChatMessage, 'questions'>): ChatQuestion[] {
+  return Array.isArray(m.questions) ? m.questions : [];
 }
 
 /**
@@ -2664,6 +2661,8 @@ export interface AiEvent {
   at?: number;
   activity?: ChatActivity;
   message?: ChatMessage;
+  /** With `message`: the conversation's title, when that message (its first request with words) gave it one. */
+  title?: string;
   /** With `open-page`: the page the author asked the request to go to, for the editor to show (#1357). */
   pageId?: string;
   /** With `open-editor`: the entry, section or editor view the author asked the request to open (#1406). */

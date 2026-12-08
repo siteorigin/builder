@@ -25,7 +25,7 @@ import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
-import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
+import { bindingProblem, bindingSites, boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
 import { hasStylePropRef, styleBindingProblem, tokenVarNames } from '@shared/styles';
 import { designHasMedia } from '@engine/design-styles';
 import { slotIdent } from '@shared/component-names';
@@ -467,6 +467,15 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     const deps = new Set(def.dependencies ?? []);
     for (const dep of deps)
       if (!Object.hasOwn(pack.components, dep)) refuse(`Component ${def.componentId} depends on "${dep}", which the pack does not have.`);
+    // Every binding fits what it is bound to, as project validation checks it, so a theme's section never brings a
+    // binding the project then refuses (#4312): a property of a type the field cannot show, one passed to a nested
+    // component that takes another, a compared value it never holds, a choice whose options the field cannot take.
+    for (const site of bindingSites(def)) {
+      if (isStateRef(site.binding) || '$entry' in site.binding) continue;
+      const schema = boundSchema(def, site.node.id, site.binding);
+      const problem = schema ? bindingProblem(pack, site, schema) : null;
+      if (problem) refuse(`Component ${def.componentId}: node "${site.node.id}" ${problem}`);
+    }
     for (const [id, n] of Object.entries(def.tree.nodes)) {
       if (n.kind !== 'instance') continue;
       // Placing a component installs it with what it names as dependencies, and nothing else.

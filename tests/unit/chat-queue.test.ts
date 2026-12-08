@@ -162,7 +162,6 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(queuedStep(line(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({
       kind: 'hold'
     });
-    expect(heldReason({ question: { text: 'Which tone?', choices: [] }, result: result() })).toBe('The AI asked you something first.');
     // A question asked and answered before the message was queued was seen already.
     expect(queuedStep(line({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({
       kind: 'send'
@@ -286,7 +285,7 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     const state = createStarterState('blank', 'Queue', false);
     const home = state.site.homePageId;
     const page = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'page' as const };
-    expect(queuedContext(queued({ context: page }), state, 1280)).toEqual({ ctx: page });
+    expect(queuedContext(queued({ context: page }), state)).toEqual({ ctx: page });
     // Its element removed by that request: held, saying which.
     const gone = {
       ...page,
@@ -294,13 +293,13 @@ describe('queued follow-up messages (#1998, #4540)', () => {
       selection: { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: 'no-such-node' },
       selectionLabel: 'Heading'
     };
-    expect(queuedContext(queued({ context: gone }), state, 1280)).toEqual({
+    expect(queuedContext(queued({ context: gone }), state)).toEqual({
       error: 'Heading is no longer in the site. Choose what to change, then edit it and send it.'
     });
-    expect(queuedContext(queued({ context: { ...page, pageId: 'p_gone', pageTitle: 'About' } }), state, 1280)).toEqual({
+    expect(queuedContext(queued({ context: { ...page, pageId: 'p_gone', pageTitle: 'About' } }), state)).toEqual({
       error: 'About is no longer in the site. Choose what to change, then edit it and send it.'
     });
-    expect(queuedContext(queued({ context: { ...page, assetIds: ['a_gone'] } }), state, 1280)).toMatchObject({
+    expect(queuedContext(queued({ context: { ...page, assetIds: ['a_gone'] } }), state)).toMatchObject({
       error: expect.stringContaining('no longer in Assets')
     });
   });

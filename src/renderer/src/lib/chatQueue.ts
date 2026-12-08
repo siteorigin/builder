@@ -144,7 +144,7 @@ export function dispatched(queue: ChatQueue, conversationId: string, id: string,
  * Why a queued message cannot simply follow the request it waited for, read from that request's turn: it asked the
  * author something, or it did not end cleanly. Null while nothing says so yet, and for a turn that ended cleanly.
  */
-export function heldReason(turn: Pick<ChatMessage, 'questions' | 'question' | 'result'> | undefined, asked = 0): string | null {
+export function heldReason(turn: Pick<ChatMessage, 'questions' | 'result'> | undefined, asked = 0): string | null {
   if (!turn) return null;
   // A question asked after it was queued may change what the author meant to say next, whatever was answered: they
   // send it once they have read on.
@@ -170,7 +170,7 @@ export function heldReason(turn: Pick<ChatMessage, 'questions' | 'question' | 'r
  */
 export function queuedStep(
   q: ConversationQueue,
-  turn: Pick<ChatMessage, 'questions' | 'question' | 'result'> | undefined,
+  turn: Pick<ChatMessage, 'questions' | 'result'> | undefined,
   idle: boolean
 ): { kind: 'wait' } | { kind: 'send' } | { kind: 'hold'; reason: string } {
   if (q.paused || q.sending || !q.items.length) return { kind: 'wait' };
@@ -305,10 +305,9 @@ export function sameDestination(q: Pick<QueuedMessage, 'recipient'>, now: Queued
  */
 export function queuedContext(
   q: Pick<QueuedMessage, 'id' | 'text' | 'context'>,
-  state: ProjectState,
-  viewport: number
+  state: ProjectState
 ): { ctx: ChatContext } | { error: string } {
-  return continueContext({ id: q.id, role: 'user', text: q.text, time: '', context: q.context }, state, viewport, 'edit it and send it');
+  return continueContext({ id: q.id, role: 'user', text: q.text, time: '', context: q.context }, state, 'edit it and send it');
 }
 
 /** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */

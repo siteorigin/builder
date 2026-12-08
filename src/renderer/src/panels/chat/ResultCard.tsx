@@ -122,7 +122,7 @@ export function ResultCard({
   // came after it is said too, beside the way to review it (issue 164).
   const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
   const reviewId = useId();
-  const head = turn.undoneEarlier ? { icon: <RotateCcw />, label: 'Undone earlier' } : outcome(r);
+  const head = outcome(r);
   const steps = m.activities ?? [];
   const stopped = r.status === 'cancelled';
   /** The run's own changes were rolled back as it ended. */

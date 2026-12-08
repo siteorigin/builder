@@ -748,7 +748,9 @@ export function styleBindingSites(def: ComponentDefinition): StyleBindingSite[] 
 
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
 const ELEMENT_TAG_SET = new Set<string>(ELEMENT_TAGS);
-const optionValues = (schema: PropSchema) => (schema.type === 'enum' ? schema.options.map((o) => o.value) : []);
+// A hand-edited choice can lack its options (reported with its schema): it then offers none here, never a crash.
+const optionValues = (schema: PropSchema) =>
+  schema.type === 'enum' && Array.isArray(schema.options) ? schema.options.map((o) => o?.value) : [];
 const listed = (values: string[]) => values.map((v) => `"${v}"`).join(', ');
 
 /**
@@ -825,15 +827,17 @@ export function bindingProblem(
         }
       }
   }
-  // Older fields are type-checked where they are bound; documents saved before these checks keep loading as they did.
-  // Rich text has only ever been bindable to rich text properties, so only a hand-edited document shows anything else.
-  const fresh =
-    ['tag', 'variant', 'iconPosition', 'ariaLabel', 'action', 'datetime'].includes(field) ||
-    (field === 'link' && node.kind === 'element') ||
-    (field === 'icon' && node.kind === 'link') ||
-    (field === 'text' && node.kind === 'text' && !!node.rich);
+  // Every field the property type decides is checked the same way, on load as on every edit: a property passed on
+  // to a nested component must be of the type it takes there.
+  if (field === 'prop' && node.kind === 'instance') {
+    const nested = state.components[node.definitionId];
+    const to = nested && site.prop !== undefined && Object.hasOwn(nested.properties, site.prop) ? nested.properties[site.prop] : undefined;
+    return to && to.type !== schema.type
+      ? `passes a ${schema.type} ${what} to “${to.label}” of “${nested!.name}”, which takes a ${to.type}.`
+      : null;
+  }
   const ok = acceptedTypes(node, field, undefined);
-  if (!fresh || !ok) return null;
+  if (!ok) return null;
   if (!ok.includes(schema.type)) return `shows a ${schema.type} ${what} as its ${field}, which needs a ${ok.join(' or ')} ${what}.`;
   const options = optionValues(schema);
   switch (field) {

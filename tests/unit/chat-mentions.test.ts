@@ -22,7 +22,7 @@ import {
   plainMentions,
   readMentions
 } from '@shared/chat-mentions';
-import { storedTitle } from '@shared/conversations';
+import { autoTitle } from '@shared/conversations';
 import {
   attachEdit,
   attachmentWords,
@@ -169,7 +169,8 @@ describe('mention tokens', () => {
     const brief = mentionToken({ kind: 'page', pageId: 'pg_about', label: 'Update the project description' });
     expect(maskMentions(`Compare ${brief} with the homepage`)).toBe('Compare @page with the homepage');
     const text = `Compare ${brief} with home`;
-    expect(storedTitle({ title: '', named: false, messages: [{ id: 'm', role: 'user', text, time: '' }] } as never)).not.toMatch(/\]\(/);
+    // As the orchestrator names a conversation by its first request.
+    expect(autoTitle(plainMentions(text))).not.toMatch(/\]\(/);
   });
 
   it('reads what the renderer sent strictly: known kinds with the IDs they need, no more than a message carries', () => {

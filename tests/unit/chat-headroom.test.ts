@@ -225,12 +225,6 @@ describe('composer headroom for a local model', () => {
     const draft = a(room - recentTokens - Math.floor(summaryTokens / 2));
     expect(warn(draft, { contextWindow: 8192, history: replayed.slice(1), pageTools: false })).toBeNull();
     expect(warn(draft, { contextWindow: 8192, history: replayed, pageTools: false })?.kind).toBe('history');
-    // A conversation saved before several questions existed asked its one question in `question`.
-    expect(
-      replayedWords([
-        msg('assistant', 'Done.', { question: { id: 'q', text: 'Which page?', choices: ['Home'], answered: 'Home' } as never })
-      ])
-    ).toEqual(['Which page?', 'Home', 'Home', 'Done.']);
     // A choice's line on what it entails is replayed with it, so it is counted (#2537).
     expect(
       replayedWords([

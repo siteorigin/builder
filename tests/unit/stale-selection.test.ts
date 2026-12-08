@@ -461,8 +461,8 @@ describe('a selection the project no longer has is let go when the project chang
     };
     const ctx: ChatContext = { pageId: t.home, pageTitle: 'Home', selection: card, selectionLabel: 'Card title', viewport: 1280 };
     const user = { id: 'u', role: 'user' as const, text: 'Continue', time: '', context: ctx };
-    expect(continueContext(user, added.state, 1280)).toEqual({ ctx });
-    expect(continueContext(user, t.s, 1280)).toEqual({
+    expect(continueContext(user, added.state)).toEqual({ ctx });
+    expect(continueContext(user, t.s)).toEqual({
       error: 'Card title is no longer in the site. Choose what to change, then send "Continue".'
     });
     expect(retryView(t.s, ctx, { pageId: t.home, definitionMode: null })).toMatchObject({
@@ -478,7 +478,7 @@ describe('a selection the project no longer has is let go when the project chang
       selection: null,
       missing: 'Section'
     });
-    expect(continueContext({ ...user, context: damaged }, t.s, 1280)).toEqual({
+    expect(continueContext({ ...user, context: damaged }, t.s)).toEqual({
       error: 'Section is no longer in the site. Choose what to change, then send "Continue".'
     });
   });

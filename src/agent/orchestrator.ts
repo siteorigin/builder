@@ -475,10 +475,16 @@ export class Orchestrator extends ConversationStore {
     return this.run?.id === runId ? this.run.conversationId : '';
   }
 
-  private emitMessage(m: ChatMessage, runId = '') {
+  private emitMessage(m: ChatMessage, runId = '', title?: string) {
     // The editor's copy of the message is this one now, its text included.
     if (m.role === 'assistant') this.sentText = { id: m.id, text: m.text };
-    this.deps.emit({ runId, conversationId: this.eventConversation(runId), kind: 'message', message: structuredClone(m) });
+    this.deps.emit({
+      runId,
+      conversationId: this.eventConversation(runId),
+      kind: 'message',
+      message: structuredClone(m),
+      ...(title !== undefined ? { title } : {})
+    });
   }
 
   /**
@@ -1004,7 +1010,8 @@ export class Orchestrator extends ConversationStore {
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.run = active;
     this.deps.onBusyChange(true);
-    this.emitMessage(userMsg, runId);
+    // The first request with words names the conversation: the editor's header shows that name at once.
+    this.emitMessage(userMsg, runId, !titled && text.trim() ? conv.title : undefined);
     this.emitMessage(assistant, runId);
     // The editor learns the request is running, and in which thread, from its status: sent at once, before the model
     // is set up (a local server can take a while), so it can be shown and stopped from the start.
@@ -2467,16 +2474,14 @@ export class Orchestrator extends ConversationStore {
             r?.incomplete && r.canUndo && r.changes.length && turn?.standing === 'applied' && !turn.partlyUndone
               ? ` Changes made so far: ${r.changes.map((c) => c.label).join('; ')}.`
               : '';
-          const unsure = !!r?.incomplete && r.canUndo && turn?.standing === 'unknown' && !turn.undoneEarlier;
+          const unsure = !!r?.incomplete && r.canUndo && turn?.standing === 'unknown';
           const standing = undone
             ? ' These changes were undone afterwards.'
             : turn?.partlyUndone
               ? ' Some of these changes were undone afterwards, and the rest kept.'
-              : turn?.undoneEarlier
-                ? ' These changes were undone afterwards, and may have been redone since.'
-                : unsure
-                  ? ' Whether these changes are still in the site is not known.'
-                  : '';
+              : unsure
+                ? ' Whether these changes are still in the site is not known.'
+                : '';
           const summary = turn ? summaryNow(turn) : '';
           const said = summary || h.text ? (summary || h.text) + done + standing : '';
           const text = [said, ...unanswered].filter(Boolean).join(' ');

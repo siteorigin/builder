@@ -159,8 +159,8 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       href = `mailto:${encodeMailto(link.target)}`;
       break;
     case 'tel':
-      // A number saved before numbers needed three digits dials nothing: it shows its words alone.
-      // Nor does one that is only a country code and its trunk zero ("+358 (0)").
+      // A number that is not dialable (too few digits, or only a country code and its trunk zero, "+358 (0)") dials
+      // nothing: it shows its words alone.
       if (!isTelephone(link.target) || !isTelephone(dialString(link.target))) return null;
       href = `tel:${dialString(link.target)}`;
       break;

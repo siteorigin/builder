@@ -36,15 +36,14 @@ describe('conversation titles', () => {
     expect(autoTitle(`${'word '.repeat(10)}end, and then much more text that keeps going past the cut`)).not.toMatch(/[,\s]…$/);
   });
 
-  it('shows a conversation stored with the old mid-word cut by its request cut at a word, and keeps a name the author gave', () => {
+  it('goes by the title it was saved with, and never rebuilds one from its first request (#4312)', () => {
     const opening = 'Interview me about the Contact page so the copy sounds like our studio and not a template';
     const messages = [{ id: 'm_1', role: 'user', text: opening, time: '2026-11-20T09:00:00.000Z' }] as ChatMessage[];
-    expect(storedTitle({ title: opening.slice(0, 60), messages })).toBe(autoTitle(opening));
-    expect(storedTitle({ title: 'Contact interview', messages })).toBe('Contact interview');
-    expect(storedTitle({ title: opening.slice(0, 60), named: true, messages })).toBe(opening.slice(0, 60));
-    expect(storedTitle({ title: '', messages: [] })).toBe('New conversation');
-    // A title lost by an earlier version (an images-only first message) reads as its first request with words.
-    expect(storedTitle({ title: '', messages })).toBe(autoTitle(opening));
+    const stored = (title: string, with_: ChatMessage[]): Pick<Conversation, 'title' | 'messages'> => ({ title, messages: with_ });
+    expect(storedTitle(stored(opening.slice(0, 60), messages))).toBe(opening.slice(0, 60));
+    expect(storedTitle(stored('Contact interview', messages))).toBe('Contact interview');
+    expect(storedTitle(stored('', []))).toBe('New conversation');
+    expect(storedTitle(stored('', messages))).toBe('New conversation');
   });
 
   it('takes a typed name on one line, refusing an empty or overlong one', () => {
@@ -228,7 +227,7 @@ describe('finding a conversation', () => {
   it('summarizes a stored conversation by its latest message and every request', () => {
     const c: Conversation = {
       id: 'c_s',
-      title: 'New conversation',
+      title: 'First',
       createdAt: '2026-11-20T08:00:00.000Z',
       messages: [
         { id: 'm_1', role: 'user', text: 'First', time: '2026-11-20T08:00:00.000Z' },
@@ -397,7 +396,8 @@ async function setup() {
 
 const thread = (id: string, prompts: Array<[string, string]>): Conversation => ({
   id,
-  title: 'New conversation',
+  // As the orchestrator names a conversation by its first request.
+  title: autoTitle(prompts[0][0]),
   createdAt: prompts[0][1],
   messages: prompts.flatMap(([text, time], i) => [
     { id: `m_${id}u${i}`, role: 'user' as const, text, time },
@@ -449,6 +449,11 @@ describe('managing conversations (#235)', () => {
     const env = await setup();
     const id = await env.ask('Write a homepage design brief for a ceramics studio that sells online and runs weekend workshops');
     expect(env.stored(id).title).toBe('Write a homepage design brief for a ceramics studio that…');
+    // The editor's header is told the name with the request, not left on "New conversation" (#4312).
+    const named = env.events.filter((e) => e.kind === 'message' && e.title !== undefined);
+    expect(named.map((e) => [e.message?.role, e.title])).toEqual([['user', 'Write a homepage design brief for a ceramics studio that…']]);
+    await env.ask('Make it shorter');
+    expect(env.events.filter((e) => e.kind === 'message' && e.title !== undefined)).toHaveLength(1);
   });
 
   it('renames the open conversation and another one; the names are kept across a reopen and by later requests', async () => {
@@ -856,7 +861,7 @@ describe('organizing conversations (#4546)', () => {
     // One made from the list read before that save is refused: it would undo it.
     await expect(env.orch.organizeConversations(organized, first.revision)).rejects.toThrow(/changed meanwhile/);
     // Its own file: no conversation's file changes, and it is never listed as a conversation.
-    expect(env.stored('c_brief1').title).toBe('New conversation');
+    expect(env.stored('c_brief1')).toEqual(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
     expect(readdirSync(env.chatDir).sort()).toEqual(['c_brief1.json', 'c_brief2.json', 'organization.json']);
     expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(['c_brief2', 'c_brief1']);
     // A fresh opening of the project reads it back.

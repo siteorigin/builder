@@ -83,12 +83,6 @@ describe('the summary of the earlier conversation', () => {
     expect(summaryText(summary, at(true))).toContain('Its changes are still in the site.');
     expect(summaryText(summary, at(false))).toContain('Its changes were undone afterwards.');
     expect(summaryText(summary, null)).toContain('Whether its changes are still in the site is not known.');
-    // Undone, as an earlier version recorded it, with no History to say whether it was redone.
-    const marked = summarizeEarlier(
-      exchange('Rename', { result: result({ status: 'completed', summary: 'Renamed. (Undone.)', canUndo: false }) }),
-      2
-    )!;
-    expect(summaryText(marked, null)).toContain('Its changes were undone afterwards, and may have been redone since.');
     // An unfinished turn says so, and loses the app's own "kept, continue" sentences.
     const kept = ' The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.';
     const unfinished = summarizeEarlier(
