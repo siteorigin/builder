@@ -1521,7 +1521,7 @@ export function toolDefinitions(
 /**
  * Tools made from the project as it is now that a step of the run can change, add or take away (#2072): the page tool
  * types each component and collection the site has, the brand tool its fonts; a collection's index and terms tools
- * come with the first collection, the source tools with a source, and the theme update tool while an update applies.
+ * and the site's author tools (#4332) come with the first collection, the source tools with a source, and the theme update tool while an update applies.
  * fetch_web_page, map_website and inspect_website come with the first address the author names, which can be an answer
  * part way through (#3270, #3282, #3273).
  * Every other tool stays as it is for the whole run (a new scope aside): a whole-site run's collection tools take any
@@ -1537,6 +1537,8 @@ const LIVE_TOOLS = new Set<string>([
   'update_archive_seo',
   'reorder_collection_entries',
   'update_collection_term',
+  'read_site_authors',
+  'update_site_authors',
   'inspect_source_sample',
   'write_source_converter',
   'sync_external_source',
