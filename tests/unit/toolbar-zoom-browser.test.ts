@@ -443,10 +443,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.evaluate("window.get('modal')")).toBeNull();
     expect(await page.locator('.overlay-backdrop').count()).toBe(0);
     expect(await page.evaluate('document.activeElement?.closest("[data-testid=column-grid-popover]") !== null')).toBe(true);
-    // It hangs under the toolbar.
-    const barBox = (await bar.boundingBox())!;
-    // Read once its opening animation has settled.
-    await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 2);
+    // It hangs under the grid's controls, as the Share popover hangs under Share, once its opening animation settles.
+    const moreBox = (await more.boundingBox())!;
+    await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height);
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Column count' });
     expect(await counts.getByRole('radio', { name: 'Site default' }).getAttribute('aria-checked')).toBe('true');
