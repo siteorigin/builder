@@ -10,8 +10,8 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { eachAtMost, ensureDir, FolderPass, inBatches, safeJoinLooking, syncDir, toJson } from './fsutil';
 import { type DocReader, MANIFEST_FILE } from './documents';
-import { perf } from '../perf';
-import { lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { lookAt, stampOf } from './stable-read';
+import { type ScannedDoc, settledReader } from './settled-scan';
 import { makeLocalFolder } from '../runtime/cloud-files';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
@@ -61,7 +61,7 @@ export interface LockHost {
   lockToken: string | null;
   readOnly: ReadOnlyInfo | null;
   refreshLock: () => Promise<'mine' | 'lost' | 'unknown'>;
-  scanned: Map<string, { text: string; stamp: string }> | null;
+  scanned: Map<string, ScannedDoc> | null;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   readonly settleMs: number;
   startHeartbeat: () => void;
@@ -98,20 +98,14 @@ export async function lockReadsMine(session: LockHost): Promise<boolean> {
   return !!seen && parseLock(seen.text)?.token === session.lockToken;
 }
 
-/** How the format scan reads each document: through one handle, keeping the text when its stat can stand for it. */
-export function scanReader(session: LockHost): DocReader {
-  const scanned = new Map<string, { text: string; stamp: string }>();
+/**
+ * How the open's format scan reads each document: through one handle, keeping the text when its stat can stand for it,
+ * and taking a warm start's text (`held`, #4400) in place of a read while its file is unchanged.
+ */
+export function scanReader(session: LockHost, held?: Map<string, ScannedDoc> | null): DocReader {
+  const scanned = new Map<string, ScannedDoc>();
   session.scanned = scanned;
-  return async (abs, rel) => {
-    const started = Date.now();
-    const read = await readTextAt(abs);
-    if (!read) return null;
-    perf.count('files.read');
-    perf.count('docs.read');
-    // Only a file left alone long enough that a later change cannot share its timestamps (statTrusted).
-    if (read.st && statTrusted(read.st, started, session.settleMs)) scanned.set(rel, { text: read.text, stamp: stampOf(read.st) });
-    return read.text;
-  };
+  return settledReader(session.settleMs, (rel, doc) => scanned.set(rel, doc), held);
 }
 
 /**

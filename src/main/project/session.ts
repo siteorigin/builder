@@ -163,6 +163,7 @@ import * as sessionCommands from './session-commands';
 import * as undoHistory from './session-history';
 import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
+import { type KeptScan, type ScannedDoc, SETTLE_MS } from './settled-scan';
 import type { ConflictsHost } from './session-conflicts';
 import type { WritesHost } from './session-writes';
 import type { CommandsHost } from './session-commands';
@@ -235,6 +236,12 @@ export interface OpenOptions {
    * a takeover does.
    */
   lease?: ProjectSession;
+  /**
+   * With `lease`: the settled texts the warm start's format scan read before taking it (KeptScan, #4400). The open's own
+   * scan takes each one whose file still has the stat it was read under instead of reading that file again; every
+   * other document, and one changed, added or removed since, is read from the folder as it is now.
+   */
+  scanned?: Map<string, ScannedDoc> | null;
 }
 /** Which property each variant axis of a definition arrives in, comparable between two versions of it. */
 const axisPropsKey = (def: ComponentDefinition) =>
@@ -568,11 +575,8 @@ export class ProjectSession extends EventEmitter {
   private iconsRecalled = false;
   /** The record of the icons as this session last read or wrote it, so an unchanged one is not written again. */
   private iconsRecord: string | null = null;
-  /**
-   * How long a file must have been left alone before its stat alone is trusted to show a later change: well past the
-   * coarsest timestamps (two seconds on FAT), so a change in the same tick as the last one is never missed.
-   */
-  settleMs = 3000;
+  /** How long a file must have been left alone before its stat alone is trusted to show a later change (SETTLE_MS). */
+  settleMs = SETTLE_MS;
   /** Checks worked out from a state, kept for as long as it is the session's: the state is replaced, never changed. */
   private derived = new WeakMap<
     ProjectState,
@@ -780,8 +784,12 @@ export class ProjectSession extends EventEmitter {
     const lease = opts.lease?.dir === dir ? opts.lease : undefined;
     const s = lease ?? new ProjectSession(dir);
     const checking = perf.span('session.open.formatCheck');
-    // A project from a newer version is never written to, not even its local folders.
-    await assertKnownFormat(dir, s.scanReader()).catch(async (e: unknown) => {
+    // A project from a newer version is never written to, not even its local folders. The scan of a warm start whose
+    // lease this is stands for the files it read that are unchanged since (#4400).
+    await assertKnownFormat(dir, s.scanReader(lease ? opts.scanned : null)).catch(async (e: unknown) => {
+      // Nothing it read is held while the lease and its preview go.
+      opts.scanned?.clear();
+      s.scanned = null;
       // One found newer since it was leased lets the lease go, once its preview has.
       if (lease) {
         await opts.preview?.stop(s).catch(() => undefined);
@@ -789,6 +797,8 @@ export class ProjectSession extends EventEmitter {
       }
       throw e;
     });
+    // What the scan did not take (a document removed since) is let go: the scan's own texts are the open's now.
+    opts.scanned?.clear();
     checking();
     const locking = perf.span('session.open.lock');
     // The lock comes first: recovery must never touch a project another window is editing, and a project
@@ -879,9 +889,10 @@ export class ProjectSession extends EventEmitter {
    * from a newer version (opened read-only, and never written to), one whose opening changes its files before its
    * preview would start (an interrupted save or assistant run to finish, library files an export held out for drafts
    * to put back), or one whose open starts no preview (a document the open needs that cannot be read, a theme it
-   * cannot use). Only reads.
+   * cannot use). Only reads. `keep` keeps the texts its format scan read from settled files, for the open that may take
+   * the warm start over (OpenOptions.scanned, #4400).
    */
-  static async previewBeforeOpen(dir: string): Promise<string | null> {
+  static async previewBeforeOpen(dir: string, keep?: KeptScan): Promise<string | null> {
     const there = (path: string) =>
       fs.lstat(path).then(
         () => true,
@@ -918,8 +929,9 @@ export class ProjectSession extends EventEmitter {
     if (themePinProblem({ site: { themeId }, themeLock: (lock ?? undefined) as Parameters<typeof themePinProblem>[0]['themeLock'] }))
       return 'its theme is not available here';
     try {
-      await assertKnownFormat(dir);
+      await assertKnownFormat(dir, keep?.reader());
     } catch (e) {
+      keep?.drop();
       return e instanceof ProjectFormatError ? 'it is in another project format' : 'its documents could not be read';
     }
     return null;
@@ -969,9 +981,9 @@ export class ProjectSession extends EventEmitter {
    * only for the open that follows the scan, which uses a text instead of reading its file again while the file's
    * stat is still that one (stillScanned).
    */
-  private scanned: Map<string, { text: string; stamp: string }> | null = null;
-  private scanReader(): DocReader {
-    return projectLocking.scanReader(this.host);
+  private scanned: Map<string, ScannedDoc> | null = null;
+  private scanReader(held?: Map<string, ScannedDoc> | null): DocReader {
+    return projectLocking.scanReader(this.host, held);
   }
   private stillScanned(): Promise<Map<string, string>> {
     return projectLocking.stillScanned(this.host);

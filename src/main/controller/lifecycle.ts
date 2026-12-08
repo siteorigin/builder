@@ -74,6 +74,7 @@ import {
   writeExportedSources
 } from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
 import { written } from '../project/save-error';
 import {
@@ -622,6 +623,11 @@ interface WarmRuntime {
   watch: NodeJS.Timeout | null;
   /** Its lock taken by another app (or its folder gone): it ends at once. */
   lost: () => void;
+  /**
+   * The texts its format scan read from settled files (#4400), for the open that takes its lease over to use rather than
+   * read those files again: handed to that open once, and dropped as soon as it ends otherwise.
+   */
+  scan: KeptScan | null;
 }
 
 /**
@@ -2183,7 +2189,8 @@ export class ProjectLifecycle {
       force: opts.force,
       preview,
       sweepLater: true,
-      ...(warm?.lease ? { lease: warm.lease } : {}),
+      // The texts its format scan read go with its lease, once: the open reads again whatever changed since.
+      ...(warm?.lease ? { lease: warm.lease, scanned: warm.scan?.take() ?? null } : {}),
       ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {})
     });
     let session: ProjectSession;
@@ -3167,7 +3174,8 @@ export class ProjectLifecycle {
       ending: null,
       expiry: null,
       watch: null,
-      lost: () => undefined
+      lost: () => undefined,
+      scan: null
     };
     warm.lost = () => {
       if (warm.adopted) return;
@@ -3235,7 +3243,11 @@ export class ProjectLifecycle {
     if (!live()) return;
     // Clearing them is the open's to do, once the project is this app's to edit.
     if (await componentPreviewsLeft(dir)) return skip('component previews an earlier run left are there');
-    const why = await ProjectSession.previewBeforeOpen(dir);
+    if (!live()) return;
+    // What its format scan reads is kept for an open that takes it over (#4400), so that open need not read it again.
+    const scan = new KeptScan();
+    warm.scan = scan;
+    const why = await ProjectSession.previewBeforeOpen(dir, scan);
     if (why) return skip(why);
     if (!live()) return;
     // Every one it replaced (however many) has exited, and any server stopped in this folder has, and let its lock go,
@@ -3332,6 +3344,9 @@ export class ProjectLifecycle {
     if (warm.expiry) clearTimeout(warm.expiry);
     if (warm.watch) clearInterval(warm.watch);
     warm.lease?.off('lock-lost', warm.lost);
+    // An open that took it over took its scan's texts already: nothing of them is held once it has ended.
+    warm.scan?.drop();
+    warm.scan = null;
     const dev = warm.dev;
     const lease = warm.lease;
     const ending = (async () => {
