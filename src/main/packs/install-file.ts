@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions } from '@catalogue/pack';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
-import { LIMITS, loadPackDir, Refused } from './loader';
+import { LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
 import { PACK_SIGNATURE } from './signing';
 import { asideName } from './install-recovery';
 
@@ -19,11 +19,19 @@ export interface InstallOptions {
    * installed release with the same ID: one of them is not installed, since it would never load.
    */
   committed?: ReadonlySet<string>;
+  /**
+   * The code that stays reviewed once the installed release of `id` is replaced (installed.ts reviewedWithout). An
+   * unsigned release that reuses code only the release it replaces brings is refused: once in place it would not load.
+   */
+  reviewedWithout?: (id: string) => ReadonlySet<string>;
   /** The version of the theme already installed, if any; an older release than it is refused. */
   installedVersion?: (id: string) => string | undefined;
   allowDowngrade?: boolean;
-  /** Why the theme cannot be replaced now (the open project uses it), or null. */
-  inUse?: (id: string) => string | null;
+  /**
+   * Why the theme cannot be replaced now (the open project uses it, or reuses code only the release being replaced
+   * brings), or null. `reviewed`: the code reviewed once the new release is in place, when `reviewedWithout` is given.
+   */
+  inUse?: (id: string, reviewed?: ReadonlySet<string>) => string | null;
 }
 
 /** Every file under `dir`, as paths relative to it with forward slashes. */
@@ -53,7 +61,7 @@ export async function installPackFile(
   reviewed: ReadonlySet<string>,
   opts: InstallOptions = {}
 ): Promise<InstallResult> {
-  const { committed, installedVersion, allowDowngrade = false, inUse } = opts;
+  const { committed, reviewedWithout, installedVersion, allowDowngrade = false, inUse } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -105,7 +113,14 @@ export async function installPackFile(
     // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
     const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...loaded.files.keys()].map((f) => f.toLowerCase()));
     for (const rel of await filesUnder(staged)) if (!listed.has(rel.toLowerCase())) await fs.rm(join(staged, rel), { force: true });
-    const busy = inUse?.(pack.id);
+    // What is reviewed once it is in place: the release it replaces no longer vouches for code, and a signed one does.
+    const after = reviewedWithout && new Set([...reviewedWithout(pack.id), ...(pack.firstParty ? packCode(pack) : [])]);
+    if (after && reusesBeyond(pack, after))
+      return {
+        ok: false,
+        message: `The theme was not installed: it reuses code that only the installed release of "${pack.id}" brings, which it would replace.`
+      };
+    const busy = inUse?.(pack.id, after);
     if (busy) return { ok: false, message: busy };
     const before = installedVersion?.(pack.id);
     if (before && !allowDowngrade && comparePackVersions(pack.version, before) < 0)

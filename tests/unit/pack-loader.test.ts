@@ -13,12 +13,12 @@ import { SITE_TYPES } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
-import { COMMERCIAL_THEME_LICENSE, loadPackDir, loadPacks, type PackRoot } from '../../src/main/packs/loader';
+import { COMMERCIAL_THEME_LICENSE, loadPackDir, loadPacks, reusesBeyond, type PackRoot } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
 import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
-import { loadInstalledPacks, packPreview, packRoots } from '../../src/main/packs/installed';
+import { loadInstalledPacks, packPreview, packRoots, reviewedWithout, shippedPackCode } from '../../src/main/packs/installed';
 import { devPackDirs, withoutInstalled } from '../../src/main/packs/dev-packs';
 import { defaultTheme, findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -2435,6 +2435,15 @@ describe('first-party releases (#4981)', () => {
     expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
       { dir: reuses, reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }
     ]);
+    // Not even on one of its components alone.
+    edit(reuses, (m) => {
+      for (const c of m.components) c.license = 'MIT';
+      m.license = 'MIT';
+      m.components.find((c) => c.kind === 'code')!.license = COMMERCIAL_THEME_LICENSE;
+    });
+    expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
+      { dir: reuses, reason: expect.stringMatching(/^Component .* has the license "LicenseRef-SiteOrigin-Commercial-1\.0"/) }
+    ]);
     // An unsigned release never decides what counts as reviewed: code of its own stays its own for every other one.
     const first = tmp();
     const own = await release(first, studio('aardvark'));
@@ -2524,13 +2533,18 @@ describe('first-party releases (#4981)', () => {
     const dir = signedFoundation(src);
     const other = newPackKeyPair();
     sign(dir, 'other-key', other.privateKey);
+    const unknown = await sopack(dir, 'foundation', join(tmp(), 'foundation.sopack'));
+    expect(await installPackFile(unknown, tmp(), new Set(codeOf(dir)))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/"other-key", which this version of SiteOrigin Builder does not trust/)
+    });
     expect((await loadPacks([user(src)])).refused).toEqual([
       { dir, reason: expect.stringMatching(/"other-key", which this version of SiteOrigin Builder does not trust/) }
     ]);
     // A key this app does not trust under the ID of one it does.
     sign(dir, 'test-key', other.privateKey);
     expect((await loadPacks([user(src)])).refused).toEqual([{ dir, reason: expect.stringMatching(/does not match the pack/) }]);
-    const file = await sopack(dir, 'foundation', join(src, 'foundation.sopack'));
+    const file = await sopack(dir, 'foundation', join(tmp(), 'foundation.sopack'));
     const themes = tmp();
     expect(await installPackFile(file, themes, new Set(codeOf(dir)))).toMatchObject({
       ok: false,
@@ -2565,6 +2579,9 @@ describe('first-party releases (#4981)', () => {
     ]);
     expect(loaded.refused).toEqual([{ dir: foundation, packId: 'foundation', reason: expect.stringMatching(/is used in its place/) }]);
     expect(loaded.shipped.has(own)).toBe(true);
+    // As the app loads its themes, which a file install is checked against.
+    await loadInstalledPacks(roots);
+    expect(shippedPackCode().has(own)).toBe(true);
     // A file install checks against the same code.
     const file = await sopack(copier, 'atelier', join(tmp(), 'atelier.sopack'));
     const themes = tmp();
@@ -2578,5 +2595,95 @@ describe('first-party releases (#4981)', () => {
     expect(broken.shipped.has(own)).toBe(false);
     expect(broken.refused.map((r) => r.dir)).toEqual([copier, foundation]);
     expect(broken.refused[0].reason).toMatch(/has code of its own/);
+  });
+
+  /** A release of `id` whose first component is code of its own, taking every property it declares. */
+  async function withCode(root: string, id: string): Promise<string> {
+    const dir = await release(root, studio(id));
+    edit(dir, (m) => {
+      const props = Object.keys(m.components[0].properties);
+      asCode(m, 0, `<script>\n  let { ${props.join(', ')} } = $props();\n</script>\n<p data-own="${id}">{${props[0] ?? "'Hello'"}}</p>\n`);
+    });
+    return dir;
+  }
+
+  it('never replaces a signed release with an unsigned one that reuses code only it brings, and says which themes need its code', async () => {
+    const themes = tmp();
+    // A signed theme with code of its own, and an unsigned one that reuses it and sorts before it.
+    const zebra = await withCode(themes, 'zebra');
+    sign(zebra);
+    const aardvark = await release(themes, studio('aardvark'));
+    edit(aardvark, (m) => asCode(m, 0, manifestOf(zebra).components[0].source!));
+    const catalogue = await loadInstalledPacks([bundledRoot(tmp()), user(themes)]);
+    expect(catalogue.packs.map((p) => [p.id, !!p.firstParty])).toEqual([
+      ['aardvark', false],
+      ['zebra', true]
+    ]);
+    // Its own unsigned copy, a newer release: it would replace the only release that vouches for its code.
+    const copy = join(tmp(), 'zebra');
+    cpSync(zebra, copy, { recursive: true });
+    rmSync(join(copy, PACK_SIGNATURE));
+    edit(copy, (m) => {
+      m.version = '1.0.1';
+      for (const c of m.components) c.provenance = { ...c.provenance!, packVersion: '1.0.1' };
+    });
+    const unsigned = await sopack(copy, 'zebra', join(tmp(), 'zebra.sopack'));
+    expect(await installPackFile(unsigned, themes, shippedPackCode(), { reviewedWithout })).toMatchObject({
+      ok: false,
+      message: 'The theme was not installed: it reuses code that only the installed release of "zebra" brings, which it would replace.'
+    });
+    expect(existsSync(join(themes, 'zebra', PACK_SIGNATURE))).toBe(true);
+    // Signed, the same release vouches for its own code, and the theme that reuses it is told nothing is lost.
+    sign(copy);
+    const signed = await sopack(copy, 'zebra', join(tmp(), 'zebra-signed.sopack'));
+    let after: ReadonlySet<string> | undefined;
+    const inUse = (_id: string, reviewed?: ReadonlySet<string>) => ((after = reviewed), null);
+    expect(await installPackFile(signed, themes, shippedPackCode(), { reviewedWithout, inUse })).toMatchObject({ ok: true, signed: true });
+    expect(reusesBeyond(findTheme('aardvark'), after!)).toBe(false);
+    // Removing it would leave the unsigned theme's code unreviewed; removing that one leaves the signed theme's alone.
+    expect(reusesBeyond(findTheme('aardvark'), reviewedWithout('zebra'))).toBe(true);
+    expect(reusesBeyond(findTheme('aardvark'), reviewedWithout('aardvark'))).toBe(false);
+    expect(reusesBeyond(findTheme('zebra'), new Set())).toBe(false);
+    // A signed release is still held to the code it declares.
+    edit(join(themes, 'zebra'), (m) => {
+      m.components[0].properties = { ...m.components[0].properties, extra: { type: 'string', label: 'Extra', default: '' } };
+    });
+    sign(join(themes, 'zebra'));
+    expect((await loadPacks([user(themes)])).refused.map((r) => r.reason)).toEqual([
+      expect.stringMatching(/has code of its own/),
+      expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/)
+    ]);
+  });
+
+  it('lets a signed release hold a SiteOrigin ID beside an unsigned release refused for it, or where the app’s own release does not load', async () => {
+    const ours = tmp();
+    signedFoundation(ours);
+    const theirs = tmp();
+    const impostor = await release(theirs, studio('foundation'));
+    for (const roots of [
+      [user(ours), user(theirs)],
+      [user(theirs), user(ours)]
+    ]) {
+      const { packs, refused } = await loadPacks(roots);
+      expect(packs.map((p) => [p.pack.id, p.pack.source, !!p.pack.signed])).toEqual([['foundation', 'user', true]]);
+      expect(refused).toEqual([
+        { dir: impostor, packId: 'foundation', reason: expect.stringMatching(/^"foundation" is the ID of a theme SiteOrigin publishes/) }
+      ]);
+    }
+    // The app's own folder claims its ID even when its release does not load: only a signed release takes it then.
+    const committed = tmp();
+    mkdirSync(join(committed, 'aurora'));
+    const mine = tmp();
+    const unsigned = await release(mine, studio('aurora'));
+    const loaded = await loadPacks([bundledRoot(committed), user(mine)]);
+    expect(loaded.packs).toEqual([]);
+    expect(loaded.refused.map((r) => [r.dir, r.reason])).toEqual([
+      [join(committed, 'aurora'), expect.any(String)],
+      [unsigned, expect.stringMatching(/^"aurora" is the ID of a theme SiteOrigin publishes/)]
+    ]);
+    sign(unsigned);
+    expect((await loadPacks([bundledRoot(committed), user(mine)])).packs.map((p) => [p.pack.id, p.pack.firstParty])).toEqual([
+      ['aurora', true]
+    ]);
   });
 });

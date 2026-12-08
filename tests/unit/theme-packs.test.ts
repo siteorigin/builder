@@ -381,6 +381,12 @@ describe('pinning an installed pack', () => {
     expect(
       themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version: '0.1.0' } } })
     ).toBeNull();
+    // Unless it is the very release the project recorded: one SiteOrigin signed and installed, committed here (#4981).
+    const { version, digest } = getTheme('foundation-alt');
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest } } })
+    ).toBeNull();
   });
 
   it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {

@@ -931,13 +931,21 @@ export interface FoundPack {
 }
 
 /** The code a release's components bring. */
-const codeOf = (pack: ThemePack): string[] => pack.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []));
+export const packCode = (pack: ThemePack): string[] => pack.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []));
+
+/**
+ * Whether `theme`, an unsigned installed release, reuses code `reviewed` does not hold: checked against it, it would be
+ * refused (checkComponents). Any other release brings code of its own, or none.
+ */
+export function reusesBeyond(theme: ThemePack | undefined, reviewed: ReadonlySet<string>): boolean {
+  return theme?.source === 'user' && !theme.signed && packCode(theme).some((code) => !reviewed.has(code));
+}
 
 /** Read and check one release folder of a scan, adding a first-party release's code to `reviewed` once all of it passes. */
 async function scanOne(dir: string, root: PackRoot, reviewed: Set<string>): Promise<FoundPack> {
   try {
     const loaded = await loadPackDir(dir, root, reviewed);
-    if (loaded.pack.firstParty) for (const code of codeOf(loaded.pack)) reviewed.add(code);
+    if (loaded.pack.firstParty) for (const code of packCode(loaded.pack)) reviewed.add(code);
     return { dir, root, loaded };
   } catch (e) {
     // The app is quitting: the scan stops, rather than calling every release left unreadable.
@@ -1022,9 +1030,11 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
   ]);
   // The app's own releases that loaded (in a checkout, those committed to it) take precedence over an installed one.
   const committed = new Set(found.flatMap((f) => (f.root.source === 'bundled' && f.loaded ? [f.loaded.pack.id] : [])));
+  // Two installed releases that could load claim one ID; an unsigned one refused for a reserved ID claims none.
   const userCount = new Map<string, number>();
   for (const f of found)
-    if (f.loaded && f.root.source === 'user') userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
+    if (f.loaded && f.root.source === 'user' && (f.loaded.pack.signed || !reserved.has(f.loaded.pack.id)))
+      userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
   // A release is in a folder named for its ID, so a development folder claims the ID it is named for, loaded or not: a
   // twin that failed its checks part way through a rebuild never lets the other one load in its place.
   const devClaims = new Map<string, number>();
@@ -1059,7 +1069,7 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
   }
   // The code of every first-party release that loaded (scanPacks reviewed it so), whichever release takes its ID: a
   // development release standing in for the app's own, or the app's own taking an installed one's.
-  const shipped = new Set(found.flatMap((f) => (f.loaded?.pack.firstParty ? codeOf(f.loaded.pack) : [])));
+  const shipped = new Set(found.flatMap((f) => (f.loaded?.pack.firstParty ? packCode(f.loaded.pack) : [])));
   // Then each development release: in the place of the release with its ID, or after the app's own packs.
   const added: LoadedPack[] = [];
   const shadowed: ThemePack[] = [];

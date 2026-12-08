@@ -103,8 +103,9 @@ export function themePinProblem(state: {
   if (lock?.digest && pack.source === 'dev')
     return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
   // A project made with an installed pack whose ID a theme that ships with the app now has: the built-in theme is
-  // another design under the same name, so it never stands in for the installed one.
-  if (lock?.digest && pack.source !== 'user')
+  // another design under the same name, so it never stands in for the installed one, unless it is that very release
+  // (#4981): a checkout's committed release of a SiteOrigin theme is byte for byte the signed release published from it.
+  if (lock?.digest && pack.source !== 'user' && pack.digest !== lock.digest)
     return `This project uses an installed theme "${id}" ${lock.version}, but SiteOrigin Builder now has a built-in theme with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))

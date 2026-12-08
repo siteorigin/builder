@@ -43,6 +43,7 @@ import type {
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
+import { findTheme, type ThemePack } from '@catalogue/index';
 import {
   PREVIEW_NODE_ID,
   previewCtx,
@@ -66,10 +67,12 @@ import {
   packRoots,
   preparePacks,
   shippedPackCode,
-  committedPackIds
+  committedPackIds,
+  reviewedWithout
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
+import { reusesBeyond } from './packs/loader';
 import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
@@ -436,6 +439,12 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
   const next = themeQueue.then(run, run);
   themeQueue = next.catch(() => undefined);
   return next;
+}
+
+/** The loaded theme the open project uses, if a project is open. */
+function openTheme(): ThemePack | undefined {
+  const id = controller.openThemeId();
+  return id ? findTheme(id) : undefined;
 }
 
 async function reloadPacks(): Promise<void> {
@@ -1707,10 +1716,16 @@ function registerIpc() {
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         committed: committedPackIds(),
+        reviewedWithout,
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
-        // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) =>
-          controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null
+        // The open project is pinned to its theme's release: replacing it under the project would stop it saving, and
+        // so would replacing the release whose code its theme reuses.
+        inUse: (id, reviewed) =>
+          controller.openThemeId() === id
+            ? 'The open project uses this theme. Open another project first, then install it.'
+            : reviewed && reusesBeyond(openTheme(), reviewed)
+              ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
+              : null
       });
       if (done.ok) await reloadPacks();
       return done;
@@ -1720,6 +1735,9 @@ function registerIpc() {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
     const open = controller.openThemeId();
     if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
+    // An unsigned theme that reuses this one's code would stop loading under the open project.
+    if (reusesBeyond(openTheme(), reviewedWithout(id)))
+      return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
     return themeChanges(async () => {
       const r = await removeInstalledPack(id, installedCatalogue().userDir);
       if (r.ok) await reloadPacks();
