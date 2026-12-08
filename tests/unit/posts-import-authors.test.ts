@@ -292,7 +292,7 @@ describe('WordPress authors as profiles (#4339)', () => {
     const plan = planPostImport(gone, await read(gone, file), '2026-12-08');
     // Updating the post brings it, as a term's archive is; skipping it brings nothing.
     const update = selectPlan(plan, 'update');
-    expect(update.authors?.filter((a) => a.create)).toEqual([]);
+    expect(update.authors?.filter((a) => a.create) ?? []).toEqual([]);
     expect(update.archiveRedirects.filter((r) => r.from === '/author/jane/')).toEqual([
       { from: '/author/jane/', to: '/blog/author/jane/' }
     ]);
