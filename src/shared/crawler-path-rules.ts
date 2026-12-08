@@ -8,6 +8,7 @@
 import { checkCrawlerPath, crawlerPathMatches, isWholeSitePattern } from './crawler-policy';
 import type { Checked } from './site-identity';
 import { routeUrl } from './routes';
+import { isShopifyHandle } from './shopify/connection';
 
 /** The ways a closed path is built: from a page or folder of the site, a piece of its addresses, or robots.txt's own pattern. */
 export const CRAWLER_PATH_MODES = ['folder', 'exact', 'starts', 'ends', 'contains', 'pattern'] as const;
@@ -150,21 +151,32 @@ export function crawlerPathMatchesRoutes(
       if (patterns.some((p) => crawlerPathMatches(p, address))) matched.push(r);
       continue;
     }
-    // A stand-in for a store's catalogue, whose pages only the store knows, is closed whole by a rule closing its folder
-    // or more, and in part by one that would close a page inside the folder: tried on the address the rule itself
-    // spells there, as a canonical page (one handle, ending in "/", with no query).
+    // A stand-in for a store's catalogue, whose pages only the store knows, is closed whole by a rule closing the pages of
+    // handles it can't have picked out, and in part by one that would close a page inside the folder: tried on the
+    // address the rule itself spells there, as a canonical page (one valid handle, ending in "/", with no query).
     const folder = r.route.slice(0, at + 1);
+    const handle = (c: string) => {
+      const part = c.slice(folder.length, -1);
+      try {
+        return isShopifyHandle(decodeURIComponent(part));
+      } catch {
+        return false;
+      }
+    };
     const inside = (p: string) =>
       [p, `${folder}${p.replace(/^\/\*\/?/, '')}`]
         .map((c) => c.replace(/\*/g, '').replace(/\$$/, ''))
         .filter((c) => !c.includes('?'))
         .map((c) => (c.endsWith('/') ? c : `${c}/`))
-        .some((c) => c.startsWith(folder) && /^[^/]+\/$/.test(c.slice(folder.length)) && crawlerPathMatches(p, c));
-    if (patterns.some((p) => crawlerPathMatches(p, address))) catalogue.push(r.title);
+        .some((c) => c.startsWith(folder) && /^[^/]+\/$/.test(c.slice(folder.length)) && handle(c) && crawlerPathMatches(p, c));
+    if (patterns.some((p) => SAMPLE_HANDLES.every((h) => crawlerPathMatches(p, `${folder}${h}/`)))) catalogue.push(r.title);
     else if (patterns.some(inside)) someCatalogue.push(r.title);
   }
   return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue };
 }
+
+/** Handles no rule picks out by chance: a rule closing both closes every page of the kind. */
+const SAMPLE_HANDLES = ['a', 'zq-7_x'];
 
 /** The part of a route standing for every product or collection of a store, whose handles only the store knows. */
 export const CATALOGUE_STAND_IN = '…';

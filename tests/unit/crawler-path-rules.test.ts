@@ -195,6 +195,10 @@ describe('crawlerRoutes', () => {
     // A product's page ends in "/" and has no query: a rule for files or queries never closes one.
     for (const p of ['/*.json$', '/*?q=']) expect(crawlerPathMatchesRoutes(p, routes)).toMatchObject({ catalogue: [], someCatalogue: [] });
     expect(crawlerPathMatchesRoutes('/*red', routes).someCatalogue).toEqual(['collections', 'products']);
+    // The stand-in itself is no handle, and neither is a file's name.
+    for (const p of ['/products/%E2%80%A6/$', '/products/.pdf/$'])
+      expect(crawlerPathMatchesRoutes(p, routes)).toMatchObject({ catalogue: [], someCatalogue: [] });
+    expect(crawlerPathMatchesRoutes('/products/*/$', routes).catalogue).toEqual(['products']);
     const choices = crawlerRouteChoices(routes);
     expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
     expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);
