@@ -437,8 +437,8 @@ window.addEventListener('message', (e) => {
     preview.last = m.payload as unknown as Report;
   }
   // As the canvas takes it: a revision only when it is a whole number.
-  if (m.type === 'revisionApplied' && Number.isSafeInteger(m.payload.revision))
-    preview.applied = Math.max(preview.applied, m.payload.revision);
+  const at: unknown = m.type === 'revisionApplied' ? m.payload.revision : undefined;
+  if (typeof at === 'number' && Number.isSafeInteger(at)) preview.applied = Math.max(preview.applied, at);
 });
 
 /** What a scenario's samples must still hold once the quiet window has passed, or null. */
