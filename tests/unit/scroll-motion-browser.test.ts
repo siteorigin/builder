@@ -48,7 +48,13 @@ function site(): ProjectState {
     styles: { base: { height: `${HEIGHT}px`, translateX: `${SHIFT.x}px`, translateY: `${SHIFT.y}px` } },
     scrollMotion: { preset: 'rise', distance: DISTANCE, start: 0, end: 100 }
   } as ElementNode;
-  home.nodes.n_after = { id: 'n_after', kind: 'element', tag: 'section', children: [], styles: { base: { minHeight: '200px' } } } as ElementNode;
+  home.nodes.n_after = {
+    id: 'n_after',
+    kind: 'element',
+    tag: 'section',
+    children: [],
+    styles: { base: { minHeight: '200px' } }
+  } as ElementNode;
   home.rootIds = ['n_top', 'n_rise', 'n_after', 'n_end'];
   return s;
 }

@@ -1620,7 +1620,10 @@ export const OPERATION_SCHEMAS = {
   'node.setScrollMotion': z
     .object({
       type: z.literal('node.setScrollMotion'),
-      owner: z.object({ kind: z.literal('page'), id: z.string().describe('Page ID.') }).strict().describe('The page the container is on.'),
+      owner: z
+        .object({ kind: z.literal('page'), id: z.string().describe('Page ID.') })
+        .strict()
+        .describe('The page the container is on.'),
       nodeId: z.string(),
       motion: z
         .object({

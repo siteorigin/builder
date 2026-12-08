@@ -1703,7 +1703,9 @@ export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollM
       'Only a container reached from the page’s top level through other containers can move with the scroll: not one inside a list, a slot or a section’s content.'
     );
   if (isAppearPreset(node.appear))
-    fail('This container already has an entrance. Clear its entrance (appear) first: a container rises with the scroll or enters once, not both.');
+    fail(
+      'This container already has an entrance. Clear its entrance (appear) first: a container rises with the scroll or enters once, not both.'
+    );
   const { preset, distance, start, end } = op.motion;
   node.scrollMotion = { preset, distance, start, end };
   return {};
@@ -2062,7 +2064,9 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         );
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
       if (isAppearPreset(a) && node.kind === 'element' && isScrollMotion(node.scrollMotion))
-        fail('This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.');
+        fail(
+          'This container rises with the scroll. Clear its scroll motion first: a container rises with the scroll or enters once, not both.'
+        );
       // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
       if (a === null) delete node.appear;

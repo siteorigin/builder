@@ -172,15 +172,18 @@ describe('setting scroll motion', () => {
     const entering = applyOperations(s, [setAppear(page(LANDING), section, 'fade')]).state;
     expect(refused(entering, setMotion(page(LANDING), section, RISE))).toMatch(/already has an entrance/);
     // A batch that would end with both is refused whole, the edit before it too.
-    expect(refused(s, setMotion(page(LANDING), inner, RISE), setMotion(page(LANDING), section, RISE), setAppear(page(LANDING), section, 'lift'))).toMatch(
-      /rises with the scroll/
-    );
+    expect(
+      refused(s, setMotion(page(LANDING), inner, RISE), setMotion(page(LANDING), section, RISE), setAppear(page(LANDING), section, 'lift'))
+    ).toMatch(/rises with the scroll/);
     // Turning a site's entrance off, and clearing either, always works; so does switching, one cleared first.
     expect(nodeOf(applyOperations(rising, [setAppear(page(LANDING), section, 'none')]).state, section).appear).toBe('none');
     const switched = applyOperations(rising, [setMotion(page(LANDING), section, null), setAppear(page(LANDING), section, 'lift')]).state;
     expect(nodeOf(switched, section)).toMatchObject({ appear: 'lift' });
     expect(nodeOf(switched, section).scrollMotion).toBeUndefined();
-    expect(nodeOf(applyOperations(entering, [setAppear(page(LANDING), section, null), setMotion(page(LANDING), section, RISE)]).state, section).scrollMotion).toEqual(RISE);
+    expect(
+      nodeOf(applyOperations(entering, [setAppear(page(LANDING), section, null), setMotion(page(LANDING), section, RISE)]).state, section)
+        .scrollMotion
+    ).toEqual(RISE);
     // A value edited by hand that does nothing is no rise to refuse an entrance for.
     const broken = structuredClone(s);
     nodeOf(broken, section).scrollMotion = { ...RISE, distance: 500 };
@@ -208,9 +211,14 @@ describe('the site’s stylesheet', () => {
     const { s, section, inner } = landing();
     const still = generateSiteCss(s);
     expect(still).not.toMatch(/scroll-rise|animation-timeline/);
-    const rising = applyOperations(s, [setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION), setMotion(page(LANDING), section, RISE)]).state;
+    const rising = applyOperations(s, [
+      setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION),
+      setMotion(page(LANDING), section, RISE)
+    ]).state;
     const css = generateSiteCss(rising);
-    expect(css).toContain('@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) and (animation-composition: add)');
+    expect(css).toContain(
+      '@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) and (animation-composition: add)'
+    );
     expect(css).toContain('@media screen and (prefers-reduced-motion: no-preference)');
     expect(css).toContain('from { translate: 0 var(--so-rise-distance, 0px); }');
     const rule = (id: string) => css.slice(css.indexOf(`.so-n-${id}:not(`), css.indexOf('}', css.indexOf(`.so-n-${id}:not(`)));
@@ -227,7 +235,10 @@ describe('the site’s stylesheet', () => {
     expect(css).not.toContain('data-so-editing');
     expect(generateSiteCss(rising, true)).toContain(`html:not([data-so-editing]) .so-n-${section}:not(`);
     // The same project writes the same rules, whatever order its edits came in.
-    const other = applyOperations(s, [setMotion(page(LANDING), section, RISE), setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION)]).state;
+    const other = applyOperations(s, [
+      setMotion(page(LANDING), section, RISE),
+      setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION)
+    ]).state;
     expect(generateSiteCss(other)).toBe(css);
   });
 
@@ -276,7 +287,10 @@ describe('a page served as plain HTML', () => {
   it('stays plain with a rising container: no script and no markup more, only the stylesheet’s rules', () => {
     const { s, section, inner } = landing();
     expect(staticPageIds(s)).toContain(LANDING);
-    const rising = applyOperations(s, [setMotion(page(LANDING), section, RISE), setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION)]).state;
+    const rising = applyOperations(s, [
+      setMotion(page(LANDING), section, RISE),
+      setMotion(page(LANDING), inner, DEFAULT_SCROLL_MOTION)
+    ]).state;
     expect(staticPageIds(rising)).toContain(LANDING);
     const before = generateProject(s);
     const after = generateProject(rising);
@@ -297,8 +311,9 @@ describe('in the project session', () => {
     const { s: start, section } = landing();
     const s = await ProjectSession.create(dir, start);
     const onDisk = () =>
-      (JSON.parse(readFileSync(join(dir, `siteorigin/pages/${LANDING}.json`), 'utf8')) as { nodes: Record<string, ElementNode> }).nodes[section]
-        .scrollMotion;
+      (JSON.parse(readFileSync(join(dir, `siteorigin/pages/${LANDING}.json`), 'utf8')) as { nodes: Record<string, ElementNode> }).nodes[
+        section
+      ].scrollMotion;
     expect((await s.apply({ operations: [setMotion(page(LANDING), section, RISE)] }, { label: 'Rise' })).ok).toBe(true);
     expect(onDisk()).toEqual(RISE);
     expect(s.historyInfo().undoLabel).toBe('Rise');

@@ -34,8 +34,7 @@ export const SCROLL_MOTION_DISTANCE = { min: 1, max: 64 } as const;
 export const DEFAULT_SCROLL_MOTION: Readonly<ScrollMotion> = { preset: 'rise', distance: 24, start: 0, end: 80 };
 
 const KEYS = ['preset', 'distance', 'start', 'end'];
-const whole = (v: unknown, min: number, max: number): v is number =>
-  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const whole = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 /** Why `v` is not a scroll motion, or null when it is one. */
 export function scrollMotionProblem(v: unknown): string | null {
