@@ -52,6 +52,7 @@ describe('requests answered before the theme packs are verified', () => {
     ).toEqual([
       'app:answerDeepLink',
       'app:buildDetails',
+      'app:editorLocale',
       'app:info',
       'app:openExternal',
       'app:quit',
