@@ -912,7 +912,8 @@ export function SpacingHandles({
           reach: (travel, zm, _stops, exact) => ratioDragValue(ratio, draggedSize(h0, travel * ratio.factor, zm, 1), exact),
           decls: (v) => sizeDecls(ratio.property, v),
           media: previewMedia(scope),
-          unchanged: (v) => sameShape(v.value, shownSpacing(state, t, shown, [ratio.property]), w0 / h0),
+          // Unchanged where it shows as tall as it was, or writes the shape stored (4/3 for 400/300).
+          unchanged: (v) => Math.abs(v.px - h0) < 0.5 || sameShape(v.value, shownSpacing(state, t, shown, [ratio.property]), NaN),
           text
         },
         // A quarter along from its left, as a height's edge is.

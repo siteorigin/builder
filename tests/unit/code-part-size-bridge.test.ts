@@ -94,7 +94,10 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(spacingOf(report)?.desc).toEqual(hero('media'));
     // A picture 300px wide, 225px tall: its own shape moves its bottom, its top holds.
     expect(report.layout.box).toMatchObject({ width: 300, height: 225 });
-    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top' });
+    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top', ratioShrinks: true });
+    // Another part, with nothing said of its size: not measured, though the last one was.
+    await send('track', { selected: hero('copy'), hovered: null });
+    expect((await lastReply('rects')).spacing).toBeNull();
     // A part laid out inline is still a picture with a size of its own.
     await send('track', { selected: hero('inline'), hovered: null, sizePart: true });
     expect((await lastReply('rects')).spacing).toMatchObject({ part: 'inline', layout: { box: { width: 120, height: 90 } } });
@@ -104,7 +107,9 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
       hovered: null,
       sizePart: true
     });
-    expect((await lastReply('rects')).spacing).toMatchObject({ part: 'card', partItem: 'p%2C1' });
+    const card = (await lastReply('rects')).spacing;
+    expect(card).toMatchObject({ part: 'card', partItem: 'p%2C1' });
+    expect(spacingOf(card)?.desc).toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p%2C1' });
     // Without the part, the editor's own sizePart says nothing.
     await send('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null, sizePart: true });
     expect((await lastReply('rects')).spacing).not.toHaveProperty('part');
@@ -116,6 +121,9 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     await send('spacingPreview', { drag: 'd', desc: hero('media'), media: null, decls: [['aspect-ratio', '1/1']] });
     // Not the same marker in content placed in its slot, nor another placement's part.
     expect(await heights('media', 'stray', 'other')).toEqual([300, 30, 30]);
+    // A part its author marked with data-so-part, found by the marker.
+    await send('spacingPreview', { drag: 'd', desc: hero('inline'), media: null, decls: [['aspect-ratio', '2/1']] });
+    expect(await heights('inline', 'media')).toEqual([60, 225]);
     await send('spacingPreview', { drag: 'd', desc: hero('copy'), media: null, decls: [['max-width', '100px']] });
     expect(await heights('media')).toEqual([225]);
     expect(await page.evaluate<number>(`Math.round(frames[0].document.getElementById('copy').getBoundingClientRect().width)`)).toBe(100);
@@ -137,6 +145,10 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     await send('spacingPreview', { drag: 'd', desc: hero('media'), media: null, decls: [['aspect-ratio', '1/1']] });
     const revision = await page.evaluate<number>(`window.replies.at(-1).revision`);
     await send('spacingPreview', { drag: 'd', handoff: revision });
+    // Until the page's stylesheet shows the saved shape, the preview stays.
+    await page.waitForTimeout(200);
+    expect(await page.evaluate<number>(`frames[0].document.querySelectorAll('style[data-so-spacing]').length`)).toBe(1);
+    expect(await heights('media')).toEqual([300]);
     // The page's own stylesheet now gives the part that shape: the preview steps aside for it.
     await page.evaluate(
       `(() => { const s = frames[0].document.createElement('style'); s.id = 'saved'; s.textContent = '.so-part--media{aspect-ratio:1/1}'; frames[0].document.head.appendChild(s); })()`

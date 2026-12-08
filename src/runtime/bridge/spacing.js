@@ -166,7 +166,7 @@ let tried = null;
 /** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
  *  however it ends (played again from script, a transition has a new one). */
 const awaited = new WeakSet();
-const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, shapeBy: null };
+const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, ratioShrinks: false, shapeBy: null };
 
 /** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
 const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
@@ -388,16 +388,20 @@ function shiftsOf(el, desc) {
     const ratio = () => {
       const [ex, ey] = cs.boxSizing === 'content-box' ? [inside('Left', 'Right'), inside('Top', 'Bottom')] : [0, 0];
       const [w, h] = [r0.width - ex, r0.height - ey];
-      if (!(w > 2) || !(h > 1)) return null;
+      if (!(w > 2) || !(h > 1)) return { rise: null, shrinks: false };
       const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
-      return both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
+      const shrink = shorter ? shaped(Math.max(shorter, 1 - h)) : undefined;
+      // Whether it showed shorter just as asked: what a box holds keeps it as tall as that, whatever its shape says.
+      return { rise: both(shrink, shaped(TRY)), shrinks: !!shrink?.exact };
     };
+    const ratioTry = ratio();
     return keep({
       width: across('width'),
       maxWidth: across('max-width'),
       height: down('height'),
       minHeight: down('min-height'),
-      ratio: ratio(),
+      ratio: ratioTry.rise,
+      ratioShrinks: ratioTry.shrinks,
       shapeBy: shapeBy()
     });
   } finally {
@@ -634,6 +638,7 @@ export function layoutReport(el, desc = null) {
     riseMin: rise(shifts.minHeight),
     // And as an aspect ratio of its own does, its width kept.
     riseRatio: rise(shifts.ratio),
+    ratioShrinks: !!shifts.ratioShrinks,
     // What keeps its shape as its width changes: `width` alone, a `ratio` written with it, or null for neither.
     shapeBy: shifts.shapeBy,
     autoHeight: autoHeight(el),

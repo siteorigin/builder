@@ -144,6 +144,8 @@ export interface FrameLayout {
     rise: SizeRise | null;
     riseMin: SizeRise | null;
     riseRatio: SizeRise | null;
+    /** Whether a shape of its own showed it shorter too: what it holds can keep it as tall as it is. */
+    ratioShrinks: boolean;
     autoHeight: boolean;
     minHeight: number | null;
     maxHeight: number | null;
@@ -255,6 +257,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
           rise: z.rise as SizeRise | null,
           riseMin: z.riseMin as SizeRise | null,
           riseRatio: z.riseRatio as SizeRise | null,
+          ratioShrinks: z.ratioShrinks === true,
           autoHeight: z.autoHeight === true,
           minHeight: z.minHeight as number | null,
           maxHeight: z.maxHeight as number | null,

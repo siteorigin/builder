@@ -581,7 +581,15 @@ export function planSizeHeight(
   const size = layout?.size;
   if (!layout || !size) return null;
   const fixed = !size.autoHeight || setsSize(shownSpacing(state, target, shown, ['height']));
-  const property = fixed || !target.offered.includes('minHeight') ? 'height' : 'minHeight';
+  // A height of its own sizes it, but only its min height can be written here (a code component's part that declares
+  // Min height alone, #4900): its min height grows it past that height, and never makes it shorter.
+  const grows =
+    fixed &&
+    !writable(target, scope, shown, 'height') &&
+    writable(target, scope, shown, 'minHeight') &&
+    size.riseMin !== null &&
+    target.offered.includes('minHeight');
+  const property = grows || (!fixed && target.offered.includes('minHeight')) ? 'minHeight' : 'height';
   if (!writable(target, scope, shown, property)) return null;
   // Which way its bottom goes as the page lays out the size this drag writes.
   const rise = property === 'minHeight' ? size.riseMin : size.rise;
@@ -597,7 +605,7 @@ export function planSizeHeight(
     label: STYLE_PROP_MAP[property]?.label ?? property,
     factor: rise === 'middle' ? 2 : 1,
     start,
-    floor: content ? start : null
+    floor: content || grows ? start : null
   };
 }
 
@@ -819,7 +827,7 @@ export interface RatioPlan {
  * Where a box's shape can be dragged by its bottom edge, writing its aspect ratio: for a box whose height its width and
  * a shape of its own give it (a code component's picture that declares Aspect ratio and no height, #4900), where the
  * page found a ratio of its own moves its bottom. Null where it offers no aspect ratio here, something set would keep
- * it where it is, its height has a handle of its own, or the page found its bottom holds.
+ * it where it is, the page found its bottom holds, or its limits hold it where it is.
  */
 export function planRatio(
   target: SpacingTarget,
@@ -835,12 +843,18 @@ export function planRatio(
   const w = layout.box.width - (size.content ? p.left + p.right + b.left + b.right : 0);
   const h = layout.box.height - (size.content ? p.top + p.bottom + b.top + b.bottom : 0);
   if (!(w > 0) || !(h > 0)) return null;
+  // Shorter only where the page found a shape of its own shows it shorter: what a box holds keeps it at least as tall
+  // as that (a ratio's automatic minimum), which its min height does not say. A limit the page works out from something
+  // else holds it where it is; with nowhere to go either way, there is no handle.
+  const least = size.ratioShrinks ? (size.minHeight ?? h) : h;
+  const most = size.unknownMaxHeight ? h : (size.maxHeight ?? Infinity);
+  if (least >= h - 0.5 && most <= h + 0.5) return null;
   return {
     property: 'aspectRatio',
     label: STYLE_PROP_MAP.aspectRatio?.label ?? 'Aspect ratio',
     factor: size.riseRatio === 'middle' ? 2 : 1,
     start: { w, h },
-    tall: { least: size.minHeight ?? h, most: size.unknownMaxHeight ? h : (size.maxHeight ?? Infinity) }
+    tall: { least, most }
   };
 }
 
