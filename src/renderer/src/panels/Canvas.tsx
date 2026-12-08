@@ -1650,6 +1650,8 @@ export function Canvas() {
     // Edits whose page went away (it crashed, or loaded again) without handing their text back: what was kept of it
     // is offered back (lib/canvas-drafts).
     const lost = editId === undefined ? [...pendingEdits.current.keys()] : [];
+    // One the page never began goes where it was asked to instead (Get started's heading, #4994).
+    const owed = editId === undefined ? [...pendingEdits.current.values()].filter((e) => !e.started && e.fallback) : [];
     if (editId === undefined) pendingEdits.current.clear();
     else pendingEdits.current.delete(editId);
     if (lost.length) releaseCanvasDrafts(lost);
@@ -1658,6 +1660,7 @@ export function Canvas() {
     markTypedEdits();
     // A reload of the host's preview waited for the edit (#766): its text is on its way to the host now.
     if (!inlineEdit.active && remoteReloadOwed.current) setTimeout(reloadRemoteFrame);
+    for (const e of owed) e.fallback!();
   }
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
@@ -1769,22 +1772,32 @@ export function Canvas() {
   }, [canvasRestore]); // eslint-disable-line react-hooks/exhaustive-deps
   /**
    * Get started's Rewrite the main heading (#4994): the heading's words, selected on the page to type over, once the
-   * frame shows its page in Edit and has caught up with the project. Another selection, another project or a newer
-   * request ends the wait; a frame that never gets there in a while, or a heading the page cannot edit there, goes to
-   * its field in the Inspector instead.
+   * frame shows its page in Edit and has caught up with the project. The author moving on ends the wait with nothing
+   * done: another selection or project, a dialog, focus taken somewhere else, a text edit begun, or a newer request. A
+   * frame that never gets there in a while, or a heading the page cannot edit there, goes to its field in the Inspector.
    */
   const headingWait = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   useEffect(() => {
     const stop = takeHeadingEdits((req) => {
       clearInterval(headingWait.current);
       const began = Date.now();
+      // Where focus was as it was asked for (the step's button): focus somewhere else since is the author's.
+      const from = document.activeElement;
       const finish = () => {
         clearInterval(headingWait.current);
         headingWait.current = undefined;
       };
       const tick = () => {
         const s = getState();
-        if (s.snapshot?.workspaceKey !== req.opening || !sameRef(s.selection, req.ref)) return finish();
+        const focus = document.activeElement;
+        if (
+          s.snapshot?.workspaceKey !== req.opening ||
+          !sameRef(s.selection, req.ref) ||
+          s.modal ||
+          inlineEdit.active ||
+          (focus !== from && !!focus && focus !== document.body && focus !== frameRef.current)
+        )
+          return finish();
         const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
         const there =
           req.ref.owner.kind === 'page' &&
@@ -1795,7 +1808,7 @@ export function Canvas() {
           !!frameAt.current &&
           samePath(frameAt.current, shown.route) &&
           !nav.current.request;
-        if (!readyNow.current || s.mode !== 'edit' || !there || pageBehind() || inlineEdit.active || canvasCovered(activeWorkspace(s))) {
+        if (!readyNow.current || s.mode !== 'edit' || !there || pageBehind() || canvasCovered(activeWorkspace(s))) {
           if (Date.now() - began < HEADING_WAIT_MS) return;
           finish();
           return req.fallback();

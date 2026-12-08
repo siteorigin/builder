@@ -10,7 +10,13 @@ import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 import { firstStepsStart, headingTarget, type FirstStepsRecord } from '@shared/first-steps';
 import { codeTextTarget, codeTextDesc } from '@shared/model';
-import { headingCodeText, headingRef, unwrittenHeading } from '../../src/renderer/src/lib/first-heading';
+import {
+  headingCodeText,
+  headingRef,
+  notePressOnHeading,
+  pressBeginsHeadingEdit,
+  unwrittenHeading
+} from '../../src/renderer/src/lib/first-heading';
 
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
@@ -33,6 +39,8 @@ describe('a new site’s main heading on the canvas', () => {
     );
     if (other) expect(unwrittenHeading(s, record, { ref, code: { ...code, prop: other } })).toBe(false);
     expect(unwrittenHeading(s, record, { ref })).toBe(false);
+    // Another section's heading.
+    expect(unwrittenHeading(s, record, { ref: { ...ref, nodeId: 'other' }, code: { ...code, nodeId: 'other' } })).toBe(false);
     // No Get started (a project that did not start from a kit), or the step already done.
     expect(unwrittenHeading(s, null, { ref, code })).toBe(false);
     const owner = { kind: 'page' as const, id: h.pageId };
@@ -56,5 +64,24 @@ describe('a new site’s main heading on the canvas', () => {
     expect(unwrittenHeading(state, record, { ref: headingRef(h) })).toBe(true);
     // The section around it is not the heading.
     expect(unwrittenHeading(state, record, { ref: { owner, instancePath: [], nodeId: 'n_sec' } })).toBe(false);
+  });
+
+  it('begins an edit from the first press on the heading only while the right panel waits, once per opening', () => {
+    const state = createStarterState('business', 'Harbour Lane Studio', false);
+    const record = recordOf(state);
+    const h = headingTarget(state)!;
+    const picked = { ref: headingRef(h), code: headingCodeText(state, h) };
+    const snap = { state, workspaceKey: 'w-press', readOnly: undefined };
+    // The right panel showing already (a wide window, or one the author opened): a press selects as always.
+    expect(pressBeginsHeadingEdit(snap, record, false, picked)).toBe(false);
+    // A read-only project, a list hidden for good, or no list at all.
+    expect(pressBeginsHeadingEdit({ ...snap, readOnly: { reason: 'Read only' } } as never, record, true, picked)).toBe(false);
+    expect(pressBeginsHeadingEdit(snap, { ...record, hidden: true }, true, picked)).toBe(false);
+    expect(pressBeginsHeadingEdit(snap, null, true, picked)).toBe(false);
+    expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(true);
+    // Taken: the next press in the same opening selects as any press does; another opening has its own.
+    notePressOnHeading('w-press');
+    expect(pressBeginsHeadingEdit(snap, record, true, picked)).toBe(false);
+    expect(pressBeginsHeadingEdit({ ...snap, workspaceKey: 'w-other' }, record, true, picked)).toBe(true);
   });
 });

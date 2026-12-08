@@ -53,6 +53,13 @@ await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.equal(await savedHeading(), original, 'the heading is as the starter wrote it'));
 await eventually(async () => assert.match(await count.innerText(), /0 of\s*\/?5/));
 
+step('the next press selects as any press does');
+await clickPreview(win, h1);
+await eventually(async () =>
+  assert.equal(await win.locator('.ov-chip .label').first().innerText(), 'Split hero', 'the press selects the section')
+);
+assert.equal(await h1.getAttribute('contenteditable'), null, 'and begins no edit');
+
 step('Get started selects the heading’s words on the page, to type over');
 await win.locator('.gs-step', { hasText: 'main heading' }).click();
 await eventually(async () => assert.equal(await h1.getAttribute('contenteditable'), 'plaintext-only', 'the heading is being edited'));

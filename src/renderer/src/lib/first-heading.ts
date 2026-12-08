@@ -6,6 +6,7 @@
  */
 import { firstStepsDone, headingTarget, type FirstStepsRecord } from '@shared/first-steps';
 import { codeTextDesc, codeTextTarget, type CodeTextTarget } from '@shared/model';
+import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 
 /** The heading Get started points at, as the canvas selects it: the section placing it, or the heading element itself. */
@@ -55,6 +56,31 @@ export function unwrittenHeading(
     !ref.partId &&
     !ref.itemPath?.length
   );
+}
+
+/** The opening whose first press on its heading has begun an edit: one press per opening does (pressBeginsHeadingEdit). */
+let pressed: string | null = null;
+
+/**
+ * Whether a press of the pointer on picked text begins its edit, with the caret where it landed (#4994): the new
+ * site's main heading, while Get started still shows and asks for it, in an opening whose right panel still waits for
+ * the first pick (`waiting`, #3765), the first such press only. That first press is what the Welcome screen promises;
+ * from the next one a press selects as it always has, the section first, so the author can still pick the section to
+ * style it. Never in a read-only project.
+ */
+export function pressBeginsHeadingEdit(
+  snap: Pick<ProjectSnapshot, 'state' | 'workspaceKey' | 'readOnly'> | null,
+  record: FirstStepsRecord | null,
+  waiting: boolean,
+  picked: { ref: ElementRef; code?: CodeTextTarget | null }
+): boolean {
+  if (!snap || snap.readOnly || !waiting || !record || record.hidden || pressed === snap.workspaceKey) return false;
+  return unwrittenHeading(snap.state, record, picked);
+}
+
+/** The press on the heading in `opening` has been taken: the next one selects as any press does. */
+export function notePressOnHeading(opening: string) {
+  pressed = opening;
 }
 
 /**

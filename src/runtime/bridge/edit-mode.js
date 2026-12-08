@@ -158,8 +158,9 @@ export function installEditMode() {
       const pointer = e.isTrusted && !!e.pointerType;
       // A press on text: where it landed, so an edit the editor begins for it (a new site's main heading, #4994) puts the
       // caret there, and the marked text under it, as a double-click names it.
+      // Every press replaces the last one's, off text too: an answer to an earlier press begins nothing.
       const at = pointer ? textAt(e.clientX, e.clientY) : null;
-      if (at) bridge.clickHit = { id: String(++hitCount), target: new WeakRef(target), at, click: true };
+      bridge.clickHit = at ? { id: String(++hitCount), target: new WeakRef(target), at, click: true } : null;
       const bind = pointer ? textBindAt(target) : null;
       send('select', {
         chain: chainFrom(target, true),

@@ -88,8 +88,8 @@ import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
-import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
-import { unwrittenHeading } from '../../lib/first-heading';
+import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
+import { notePressOnHeading, pressBeginsHeadingEdit } from '../../lib/first-heading';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
@@ -958,12 +958,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const chain = chainOf(p.chain);
           // The text a press of the pointer landed on, when a double-click there would type into it.
           const text = p.pointer === true ? inlineTextAt(chain, p.bind) : null;
-          // A new site's main heading, not yet rewritten (#4994): the press puts the caret where it landed, as the
-          // Welcome screen promises, with the heading selected as a double-click selects it. Not for a press held for the
-          // page to catch up, whose place in the text may have moved, nor one that adds to the selection. A second press
-          // before the page began the edit asks again: the page answers only the latest press (or double-click).
+          // The first press on a new site's main heading, not yet rewritten, while the right panel waits for the first
+          // pick (#4994): the press puts the caret where it landed, as the Welcome screen promises, with the heading
+          // selected as a double-click selects it. Not for a press held for the page to catch up, whose place in the text
+          // may have moved, nor one that adds to the selection. The page answers only its latest press (or double-click).
           const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
-          if (text && hit && !held && !p.alt && !p.meta && unwrittenHeading(st, s.firstSteps, text)) {
+          if (text && hit && !held && !p.alt && !p.meta && pressBeginsHeadingEdit(s.snapshot, s.firstSteps, pickOpensDock(s), text)) {
+            notePressOnHeading(s.snapshot!.workspaceKey);
             selectOnPage(text.ref);
             const panel = canvasPickPanel(getState());
             if (panel) setState(panel);
