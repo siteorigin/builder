@@ -52,13 +52,22 @@ const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
 /**
- * The records of a definition whose members' order is part of what it says: the order the editor offers its
- * properties, a list's fields, its parts, slots and UI state in, and its variant axes and options (a later one's styles
- * win). Everything else may be written in any order (#4613).
+ * Whether the record at `path` in a definition is one whose members' order is part of what it says: its properties
+ * and a list's or object's fields under one (the order the editor offers them in), its parts, slots and UI state, and
+ * its variant axes and each one's options (a later one's styles win). Found by where it is, never by its name alone: a
+ * property may be called `fields` or `options` (#4613). Everything else may be written in any order.
  */
-const ORDERED_RECORDS: ReadonlySet<string> = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
-/** A definition as JSON that is the same however its keys were written, but for the order of ORDERED_RECORDS. */
-const orderlessJson = (def: ComponentDefinition): string => orderless(def, ORDERED_RECORDS);
+export function definitionKeepsOrder(path: readonly string[]): boolean {
+  const [top] = path;
+  if (path.length === 1) return ['properties', 'parts', 'slots', 'state', 'variantAxes'].includes(top);
+  if (top === 'variantAxes') return path.length === 3 && path[2] === 'options';
+  // properties.<id>.fields, properties.<id>.fields.<id>.fields, and so on.
+  if (top !== 'properties' || path.length % 2 === 0) return false;
+  for (let i = 2; i < path.length; i += 2) if (path[i] !== 'fields') return false;
+  return true;
+}
+/** A definition as JSON that is the same however its keys were written, but for the order of the records above. */
+const orderlessJson = (def: ComponentDefinition): string => orderless(def, definitionKeepsOrder);
 
 /** Whether `def` is exactly `shipped`, as installing it copies it into a project: its code, properties and everything else. */
 function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {

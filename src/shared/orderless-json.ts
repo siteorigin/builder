@@ -1,18 +1,22 @@
 /**
  * JSON for comparing documents that may have been written with their keys in another order (#4613): every object's
- * keys sorted, so the same value written two ways gives the same text. Arrays keep their order, and so does every
- * record found under a key named in `ordered`, where the order of its members is part of what it says (a component's
- * properties, the order the editor offers them in, say); their values are sorted inside all the same.
+ * keys sorted, so the same value written two ways gives the same text. Arrays keep their order, and so does each
+ * record `keepsOrder` names by its path from the root (its keys, or an array's indexes), where the order of its members
+ * is part of what it says (a component's properties, the order the editor offers them in, say); the values in it are
+ * sorted all the same.
  */
-export function orderlessJson(value: unknown, ordered: ReadonlySet<string> = NONE): string {
-  return JSON.stringify(value, function (key, v: unknown) {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
-    // The array's own index keys name no record: only an object's member key keeps its value's order.
-    if (ordered.has(key) && !Array.isArray(this)) return v;
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(v).sort()) Object.defineProperty(out, k, { value: (v as Record<string, unknown>)[k], enumerable: true });
-    return out;
-  });
+export function orderlessJson(value: unknown, keepsOrder: (path: readonly string[]) => boolean = () => false): string {
+  return JSON.stringify(sorted(value, [], keepsOrder));
 }
 
-const NONE: ReadonlySet<string> = new Set();
+function sorted(value: unknown, path: string[], keepsOrder: (path: readonly string[]) => boolean): unknown {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v, i) => sorted(v, [...path, String(i)], keepsOrder));
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (!keepsOrder(path)) keys.sort();
+  const out: Record<string, unknown> = {};
+  // Defined, not assigned, so a member named __proto__ stays a member.
+  for (const k of keys) Object.defineProperty(out, k, { value: sorted(record[k], [...path, k], keepsOrder), enumerable: true });
+  return out;
+}

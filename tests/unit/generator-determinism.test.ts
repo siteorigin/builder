@@ -9,6 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
+import { definitionKeepsOrder } from '@engine/shipped-copy';
 import { FIXTURES, fixtureState } from '../../scripts/perf/fixtures';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -17,18 +18,19 @@ const created = (s: ProjectState, o: Record<string, unknown>) => applyOperations
 
 /**
  * Records whose key order is part of what the project says, so a reordering is a different project, not the same one
- * written another way. In a component's definition: its properties, a list's fields, its parts, slots and UI state (the
- * order the editor offers them in) and its variant axes and options (a later one's styles win). In a collection's
- * settings: its fields (a card's facts follow them), its taxonomies and their terms (the order they are offered and
- * archived in). The same names elsewhere are lookups whose order means nothing, an entry's terms among them.
+ * written another way: in a component's definition, those definitionKeepsOrder names (its properties and their fields,
+ * the order the editor offers them in; its variant axes, where a later one's styles win); in a collection's settings,
+ * its fields (a card's facts follow them) and its taxonomies and their terms (the order they are offered and archived
+ * in). Everything else is a lookup whose order means nothing, an entry's terms among them.
  */
-const DEFINITION_ORDERED = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
-const SETTINGS_ORDERED = new Set(['fields', 'taxonomies', 'terms']);
 const keepsOrder = (path: readonly string[]): boolean => {
-  const key = path[path.length - 1];
-  if (path[0] === 'components' && path.length > 2) return DEFINITION_ORDERED.has(key);
-  if (path[0] === 'collections' && path[2] === 'settings' && path.length > 3) return SETTINGS_ORDERED.has(key);
-  return false;
+  if (path[0] === 'components' && path.length > 2) return definitionKeepsOrder(path.slice(2));
+  if (path[0] !== 'collections' || path[2] !== 'settings') return false;
+  const rest = path.slice(3);
+  return (
+    (rest.length === 1 && (rest[0] === 'fields' || rest[0] === 'taxonomies')) ||
+    (rest.length === 3 && rest[0] === 'taxonomies' && rest[2] === 'terms')
+  );
 };
 
 /**
@@ -172,6 +174,10 @@ describe('generator determinism (#4613)', () => {
     expect(paths).toContain('src/routes/fr/a-propos/+page.svelte');
     expect(paths).toContain('src/routes/events/+page.svelte');
     expect(paths).toContain('src/routes/old-about/+page.svelte');
+    expect(paths).toContain('src/routes/2024/first-post/+page.svelte');
+    expect(paths).toContain('src/routes/whats-on/+page.svelte');
+    // What the generator gives only a bundled section it recognises: the Contact page's FAQ as structured data.
+    expect(files.get('src/routes/contact/+page.svelte')).toContain('FAQPage');
     const blog = `src/routes${site.collections.posts.settings.route}`;
     expect(paths.filter((p) => p.startsWith(blog) && p.endsWith('/+page.svelte')).length).toBeGreaterThan(4);
     // The custom tokens, as CSS variables.
@@ -180,6 +186,8 @@ describe('generator determinism (#4613)', () => {
     // The editor's variant is marked for it, and the exported one is not.
     const dev = inZone('UTC', () => generateProject(copyOf(site), { instrument: true }));
     expect([...dev.values()].some((f) => f.includes('data-so-node='))).toBe(true);
+    // And the editor's cue for the gallery's empty list.
+    expect(dev.get('src/lib/siteorigin/generated/foundation-media-gallery.svelte')).toContain("empty list's placeholder");
     expect([...files.values()].some((f) => f.includes('data-so-node='))).toBe(false);
   });
 

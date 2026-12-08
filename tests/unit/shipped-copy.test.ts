@@ -16,6 +16,7 @@ import {
   bundledClippedPictures,
   bundledPaint,
   bundledRendering,
+  definitionKeepsOrder,
   unmarkedSource,
   SHIPPED_ONCE_SLOTS,
   rendersAsShipped,
@@ -789,19 +790,19 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
 });
 
 describe('a section as a publication carries it', () => {
-  it('is read as shipped whatever order its keys were written in, but not with its fields in another order (#4613)', async () => {
+  it('is read as shipped whatever order its keys were written in, but not with its fields or parts in another order (#4613)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     // Every object's keys the other way round, but for the records whose order the editor shows.
-    const ordered = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
-    const reversed = <T>(v: T, keep = false): T =>
+    const reversed = <T>(v: T, path: string[] = []): T =>
       Array.isArray(v)
-        ? (v.map((x) => reversed(x)) as T)
+        ? (v.map((x, i) => reversed(x, [...path, String(i)])) as T)
         : v && typeof v === 'object'
           ? (Object.fromEntries(
-              (keep ? Object.entries(v) : Object.entries(v).reverse()).map(([k, x]) => [k, reversed(x, ordered.has(k))])
+              (definitionKeepsOrder(path) ? Object.entries(v) : Object.entries(v).reverse()).map(([k, x]) => [k, reversed(x, [...path, k])])
             ) as T)
           : v;
-    const gallery = findTheme('foundation')!.components.find((c) => c.componentId === 'media.gallery')!;
+    const foundation = findTheme('foundation')!.components;
+    const gallery = foundation.find((c) => c.componentId === 'media.gallery')!;
     const turned = reversed(gallery);
     expect(Object.keys(turned)).toEqual(Object.keys(gallery).reverse());
     expect(rendersAsShipped(turned)).toBe(true);
@@ -821,6 +822,21 @@ describe('a section as a publication carries it', () => {
     } as ComponentDefinition;
     expect(bundledRendering(reordered)).toBeUndefined();
     expect(shippedHashes({ components: { [gallery.id]: reordered } })).toEqual({});
+    // Nor with its parts in another order.
+    const hero = foundation.find((c) => c.componentId === 'hero.split')!;
+    expect(Object.keys(hero.parts).length).toBeGreaterThan(1);
+    expect(bundledRendering(reversed(hero))).toBe(hero);
+    expect(bundledRendering({ ...hero, parts: Object.fromEntries(Object.entries(hero.parts).reverse()) })).toBeUndefined();
+    // A property called `fields` is a property like any other: the order of what it says of itself means nothing.
+    const form = foundation.find((c) => c.componentId === 'contact.form')!;
+    const own = form.properties.fields as unknown as Record<string, unknown>;
+    expect(Object.keys(own).length).toBeGreaterThan(1);
+    const written = {
+      ...form,
+      properties: { ...form.properties, fields: Object.fromEntries(Object.entries(own).reverse()) }
+    } as ComponentDefinition;
+    expect(bundledRendering(written)).toBe(form);
+    expect(bundledRendering(reversed(form))).toBe(form);
   });
 
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
