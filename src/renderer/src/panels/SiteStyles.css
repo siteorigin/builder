@@ -826,6 +826,85 @@
     display: block;
     font-weight: 500;
   }
+  /* A kind's own row: its whole group let in, kept out, or left to the preset. */
+  .crawler-group-row .ss-group-label {
+    padding: 0;
+  }
+  /* A choice made for a crawler or a group rather than inherited stands out from the quiet inherited rows. */
+  .crawler-row.overridden {
+    box-shadow: inset 2px 0 0 var(--accent);
+    padding-left: 8px;
+  }
+  .crawler-row.overridden .crawler-outcome {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .crawler-outcome-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+  }
+  .crawler-reset {
+    padding-block: 0;
+    min-height: 20px;
+  }
+  /* Closed paths: one rule to a row, what it closes in words over its pattern and how many pages it reaches. */
+  .crawler-paths {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .crawler-path-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .crawler-path {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .crawler-path-pattern {
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .crawler-path-reach,
+  .crawler-path-draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    font-size: 12px;
+  }
+  .crawler-path-draft code {
+    overflow-wrap: anywhere;
+  }
+  .crawler-path-count {
+    color: var(--text-2);
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+    cursor: default;
+  }
+  .crawler-path-store {
+    color: var(--text-3);
+  }
+  .crawler-path-over {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .crawler-path-add {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+  }
   .code-view.crawler-preview {
     height: auto;
     max-height: 320px;

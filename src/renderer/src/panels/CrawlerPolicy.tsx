@@ -1,33 +1,50 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ProjectState } from '@shared/types';
 import {
   checkCrawlerPathLines,
   checkCrawlerTokenLines,
+  crawlerAction,
+  CRAWLER_LIMITS,
   crawlerRules,
+  CRAWLER_KINDS,
   CRAWLER_PRESET_LABELS,
   CRAWLER_PRESETS,
   FIXED_CRAWLER_PRESETS,
   foldToken,
+  groupPresetAction,
   KNOWN_CRAWLERS,
   knownCrawler,
   NOAI_META,
   patchCrawlerPolicy,
   patchedCrawlerRules,
-  presetAction,
   siteMount,
   siteRobotsTxt,
   type CrawlerAction,
+  type CrawlerActionSource,
   type CrawlerKind,
   type CrawlerPolicyPatch,
   type CrawlerPreset,
   type CrawlerRules,
   type FixedCrawlerPreset
 } from '@shared/crawler-policy';
+import {
+  crawlerPathMatchesRoutes,
+  crawlerPathPatterns,
+  crawlerRouteChoices,
+  CRAWLER_PATH_MODE_LABELS,
+  CRAWLER_PATH_MODE_PLACEHOLDERS,
+  CRAWLER_PATH_MODES,
+  describeCrawlerPath,
+  type CrawlerPathMode,
+  type CrawlerRoute
+} from '@shared/crawler-path-rules';
 import { publicUrl } from '@shared/public-url';
 import type { Checked } from '@shared/site-identity';
 import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
-import { useStore } from '../store';
+import { Tooltip } from '../components/Tooltip';
+import { commitDraft, useStore } from '../store';
 import { revealSiteSection } from '../lib/site-settings';
+import { crawlerRoutes } from '../lib/crawler-routes';
 
 const PRESET_HINTS: Record<CrawlerPreset, string> = {
   'allow-all': 'Every crawler may read every page: search engines, AI search engines and AI training crawlers alike.',
@@ -44,8 +61,13 @@ const KIND_LABELS: Record<CrawlerKind, string> = {
   'ai-assistant': 'AI assistants',
   'ai-training': 'AI training'
 };
-const KINDS: readonly CrawlerKind[] = ['search', 'ai-search', 'ai-assistant', 'ai-training'];
 const ACTION_LABELS: Record<CrawlerAction, string> = { allow: 'Allowed', disallow: 'Blocked' };
+/** What a crawler's row says of where its answer comes from, after Allowed or Blocked. */
+const SOURCE_WORDS: Record<CrawlerActionSource, string> = { own: ' here', group: ' with its group', preset: ' by the preset' };
+const isAction = (v: string): v is CrawlerAction => v === 'allow' || v === 'disallow';
+const isMode = (v: string): v is CrawlerPathMode => (CRAWLER_PATH_MODES as readonly string[]).includes(v);
+/** The most addresses a closed path's tooltip names before saying how many more it closes. */
+const LISTED_ROUTES = 12;
 
 const isPreset = (v: string): v is CrawlerPreset => (CRAWLER_PRESETS as readonly string[]).includes(v);
 const isFixed = (v: string): v is FixedCrawlerPreset => (FIXED_CRAWLER_PRESETS as readonly string[]).includes(v);
@@ -123,6 +145,275 @@ function CheckedLines({
   );
 }
 
+/** The addresses a closed path keeps crawlers off, for its tooltip: the first few, then how many more. */
+function routeList(routes: readonly CrawlerRoute[]): string {
+  const shown = routes.slice(0, LISTED_ROUTES).map((r) => r.route);
+  const more = routes.length - shown.length;
+  return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
+}
+
+const pages = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
+
+/** What a closed path does to the website's pages: how many it closes, named in a tooltip, and what to look out for. */
+function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesRoutes>; id: string }) {
+  const { matched, noindex, catalogue, someCatalogue, others } = reach;
+  // The store's products and collections are told by kind, all or some: their pages are known only to the store.
+  const store = [...catalogue.map((kind) => `the store’s ${kind}`), ...someCatalogue.map((kind) => `some of the store’s ${kind}`)].join(
+    ' and '
+  );
+  return (
+    <div className="crawler-path-reach" id={id}>
+      {matched.length ? (
+        <>
+          <Tooltip state={routeList(matched)}>
+            <span className="crawler-path-count" tabIndex={0}>
+              Closes {pages(matched.length)}
+            </span>
+          </Tooltip>
+          {store && <span className="crawler-path-store">and {store}</span>}
+        </>
+      ) : store ? (
+        <span className="crawler-path-store">Closes {store}</span>
+      ) : others ? (
+        <span className="crawler-path-store">
+          {others === 'query'
+            ? 'Closes no page of the site, only addresses with that query'
+            : 'Closes no page of the site, only addresses of files such as downloads'}
+        </span>
+      ) : (
+        <span className="field-warning">Matches no page of the site</span>
+      )}
+      {noindex.length > 0 && (
+        <span className="field-warning">
+          {noindex.length === matched.length ? (matched.length === 1 ? 'It is' : 'All are') : `${noindex.length} are`} hidden from search
+          engines already: closed, crawlers can’t read that, and may still list the address
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Custom's closed paths, one rule to a row: what it closes in words, its robots.txt pattern, and how many of the
+ * website's pages it keeps crawlers off. A rule is added from a page or folder of the site, a piece of its addresses,
+ * or robots.txt's own pattern, and shows what it would close before it is added. Each change saves the whole list
+ * the panel shows, checked against the policy it would leave, and is written only while the list still holds what the
+ * panel showed (commitDraft, tentative: never held), so one changed elsewhere meanwhile is never written over, and the
+ * author is told nothing was saved. One change at a time: Add and Remove wait while a save is on its way, until it is
+ * refused or the list shows it, so no change is ever built on a list another is replacing. While the AI works the
+ * change is refused, as every other control of the section is.
+ */
+function ClosedPaths({
+  paths,
+  routes,
+  toPatch,
+  onSave
+}: {
+  paths: readonly string[];
+  routes: readonly CrawlerRoute[];
+  toPatch: (list: string[]) => Checked<CrawlerPolicyPatch>;
+  onSave: (patch: CrawlerPolicyPatch) => unknown;
+}) {
+  const uid = useId();
+  const shownSnapshot = useStore((s) => s.snapshot ?? null);
+  const [mode, setMode] = useState<CrawlerPathMode>('folder');
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  // The rule just added, with the text it was added from: that text is cleared once the saved list has the rule, and
+  // kept when the save was refused or the author has typed on since.
+  const adding = useRef<{ patterns: string[]; text: string; mode: CrawlerPathMode } | null>(null);
+  // The kind of rule chosen now, for a save that lands after the author has moved on.
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // The save on its way: the list it was made from, and once it is answered whether it was applied and the revision it
+  // made. Add and Remove wait until it is refused, or applied and the panel shows that revision (or, when no revision is
+  // told, another list).
+  const [saving, setSaving] = useState<{ id: number; from: string; answered: boolean; applied: boolean; revision?: number } | null>(null);
+  const saves = useRef(0);
+  const shownKey = paths.join('\n');
+  const shownRevision = shownSnapshot?.revision;
+  const landed = (s: NonNullable<typeof saving>) =>
+    s.revision !== undefined && shownRevision !== undefined ? shownRevision >= s.revision : s.from !== shownKey;
+  const busy = !!saving && !(saving.answered && (!saving.applied || landed(saving)));
+  // A save done with is let go, so a list put back as it was (an Undo) never waits on it again.
+  useEffect(() => {
+    if (saving && !busy) setSaving(null);
+  }, [saving, busy]);
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  useEffect(() => {
+    const was = adding.current;
+    if (was && was.patterns.every((p) => paths.includes(p))) {
+      adding.current = null;
+      if (modeRef.current === was.mode) setText((t) => (t === was.text ? '' : t));
+    }
+  }, [paths]);
+  const choices = useMemo(() => crawlerRouteChoices(routes), [routes]);
+  // Each saved rule's reach, worked out once per list and set of pages rather than on every keystroke.
+  const reaches = useMemo(() => new Map(paths.map((p) => [p, crawlerPathMatchesRoutes(p, routes)])), [paths, routes]);
+  const suggestions = mode === 'folder' ? choices.folders : mode === 'exact' || mode === 'starts' ? choices.pages : [];
+  const built = text.trim() ? crawlerPathPatterns(mode, text) : null;
+  // The rule being typed, by its patterns, so its reach is worked out again only when they change.
+  const builtKey = built?.ok ? built.value.join('\n') : '';
+  const draftReach = useMemo(() => (builtKey ? crawlerPathMatchesRoutes(builtKey.split('\n'), routes) : null), [builtKey, routes]);
+  const shown = problem ?? (built && !built.ok ? built.message : null);
+  const send = (list: string[]): boolean => {
+    if (busy) return false;
+    const patch = toPatch(list);
+    if (!patch.ok) {
+      setProblem(patch.message);
+      return false;
+    }
+    setProblem(null);
+    // While the AI works a gesture is refused with the reason. Otherwise it is written only cleanly: never held, where a
+    // second change would replace it, and the author hears when it was not saved.
+    const sent = aiBusy
+      ? onSave(patch.value)
+      : commitDraft(shownSnapshot, () => onSave(patch.value), null, {
+          tentative: true,
+          refused: () =>
+            setProblem('That change may not have been saved: look at the closed paths again, and make it once more if it is missing.')
+        });
+    const id = ++saves.current;
+    setSaving({ id, from: shownKey, answered: false, applied: false });
+    const answer = (applied: boolean, revision?: number) =>
+      setSaving((now) => (now?.id === id ? { ...now, answered: true, applied, revision } : now));
+    void Promise.resolve(sent).then(
+      (r) => {
+        // A result that says it was not applied (ok: false) is a refusal too.
+        const refused = r === null || r === false || (typeof r === 'object' && (r as { ok?: unknown }).ok === false);
+        const revision = typeof r === 'object' && r ? (r as { revision?: unknown }).revision : undefined;
+        answer(!refused, typeof revision === 'number' ? revision : undefined);
+      },
+      () => answer(false)
+    );
+    return true;
+  };
+  const add = () => {
+    if (busy) return;
+    const rule = built ?? crawlerPathPatterns(mode, text);
+    if (!rule.ok) return setProblem(rule.message);
+    const fresh = rule.value.filter((p) => !paths.includes(p));
+    if (!fresh.length) return setProblem(`${rule.value.join(' and ')} ${rule.value.length > 1 ? 'are' : 'is'} closed already.`);
+    if (send([...paths, ...fresh])) adding.current = { patterns: fresh, text, mode };
+  };
+  const inputId = 'site-crawler-path-text';
+  return (
+    <Field
+      label="Closed paths"
+      info="Paths of the site no crawler may fetch, from the site’s root: a folder closes everything inside it, Ends with .pdf every address ending in .pdf. Pages hidden from search engines need none: they already say so, and a crawler kept off can’t read it."
+    >
+      <div className="crawler-paths" id="site-crawler-paths">
+        {paths.length > 0 && (
+          <ul className="crawler-path-list" aria-label="Closed paths">
+            {paths.map((p, i) => (
+              <li key={p} className="crawler-path">
+                <div className="crawler-path-text">
+                  <div className="ss-name">{describeCrawlerPath(p)}</div>
+                  <code className="crawler-path-pattern">{p}</code>
+                  <PathReach reach={reaches.get(p)!} id={`${uid}-reach-${i}`} />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label={`Remove ${p}`}
+                  aria-describedby={`${uid}-reach-${i}`}
+                  aria-disabled={busy || undefined}
+                  onClick={() => send(paths.filter((x) => x !== p))}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {paths.length > CRAWLER_LIMITS.paths && (
+          <div className="crawler-path-over">
+            <span className="field-warning">
+              {paths.length} paths, more than the {CRAWLER_LIMITS.paths} a policy keeps: remove them all, then add back those you need
+            </span>
+            <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={() => send([])}>
+              Remove all
+            </button>
+          </div>
+        )}
+        <div className="crawler-path-add" role="group" aria-label="Add a closed path">
+          <select
+            id="site-crawler-path-mode"
+            className="select"
+            aria-label="Kind of rule"
+            value={mode}
+            onChange={(e) => {
+              if (isMode(e.target.value)) setMode(e.target.value);
+              setProblem(null);
+            }}
+          >
+            {CRAWLER_PATH_MODES.map((m) => (
+              <option key={m} value={m}>
+                {CRAWLER_PATH_MODE_LABELS[m]}
+              </option>
+            ))}
+          </select>
+          <input
+            id={inputId}
+            className="input"
+            aria-label={CRAWLER_PATH_MODE_LABELS[mode]}
+            aria-describedby={`${uid}-built`}
+            aria-invalid={shown ? true : undefined}
+            list={suggestions.length ? `${uid}-routes` : undefined}
+            value={text}
+            placeholder={CRAWLER_PATH_MODE_PLACEHOLDERS[mode]}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => {
+              setText(e.target.value);
+              setProblem(null);
+            }}
+            onKeyDown={(e) => {
+              // Enter confirming a composition (an input method) is not Enter adding the rule.
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                add();
+              }
+            }}
+          />
+          {suggestions.length > 0 && (
+            <datalist id={`${uid}-routes`}>
+              {suggestions.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          )}
+          <button type="button" id="site-crawler-path-add" className="btn btn-sm" aria-disabled={busy || undefined} onClick={add}>
+            Add
+          </button>
+        </div>
+        <div id={`${uid}-built`} aria-live="polite">
+          {shown ? (
+            <div className="field-error" role="alert">
+              {shown}
+            </div>
+          ) : built?.ok && draftReach ? (
+            <div className="crawler-path-draft">
+              <span className="field-hint">
+                Adds{' '}
+                {built.value.map((p, i) => (
+                  <span key={p}>
+                    {i > 0 && ' and '}
+                    <code>{p}</code>
+                  </span>
+                ))}
+              </span>
+              <PathReach reach={draftReach} id={`${uid}-draft-reach`} />
+            </div>
+          ) : (
+            <div className="field-hint">Pick a page or folder, or type part of an address</div>
+          )}
+        </div>
+      </div>
+    </Field>
+  );
+}
+
 /** What the Crawlers section's closed heading says: the policy in force. */
 export const crawlersScope = (state: ProjectState): string => CRAWLER_PRESET_LABELS[crawlerRules(state.site).preset];
 
@@ -137,8 +428,9 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
   const rules = crawlerRules(site);
   const custom = rules.preset === 'custom';
   const save = (patch: CrawlerPolicyPatch) => onChange({ crawlerPolicy: patch });
+  // The website's pages, as closed paths are matched against them.
+  const routes = useMemo(() => (custom ? crawlerRoutes(state) : []), [custom, state]);
   // Custom's lines as they are typed, until they are saved or put back.
-  const [typedPaths, setTypedPaths] = useState<string | null>(null);
   const [typedTokens, setTypedTokens] = useState<string | null>(null);
   // Each field's lines replace its whole list, so a save never depends on what the panel last heard of the policy.
   // They are checked against the policy they would leave (its limits among them) before anything is sent.
@@ -156,13 +448,8 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
   };
   // The preview shows the lines being typed once they can be saved.
   const typed: CrawlerPolicyPatch = {};
-  for (const [part, text] of [
-    ['disallowPaths', typedPaths],
-    ['alsoBlock', typedTokens]
-  ] as const) {
-    const c = custom && text !== null ? linesPatch(part, text) : null;
-    if (c?.ok) Object.assign(typed, c.value);
-  }
+  const tokensTyped = custom && typedTokens !== null ? linesPatch('alsoBlock', typedTokens) : null;
+  if (tokensTyped?.ok) Object.assign(typed, tokensTyped.value);
   const preview = siteRobotsTxt(site, (Object.keys(typed).length ? patchedCrawlerRules(site, typed) : null) ?? rules);
   const mount = siteMount(site);
   const url = publicUrl(site);
@@ -187,7 +474,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
         <>
           <Field
             label="Starts from"
-            info={`Custom starts from this preset. Crawlers left on Default follow it. ${PRESET_HINTS[rules.base]}`}
+            info={`Custom starts from this preset. A group left on Inherit follows it, and a crawler left on Inherit follows its group. ${PRESET_HINTS[rules.base]}`}
           >
             <select
               id="site-crawler-base"
@@ -202,51 +489,81 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
               ))}
             </select>
           </Field>
-          {KINDS.map((kind) => (
-            <div key={kind} className="ss-group" role="group" aria-labelledby={`${uid}-${kind}`}>
-              <div className="ss-group-label" id={`${uid}-${kind}`}>
-                {KIND_LABELS[kind]}
-              </div>
-              {KNOWN_CRAWLERS.filter((c) => c.kind === kind).map((c) => {
-                const own = rules.overrides.get(foldToken(c.token));
-                const fallback = presetAction(rules.base, c.token);
-                const id = `site-crawler-${c.token}`;
-                const action = own?.action ?? fallback;
-                return (
-                  <div key={c.token} className="crawler-row">
-                    <div>
-                      <label className="ss-name" htmlFor={id}>
-                        {c.token}
-                      </label>
-                      <div className="field-hint" id={`${id}-h`}>
-                        {c.operator}: {c.purpose}
-                      </div>
-                      {/* What it is told, in words: the short choice beside it never has to carry the preset's answer. */}
-                      <div className={`crawler-outcome${action === 'disallow' ? ' blocked' : ''}`} id={`${id}-o`}>
-                        {ACTION_LABELS[action]}
-                        {own ? ' here' : ' by the preset'}
-                      </div>
+          {CRAWLER_KINDS.map((kind) => {
+            const group = rules.groups[kind];
+            const groupId = `site-crawler-group-${kind}`;
+            const groupAction = group ?? groupPresetAction(rules.base, kind);
+            return (
+              <div key={kind} className="ss-group" role="group" aria-labelledby={`${uid}-${kind}`}>
+                <div className={`crawler-row crawler-group-row${group ? ' overridden' : ''}`}>
+                  <div>
+                    <label className="ss-group-label" id={`${uid}-${kind}`} htmlFor={groupId}>
+                      {KIND_LABELS[kind]}
+                    </label>
+                    <div className={`crawler-outcome${groupAction === 'disallow' ? ' blocked' : ''}`} id={`${groupId}-o`}>
+                      {group ? `${ACTION_LABELS[group]} for the whole group` : `${ACTION_LABELS[groupAction]} by the preset`}
                     </div>
-                    <select
-                      id={id}
-                      className="select"
-                      aria-describedby={`${id}-h ${id}-o`}
-                      value={own?.action ?? ''}
-                      onChange={(e) =>
-                        save({
-                          overrides: { [c.token]: e.target.value === 'allow' || e.target.value === 'disallow' ? e.target.value : null }
-                        })
-                      }
-                    >
-                      <option value="">Default</option>
-                      <option value="allow">Allow</option>
-                      <option value="disallow">Block</option>
-                    </select>
                   </div>
-                );
-              })}
-            </div>
-          ))}
+                  <select
+                    id={groupId}
+                    className="select"
+                    aria-describedby={`${groupId}-o`}
+                    value={group ?? ''}
+                    onChange={(e) => save({ groups: { [kind]: isAction(e.target.value) ? e.target.value : null } })}
+                  >
+                    <option value="">Inherit</option>
+                    <option value="allow">Allow</option>
+                    <option value="disallow">Block</option>
+                  </select>
+                </div>
+                {KNOWN_CRAWLERS.filter((c) => c.kind === kind).map((c) => {
+                  const own = rules.overrides.get(foldToken(c.token));
+                  const { action, from } = crawlerAction(rules, c.token);
+                  const id = `site-crawler-${c.token}`;
+                  return (
+                    <div key={c.token} className={`crawler-row${own ? ' overridden' : ''}`}>
+                      <div>
+                        <label className="ss-name" htmlFor={id}>
+                          {c.token}
+                        </label>
+                        <div className="field-hint" id={`${id}-h`}>
+                          {c.operator}: {c.purpose}
+                        </div>
+                        {/* What it is told, in words: the short choice beside it never has to carry the group's or preset's answer. */}
+                        <div className="crawler-outcome-row">
+                          <span className={`crawler-outcome${action === 'disallow' ? ' blocked' : ''}`} id={`${id}-o`}>
+                            {ACTION_LABELS[action]}
+                            {SOURCE_WORDS[from]}
+                          </span>
+                          {own && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost crawler-reset"
+                              aria-label={`Reset ${c.token} to inherit from ${KIND_LABELS[kind]}`}
+                              onClick={() => save({ overrides: { [c.token]: null } })}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <select
+                        id={id}
+                        className="select"
+                        aria-describedby={`${id}-h ${id}-o`}
+                        value={own?.action ?? ''}
+                        onChange={(e) => save({ overrides: { [c.token]: isAction(e.target.value) ? e.target.value : null } })}
+                      >
+                        <option value="">Inherit</option>
+                        <option value="allow">Allow</option>
+                        <option value="disallow">Block</option>
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
           <CheckedLines
             id="site-crawler-extra"
             label="Also block"
@@ -259,18 +576,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
             onLive={setTypedTokens}
             onSave={save}
           />
-          <CheckedLines
-            id="site-crawler-paths"
-            label="Closed paths"
-            hint="One path per line"
-            info="Paths of the site no crawler may fetch, from the site’s root: /private/ closes everything under it, /*.pdf$ every PDF. Pages hidden from search engines need none: they already say so."
-            value={rules.paths.join('\n')}
-            placeholder="/private/"
-            toPatch={(v) => linesPatch('disallowPaths', v)}
-            toLines={(v) => lines('disallowPaths', v)}
-            onLive={setTypedPaths}
-            onSave={save}
-          />
+          <ClosedPaths paths={rules.paths} routes={routes} toPatch={(list) => linesPatch('disallowPaths', list.join('\n'))} onSave={save} />
         </>
       )}
       <SwitchRow

@@ -81,15 +81,23 @@ const CRAWLER_ROW = z
   .object({ token: z.string().min(1).max(CRAWLER_LIMITS.token), access: z.enum(['allow', 'disallow', 'default']) })
   .strict();
 
+/** A whole kind of listed crawler let in or kept out, or left to the base. */
+const CRAWLER_GROUP = z.enum(['allow', 'disallow', 'default']).optional();
+
 const CRAWLER_POLICY_ARG = z
   .object({
     preset: z.enum(CRAWLER_PRESETS).optional(),
     base: z.enum(FIXED_CRAWLER_PRESETS).optional().describe(CUSTOM),
+    groups: z
+      .object({ search: CRAWLER_GROUP, 'ai-search': CRAWLER_GROUP, 'ai-assistant': CRAWLER_GROUP, 'ai-training': CRAWLER_GROUP })
+      .strict()
+      .optional()
+      .describe(`${CUSTOM} Whole kinds; "default" follows the base.`),
     overrides: z
       .array(CRAWLER_ROW)
       .max(CRAWLER_LIMITS.overrides)
       .optional()
-      .describe(`${CUSTOM} By robots.txt token ("GPTBot"); "default" leaves it to the base.`),
+      .describe(`${CUSTOM} By robots.txt token ("GPTBot"); "default" leaves it to its group, else the base.`),
     alsoBlock: list(CRAWLER_LIMITS.token, CRAWLER_LIMITS.overrides).describe(`${CUSTOM} Unlisted crawlers to keep out.`),
     disallowPaths: list(CRAWLER_LIMITS.path, CRAWLER_LIMITS.paths).describe(`${CUSTOM} Paths no crawler may fetch ("/private/").`),
     noAiMeta: z.boolean().nullable().optional().describe('noai robots meta; null follows the preset.')
@@ -289,11 +297,17 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 
   if (crawlerPolicy === null) update.crawlerPolicy = null;
   else if (crawlerPolicy) {
-    const { overrides, ...policy } = crawlerPolicy;
+    const { overrides, groups, ...policy } = crawlerPolicy;
     const patch: Record<string, unknown> = given(policy);
+    // "default" hands a kind back to the base, as the operation's null does.
+    const kinds = Object.entries(groups ?? {}).filter(([, access]) => access !== undefined);
+    if (kinds.length) patch.groups = Object.fromEntries(kinds.map(([kind, access]) => [kind, access === 'default' ? null : access]));
     // The list changes only the crawlers it names, so an empty one would change nothing while the call reported success.
     if (overrides && !overrides.length)
-      issues.push({ field: 'crawlerPolicy.overrides', message: 'name each crawler to change; "default" leaves one to the base preset' });
+      issues.push({
+        field: 'crawlerPolicy.overrides',
+        message: 'name each crawler to change; "default" leaves one to its group, else the base preset'
+      });
     if (overrides?.length) {
       // One entry per crawler: robots.txt compares their names whatever the case, so two rows for one would leave
       // only the last, and the other would be lost without a word.

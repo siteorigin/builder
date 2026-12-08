@@ -36,7 +36,17 @@ import { ENTITY_KIND_UNSET_LABEL, IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
-import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
+import {
+  checkCrawlerPath,
+  checkCrawlerToken,
+  CRAWLER_LIMITS,
+  CRAWLER_PRESETS,
+  FIXED_CRAWLER_PRESETS,
+  type CrawlerKind
+} from './crawler-policy';
+
+/** A kind of crawler let in or kept out as a whole, or null to follow the base preset again. */
+const CRAWLER_GROUP_ACTION = z.enum(['allow', 'disallow']).nullable().optional();
 import { MAX_BROWSE_KEYS } from './collection-browse';
 import { RECORD_CARD_FACTS } from './entry-feed';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
@@ -2162,6 +2172,18 @@ export const OPERATION_SCHEMAS = {
           .nullable()
           .optional()
           .describe('Custom only: the preset it starts from. Defaults to the preset it was switched from; null is allow-all.'),
+        groups: z
+          .object({
+            search: CRAWLER_GROUP_ACTION,
+            'ai-search': CRAWLER_GROUP_ACTION,
+            'ai-assistant': CRAWLER_GROUP_ACTION,
+            'ai-training': CRAWLER_GROUP_ACTION
+          } satisfies Record<CrawlerKind, unknown>)
+          .strict()
+          .optional()
+          .describe(
+            'Custom only: each kind of listed crawler ("search", "ai-search", "ai-assistant", "ai-training") let in or kept out as a whole, over the base; a crawler named in overrides still has its own say. null follows the base again. Only the kinds given change.'
+          ),
         overrides: z
           .record(z.string().max(CRAWLER_LIMITS.token), z.enum(['allow', 'disallow']).nullable())
           .optional()

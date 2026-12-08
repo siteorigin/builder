@@ -3,8 +3,9 @@
  * and whether its pages also ask AI services not to train on them (`<meta name="robots" content="noai, noimageai">`).
  *
  * The author picks a preset: everyone in (the default, the robots.txt the website always had), AI training crawlers
- * out, or every AI crawler out. Or Custom, which starts from one of those and changes it: a crawler let in or kept out
- * by name, and paths no crawler may fetch. Every crawler not named follows the `User-agent: *` group, which lets it in,
+ * out, or every AI crawler out. Or Custom, which starts from one of those and changes it: a whole kind of listed crawler
+ * let in or kept out at once, a crawler let in or kept out by name (whatever its kind's choice), and paths no crawler
+ * may fetch. Every crawler not named follows the `User-agent: *` group, which lets it in,
  * so search engines, link previews and crawlers no list has heard of keep working whatever is chosen, unless a path
  * closes the whole site to all of them.
  *
@@ -17,7 +18,8 @@ import type { Checked } from './site-identity';
 import { publicUrl, siteMount } from './public-url';
 import { crawlerPathMatches } from './storefront/crawler-paths';
 
-export type CrawlerKind = 'search' | 'ai-search' | 'ai-assistant' | 'ai-training';
+export const CRAWLER_KINDS = ['search', 'ai-search', 'ai-assistant', 'ai-training'] as const;
+export type CrawlerKind = (typeof CRAWLER_KINDS)[number];
 export type CrawlerAction = 'allow' | 'disallow';
 
 export interface KnownCrawler {
@@ -94,6 +96,8 @@ export interface CrawlerPolicy {
   preset: CrawlerPreset;
   /** Custom: the preset its rules start from. Absent: Allow search and AI. */
   base?: FixedCrawlerPreset;
+  /** Custom: each kind of listed crawler let in or kept out as a whole, whatever the base does with it. Absent: the base's. */
+  groups?: Partial<Record<CrawlerKind, CrawlerAction>>;
   /** Custom: crawlers let in or kept out by name, whatever the base does with them, by their product token. */
   overrides?: Record<string, CrawlerAction>;
   /** Custom: paths of the website no crawler may fetch, from its root ("/private/"), in robots.txt's pattern syntax. */
@@ -107,6 +111,8 @@ export interface CrawlerPolicyPatch {
   preset?: CrawlerPreset;
   /** null: back to Allow search and AI. */
   base?: FixedCrawlerPreset | null;
+  /** Each kind given, let in or kept out as a whole; null leaves it to the base again. */
+  groups?: Partial<Record<CrawlerKind, CrawlerAction | null>>;
   /** Each crawler named, let in or kept out; null takes it off the list. */
   overrides?: Record<string, CrawlerAction | null>;
   /**
@@ -125,6 +131,8 @@ export interface CrawlerRules {
   preset: CrawlerPreset;
   /** The fixed preset whose rules apply: the preset itself, or Custom's starting point. */
   base: FixedCrawlerPreset;
+  /** The kinds of listed crawler Custom lets in or keeps out as a whole, over the base. */
+  groups: Readonly<Partial<Record<CrawlerKind, CrawlerAction>>>;
   /** Crawlers named by Custom, by their token folded to lower case, with the spelling kept. */
   overrides: ReadonlyMap<string, { token: string; action: CrawlerAction }>;
   /** Custom's paths, checked and in order. */
@@ -146,6 +154,7 @@ export const knownCrawler = (token: string): KnownCrawler | undefined => KNOWN_B
 const isFixed = (v: unknown): v is FixedCrawlerPreset => (FIXED_CRAWLER_PRESETS as readonly unknown[]).includes(v);
 const isPreset = (v: unknown): v is CrawlerPreset => (CRAWLER_PRESETS as readonly unknown[]).includes(v);
 const isAction = (v: unknown): v is CrawlerAction => v === 'allow' || v === 'disallow';
+const isKind = (v: unknown): v is CrawlerKind => (CRAWLER_KINDS as readonly unknown[]).includes(v);
 /** Names an object's own machinery uses, which no crawler is called. */
 const RESERVED_TOKENS = new Set(['__proto__', 'constructor', 'prototype']);
 /** Tokens in the order robots.txt lists them: by their letters, whatever the case. */
@@ -277,6 +286,7 @@ export function checkCrawlerTokenLines(text: string): Checked<string[]> {
 const DEFAULT_RULES: CrawlerRules = {
   preset: 'allow-all',
   base: 'allow-all',
+  groups: {},
   overrides: new Map(),
   paths: [],
   noAiMeta: false,
@@ -295,11 +305,18 @@ export function crawlerRules(site: Pick<SiteDoc, 'crawlerPolicy'>): CrawlerRules
   if (!isRecord(raw)) return DEFAULT_RULES;
   const hasRules =
     isFixed(raw.base) ||
+    (isRecord(raw.groups) && Object.keys(raw.groups).length > 0) ||
     (isRecord(raw.overrides) && Object.keys(raw.overrides).length > 0) ||
     (Array.isArray(raw.disallowPaths) && raw.disallowPaths.length > 0);
   const preset: CrawlerPreset = isPreset(raw.preset) ? raw.preset : hasRules ? 'custom' : 'allow-all';
   const custom = preset === 'custom';
   const base: FixedCrawlerPreset = custom ? (isFixed(raw.base) ? raw.base : 'allow-all') : (preset as FixedCrawlerPreset);
+  const groups: Partial<Record<CrawlerKind, CrawlerAction>> = {};
+  if (custom && isRecord(raw.groups))
+    for (const kind of CRAWLER_KINDS) {
+      const action = Object.hasOwn(raw.groups, kind) ? raw.groups[kind] : undefined;
+      if (isAction(action)) groups[kind] = action;
+    }
   const named = new Map<string, { token: string; action: CrawlerAction }>();
   if (custom && isRecord(raw.overrides))
     for (const [name, action] of Object.entries(raw.overrides)) {
@@ -329,21 +346,45 @@ export function crawlerRules(site: Pick<SiteDoc, 'crawlerPolicy'>): CrawlerRules
     .filter((p) => (bytes += pathCost(p)) <= READ_LIMITS.pathBytes)
     .sort(ascii);
   const set = typeof raw.noAiMeta === 'boolean';
-  return { preset, base, overrides, paths, noAiMeta: set ? (raw.noAiMeta as boolean) : presetNoAiMeta(base), noAiMetaSet: set };
+  return {
+    preset,
+    base,
+    groups,
+    overrides,
+    paths,
+    noAiMeta: set ? (raw.noAiMeta as boolean) : presetNoAiMeta(base),
+    noAiMetaSet: set
+  };
 }
 
-/** What the policy does with a crawler, and whether that is its base's doing or Custom names it. */
-export function crawlerAction(rules: CrawlerRules, token: string): { action: CrawlerAction; named: boolean } {
+/** Where a crawler's action comes from: Custom names it, its kind's choice in Custom, or the base preset. */
+export type CrawlerActionSource = 'own' | 'group' | 'preset';
+
+/** What the policy does with a crawler, and why: Custom names it, Custom chose for its whole kind, or its base does. */
+export function crawlerAction(rules: CrawlerRules, token: string): { action: CrawlerAction; from: CrawlerActionSource } {
   const own = rules.overrides.get(foldToken(token));
-  return own ? { action: own.action, named: true } : { action: presetAction(rules.base, token), named: false };
+  if (own) return { action: own.action, from: 'own' };
+  const kind = knownCrawler(token)?.kind;
+  const group = kind && rules.groups[kind];
+  return group ? { action: group, from: 'group' } : { action: presetAction(rules.base, token), from: 'preset' };
 }
 
-/** The crawlers Custom lets in by name, whatever its base would do: each has a group of its own, with Custom's paths. */
+/** What a kind of listed crawler follows when Custom chooses nothing for it: what the base does with that kind. */
+export const groupPresetAction = (base: FixedCrawlerPreset, kind: CrawlerKind): CrawlerAction =>
+  PRESET_BLOCKS[base].includes(kind) ? 'disallow' : 'allow';
+
+/**
+ * The crawlers Custom lets in by name or with their kind, whatever its base would do: each has a group of its own, with
+ * Custom's paths.
+ */
 export function allowedCrawlers(rules: CrawlerRules): string[] {
-  return [...rules.overrides.values()]
-    .filter((o) => o.action === 'allow')
-    .map((o) => o.token)
-    .sort(byToken);
+  const out = new Map<string, string>();
+  for (const c of KNOWN_CRAWLERS) {
+    const { action, from } = crawlerAction(rules, c.token);
+    if (action === 'allow' && from === 'group') out.set(foldToken(c.token), c.token);
+  }
+  for (const [key, o] of rules.overrides) if (o.action === 'allow') out.set(key, o.token);
+  return [...out.values()].sort(byToken);
 }
 
 /** The crawlers kept out of the whole site by name: the base's, less those Custom lets in, with those it keeps out. */
@@ -374,6 +415,8 @@ export function storedCrawlerPolicy(rules: CrawlerRules): CrawlerPolicy | undefi
   const policy: CrawlerPolicy = { preset: rules.preset };
   if (rules.preset === 'custom') {
     if (rules.base !== 'allow-all') policy.base = rules.base;
+    const groups = CRAWLER_KINDS.flatMap((k) => (rules.groups[k] ? [[k, rules.groups[k]] as const] : []));
+    if (groups.length) policy.groups = Object.fromEntries(groups);
     const named = [...rules.overrides.values()].sort((a, b) => byToken(a.token, b.token));
     if (named.length) policy.overrides = Object.fromEntries(named.map((o) => [o.token, o.action]));
     if (rules.paths.length) policy.disallowPaths = [...rules.paths];
@@ -395,13 +438,30 @@ export function patchCrawlerPolicy(stored: unknown, patch: CrawlerPolicyPatch | 
   const custom = preset === 'custom';
   if (
     !custom &&
-    (patch.base !== undefined || patch.overrides !== undefined || patch.alsoBlock !== undefined || patch.disallowPaths !== undefined)
+    (patch.base !== undefined ||
+      patch.groups !== undefined ||
+      patch.overrides !== undefined ||
+      patch.alsoBlock !== undefined ||
+      patch.disallowPaths !== undefined)
   )
-    return no('Only a Custom crawler policy has a base, crawlers named on their own and paths: set preset to "custom" with them.');
+    return no(
+      'Only a Custom crawler policy has a base, kinds of crawler, crawlers named on their own and paths: set preset to "custom" with them.'
+    );
   // Leaving Custom drops its rules; coming to it starts from the preset left.
   const was = current.preset === 'custom';
   let base: FixedCrawlerPreset = custom ? (was ? current.base : (current.preset as FixedCrawlerPreset)) : (preset as FixedCrawlerPreset);
   if (patch.base !== undefined) base = patch.base ?? 'allow-all';
+  const groups: Partial<Record<CrawlerKind, CrawlerAction>> = custom && was ? { ...current.groups } : {};
+  if (patch.groups) {
+    if (!isRecord(patch.groups)) return no('groups: give each kind of crawler "allow" or "disallow", or null to follow the base.');
+    for (const [kind, action] of Object.entries(patch.groups)) {
+      if (!isKind(kind)) return no(`“${kind}” is not a kind of crawler: ${CRAWLER_KINDS.join(', ')}.`);
+      if (action === undefined) continue;
+      if (action === null) delete groups[kind];
+      else if (!isAction(action)) return no(`${kind}: say "allow" or "disallow", or null to follow the base.`);
+      else groups[kind] = action;
+    }
+  }
   const overrides = new Map(custom && was ? current.overrides : []);
   if (patch.alsoBlock) {
     // The crawlers no list names that were kept out make way for the new list. A listed crawler has its own row.
@@ -437,7 +497,15 @@ export function patchCrawlerPolicy(stored: unknown, patch: CrawlerPolicyPatch | 
   // The noai meta follows the base until the author says otherwise, and the author's choice stays through presets.
   const meta = patch.noAiMeta === null ? undefined : (patch.noAiMeta ?? (current.noAiMetaSet ? current.noAiMeta : undefined));
   return ok(
-    storedCrawlerPolicy({ preset, base, overrides, paths, noAiMeta: meta ?? presetNoAiMeta(base), noAiMetaSet: meta !== undefined })
+    storedCrawlerPolicy({
+      preset,
+      base,
+      groups,
+      overrides,
+      paths,
+      noAiMeta: meta ?? presetNoAiMeta(base),
+      noAiMetaSet: meta !== undefined
+    })
   );
 }
 
