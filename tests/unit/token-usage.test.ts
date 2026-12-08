@@ -188,7 +188,8 @@ describe('token usage, worked out by the project worker (#4301)', () => {
 
   /** A project that uses Teal every way Site styles counts and names one. */
   function usingTeal(): ProjectState {
-    const s = structuredClone(colour(withArchive(), homeOwner(withArchive()), { token: TEAL }));
+    const base = withArchive();
+    const s = structuredClone(colour(base, homeOwner(base), { token: TEAL }));
     const node = tree(s, { kind: 'archive', id: 'notes' }).tree.nodes.n_archived as InstanceNode;
     const def = s.components[node.definitionId];
     def.properties = { ...def.properties, tint: P.token('Tint', 'color', themeColour(s).id) };
