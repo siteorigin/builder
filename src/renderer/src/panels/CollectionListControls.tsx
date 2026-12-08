@@ -36,7 +36,7 @@ import {
 } from '@shared/collection-query';
 import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap, requiredKindFits } from '@shared/required';
-import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
+import { isEntryDateField, isShownOnly } from '@shared/entry-fields';
 import { hasArchivePages } from '@shared/collections';
 import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
@@ -53,6 +53,7 @@ import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './PropEditors.css';
 import './CollectionListControls.css';
+import { AUTHORS_FIELD } from '@shared/authors';
 
 /** A filter's test: a query operator, or "is empty" (a presence test that wants none). */
 type Test = QueryOperator | 'empty';
@@ -135,7 +136,7 @@ function filterFields(state: ProjectState, collection: Collection | undefined): 
   const out: Array<[string, FilterField]> = [];
   for (const [f, sch] of Object.entries(rowFieldSchemas(collection))) {
     // A card's picture is worked out from several fields, no value to read.
-    if (f === 'entryLink' || f === 'cardImage' || isLinkedForm(f)) continue;
+    if (f === 'entryLink' || f === 'cardImage' || isShownOnly(f)) continue;
     const custom = f.startsWith('field.') && Object.hasOwn(own, f.slice(6)) ? own[f.slice(6)] : undefined;
     if (custom?.type === 'list') continue;
     const taxonomy = f === 'categories' ? 'categories' : f.startsWith('terms.') ? f.slice(6) : undefined;
@@ -1394,11 +1395,9 @@ function RepeatKindField({ state, owner, node, error }: { state: ProjectState; o
   const lists = Object.entries(collection.settings.fields ?? {}).filter(([, f]) => f && typeof f === 'object' && f.type === 'list');
   const read = (node.list as { $entry?: unknown }).$entry;
   const current = typeof read === 'string' ? read : '';
-  // A repeat already showing the entries of a query has no list field to offer when the collection has none.
-  if (!lists.length && !current) return null;
   const choose = (value: string) => {
     if (value === current) return;
-    const name = value ? lists.find(([n]) => `field.${n}` === value)?.[1].label : undefined;
+    const name = value === AUTHORS_FIELD ? 'the authors' : value ? lists.find(([n]) => `field.${n}` === value)?.[1].label : undefined;
     void applyOps(
       [
         {
@@ -1415,7 +1414,10 @@ function RepeatKindField({ state, owner, node, error }: { state: ProjectState; o
     <Field label="Repeats" controlId={id} error={error}>
       <select id={id} className="select sm" value={current} data-testid="repeat-source-kind" onChange={(e) => choose(e.target.value)}>
         <option value="">Entries of a collection</option>
-        {current && !lists.some(([n]) => `field.${n}` === current) && <option value={current}>A list no longer available</option>}
+        {current && current !== AUTHORS_FIELD && !lists.some(([n]) => `field.${n}` === current) && (
+          <option value={current}>A list no longer available</option>
+        )}
+        <option value={AUTHORS_FIELD}>Each author the entry credits</option>
         {lists.map(([n, f]) => (
           <option key={n} value={`field.${n}`}>
             Each row of the entry’s {f.label}

@@ -38,6 +38,8 @@ import { connectedItems, normalizeConnection, projectField, rowFieldSchema, rowF
 import { generationDay, queriedEntries } from './collection-query';
 import { isSubItem, menuGroups, shownUnder } from '@engine/tree';
 import { emptyFor } from './entry-template';
+import { defaultListMap, entryListField as entryListSchema, listBindingItems } from '@shared/entry-list-binding';
+import { AUTHORS_FIELD } from '@shared/authors';
 import { resolveLink, resolveValue, type ResolveContext } from './index';
 
 /** The rows of one loop, and the list they are items of, whose fields name each place's key, with the entries they show. */
@@ -366,7 +368,14 @@ function entrySource(state: ProjectState, collection: Collection): RowSource {
       conditionHolds(c, rowFieldValue(state, collection, e as EntryDoc, field, 'raw'), (v) =>
         entryFieldPresent({ collection, entry: e as EntryDoc }, field, v)
       ),
-    project: (e, field, target) => projectField(state, collection, e as EntryDoc, field, target),
+    project: (e, field, target) => {
+      // Each entry's credits (`authors`, #4338) fill a section's list as a list field's rows would, each item field
+      // from the cell of its own name: a loop's binding names no map.
+      const list = field === AUTHORS_FIELD && target.type === 'list' ? entryListSchema(collection, field) : undefined;
+      if (!list) return projectField(state, collection, e as EntryDoc, field, target);
+      const rows = rowFieldValue(state, collection, e as EntryDoc, field);
+      return listBindingItems(list, target, defaultListMap(list, target), Array.isArray(rows) ? (rows as ListItem[]) : [], String);
+    },
     date: (e, field) =>
       isEntryDateField(collection, field) ? (rowFieldValue(state, collection, e as EntryDoc, field, 'raw') as string) : ''
   };
@@ -386,10 +395,9 @@ function entryListRows(
   const at = place.entry;
   const collection = at ? own(state.collections, at.collectionId) : undefined;
   const entry = collection && at ? own(collection.entries, at.entryId) : undefined;
-  const f =
-    collection && typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
-  if (!f || typeof f !== 'object' || f.type !== 'list') return undefined;
-  const schema = f as ListFieldSchema;
+  // A list field's rows, or an entry's credits (`authors`, #4338), which read as one.
+  const schema = collection ? entryListSchema(collection, read) : undefined;
+  if (!schema) return undefined;
   if (!collection || !entry) return { schema, rows: [] };
   const rows = entryFieldValue({ state, collection, entry, neighbours: {} }, read as string, 'shown');
   return { schema, rows: Array.isArray(rows) ? (rows as ListItem[]) : [] };

@@ -53,7 +53,7 @@ import {
   isEntryDateField
 } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { entryListField, listBindingMap, listBindingProblem, mappedListProp } from '@shared/entry-list-binding';
+import { entryListField, listBindingMap, listBindingProblem, mappedListProp, rowListFitProblem } from '@shared/entry-list-binding';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -1269,7 +1269,8 @@ function entrySetBinding(
   if (field === 'prop' && schema.type === 'list') {
     const fit = rows
       ? listBindingProblem(rows, nested, map)
-      : ((scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested));
+      : ((scope?.list ? null : entryRowsBindingProblem(collection, read)) ??
+        (scope?.list ? galleryFitProblem(schema, nested) : rowListFitProblem(read, schema, nested)));
     if (fit) fail(fit);
     if (own((node as InstanceNode).listSources, op.prop!) !== undefined)
       fail(

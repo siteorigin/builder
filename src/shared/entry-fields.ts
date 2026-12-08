@@ -3,7 +3,14 @@
  * Each field behaves as a component property of its type would (a text, a date written as text, a picture, a link,
  * rich text), so a template's elements and the sections placed in it take them where they would take such a property.
  *
- * - `title`, `slug`, `author`, `excerpt`: the entry's own text (`slug` is its address segment, read-only).
+ * - `title`, `slug`, `author`, `excerpt`: the entry's own text (`slug` is its address segment, read-only). `author` is
+ *   its byline, every credit's name joined with commas, '' for none (#4327).
+ * - `author.name`, `author.role`, `author.bio`, `author.avatar` (a picture), `author.url` (a link to their own website):
+ *   the first author the entry credits (#4338); a name written out has a name and nothing else.
+ * - `authors`: every credit as rows (AUTHORS_LIST_FIELD: `name`, `role`, `bio`, `avatar`, `url`), in order, which a
+ *   repeat or a placed section's list shows as it would a list field's: a multi-author bio block.
+ * - `authors.links`: every credit as rich text, in order, each author of the site's directory a link to their archive
+ *   in the collection while they have one, the others as text.
  * - `externalId`: the ID of the record a synced entry was written from in its external source, as the source gives it
  *   (read-only): what a component on the entry's page or a list's card passes to the source's own API. Offered only in
  *   a synced collection, but read in any, as empty for an entry no source wrote, so a binding outlives a detach.
@@ -35,7 +42,8 @@
  *
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
-import { entryByline } from './authors';
+import { AUTHOR_ID_RE, AUTHORS_FIELD, AUTHORS_LIST_FIELD, entryByline, isProfileCredit, projectAuthors } from './authors';
+import { checkProfileUrl } from './site-identity';
 import type {
   AudioValue,
   Collection,
@@ -68,6 +76,13 @@ export const ENTRY_FIELD_NAMES = [
   'publishedAt',
   'updatedAt',
   'author',
+  'author.name',
+  'author.role',
+  'author.bio',
+  'author.avatar',
+  'author.url',
+  'authors.links',
+  'authors',
   'excerpt',
   'featuredImage',
   'categories',
@@ -131,6 +146,28 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   publishedAt: text('Publication date'),
   updatedAt: text('Last updated'),
   author: text('Author'),
+  'author.name': text("Author's name", 'The first author the entry credits.'),
+  'author.role': text("Author's role", "The first author's role, when they are one of the site's authors."),
+  'author.bio': text("Author's bio", "The first author's bio, when they are one of the site's authors."),
+  'author.avatar': {
+    type: 'image',
+    label: "Author's portrait",
+    description: "The first author's portrait, when they are one of the site's authors.",
+    default: { assetId: null, alt: '' }
+  },
+  'author.url': {
+    type: 'link',
+    label: "Author's website",
+    description: "The first author's own website, when they are one of the site's authors.",
+    default: { type: 'none', target: '' }
+  },
+  'authors.links': {
+    type: 'richtext',
+    label: 'Authors (links)',
+    description: "Every author the entry credits, each a link to their archive page while they have one.",
+    default: []
+  },
+  [AUTHORS_FIELD]: { ...listFieldProp(AUTHORS_LIST_FIELD), description: 'Every author the entry credits, in order.' },
   excerpt: text('Excerpt'),
   featuredImage: { type: 'image', label: 'Featured image', default: { assetId: null, alt: '' } },
   categories: text('Categories'),
@@ -200,9 +237,30 @@ export function linkedTermsGrouping(field: string): string | undefined {
 /** The linked form of a grouping's terms, as rich text. */
 const termLinksOf = (label: string): PropSchema => ({ type: 'richtext', label: `${label} (links)`, default: [] });
 
-/** Whether a binding reads a linked form (a reference field's, or an entry's terms'): rich text to show, never a value to filter or sort by. */
+/** Whether a binding reads a linked form (a reference field's, an entry's terms' or its authors'): rich text to show, never a value to filter or sort by. */
 export const isLinkedForm = (field: string): boolean =>
-  typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || linkedTermsGrouping(field) !== undefined);
+  typeof field === 'string' &&
+  ((field.startsWith('field.') && field.endsWith(LINKS)) || field === AUTHORS_LINKS || linkedTermsGrouping(field) !== undefined);
+
+/** The linked form of an entry's credits. */
+const AUTHORS_LINKS = `${AUTHORS_FIELD}${LINKS}`;
+
+/**
+ * The fields that read an entry's authors one by one (#4338): the first author's name, role, bio, portrait and website,
+ * every credit as rows and as links. What a layout shows, never a value a query filters or sorts by: `author` is.
+ */
+const AUTHOR_DETAIL_FIELDS: ReadonlySet<string> = new Set([
+  'author.name',
+  'author.role',
+  'author.bio',
+  'author.avatar',
+  'author.url',
+  AUTHORS_LINKS,
+  AUTHORS_FIELD
+]);
+
+/** Whether a binding reads something only to show it, never a value a query filters or sorts by: a linked form, or an author's details. */
+export const isShownOnly = (field: string): boolean => isLinkedForm(field) || (typeof field === 'string' && AUTHOR_DETAIL_FIELDS.has(field));
 
 /** The reference field whose linked form a `field.<name>.links` binding reads, as the collection declares it. */
 function linkedReference(collection: Pick<Collection, 'settings'>, field: string): ReferenceFieldSchema | undefined {
@@ -274,6 +332,7 @@ export function isEntryDateField(collection: Pick<Collection, 'settings'>, field
  * equals no single value. Null when it can.
  */
 export function entryComparisonProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
+  if (field === AUTHORS_FIELD) return 'The authors are a list of people, so they equal no single value: test whether there are any instead.';
   const f = customField(collection, field);
   if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
   if (f?.type === 'list') return `"${f.label}" is a list of rows, so it equals no single value: test whether it has any instead.`;
@@ -487,6 +546,20 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     case 'author':
       // The byline its credits read as (#4327): '' for none, so a template's `when` on it hides it.
       return entryByline(state, entry);
+    case 'author.name':
+    case 'author.role':
+    case 'author.bio':
+    case 'author.avatar':
+    case 'author.url': {
+      // The first credit that reads as someone: a name written out has a name and nothing else.
+      const first = authorRows(state, entry)[0];
+      const cell = field.slice(7);
+      return first ? first[cell] : structuredClone(AUTHORS_LIST_FIELD.fields[cell].default);
+    }
+    case AUTHORS_FIELD:
+      return authorRows(state, entry);
+    case AUTHORS_LINKS:
+      return linkedAuthorsValue(state, collection, entry);
     case 'excerpt':
       return str(entry.excerpt);
     case 'featuredImage':
@@ -619,6 +692,60 @@ export function shownNumber(n: number, language: string): string {
   } catch {
     return String(n);
   }
+}
+
+/**
+ * An entry's credits as rows (#4338), in the byline's order, each read as AUTHORS_LIST_FIELD's cells: an author of the
+ * directory by their ID, with their name as the byline gives it, role, bio, portrait (described by their name: the
+ * library's words describe a picture, not whose it is) and own website; a name written out as written, with nothing
+ * else (`credit-<n>`, its place among the rows). A credit that reads as no one (an author the directory no longer has)
+ * has no row.
+ */
+function authorRows(state: Pick<ProjectState, 'authors' | 'assets'>, entry: Pick<EntryDoc, 'authors'>): ListItem[] {
+  const credits = entry.authors;
+  if (!Array.isArray(credits)) return [];
+  const authors = projectAuthors(state);
+  const rows: ListItem[] = [];
+  for (const c of credits as unknown[]) {
+    const empty = () => ({ role: '', bio: '', avatar: { assetId: null, alt: '' }, url: { type: 'none', target: '' } });
+    if (isProfileCredit(c)) {
+      const a = Object.hasOwn(authors, c.authorId) ? authors[c.authorId] : undefined;
+      const name = typeof a?.name === 'string' ? a.name.replace(/\s+/g, ' ').trim() : '';
+      if (!a || !name) continue;
+      const portrait = pictureValue(state, a.avatar);
+      const site = typeof a.url === 'string' ? checkProfileUrl(a.url) : undefined;
+      rows.push({
+        ...empty(),
+        id: c.authorId,
+        name,
+        role: str(a.role),
+        bio: str(a.bio),
+        ...(portrait.assetId ? { avatar: { assetId: portrait.assetId, alt: name } } : {}),
+        ...(site?.ok && site.value ? { url: { type: 'url', target: site.value } } : {})
+      });
+      continue;
+    }
+    const credit = c && typeof c === 'object' ? (c as { credit?: unknown }).credit : undefined;
+    const name = typeof credit === 'string' ? credit.trim() : '';
+    if (name) rows.push({ ...empty(), id: `credit-${rows.length + 1}`, name });
+  }
+  return rows;
+}
+
+/**
+ * An entry's credits as one paragraph of rich text, separated by commas, in the byline's order (#4338): an author of the
+ * directory a link to their archive in the entry's collection, which the site follows while there is one and shows as
+ * text otherwise; a name written out as text.
+ */
+function linkedAuthorsValue(state: Pick<ProjectState, 'authors' | 'assets'>, collection: Collection, entry: EntryDoc): RichText {
+  const spans = authorRows(state, entry).flatMap((row, i) => {
+    const name = row.name as string;
+    const span = AUTHOR_ID_RE.test(row.id)
+      ? { text: name, link: { type: 'collection', target: collection.settings.id, authorId: row.id } as LinkValue }
+      : { text: name };
+    return i ? [{ text: ', ' }, span] : [span];
+  });
+  return spans.length ? [{ type: 'p', spans }] : [];
 }
 
 /**

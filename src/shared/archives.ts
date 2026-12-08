@@ -330,6 +330,19 @@ export function termArchiveRoutes(pages: readonly ArchivePage[]): Record<string,
   return out;
 }
 
+/** The key an author's archive is known by in authorArchiveRoutes: its collection and the author's ID. */
+export const authorArchiveKey = (collectionId: string, authorId: string): string => `${collectionId}\n${authorId}`;
+
+/**
+ * The address of the first page of every author's archive the website has (#4338), by authorArchiveKey: a plain record,
+ * so a cached run sees the same addresses as the same value.
+ */
+export function authorArchiveRoutes(pages: readonly ArchivePage[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of pages) if (p.authorId && p.page === 1) out[authorArchiveKey(p.collectionId, p.authorId)] = p.route;
+  return out;
+}
+
 /** Wording with each `{name}` it has a value for filled in, in one pass, so a value is written as it is ("{site}", "$&"). */
 export const fillWords = (text: string, values: Record<string, string | number>): string =>
   text.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(values, k) ? String(values[k]) : m));
