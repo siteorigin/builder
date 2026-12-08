@@ -98,6 +98,10 @@ describe('the parts a code part holds', () => {
   it('reads on past a regular expression that holds two slashes', () => {
     const source = `<div class={so_o?.actions}>{/^https?:\\/\\//.test(url)}<a class={so_o?.action}>A</a></div>`;
     expect(codePartsInside(source, 'actions', PARTS)).toEqual(['action']);
+    const set = `<div class={so_o?.actions}>{/[//]/.test(url)}<a class={so_o?.action}>A</a></div>`;
+    expect(codePartsInside(set, 'actions', PARTS)).toEqual(['action']);
+    const comment = `<div class={so_o?.actions}>{(ok // the author's note\n && ready)}<a class={so_o?.action}>A</a></div>`;
+    expect(codePartsInside(comment, 'actions', PARTS)).toEqual(['action']);
   });
 
   it('skips an expression between tags that holds a closing tag, an escaped quote or a comment', () => {

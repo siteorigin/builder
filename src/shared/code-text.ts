@@ -161,8 +161,12 @@ function expressionEnd(source: string, from: number): number {
     if (quote) {
       if (c === '\\') i++;
       else if (c === quote) quote = '';
+    } else if (c === '/' && source[i + 1] === '/' && /[\s{]/.test(source[i - 1] ?? '')) {
+      // A comment's quotes and braces are not code. One starts after a space or the brace: a regular expression's
+      // slashes follow something else (`/^https?:\/\//`, `/[//]/`).
+      const eol = source.indexOf('\n', i);
+      i = eol < 0 ? source.length : eol;
     } else if (c === '/' && source[i + 1] === '*') {
-      // A comment's quotes and braces are not code. (A line comment is not read: `/^https?:\/\//` holds `//`.)
       const close = source.indexOf('*/', i + 2);
       i = close < 0 ? source.length : close + 1;
     } else if (c === '"' || c === "'" || c === '`') quote = c;
