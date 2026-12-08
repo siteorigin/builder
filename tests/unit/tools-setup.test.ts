@@ -1662,6 +1662,7 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
       // Whole, but the copy fails: the seed stops there, and leaves nothing.
       ship();
       launch();
+      checks.splice(0);
       cp.mockImplementationOnce(failedCopy);
       expect(await starterTools(starter, new AbortController().signal)).toBe('local');
       await vi.waitFor(() => expect(toolsSeeding()).toBe(false));

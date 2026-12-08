@@ -876,7 +876,7 @@ export class Controller {
   }
 
   releaseWebsiteTools(hold?: string): void {
-    this.lifecycle.releaseWebsiteTools(hold);
+    return this.lifecycle.releaseWebsiteTools(hold);
   }
 
   open(
