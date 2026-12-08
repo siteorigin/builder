@@ -228,6 +228,13 @@ describe('what the CMSs send', () => {
       undefined,
       'https://given.example/a.jpg'
     ]);
+    // A file outside a picture (a recording, #4653) is given its address too.
+    const withFile = sanityImageUrls(
+      { episode: { _type: 'file', asset: { _ref: 'file-f00d-mp3', _type: 'reference' } }, bad: { asset: { _ref: 'file-../x-mp3' } } },
+      { projectId: 'p1', dataset: 'production' }
+    ) as { episode: { asset: { url?: string } }; bad: { asset: { url?: string } } };
+    expect(withFile.episode.asset.url).toBe('https://cdn.sanity.io/files/p1/production/f00d.mp3');
+    expect(withFile.bad.asset.url).toBeUndefined();
     // A detail named "__proto__" stays one of the document's own.
     const odd = sanityImageUrls(JSON.parse('{"__proto__": {"x": 1}, "title": "A"}'), { projectId: 'p1', dataset: 'production' }) as object;
     expect(Object.hasOwn(odd, '__proto__')).toBe(true);

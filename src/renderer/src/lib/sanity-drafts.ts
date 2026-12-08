@@ -2,7 +2,8 @@
  * The editor's side of a Sanity document's details (#4651): what each form control holds, and the values a Save sends.
  * Every control holds text: a number and a day as typed, an option's value, and a yes-or-no detail as `yes`, `no` or
  * nothing (not set, which is neither). A value sent is what Sanity stores. A document's text (#4652) is held as the
- * text of each of its runs, with the blocks kept between them that it was read with.
+ * text of each of its runs, with the blocks kept between them that it was read with. A picture or a file (#4653) is
+ * held as its asset's ID, blank for none.
  */
 import { richTextToPlain } from '@shared/richtext';
 import type { RichText } from '@shared/types';
@@ -10,6 +11,8 @@ import {
   draftTextForm,
   draftTextOf,
   draftValueProblem,
+  isAssetKind,
+  isDraftAsset,
   isDraftRichText,
   MAX_PT_TEXT,
   type DraftDetails,
@@ -98,7 +101,8 @@ const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 export function formValue(field: DraftField, v: DraftValue | undefined): FormValue {
   if (field.kind === 'richtext')
     return isDraftRichText(v) ? { runs: v.runs.map(draftTextForm), kept: v.kept.map((k) => ({ ...k })) } : { runs: [''], kept: [] };
-  if (v === null || v === undefined || isDraftRichText(v)) return '';
+  if (isAssetKind(field.kind)) return isDraftAsset(v) ? v.ref : '';
+  if (v === null || v === undefined || isDraftRichText(v) || isDraftAsset(v)) return '';
   if (field.kind === 'boolean') return v === true ? 'yes' : v === false ? 'no' : '';
   if (typeof v === 'number') return plainNumber(v);
   return String(v);
@@ -188,7 +192,8 @@ export function saveValues(
     if (isTextForm(held)) continue;
     const given = held;
     let v: DraftValue;
-    if (f.kind === 'boolean') v = given === 'yes' ? true : given === 'no' ? false : null;
+    if (isAssetKind(f.kind)) v = given === '' ? null : { ref: given };
+    else if (f.kind === 'boolean') v = given === 'yes' ? true : given === 'no' ? false : null;
     else if (f.kind === 'enum') v = given === '' ? null : given;
     else if (!given.trim()) v = null;
     else if (f.kind === 'number') {

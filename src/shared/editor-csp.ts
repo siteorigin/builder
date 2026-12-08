@@ -7,7 +7,7 @@ const DIRECTIVES: ReadonlyArray<readonly [string, string]> = [
   ['default-src', "'self'"],
   ['script-src', "'self'"],
   ['style-src', "'self' 'unsafe-inline'"],
-  ['img-src', "'self' data: blob: http://127.0.0.1:* https://cdn.shopify.com"],
+  ['img-src', "'self' data: blob: http://127.0.0.1:* https://cdn.shopify.com https://cdn.sanity.io"],
   ['media-src', 'http://127.0.0.1:*'],
   ['frame-src', 'http://127.0.0.1:*'],
   ['connect-src', "'self'"],

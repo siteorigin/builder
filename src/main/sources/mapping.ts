@@ -365,9 +365,13 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
       const blocks = richTextOf(v, typeof v === 'string' && /<\/?[a-z][^>]*>/i.test(v) ? 'html' : 'text', read);
       return blocks && withoutArticleForms(blocks);
     }
-    // A recording plays from the address the record gives, while it is an https:// one.
+    // A recording plays from the address the record gives, while it is an https:// one: given as it is, or by the
+    // object holding it (a CMS's file, Sanity's by its asset: #4653).
     case 'audio': {
-      const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
+      const o = v && typeof v === 'object' ? (v as { url?: unknown; asset?: { url?: unknown } | null }) : undefined;
+      const t = (
+        text(v) ?? (o ? (text(o.url) ?? (o.asset && typeof o.asset === 'object' ? text(o.asset.url) : undefined)) : undefined)
+      )?.trim();
       // An empty address is no recording, as the field's own default says.
       if (t === '') return { url: '' };
       return t && t.length <= MAX_AUDIO_URL && !audioUrlProblem(t) ? { url: t } : undefined;

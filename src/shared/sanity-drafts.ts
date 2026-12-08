@@ -8,13 +8,15 @@
  * Only a document's details are edited here: the ones its collection reads by the source's mapping, at a path the
  * source's query is shown to take straight from the document (groqProvenance), holding text, a number, true or false, a
  * calendar day, one of an option's values, or its text (Portable Text, #4652): the words, headings, quotes and lists of
- * it, with every block of another kind (a picture, code, one of the author's own) kept as it is, where it is. Its
- * pictures are edited in Sanity Studio.
+ * it, with every block of another kind (a picture, code, one of the author's own) kept as it is, where it is; or a
+ * picture or file field (#4653), whose asset is replaced by one uploaded from here, its other details (a picture's
+ * description and caption) kept.
  */
 import type { CollectionDoc, LinkValue, RichBlock, RichSpan, RichText, SourceDoc } from './types';
 import { effectiveMapping } from './sources';
 import { isCalendarDate } from './dates';
 import { cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
+import { isSanityAssetRef } from './sanity-assets';
 
 // ---------------------------------------------------------------------------
 // Which of a document's paths the source's query reads as they are
@@ -256,10 +258,13 @@ export function documentPathOf(provenance: GroqProvenance | null, path: string):
 // ---------------------------------------------------------------------------
 
 /**
- * How a detail is edited: a line of text, a paragraph, an address's slug, a number, true or false, a day, an option, or
- * a document's text (Portable Text) as formatted text.
+ * How a detail is edited: a line of text, a paragraph, an address's slug, a number, true or false, a day, an option,
+ * a document's text (Portable Text) as formatted text, or a picture or a file, by the asset it names (#4653).
  */
-export type DraftFieldKind = 'text' | 'paragraph' | 'slug' | 'number' | 'boolean' | 'date' | 'enum' | 'richtext';
+export type DraftFieldKind = 'text' | 'paragraph' | 'slug' | 'number' | 'boolean' | 'date' | 'enum' | 'richtext' | 'image' | 'file';
+
+/** Whether a detail of `kind` names an asset: a picture or a file. */
+export const isAssetKind = (kind: DraftFieldKind): kind is 'image' | 'file' => kind === 'image' || kind === 'file';
 
 /** A detail of a document the author edits from Builder, by the entry detail its collection reads it as. */
 export interface DraftField {
@@ -267,7 +272,10 @@ export interface DraftField {
   key: string;
   label: string;
   kind: DraftFieldKind;
-  /** Where it is in the document (`title`, `slug.current`, `seo.description`). */
+  /**
+   * Where it is in the document (`title`, `slug.current`, `seo.description`); for a picture or a file, the object that
+   * holds its `asset` (`mainImage`).
+   */
   path: string;
   /** Publish needs it: an entry's title, and a custom field marked required. */
   required: boolean;
@@ -349,7 +357,9 @@ export function sanityDraftFields(
       if (required) unchecked.push(label);
       return;
     }
-    const path = documentPathOf(provenance, read);
+    const traced = documentPathOf(provenance, read);
+    // A picture or a file is read at its object, its asset, or its asset's address: it is edited at its object.
+    const path = isAssetKind(kind) ? assetObjectPath(traced) : traced;
     const why =
       path === null
         ? `The source’s query makes it from ${read.slice(0, 60)} in a way that is not one of the document’s own details, so it is edited in Sanity Studio.`
@@ -390,7 +400,11 @@ export function sanityDraftFields(
               ? 'date'
               : f.type === 'enum'
                 ? 'enum'
-                : null;
+                : f.type === 'image'
+                  ? 'image'
+                  : f.type === 'audio'
+                    ? 'file'
+                    : null;
     if (!kind) {
       skipped.push({ label: f.label, why: 'Its kind of value is edited in Sanity Studio.' });
       if (f.required) unchecked.push(f.label);
@@ -409,8 +423,18 @@ export function sanityDraftFields(
       add('body', 'Text', 'richtext', mapping.body, false, mapping.bodyFormat === 'portabletext' ? { startable: true } : {});
     else skipped.push({ label: 'Text', why: 'Its kind of value is edited in Sanity Studio.' });
   }
-  if (mapping.featuredImageUrl !== undefined) skipped.push({ label: 'Featured image', why: 'Edited in Sanity Studio.' });
+  if (mapping.featuredImageUrl !== undefined) add('featuredImage', 'Featured image', 'image', mapping.featuredImageUrl, false);
   return { fields, skipped, traced: true, unchecked };
+}
+
+/**
+ * The document path of the object holding a picture's or a file's asset, from the path it is read at: the object
+ * itself (`mainImage`), its asset (`mainImage.asset`) or its asset's address (`mainImage.asset.url`). Null for none.
+ */
+export function assetObjectPath(path: string | null): string | null {
+  if (path === null) return null;
+  const object = path.replace(/\.asset(?:\.url)?$/, '');
+  return object && object !== 'asset' && isDocumentPath(object) ? object : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -439,8 +463,21 @@ export function isSanityDocumentId(id: unknown): id is string {
 /** A published document's draft's ID. */
 export const draftIdOf = (id: string) => `${DRAFTS}${id}`;
 
-/** A detail's value: text, a number, true or false, a document's text (DraftRichText), or null for none. */
-export type DraftValue = string | number | boolean | DraftRichText | null;
+/** A detail's value: text, a number, true or false, a document's text (DraftRichText), an asset, or null for none. */
+export type DraftValue = string | number | boolean | DraftRichText | DraftAsset | null;
+
+/** A picture or a file, by its asset's ID (`image-…` or `file-…`, #4653). */
+export interface DraftAsset {
+  ref: string;
+}
+
+/** Whether `v` is an asset as a detail holds one: its ID alone, of the shape a picture's or a file's has. */
+export const isDraftAsset = (v: unknown): v is DraftAsset =>
+  !!v &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.keys(v).length === 1 &&
+  (isSanityAssetRef((v as DraftAsset).ref, 'image') || isSanityAssetRef((v as DraftAsset).ref, 'file'));
 
 // ---------------------------------------------------------------------------
 // A document's text (Portable Text)
@@ -644,6 +681,13 @@ export function draftValueProblem(field: DraftField, value: DraftValue): string 
       return typeof value === 'string' && (field.options ?? []).includes(value) ? null : 'It is not one of its options.';
     case 'richtext':
       return draftRichTextProblem(value);
+    case 'image':
+    case 'file':
+      return isDraftAsset(value) && isSanityAssetRef(value.ref, field.kind)
+        ? null
+        : field.kind === 'image'
+          ? 'It is not a picture.'
+          : 'It is not a file.';
   }
 }
 
@@ -702,7 +746,12 @@ export type SanityDraftRequest =
   | { kind: 'discard'; id: string; base: DraftRevisions }
   | { kind: 'unpublish'; id: string; base: DraftRevisions }
   | { kind: 'history'; id: string }
-  | { kind: 'revision'; id: string; variant: 'published' | 'draft'; revision: string };
+  | { kind: 'revision'; id: string; variant: 'published' | 'draft'; revision: string }
+  /**
+   * A local file the author chooses, uploaded to Sanity's assets for picture or file detail `key` (#4653): the
+   * document is not changed, and a Save then names the asset.
+   */
+  | { kind: 'upload'; id: string; key: string };
 
 /** One of a source's documents, as the list shows it. */
 export interface DraftListRow {
@@ -749,6 +798,8 @@ export type SanityDraftResult =
       synced?: { ok: true } | { ok: false; message: string };
     }
   | { ok: true; kind: 'history'; rows: DraftHistoryRow[] }
+  /** An upload made: the asset now in Sanity, for detail `key`, and the name of the file it was made from. */
+  | { ok: true; kind: 'uploaded'; key: string; ref: string; name: string }
   | {
       ok: true;
       kind: 'revision';

@@ -9,6 +9,7 @@ import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } f
 import { MAX_DETAIL, MAX_RECORDS } from './protocol';
 import type { JsonReply } from './transport';
 import { linkBase } from './richtext';
+import { sanityAssetUrl } from '@shared/sanity-assets';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
 function filled(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -470,13 +471,11 @@ const contentful: SourceAdapter = {
 const sanityBase = (config: SourceConfig, env: AdapterEnv, signed: boolean) =>
   env.endpoints?.sanity ?? `https://${config.projectId}.${signed ? 'api' : 'apicdn'}.sanity.io`;
 
-/** A Sanity image asset's ID (`image-<id>-<width>x<height>-<ext>`): where the file is on Sanity's CDN follows from it. */
-const SANITY_IMAGE = /^image-([A-Za-z0-9]+)-(\d+x\d+)-([a-z0-9]+)$/;
-
 /**
- * A Sanity document with each picture its query named only by its asset's ID (`asset: { _ref }`, as a picture field
- * and Portable Text hold one unless the query asks for `asset->`) given its address on Sanity's CDN as `asset.url`,
- * as `asset->url` would: a featured image or a picture in the text is then read like any other.
+ * A Sanity document with each picture or file its query named only by its asset's ID (`asset: { _ref }`, as a picture
+ * or file field and Portable Text hold one unless the query asks for `asset->`) given its address on Sanity's CDN as
+ * `asset.url`, as `asset->url` would: a featured image, a recording (#4653) or a picture in the text is then read like
+ * any other. A file is given one only outside a picture (`_type: "image"`), which is never read as one.
  */
 export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): unknown {
   if (depth > 32 || !v || typeof v !== 'object') return v;
@@ -484,15 +483,10 @@ export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): un
   // Own keys whatever they are named: a "__proto__" in the reply stays one of the document's details.
   const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1)]));
   const asset = out.asset as { _ref?: unknown; url?: unknown } | undefined;
-  const m =
-    asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined && typeof asset._ref === 'string'
-      ? SANITY_IMAGE.exec(asset._ref)
-      : null;
-  if (m)
-    out.asset = {
-      ...asset,
-      url: `https://cdn.sanity.io/images/${encodeURIComponent(config.projectId ?? '')}/${encodeURIComponent(config.dataset ?? '')}/${m[1]}-${m[2]}.${m[3]}`
-    };
+  const ref = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined ? asset._ref : undefined;
+  const url = typeof ref === 'string' ? sanityAssetUrl(ref, config.projectId ?? '', config.dataset ?? '') : null;
+  if (url && (ref as string).startsWith('image-')) out.asset = { ...asset, url };
+  else if (url && out._type !== 'image') out.asset = { ...asset, url };
   return out;
 }
 

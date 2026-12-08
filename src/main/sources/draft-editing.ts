@@ -3,7 +3,14 @@
  * over IPC), and the author's words for each way an action fails. Nothing a server said is ever in them.
  */
 import type { DraftRevisions, DraftValue, SanityDraftRequest } from '@shared/sanity-drafts';
-import { draftRichTextProblem, isDraftRichText, isRevision, isSanityDocumentId, MAX_DRAFT_FIELDS } from '@shared/sanity-drafts';
+import {
+  draftRichTextProblem,
+  isDraftAsset,
+  isDraftRichText,
+  isRevision,
+  isSanityDocumentId,
+  MAX_DRAFT_FIELDS
+} from '@shared/sanity-drafts';
 import type { DraftRunError } from './client';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -15,12 +22,16 @@ const isRevisions = (v: unknown): v is DraftRevisions =>
   (v.draft === null || isRevision(v.draft)) &&
   (v.published !== null || v.draft !== null);
 
-/** A detail's value as a Save sends it: a document's text only within its bounds, holding what Portable Text's words hold. */
+/**
+ * A detail's value as a Save sends it: a document's text only within its bounds, holding what Portable Text's words
+ * hold, and a picture or a file by its asset's ID alone.
+ */
 const isValue = (v: unknown): v is DraftValue =>
   v === null ||
   typeof v === 'boolean' ||
   (typeof v === 'number' && Number.isFinite(v)) ||
   (typeof v === 'string' && v.length <= 5000) ||
+  isDraftAsset(v) ||
   (isDraftRichText(v) && draftRichTextProblem(v) === null);
 
 /** `v` as a draft request, when it is exactly one (its kind's keys and nothing else), or null. */
@@ -56,6 +67,8 @@ export function draftRequestOf(v: unknown): SanityDraftRequest | null {
       return keys('id', 'variant', 'revision') && id && (v.variant === 'published' || v.variant === 'draft') && isRevision(v.revision)
         ? { kind: 'revision', id, variant: v.variant, revision: v.revision }
         : null;
+    case 'upload':
+      return keys('id', 'key') && id && typeof v.key === 'string' && v.key.length <= 120 ? { kind: 'upload', id, key: v.key } : null;
     default:
       return null;
   }
@@ -92,5 +105,24 @@ export function draftFailureMessage(name: string, code: DraftRunError['code'], s
       return 'It cannot be published yet: put right the details marked.';
     default:
       return 'It could not be done. Try again.';
+  }
+}
+
+/** The author's words for an upload to source `name`'s assets (#4653) that failed with `code`. */
+export function uploadFailureMessage(name: string, code: DraftRunError['code'], secret: string): string {
+  switch (code) {
+    case 'auth':
+    case 'network':
+      return draftFailureMessage(name, code, secret);
+    case 'invalid':
+      return 'Sanity answered the upload in a way SiteOrigin Builder does not read, so the file is not used. Try again.';
+    case 'timeout':
+      return 'The upload took too long, so it was stopped. Try again.';
+    case 'stopped':
+      return 'The upload was stopped.';
+    case 'crashed':
+      return 'The upload stopped unexpectedly. Try again.';
+    default:
+      return 'Sanity did not take the file. Check it is one Sanity holds, and try again, or upload it in Sanity Studio.';
   }
 }

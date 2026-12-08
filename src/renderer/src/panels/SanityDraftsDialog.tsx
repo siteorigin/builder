@@ -3,6 +3,7 @@
  * them (or, with none, as published). Save writes the draft in Sanity, never the published document; Publish, Discard
  * and Unpublish are Sanity's own, each guarded by the revisions shown here, and a change made meanwhile in Sanity Studio
  * is shown, never written over. The collection's entries stay read-only: they follow what is published at each sync.
+ * A picture or a file (#4653) is uploaded to Sanity's assets from here, one at a time, and a Save names it.
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type {
@@ -15,7 +16,8 @@ import type {
   SanityDraftRequest,
   SanityDraftResult
 } from '@shared/sanity-drafts';
-import { publishProblems } from '@shared/sanity-drafts';
+import { isAssetKind, publishProblems } from '@shared/sanity-drafts';
+import { sanityAssetLabel, sanityPreviewUrl } from '@shared/sanity-assets';
 import { api, confirmDialog, useStore } from '../store';
 import { Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -38,9 +40,11 @@ import {
 } from '../lib/sanity-drafts';
 import { dayAndTime, fullWhen } from '../lib/when';
 
-type Busy = null | 'list' | 'read' | 'save' | 'publish' | 'discard' | 'unpublish' | 'history' | 'revision';
+type Busy = null | 'list' | 'read' | 'save' | 'publish' | 'discard' | 'unpublish' | 'history' | 'revision' | 'upload';
 type Write = 'save' | 'publish' | 'discard' | 'unpublish';
 const WRITES: ReadonlySet<Busy> = new Set<Busy>(['save', 'publish', 'discard', 'unpublish']);
+/** What is always answered, never dropped for a newer read: a change, and an upload (#4653), which sends a file. */
+const KEPT: ReadonlySet<Busy> = new Set<Busy>([...WRITES, 'upload']);
 
 interface Shown {
   document: DraftDocument;
@@ -49,6 +53,10 @@ interface Shown {
 }
 
 type Synced = { ok: true } | { ok: false; message: string } | undefined;
+
+/** A detail of an earlier version in words: a picture or a file by what its asset is (#4653). */
+const revisionText = (f: DraftField, v: FormValue): string =>
+  isAssetKind(f.kind) ? (typeof v === 'string' && v ? sanityAssetLabel(v) : '') : formText(v);
 
 /** How the collection's sync went after a Publish or Unpublish, in words: one not run is said to be needed. */
 const syncedWords = (synced: Synced, ran = true) =>
@@ -92,6 +100,17 @@ export function SanityDraftsDialog({
   const [aside, setAside] = useState<Record<string, AsideValue> | null>(null);
   const [history, setHistory] = useState<DraftHistoryRow[] | null>(null);
   const [viewing, setViewing] = useState<Extract<SanityDraftResult, { kind: 'revision' }> | null>(null);
+  /** The files uploaded here, by their assets' IDs: each named as the author knows it. */
+  const [uploadedNames, setUploadedNames] = useState<Record<string, string>>({});
+  /** The upload under way, by detail key: set before it is asked, so a second click never starts another. */
+  const uploading = useRef<string | null>(null);
+  /** The detail an upload is under way for, as the form shows it. */
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  /** The document shown now, as an answer that comes later sees it. */
+  const shownNow = useRef<Shown | null>(null);
+  useEffect(() => {
+    shownNow.current = shown;
+  }, [shown]);
   /** Only the newest read's answer is used: one asked before is dropped when it comes. A change's answer always is. */
   const asked = useRef(0);
   const alive = useRef(true);
@@ -104,7 +123,7 @@ export function SanityDraftsDialog({
 
   const ask = async (request: SanityDraftRequest, what: Exclude<Busy, null>): Promise<SanityDraftResult | null> => {
     if (!source) return null;
-    const write = WRITES.has(what);
+    const write = KEPT.has(what);
     const n = write ? asked.current : ++asked.current;
     setBusy(what);
     try {
@@ -379,8 +398,107 @@ export function SanityDraftsDialog({
     });
   };
 
+  /**
+   * A file the author chooses, uploaded to Sanity for picture or file detail `f` (#4653), and put in the form for a Save
+   * to name: one upload at a time, and a failure said beside the detail.
+   */
+  const uploadTo = async (f: DraftField) => {
+    if (!doc || uploading.current !== null || busy !== null) return;
+    const id = doc.id;
+    uploading.current = f.key;
+    setUploadingKey(f.key);
+    try {
+      const r = await ask({ kind: 'upload', id, key: f.key }, 'upload');
+      // Closed, or another document shown meanwhile: the asset waits in Sanity, unnamed.
+      if (!r || !alive.current || shownNow.current?.document.id !== id) return;
+      if (!r.ok) {
+        if (r.code === 'canceled') return;
+        setErrors((es) => [...es.filter((e) => e.key !== f.key), { key: f.key, message: r.message }]);
+        return;
+      }
+      if (r.kind !== 'uploaded' || r.key !== f.key) return;
+      setForm((x) => ({ ...x, [f.key]: r.ref }));
+      setUploadedNames((n) => ({ ...n, [r.ref]: r.name }));
+      setErrors((es) => es.filter((e) => e.key !== f.key));
+      setNotice({
+        tone: 'info',
+        text: `${r.name} is uploaded to Sanity. Save the draft for ${f.label} to show it.`
+      });
+    } finally {
+      uploading.current = null;
+      if (alive.current) setUploadingKey(null);
+    }
+  };
+
+  /** A picture or a file: what it holds now (a picture previewed), with Upload or Replace, and Remove. */
+  const assetControl = (f: DraftField) => {
+    const id = `${uid}-${f.key}`;
+    const locked = doc!.locked.includes(f.key);
+    const held = form[f.key];
+    const ref = typeof held === 'string' ? held : '';
+    const preview = f.kind === 'image' && ref ? sanityPreviewUrl(ref, source!.config.projectId ?? '', source!.config.dataset ?? '') : null;
+    const error = errorOf(f.key);
+    const picture = f.kind === 'image';
+    const hint = locked
+      ? 'It holds what can only be edited in Sanity Studio.'
+      : picture
+        ? 'A new picture keeps this one’s description and caption, and clears its crop and hotspot. Remove takes out the whole picture, its description and caption included.'
+        : 'Remove takes out the whole file detail.';
+    const name = ref ? uploadedNames[ref] : undefined;
+    return (
+      <div key={f.key} className="sdr-field" data-testid={`sanity-draft-field-${f.key}`}>
+        <Field label={`${f.label}${f.required ? ' (needed to publish)' : ''}`} controlId={`${id}-upload`} hint={hint}>
+          <div className="sdr-asset" aria-busy={uploadingKey === f.key ? true : undefined}>
+            {ref ? (
+              <>
+                {preview && <img className="sdr-asset-preview" src={preview} alt="" data-testid="sanity-draft-preview" />}
+                <p className="sdr-asset-label" data-testid="sanity-draft-asset">
+                  {sanityAssetLabel(ref)}
+                  {name ? `, uploaded from ${name}` : ''}
+                </p>
+              </>
+            ) : (
+              <p className="sdr-quiet">{picture ? 'No picture.' : 'No file.'}</p>
+            )}
+            <div className="sdr-asset-actions">
+              <button
+                type="button"
+                id={`${id}-upload`}
+                className="btn btn-sm"
+                disabled={locked || readOnly || busy !== null}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${id}-e` : undefined}
+                onClick={() => void uploadTo(f)}
+                data-testid="sanity-draft-upload"
+              >
+                {uploadingKey === f.key ? 'Uploading…' : ref ? 'Replace…' : 'Upload…'}
+              </button>
+              {ref && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={locked || readOnly || busy !== null}
+                  onClick={() => (setForm((x) => ({ ...x, [f.key]: '' })), setErrors((es) => es.filter((e) => e.key !== f.key)))}
+                  data-testid="sanity-draft-remove"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        </Field>
+        {error && (
+          <p className="sdr-error" id={`${id}-e`} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const control = (f: DraftField) => {
     if (f.kind === 'richtext') return textControl(f);
+    if (isAssetKind(f.kind)) return assetControl(f);
     const id = `${uid}-${f.key}`;
     const locked = doc!.locked.includes(f.key);
     const held = form[f.key];
@@ -684,7 +802,7 @@ export function SanityDraftsDialog({
                         {viewing.locked.includes(f.key)
                           ? 'Not shown here'
                           : viewing.details && Object.hasOwn(viewing.details, f.key)
-                            ? formText(formValue(f, viewing.details[f.key])) || '—'
+                            ? revisionText(f, formValue(f, viewing.details[f.key])) || '—'
                             : '—'}
                       </dd>
                     </div>
