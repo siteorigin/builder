@@ -106,7 +106,8 @@ describe('agent instructions match the tool definitions (#815)', () => {
     const list = `${easings.slice(0, -1).join(', ')} or ${easings.at(-1)}`;
     for (const text of [SELECTION_DESCRIPTIONS.style_selected_element, SELECTION_BRIEFS.style_selected_element]) {
       expect(text).toContain(`transitionEasing ${list}`);
-      expect(text).toContain(`transition a preset (${presets.join(', ')})`);
+      expect(text).toContain(`a preset (${presets.join(', ')})`);
+      expect(text).toContain('{"transitions":[{"property":"opacity"');
     }
   });
 

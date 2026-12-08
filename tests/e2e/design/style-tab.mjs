@@ -226,7 +226,7 @@ await dock.locator('[data-group="motion"] .style-group-toggle').click();
 await pause(400);
 await typed('Scale', '1.05');
 await typed('Rotate', '-2');
-await styleSelect('Animate changes').selectOption({ index: 2 });
+await dock.locator('[data-transition-add]').first().click();
 await pause(500);
 await dock
   .locator('[data-group="motion"]')
@@ -240,7 +240,7 @@ await pause(300);
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(700, 2990);
     await pause(300);
-    if (!(await dock.locator('.style-row[data-prop="transitionDuration"]').first().isVisible()))
+    if (!(await dock.locator('.style-transition-layer').first().isVisible()))
       throw new Error('element-effects did not render; refusing to write');
     const group = await dock.locator('[data-group="motion"]').first().boundingBox();
     const end = await dock.locator('.style-controls').last().boundingBox();

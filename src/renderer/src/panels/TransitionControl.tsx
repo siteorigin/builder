@@ -8,9 +8,11 @@ import {
   canonicalTransition,
   isTransitionValue,
   presetTransitionLayers,
+  readTransitionTime,
   startingTransitionLayer,
   transitionError,
   transitionLayerError,
+  timeInUnitOf,
   transitionMs,
   transitionPropertyLabel
 } from '@shared/transitions';
@@ -166,8 +168,8 @@ export function TransitionControl({
   };
   const add = () => {
     const used = new Set(latest.current.map((l) => l.property));
-    // A first transition for everything; after it, the first property not yet listed, to be changed in its picker.
-    const property = !used.size ? 'all' : (TRANSITION_PROPERTIES.find((p) => p.value !== 'all' && !used.has(p.value))?.value ?? 'all');
+    // A first transition for everything; after it, the first single property not yet listed, to be changed in its picker.
+    const property = !used.size ? 'all' : (TRANSITION_PROPERTIES.find((p) => p.group !== 'Common' && !used.has(p.value))?.value ?? 'all');
     save([...latest.current, startingTransitionLayer(property)], true);
     focus('li:last-child [data-property] button');
   };
@@ -269,18 +271,6 @@ export function TransitionControl({
   );
 }
 
-/** A time as it is typed: a bare number is milliseconds; anything else is kept as written, in its own unit. */
-export function readTransitionTime(text: string, signed: boolean): string | null {
-  const t = text.trim().toLowerCase().replace(/\s+/g, '');
-  const written = /^-?(\d+(\.\d+)?|\.\d+)$/.test(t) ? `${t}ms` : t;
-  return transitionMs(written, signed) === null ? null : written;
-}
-
-/** A slider's milliseconds written in the unit the layer already uses, so a time in seconds stays in seconds. */
-export function sliderTime(ms: number, like: string): string {
-  return /\ds$/.test(like.trim()) && !/ms$/.test(like.trim()) ? `${Math.round(ms) / 1000}s` : `${Math.round(ms)}ms`;
-}
-
 function LayerFields({
   layer,
   name,
@@ -356,7 +346,7 @@ function Duration({
     dragging.current = null;
     if (n === null) return;
     if (n === ms) return setDragged(null);
-    onChange({ duration: sliderTime(n, layer.duration) });
+    onChange({ duration: timeInUnitOf(n, layer.duration) });
   };
   const shown = dragged ?? Math.min(ms, SLIDER_MAX_MS);
   return (
@@ -373,7 +363,7 @@ function Duration({
         step={SLIDER_STEP_MS}
         value={shown}
         aria-label={`${name} duration`}
-        aria-valuetext={dragged === null ? layer.duration : sliderTime(dragged, layer.duration)}
+        aria-valuetext={dragged === null ? layer.duration : timeInUnitOf(dragged, layer.duration)}
         aria-describedby={describedBy}
         onChange={(e) => {
           dragging.current = Number(e.target.value);
@@ -386,7 +376,7 @@ function Duration({
       />
       <TimeField
         ariaLabel={`${name} duration, as a time`}
-        value={dragged === null ? layer.duration : sliderTime(dragged, layer.duration)}
+        value={dragged === null ? layer.duration : timeInUnitOf(dragged, layer.duration)}
         placeholder="200ms"
         signed={false}
         state={state}

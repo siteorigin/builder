@@ -135,6 +135,18 @@ export function transitionMs(text: unknown, signed = false): number | null {
   return Number.isFinite(ms) && Math.abs(ms) <= MAX_TRANSITION_TIME_MS ? ms : null;
 }
 
+/** A time as it is typed: a bare number is milliseconds; anything else is kept as written, in its own unit. */
+export function readTransitionTime(text: string, signed: boolean): string | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, '');
+  const written = /^-?(\d+(\.\d+)?|\.\d+)$/.test(t) ? `${t}ms` : t;
+  return transitionMs(written, signed) === null ? null : written;
+}
+
+/** Milliseconds written in the unit `like` is in, so a time in seconds stays in seconds when a slider moves it. */
+export function timeInUnitOf(ms: number, like: string): string {
+  return /\ds$/.test(like.trim()) ? `${Math.round(ms) / 1000}s` : `${Math.round(ms)}ms`;
+}
+
 /** The control points of an easing, for drawing it; null when it is not one a layer takes. */
 export function easingPoints(easing: string | undefined): [number, number, number, number] | null {
   return easingCurve(easing ?? 'ease');
