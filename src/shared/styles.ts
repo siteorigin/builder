@@ -3111,7 +3111,8 @@ export function cssParts(short: string): readonly string[] | null {
   if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short];
   // A border's image reset is left out: the Border control never sets one, so its sides are all it shows.
   if (short === 'border') return ['border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end'];
-  if (/^border-(block|inline)-(start|end)$/.test(short)) return [`${short}-width`, `${short}-style`, `${short}-color`];
+  if (/^border-(block|inline)-(start|end)$/.test(short) || short === 'outline')
+    return [`${short}-width`, `${short}-style`, `${short}-color`];
   if (/^(padding|margin|inset|border)-(block|inline)$/.test(short)) return [`${short}-start`, `${short}-end`];
   return null;
 }

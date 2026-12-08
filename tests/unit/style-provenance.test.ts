@@ -373,7 +373,23 @@ describe('styleProvenance, rules that take part together', () => {
   it('resolves Custom CSS one declaration at a time, even when tracing Custom CSS itself', () => {
     const own: ResponsiveStyles = { base: { customCss: 'opacity: 0.4;' }, desktop: { customCss: 'color: red;' } };
     const entries = trace('customCss', [{ styles: own, strength: OWN }], { scope: 'desktop' });
-    expect(entries.every((e) => !e.loss)).toBe(true);
+    expect(entries).toHaveLength(2);
+    expect(entries.every((e) => !e.loss && e.winsSide)).toBe(true);
+    // An outline whose width, style and colour are each set again is not in effect.
+    const outline = trace(
+      'customCss',
+      [
+        {
+          styles: {
+            base: { customCss: 'outline: 1px solid red;' },
+            desktop: { customCss: 'outline-width: 2px; outline-style: dashed; outline-color: blue;' }
+          },
+          strength: OWN
+        }
+      ],
+      { scope: 'desktop' }
+    );
+    expect(summary(outline)).toEqual(['0 desktop customCss wins current', '0 base customCss beaten:narrower']);
   });
 
   it('lets a weaker Layout keep the direction it writes once Custom CSS undoes the stronger one', () => {
@@ -385,11 +401,27 @@ describe('styleProvenance, rules that take part together', () => {
     expect(entries.find((e) => e.prop === 'customCss')).toMatchObject({ winsSide: true });
   });
 
+  it('leaves a weaker Layout’s direction out where the display that wins is not a flex box', () => {
+    const own: ResponsiveStyles = { base: { layout: 'stack' }, desktop: { layout: 'grid', customCss: 'display: grid;' } };
+    const entries = trace('layout', [{ styles: own, strength: OWN }], { scope: 'desktop' });
+    expect(entries.find((e) => e.prop === 'customCss')).toMatchObject({ wins: true });
+    expect(entries.filter((e) => e.prop === 'layout').every((e) => e.loss?.kind === 'beaten')).toBe(true);
+  });
+
   it('counts Custom CSS that sets every side’s colour against Border', () => {
     const own: ResponsiveStyles = { base: { border: '1px solid red' }, desktop: { customCss: 'border-color: blue;' } };
     const entries = trace('border', [{ styles: own, strength: OWN }], { scope: 'desktop' });
     expect(entries.find((e) => e.prop === 'border')).toMatchObject({ wins: true, losesSides: ['customCss'] });
     expect(entries.find((e) => e.prop === 'customCss')).toMatchObject({ winsSide: true });
+    // Every side's colour, not one of them.
+    const sides = trace(
+      'border',
+      [{ styles: { ...own, desktop: { borderBlockStart: '3px solid green', customCss: 'border-color: blue;' } }, strength: OWN }],
+      {
+        scope: 'desktop'
+      }
+    );
+    expect(sides.find((e) => e.prop === 'border')?.losesSides).toEqual(['customCss', 'borderBlockStart']);
   });
 
   it('orders rules for other states the same way whatever order they were stored in', () => {

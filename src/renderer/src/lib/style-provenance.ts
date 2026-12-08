@@ -9,6 +9,8 @@ import {
   cssParts,
   cssRivals,
   isStateStyleProp,
+  parseCustomCss,
+  styleToCss,
   styleDeclOrder,
   withColumnSizes,
   wideOnlyStyle,
@@ -90,6 +92,12 @@ const setsCss = (c: string, atom: string) => {
   if (cssCovers(c, atom)) return true;
   const each = /^border-(width|style|color)$/.exec(c);
   return !!each && atom.startsWith('border-') && atom.endsWith(`-${each[1]}`);
+};
+/** The value a rule's declarations give one CSS property, or undefined where it writes none. */
+const declValue = (e: { prop: string; value: StyleValue }, name: string) => {
+  const decls = e.prop === 'customCss' ? (typeof e.value === 'string' ? parseCustomCss(e.value).decls : []) : styleToCss(e.prop, e.value);
+  const decl = decls.findLast((d) => d.slice(0, d.indexOf(':')).trim().toLowerCase() === name);
+  return decl?.slice(decl.indexOf(':') + 1).trim();
 };
 /** A CSS property split, as far as it goes, into the longhands other rules can each set. */
 const expand = (name: string): string[] => cssParts(name)?.flatMap(expand) ?? [name];
@@ -223,6 +231,15 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     contenders = applies;
     holder = holderOf(contenders);
   }
+  // A flex direction shows only where the display that wins lays out a flex box: under a grid, the rule that writes it
+  // sets nothing the element shows.
+  const direction = atoms.find((a) => a.name === 'flex-direction');
+  const display = atoms.find((a) => a.name === 'display');
+  const shown = display && holder.get(display) && declValue(holder.get(display)!, 'display');
+  if (direction && shown !== undefined && !/flex/.test(shown)) {
+    atoms.splice(atoms.indexOf(direction), 1);
+    holder.delete(direction);
+  }
   const held = atoms.filter((a) => holder.get(a));
   // How one rule beats another that applies here too.
   const how = (e: Ranked, by: Ranked): Extract<ProvenanceLoss, { kind: 'beaten' }>['how'] => {
@@ -236,6 +253,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
   };
   for (const e of contenders) {
     const mine = touched(e);
+    if (!mine.length) continue;
     const won = mine.filter((a) => holder.get(a) === e);
     const takers = [...new Set(mine.filter((a) => holder.get(a) !== e).map((a) => holder.get(a)!))];
     if (!won.length) {
