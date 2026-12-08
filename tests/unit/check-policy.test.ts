@@ -199,11 +199,13 @@ describe('repository policy check', () => {
         `const s = '// ${name}-disable';`,
         `// ${name}-disable-next-line-extra`,
         `const accept = 'text/html, */*'; // ${name}-disable-next-line`, // 15: blanket after a MIME wildcard
-        `/* ${name}-disable no-alert */ /* ${name}-disable */` // 16: a blanket after a named one
+        `/* ${name}-disable no-alert */ /* ${name}-disable */`, // 16: a blanket after a named one
+        `/* ${name}-disable *//* c */`, // 17: a blanket against another comment
+        'export {};'
       ].join('\n');
       const violations = check([{ path: 'src/a.ts', content }]);
       expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual(
-        [1, 3, 4, 6, 8, 10, 15, 16].map((n) => ['src/a.ts', n, 'blanket-disable'])
+        [1, 3, 4, 6, 8, 10, 15, 16, 17].map((n) => ['src/a.ts', n, 'blanket-disable'])
       );
     }
   });
@@ -216,6 +218,13 @@ describe('repository policy check', () => {
     ]);
     const css = check([{ path: 'a/Tokens.css' }, { path: 'a/b.css', content: "@import/* theme */ './tokens.css';\n" }]);
     expect(css.map((v) => [v.file, v.line, v.rule])).toEqual([['a/b.css', 1, 'import-case']]);
+    // Each comment ends at its own close, so a later import is still read.
+    const later = check([
+      { path: 'a/Tokens.css' },
+      { path: 'a/Third.css' },
+      { path: 'a/c.css', content: "@import/* a */ url(./Tokens.css);\n@import './other.css';\n@import /* b */ './third.css';\n" }
+    ]);
+    expect(later.map((v) => [v.line, v.rule])).toEqual([[3, 'import-case']]);
   });
 
   it('requires exactly one lockfile, at the root', () => {

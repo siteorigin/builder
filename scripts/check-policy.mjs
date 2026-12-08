@@ -32,20 +32,25 @@ const LOCKFILE_PAYLOADS = new Set([
   'templates/sveltekit-brochure/host-tools/package-lock.json'
 ]);
 
+// Block comments between tokens, each ended at its own `*/` (a lazy `[\\s\\S]*?` would reach into later comments).
+const COMMENTS = String.raw`(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*`;
 const IMPORT = new RegExp(
   [
     String.raw`\b(?:import|export)\b[^'"\`;]*?\bfrom\s*['"]([^'"]+)['"]`,
     String.raw`\bimport\s*['"]([^'"]+)['"]`,
-    String.raw`\b(?:import|require|vi\.(?:mock|doMock|importActual|importMock))\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*['"]([^'"]+)['"]`,
-    String.raw`@import\s*(?:\/\*[\s\S]*?\*\/\s*)*(?:url\(\s*)?['"]([^'"]+)['"]`,
-    String.raw`@import\s*(?:\/\*[\s\S]*?\*\/\s*)*url\(\s*([^'")\s]+)\s*\)`
+    String.raw`\b(?:import|require|vi\.(?:mock|doMock|importActual|importMock))\s*\(\s*${COMMENTS}['"]([^'"]+)['"]`,
+    String.raw`@import\s*${COMMENTS}(?:url\(\s*)?['"]([^'"]+)['"]`,
+    String.raw`@import\s*${COMMENTS}url\(\s*([^'")\s]+)\s*\)`
   ].join('|'),
   'g'
 );
 // A comment marker anywhere on the row, or the start of a row inside a block comment, then the directive.
 const MARKER = String.raw`(?:(\/\/+|\/\*+)\s*|^\s*\*?\s*)`;
 const TS_DIRECTIVE = new RegExp(`${MARKER}@ts-(nocheck|ignore)`);
-const DISABLE_DIRECTIVE = new RegExp(`${MARKER}(eslint|oxlint)-disable(-next-line|-line)?(?![\\w-])(.*?)(?=\\/\\/|\\/\\*|$)`, 'g');
+const DISABLE_DIRECTIVE = new RegExp(
+  `${MARKER}(eslint|oxlint)-disable(-next-line|-line)?(?![\\w-])(.*?)(?=\\*\\/|\\/\\/|\\/\\*|$)(\\*\\/)?`,
+  'g'
+);
 
 /** JSON with comments and trailing commas (as tsconfig allows) as plain JSON; strings are left alone. */
 function stripJsonc(source) {
@@ -209,18 +214,14 @@ export function checkPolicy({ root, files = listFiles(root), aliases = readAlias
           // The rules sit after the name; a block comment may carry them on the rows below.
           let rest = disable[4];
           const block = !disable[1]?.startsWith('//');
-          for (
-            let j = i + 1;
-            block && !rest.includes('*/') && !/[^\s,*]/.test(rest.replace(/\s--.*$/, '')) && j < rows.length && j <= i + 20;
-            j++
-          ) {
-            rest += `\n${rows[j]}`;
-            if (rows[j].includes('*/')) break;
+          if (block && !disable[5] && !/[^\s,]/.test(rest.replace(/\s--.*$/, ''))) {
+            for (let j = i + 1; j < rows.length && j <= i + 20; j++) {
+              const end = rows[j].indexOf('*/');
+              rest += `\n${end < 0 ? rows[j] : rows[j].slice(0, end)}`;
+              if (end >= 0) break;
+            }
           }
-          const rules = rest
-            .replace(/\*\/[\s\S]*$/, '')
-            .split(/(?:^|\s)--(?:\s|$)/)[0]
-            .replace(/[\s,*]+/g, '');
+          const rules = rest.split(/(?:^|\s)--(?:\s|$)/)[0].replace(/[\s,*]+/g, '');
           if (!rules)
             add(path, i + 1, 'blanket-disable', `\`${disable[2]}-disable${disable[3] ?? ''}\` names no rule; name the rule it silences`);
         }
