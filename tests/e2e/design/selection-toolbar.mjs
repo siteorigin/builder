@@ -101,10 +101,10 @@ await shot('section-selected', '.ov-chip');
 const overPage = async () => {
   const fb = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(fb.x + fb.width * 0.35, fb.y + 640, { steps: 6 });
-  await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label'), null, { timeout: 5000 });
+  await win.waitForFunction(() => !!document.querySelector('.ov-hover-name .ov-label'), null, { timeout: 5000 });
   await pause(300);
 };
-await shot('page-hover', '.ov-hover .ov-label', { pointer: overPage });
+await shot('page-hover', '.ov-hover-name .ov-label', { pointer: overPage });
 await win.mouse.move(2, 450);
 await pause(300);
 

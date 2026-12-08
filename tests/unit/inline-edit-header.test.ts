@@ -88,7 +88,7 @@ const doubleClickLine = async (line: number) => {
 describe('a pick on the page', () => {
   // The browser tests' host stands in for Canvas, so this holds Canvas to what the host does.
   it('is selected without being scrolled to, wherever Canvas takes one from the page', () => {
-    // The page's picks come through the bridge's messages (canvas/useBridgeMessages); the hover box is Canvas's own.
+    // The page's picks come through the bridge's messages (canvas/useBridgeMessages); the hover's name is Canvas's own.
     const bridge = readFileSync(resolve('src/renderer/src/panels/canvas/useBridgeMessages.ts'), 'utf8');
     const canvas = readFileSync(resolve('src/renderer/src/panels/Canvas.tsx'), 'utf8');
     const block = (source: string, from: string, to: string) => {
@@ -103,7 +103,7 @@ describe('a pick on the page', () => {
       [bridge, "case 'select': {", "case 'dblclick': {"],
       [bridge, "case 'dblclick': {", "case 'textCommit': {"],
       [bridge, "case 'contextmenu': {", "case 'download': {"],
-      [canvas, 'className="ov-box ov-hover"', 'onPointerEnter']
+      [canvas, 'className="ov-box ov-hover-name"', 'onPointerEnter']
     ]) {
       const code = block(source, from, to);
       expect(code, from).toContain('selectOnPage(');

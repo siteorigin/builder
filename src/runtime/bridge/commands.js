@@ -339,6 +339,8 @@ export function installCommands() {
         break;
       case 'chromeScale':
         setChrome(m.payload);
+        // How far around the hovered element is looked goes by the zoom (nearby.js).
+        scheduleRects();
         break;
       case 'linkChecked':
         linkChecked(m.payload);

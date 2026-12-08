@@ -53,7 +53,7 @@ async function around(target, { left = 48, right = 300, up = 36, down = 110 } = 
  * label text the state is about, so a capture of some other element's hover is refused. `crop` is 'label' (the
  * label and its surroundings) or 'canvas' (the whole canvas).
  */
-async function shot(state, pointer, { themes = LIGHT, expect, check = '.ov-hover .ov-label', crop = 'label', pad } = {}) {
+async function shot(state, pointer, { themes = LIGHT, expect, check = '.ov-hover-name .ov-label', crop = 'label', pad } = {}) {
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await pause(250);
@@ -189,7 +189,7 @@ const overHeaderTop = async (nudge = 0) => {
   const b = await win.locator('.frame-wrap').boundingBox();
   await win.mouse.move(b.x + b.width * 0.5 + nudge, b.y + 6 + nudge, { steps: 6 });
 };
-await shot('outside-below', overHeaderTop, { check: '.ov-hover .ov-label.outside', pad: { left: 48, right: 300, up: 60, down: 60 } });
+await shot('outside-below', overHeaderTop, { check: '.ov-hover-name .ov-label.outside', pad: { left: 48, right: 300, up: 60, down: 60 } });
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

@@ -1,0 +1,108 @@
+// ---------------------------------------------------------------------------
+// The text and pictures just above and below the hovered element, so the editor's name for it keeps off them (#4940)
+// ---------------------------------------------------------------------------
+
+import { bridge } from './state.js';
+
+/** How far above and below the element is looked, in the editor's pixels: the name, and the room the outline keeps. */
+const REACH = 30;
+/** The most nodes looked at and boxes reported, since this runs on every frame of a hover. */
+const MAX_NODES = 200;
+const MAX_BOXES = 24;
+const PICTURES = new Set(['img', 'video', 'canvas', 'svg', 'iframe']);
+
+// Read through the prototype: a form's control named "childNodes" or "nodeType" would hide the form's own.
+const read = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+let readers = null;
+
+/**
+ * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it: from its
+ * siblings and its ancestors' siblings, and what those hold. Never its own content.
+ */
+export function nearbyBoxes(el, box) {
+  readers ??= {
+    type: read(Node.prototype, 'nodeType'),
+    name: read(Element.prototype, 'localName'),
+    parent: read(Node.prototype, 'parentNode'),
+    first: read(Node.prototype, 'firstChild'),
+    last: read(Node.prototype, 'lastChild'),
+    previous: read(Node.prototype, 'previousSibling'),
+    next: read(Node.prototype, 'nextSibling')
+  };
+  const end = box.y + box.height;
+  const reach = REACH / bridge.chromeScale;
+  const from = Math.max(0, box.y - reach);
+  const to = Math.min(innerHeight, end + reach);
+  const out = [];
+  let left = MAX_NODES;
+  const full = () => left <= 0 || out.length >= MAX_BOXES;
+  /** A box as far as `clip` (what the boxes around it show) lets it show, where that is in reach. */
+  const add = (r, clip) => {
+    const x1 = Math.max(r.left, clip.left);
+    const x2 = Math.min(r.right, clip.right);
+    const y1 = Math.max(r.top, clip.top);
+    const y2 = Math.min(r.bottom, clip.bottom);
+    // In reach, and past the element's own rows: what sits only beside it is not where its name goes.
+    if (x2 - x1 <= 1 || y2 - y1 <= 1 || y2 <= from || y1 >= to || (y1 >= box.y && y2 <= end)) return;
+    out.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+  };
+  // The runs of siblings still to read, each from the end nearest the element outwards. They take turns, one node each,
+  // so a long run (a post's body) never takes the whole budget from another (the eyebrow above).
+  const runs = [];
+  const run = (node, step, clip) => node && runs.push({ node, step, clip });
+  const page = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  for (let at = el; at && at !== document.body; at = readers.parent.call(at)) {
+    run(readers.previous.call(at), 'previous', page);
+    run(readers.next.call(at), 'next', page);
+  }
+  const range = document.createRange();
+  for (let i = 0; i < runs.length && !full(); i++) {
+    const { node, step, clip } = runs[i];
+    const following = readers[step].call(node);
+    left--;
+    const type = readers.type.call(node);
+    if (type === Node.TEXT_NODE) {
+      if (node.data.trim()) {
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (out.length >= MAX_BOXES) break;
+          add(r, clip);
+        }
+      }
+      run(following, step, clip);
+      continue;
+    }
+    const style = type === Node.ELEMENT_NODE ? getComputedStyle(node) : null;
+    if (!style || style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') {
+      run(following, step, clip);
+      continue;
+    }
+    run(following, step, clip);
+    // A box placed out of the flow is not clipped by one that holds it only in the flow (not positioned itself).
+    const placed = style.position === 'absolute' || style.position === 'fixed';
+    let inner = placed && !clip.holds ? page : clip;
+    if (style.display !== 'contents') {
+      const r = Element.prototype.getBoundingClientRect.call(node);
+      if (PICTURES.has(readers.name.call(node))) {
+        add(r, inner);
+        continue;
+      }
+      // Text kept for screen readers alone, clipped to a pixel.
+      if (r.width <= 1 && r.height <= 1 && style.overflow !== 'visible') continue;
+      if (r.height && (r.bottom <= from || r.top >= to)) continue;
+      // A box that clips what it holds (a carousel's track) shows none of what is past its edges.
+      const x = style.overflowX !== 'visible';
+      const y = style.overflowY !== 'visible';
+      if (x || y)
+        inner = {
+          left: x ? Math.max(inner.left, r.left) : inner.left,
+          right: x ? Math.min(inner.right, r.right) : inner.right,
+          top: y ? Math.max(inner.top, r.top) : inner.top,
+          bottom: y ? Math.min(inner.bottom, r.bottom) : inner.bottom,
+          holds: style.position !== 'static'
+        };
+    }
+    run(step === 'previous' ? readers.last.call(node) : readers.first.call(node), step, inner);
+  }
+  return out;
+}

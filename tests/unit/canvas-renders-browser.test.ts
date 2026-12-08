@@ -228,6 +228,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     ghost?: string;
     spacing?: Record<string, unknown>;
     viewport?: { width: number; height: number; scrollY: number };
+    nearby?: Box[];
   }) => send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
   const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as unknown as { style: { top: string } }).style.top);
@@ -245,7 +246,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
       // And the page's report of where it is draws its outline, with its name.
       await rects({ hovered: [{ x: 40, y: 100 + i * 50, width: 300, height: 40 }], hoveredDesc: desc });
       await expect.poll(() => topOf(hoverBox())).toBe(`${100 + i * 50}px`);
-      await page.locator('.ov-hover .ov-label').waitFor();
+      await page.locator('.ov-hover-name .ov-label').waitFor();
       // The page scrolls under it: each frame moves the outline, and asks the page for nothing.
       for (let y = 90; y >= 30; y -= 30) {
         await rects({ hovered: [{ x: 40, y: y + i * 50, width: 300, height: 40 }], hoveredDesc: desc });
@@ -530,13 +531,13 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await hover(refs[0]);
     const first = await tracked('hovered', seenFirst);
     await rects({ hovered: [{ x: 40, y: 100, width: 300, height: 40 }], hoveredDesc: first });
-    await page.locator('.ov-hover .ov-label').waitFor();
+    await page.locator('.ov-hover-name .ov-label').waitFor();
     await page.keyboard.press('Escape');
-    await expect.poll(() => page.locator('.ov-hover .ov-label').count()).toBe(0);
+    await expect.poll(() => page.locator('.ov-hover-name .ov-label').count()).toBe(0);
     // The same hover, measured again, keeps its name hidden.
     await rects({ hovered: [{ x: 40, y: 120, width: 300, height: 40 }], hoveredDesc: first });
     await expect.poll(() => topOf(hoverBox())).toBe('120px');
-    expect(await page.locator('.ov-hover .ov-label').count()).toBe(0);
+    expect(await page.locator('.ov-hover-name .ov-label').count()).toBe(0);
     // Another element's shows.
     const seen = (await tracks()).length;
     await hover(refs[1]);
@@ -544,7 +545,41 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(second).not.toEqual(first);
     await rects({ hovered: [{ x: 40, y: 200, width: 300, height: 40 }], hoveredDesc: second });
     await expect.poll(() => topOf(hoverBox())).toBe('200px');
-    await page.locator('.ov-hover .ov-label').waitFor();
+    await page.locator('.ov-hover-name .ov-label').waitFor();
+  });
+
+  it('draws the hover’s name after the selection’s outline, and moves it off the text around its element (#4940)', async () => {
+    await page.evaluate((ref) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(ref), refs[0]);
+    const seen = (await tracks()).length;
+    await hover(refs[1]);
+    const desc = await tracked('hovered', seen);
+    const report = (nearby: Box[]) =>
+      rects({
+        selected: [{ x: 20, y: 80, width: 500, height: 300 }],
+        hovered: [{ x: 40, y: 200, width: 400, height: 40 }],
+        hoveredDesc: desc,
+        nearby
+      });
+    await report([]);
+    const name = page.locator('.ov-hover-name .ov-label');
+    await name.waitFor();
+    // Later in the overlay than every outline of the selection, so none is painted across it.
+    expect(
+      await name.evaluate((el) => {
+        const ring = (globalThis as unknown as { document: { querySelector(s: string): unknown } }).document.querySelector('.ov-selected');
+        return (el as unknown as { compareDocumentPosition(n: unknown): number }).compareDocumentPosition(ring) & 2;
+      })
+    ).toBe(2);
+    const classes = () => name.getAttribute('class');
+    expect(await classes()).toBe('ov-label outside');
+    // The same boxes, with a short line of text above the element's left end: the name takes the other end.
+    const before = await renders();
+    await report([{ x: 40, y: 186, width: 100, height: 12 }]);
+    await expect.poll(classes).toBe('ov-label outside right');
+    // A line the whole way across above it: below.
+    await report([{ x: 40, y: 186, width: 400, height: 12 }]);
+    await expect.poll(classes).toBe('ov-label outside below');
+    expect(await renders()).toBe(before);
   });
 
   it('takes the first report of a frame from another preview server through the listener attached at mount', async () => {

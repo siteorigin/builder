@@ -10,6 +10,7 @@ import { placeGhost } from './ghost.js';
 import { layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
+import { nearbyBoxes } from './nearby.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
 import { reconcileHidden } from './hidden-reveal.js';
@@ -139,9 +140,17 @@ export function sendRects() {
       ? null
       : hovEls.find((el) => el === bridge.pointerEl || Node.prototype.contains.call(el, bridge.pointerEl));
   const underBox = under ? rectOf(under) : null;
-  const hov = underBox
-    ? [underBox]
-    : (typeof bridge.hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)).map(rectOf).filter(Boolean).slice(0, 1);
+  // The one showing outlined, with its box: what is around it is measured beside the same element.
+  let shown = underBox ? { el: under, box: underBox } : null;
+  for (const el of shown ? [] : typeof bridge.hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)) {
+    const box = rectOf(el);
+    if (!box) continue;
+    shown = { el, box };
+    break;
+  }
+  const hov = shown ? [shown.box] : [];
+  // What the element's name would cover, above or below it: none for a placement's empty slot, whose name is inside it.
+  const nearby = shown && typeof bridge.hovered.slot !== 'string' ? nearbyBoxes(shown.el, shown.box) : [];
   // A divider between items is not part of the item it follows.
   const rev = revealRoots()
     .filter((el) => !isSeparator(el))
@@ -203,6 +212,7 @@ export function sendRects() {
     ...(texts.length ? { selectedTexts: texts } : {}),
     hovered: hov,
     hoveredDesc: bridge.hovered,
+    ...(nearby.length ? { nearby } : {}),
     revealed: rev,
     spacing,
     ...(queryWidth !== undefined ? { queryWidth } : {}),
