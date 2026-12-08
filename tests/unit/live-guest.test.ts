@@ -2010,6 +2010,14 @@ describe('soft edit locks (#4647)', () => {
       error: { code: 'PERMISSION_DENIED', message: 'No.', recoverable: false }
     });
     expect(await refused).toBeNull();
+    // A take is asked the same way; an answer that comes once this app is a viewer is about a claim that no longer counts.
+    const take = { kind: 'take' as const, claimId: 'c_mine_0001', version: 3 };
+    const taking = g.manager.elementLock(joinId, take);
+    const fourth = g.socket().last('rpc:request')!;
+    expect(fourth).toMatchObject({ method: 'live.elementLock', args: [take] });
+    g.socket().receive(admitted({ role: 'viewer' }));
+    g.socket().receive({ type: 'rpc:response', requestId: fourth.requestId, method: 'live.elementLock', ok: true, result: view });
+    expect(await taking).toBeNull();
   });
 
   it('asks nothing for another join, a claim that is not one, while the host is away, or as a viewer', async () => {
@@ -2021,10 +2029,15 @@ describe('soft edit locks (#4647)', () => {
     g.socket().receive({ type: 'host:availability', connected: false });
     expect(await g.manager.elementLock(joinId, select)).toBeNull();
     expect(sent()).toBe(0);
-    const v = guest();
-    const viewerJoin = await inRoom(v, 'viewer');
-    expect(await v.manager.elementLock(viewerJoin, select)).toBeNull();
-    expect(v.socket().sent.filter((f) => f.type === 'rpc:request')).toEqual([]);
+    for (const role of ['viewer', 'copy-editor'] as const) {
+      const v = guest();
+      const join = await inRoom(v, role);
+      expect(await v.manager.elementLock(join, select), role).toBeNull();
+      expect(
+        v.socket().sent.filter((f) => f.type === 'rpc:request' && f.method === 'live.elementLock'),
+        role
+      ).toEqual([]);
+    }
   });
 
   it('tells the editor its claim changed, while a collaborator, and passes over a payload that is not one', async () => {

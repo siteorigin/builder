@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { LiveHostState, LiveRun, ProjectSnapshot, RemoteState } from '@shared/api';
@@ -30,6 +30,11 @@ interface LockModule {
   heldBy(s: unknown): unknown;
   takeOverElement(): Promise<void>;
 }
+
+// Through variables, so the node type check does not take the renderer's DOM code in.
+const STORE_PATH = '../../src/renderer/src/store';
+const LOCK_PATH = '../../src/renderer/src/lib/element-lock';
+const INSPECTOR_PATH = '../../src/renderer/src/panels/Inspector';
 
 type Handler = (payload: unknown) => void;
 const handlers = new Map<string, Set<Handler>>();
@@ -68,9 +73,9 @@ beforeAll(async () => {
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key)
   };
-  store = (await import(/* @vite-ignore */ '../../src/renderer/src/store')) as unknown as StoreModule;
-  locks = (await import(/* @vite-ignore */ '../../src/renderer/src/lib/element-lock')) as unknown as LockModule;
-  inspector = (await import(/* @vite-ignore */ '../../src/renderer/src/panels/Inspector')) as unknown as typeof inspector;
+  store = (await import(/* @vite-ignore */ STORE_PATH)) as unknown as StoreModule;
+  locks = (await import(/* @vite-ignore */ LOCK_PATH)) as unknown as LockModule;
+  inspector = (await import(/* @vite-ignore */ INSPECTOR_PATH)) as unknown as typeof inspector;
 });
 
 const offs: Array<() => void> = [];
@@ -86,6 +91,7 @@ afterEach(() => {
     toasts: [],
     mode: 'edit',
     workspace: null,
+    definitionMode: null,
     post: null,
     postView: 'write'
   });
@@ -140,6 +146,9 @@ describe('claiming what is selected', () => {
     expect(store.getState().elementLock?.view).toMatchObject({ own: true, holder: null });
     expect(store.getState().selection).toMatchObject({ nodeId: first });
     expect(locks.heldBy(store.getState())).toBeNull();
+    // Nor does word of the claim made last about another element, however new.
+    emit('live:element-lock', { ...RUN, change: { view: view(toAAgain.command, B, { own: false, holder: ANN, version: 9 }) } });
+    expect(store.getState().elementLock?.view).toMatchObject({ own: true, version: 1 });
   });
 
   it('names who edits the selection while it is someone else, takes it over, and keeps an older answer from undoing that', async () => {
@@ -152,9 +161,12 @@ describe('claiming what is selected', () => {
     const taking = locks.takeOverElement();
     const take = asked[1];
     expect(take.command).toEqual({ kind: 'take', claimId: claim.command.claimId, version: 4 });
-    take.answer(view(claim.command, A, { version: 6 }));
+    // Ann let go meanwhile, and the host was told it edits it before the answer to its take came, saying it was too late.
+    emit('live:element-lock', { ...RUN, change: { view: view(claim.command, A, { version: 7 }) } });
+    take.answer(view(claim.command, A, { own: false, holder: ANN, version: 6 }));
     await taking;
     expect(locks.heldBy(store.getState())).toBeNull();
+    expect(store.getState().elementLock?.view?.version).toBe(7);
     // A push about the same claim, older than what is shown, is passed over.
     emit('live:element-lock', { ...RUN, change: { view: view(claim.command, A, { own: false, holder: ANN, version: 5 }) } });
     expect(locks.heldBy(store.getState())).toBeNull();
@@ -171,8 +183,12 @@ describe('claiming what is selected', () => {
     await flush();
     const taken = { view: view(claim.command, A, { own: false, holder: ANN, version: 3 }), takenBy: ANN };
     emit('live:element-lock', { workspaceKey: RUN.workspaceKey, runId: 'another', change: taken });
+    emit('live:element-lock', { workspaceKey: '/sites/other#1', runId: RUN.runId, change: taken });
     emit('live:element-lock', { ...RUN, change: { ...taken, view: { ...taken.view, claimId: 'c_earlier_01' } } });
     expect(store.getState().toasts).toEqual([]);
+    expect(locks.heldBy(store.getState())).toBeNull();
+    emit('live:element-lock', { ...RUN, change: taken });
+    // The same word twice is said once.
     emit('live:element-lock', { ...RUN, change: taken });
     expect(store.getState().toasts.map((t) => t.text)).toEqual([expect.stringMatching(/^Ann took over editing “.+”\.$/)]);
     expect(locks.heldBy(store.getState())).toEqual(ANN);
@@ -197,6 +213,73 @@ describe('claiming what is selected', () => {
     store.setState({ selection: A });
     expect(asked).toHaveLength(3);
     expect(store.getState().elementLock).toBeNull();
+  });
+
+  it('lets go on leaving Edit for Preview, and again on opening the SEO view, claiming it again on coming back', async () => {
+    hosting();
+    store.setState({ selection: A });
+    asked[0].answer(view(asked[0].command, A));
+    await flush();
+    store.setState({ mode: 'preview' });
+    store.setState({ mode: 'edit' });
+    store.setState({ workspace: 'seo' });
+    expect(asked.map((a) => (a.command as { ref: ElementRef | null }).ref?.nodeId ?? null)).toEqual([first, null, first, null]);
+  });
+
+  it('claims nothing in Component Studio, in a component’s design, or for an empty slot picked', async () => {
+    hosting();
+    store.setState({ selection: { ...A, slot: 'content' } });
+    store.setState({ selection: { owner: { kind: 'component', id: 'proj.card-ab12c' }, instancePath: [], nodeId: 'root' } });
+    store.setState({ selection: A, definitionMode: { definitionId: 'proj.card-ab12c' } });
+    expect(asked).toHaveLength(0);
+    store.setState({ definitionMode: null });
+    expect(asked.map((a) => a.command)).toEqual([
+      expect.objectContaining({ kind: 'select', ref: expect.objectContaining({ nodeId: first }) })
+    ]);
+  });
+
+  it('says a release again while the host could not be told, until something else is claimed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      hosting();
+      store.setState({ selection: A });
+      asked[0].answer(view(asked[0].command, A));
+      store.setState({ selection: null });
+      asked[1].answer(null);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asked.map((a) => a.command)).toEqual([
+        expect.objectContaining({ ref: expect.anything() }),
+        expect.objectContaining({ ref: null }),
+        asked[1].command
+      ]);
+      // Something selected before the next try: it is that claim's to say what is let go of.
+      asked[2].answer(null);
+      store.setState({ selection: B });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asked.map((a) => (a.command as { ref: ElementRef | null }).ref?.nodeId ?? null)).toEqual([first, null, null, second]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets a claim the host could not be asked about at all, and claims it again at the next change', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      hosting();
+      store.setState({ selection: A });
+      for (let i = 0; i < 3; i++) {
+        asked[i].answer(null);
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      expect(asked).toHaveLength(3);
+      expect(store.getState().elementLock).toBeNull();
+      store.setState({ live: { ...active } });
+      expect(asked).toHaveLength(4);
+      expect(asked[3].command).toMatchObject({ kind: 'select', ref: { nodeId: first } });
+      expect(asked[3].command.claimId).not.toBe(asked[0].command.claimId);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('asks again, a few times, while the host could not be asked about the claim made last', async () => {
@@ -251,6 +334,12 @@ describe('as a collaborator in another computer’s session', () => {
     expect(asked).toHaveLength(2);
     expect(asked[1].command).toMatchObject({ kind: 'select', ref: { nodeId: first } });
     expect(asked[1].command.claimId).not.toBe(asked[0].command.claimId);
+    // Its own connection dropping, with the host still there, is the same: claimed afresh once it is back.
+    store.setState({ remote: remote({ reconnecting: true }) });
+    expect(store.getState().elementLock).toBeNull();
+    store.setState({ remote: remote() });
+    expect(asked).toHaveLength(3);
+    expect(asked[2].command.claimId).not.toBe(asked[1].command.claimId);
     // Made a viewer: nothing is claimed.
     store.setState({ remote: remote({ role: 'viewer' }) });
     expect(store.getState().elementLock).toBeNull();

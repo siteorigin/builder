@@ -1,6 +1,7 @@
 import type { ElementRef } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { holderName, lockKey, type LockChanged, type LockCommand, type LockHolder, type LockView } from '@shared/live/element-locks';
+import { GUEST_OWNER_KINDS } from '@shared/live/capabilities';
 import { newId } from '@shared/ids';
 import { api, getState, setState, toast, useStore, type State } from '../store';
 import { activeWorkspace } from './workspace';
@@ -54,11 +55,14 @@ function scopeOf(s: State): Scope | null {
 
 /**
  * The element this editor's Inspector edits now, as the live contract carries it: what is selected, in Edit, while the
- * Inspector shows it (not under the SEO view, Site settings or a post). Null for anything else.
+ * Inspector shows it (not under the SEO view, Site settings or a post), on a page or the shared header or footer. Null
+ * for anything else: a component's design and a collection's layout are the host's alone (Component Studio included,
+ * whatever it shows), and an empty slot picked has nothing of its own to edit.
  */
-export function claimedRef(s: Pick<State, 'selection' | 'mode' | 'workspace' | 'postView' | 'post'>): ElementRef | null {
+export function claimedRef(s: Pick<State, 'selection' | 'mode' | 'workspace' | 'postView' | 'post' | 'definitionMode'>): ElementRef | null {
   const ref = s.selection;
-  if (!ref || s.mode !== 'edit' || activeWorkspace(s)) return null;
+  if (!ref || s.mode !== 'edit' || activeWorkspace(s) || s.definitionMode || ref.slot !== undefined) return null;
+  if (!(GUEST_OWNER_KINDS as readonly string[]).includes(ref.owner.kind)) return null;
   return {
     owner: { kind: ref.owner.kind, id: ref.owner.id },
     instancePath: [...ref.instancePath],
@@ -82,6 +86,18 @@ const scopeNow = (key: string): Scope | null => {
   return scope?.key === key ? scope : null;
 };
 
+const heldIn = (view: LockView | null | undefined) => !!view && !view.own && !!view.holder;
+
+/**
+ * Leave the Inspector's field or colour picker before it turns read-only, so what was being typed or picked is saved
+ * (or refused, with the way to copy it) as it is left, and no picker stays open over a panel that can't be changed.
+ */
+function leaveInspector(): void {
+  if (typeof document === 'undefined') return;
+  const el = document.activeElement as HTMLElement | null;
+  if (el?.closest?.('.insp, .color-pop')) el.blur();
+}
+
 /**
  * Show the host's answer about a claim, while it is the claim this editor made last, in the scope it was made in, and
  * no older than what is shown: true when it was shown.
@@ -91,20 +107,28 @@ function showView(scope: string, view: LockView): boolean {
   if (!claim || claim.scope !== scope || claim.claimId !== view.claimId) return false;
   if (claim.view && view.version < claim.view.version) return false;
   if (view.ref === null || lockKey(view.ref) !== claim.key) return false;
+  if (!heldIn(claim.view) && heldIn(view)) leaveInspector();
   setState({ elementLock: { ...claim, view } });
   return true;
 }
 
-/** Ask the host about the claim, again a few times while it cannot be asked and the claim is still the one made last. */
+/**
+ * Ask the host about the claim, again a few times while it cannot be asked and the claim is still the one made last; a
+ * release (`ref` null) likewise while nothing has been claimed since. A claim the host could not be asked about at all
+ * is forgotten, so the next change of what is selected or of the session claims it again.
+ */
 function ask(scope: Scope, claimId: string, ref: ElementRef | null, tries = 0): void {
+  const current = () => {
+    const claim = getState().elementLock;
+    return !scopeNow(scope.key) ? false : ref ? claim?.claimId === claimId && claim.scope === scope.key && !claim.view : !claim;
+  };
   void send(scope, { kind: 'select', claimId, ref }).then((view) => {
     if (view) return void (ref && showView(scope.key, view));
-    const claim = getState().elementLock;
-    if (!ref || tries + 1 >= CLAIM_RETRIES || claim?.claimId !== claimId || claim.scope !== scope.key) return;
+    if (!current()) return;
+    if (tries + 1 >= CLAIM_RETRIES) return void (ref && setState({ elementLock: null }));
     setTimeout(() => {
-      const now = getState().elementLock;
       const still = scopeNow(scope.key);
-      if (still && now?.claimId === claimId && !now.view) ask(still, claimId, ref, tries + 1);
+      if (still && current()) ask(still, claimId, ref, tries + 1);
     }, CLAIM_RETRY_MS);
   });
 }
@@ -134,7 +158,9 @@ export async function takeOverElement(): Promise<void> {
 
 /** The host said this editor's claim changed without its asking: shown, and a take-over said once. */
 function onChanged(scope: string, change: LockChanged): void {
-  if (!showView(scope, change.view) || !change.takenBy) return;
+  const shown = getState().elementLock?.view;
+  const newer = !shown || change.view.version > shown.version;
+  if (!showView(scope, change.view) || !change.takenBy || !newer) return;
   const state = getState().snapshot?.state;
   const ref = change.view.ref;
   let label = 'this element';
@@ -177,6 +203,7 @@ export function syncElementLock(): Array<() => void> {
       if (
         s.selection !== prev.selection ||
         s.mode !== prev.mode ||
+        s.definitionMode !== prev.definitionMode ||
         s.workspace !== prev.workspace ||
         s.postView !== prev.postView ||
         s.post !== prev.post ||

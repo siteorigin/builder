@@ -157,15 +157,18 @@ describe('a change that selects what it made once it lands', () => {
     };
     const first = await place();
     const start = ref(first);
+    const page = () => session.state.pages[owner.id];
+    const before = new Set(Object.keys(page().nodes));
+    const at = page().rootIds.indexOf(first);
     setState({ selection: start });
     await actions.detachPlacement();
     await settle();
-    // What replaced it is selected: the placement is gone.
+    // What replaced it, where it was, is selected: the placement is gone.
     const replaced = getState().selection;
-    expect(replaced).not.toBe(start);
     expect(replaced).toMatchObject({ owner, instancePath: [] });
-    expect(session.state.pages[owner.id].nodes[replaced!.nodeId]).toBeDefined();
-    expect(session.state.pages[owner.id].nodes[replaced!.nodeId]?.kind).not.toBe('instance');
+    expect(page().nodes[first]).toBeUndefined();
+    expect(replaced!.nodeId).toBe(page().rootIds[at]);
+    expect(before.has(replaced!.nodeId)).toBe(false);
 
     // Again, with the author picking the paragraph while the save is on its way.
     const second = await place();
@@ -196,10 +199,12 @@ describe('a change that selects what it made once it lands', () => {
     expect(session.state.pages[owner.id].rootIds.length).toBeGreaterThan(1);
     expect(getState().selection).toBe(picked);
     // Picking nothing meanwhile, the first of its sections is selected.
+    const roots = new Set(session.state.pages[owner.id].rootIds);
     setState({ selection: null });
     await actions.insertPattern(themeId, pattern!.id, pattern!.name ?? 'Pattern');
     await settle();
-    expect(getState().selection?.nodeId).toBeTruthy();
-    expect(getState().selection?.nodeId).not.toBe(text);
+    const added = session.state.pages[owner.id].rootIds.filter((id) => !roots.has(id));
+    expect(added.length).toBeGreaterThan(0);
+    expect(getState().selection).toMatchObject({ owner, instancePath: [], nodeId: added[0] });
   });
 });

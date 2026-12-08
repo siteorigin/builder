@@ -2980,38 +2980,86 @@ describe('soft edit locks (#4647)', () => {
     expect(await answerTo(socket, 'r2')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
   });
 
-  it('refuses a collaborator’s edit of what it selected while someone else edits it: taken over on its way, or selected just before', async () => {
+  it('refuses a collaborator’s edit of what it selected while someone else edits it, judged as the edit arrives', async () => {
     const h = editor();
     const { socket, run } = await letIn(h);
     claim(socket, 'r1', 'c_ann_0001', A);
     await answerTo(socket, 'r1');
-    // Ann edits what is hers; the edit is on its way when the host takes it over.
+    // Ann edits what is hers; the edit is waiting its turn when the host takes it over: made as she made it, hers.
     call(socket, 'r2', 'project.apply', [setProps('n_title')]);
     await until(() => h.edits[0], 'the edit held');
     const waiting = h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A })!;
     h.manager.elementLock(run, { kind: 'take', claimId: 'c_host_001', version: waiting.version });
     h.edits[0].release();
-    expect(await answerTo(socket, 'r2')).toMatchObject({
+    expect(await answerTo(socket, 'r2')).toMatchObject({ ok: true });
+    // One she makes after it was taken over, before she has heard, is not made, and never waits its turn.
+    call(socket, 'r3', 'project.apply', [setProps('n_title')]);
+    expect(await answerTo(socket, 'r3')).toMatchObject({
       ok: false,
       error: { code: 'CANCELLED', recoverable: true, message: expect.stringContaining('The host is editing this element now') }
     });
+    expect(h.edits).toHaveLength(1);
     // An edit of another element is made.
-    call(socket, 'r3', 'project.apply', [setProps('n_text')]);
+    call(socket, 'r4', 'project.apply', [setProps('n_text')]);
     await until(() => h.edits[1], 'the second edit held');
     h.edits[1].release();
-    expect(await answerTo(socket, 'r3')).toMatchObject({ ok: true });
+    expect(await answerTo(socket, 'r4')).toMatchObject({ ok: true });
     // Selected while the host edits it, and edited before its answer came: the claim arrived first, so it waits.
-    claim(socket, 'r4', 'c_ann_0002', B);
-    claim(socket, 'r5', 'c_ann_0003', A);
-    call(socket, 'r6', 'project.apply', [setProps('n_title')]);
+    claim(socket, 'r5', 'c_ann_0002', B);
+    claim(socket, 'r6', 'c_ann_0003', A);
+    call(socket, 'r7', 'project.apply', [setProps('n_title')]);
+    expect(await answerTo(socket, 'r7')).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+    // Made while she had something else selected, and waiting its turn as she selects it: what she selects after an edit
+    // never changes what becomes of it.
+    claim(socket, 'r8', 'c_ann_0004', B);
+    call(socket, 'r9', 'project.apply', [setProps('n_title')]);
     await until(() => h.edits[2], 'the third edit held');
+    claim(socket, 'r10', 'c_ann_0005', A);
+    expect(await answerTo(socket, 'r10')).toMatchObject({ ok: true, result: { own: false } });
     h.edits[2].release();
-    expect(await answerTo(socket, 'r6')).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+    expect(await answerTo(socket, 'r9')).toMatchObject({ ok: true });
     // Once the host moves away, it is Ann's to edit again.
     h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: null });
-    call(socket, 'r7', 'project.apply', [setProps('n_title')]);
+    call(socket, 'r11', 'project.apply', [setProps('n_title')]);
     await until(() => h.edits[3], 'the fourth edit held');
     h.edits[3].release();
-    expect(await answerTo(socket, 'r7')).toMatchObject({ ok: true });
+    expect(await answerTo(socket, 'r11')).toMatchObject({ ok: true });
+  });
+
+  it('keeps a collaborator’s selection while the host is busy sending, so what it edits next is judged by it', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A });
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    claim(socket, 'r1', 'c_ann_0001', A);
+    expect(await answerTo(socket, 'r1')).toMatchObject({ ok: true, result: { own: false, holder: { kind: 'host' } } });
+    socket.bufferedAmount = 0;
+    call(socket, 'r2', 'project.apply', [setProps('n_title')]);
+    expect(await answerTo(socket, 'r2')).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+    // A release said while busy is kept too: the host's claim on what Ann let go of is its own again at once.
+    claim(socket, 'r3', 'c_ann_0002', B);
+    await answerTo(socket, 'r3');
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: B });
+    claim(socket, 'r4', 'c_ann_0003', null);
+    expect(await answerTo(socket, 'r4')).toMatchObject({ ok: true });
+    expect(h.locks.at(-1)!.change.view).toMatchObject({ claimId: 'c_host_002', own: true });
+  });
+
+  it('claims nothing in a component’s design or a collection’s layout, and lets go of what was claimed before', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    claim(socket, 'r1', 'c_ann_0001', A);
+    await answerTo(socket, 'r1');
+    h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_001', ref: A });
+    const design = { owner: { kind: 'component' as const, id: 'proj.card-ab12c' }, instancePath: [], nodeId: 'root' };
+    call(socket, 'r2', 'live.elementLock', [{ kind: 'select', claimId: 'c_ann_0002', ref: design }]);
+    expect(await answerTo(socket, 'r2')).toMatchObject({
+      ok: true,
+      result: { claimId: 'c_ann_0002', ref: null, own: false, holder: null, version: 0 }
+    });
+    expect(h.locks.at(-1)!.change.view).toMatchObject({ claimId: 'c_host_001', own: true });
+    // Nor does the host claim one.
+    expect(h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: design })).toMatchObject({ ref: null, own: false });
   });
 });

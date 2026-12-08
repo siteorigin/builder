@@ -1572,8 +1572,8 @@ export class LiveHostManager {
     if ('code' in grant) return answer({ ok: false, error: grant });
     const call = checkRpcRequest(grant.role, frame.method, frame.args);
     if (!call.ok) return answer(call);
-    if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) return refuse('BUSY', 'The host is busy sending. Try again shortly.', true);
-    if (call.value.method.startsWith('notes.')) return this.onNoteCall(conn, frame, grant, call.value);
+    // A selection is kept even while the host is busy sending (#4647): what the guest selects decides which of its
+    // edits are made after it, and a release left unsaid would keep someone else waiting.
     if (call.value.method === 'live.elementLock') {
       if (!this.collaborator(run, frame.guestId) || !this.connected(run, frame.guestId))
         return refuse('PERMISSION_DENIED', 'Only a collaborator edits what it selects.', false);
@@ -1581,6 +1581,8 @@ export class LiveHostManager {
       answer({ ok: true, result: view });
       return this.tellLocks(run, moved);
     }
+    if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) return refuse('BUSY', 'The host is busy sending. Try again shortly.', true);
+    if (call.value.method.startsWith('notes.')) return this.onNoteCall(conn, frame, grant, call.value);
     if (!this.ctx.guestSnapshot || !this.ctx.applyGuest)
       return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
     if (call.value.method === 'ai.send' || call.value.method === 'ai.stop' || call.value.method === 'ai.answer')
@@ -1601,16 +1603,26 @@ export class LiveHostManager {
     if (method !== 'project.apply' && method !== 'project.undo' && method !== 'project.redo')
       return refuse('PERMISSION_DENIED', 'That is not something a guest can do.', false);
     const { guestId } = frame;
+    // An Undo or Redo (#4648) names no elements: only an apply is held to another guest's claim on an element.
+    const batch = method === 'project.apply' ? (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0] : null;
+    // An edit of an element the guest has selected while someone else edits it (#4647) is not made: taken over from it
+    // before the edit came, or selected just before it. Judged as the edit arrives, after every selection the guest made
+    // before it and nothing after, so what the guest selects later never changes what becomes of an edit it already made.
+    const waiting = run.locks.waiting(guestId);
+    const holder = waiting && editsElement(batch, waiting) ? run.locks.view(guestId)?.holder : null;
+    if (holder)
+      return refuse(
+        'CANCELLED',
+        `${holderName(holder)} is editing this element now, so your change was not made. Take it over to change it.`,
+        true
+      );
     const edits = run.edits.get(guestId) ?? 0;
     if (edits >= MAX_GUEST_EDITS_IN_FLIGHT) return refuse('BUSY', 'Your earlier edits are still being made. Try again shortly.', true);
     run.edits.set(guestId, edits + 1);
     const { generation, role } = grant;
-    // An Undo or Redo (#4648) names no elements: only an apply is held to another guest's claim on an element.
-    const batch = method === 'project.apply' ? (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0] : null;
     // Asked again as the edit's turn comes and just before it is saved: a guest removed, given less to do (a viewer, or a
     // collaborator made a copy editor), or out of time since it asked (even one given its role back since) lands
-    // nothing, and so does an edit whose connection dropped. Nor does one of an element the guest has selected while
-    // someone else edits it (#4647): taken over from it while the edit was on its way, or selected just before.
+    // nothing, and so does an edit whose connection dropped.
     const check = (): RpcError | null => {
       if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed)
         return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your edit was made.', recoverable: true };
@@ -1618,14 +1630,6 @@ export class LiveHostManager {
       if ('code' in now) return now;
       if (now.generation !== generation || narrower(now.role, role))
         return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your edit was made.', recoverable: false };
-      const waiting = run.locks.waiting(guestId);
-      const holder = waiting && editsElement(batch, waiting) ? run.locks.view(guestId)?.holder : null;
-      if (holder)
-        return {
-          code: 'CANCELLED',
-          message: `${holderName(holder)} is editing this element now, so your change was not made. Take it over to change it.`,
-          recoverable: true
-        };
       return null;
     };
     const guest: LiveGuestEdit = { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, generation, check };

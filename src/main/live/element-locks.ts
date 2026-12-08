@@ -1,5 +1,6 @@
 import type { ElementTarget } from '@shared/live/messages';
 import { lockKey, type LockCommand, type LockHolder, type LockView } from '@shared/live/element-locks';
+import { GUEST_OWNER_KINDS } from '@shared/live/capabilities';
 
 /**
  * The live session's soft edit locks (#4647), kept by the host: who edits each element someone has selected, and who
@@ -62,9 +63,12 @@ export class ElementLocks {
 
   /**
    * An editor selected `ref` (or nothing): it lets go of what it held or waited for, and edits `ref` when nobody does,
-   * else waits for it. The same element selected again keeps its place, a claim answered again changes nothing.
+   * else waits for it. The same element selected again keeps its place, a claim answered again changes nothing. Only
+   * what a guest may edit is claimed (a page's, or the shared header's and footer's): a component's design or a
+   * collection's layout is the host's alone, so selecting one claims nothing.
    */
-  select(editor: string, claimId: string, ref: ElementTarget | null): LockAnswer {
+  select(editor: string, claimId: string, selected: ElementTarget | null): LockAnswer {
+    const ref = selected && (GUEST_OWNER_KINDS as readonly string[]).includes(selected.owner.kind) ? selected : null;
     const key = ref ? lockKey(ref) : null;
     const was = this.claims.get(editor);
     if (was && key !== null && was.key === key) {
@@ -153,7 +157,8 @@ export class ElementLocks {
 
 /**
  * Whether a batch of edits changes `ref`'s element: one of its operations names the element's node in its owner (the
- * placement, for a part of one), other than to copy or duplicate it, which leaves it as it was.
+ * placement, for a part of one), other than to copy or duplicate it, which leaves it as it was. An operation on another
+ * named part of the same placement (a code component's title, when its description is the element) is not this one's.
  */
 export function editsElement(batch: unknown, ref: ElementTarget): boolean {
   const operations = (batch as { operations?: unknown } | null)?.operations;
@@ -161,9 +166,16 @@ export function editsElement(batch: unknown, ref: ElementTarget): boolean {
   const nodeId = ref.instancePath[0] ?? ref.nodeId;
   return operations.some((op: unknown) => {
     if (!op || typeof op !== 'object') return false;
-    const o = op as { type?: unknown; owner?: { kind?: unknown; id?: unknown } | null; nodeId?: unknown; nodeIds?: unknown };
+    const o = op as {
+      type?: unknown;
+      owner?: { kind?: unknown; id?: unknown } | null;
+      nodeId?: unknown;
+      nodeIds?: unknown;
+      partId?: unknown;
+    };
     if (typeof o.type === 'string' && /\.(copy|duplicate)$/.test(o.type)) return false;
     if (o.owner?.kind !== ref.owner.kind || o.owner?.id !== ref.owner.id) return false;
+    if (ref.partId !== undefined && typeof o.partId === 'string' && o.partId !== ref.partId) return false;
     return o.nodeId === nodeId || (Array.isArray(o.nodeIds) && o.nodeIds.includes(nodeId));
   });
 }

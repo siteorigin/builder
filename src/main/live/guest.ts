@@ -1669,7 +1669,8 @@ export class LiveGuestManager {
     if (!join || join.joinId !== joinId || join.ended || join.phase !== 'admitted' || join.role !== 'collaborator') return null;
     if (!join.hostConnected || !LOCK_COMMAND_SCHEMA.safeParse(command).success) return null;
     const answer = await this.call(join, 'live.elementLock', [command]);
-    if (!answer.ok || this.current !== join || join.ended) return null;
+    // Made a viewer or a copy editor while it was asked: what it answered is about a claim that no longer counts.
+    if (!answer.ok || this.current !== join || join.ended || join.role !== 'collaborator') return null;
     return readLockView(answer.result);
   }
 

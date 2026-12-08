@@ -169,17 +169,61 @@ describe('letting go', () => {
   });
 });
 
+describe('what is claimed', () => {
+  it('claims a page’s element or the shared header’s, never a component’s design or a layout, and lets go of the last', () => {
+    const locks = new ElementLocks(holderOf);
+    const shell = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: 'n_a' };
+    expect(locks.select('g1', 'c_one_0001', shell).view).toMatchObject({ own: true, version: 1 });
+    // The same node ID in another page is another element.
+    expect(locks.select('g2', 'c_two_0001', ref('n_a', { owner: { kind: 'page', id: 'pg_about' } })).view).toMatchObject({ own: true });
+    expect(locks.select('g3', 'c_cy_00001', ref('n_a', { owner: { kind: 'page', id: 'pg_other' } })).view).toMatchObject({ own: true });
+    const design = { owner: { kind: 'component' as const, id: 'proj.card-ab12c' }, instancePath: [], nodeId: 'root' };
+    expect(locks.select('g1', 'c_one_0002', design).view).toEqual({
+      claimId: 'c_one_0002',
+      ref: null,
+      own: false,
+      holder: null,
+      version: 0
+    });
+    // The shared header Ann let go of is anyone's: Bea, selecting it, edits it.
+    expect(locks.select('g2', 'c_two_0002', shell).view).toMatchObject({ own: true });
+    expect(locks.select('g1', 'c_one_0003', { ...design, owner: { kind: 'template' as never, id: 'col_posts' } }).view.ref).toBeNull();
+  });
+
+  it('takes over only at the version it was shown, and only for the claim made last', () => {
+    const locks = new ElementLocks(holderOf);
+    locks.select('g1', 'c_one_0001', A);
+    const seen = locks.select('g2', 'c_two_0001', A).view.version;
+    locks.select('g3', 'c_cy_00001', A);
+    // Cy takes it first: Bea's take at the version she saw is about an owner gone.
+    expect(locks.take('g3', 'c_cy_00001', seen).view).toMatchObject({ own: true });
+    expect(locks.take('g2', 'c_two_0001', seen).view).toMatchObject({ own: false, holder: { guestId: 'g3' } });
+    // A claim Bea has replaced (selecting A again) takes nothing, at the right version or not.
+    const now = locks.view('g2')!.version;
+    locks.select('g2', 'c_two_0002', A);
+    expect(locks.take('g2', 'c_two_0001', now).view).toMatchObject({ claimId: 'c_two_0002', own: false });
+    expect(locks.take('g2', 'c_two_0002', now).view).toMatchObject({ claimId: 'c_two_0002', own: true });
+  });
+});
+
 describe('the edits a waiting collaborator may not make', () => {
   const batch = (...operations: unknown[]) => ({ operations });
   it('names the element’s node in its owner, or the placement for a part of one', () => {
     expect(editsElement(batch({ type: 'node.setProps', owner: A.owner, nodeId: 'n_a', props: {} }), A)).toBe(true);
     expect(editsElement(batch({ type: 'node.setProps', owner: A.owner, nodeId: 'n_b', props: {} }), A)).toBe(false);
     expect(editsElement(batch({ type: 'node.setProps', owner: { kind: 'shell', id: 'pg_home' }, nodeId: 'n_a' }), A)).toBe(false);
+    expect(editsElement(batch({ type: 'node.setProps', owner: { kind: 'page', id: 'pg_about' }, nodeId: 'n_a' }), A)).toBe(false);
     const part = ref('n_title', { instancePath: ['n_hero'], partId: 'title' });
     expect(editsElement(batch({ type: 'node.setStyle', owner: A.owner, nodeId: 'n_hero', partId: 'title' }), part)).toBe(true);
+    // Another named part of the same placement is not this one; the placement's own props may change every part.
+    expect(editsElement(batch({ type: 'node.setStyle', owner: A.owner, nodeId: 'n_hero', partId: 'description' }), part)).toBe(false);
+    expect(editsElement(batch({ type: 'instance.setProp', owner: A.owner, nodeId: 'n_hero', prop: 'heading', value: 'Hi' }), part)).toBe(
+      true
+    );
     expect(editsElement(batch({ type: 'node.wrap', owner: A.owner, nodeIds: ['n_x', 'n_a'], primitive: 'stack' }), A)).toBe(true);
     // A copy or a duplicate leaves it as it was.
     expect(editsElement(batch({ type: 'node.duplicate', owner: A.owner, nodeId: 'n_a', newNodeId: 'n_c' }), A)).toBe(false);
+    expect(editsElement(batch({ type: 'node.copy', owner: A.owner, nodeId: 'n_a', toOwner: B.owner, parentId: null }), A)).toBe(false);
     expect(editsElement(batch({ type: 'page.update', pageId: 'pg_home', patch: {} }), A)).toBe(false);
     expect(editsElement(null, A)).toBe(false);
     expect(editsElement(batch(null, 'x'), A)).toBe(false);

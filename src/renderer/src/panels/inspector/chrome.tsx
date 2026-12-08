@@ -172,12 +172,21 @@ export function LockNotice({ state, selection, lock }: { state: ProjectState; se
  */
 export function EditLockNotice({ holder }: { holder: LockHolder }) {
   const name = holderName(holder);
+  const text = `${name} is editing this, so it can’t be changed here for now.`;
+  const take = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Said in the Inspector's own status line, which is always there to be heard; and a field left as it turned
+    // read-only hands its focus to the way to take it back, not to the page.
+    announce(text);
+    if (document.activeElement === document.body || !document.activeElement) take.current?.focus({ preventScroll: true });
+  }, [text]);
   return (
-    <div className="scope-note info blocked-note insp-lock insp-edit-lock" role="status">
+    <div className="scope-note info blocked-note insp-lock insp-edit-lock">
       <UserPen aria-hidden="true" />
       <span>
-        {name} is editing this, so it can’t be changed here for now.{' '}
+        {text}{' '}
         <button
+          ref={take}
           type="button"
           className="btn btn-sm insp-inline-btn"
           aria-label={`Take over editing from ${name}`}
