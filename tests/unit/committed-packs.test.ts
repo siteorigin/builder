@@ -181,7 +181,22 @@ describe('the committed theme releases', () => {
         Object.entries(c.parts).map(([part, p]) => ({ at: `${c.id} ${part}`, controls: p.styleControls ?? [] }))
       );
       const tracked = parts.filter((p) => p.controls.includes('gridAutoRows'));
-      expect(tracked.map((p) => p.at)).toContain(`${r.id}.layout.section container`);
+      // Named, so a part that loses Row heights along with the other two is missed here too.
+      const grids = [
+        'contact.details list',
+        'content.pages grid',
+        'features.grid grid',
+        'layout.section container',
+        'media.gallery grid',
+        'pricing.plans grid',
+        'pricing.toggle grid',
+        'shop.collection-grid grid',
+        'shop.product-grid grid',
+        'shop.search grid',
+        'stats.row grid',
+        'team.grid grid'
+      ];
+      expect(tracked.map((p) => p.at)).toEqual(expect.arrayContaining(grids.map((at) => `${r.id}.${at}`)));
       const lacking = tracked.filter((p) => !p.controls.includes('gridTemplateRows') || !p.controls.includes('gridAutoColumns'));
       expect(lacking.map((p) => p.at)).toEqual([]);
     }

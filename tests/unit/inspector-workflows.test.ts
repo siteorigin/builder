@@ -975,6 +975,13 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
       ...MULTICOL_PROPS
     ]
   };
+  // The shipped release's Section also offers Row sizes and Extra column widths (#4868).
+  const SHIPPED_COLUMNS = {
+    partId: 'container',
+    controls: COLUMNS.controls.flatMap((c) =>
+      c === 'gridAutoFlow' ? ['gridTemplateRows', c] : c === 'gridAutoRows' ? [c, 'gridAutoColumns'] : [c]
+    )
+  };
 
   it('offers Column sizes and separate row and column gaps on its Container, beside its layout and columns', () => {
     // The release's Section declares them on its Container.
@@ -1007,28 +1014,13 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
   });
 
   it('offers the shipped theme’s Section its column controls without Parts', () => {
-    expect(columnLayoutPart(withSection().def)).toEqual(COLUMNS);
+    expect(columnLayoutPart(withSection().def)).toEqual(SHIPPED_COLUMNS);
   });
 
   it('offers the same column controls on a code Section with a Content slot', () => {
     const { def } = withSection();
     const code = { ...def, kind: 'code' as const, tree: undefined, slots: { content: { label: 'Content' } } };
-    expect(columnLayoutPart(code)).toEqual({
-      partId: 'container',
-      controls: [
-        'layout',
-        'columns',
-        'gridTemplate',
-        'gridAutoFlow',
-        'gridAutoRows',
-        'gap',
-        'rowGap',
-        'columnGap',
-        'align',
-        'justify',
-        ...MULTICOL_PROPS
-      ]
-    });
+    expect(columnLayoutPart(code)).toEqual(SHIPPED_COLUMNS);
   });
 
   it('offers what an older installed Section has, and the same on a copy made unique', () => {
