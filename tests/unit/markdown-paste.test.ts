@@ -86,6 +86,44 @@ describe('plain text pasted as Markdown', () => {
     );
   });
 
+  it('ends a quote at a line without its mark that starts a block of its own, and carries its words on otherwise', () => {
+    expect(markdownToHtml('> Best in town.\n- one\n- two')).toBe(
+      '<blockquote><p>Best in town.</p></blockquote>\n<ul><li>one</li><li>two</li></ul>'
+    );
+    expect(markdownToHtml('> Said\n1. New')).toBe('<blockquote><p>Said</p></blockquote>\n<ol><li>New</li></ol>');
+    expect(markdownToHtml('> Said\n## Next')).toBe('<blockquote><p>Said</p></blockquote>\n<h2>Next</h2>');
+    expect(markdownToHtml('> Said\n---')).toBe('<blockquote><p>Said</p></blockquote>\n<hr>');
+    expect(markdownToHtml('> Said\n```\ncode\n```')).toBe('<blockquote><p>Said</p></blockquote>\n<pre>code</pre>');
+    expect(markdownToHtml('> Said\nand went on')).toBe('<blockquote><p>Said\nand went on</p></blockquote>');
+    // A numbered item from 2 cannot interrupt a paragraph: it is the quote's words.
+    expect(markdownToHtml('> First point\n2. Still quoted')).toBe('<blockquote><p>First point\n2. Still quoted</p></blockquote>');
+    // A heading leaves no paragraph open for a line to go on with.
+    expect(markdownToHtml('> ## Heading\nOutside')).toBe('<blockquote><h2>Heading</h2></blockquote>\n<p>Outside</p>');
+    // Once the quote holds a list, a numbered item after it is a list of its own.
+    expect(markdownToHtml('> 1. Inside\n2. Outside')).toBe('<blockquote><ol><li>Inside</li></ol></blockquote>\n<ol><li>Outside</li></ol>');
+    // A paragraph after the list, past a blank line, has ended it: the numbered line is that paragraph's words again.
+    expect(markdownToHtml('> - Item\n>\n> First point\n2. Still quoted')).toBe(
+      '<blockquote><ul><li>Item</li></ul>\n<p>First point\n2. Still quoted</p></blockquote>'
+    );
+    // Lines that go on with the quote's paragraph are never its list, whatever they look like.
+    expect(markdownToHtml('> First\n2. still\n3. more')).toBe('<blockquote><p>First\n2. still\n3. more</p></blockquote>');
+    expect(markdownToHtml('> - Parent\nstill the parent')).toBe('<blockquote><ul><li>Parent\nstill the parent</li></ul></blockquote>');
+  });
+
+  it('ends a list at a line without indent that starts a block of its own', () => {
+    expect(markdownToHtml('- Coffee\n- Cake\n## Opening hours')).toBe('<ul><li>Coffee</li><li>Cake</li></ul>\n<h2>Opening hours</h2>');
+    expect(markdownToHtml('- Coffee\n> Said')).toBe('<ul><li>Coffee</li></ul>\n<blockquote><p>Said</p></blockquote>');
+    expect(markdownToHtml('- Coffee\n***')).toBe('<ul><li>Coffee</li></ul>\n<hr>');
+    expect(markdownToHtml('- Coffee\nand cake')).toBe('<ul><li>Coffee\nand cake</li></ul>');
+  });
+
+  it('knows a link whose address has brackets in it', () => {
+    expect(looksLikeMarkdown('[Pricing](https://example.com/plans_(2026))')).toBe(true);
+    expect(pastedMarkdownHtml('[Pricing](https://example.com/plans_(2026))')).toBe(
+      '<p><a href="https://example.com/plans_(2026)">Pricing</a></p>'
+    );
+  });
+
   it('reads a list of tasks as one', () => {
     expect(pastedMarkdownHtml('- [x] Shipped\n- [ ] Publish')).toBe(
       '<ul class="so-task-list"><li class="so-task-done">Shipped</li><li>Publish</li></ul>'

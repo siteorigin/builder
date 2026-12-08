@@ -234,6 +234,7 @@ import {
 } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
+import { setPlainPaste } from '../lib/plain-paste';
 import { hairlineBox } from './canvas/hairline';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
@@ -1187,6 +1188,29 @@ export function Canvas() {
    */
   const postNow = useRef(post);
   postNow.current = post;
+  // Edit → Paste and Match Style while text on the canvas is being edited (#4519): the page reads plain text pasted
+  // into rich text as Markdown when it is written in Markdown, and cannot tell the browser's Paste and Match Style from
+  // a paste, so the menu item hands the edit the clipboard's words to put in as written (pastePlain in the bridge): the
+  // page notes where the caret is as it is chosen, and takes the words only where the caret still is.
+  useEffect(
+    () =>
+      setPlainPaste(() => {
+        const frame = frameRef.current;
+        const editId = [...pendingEdits.current.keys()].at(-1);
+        if (!frame || document.activeElement !== frame || editId === undefined) return false;
+        const ask = Math.random().toString(36).slice(2);
+        postNow.current('pastePlain', { editId, ask });
+        void api.edit.plainText().then(
+          (text) => {
+            if (text && pendingEdits.current.has(editId) && document.activeElement === frameRef.current)
+              postNow.current('pastePlain', { editId, ask, text });
+          },
+          () => undefined
+        );
+        return true;
+      }),
+    []
+  );
   useEffect(
     () =>
       registerCanvasSurface({

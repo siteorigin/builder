@@ -80,22 +80,23 @@ async function doubleClick(node: string, word: string, at = 2): Promise<Message>
 }
 
 /** The editor's answer to a double-click on text it lets the author edit there (Canvas.tsx does the same). */
-async function answer(dbl: Message, hit: string | null = dbl.payload.hit ?? null) {
+async function answer(dbl: Message, hit: string | null = dbl.payload.hit ?? null, extra: Record<string, unknown> = {}) {
   const desc = dbl.payload.chain![0];
   const editId = `e-${Math.random().toString(36).slice(2)}`;
   const before = (await messages()).length;
-  await post('beginTextEdit', { desc: { ctx: desc.ctx, node: desc.node, items: desc.items }, editId, hit });
+  await post('beginTextEdit', { desc: { ctx: desc.ctx, node: desc.node, items: desc.items }, editId, hit, ...extra });
   await expect
     .poll(async () => (await messages()).slice(before).some((m) => m.type === 'textEditStarted' || m.type === 'textCancel'), WAIT)
     .toBe(true);
   return editId;
 }
 
-/** Double-click a word and start editing there, as the editor does. */
-async function editAt(node: string, word: string, at = 2) {
+/** Double-click a word and start editing there, as the editor does (a copy editor's edit with `copyOnly`); returns the edit's id. */
+async function editAt(node: string, word: string, at = 2, extra: Record<string, unknown> = {}) {
   const dbl = await doubleClick(node, word, at);
-  await answer(dbl);
+  const editId = await answer(dbl, undefined, extra);
   await expect.poll(() => editable(node), WAIT).not.toBeNull();
+  return editId;
 }
 
 /** Commits with ⌘Enter (Control+Enter elsewhere) and returns what the editor would store. */
@@ -113,6 +114,11 @@ async function copy(htmlText: string, plain: string) {
   await page.evaluate(
     `navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([${JSON.stringify(htmlText)}], { type: 'text/html' }), 'text/plain': new Blob([${JSON.stringify(plain)}], { type: 'text/plain' }) })])`
   );
+}
+
+/** Puts plain text alone on the browser's own clipboard, as a notes app or an AI tool's Copy button does. */
+async function copyText(plain: string) {
+  await page.evaluate(`navigator.clipboard.writeText(${JSON.stringify(plain)})`);
 }
 
 /** A message from the editor to the frame. */
@@ -136,6 +142,19 @@ async function pasteRaw(htmlText: string, plain: string) {
 async function command(name: string) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, commands: [name] });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
+}
+/**
+ * Ctrl+Shift+V (writing `written` in the keyboard's layout), the browser's own Paste and Match Style key on Windows and Linux, where the browser runs it for the key
+ * itself. macOS binds it to nothing: there the command goes with the key, as one bound to it would.
+ */
+async function matchStyleKey(written = 'V') {
+  const key = { modifiers: 2 | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    ...key,
+    commands: process.platform === 'darwin' ? ['pasteAndMatchStyle'] : []
+  });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
 }
 
 /** The site's pages, as the editor reads a link's route back to its page. */
@@ -576,6 +595,197 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await editAt('r', 'word');
       await command('paste');
       expect(await selected()).toEqual({ text: 'word', collapsed: false });
+    });
+
+    const MARKDOWN = [
+      '## Opening hours',
+      '',
+      'We are **open daily** and *by appointment*, see [the map](https://example.com/map) or [our story](/about/).',
+      '',
+      '- Coffee',
+      '- Cake',
+      '',
+      '1. Order',
+      '2. Sit',
+      '',
+      '> Best in town.',
+      '- After the quote'
+    ].join('\n');
+    const FORMATTED = [
+      { type: 'h3', spans: [{ text: 'Opening hours' }] },
+      p(
+        'We are ',
+        { text: 'open daily', strong: true },
+        ' and ',
+        { text: 'by appointment', em: true },
+        ', see ',
+        { text: 'the map', link: { type: 'url', target: 'https://example.com/map' } },
+        ' or ',
+        { text: 'our story', link: { type: 'page', target: 'pg_about' } },
+        '.'
+      ),
+      { type: 'ul', items: [[{ text: 'Coffee' }], [{ text: 'Cake' }]] },
+      { type: 'ol', items: [[{ text: 'Order' }], [{ text: 'Sit' }]] },
+      { type: 'blockquote', spans: [{ text: 'Best in town.' }] },
+      { type: 'ul', items: [[{ text: 'After the quote' }]] }
+    ];
+
+    it('brings Markdown copied as plain text in as the headings, marks, links, lists and quotes it stands for (#4519)', async () => {
+      await copyText(MARKDOWN);
+      await editAt('r', 'Fourth');
+      await page.keyboard.press('ControlOrMeta+A');
+      await command('paste');
+      expect(await commit()).toEqual(FORMATTED);
+    });
+
+    it('puts a line of Markdown in place of the selected word, inside its paragraph', async () => {
+      await copyText('**bold** and _italic_');
+      await editAt('r', 'word');
+      await command('paste');
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a ', { text: 'bold', strong: true }, ' and ', { text: 'italic', em: true }, ' to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
+    });
+
+    it('keeps HTML written in pasted Markdown as its words, and links it cannot store as their words alone', async () => {
+      await editAt('r', 'word');
+      await pasteRaw(
+        '',
+        '**Safe** [trap](javascript:steal()) [hidden](&#106;avascript:steal()) [file](file:///etc/hosts) [data](data:text/html,x) [vb](vbscript:x) <img src=x onerror="steal()"><script>steal()</script>'
+      );
+      const inserted = await html('r');
+      expect(inserted).toContain('<strong>Safe</strong>');
+      // Its tags are words on the page, never elements.
+      expect(inserted).not.toMatch(/<(img|script|a)\b|href=/);
+      expect(await frame.evaluate(`document.querySelectorAll('[data-so-node="r"] :is(img, script, a)').length`)).toBe(0);
+      expect(await commit()).toEqual([
+        untouched[0],
+        p(
+          'The second paragraph has a ',
+          { text: 'Safe', strong: true },
+          ' trap hidden file data vb <img src=x onerror="steal()"><script>steal()</script> to change.'
+        ),
+        untouched[2],
+        untouched[3]
+      ]);
+    });
+
+    it('pastes prose with a lone mark in it as written', async () => {
+      // Read as Markdown, its escaped stars would lose their backslashes.
+      await copyText('snake_case_name costs 5 * 3 * 2 #hashtag \\*as is\\*');
+      await editAt('r', 'word');
+      await command('paste');
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a snake_case_name costs 5 * 3 * 2 #hashtag \\*as is\\* to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
+    });
+
+    it('pastes Markdown as written into plain text and a copy editor’s rich text, which hold no formatting it could add', async () => {
+      await copyText('**Bright** rooms');
+      await editAt('h', 'Lane', 1);
+      await command('paste');
+      expect(await commit()).toBe('Harbour **Bright** rooms Studio');
+      await editAt('r', 'word', 2, { copyOnly: true });
+      await command('paste');
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a **Bright** rooms to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
+    });
+
+    it('keeps a list followed straight by a heading apart from it', async () => {
+      await copyText('- Coffee\n- Cake\n## Opening hours');
+      await editAt('r', 'Fourth');
+      await page.keyboard.press('ControlOrMeta+A');
+      await command('paste');
+      expect(await commit()).toEqual([
+        { type: 'ul', items: [[{ text: 'Coffee' }], [{ text: 'Cake' }]] },
+        { type: 'h3', spans: [{ text: 'Opening hours' }] }
+      ]);
+    });
+
+    it('keeps a heading pasted alone a block of its own', async () => {
+      await copyText('### Small heading');
+      await editAt('r', 'Fourth');
+      await page.keyboard.press('ControlOrMeta+A');
+      await command('paste');
+      expect(await commit()).toEqual([{ type: 'h3', spans: [{ text: 'Small heading' }] }]);
+    });
+
+    it('pastes Markdown with more marks than an edit can hand back as written, so its commit still goes through', async () => {
+      // Paragraphs short enough for their marks to be read, with more marks between them than the edit can hand back.
+      const many = Array.from({ length: 3 }, () => '**x** y '.repeat(600).trim()).join('\n\n');
+      await editAt('r', 'word');
+      await pasteRaw('', many);
+      expect(await html('r')).toContain('**x** y **x**');
+      expect(await frame.evaluate(`document.querySelectorAll('[data-so-node="r"] strong').length`)).toBe(1);
+      expect(JSON.stringify(await commit())).toContain('**x** y **x**');
+    });
+
+    it('undoes and redoes a Markdown paste in one step', async () => {
+      await copyText(MARKDOWN);
+      await editAt('r', 'word');
+      const before = await html('r');
+      await command('paste');
+      const pasted = await html('r');
+      expect(pasted).toContain('<h3>Opening hours</h3>');
+      expect(pasted).toContain('<strong>open daily</strong>');
+      await command('undo');
+      expect(await html('r')).toBe(before);
+      await command('redo');
+      expect(await html('r')).toBe(pasted);
+    });
+
+    it('pastes Markdown as written with the browser’s Paste and Match Style key', async () => {
+      await copyText('**bold** words');
+      await editAt('r', 'word');
+      await matchStyleKey();
+      // A paste after it reads Markdown again.
+      await copyText('**more**');
+      await command('paste');
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a **bold** words', { text: 'more', strong: true }, ' to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
+      // The key is V wherever it is on the keyboard, whatever its layout writes with it.
+      await copyText('**bold**');
+      await editAt('r', 'Teams', 1);
+      await page.keyboard.press('ControlOrMeta+A');
+      await matchStyleKey('М');
+      expect(await commit()).toEqual([p('**bold**')]);
+    });
+
+    it('pastes the words the editor’s Paste and Match Style sends as written, into the edit it was chosen in only', async () => {
+      const editId = await editAt('r', 'word');
+      // Words for an edit that has ended since, or with no note of where the caret was when it was chosen, go nowhere.
+      await post('pastePlain', { editId: 'e-ended', ask: 'a1' });
+      await post('pastePlain', { editId: 'e-ended', ask: 'a1', text: 'Lost' });
+      await post('pastePlain', { editId, ask: 'a2', text: 'Unasked' });
+      // Nor where the caret has moved since.
+      await post('pastePlain', { editId, ask: 'a3' });
+      await page.keyboard.press('ArrowRight');
+      await post('pastePlain', { editId, ask: 'a3', text: 'Moved' });
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+      expect(await selected()).toEqual({ text: 'word', collapsed: false });
+      // Chosen twice before the clipboard's words come back: the later one pastes, and words for another go nowhere.
+      await post('pastePlain', { editId, ask: 'a4' });
+      await post('pastePlain', { editId, ask: 'a5' });
+      await post('pastePlain', { editId, ask: 'a4', text: 'Earlier' });
+      await post('pastePlain', { editId, ask: 'a6', text: 'Other' });
+      await post('pastePlain', { editId, ask: 'a5', text: '**bold** words' });
+      await expect.poll(() => html('r'), WAIT).toContain('**bold** words');
+      expect(await html('r')).not.toMatch(/Lost|Unasked|Moved|Earlier|Other/);
+      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a **bold** words to change.'), untouched[2], untouched[3]]);
     });
 
     it('hands the editor a heading pasted over with more than 20,000 characters, for its field’s own limit to judge (#1447)', async () => {

@@ -2,7 +2,7 @@
 // Inline text editing
 // ---------------------------------------------------------------------------
 
-import { bridge, MAX_COMMIT_CHARS } from './state.js';
+import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
 import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
@@ -12,7 +12,7 @@ import { reportTextFocus } from './text-focus.js';
 import { coveredTop, heldInFrame } from './header.js';
 import { closeLinkEditor, openLinkEditor } from './link-editor.js';
 import { closeToolbar, focusToolbar, openToolbar, rememberRange, updateToolbar } from './toolbar.js';
-import { authoredRels, LINK_EVENT_ATTR, onEditDrop, onEditPaste } from './paste.js';
+import { authoredRels, LINK_EVENT_ATTR, matchStyleKey, onEditDrop, onEditPaste } from './paste.js';
 
 /**
  * The text under a point: the text node, the caret position nearest the point, and the character the pointer is on
@@ -425,6 +425,7 @@ function onEditKey(e) {
   e.stopPropagation();
   // Keys that compose a character (an IME, a dead key for an accent) belong to the composition.
   if (e.isComposing || e.keyCode === 229) return;
+  matchStyleKey(e);
   // Each repeat of a held key too, once the browser has moved the caret.
   if (CARET_KEYS.has(e.key)) requestAnimationFrame(keepCaretClear);
   const mod = e.metaKey || e.ctrlKey;
@@ -554,7 +555,7 @@ export function commitEdit(detached = false) {
 }
 /** Text, element names, inline marks, list kinds and links of what an edit left, as plain data; null when too large. */
 function richCopy(root) {
-  let budget = 4000;
+  let budget = RICH_COPY_NODES;
   const copy = (n, depth) => {
     // Only what goes in the copy counts: a page has a comment for every piece of text Svelte renders.
     if (n.nodeType !== 1 && n.nodeType !== 3) return null;

@@ -4,7 +4,7 @@
  * the writer. Raw HTML in it is passed on for the HTML reader to clean.
  */
 import { decodeEntities } from './html-entities';
-import { codeLang } from './richtext';
+import { codeLang } from './code-lang';
 
 /**
  * A link destination as Markdown means it: its escaped marks and character references read once, as CommonMark reads
@@ -393,6 +393,18 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
     para = [];
   };
   const listItem = (line: string) => /^( {0,3})([-*+]|\d{1,9}[.)])( +|$)(.*)$/.exec(line);
+  const isHeading = (l: string) => /^ {0,3}#{1,6}(?:\s|$)/.test(l);
+  const isRule = (l: string) => /^ {0,3}([-*_])( *\1){2,}\s*$/.test(l);
+  /**
+   * Whether a line opens a block of its own, so it never goes on with a paragraph left open above it (a lazy line of a
+   * quote or a list item): a heading, a rule, a fence, a quote, a footnote, or an item with words. A numbered item
+   * opens one only from 1, as CommonMark reads it (`> First point` then `2. Still` is one quote).
+   */
+  const opensBlock = (l: string) => {
+    if (NOTE_DEF.test(l) || FENCE_LINE.test(l) || /^ {0,3}>/.test(l) || isHeading(l) || isRule(l)) return true;
+    const m = listItem(l);
+    return !!m && !!m[4].trim() && (!/\d/.test(m[2]) || parseInt(m[2], 10) === 1);
+  };
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -453,8 +465,34 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
     if (/^ {0,3}>/.test(line)) {
       endPara();
       const quoted: string[] = [];
-      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !NOTE_DEF.test(lines[i]))))
-        quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
+      // A line without its `>` goes on with the paragraph the quote ends with (none after a heading, a rule, a fence or
+      // a blank line), unless it opens a block of its own: `> quote` then `- item` is a quote, then a list.
+      // While the quote ends in a list, an item after it is that list's, never the quote's words (`> 1. In` then
+      // `2. Out`). A paragraph after a blank line, not indented under an item, ends the list.
+      let listed = false;
+      let gap = false;
+      const lazy = (l: string, last: string) =>
+        !opensBlock(l) &&
+        !(listed && listItem(l)?.[4].trim()) &&
+        !!last.trim() &&
+        !isHeading(last) &&
+        !isRule(last) &&
+        !FENCE_LINE.test(last);
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        (/^ {0,3}>/.test(lines[i]) || (quoted.length && lazy(lines[i], quoted[quoted.length - 1])))
+      ) {
+        const marked = /^ {0,3}>/.test(lines[i]);
+        const line = lines[i++].replace(/^ {0,3}> ?/, '');
+        if (!line.trim()) gap = true;
+        else if (marked) {
+          if (listItem(line.trimStart())) listed = true;
+          else if (gap && !/^[ \t]/.test(line)) listed = false;
+          gap = false;
+        }
+        quoted.push(line);
+      }
       out.push(
         `<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`
       );
@@ -468,7 +506,8 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       continue;
     }
     const first = listItem(line);
-    if (first && (!para.length || first[4].trim())) {
+    // Under a paragraph, only an item that opens a block of its own starts a list (a numbered one from 1).
+    if (first && (!para.length || opensBlock(line))) {
       endPara();
       const ordered = /\d/.test(first[2]);
       const indent = first[1].length;
@@ -493,8 +532,8 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
           // Less the indentation of the item's own words, so a list inside it keeps the depth of the lists inside that.
           items[items.length - 1].lines.push(l.replace(new RegExp(`^ {0,${Math.max(2, Math.min(item0Width, 4))}}`), ''));
           blank = false;
-        } else if (!blank && !item && !NOTE_DEF.test(l)) {
-          // A lazy line: the item's paragraph goes on.
+        } else if (!blank && !item && !opensBlock(l)) {
+          // A lazy line: the item's paragraph goes on (a heading, rule, fence or quote after it starts its own block).
           items[items.length - 1].lines.push(l);
         } else break;
         i++;
@@ -578,7 +617,7 @@ const INLINE_MARKS = [
   /(?<![\w.])_[^\s_](?:[^_\n]{0,1000}?[^\s_])?_(?!\w|\.\w)/,
   /`[^`\n]{1,1000}`/,
   /~~[^\s~](?:[^~\n]{0,1000}?[^\s~])?~~/,
-  /\[[^\]\n]{1,200}\]\([^\s()]{1,2100}(?:[ \t]+"[^"\n]{0,200}")?\)/,
+  /\[[^\]\n]{1,200}\]\((?:[^\s()]|\([^\s()]{0,2100}\)){1,2100}(?:[ \t]+"[^"\n]{0,200}")?\)/,
   /<(?:https?|mailto):[^\s<>]{1,2100}>/i
 ];
 

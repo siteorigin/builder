@@ -49,6 +49,7 @@ import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
+import { pastePlain } from './paste.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
 import { setChrome } from './chrome.js';
 import { closeLinkEditor, linkChecked } from './link-editor.js';
@@ -378,6 +379,9 @@ export function installCommands() {
           }
           committed.delete(m.payload.editId);
         }
+        break;
+      case 'pastePlain':
+        pastePlain(m.payload.editId, m.payload.ask, m.payload.text);
         break;
       case 'commitTextEdit':
         if (!bridge.editing) break;
