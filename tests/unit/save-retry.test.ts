@@ -189,6 +189,25 @@ describe('retrying a save that stopped part way (#3840)', () => {
     expect(s.saveFailure).toBeNull();
   });
 
+  it('refuses to finish from documents found inconsistent, on the save gate’s checks alone (#4397)', async () => {
+    const { dir, s } = await make();
+    const [home, about] = s.state.site.pageOrder;
+    failOnce(s, 'publishing', 'placeJournal');
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
+    // A page the site still lists is gone from the folder by the time the save is tried again.
+    rmSync(join(dir, 'siteorigin', 'pages', `${about}.json`));
+    const advice = vi.spyOn(s, 'documentDiagnostics');
+    const again = await s.retrySave();
+    expect(again).toEqual({
+      ok: false,
+      message: `The save still could not be finished: The project’s documents are inconsistent: Page order references missing page ${about}. Choose Retry again, or close and reopen the project.`
+    });
+    expect(advice).not.toHaveBeenCalled();
+    expect(s.saveFailure).toMatchObject({ kind: 'unfinished', label: 'Describe' });
+  });
+
   it('finishes the read and publication with a later Retry when one fails after the journal is finished', async () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
