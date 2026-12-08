@@ -929,6 +929,32 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await treeDrop()).toBeNull();
     });
 
+    it('takes a tile at the top of an empty page, from the page’s empty body', async () => {
+      const home = state.site.homePageId;
+      const owner = { kind: 'page' as const, id: home };
+      const empty = structuredClone(state);
+      empty.pages[home].rootIds = [];
+      empty.pages[home].nodes = {};
+      await page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        window.store.setState({ snapshot: { ...snapshot, state: ${JSON.stringify(empty).replace(/</g, '\\u003c')}, revision: snapshot.revision + 1 } });
+      })()`);
+      const body = page.locator('.layers-tree [data-empty-drop="page"]');
+      await body.waitFor();
+      await dragOf({ state: empty, owner }, { componentId: 'layout.section' }, 'Section', [{ parentId: null, index: 0 }]);
+      const b = (await body.boundingBox())!;
+      const aimed = await page.evaluate<{ at: unknown; refused: string | null; label: string } | null>(
+        `window.aimAt(${b.x + b.width / 2}, ${b.y + b.height / 2})`
+      );
+      expect(aimed).toMatchObject({ at: { owner, parentId: null, index: 0 }, refused: null });
+      expect(aimed!.label).toMatch(/^Section at the top of /);
+      expect(await body.getAttribute('class')).toContain('drop-inside');
+      expect(await treeDrop()).toEqual({ owner, parentId: null, before: null, own: 0 });
+      await page.evaluate('window.letGo()');
+      expect(await body.getAttribute('class')).not.toContain('drop-inside');
+      expect(await treeDrop()).toBeNull();
+    });
+
     it('opens Layers from its rail button once a tile from Insert is held over it, and not otherwise', async () => {
       await page.evaluate('window.mountRail()');
       const button = page.locator('[data-rail="layers"]');

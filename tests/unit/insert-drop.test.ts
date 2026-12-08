@@ -19,6 +19,7 @@ import {
   MOVE_TOP,
   MOVE_UNSHOWN,
   markFor,
+  movedOrder,
   moveDestination,
   NOT_A_LIST,
   NOT_THIS_TREE,
@@ -32,6 +33,7 @@ import {
 import { gapLine } from '../../src/renderer/src/lib/reorder';
 import type { InsertSpec } from '@shared/insert-search';
 import { insertRole } from '@shared/insert-at';
+import { CONTAINER_SCOPES } from '@shared/types';
 import { imageInsertOps } from '../../src/renderer/src/lib/image-drop';
 import { insertOps, nodeLabel, type InsertAt } from '@shared/insert-at';
 
@@ -1115,6 +1117,17 @@ describe('the place a drag over Layers points at, as the page draws it (#4655)',
     // Of Order 2, before Ada in the document: between Bo and Ada as the page shows them.
     expect(markFor(grid, p.a, [], 2).line).toEqual({ x: 508, y: 50, width: 3, height: 200 });
     expect(markFor(grid, null, [], null)).toMatchObject({ line: null });
+  });
+
+  it('lands layers being moved by their own Order, unknown where it changes with the container or nothing shows', () => {
+    const p = page();
+    expect(movedOrder(p.state, p.owner, p.a, { ...box(0, 0, 10, 10, 0), cssOrder: 3 })).toBe(3);
+    expect(movedOrder(p.state, p.owner, p.a, box(0, 0, 10, 10, 2))).toBe(2);
+    expect(movedOrder(p.state, p.owner, p.a, null)).toBeNull();
+    const varying = applyOperations(p.state, [
+      { type: 'node.setStyle', owner: p.owner, nodeId: p.a, scope: CONTAINER_SCOPES[0], property: 'order', value: 1 } as EditOperation
+    ]).state;
+    expect(movedOrder(varying, p.owner, p.a, box(0, 0, 10, 10, 1))).toBeNull();
   });
 
   it('draws a gap’s line across a wrapping grid, and none with nothing shown', () => {

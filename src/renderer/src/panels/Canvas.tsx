@@ -80,6 +80,7 @@ import {
   markFor,
   measuredLists,
   measureIds,
+  movedOrder,
   moveDestination,
   savingProblems,
   slotOfKey,
@@ -3475,7 +3476,10 @@ export function Canvas() {
         drop: (at) => void insertHere(drag.spec, drag.name, role, at, snap, drag.tile),
         refuse: (why) => toast(`${drag.name} wasn’t added: ${why}`, 'info'),
         unanswered: () =>
-          toast(`The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Click its tile to add it instead.`, 'info')
+          toast(
+            `The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Drop it in Layers, or click its tile to add it instead.`,
+            'info'
+          )
       },
       start
     );
@@ -3524,6 +3528,8 @@ export function Canvas() {
     let surfaces: SlotSurface[] = [];
     let point = { x: start.x, y: start.y };
     let done = false;
+    /** The page never answered its measure: only Layers' tree still takes the drag (#4655), the page no longer does. */
+    let pageGone = false;
     // Released while the page was still being measured: the drop waits for the measure, at the release point.
     let released = false;
     // Where a release would put it now: the place, or why it can't go there, and whether the pointer is on the page, or
@@ -3546,7 +3552,7 @@ export function Canvas() {
       const wrap = wrapRef.current?.getBoundingClientRect();
       const view = canvasRef.current?.querySelector('.canvas-scroll')?.getBoundingClientRect();
       const inBox = (b: DOMRect | undefined) => !!b && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom;
-      const over = inBox(wrap) && inBox(view);
+      const over = !pageGone && inBox(wrap) && inBox(view);
       aim = { at: null, refused: null, over };
       let line: Rect | null = null;
       let outline: Rect | null = null;
@@ -3586,7 +3592,7 @@ export function Canvas() {
         outline,
         label,
         refused: aim.refused,
-        surfaces: lists ? surfaces : [],
+        surfaces: lists && !pageGone ? surfaces : [],
         clip
       };
       const key = JSON.stringify(shown);
@@ -3661,6 +3667,7 @@ export function Canvas() {
      *  measures as nothing. A release drops by them only once they land. What was measured before no longer shows
      *  either, unless the page has only scrolled (`scrolled`): then it shows until the new measure replaces it. */
     const measure = (scrolled = false) => {
+      if (pageGone) return;
       fresh = false;
       if (!scrolled) {
         lists = null;
@@ -3676,6 +3683,13 @@ export function Canvas() {
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (fresh || done) return;
+        // Held over Layers, or on its way there, a drag from Insert still drops into the tree; only one let go over the
+        // page, waiting for the measure, ends.
+        if (tree && !released) {
+          pageGone = true;
+          d.unanswered();
+          return show();
+        }
         end(false);
         d.unanswered();
       }, 3000);
@@ -3928,14 +3942,23 @@ export function Canvas() {
     const st = getState().snapshot?.state;
     const spec =
       treeDrop && st && mode === 'edit' && frameReady ? treeListSpec(st, treeDrop.owner, treeDrop.parentId, treeDrop.slot) : null;
-    if (!treeDrop || !spec) return setTreeMark(null);
+    if (!treeDrop || !spec || !st) return setTreeMark(null);
     const requests: string[] = [];
     let live = true;
+    // Layers being moved land by the first one's own Order (see movedOrder), measured with the list.
+    const mover = treeDrop.skip?.[0];
     const ids = measureIds([spec]);
+    if (mover && !ids.includes(mover)) ids.push(mover);
     void measureDescs(listDescs(treeDrop.owner, ids), requests).then((rects) => {
       if (!live) return;
-      const list = measuredLists([spec], new Map(ids.map((id, i) => [id, rects[i]])))[0];
-      const m = list ? markFor(list, treeDrop.before, treeDrop.skip, treeDrop.own === undefined ? 0 : treeDrop.own) : null;
+      const measured = new Map(ids.map((id, i) => [id, rects[i]]));
+      const list = measuredLists([spec], measured)[0];
+      const own = mover
+        ? movedOrder(st, treeDrop.owner, mover, measured.get(mover) ?? null)
+        : treeDrop.own === undefined
+          ? 0
+          : treeDrop.own;
+      const m = list ? markFor(list, treeDrop.before, treeDrop.skip, own) : null;
       setTreeMark(m && { for: treeDrop, outline: m.outline, line: treeDrop.refused ? null : m.line, clip: shownFrame()?.clip ?? null });
     });
     return () => {

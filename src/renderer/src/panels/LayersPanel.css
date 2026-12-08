@@ -568,7 +568,19 @@
      A row with a size tag keeps its name when pointed at: hiding is in its menu. */
   /* In Layers the empty state lines up with the Header and Footer glyphs above and below it. */
   .layers-tree .layers-empty {
+    position: relative;
     padding-inline-start: 30px;
+  }
+  /* An empty page or layout a tile from Insert is held over (#4655): it goes at the top, ringed as a row's inside is. */
+  .layers-tree .layers-empty.drop-inside {
+    --drop-inset: 6px;
+    outline: 2px dashed var(--layers-drop);
+    outline-offset: -2px;
+    background: var(--accent-soft);
+  }
+  .layers-tree .layers-empty.drop-refused {
+    --layers-drop: var(--red);
+    background: var(--red-soft);
   }
   .layers-tree {
     container: layers / inline-size;

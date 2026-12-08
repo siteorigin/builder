@@ -143,6 +143,7 @@ import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
 import { layerSlots, placeIndex, placeOps, type Place } from '../lib/layer-drop';
 import { setInsertTreeTarget, type InsertTreeTarget, type TreeInsertAim, type TreeInsertDrag } from '../lib/insert-drag';
+import type { PlaceCheck } from '../lib/insert-drop';
 import { whereText, type InsertAt } from '@shared/insert-at';
 import { KIND_GLYPH, kindIcon } from './layer-glyphs';
 import { designOf, listName, MENU_FITS, withinPlaces } from './move-within';
@@ -324,6 +325,9 @@ const drawnRow = (id: string) => document.querySelector<HTMLElement>(`.layers-tr
 const RELEASE_MS = 150;
 const keyOfRow = (el: Element | null) => el?.closest<HTMLElement>('[role="treeitem"]')?.dataset.row ?? null;
 
+/** The key an empty page's body is aimed at by, among the rows' keys (which name an owner and a node). */
+const EMPTY_AIM = 'empty-body';
+
 /** How long a drag is held over a closed branch before it opens, to drop inside it (#4655). */
 export const BRANCH_DWELL_MS = 600;
 
@@ -332,6 +336,12 @@ export const BRANCH_DWELL_MS = 600;
 type RowInsertAim = { aim: (y: number, r: DOMRect, drag: TreeInsertDrag) => TreeInsertAim | null; clear: () => void };
 
 const sameOwner = (a: OwnerRef, b: OwnerRef) => a.kind === b.kind && a.id === b.id;
+
+/** What a place in the tree means for a tile dragged from Insert, as the drag says it: the place, or why not. */
+const aimOf = (drag: TreeInsertDrag, at: InsertAt, check: PlaceCheck): TreeInsertAim =>
+  check.refused
+    ? { at: null, refused: check.refused, label: `Can’t place ${drag.name} here` }
+    : { at, refused: null, label: check.where ? `${drag.name} ${whereText(check.where)}` : `Placing ${drag.name}` };
 
 /** What a row can ask of the panel: open or close its branch, and stay drawn while it is dragged; and for a drag over
  *  it (#4655), open its closed branch once held there (`dwell`, null: over none), and show on the page the place it
@@ -755,13 +765,21 @@ export function LayersPanel() {
     afterOpen.current = null;
     again?.();
   }, [flat]);
+  // An empty page or layout, pointed at by a tile dragged from Insert (#4655): it goes at the top, refused or not.
+  const [emptyDrop, setEmptyDrop] = useState<{ refused: string | null } | null>(null);
+  const emptyOwners = useRef<Record<string, OwnerRef | null>>({});
+  useLayoutEffect(() => {
+    emptyOwners.current = { page: pageOwner, layout: layoutOwner };
+  });
   // A tile dragged from Insert over the tree (#4655): the row under the pointer names the place, which the drag checks
-  // by the canvas's own rules. Scrolled under a pointer held still, the tree is aimed at again where it is.
+  // by the canvas's own rules; so does an empty page's body. Scrolled under a pointer held still, the tree is aimed at
+  // again where it is.
   useEffect(() => {
-    const { aims, dwell, ended } = rowActions;
+    const { aims, dwell, mark, ended } = rowActions;
     let aimed: string | null = null;
     const letGo = () => {
-      if (aimed) aims.get(aimed)?.clear();
+      if (aimed === EMPTY_AIM) setEmptyDrop(null);
+      else if (aimed) aims.get(aimed)?.clear();
       aimed = null;
     };
     const target: InsertTreeTarget = {
@@ -769,9 +787,21 @@ export function LayersPanel() {
         insertNow.current = drag;
         const el = treeRef.current;
         const hit = el ? document.elementFromPoint(point.x, point.y) : null;
-        const row = hit && el?.contains(hit) ? hit.closest<HTMLElement>('[data-row]') : null;
-        const key = row?.dataset.row ?? null;
+        const inTree = !!hit && !!el?.contains(hit);
+        const row = inTree ? hit.closest<HTMLElement>('[data-row]') : null;
+        const empty = inTree && !row ? hit.closest<HTMLElement>('[data-empty-drop]') : null;
+        const owner = empty ? emptyOwners.current[empty.dataset.emptyDrop ?? ''] : null;
+        const key = owner ? EMPTY_AIM : (row?.dataset.row ?? null);
         if (key !== aimed) letGo();
+        if (owner) {
+          dwell(null);
+          aimed = EMPTY_AIM;
+          const at: InsertAt = { owner, parentId: null, index: 0 };
+          const check = drag.place(at);
+          setEmptyDrop((d) => (d?.refused === check.refused ? d : { refused: check.refused }));
+          mark(EMPTY_AIM, { owner, parentId: null, before: null, own: drag.own, ...(check.refused ? { refused: true } : {}) });
+          return aimOf(drag, at, check);
+        }
         const rowAim = key ? aims.get(key) : undefined;
         if (!row || !key || !rowAim) {
           dwell(null);
@@ -1899,25 +1929,29 @@ export function LayersPanel() {
       api.platform === 'darwin'
     ) &&
     e.stopPropagation();
+  // A tile from Insert held over an empty page or layout (#4655).
+  const emptyClass = emptyDrop ? ` drop-inside${emptyDrop.refused ? ' drop-refused' : ''}` : '';
   const emptyOf = (which: Section['empty']) =>
     which === 'code' ? (
       <div className="layers-empty" role="none">
         <p>{(defOwner && st.components[defOwner.id]?.name) ?? 'This component'} is a code component: its layout is in its code.</p>
       </div>
     ) : which === 'layout' ? (
-      <div className="layers-empty" role="none" onKeyDown={emptyKeys}>
+      <div className={`layers-empty${emptyClass}`} role="none" onKeyDown={emptyKeys} data-empty-drop="layout">
         <p>No layout content yet</p>
         <button className="btn btn-sm" onClick={() => setState({ leftTab: 'insert' })}>
           <Plus /> Add sections
         </button>
+        {emptyDrop?.refused && <DropReason why={emptyDrop.refused} />}
       </div>
     ) : (
-      <div className="layers-empty" role="none" onKeyDown={emptyKeys}>
+      <div className={`layers-empty${emptyClass}`} role="none" onKeyDown={emptyKeys} data-empty-drop="page">
         <p>No page content yet</p>
         <button className="btn btn-sm" onClick={openInsertSearch}>
           <Plus /> Add sections
         </button>
         <PasteHere className="btn btn-sm" follow />
+        {emptyDrop?.refused && <DropReason why={emptyDrop.refused} />}
       </div>
     );
   // While finding, only the sections with a match are listed; with none anywhere, the tree says so.
@@ -2679,9 +2713,7 @@ function LayerRowBody({
     const next: Drop = { where, depth: where === 'first' ? depth + 1 : depth, ...(check.refused ? { refused: check.refused } : {}) };
     setDrop((d) => (sameDrop(d, next) ? d : next));
     rows.mark(rowKey, markOf(to, { own: drag.own, ...(check.refused ? { refused: true } : {}) }));
-    return check.refused
-      ? { at: null, refused: check.refused, label: `Can’t place ${drag.name} here` }
-      : { at, refused: null, label: check.where ? `${drag.name} ${whereText(check.where)}` : `Placing ${drag.name}` };
+    return aimOf(drag, at, check);
   };
   aimNow = { aim: insertAim, clear: clearInsert };
 
@@ -3356,9 +3388,7 @@ function SlotRowBody({
       own: drag.own,
       ...(check.refused ? { refused: true } : {})
     });
-    return check.refused
-      ? { at: null, refused: check.refused, label: `Can’t place ${drag.name} here` }
-      : { at, refused: null, label: check.where ? `${drag.name} ${whereText(check.where)}` : `Placing ${drag.name}` };
+    return aimOf(drag, at, check);
   };
   const aimRef = useRef<RowInsertAim | null>(null);
   useLayoutEffect(() => {

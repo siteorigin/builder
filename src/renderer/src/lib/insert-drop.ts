@@ -642,10 +642,6 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
   if (!all.some((l) => l.parentId === info.parentId && l.slot === info.slot && !l.refused)) return null;
   const specs = role === 'section' ? all.filter((l) => l.parentId === null) : all;
   const inside = new Set(subtreeIds(tree, nodeId));
-  // An Order for a width of the container around it changes with where it lands: not known.
-  const varies = rootStyles(state, own(tree.nodes, nodeId)).some((styles) =>
-    CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order'))
-  );
   const lists = (measured: Map<string, Measured | null>) => measuredLists(specs, measured, IN_LAYERS);
   // Where the page shows it: once, or the drag refuses everywhere (see MOVE_UNSHOWN).
   const shownAt = (lists: DropList[]): Measured | null => {
@@ -658,7 +654,7 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
     parentId: info.parentId,
     ...(info.slot !== undefined ? { slot: info.slot } : {}),
     inside,
-    own: varies ? null : (at.cssOrder ?? at.order)
+    own: movedOrder(state, owner, nodeId, at)
   });
   const checked = new Map<string, { refused: string | null; where: Where }>();
   let problems: Diagnostic[] | null = null;
@@ -717,6 +713,18 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
 
 /** The styles that reach what a node lays out as: its own, and for a placement its component's root, the variant
  *  options it is placed with (every one, for a choice bound to content), and the placement's overrides of it. */
+/**
+ * The CSS order a node being moved lands by (see MoveSource's `own`), from `at`, where the page shows it: its own Order,
+ * which a container that ignores Order leaves out of `order`. Null where the page doesn't show it, or where its Order is
+ * set for a width of the container around it, which changes with where it lands.
+ */
+export function movedOrder(state: ProjectState, owner: OwnerRef, nodeId: string, at: Measured | null): number | null {
+  const varies = rootStyles(state, own(treeFor(state, owner)?.nodes, nodeId)).some((styles) =>
+    CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order'))
+  );
+  return varies || !at ? null : (at.cssOrder ?? at.order);
+}
+
 function rootStyles(state: ProjectState, node: GraphNode | undefined): ResponsiveStyles[] {
   if (!node) return [];
   const out: ResponsiveStyles[] = 'styles' in node && node.styles ? [node.styles as ResponsiveStyles] : [];
