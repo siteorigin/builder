@@ -8,10 +8,15 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { selectionTarget, selectionTools } from '@agent/selection';
 import type { ElementRef, InstanceNode } from '@shared/types';
-import { LOCAL_MODEL_PROFILES } from '@shared/local-models';
+import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
 import {
+  estimatedContext,
+  FULL_OVERHEAD_TOKENS,
   headroomWarning,
   LOCAL_OVERHEAD_TOKENS,
+  meterWindow,
+  requestOverhead,
+  UNLISTED_MODEL_WINDOW,
   messageRoom,
   replayedWords,
   SMALL_OVERHEAD_TOKENS,
@@ -328,5 +333,71 @@ describe('composer headroom for a local model', () => {
     expect(tiny.text).toBe(
       "The assistant's instructions fill most of the local model's 8,192-token context, so a request may not fit. To use it, load the model with a larger context and match that size in AI settings."
     );
+  });
+});
+
+describe("the context ring's estimate (#4543)", () => {
+  it("charges a hosted model's request what its instructions, full tools and editor context take, and not much more", async () => {
+    for (const route of ['/', '/about/']) {
+      const used = await overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, route);
+      expect(used, route).toBeLessThanOrEqual(FULL_OVERHEAD_TOKENS);
+      expect(FULL_OVERHEAD_TOKENS - used, route).toBeLessThan(2048);
+    }
+  }, 60000);
+
+  it('charges each request the tools it would get, as the length warning does', () => {
+    expect(requestOverhead(200_000, 'native')).toBe(FULL_OVERHEAD_TOKENS);
+    expect(requestOverhead(200_000, 'native', false)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(32_768, 'constrained-json')).toBe(LOCAL_OVERHEAD_TOKENS.constrained);
+    expect(requestOverhead(20_000, 'native')).toBe(LOCAL_OVERHEAD_TOKENS.focused);
+    expect(requestOverhead(12_288, 'native', true, true)).toBe(LOCAL_OVERHEAD_TOKENS.compactPage);
+  });
+
+  it('measures against the window of the model the next message goes to', () => {
+    const local = { contextWindow: null, toolMode: 'auto' as const };
+    const openai = {
+      models: [
+        { id: 'gpt-a', label: 'A', contextWindow: 400_000 },
+        { id: 'gpt-b', label: 'B', contextWindow: 272_000 }
+      ]
+    };
+    expect(meterWindow({ provider: 'openai', id: 'gpt-b' }, openai, local, null)).toEqual({
+      tokens: 272_000,
+      assumed: false,
+      toolMode: 'native'
+    });
+    // No model chosen: the provider's first, which a request goes to; a custom ID has the usual hosted window, assumed.
+    expect(meterWindow({ provider: 'openai', id: null }, openai, local, null)).toMatchObject({ tokens: 400_000, assumed: true });
+    expect(meterWindow({ provider: 'openai', id: 'custom' }, openai, local, null)).toEqual({
+      tokens: UNLISTED_MODEL_WINDOW,
+      assumed: true,
+      toolMode: 'native'
+    });
+    expect(meterWindow(null, openai, local, null)).toBeNull();
+    // A local model: the smaller of the size set in Settings and the one its server reports, else its profile's.
+    const id = 'qwen3.5:2b';
+    const qwen = { profile: localModelProfile(id) };
+    expect(meterWindow({ provider: 'local', id }, undefined, local, 16_384)).toEqual({
+      tokens: 16_384,
+      assumed: false,
+      toolMode: qwen.profile.toolCalling
+    });
+    expect(meterWindow({ provider: 'local', id }, undefined, { contextWindow: 8192, toolMode: 'native' }, 16_384)).toEqual({
+      tokens: 8192,
+      assumed: false,
+      toolMode: 'native'
+    });
+    expect(meterWindow({ provider: 'local', id }, undefined, local, null)).toMatchObject({
+      tokens: qwen.profile.contextWindow,
+      assumed: true
+    });
+  });
+
+  it('adds what comes before the messages, the conversation replayed and the message being written', () => {
+    const window = { tokens: 200_000, assumed: false, toolMode: 'native' as const };
+    const empty = estimatedContext({ window, pageTools: true, history: [], draft: '' });
+    expect(empty).toBe(FULL_OVERHEAD_TOKENS);
+    expect(estimatedContext({ window, pageTools: true, history: [a(1000)], draft: a(500) })).toBe(FULL_OVERHEAD_TOKENS + 1500);
+    expect(estimatedContext({ window, pageTools: false, history: [], draft: '' })).toBe(SMALL_OVERHEAD_TOKENS);
   });
 });

@@ -2,7 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '@shared/api';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from '@shared/turn-model';
-import { planReplay, sentMessages, SUMMARY_TURNS, summarizeEarlier, summaryText } from '@shared/earlier-summary';
+import {
+  compactionPoint,
+  planReplay,
+  replayedWords,
+  replayStart,
+  sentMessages,
+  SUMMARY_TURNS,
+  summarizeEarlier,
+  summaryText
+} from '@shared/earlier-summary';
 import type { TurnHistory } from '@shared/turns';
 
 const t = '2026-01-01T00:00:00.000Z';
@@ -28,7 +37,7 @@ const notes = (count: number) => Array.from({ length: count }, (_, i) => exchang
 describe('the summary of the earlier conversation', () => {
   it('starts once the conversation is longer than the replayed window, and replays the rest in full', () => {
     const short = notes(REPLAYED_MESSAGES / 2);
-    expect(planReplay(short)).toEqual({ summary: null, recent: short });
+    expect(planReplay(short)).toEqual({ summary: null, recent: short, start: 0 });
     const long = [...exchange('Keep it warm, no blue.'), ...short];
     const plan = planReplay(long);
     expect(plan.recent).toEqual(short);
@@ -235,5 +244,60 @@ describe('the summary of the earlier conversation', () => {
     // The replay it is given decides: one that has let more go names fewer.
     const plan = planReplay(msgs);
     expect(sentMessages(msgs, { ...plan, summary: { ...plan.summary!, turns: plan.summary!.turns.slice(2) } })).toEqual(msgs.slice(10));
+  });
+});
+
+describe('compacting the conversation (#4543)', () => {
+  /** An exchange whose request and reply are long, as pasted copy and a detailed answer are. */
+  const wordy = (i: number) =>
+    exchange(`Rewrite section ${i}: ${'lorem ipsum dolor sit amet '.repeat(60)}`, {
+      text: `Here is section ${i}. ${'consectetur adipiscing elit '.repeat(60)}`,
+      result: result({ summary: `Rewrote section ${i}. ${'sed do eiusmod tempor '.repeat(40)}` })
+    });
+
+  it('starts the replayed window after the newest compaction, wherever the usual window starts', () => {
+    const msgs = Array.from({ length: 4 }, (_, i) => wordy(i)).flat();
+    expect(replayStart(msgs)).toBe(0);
+    const compactions = [{ throughId: msgs[5].id, time: t }];
+    expect(replayStart(msgs, compactions)).toBe(6);
+    const plan = planReplay(msgs, undefined, compactions);
+    expect(plan.start).toBe(6);
+    expect(plan.recent).toEqual(msgs.slice(6));
+    expect(plan.summary).toMatchObject({ covered: 6, throughId: msgs[5].id });
+    expect(plan.summary!.turns.map((x) => x.from)).toEqual([0, 2, 4]);
+    // The newest of several counts; one that names no message here (a collaborator's, say) counts for nothing.
+    expect(replayStart(msgs, [{ throughId: msgs[3].id, time: t }, ...compactions, { throughId: 'gone', time: t }])).toBe(6);
+    expect(replayStart(msgs, [{ throughId: 'gone', time: t }])).toBe(0);
+    // A malformed stored list reads as none.
+    expect(replayStart(msgs, 'nonsense')).toBe(0);
+    expect(replayStart(msgs, [null, { throughId: 3 }])).toBe(0);
+    // Every message is still sent: the summary holds what left the window.
+    expect(sentMessages(msgs, plan)).toEqual(msgs);
+  });
+
+  it('cuts before the newest exchange, which stays in full, and only when the replay comes out shorter', () => {
+    const msgs = Array.from({ length: 4 }, (_, i) => wordy(i)).flat();
+    const point = compactionPoint(msgs);
+    expect(point).toMatchObject({ throughId: msgs[5].id });
+    expect(point!.after).toBeLessThan(point!.before);
+    const compactions = [{ throughId: point!.throughId, time: t }];
+    // Shorter as the next request replays it.
+    const words = (c?: unknown) => replayedWords(msgs, c).join('').length;
+    expect(words(compactions)).toBeLessThan(words());
+    // Compacted already up to the newest exchange: nothing more to take in.
+    expect(compactionPoint(msgs, compactions)).toBeNull();
+    // Once another exchange follows, the one before it can go too.
+    const more = [...msgs, ...wordy(9)];
+    expect(compactionPoint(more, compactions)).toMatchObject({ throughId: msgs[7].id });
+  });
+
+  it('leaves a conversation alone when there is nothing older, or its summary would be no shorter', () => {
+    expect(compactionPoint([])).toBeNull();
+    expect(compactionPoint(wordy(1))).toBeNull();
+    // A request still waiting for its reply is the newest exchange: the one before it can be compacted.
+    const waiting = [...wordy(1), ...wordy(2).slice(0, 1)];
+    expect(compactionPoint(waiting)).toMatchObject({ throughId: waiting[1].id });
+    // Short notes are said in fewer words than their summary would take: compacting them gains nothing.
+    expect(compactionPoint(notes(4))).toBeNull();
   });
 });

@@ -6,7 +6,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, Conversation } from '@shared/api';
 import { mentionToken } from '@shared/chat-mentions';
-import { TRUNCATED_NOTICE, plainMarkdown, transcriptMarkdown, transcriptMatcher } from '../../src/renderer/src/panels/chat/transcript';
+import {
+  COMPACTED_NOTE,
+  TRUNCATED_NOTICE,
+  plainMarkdown,
+  transcriptMarkdown,
+  transcriptMatcher
+} from '../../src/renderer/src/panels/chat/transcript';
 
 const time = '2026-12-07T00:00:00.000Z';
 const user = (id: string, text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, role: 'user', text, time, ...extra });
@@ -23,6 +29,21 @@ const reply = (id: string, summary: string, extra: Partial<ChatMessage> = {}): C
 const chat = (messages: ChatMessage[], title = 'Homepage tweaks'): Pick<Conversation, 'title' | 'messages'> => ({ title, messages });
 
 describe('transcriptMarkdown', () => {
+  it('marks where the conversation was compacted (#4543), after the last message it took in', () => {
+    const messages = [user('u1', 'First ask'), reply('a1', 'First reply'), user('u2', 'Second ask'), reply('a2', 'Second reply')];
+    const { markdown } = transcriptMarkdown({
+      ...chat(messages),
+      compactions: [
+        { throughId: 'a1', time },
+        { throughId: 'gone', time }
+      ]
+    });
+    expect(markdown.split(COMPACTED_NOTE)).toHaveLength(2);
+    expect(markdown.indexOf('First reply')).toBeLessThan(markdown.indexOf(COMPACTED_NOTE));
+    expect(markdown.indexOf(COMPACTED_NOTE)).toBeLessThan(markdown.indexOf('Second ask'));
+    expect(transcriptMarkdown(chat(messages)).markdown).not.toContain(COMPACTED_NOTE);
+  });
+
   it('writes the dialogue in order with attachments by name, leaving steps and tool output out', () => {
     const { markdown, truncated } = transcriptMarkdown(
       chat([
