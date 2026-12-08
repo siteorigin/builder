@@ -72,7 +72,7 @@ import { clone, installComponent, makeInstance, themeDefinition } from './instal
 import { placesOriginal, rebuildRefusal } from '@shared/theme-rebuild';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
-import { iconProblem, normalizeImage, normalizeLink, normalizePlacedProp, normalizeProp, normalizeRichText } from './values';
+import { iconProblem, normalizeImage, normalizeLink, normalizePlacedProp, normalizeRichText } from './values';
 import { tagKindProblem } from './semantic-tags';
 import { slotDeclProblem } from './slots';
 import {

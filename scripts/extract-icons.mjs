@@ -326,6 +326,7 @@ for (const n of names) {
     failed.push(`unparsed ${n}`);
     continue;
   }
+  // oxlint-disable-next-line typescript/no-implied-eval -- reads the installed lucide package's own icon data
   const node = Function(`return ${m[1]}`)().node;
   out[n] = node.map(([tag, attrs]) => {
     const { key, ...rest } = attrs;

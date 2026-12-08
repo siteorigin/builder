@@ -50,15 +50,7 @@ interface EditorState {
 type Lock = { label: string; locked: boolean; run: () => Promise<boolean> } | null;
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
-const actions = (await load('../../src/renderer/src/lib/actions')) as {
-  deleteSelection: () => Promise<void>;
-  duplicateSelection: () => Promise<void>;
-  moveSelection: (dir: -1 | 1) => Promise<void>;
-  structuralTarget: (ref: ElementRef | null) => ElementRef | null;
-  canInlineEdit: (ref: ElementRef) => boolean;
-  deleteLayers: () => Promise<void>;
-  heldByLock: (st: ProjectState, ref: ElementRef | null, group: { owner: OwnerRef; ids: string[] } | null) => boolean;
-};
+await load('../../src/renderer/src/lib/actions');
 const vis = (await load('../../src/renderer/src/lib/visibility-menu')) as {
   selectionVisibilityMenu: (st: ProjectState, ref: ElementRef | null, several?: boolean) => Item[];
 };
@@ -108,9 +100,7 @@ afterEach(async () => {
 
 const home = (): OwnerRef => ({ kind: 'page', id: session.state.site.homePageId });
 const at = (nodeId: string): ElementRef => ({ owner: home(), instancePath: [], nodeId });
-const nodes = () => session.state.pages[session.state.site.homePageId].nodes;
 const st = () => store.getState().snapshot!.state;
-const lastToast = () => store.getState().toasts.at(-1)?.text;
 
 const labels = (items: Item[]) => items.filter((i) => i.label).map((i) => i.label);
 const choose = (label: string, nodeId = 'n_section') =>

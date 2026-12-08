@@ -715,7 +715,7 @@ describe('ticking off after a refused change, and reading the list from a narrow
   it('skips a tick-off after a change the one-change rule held back in the same response', async () => {
     const env = await setup(
       [
-        (req) => [
+        (_req) => [
           {
             type: 'done',
             stopReason: 'tool_use',

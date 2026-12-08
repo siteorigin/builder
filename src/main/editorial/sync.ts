@@ -731,6 +731,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
   };
 
   // However the loop ends (stopped, or the folder no longer consuming the mailbox), nothing it started outlives it.
+  // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
   const running = loop().finally(() => {
     stopped = true;
     poke?.();

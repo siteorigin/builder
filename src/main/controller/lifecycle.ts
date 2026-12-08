@@ -76,7 +76,6 @@ import {
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
-import { written } from '../project/save-error';
 import {
   couldNotRead,
   DOC_DIR,
@@ -2886,11 +2885,13 @@ export class ProjectLifecycle {
   private startRuntimeNow(): Promise<void> {
     const session = this.context.session;
     // A server started early for this opening that the start did not take over (a check failed, it was closed) goes.
-    return timed(
+    const start = timed(
       'controller.startRuntime',
       () => this.startRuntimeWork(),
       () => ({ state: this.context.dev?.status.state ?? 'none' })
-    )().finally(() => (session ? this.dropEarly(session) : undefined));
+    );
+    // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
+    return start().finally(() => (session ? this.dropEarly(session) : undefined));
   }
 
   /**
@@ -3191,7 +3192,7 @@ export class ProjectLifecycle {
     warm.expiry.unref?.();
     this.warmed = warm;
     // Counted as ending until its checks are done, so a quit waits for a lock it was taking to go again.
-    this.warmEnding(
+    void this.warmEnding(
       this.startWarm(warm).catch((e: unknown) => {
         trace('preview', `warm start failed: ${traced(e)}`);
         if (this.warmed === warm) this.warmed = null;

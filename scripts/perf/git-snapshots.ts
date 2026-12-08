@@ -140,13 +140,17 @@ async function main() {
   });
   if (values.child) {
     const dir = values.child;
-    process.once('message', async ({ files }: { files: FileInput[] }) => {
-      try {
-        process.send!({ trial: await trial(dir, files) });
-      } catch (e) {
-        process.send!({ error: e instanceof Error ? e.stack : String(e) });
-      }
-    });
+    process.once(
+      'message',
+      ({ files }: { files: FileInput[] }) =>
+        void (async () => {
+          try {
+            process.send!({ trial: await trial(dir, files) });
+          } catch (e) {
+            process.send!({ error: e instanceof Error ? e.stack : String(e) });
+          }
+        })()
+    );
     process.send!({ ready: true });
     return;
   }

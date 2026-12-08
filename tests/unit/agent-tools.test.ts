@@ -60,7 +60,6 @@ import { ProjectSession } from '../../src/main/project/session';
 import { validateState } from '@pipeline/validate';
 import { installComponent, makeInstance } from '@engine/install';
 import { compileProject } from '../../src/main/compile';
-import { resolveInstanceProps } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { evaluatePairs } from '@shared/contrast';
 import { PALETTE_MOODS, harmonizePalette } from '@shared/palette';
@@ -933,7 +932,7 @@ describe('upsert_page_with_sections', () => {
       { operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] },
       { label: 'Edit everywhere', source: 'user' }
     );
-    forkId = (fork.results?.[0] as { definitionId: string }).definitionId;
+    forkId = (fork.results![0] as { definitionId: string }).definitionId;
     const theme = await session.apply(
       { operations: [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, index: 0, componentId: 'cta.banner' }] },
       { label: 'Add banner', source: 'user' }
@@ -971,7 +970,7 @@ describe('upsert_page_with_sections', () => {
       { operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] },
       { label: 'Edit everywhere', source: 'user' }
     );
-    forkId = (fork.results?.[0] as { definitionId: string }).definitionId;
+    forkId = (fork.results![0] as { definitionId: string }).definitionId;
     await run('A theme banner, then ours');
     const [first, second] = home().rootIds.map((id) => home().nodes[id] as InstanceNode);
     expect(home().rootIds).toHaveLength(2);
@@ -3076,7 +3075,7 @@ describe('selection tools', () => {
     await run('Darken it on hover and press', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
     // The starter's hero holds no interaction group, so the group states are not offered, nor any button to choose.
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
+    expect((tool!.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
       'hover',
       'focus',
       'active'
@@ -3126,7 +3125,7 @@ describe('selection tools', () => {
     );
     await run('Lift it while its card is hovered', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
+    expect((tool!.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
       'groupHover',
       'groupFocus',
       'hover',
@@ -3147,7 +3146,7 @@ describe('selection tools', () => {
       const tool = selectionTools(s, { owner: { kind: 'page', id: s.site.homePageId }, nodeId: pageAt(s, '/')!.rootIds[0] })!.find(
         (t) => t.name === 'style_selected_element'
       );
-      return (tool?.parameters as { properties: Record<string, { enum?: string[]; description?: string }> }).properties.state;
+      return (tool!.parameters as { properties: Record<string, { enum?: string[]; description?: string }> }).properties.state;
     };
     expect(offered().enum).toEqual(['hover', 'focus', 'active']);
     expect(offered().description).not.toContain('selected');
@@ -4416,7 +4415,7 @@ describe('completeness check', () => {
 
   it('still leaves a new page unfinished after the nudge when it has no sections, or an opening with nothing of its own in it (#2822)', async () => {
     const empty = await setup([
-      (req) => [
+      (_req) => [
         call('a', 'apply_operations', {
           expectedRevision: empty.session.revision,
           operations: [{ type: 'page.create', title: 'January issue', route: '/january-issue/' }]
@@ -6077,7 +6076,7 @@ describe('a selected card styles itself until the user widens the run (#132)', (
         (req) => {
           // Widened, a small model keeps the style tool for the selected element, for every part of it again.
           const style = req.tools.find((t) => t.name === 'style_selected_element');
-          expect((style?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(
+          expect((style!.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(
             expect.arrayContaining(['root', 'card', 'heading'])
           );
           return [call('s3', 'style_selected_element', { scope: 'base', styles: [{ property: 'radius', value: '0px' }] })];
@@ -6487,7 +6486,7 @@ describe('a run limited to one page (#513)', () => {
 
   it('offers structuredData to page and site runs, full and focused, on every tool that sets a page (#1938)', () => {
     const state = createStarterState('business', 'Test', false);
-    const props = (t: ToolDefinition | undefined) => (t?.parameters as { properties: Record<string, unknown> }).properties;
+    const props = (t: ToolDefinition | undefined) => (t!.parameters as { properties: Record<string, unknown> }).properties;
     const cloud = { toolCalling: 'native' as const, contextWindowTokens: 400000 };
     const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
     for (const capabilities of [cloud, local]) {

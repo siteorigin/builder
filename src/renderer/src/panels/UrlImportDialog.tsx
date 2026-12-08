@@ -52,7 +52,7 @@ export function UrlImportDialog({
 }) {
   const [text, setText] = useState(draft.text);
   const [problems, setProblems] = useState(draft.problems);
-  const [added, setAdded] = useState(draft.added ?? 0);
+  const [added] = useState(draft.added ?? 0);
   // Past the limit, the addresses not sent with the last go.
   const [held, setHeld] = useState(draft.waiting ?? []);
   const [failed, setFailed] = useState('');

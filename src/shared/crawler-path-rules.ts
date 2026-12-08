@@ -43,7 +43,7 @@ const rooted = (text: string) => (text.startsWith('/') ? text : `/${text}`);
  * folder or a page is named from the site's root, and a page's own address ends with "/", as the site's pages do
  * ("/about/"). Ends with and Contains match the text anywhere after the root: one that starts with "/" matches a whole
  * part of an address ("/draft/" never "/overdraft/"), so it takes two patterns, one for the top level ("/draft/") and
- * one for any level below ("/*​/draft/").
+ * one for any level below ("/draft/" with "/*" before it, as one pattern).
  */
 export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Checked<string[]> {
   const text = input.trim();

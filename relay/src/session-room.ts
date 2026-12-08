@@ -59,6 +59,9 @@ import {
   type SocketAttachment
 } from './room-state';
 
+/** A socket's attachment while it still takes part in the room: any phase but `retired`. */
+type LiveAttachment = SocketAttachment & { phase: Exclude<SocketAttachment['phase'], 'retired'> };
+
 type ToGuest = FrameOf<'relay-to-guest'>;
 type GuestCommand = Frame<'host-to-relay', 'guest:admit' | 'guest:decline' | 'guest:kick' | 'guest:set-role' | 'guest:set-expiry'>;
 type GuestStatus = Extract<ToGuest, { type: 'guest:status' }>;
@@ -1073,9 +1076,9 @@ export class SessionRoom extends DurableObject<Env> {
   // Sockets and sending
 
   /** A socket's attachment while it still takes part in the room; null once it is retired. */
-  private live(ws: WebSocket): SocketAttachment | null {
+  private live(ws: WebSocket): LiveAttachment | null {
     const attachment = readAttachment(ws);
-    return attachment && attachment.phase !== 'retired' ? attachment : null;
+    return attachment && attachment.phase !== 'retired' ? (attachment as LiveAttachment) : null;
   }
 
   private setPhase(ws: WebSocket, attachment: SocketAttachment, patch: Partial<Omit<SocketAttachment, 'connectionId' | 'roomId'>>): void {

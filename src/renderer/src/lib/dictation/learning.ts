@@ -84,7 +84,7 @@ export function textChange(prev: string, next: string, caret: number | null = nu
 }
 
 /** Punctuation around a word, which a correction keeps out of what it learns. */
-const EDGES = /^[“"‘'(\[{]+|[.,!?;:…”"’')\]}]+$/gu;
+const EDGES = /^[“"‘'([{]+|[.,!?;:…”"’')\]}]+$/gu;
 const wordsOf = (text: string) => (text.match(/\S+/g) ?? []).map((w) => w.replace(EDGES, '')).filter((w) => spokenKey(w) !== '');
 const lettersOf = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '');
 const ENDINGS = ['s', 'es', "'s", '’s'];

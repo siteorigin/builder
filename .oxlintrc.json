@@ -2,18 +2,64 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript"],
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
+  },
+  // Type-aware rules (floating promises, exhaustive switches and the rest) run through oxlint-tsgolint against each
+  // file's own tsconfig.
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true
   },
   "rules": {
-    "eslint/no-debugger": "error",
-    "eslint/no-dupe-keys": "error",
-    "eslint/no-duplicate-case": "error",
-    "eslint/no-func-assign": "error",
-    "eslint/no-obj-calls": "error",
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_", "ignoreRestSiblings": true }
+    ],
+    // Outside the correctness category, and kept from the rules this config named before it.
     "eslint/no-redeclare": "error",
-    "eslint/no-unreachable": "error",
-    "eslint/use-isnan": "error",
-    "eslint/valid-typeof": "error"
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    // A `default` branch is the deliberate answer for every value the switch doesn't name.
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }],
+
+    // Exemptions from the correctness category, each for a pattern this codebase uses on purpose.
+    // Sanitizers and terminal-output parsers match control characters by design (`\x00-\x1f`, `\x1b`).
+    "eslint/no-control-regex": "off",
+    // A short branch of several steps is written as one comma sequence of calls and assignments
+    // (`if (hit) (e.preventDefault(), close())`), which this rule reports whatever the steps are.
+    "eslint/no-unused-expressions": "off",
+    // `void` marks a discarded result whatever its type (`() => void count++`, `return void setPlan(null)`) and keeps
+    // an expression-bodied callback returning nothing. It never handles a rejection.
+    "typescript/no-meaningless-void-operator": "off",
+    // `String(value)` writes wide and unknown values out for keys, comparison and messages, whose output depends on
+    // the coercion as it is; a value that could print `[object Object]` is a fix of its own.
+    "typescript/no-base-to-string": "off",
+    // Hooks and stores return functions as members (`const { t } = useI18n()`) and tests pass mocked methods to
+    // `expect`, neither of which reads `this`.
+    "typescript/unbound-method": "off",
+    // Validation and test messages interpolate unknown and union values on purpose (numbers and booleans already pass).
+    "typescript/restrict-template-expressions": "off",
+    // Default lexical ordering is the canonical order for sorted keys and tuples; a comparer would change the output.
+    "typescript/require-array-sort-compare": "off",
+    // `[...text]` splits text into code points on purpose: limits and counters count code points, not graphemes.
+    "typescript/no-misused-spread": "off",
+    // tsgolint reports `Promise.all` over arrays that mix promises with plain values (a stream already closed is
+    // `null`), which the reference rule accepts, and an await of a promise assigned in a callback, which TypeScript
+    // narrows to the variable's first value.
+    "typescript/await-thenable": "off",
+    // It reports `keyof Api & string`, the string keys the IPC contract is built from, as overridden by `string`, and
+    // unions that name known values beside `string` on purpose (`ButtonAppearance | string`).
+    "typescript/no-redundant-type-constituents": "off"
   },
+  "overrides": [
+    {
+      // Tests build partial mocks and reach into private state with `any`.
+      "files": ["tests/**"],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    }
+  ],
   "ignorePatterns": ["tests/unit/fixtures/**", "**/*.generated.ts", "relay/viewer/writer.js"]
 }

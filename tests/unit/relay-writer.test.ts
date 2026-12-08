@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newId } from '../../src/shared/editorial/bytes';
 import { imageInfo } from '../../src/main/project/media';
 import { attachmentName, pictureHeader } from '../../relay/writer/picture-header';
@@ -271,5 +271,31 @@ describe('what the writer is told about a submission', () => {
     const name = packageFileName(record({ submissionId: 'AbCdEfGh1234567890abcd' }));
     expect(name).toBe('siteorigin-submission-2026-12-07-AbCdEfGh.json');
     expect(name.toLowerCase()).not.toContain('spring');
+  });
+});
+
+// Loaded by path: the photo check reads the writer's browser storage types, which this project is not checked against.
+const load = (path: string) => import(/* @vite-ignore */ path);
+type PhotoCheck = { ok: true } | { ok: false; problem: string };
+const { checkPhoto } = (await load('../../relay/writer/photos')) as {
+  checkPhoto: (file: File, held: readonly unknown[]) => Promise<PhotoCheck>;
+};
+
+describe('a photo the writer chose', () => {
+  const chosen = (read: () => Promise<ArrayBuffer>) => {
+    const arrayBuffer = vi.fn(read);
+    return { file: { name: 'harbour.jpg', size: 2048, type: 'image/jpeg', arrayBuffer } as unknown as File, arrayBuffer };
+  };
+
+  it('that can no longer be read is a problem to show, not a failure that leaves the picker silent', async () => {
+    const gone = chosen(() => Promise.reject(new DOMException('The file could not be read.', 'NotReadableError')));
+    await expect(checkPhoto(gone.file, [])).resolves.toEqual({ ok: false, problem: 'harbour.jpg could not be read. Choose it again.' });
+    expect(gone.arrayBuffer).toHaveBeenCalledOnce();
+  });
+
+  it('that is read is checked for what it holds, not called unreadable', async () => {
+    const text = chosen(async () => new TextEncoder().encode('not a picture at all').buffer as ArrayBuffer);
+    await expect(checkPhoto(text.file, [])).resolves.toEqual({ ok: false, problem: 'harbour.jpg is not a JPEG, PNG or WebP picture.' });
+    expect(text.arrayBuffer).toHaveBeenCalledOnce();
   });
 });

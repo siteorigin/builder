@@ -104,13 +104,6 @@ const openRail = async (name) => {
   await pause(250);
 };
 
-async function select(name) {
-  await openRail('Layers');
-  await win.locator('.list-item', { hasText: name }).first().click();
-  await insp.locator('.insp-name h3', { hasText: name }).waitFor({ timeout: 30000 });
-  await pause(350);
-}
-
 async function insert(search, name) {
   await openRail('Insert');
   await win.getByLabel('Search items to add').fill(search);

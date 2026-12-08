@@ -11,7 +11,7 @@ export function plainText(markdown: string, maskLinkStops = false): string {
     .replace(/(```|~~~)[\s\S]*?\1/g, ' ')
     .replace(/`([^`]*)`/g, (_m, s: string) => keep(s))
     .replace(/<(https?:\/\/[^>\s]+)>/g, (_m, s: string) => keep(s))
-    .replace(/(?<![(\[])\bhttps?:\/\/[^\s)<>\]*"'`]+/g, (m) => keep(m))
+    .replace(/(?<![([])\bhttps?:\/\/[^\s)<>\]*"'`]+/g, (m) => keep(m))
     .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, (_m, t: string) => mask(t))
     .replace(/\[([^\]]*)\]\[[^\]]*\]/g, (_m, t: string) => mask(t))
     .replace(/<\/?[a-zA-Z][^>\n]*>/g, '')

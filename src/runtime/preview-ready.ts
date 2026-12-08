@@ -114,7 +114,7 @@ export async function waitForPreviewPage(
   let answered = false;
   let served = false;
   let last = 'No response';
-  do {
+  for (;;) {
     try {
       const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(requestMs) });
       if (!answered) {
@@ -157,7 +157,7 @@ export async function waitForPreviewPage(
     }
     if (Date.now() >= deadline) break;
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-  } while (true);
+  }
   throw new Error(`The preview could not serve ${route}: ${last}`);
 }
 

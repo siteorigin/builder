@@ -259,7 +259,7 @@ describe('placements of a converted design file (#737)', () => {
   });
 
   it('is called as code once it no longer names the design it was made from', () => {
-    const { after, before, ids, hero } = converted(false);
+    const { after, before, ids } = converted(false);
     const now = generateProject(after, { instrument: false });
     // Without the link it is called as any code component is: each axis in the prop its manifest declares (the one
     // the design's file took, which the code still reads), no entrance passed.

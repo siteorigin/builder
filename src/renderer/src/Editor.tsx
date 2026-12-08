@@ -1,13 +1,5 @@
 import './Editor.css';
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type SiteDiscovery, type TrustRequest, type WebsiteStart, type WordPressStart } from '@shared/api';
 import {
   Check,
@@ -32,7 +24,6 @@ import { cancelRegionCapture, startRegionCapture } from './lib/canvas-capture';
 import { closePin, commentModeOn, exitCommentMode } from './lib/comment-pins';
 import {
   api,
-  applyOps,
   dismissToast,
   toastWithId,
   errorText,

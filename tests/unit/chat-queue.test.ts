@@ -4,7 +4,6 @@ import { createStarterState } from '../../src/catalogue/starters';
 import {
   dispatched,
   enqueue,
-  heldReason,
   keptWithQueue,
   pauseQueue,
   pauseQueuesAfter,

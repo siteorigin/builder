@@ -2086,7 +2086,7 @@ export function SiteStyles() {
                   onClick={(e) => {
                     const row = e.currentTarget.closest('[data-ss-row]');
                     const trigger = e.currentTarget;
-                    relinkShown(t.id, own);
+                    void relinkShown(t.id, own);
                     refocus(trigger, row, null, () => null);
                   }}
                 >
@@ -2130,7 +2130,7 @@ export function SiteStyles() {
                     className="select sm"
                     value={ref ?? (textual ? TEXT_CHOICE : '')}
                     onChange={(e) =>
-                      relinkShown(
+                      void relinkShown(
                         t.id,
                         e.target.value === TEXT_CHOICE
                           ? textValue
@@ -2271,7 +2271,7 @@ export function SiteStyles() {
             id={id}
             className="select sm"
             value={famRef ?? (inherits ? 'inherit' : '')}
-            onChange={(e) => set(t.id, { family: e.target.value === 'inherit' ? 'inherit' : { token: e.target.value } })}
+            onChange={(e) => void set(t.id, { family: e.target.value === 'inherit' ? 'inherit' : { token: e.target.value } })}
           >
             {!famRef && !inherits && <option value="">{familyName(stack)}</option>}
             {/* Any text style can take the font of the text it sits in, as Foundation's Heading 4 does. */}
@@ -2298,7 +2298,7 @@ export function SiteStyles() {
               tokens={tokens}
               relativeEm
               hint={hint}
-              onCommit={(size) => set(t.id, { size })}
+              onCommit={(size) => void set(t.id, { size })}
               onLive={(size) => live(t.id, size && { size })}
             />
           ),
@@ -2306,7 +2306,7 @@ export function SiteStyles() {
         )}
         <div className="grid-2">
           {metric('weight', (id) => (
-            <select id={id} className="select sm" value={v.weight} onChange={(e) => set(t.id, { weight: Number(e.target.value) })}>
+            <select id={id} className="select sm" value={v.weight} onChange={(e) => void set(t.id, { weight: Number(e.target.value) })}>
               {weights.map(([n, name]) => (
                 <option key={n} value={n}>
                   {name === String(n) ? n : `${name} (${n})`}
@@ -2319,7 +2319,7 @@ export function SiteStyles() {
               id={id}
               className="select sm"
               value={String(metricOf(v, 'transform'))}
-              onChange={(e) => set(t.id, { transform: e.target.value })}
+              onChange={(e) => void set(t.id, { transform: e.target.value })}
             >
               {/* The surrounding text's case is offered where the style or its theme has it (Heading 4): an element given a
                   text style draws its case with a fallback of its own, so elsewhere it would read as typed. */}
@@ -2507,7 +2507,7 @@ export function SiteStyles() {
         </span>
       );
     const wide = !!follows || g === 'border' || !!clampRange(value) || asCss || (g !== 'shadow' && px === null && value.length > 12);
-    const commit = (v: string) => set(t.id, v);
+    const commit = (v: string) => void set(t.id, v);
     const typed = (v: string | null) => live(t.id, v);
     return (
       <div className={`ss-token${wide ? ' wide' : ''}${changed(t.id) ? ' set' : ''}`} key={t.id} data-ss-row data-token-id={t.id}>
@@ -2552,7 +2552,7 @@ export function SiteStyles() {
                   const row = e.currentTarget.closest('[data-ss-row]');
                   const trigger = e.currentTarget;
                   // What it shows now, or the theme's own value when what it followed is gone.
-                  relink(t.id, value || themeValue(t.id));
+                  void relink(t.id, value || themeValue(t.id));
                   refocus(trigger, row, null, () => null);
                 }}
               >
@@ -2630,7 +2630,7 @@ export function SiteStyles() {
             <span className="ss-desc">{GRID_USES[t.id]}</span>
           </span>
         </div>
-        <ColumnCountControl value={value} name={t.label} onCommit={(v) => set(t.id, v)} onLive={(v) => live(t.id, v)} />
+        <ColumnCountControl value={value} name={t.label} onCommit={(v) => void set(t.id, v)} onLive={(v) => live(t.id, v)} />
       </div>
     );
   };
@@ -2691,7 +2691,7 @@ export function SiteStyles() {
           id={id}
           className="select sm"
           value={ref ?? ''}
-          onChange={(e) => relink(t.id, e.target.value ? { token: e.target.value } : value || '0px')}
+          onChange={(e) => void relink(t.id, e.target.value ? { token: e.target.value } : value || '0px')}
         >
           {ref && !steps.some((x) => x.id === ref) && (
             <option value={ref} disabled>
@@ -2710,7 +2710,7 @@ export function SiteStyles() {
             value={value}
             name="Button corners"
             hint="Buttons only. 0px makes them square."
-            onCommit={(v) => set(t.id, v)}
+            onCommit={(v) => void set(t.id, v)}
             onLive={(v) => live(t.id, v)}
           />
         )}
@@ -2764,7 +2764,7 @@ export function SiteStyles() {
           name="Secondary button edge width"
           hint="The button keeps its size: its padding gives way."
           cssToggle={false}
-          onCommit={(v) => set(t.id, v)}
+          onCommit={(v) => void set(t.id, v)}
           onLive={(v) => live(t.id, v)}
         />
       </div>
@@ -3268,7 +3268,7 @@ export function SiteStyles() {
                 {/* The one step that answers it: a shade of the new brand, as a palette from it would make, offered only when it
                   keeps the text on it readable and the brand itself is not being fixed (that comes first). */}
                 {hoverMatch && (
-                  <button type="button" className="btn btn-sm ss-hover-match" onClick={() => set('color.brand-strong', hoverMatch)}>
+                  <button type="button" className="btn btn-sm ss-hover-match" onClick={() => void set('color.brand-strong', hoverMatch)}>
                     <span className="ss-chip" style={{ background: hoverMatch }} aria-hidden="true" />
                     Match hover to brand
                     <span className="ss-offer-value">{hoverMatch}</span>

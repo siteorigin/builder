@@ -1445,6 +1445,9 @@ export class LiveHostManager {
         run.kicked.add(frame.guestId);
         this.dropPresence(run, frame.guestId);
         return;
+      default:
+        // The rest decide nothing about a guest's grants.
+        return;
     }
   }
 

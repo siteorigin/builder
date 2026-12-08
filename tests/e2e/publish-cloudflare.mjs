@@ -29,7 +29,6 @@ const { app, win, errors } = await launch(WORK);
 const TOKEN = 'cloudflare-e2e-token-0123456789';
 const LIVE = 'https://harbour-lane-web.pages.dev/';
 const WORKER_LIVE = 'https://harbour-lane.agency-team.workers.dev/';
-const HARBOUR = '0123456789abcdef0123456789abcdef';
 const AGENCY = 'fedcba9876543210fedcba9876543210';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
@@ -229,7 +228,6 @@ try {
     310000,
     'The publish'
   );
-  const banner = dialog.locator('.export-progress');
   const files = (await fake()).files;
   assert.ok(files > 0, 'the built website has files');
   // The heading and the count together, in the target card: the main process says 0 sent before the host says the first.

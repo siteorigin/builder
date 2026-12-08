@@ -282,7 +282,7 @@ describe('downloading a tier', () => {
       const start = Number(/^bytes=(\d+)-$/.exec(req.headers.range ?? '')?.[1] ?? 0);
       res.writeHead(start ? 206 : 200, start ? { 'content-range': `bytes ${start}-${a.length - 1}/${a.length}` } : {});
       res.write(a.subarray(start, start + 64_000));
-      new Promise<void>((r) => (releaseServer = r)).then(() => res.end(a.subarray(start + 64_000)));
+      void new Promise<void>((r) => (releaseServer = r)).then(() => res.end(a.subarray(start + 64_000)));
     });
     const changes: Array<[string, DictationModelStatus]> = [];
     const m = models(files, changes);

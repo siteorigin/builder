@@ -78,6 +78,7 @@ function world() {
   const handlers: QueryHandler[] = [
     projectInfoAnswer as QueryHandler,
     commandSearchAnswer as QueryHandler,
+    // oxlint-disable-next-line eslint/require-yield -- an answer worked out in one step
     answers(wholeState, function* (_input, { state }) {
       return state;
     }) as QueryHandler,
@@ -93,9 +94,11 @@ function world() {
         closed.push(tag);
       }
     }) as QueryHandler,
+    // oxlint-disable-next-line eslint/require-yield -- an answer that fails before its first step
     answers(failing, function* () {
       throw new Error('That cannot be worked out.');
     }) as QueryHandler,
+    // oxlint-disable-next-line eslint/require-yield -- an answer worked out in one step
     answers(unsendable, function* () {
       return () => undefined;
     }) as QueryHandler

@@ -141,7 +141,6 @@ import {
   asksToOpenPage,
   asksToShowPage,
   asksToRemoveSource,
-  opensSourceViews,
   CODE_OPERATIONS,
   decodedArguments,
   executeTool,
@@ -1018,6 +1017,7 @@ export class Orchestrator extends ConversationStore {
     this.setStatus('preparing');
     this.runEnded = this.execute(runId, userMsg, assistant, earlier, replay.summary, replay.start, request, requestTask)
       .catch((e: Error) => console.error('AI request failed', e))
+      // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
       .finally(async () => {
         // A request that ended without a result (its rollback threw) still ends: nothing may wait on it.
         if (!assistant.result) {

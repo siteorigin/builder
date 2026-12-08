@@ -24,7 +24,7 @@ import { editTable } from './table';
 import { settleFormKeys, formDefaults } from './form-keys';
 import { namesFormFields, type FormField } from '@shared/form-contract';
 import type { ApplyContext, OpResult } from './apply-types';
-import { instanceTarget, listTarget, own, refuseBound, refuseFeed } from './apply-helpers';
+import { instanceTarget, listTarget, refuseBound, refuseFeed } from './apply-helpers';
 import { writeSamplePrices } from './sample-prices';
 
 // ---------------------------------------------------------------------------

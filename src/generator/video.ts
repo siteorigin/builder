@@ -583,7 +583,7 @@ ${control}
 }
 
 /** A module path that names the player helper, however the path leads to it. */
-const NAMES_PLAYER = /['"\`][^'"\`\n]*VideoPlayer(?:\.svelte)?['"\`]/;
+const NAMES_PLAYER = /['"`][^'"`\n]*VideoPlayer(?:\.svelte)?['"`]/;
 
 /** Whether a code component shows a video: its code names the player helper. */
 export function playsVideo(def: ComponentDefinition): boolean {

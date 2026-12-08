@@ -142,17 +142,18 @@ export async function openSession<D extends WriterDraft>(
     class: 'visually-hidden',
     'aria-label': 'Attach photos',
     on: {
-      change: async () => {
-        const files = [...(photoInput.files ?? [])];
-        photoInput.value = '';
-        const problems: string[] = [];
-        for (const file of files) {
-          const added = await attach(file);
-          if (typeof added === 'string') problems.push(added);
-        }
-        photoProblem.textContent = problems.join(' ');
-        photoProblem.hidden = !problems.length;
-      }
+      change: () =>
+        void (async () => {
+          const files = [...(photoInput.files ?? [])];
+          photoInput.value = '';
+          const problems: string[] = [];
+          for (const file of files) {
+            const added = await attach(file);
+            if (typeof added === 'string') problems.push(added);
+          }
+          photoProblem.textContent = problems.join(' ');
+          photoProblem.hidden = !problems.length;
+        })()
     }
   }) as HTMLInputElement;
 

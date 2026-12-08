@@ -33,7 +33,6 @@ import {
 import { checkChallenge, checkClaim, checkReceipt, type ClaimState } from '../../src/shared/editorial/replay';
 import {
   quotaExceeded,
-  type AssignmentScope,
   type AttachmentDescriptor,
   type DecisionEnvelope,
   type DeviceChallenge,

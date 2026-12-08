@@ -133,6 +133,7 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
   const field = (name: string) => page.getByRole('textbox', { name });
   // Page code is passed as text, as in the other browser tests: the unit tests' tsconfig has no DOM types.
   /** Run `fn`, the source of a function of the element, on the element. */
+  // oxlint-disable-next-line typescript/no-implied-eval -- the page runs this text as written
   const on = <R>(l: Locator, fn: string): Promise<R> => l.evaluate(new Function('el', `return (${fn})(el);`) as (el: unknown) => R);
   const countOf = async (control: Locator) =>
     page.locator(

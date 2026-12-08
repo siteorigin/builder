@@ -1372,7 +1372,7 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
     expect(attached()).toEqual([]);
     expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
-    const cname = (cf.requests.find((r) => r.path.endsWith('/dns_records/batch'))?.json as { deletes: { id: string }[] }).deletes;
+    const cname = (cf.requests.find((r) => r.path.endsWith('/dns_records/batch'))!.json as { deletes: { id: string }[] }).deletes;
     expect(cname).toHaveLength(1);
     expect(batches(cf)).toEqual([
       {

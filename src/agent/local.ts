@@ -1323,7 +1323,10 @@ export async function discoverLocalContext(
   // A Stop, or permission for a remote server withdrawn, ends the probes at once.
   const stop = () => ctl.abort();
   opts.signal?.addEventListener('abort', stop, { once: true });
-  const get = async (target: string, post?: unknown): Promise<Record<string, any> | undefined> => {
+  // A server's answer as parsed JSON, read field by field in the shape that server documents.
+  // oxlint-disable-next-line typescript/no-explicit-any -- parsed JSON, walked loosely on purpose
+  type Answer = Record<string, any>;
+  const get = async (target: string, post?: unknown): Promise<Answer | undefined> => {
     try {
       const init: RequestInit = { headers: headers(endpoint.apiKey, 'application/json'), redirect: 'error', signal: ctl.signal };
       const res = await (opts.fetch ?? globalThis.fetch)(
@@ -1335,7 +1338,7 @@ export async function discoverLocalContext(
         return undefined;
       }
       const v: unknown = await res.json();
-      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, any>) : undefined;
+      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Answer) : undefined;
     } catch {
       return undefined;
     }
@@ -1365,7 +1368,7 @@ export async function discoverLocalContext(
       show
     ]);
     const listed: unknown[] | undefined = Array.isArray(models?.data) ? models.data : undefined;
-    const entry = listed?.find((m): m is Record<string, any> => !!m && typeof m === 'object' && (m as { id?: unknown }).id === model);
+    const entry = listed?.find((m): m is Answer => !!m && typeof m === 'object' && (m as { id?: unknown }).id === model);
     // `/props` describes the one model a llama-server runs, so it counts only when that model is the one chosen.
     const sole = listed?.length === 1 && !!entry;
     const isOllama = Array.isArray(ollama?.models);

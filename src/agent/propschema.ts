@@ -105,6 +105,15 @@ function requiring(s: PropSchema, schema: JsonSchema, compact = false): JsonSche
         rows: { ...((schema.properties as Record<string, JsonSchema>).rows ?? {}), minItems: 1 }
       };
       break;
+    case 'number':
+    case 'boolean':
+    case 'object':
+    case 'token':
+    case 'audio':
+    case 'video':
+    case 'shopify':
+      // Required in their description alone, below.
+      break;
   }
   // A required link offers no "" for no link.
   if (typeof out.description === 'string')

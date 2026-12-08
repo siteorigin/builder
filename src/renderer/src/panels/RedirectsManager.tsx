@@ -178,6 +178,8 @@ function problemLead(
           {found.hops === 1 ? 'that address changes' : 'one of those addresses changes'}.
         </>
       ) : null;
+    case undefined:
+      return null;
   }
   return null;
 }

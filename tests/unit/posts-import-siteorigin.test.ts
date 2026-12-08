@@ -816,7 +816,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
         ['n_wpintro', 'intro.page'],
         ['n_wptext1', 'content.text'],
         ['n_wpso1', 'cta.banner']
-      ].map(([id, c]) => [expect.any(String), c])
+      ].map(([, c]) => [expect.any(String), c])
     );
     const { after } = commit(first, await read(items(), first), 'update');
     // The first widget's heading heads the text it went into (#2773).

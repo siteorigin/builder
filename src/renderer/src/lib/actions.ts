@@ -25,7 +25,6 @@ import {
   setPageOpener,
   getState,
   inspectorFocusRequest,
-  leaveSeoView,
   noteDeletion,
   ownSince,
   saveLocal,

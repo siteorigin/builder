@@ -1,5 +1,5 @@
 import type { ComponentDefinition } from '@shared/types';
-import { BUNDLED_PACK_IDS, comparePackVersions, PACK_VERSION_RE, type ThemePack } from './pack';
+import { comparePackVersions, PACK_VERSION_RE, type ThemePack } from './pack';
 import type { CollectionLayout } from './content';
 
 export type { ThemePack } from './pack';

@@ -3,7 +3,7 @@
  * shows, so a placement on one page never reads as page-only, and what to do with one that has no settings to fill in.
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
-import { instancesOf, placesOf } from '@engine/tree';
+import { placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
 import { hasStorefront, templateKindOf } from '@engine/storefront-templates';
 import { siteEntries } from '@shared/collections';

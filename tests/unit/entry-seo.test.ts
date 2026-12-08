@@ -3,7 +3,7 @@
  * post or a page, how the engine checks and stores it, and what the exported `<head>` and sitemap say with it and
  * without it. Everything reads the shared metadata contract (#580), so the resolver and the generated files agree.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

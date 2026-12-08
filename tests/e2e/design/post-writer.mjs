@@ -157,7 +157,6 @@ const TAGS = [
   'summer',
   'winter'
 ];
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 await apply([
   ...CATEGORIES.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })),
   ...TAGS.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))
@@ -350,7 +349,6 @@ await win.evaluate(() => {
 await pause(300);
 
 // Its details open: the date, address, author, excerpt, picture, and the categories and tags.
-const details = win.locator('.post-page details.post-details').first();
 const detailsHead = win
   .locator('.post-page .post-details > summary, .post-page .post-meta-toggle, .post-page .post-details .section-head')
   .first();

@@ -178,7 +178,6 @@ const layerPaint = (l: BackgroundLayer, tokens: TokenDef[]) => {
 export function BackgroundImageControl({
   label,
   value: raw,
-  underText,
   under,
   underFrom,
   clears,
@@ -624,7 +623,8 @@ export function BackgroundImageControl({
               onPreview={(next) => {
                 // Only a paint the layer can hold is ever taken along by another change.
                 const paintText = normalizeColorText(next);
-                const held = l.type === 'gradient' ? { type: 'gradient' as const, gradient: paintText } : { type: 'color' as const, color: paintText };
+                const held =
+                  l.type === 'gradient' ? { type: 'gradient' as const, gradient: paintText } : { type: 'color' as const, color: paintText };
                 if (!backgroundLayerError(held, isScrim)) picked.current.set(key, paintText);
                 else picked.current.delete(key);
               }}

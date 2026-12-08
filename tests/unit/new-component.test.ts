@@ -693,7 +693,7 @@ describe('read_component with structure on a theme code section: a read-only des
   });
 
   it("never shows a project's own code: its source stays behind Developer mode, a copy of a theme section's included", async () => {
-    const { s, owner, node } = placedGrid();
+    const { s, node } = placedGrid();
     const marker = 'PROJECT_ONLY_MARKER_3447';
     const fork = {
       ...structuredClone(s.components['foundation.features.grid']),

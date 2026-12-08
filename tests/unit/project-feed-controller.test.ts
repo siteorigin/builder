@@ -7,7 +7,6 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectFeedReader, type ProjectChange } from '@shared/project-feed';

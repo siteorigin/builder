@@ -110,6 +110,9 @@ export type SavedReport = EvalReport & { suiteVersion: number; tier: Tier; label
 
 /** A summary from a file `eval:agent` wrote: its summary as it is, or a full report, summarized as it was run. */
 export function readSummary(json: unknown, file = 'input'): TierSummary {
+  // A file read from disk, walked loosely: the fields that tell the two shapes apart are checked below, the rest is
+  // taken as written.
+  // oxlint-disable-next-line typescript/no-explicit-any -- see above
   const o = (json && typeof json === 'object' ? json : {}) as Record<string, any>;
   const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   const tier = (v: unknown) => typeof v === 'string' && (TIERS as readonly string[]).includes(v);
@@ -139,7 +142,10 @@ export function readSummary(json: unknown, file = 'input'): TierSummary {
       num(o.summary?.[k])
     ) &&
     Array.isArray(o.cases) &&
-    o.cases.every((c: any) => typeof c?.id === 'string' && num(c.version) && num(c.latencyMs));
+    o.cases.every(
+      (c: { id?: unknown; version?: unknown; latencyMs?: unknown } | null) =>
+        typeof c?.id === 'string' && num(c.version) && num(c.latencyMs)
+    );
   if (isReport) {
     const report = o as SavedReport;
     return tierSummary(report, { tier: report.tier, label: report.label, suiteVersion: report.suiteVersion });

@@ -5,9 +5,9 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
@@ -89,8 +89,6 @@ async function bundle(): Promise<string> {
   if (!chunk || chunk.type !== 'chunk') throw new Error('The chat panel did not bundle');
   return chunk.code;
 }
-
-type Call = [string, ...unknown[]];
 
 describe.skipIf(!browserInstalled)('headroom warning for layers selected together (#2271)', { timeout: 30_000 }, () => {
   let browser: Browser;

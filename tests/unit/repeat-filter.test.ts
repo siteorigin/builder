@@ -18,7 +18,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { repeatFilterProblem } from '@engine/schema';
-import { FILTER_OFF_CLASS, generateComponentsCss, generateProject, generateStandaloneComponent } from '@generator/index';
+import { FILTER_OFF_CLASS, generateComponentsCss, generateProject } from '@generator/index';
 import { defFile } from '@shared/component-paths';
 import { UTIL_JS } from '@generator/runtime-files';
 import { P, type ComponentSpec } from '@catalogue/dsl';

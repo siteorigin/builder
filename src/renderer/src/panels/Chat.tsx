@@ -41,7 +41,6 @@ import {
   type ChatEditScope,
   type ChatImageRef,
   type ChatMessage,
-  type ConversationSummary,
   type ProviderId,
   type SteerResult
 } from '@shared/api';

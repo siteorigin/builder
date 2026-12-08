@@ -170,7 +170,7 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
   });
 
   it('works nothing out for an opening closed before its preview is forked', async () => {
-    const { c, session, editor, fork } = await openProject();
+    const { c, editor, fork } = await openProject();
     const sent = editor.sent.length;
     await c.close();
     fork();

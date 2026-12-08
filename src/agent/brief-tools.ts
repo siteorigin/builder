@@ -133,7 +133,7 @@ const ASKS =
   /\b(?:(?:how|where)\s+(?:do|can|could|should|would)\s+(?:i|we)\b|(?:tell|ask|advise)\s+(?:\S+\s+){0,2}?(?:whether|if)\b|^should\s+(?:i|we)\b|(?:show|tell|teach|explain\s+to)\s+(?:me|us)\s+how\b|(?:explain|walk\s+(?:me|us)\s+through)\s+how\b|^how\s+(?:to|do|can|could)\b)/i;
 /** Quoted words are copy, not what the author asks ("Change the button to 'Clear working notes'"), and stand in the
  *  sentence as one word. An apostrophe inside a word (don't, the brief's) is no quote. */
-const QUOTED = /“[^”\n]*”|"[^"\n]*"|(^|[\s:(\[])'[^'\n]*'(?=$|[\s.,!?;:)\]])|(^|[\s:(\[])‘[^’\n]*’(?=$|[\s.,!?;:)\]])/g;
+const QUOTED = /“[^”\n]*”|"[^"\n]*"|(^|[\s:([])'[^'\n]*'(?=$|[\s.,!?;:)\]])|(^|[\s:([])‘[^’\n]*’(?=$|[\s.,!?;:)\]])/g;
 /** A line quoted as a block ("> …") is copy too. */
 const QUOTED_LINE = /^[ \t]*>.*$/gm;
 export const unquoted = (text: string) =>

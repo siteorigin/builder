@@ -182,6 +182,7 @@ describe('staging a submission', () => {
       ...s,
       attachments: s.attachments.map((a) => ({
         ...a,
+        // oxlint-disable-next-line eslint/require-yield -- a picture whose first read fails
         chunks: (async function* () {
           throw new Error('read');
         })()

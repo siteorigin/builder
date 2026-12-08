@@ -145,7 +145,12 @@ vi.mock('node:child_process', async (importOriginal) => {
         stderr: new EventEmitter(),
         // Killed, it ends without finishing.
         kill: () => {
-          if (!ended) setTimeout(() => (ended = true) && (child.emit('exit', null), child.emit('close', null)), 0);
+          if (!ended)
+            setTimeout(() => {
+              ended = true;
+              child.emit('exit', null);
+              child.emit('close', null);
+            }, 0);
           return true;
         }
       });

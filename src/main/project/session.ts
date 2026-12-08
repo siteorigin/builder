@@ -996,6 +996,7 @@ export class ProjectSession extends EventEmitter {
   }
 
   private async openLocked(preview?: OpenOptions['preview'], shown?: (s: ProjectSession) => Promise<void>, sweepLater = false) {
+    // oxlint-disable-next-line typescript/no-this-alias -- the long open sequence reads the session as `s` throughout
     const s = this;
     const dir = this.dir;
     const recovering = perf.span('session.open.recover');
@@ -3907,7 +3908,7 @@ type SessionSees = {
   wroteWhole: ProjectSession['wroteWhole'];
 };
 type Satisfies<T extends SessionHost> = T;
-type SessionHostCheck = Satisfies<SessionSees>;
+type _SessionHostCheck = Satisfies<SessionSees>;
 
 /** Refuse a project of another format, before anything of it is recovered or written. */
 async function assertKnownFormat(dir: string, read?: DocReader) {

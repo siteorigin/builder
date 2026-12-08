@@ -5,7 +5,7 @@
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { endpointMethods, endpointRoute } from '@shared/endpoints';
-import { api, useStore } from '../store';
+import { useStore } from '../store';
 import { EndpointTester, EndpointVariables } from './EndpointTools';
 
 /** Where the tabs and their panels are named: one code workspace is open at a time. */

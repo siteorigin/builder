@@ -52,7 +52,7 @@ async function hero(prepare?: (s: ProjectState) => void) {
     { operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] },
     { label: 'Edit everywhere', source: 'user' }
   );
-  const id = (r.results?.[0] as { definitionId: string }).definitionId;
+  const id = (r.results![0] as { definitionId: string }).definitionId;
   return { session, id, owner: { kind: 'component' as const, id } };
 }
 
@@ -351,7 +351,7 @@ describe('choosing the definition tools', () => {
       { label: 'Insert', source: 'user' }
     );
     expect(inserted.ok).toBe(true);
-    const nested = (inserted.results?.[0] as { nodeId: string }).nodeId;
+    const nested = (inserted.results![0] as { nodeId: string }).nodeId;
     const nestedDef = session.state.components[(session.state.components[id].tree!.nodes[nested] as InstanceNode).definitionId];
     // Foundation's Text section is code: a part of it other than its root, by the node its code hooks.
     const partId = Object.keys(nestedDef.parts).find((p) => p !== 'root' && nestedDef.parts[p].nodeId !== nestedDef.parts.root.nodeId)!;

@@ -11,7 +11,7 @@
 // Files are named `img-{state}--{theme}.png`.
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { showRightPanel } from '../harness.mjs';

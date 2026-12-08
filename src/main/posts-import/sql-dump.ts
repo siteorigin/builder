@@ -2336,6 +2336,7 @@ async function* decompressed(source: AsyncIterable<Uint8Array>, signal?: AbortSi
     try {
       await it.return?.();
     } catch (e) {
+      // oxlint-disable-next-line eslint/no-unsafe-finally -- a failure to close is thrown only when reading succeeded
       if (!failed) throw e;
     }
   }

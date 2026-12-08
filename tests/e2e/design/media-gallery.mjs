@@ -60,7 +60,7 @@ const svg = (file, w, h, body) => {
   fixtures.push(p);
   return p;
 };
-const logo = svg(
+svg(
   'harbour-lane-logo-horizontal.svg',
   640,
   140,

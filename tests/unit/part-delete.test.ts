@@ -362,8 +362,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     const sent: string[] = [];
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    bridge.project.apply = async (batch, opts = {}) => {
-      sent.push(opts.label ?? '');
+    bridge.project.apply = async (batch, opts) => {
+      sent.push(opts?.label ?? '');
       if (sent.length === 1) await held;
       return apply(batch, opts);
     };
@@ -400,8 +400,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     const sent: string[] = [];
     let release!: () => void;
     const answered = new Promise<void>((r) => (release = r));
-    bridge.project.apply = async (batch, opts = {}) => {
-      sent.push(opts.label ?? '');
+    bridge.project.apply = async (batch, opts) => {
+      sent.push(opts?.label ?? '');
       const r = await apply(batch, opts);
       if (sent.length === 1) await answered;
       return r;
@@ -436,8 +436,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     const sent: string[] = [];
     let release!: () => void;
     const answered = new Promise<void>((r) => (release = r));
-    bridge.project.apply = async (batch, opts = {}) => {
-      sent.push(opts.label ?? '');
+    bridge.project.apply = async (batch, opts) => {
+      sent.push(opts?.label ?? '');
       const r = await apply(batch, opts);
       if (sent.length === 1) await answered;
       return r;
@@ -509,8 +509,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     // Another window's change to another section reaches the project just ahead of the deletion: it is planned again.
     const apply = bridge.project.apply;
     const sent: string[] = [];
-    bridge.project.apply = async (batch, opts = {}) => {
-      sent.push(opts.label ?? '');
+    bridge.project.apply = async (batch, opts) => {
+      sent.push(opts?.label ?? '');
       if (sent.length === 1)
         await session.apply(
           { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Other' }] },

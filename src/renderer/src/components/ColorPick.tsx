@@ -339,7 +339,6 @@ const sameHsv = (a: Hsva, b: Hsva) => a.h === b.h && a.s === b.s && a.v === b.v 
 /** The picker over a swatch: non-modal, it closes on Escape (focus back to the swatch), a press outside, or focus leaving it. */
 function ColorPopover({
   anchor,
-  value,
   shown,
   label,
   follows,

@@ -18,7 +18,6 @@ import { withPublished } from '@shared/published';
 const exported = (s: ProjectState): ProjectState => ({ ...s, published: withPublished(s.published, s) ?? s.published });
 
 const blank = () => createStarterState('blank', '灯台', false);
-const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
 
 describe('page addresses in other scripts', () => {

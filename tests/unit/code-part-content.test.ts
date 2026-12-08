@@ -172,7 +172,7 @@ describe('the content a code part passes whole to a component', () => {
 
 describe('a click inside one item of a theme section’s list names that item for the section’s list (#4045)', () => {
   it('names the card a click selecting the whole Services grid was made in', () => {
-    const { s, node, placement, part, chain } = placed('Services grid');
+    const { s, node, placement, chain } = placed('Services grid');
     const item = (node.props.items as { id: string }[])[1].id;
     const title = chain(['cardTitle', 'h3', item], ['card', 'li', item], ['grid', 'ul']);
     const first = selectionFromChain(s, title, null, false);

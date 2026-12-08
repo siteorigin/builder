@@ -32,7 +32,6 @@ import {
   shopifyAdminUrl,
   type ShopifyCheck,
   type ShopifyChoice,
-  type ShopifyConnectionState,
   type ShopifyDraft,
   type ShopifyEndpointsChange,
   type ShopifyFailure,

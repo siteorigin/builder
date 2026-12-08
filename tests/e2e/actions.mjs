@@ -205,7 +205,7 @@ try {
     30000
   );
   // The preview updates the page after the source is written: its heading is held once it stays the same element.
-  const edited = await settled({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
+  await settled({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
   assert.equal(await applied(), before + 1, 'one step of history');
   assert.match((await saved()).history.undoLabel ?? '', /./, 'Undo names it');
   failed(await call('ui.click', { target: { ref: heading.ref } }), 'STALE_REF', 'the heading’s old ref (its name changed)');

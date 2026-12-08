@@ -15,7 +15,7 @@ import { asksConsent } from '@shared/integrations';
 import { showsTurnstile } from '@generator/turnstile';
 import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
-import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
+import { SiteSearchFields } from './SiteSearchFields';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';

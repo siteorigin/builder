@@ -784,15 +784,19 @@ export function childRunner(script: string): SyncRunner {
 function serveWorker() {
   // The script that started it has gone (a CI job ended it): nothing is waiting for an answer.
   process.once('disconnect', () => process.exit(1));
-  process.once('message', async (m: SyncRequest) => {
-    let reply: SyncReply;
-    try {
-      reply = await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost, safeFetch });
-    } catch {
-      reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
-    }
-    process.send!(reply, () => process.exit(0));
-  });
+  process.once(
+    'message',
+    (m: SyncRequest) =>
+      void (async () => {
+        let reply: SyncReply;
+        try {
+          reply = await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost, safeFetch });
+        } catch {
+          reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
+        }
+        process.send!(reply, () => process.exit(0));
+      })()
+  );
 }
 
 /**

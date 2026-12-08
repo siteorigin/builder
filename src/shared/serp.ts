@@ -174,7 +174,7 @@ export interface SerpText {
 const ELLIPSIS = '…';
 
 /** A letter that opens a line of its own kind and so is never left at the end of a line: "(", "「", "【". */
-const OPENING = /[(\[{‘“‹«（［｛〈《「『【〔〖〘〚｟]/u;
+const OPENING = /[([{‘“‹«（［｛〈《「『【〔〖〘〚｟]/u;
 /** A mark that never starts a line: closing brackets, stops, the long-vowel mark and small kana. */
 const CLOSING = /[)\]}.,;:!?%’”›»、。，．：；！？％）］｝〉》」』】〕〗〙〛｠゠ー々〻ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ～…‥・]/u;
 

@@ -24,7 +24,6 @@ import { generateTokensCss, globalCssFile } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { tokenVar } from '@shared/styles';
 import { siteGlobalCss } from '@shared/site-code';
-import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { atomicWrite } from '../project/fsutil';
 import { perf } from '../perf';
 import { parseReads } from './thumb-reads';

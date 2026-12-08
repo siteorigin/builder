@@ -395,7 +395,7 @@ export function masked(text: string): string {
       // mark could open, only within one.
       .replace(/`[^`\n]*`|“[^”]*”|"[^"\n]*"/g, blank)
       .replace(
-        /(^|[\s:(\[])('(?:[^'\n]|'(?=\p{L}))*'|‘(?:[^’\n]|’(?=\p{L}))*’)(?=$|[\s.,!?;:)\]])/gu,
+        /(^|[\s:([])('(?:[^'\n]|'(?=\p{L}))*'|‘(?:[^’\n]|’(?=\p{L}))*’)(?=$|[\s.,!?;:)\]])/gu,
         (_m, a: string, q: string) => a + blank(q)
       )
   );

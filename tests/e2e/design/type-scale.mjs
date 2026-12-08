@@ -24,7 +24,6 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-type-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 const SCROLLER = `${PANEL} .panel-body`;
-const SECTION = `${PANEL} #tok-text`;
 const SCALE = `${PANEL} .ss-scale`;
 
 const app = await electron.launch({

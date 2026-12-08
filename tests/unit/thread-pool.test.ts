@@ -345,7 +345,7 @@ describe('aborts', () => {
     const a = run('a', { signal: controller.signal, prepare: () => ({ value: input as unknown as string }) });
     await expect(a).rejects.toMatchObject({ name: 'AbortError' });
     expect(threads[0].terminated).toBe(true);
-    const b = run('b');
+    void run('b');
     await tick();
     expect(threads).toHaveLength(1);
     threads[0].emit('exit', 1);

@@ -10,7 +10,6 @@ import {
   cleanBlocks,
   endsWithBreak,
   escapeLineStart,
-  isImageBlock,
   isListBlock,
   linkFromTarget,
   mapRuns,

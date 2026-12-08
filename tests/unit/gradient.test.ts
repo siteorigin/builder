@@ -229,7 +229,9 @@ describe('paintsGradient', () => {
     expect(paintsGradient('background', '#ff0000')).toBe(false);
     expect(paintsGradient('background', { token: 'color.brand' })).toBe(false);
     const picture = { type: 'image', assetId: 'a' } as const;
-    expect(paintsGradient('backgroundImage', { layers: [{ type: 'gradient', gradient: 'radial-gradient(#0000, #000)' }, picture] })).toBe(true);
+    expect(paintsGradient('backgroundImage', { layers: [{ type: 'gradient', gradient: 'radial-gradient(#0000, #000)' }, picture] })).toBe(
+      true
+    );
     expect(paintsGradient('backgroundImage', { layers: [{ type: 'color', color: '#0008' }, picture] })).toBe(false);
     expect(paintsGradient('backgroundImage', { layers: [picture] })).toBe(false);
     expect(paintsGradient('color', 'linear-gradient(red, blue)')).toBe(false);

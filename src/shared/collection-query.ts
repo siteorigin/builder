@@ -367,11 +367,16 @@ function passes(read: Read, op: QueryOperator, want: QueryScalar[], exists: bool
       return want.includes(read);
     case 'contains':
       return typeof read === 'string' && typeof want[0] === 'string' && read.toLowerCase().includes(want[0].toLowerCase());
+    case 'gt':
+    case 'gte':
+    case 'lt':
+    case 'lte': {
+      // A value left blank (a date not set) is no value to compare.
+      const o = present(read) ? order(read, want[0]) : null;
+      if (o === null) return false;
+      return op === 'gt' ? o > 0 : op === 'gte' ? o >= 0 : op === 'lt' ? o < 0 : o <= 0;
+    }
   }
-  // A value left blank (a date not set) is no value to compare.
-  const o = present(read) ? order(read, want[0]) : null;
-  if (o === null) return false;
-  return op === 'gt' ? o > 0 : op === 'gte' ? o >= 0 : op === 'lt' ? o < 0 : o <= 0;
 }
 
 /**

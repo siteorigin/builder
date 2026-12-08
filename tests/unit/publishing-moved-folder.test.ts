@@ -155,7 +155,7 @@ describe('a project folder that moved (#2654)', () => {
   });
 
   it.each([
-    ['moved to another folder', (p: { parent: string }) => join(temp('elsewhere'), 'bookshop')],
+    ['moved to another folder', (_p: { parent: string }) => join(temp('elsewhere'), 'bookshop')],
     ['renamed in the same folder', (p: { parent: string }) => join(p.parent, 'bookshop-renamed')]
   ])('offers the former targets when %s, and keeps publishing there once confirmed', async (_, to) => {
     const p = await published();

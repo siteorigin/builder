@@ -20,9 +20,6 @@ export type ControllerPart =
   | 'hosting';
 
 /** Coordinator `name` of `c`, as `T`: the members the test reaches, private ones among them. */
-export function partOf<T extends object = Record<string, unknown>>(
-  c: Controller | InstanceType<typeof Controller>,
-  name: ControllerPart
-): T {
+export function partOf<T extends object = Record<string, unknown>>(c: Controller, name: ControllerPart): T {
   return (c as unknown as Record<ControllerPart, T>)[name];
 }

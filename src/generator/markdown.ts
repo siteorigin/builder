@@ -462,6 +462,10 @@ export function pageMarkdown(
         if (text) add(f.bold && !/^\*\*.*\*\*$/s.test(text) ? `**${text}**` : text);
         return;
       }
+      case 'pass':
+      case 'root':
+        // Nothing of their own to write as they close.
+        return;
     }
   };
 

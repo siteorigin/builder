@@ -28,7 +28,7 @@ const { validators } = await import('../../src/main/sources/transport');
 import type { SourceSyncCache } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { SyncHandle, SyncResult, SyncRunner } from '../../src/main/sources/client';
-import type { NormalizedRecord, SyncReply, SyncRequest } from '../../src/main/sources/protocol';
+import type { NormalizedRecord, SyncRequest } from '../../src/main/sources/protocol';
 
 const SECRET = 'tok-7e6d5c4b3a2f1e0d';
 const ETAG = '"v1-5f2b"';

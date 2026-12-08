@@ -1854,6 +1854,9 @@ export class LiveGuestManager {
         // The relay has no room at this link (#4209): there never was one, or it ended (a place held in it with it)
         // while this computer was away, for a reason the relay no longer has to say.
         return this.end(join, join.resumeToken ? 'gone' : 'missing');
+      case null:
+        // Given up here rather than closed by the relay: what follows says why.
+        break;
     }
     // Never given a place: a room that ended before this socket said what it was is not there either; anything else
     // is a relay that could not be reached, or that refused the connection without saying why.

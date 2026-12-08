@@ -122,7 +122,7 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
   });
 
   it('refuses a Redo once someone else changed what it would put back since it was undone', async () => {
-    const { s, a, guest, host, words, step } = await project();
+    const { s, a, guest, words, step } = await project();
     await guest('Ann', [words(a, 'Fresh bread daily')], 'Reword heading');
     expect(await step('Ann', 'undo')).toMatchObject({ ok: true });
     await guest('Bob', [words(a, 'Bob’s words')], 'Reword heading');

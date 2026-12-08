@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { createProject, launch } from '../harness.mjs';
+import { launch } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('startup progress capture: set DESIGN_CAPTURE=1 to run');
@@ -99,6 +99,7 @@ async function strip(name, phase, dir = OUT) {
 const editorWindow = ({ BrowserWindow }) =>
   BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor')) ?? BrowserWindow.getAllWindows()[0];
 await app.evaluate((electron, finder) => {
+  // oxlint-disable-next-line typescript/no-implied-eval -- the app's main process is handed the function as text
   const w = new Function(`return (${finder})`)()(electron);
   const wc = w.webContents;
   globalThis.__realSend = wc.send.bind(wc);

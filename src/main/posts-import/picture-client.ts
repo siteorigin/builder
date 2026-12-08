@@ -140,7 +140,7 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { reques
         }
         staging = made;
         w = spawn();
-      } catch (e) {
+      } catch {
         if (ended) throw ended;
         const why = new Error(`${origin.place} could not be opened: its reader did not start.`);
         await end(why);

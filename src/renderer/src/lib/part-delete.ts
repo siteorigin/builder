@@ -12,7 +12,6 @@ import {
   type ComponentDefinition,
   type ElementRef,
   type GraphNode,
-  type InstanceNode,
   type ListItem,
   type NodeTree,
   type ProjectState,

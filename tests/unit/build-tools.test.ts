@@ -150,7 +150,7 @@ describe('the build’s copy of the website tools', () => {
   it('copies again whatever a build changed, added or swapped in its copy, and puts back the folders’ modes', async () => {
     const p = project();
     const nm = join(p, 'node_modules');
-    const { slot, take } = oneApp();
+    const { take } = oneApp();
     write(join(temp('elsewhere'), 'x'), '');
     await settled();
     const first = staging();
@@ -187,7 +187,7 @@ describe('the build’s copy of the website tools', () => {
   it('follows the project’s tools: a file changed or removed there, a package added', async () => {
     const p = project();
     const nm = join(p, 'node_modules');
-    const { slot, take } = oneApp();
+    const { take } = oneApp();
     await settled();
     await (await take(p, staging())).keep();
     writeFileSync(join(nm, 'vite/dist/node/index.js'), 'export const vite = 3;\n');

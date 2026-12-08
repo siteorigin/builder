@@ -139,16 +139,18 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
               className="btn btn-sm btn-ghost"
               disabled={recording}
               aria-disabled={busy || undefined}
-              onClick={async (e) => {
-                if (busy) return;
-                const hadFocus = document.activeElement === e.currentTarget;
-                await commit(DEFAULT_SHORTCUTS.askAi);
-                // Reset goes once the default is back: its focus moves to Change rather than falling to the page.
-                if (hadFocus)
-                  requestAnimationFrame(
-                    () => (document.activeElement === document.body || !document.activeElement) && changeRef.current?.focus()
-                  );
-              }}
+              onClick={(e) =>
+                void (async () => {
+                  if (busy) return;
+                  const hadFocus = document.activeElement === e.currentTarget;
+                  await commit(DEFAULT_SHORTCUTS.askAi);
+                  // Reset goes once the default is back: its focus moves to Change rather than falling to the page.
+                  if (hadFocus)
+                    requestAnimationFrame(
+                      () => (document.activeElement === document.body || !document.activeElement) && changeRef.current?.focus()
+                    );
+                })()
+              }
             >
               Reset to {label(DEFAULT_SHORTCUTS.askAi)}
             </button>

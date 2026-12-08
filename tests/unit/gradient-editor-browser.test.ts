@@ -107,7 +107,10 @@ interface Overlay extends Omit<BackgroundImageLayer, 'type'> {
   scrim: string;
 }
 const toStack = ({ scrim, ...picture }: Overlay): BackgroundImageValue => ({
-  layers: [{ type: 'gradient', gradient: scrim }, { type: 'image', ...picture }]
+  layers: [
+    { type: 'gradient', gradient: scrim },
+    { type: 'image', ...picture }
+  ]
 });
 const fromStack = (v: BackgroundImageValue | undefined): Overlay | undefined => {
   const [top, pic] = v?.layers ?? [];

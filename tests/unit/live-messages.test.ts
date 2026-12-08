@@ -470,7 +470,7 @@ describe('refused frames', () => {
   it('carry a cursor only as finite shares of 0 to 1, within bounds, and never in the sender’s own name (#4645)', () => {
     const move = (over: Record<string, unknown>) => ({ type: 'cursor:update', cursor: { ...cursor, ...over } });
     const on = (over: Record<string, unknown>) => move({ target: { ...cursor.target, ...over } });
-    for (const x of [-0.01, 1.01, '0.5', null, 1e309, -1e309])
+    for (const x of [-0.01, 1.01, '0.5', null, Infinity, -Infinity])
       expect(refused('guest-to-relay', move({ page: { x, y: 0 } })), String(x)).toMatchObject({ code: 'INVALID', path: 'cursor.page.x' });
     expect(refused('host-to-relay', move({ page: { x: 0, y: 2 } }))).toMatchObject({ code: 'INVALID', path: 'cursor.page.y' });
     expect(refused('guest-to-relay', on({ x: 1.5 }))).toMatchObject({ code: 'INVALID', path: 'cursor.target.x' });

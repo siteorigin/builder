@@ -176,6 +176,9 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
     case 'component.fork':
       for (const p of op.placements ?? []) changes(p.owner, p.nodeId);
       return;
+    default:
+      // No lock refuses any other operation.
+      return;
   }
 }
 

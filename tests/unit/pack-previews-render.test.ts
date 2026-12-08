@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
-import { packCss, previewProject, renderPages } from '../../scripts/packs/previews';
+import { previewProject, renderPages } from '../../scripts/packs/previews';
 
 describe('renderPages', () => {
   it('renders generated pages to html carrying the pack css, in order', async () => {

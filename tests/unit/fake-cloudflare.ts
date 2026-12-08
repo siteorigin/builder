@@ -722,7 +722,6 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   async function answer(req: FakeRequest): Promise<Response> {
     const [path, q = ''] = req.path.split('?');
     const query = new URLSearchParams(q);
-    let m0: RegExpMatchArray | null;
     if (path.startsWith('/pages/assets/')) {
       if (req.method !== 'POST' || req.contentType !== 'application/json') return refusal(400, 8000000, 'Expected a JSON POST.');
       const jwt = cf.jwts.find((j) => j === req.auth);
@@ -743,7 +742,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       }
       if (path === '/pages/assets/upsert-hashes') return envelope(true);
     }
-    if ((m0 = path.match(/^\/accounts\/([^/]+)\/workers\/assets\/upload$/))) {
+    if (/^\/accounts\/[^/]+\/workers\/assets\/upload$/.test(path)) {
       const session = req.auth ? sessions.get(req.auth) : undefined;
       if (!session) return refusal(401, 10000, 'Authentication error: the upload session token is not valid.');
       if (query.get('base64') !== 'true' || !req.form) return refusal(400, 10000, 'Expected base64 files in a multipart form.');

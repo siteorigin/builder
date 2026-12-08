@@ -3,12 +3,10 @@
  * saving and disconnecting a store, installing the endpoints that sign in to it, the catalogue pickers, choosing a
  * product or collection again, and the assistant's Shopify tools.
  */
-import { app, dialog } from 'electron';
 import { type EditOperation, validateOperation } from '@shared/ops';
 import type { ShopifyCatalogueCount, ShopifyCatalogueResult } from '@shared/api';
 import { runsOnNode } from '@shared/deploy-target';
 import { ProjectSession } from '../project/session';
-import { written } from '../project/save-error';
 import { loadSettings } from '../settings';
 import { readLocalEnvValues } from '../project/endpoint-env';
 import { CATALOGUE_COUNT_MS, countShopifyCatalogue, listShopifyCatalogue } from '../shopify-catalogue';

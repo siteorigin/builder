@@ -17,7 +17,6 @@
 import {
   briefProjection,
   checkBriefDigest,
-  computeBaseDigest,
   COPY_LOCATOR_SCHEMA,
   copyValueSchema,
   issueBrief,

@@ -2,7 +2,7 @@
  * The code workspace (#1483), moved out of the Controller (#3715): the project's own code files, the hand-off to the
  * author's code editor, the Svelte and test checks, and the preview's log.
  */
-import { app, dialog, shell, type OpenDialogOptions } from 'electron';
+import { dialog, shell, type OpenDialogOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { AppSettings } from '@shared/api';
 import { maskSecrets } from '../../runtime/build-diagnostics';
@@ -10,7 +10,7 @@ import { defFile } from '@shared/component-paths';
 import { ProjectSession } from '../project/session';
 import { readIfExists } from '../project/fsutil';
 import { dependenciesReady, npmCliPath, projectEnv } from '../runtime/manager';
-import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests } from '../runtime/project-tests';
+import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES } from '../runtime/project-tests';
 import { declaredVersion } from '../runtime/packages';
 import {
   codeFilePath,

@@ -1588,7 +1588,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     first: Deploy,
     base: Run
   ): Promise<DeployOutcome> {
-    const { files, signal: caller } = request;
+    const { files } = request;
     const deployId = first.id;
     const siteId = encodeURIComponent(request.siteId);
     const deployPath = `/sites/${siteId}/deploys/${encodeURIComponent(deployId)}`;

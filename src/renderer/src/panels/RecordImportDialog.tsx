@@ -17,7 +17,7 @@ import {
 } from '@pipeline/record-import';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
-import { entryNounLower, pluralNoun, withArticle } from '@shared/content';
+import { entryNounLower, pluralNoun } from '@shared/content';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewOption, ReviewSummary, summaryGroups } from './ImportReview';
 import './ImportReview.css';
 

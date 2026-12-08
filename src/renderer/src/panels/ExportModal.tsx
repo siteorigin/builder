@@ -1,6 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { choosesDeployTarget, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ChevronRight,
@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
-import type { SiteEntry } from '@shared/collections';
 import {
   BUILD_FAILED_UNPLACED,
   EXPORT_CANCELLED,
@@ -641,7 +640,7 @@ function VisitorReview({
                                   className="link-btn export-health-go"
                                   disabled={disabled}
                                   aria-label={`Open ${name} in the inspector`}
-                                  onClick={() => openContentMatch(f)}
+                                  onClick={() => void openContentMatch(f)}
                                 >
                                   Open
                                   <ChevronRight size={13} aria-hidden />
@@ -1820,9 +1819,6 @@ export function ExportModal() {
         previewing
       )
     : null;
-  // Back to the options from a result's sample contact details: their review opens there, with its choices.
-  // Opened by Publish changes at the sample details still to review (#2650): their review opens there, with its choices.
-  const [contactsFirst, setContactsFirst] = useState(() => focusAsked.current === 'samples');
   // What to check before publishing, folded to one line (it informs, it never stops a publish): open when asked, or
   // when a result's contact details lead back to it.
   const [checksOpen, setChecksOpen] = useState(() => !!focusAsked.current && IN_CHECKS.has(focusAsked.current));
@@ -1851,7 +1847,6 @@ export function ExportModal() {
   });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
-    setContactsFirst(contacts);
     // A result's contact details lead to their review, opened, each time.
     if (contacts) setChecksOpen(true);
     setNotesOpen(false);

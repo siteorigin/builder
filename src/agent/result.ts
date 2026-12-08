@@ -9,7 +9,11 @@ import type { ToolImage } from './types';
 
 export type { ToolError, ToolErrorCode };
 
-/** A success: the tool's own fields sit beside `ok` and `revision`, which no tool's fields may reuse. */
+/**
+ * A success: the tool's own fields sit beside `ok` and `revision`, which no tool's fields may reuse. Each tool's fields
+ * are its own, so they are read untyped.
+ */
+// oxlint-disable-next-line typescript/no-explicit-any -- see above
 export type ToolSuccessResult = { ok: true; revision: number } & Record<string, any>;
 export interface ToolFailureResult {
   ok: false;

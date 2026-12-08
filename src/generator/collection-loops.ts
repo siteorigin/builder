@@ -30,7 +30,7 @@ import type {
   PropSchema,
   RepeatNode
 } from '@shared/types';
-import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop, isEntryListLoop, isRowLoop } from '@shared/types';
+import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryListLoop, isRowLoop } from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryFieldPresent, entryFieldValue, entryValuePresent, isEntryDateField } from '@shared/entry-fields';
 import { asType } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, queryCollection, todayDates, todayPlan, type DaySelection, type QueryPlace } from '@shared/collection-query';

@@ -286,7 +286,6 @@ describe('a Cloudflare Worker in Maintenance', () => {
 
 describe('which deliveries answer Maintenance with HTTP 503', () => {
   it('is a Node.js server and a Cloudflare Worker, in Maintenance only', () => {
-    const maintenance = { visibility: 'maintenance' as const };
     for (const server of ['static', 'node', 'vercel', 'netlify', 'cloudflare'] as const) {
       expect([server, answersUnavailable({ visibility: 'maintenance' }, server)]).toEqual([
         server,

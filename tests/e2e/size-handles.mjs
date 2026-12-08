@@ -370,9 +370,9 @@ try {
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   const shown = await win.locator('.frame-box iframe').boundingBox();
-  const z = await zoom();
+  const cardZoom = await zoom();
   await win.keyboard.down('Alt');
-  await win.mouse.click(shown.x + at.x * z, shown.y + at.y * z);
+  await win.mouse.click(shown.x + at.x * cardZoom, shown.y + at.y * cardZoom);
   await win.keyboard.up('Alt');
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Card title/i));
   await win.waitForTimeout(500);

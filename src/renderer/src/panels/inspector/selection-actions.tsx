@@ -81,7 +81,7 @@ export function groupedItems(plan: ReturnType<typeof planLayers>, title: string,
  *  edited everywhere. */
 export function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>): CopyPasteActions {
   return {
-    copy: plan && owner.kind === 'page' ? asPlanned(plan, async (p) => void copySelection(p)) : null,
+    copy: plan && owner.kind === 'page' ? () => void asPlanned(plan, async (p) => void copySelection(p))() : null,
     paste: () => void pasteFromMenu()
   };
 }

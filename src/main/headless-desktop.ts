@@ -26,8 +26,10 @@
  * the debugger Playwright starts the app with), under DESKTOP_FIXTURES on globalThis. No IPC channel, preload API or
  * port is added: a normal launch has nothing new to reach, and keeps Electron's own dialog and shell.
  *
- * No electron import: the caller passes Electron's dialog and shell, so this is tested with stand-ins.
+ * Electron's types only, no electron import: the caller passes Electron's dialog and shell, so this is tested with
+ * stand-ins.
  */
+import type { Shell } from 'electron';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 
@@ -200,23 +202,22 @@ export interface DesktopFixtures {
   readonly editor: number | null;
 }
 
-/** The parts of Electron's dialog module replaced. */
+/**
+ * The parts of Electron's dialog module replaced. Each takes Electron's (window?, options) forms as they come, which
+ * splitArgs() reads; declared as methods, so Electron's own overloads, and a test's stand-in window, fit them.
+ */
 export interface DialogLike {
-  showOpenDialog: (...args: any[]) => Promise<{ canceled: boolean; filePaths: string[] }>;
-  showOpenDialogSync: (...args: any[]) => string[] | undefined;
-  showSaveDialog: (...args: any[]) => Promise<{ canceled: boolean; filePath: string }>;
-  showSaveDialogSync: (...args: any[]) => string;
-  showMessageBox: (...args: any[]) => Promise<{ response: number; checkboxChecked: boolean }>;
-  showMessageBoxSync: (...args: any[]) => number;
-  showErrorBox: (title: string, content: string) => void;
+  showOpenDialog(...args: unknown[]): Promise<{ canceled: boolean; filePaths: string[] }>;
+  showOpenDialogSync(...args: unknown[]): string[] | undefined;
+  showSaveDialog(...args: unknown[]): Promise<{ canceled: boolean; filePath: string }>;
+  showSaveDialogSync(...args: unknown[]): string;
+  showMessageBox(...args: unknown[]): Promise<{ response: number; checkboxChecked: boolean }>;
+  showMessageBoxSync(...args: unknown[]): number;
+  showErrorBox(title: string, content: string): void;
 }
 
 /** The parts of Electron's shell module replaced. */
-export interface ShellLike {
-  openExternal: (url: string, options?: any) => Promise<void>;
-  showItemInFolder: (path: string) => void;
-  openPath: (path: string) => Promise<string>;
-}
+export type ShellLike = Pick<Shell, 'openExternal' | 'showItemInFolder' | 'openPath'>;
 
 /** 'file', 'folder', or null when nothing is there. */
 export type PathKind = (path: string) => 'file' | 'folder' | null;
@@ -275,12 +276,12 @@ const inside = (parent: string, child: string) => {
 };
 
 /** Electron's (window?, options) argument forms. */
-function splitArgs(args: unknown[]): { window: number | null; options: Record<string, any> } {
+function splitArgs(args: unknown[]): { window: number | null; options: Record<string, unknown> } {
   if (args.length >= 2) {
     const w = args[0] as { id?: unknown } | null | undefined;
-    return { window: w && typeof w.id === 'number' ? w.id : null, options: (args[1] as Record<string, any>) ?? {} };
+    return { window: w && typeof w.id === 'number' ? w.id : null, options: (args[1] as Record<string, unknown>) ?? {} };
   }
-  return { window: null, options: (args[0] as Record<string, any>) ?? {} };
+  return { window: null, options: (args[0] as Record<string, unknown>) ?? {} };
 }
 
 /** The button Esc presses: cancelId, else the first labelled Cancel or No, else 0 (Electron's rule). */
@@ -348,7 +349,7 @@ export function checkAnswer(a: unknown): Answer {
     throw new Error('"within" is a non-empty list of absolute folders.');
   const out: Answer = { dialog: x.dialog as DialogKind };
   for (const k of ['title', 'message', 'selection', 'cancel', 'paths', 'path', 'overwrite', 'button', 'checkbox', 'within'] as const)
-    if (x[k] !== undefined) (out as any)[k] = Array.isArray(x[k]) ? [...(x[k] as string[])] : x[k];
+    if (x[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = Array.isArray(x[k]) ? [...(x[k] as string[])] : x[k];
   return out;
 }
 
@@ -386,7 +387,7 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
     return full;
   };
 
-  const chooser = (dialog: ChooserEvent['dialog'], sync: boolean, window: number | null, o: Record<string, any>) => ({
+  const chooser = (dialog: ChooserEvent['dialog'], sync: boolean, window: number | null, o: Record<string, unknown>) => ({
     type: 'chooser' as const,
     dialog,
     sync,
@@ -447,7 +448,7 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
     return a.within.some((root) => inside(root, where)) ? null : `${path} is no longer inside ${a.within.join(' or ')}`;
   };
 
-  const filtersOf = (o: Record<string, any>): FileFilter[] | undefined =>
+  const filtersOf = (o: Record<string, unknown>): FileFilter[] | undefined =>
     Array.isArray(o.filters)
       ? o.filters.map((f: FileFilter) => ({
           name: String(f?.name ?? ''),
@@ -644,18 +645,18 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
   };
 
   const dialog: DialogLike = {
-    showOpenDialog: async (...args) => {
+    showOpenDialog: async (...args: unknown[]) => {
       const chosen = open(args, false);
       return { canceled: !chosen, filePaths: chosen ?? [] };
     },
-    showOpenDialogSync: (...args) => open(args, true) ?? undefined,
-    showSaveDialog: async (...args) => {
+    showOpenDialogSync: (...args: unknown[]) => open(args, true) ?? undefined,
+    showSaveDialog: async (...args: unknown[]) => {
       const chosen = save(args, false);
       return { canceled: !chosen, filePath: chosen ?? '' };
     },
-    showSaveDialogSync: (...args) => save(args, true) ?? '',
-    showMessageBox: async (...args) => message(args, false),
-    showMessageBoxSync: (...args) => message(args, true).response,
+    showSaveDialogSync: (...args: unknown[]) => save(args, true) ?? '',
+    showMessageBox: async (...args: unknown[]) => message(args, false),
+    showMessageBoxSync: (...args: unknown[]) => message(args, true).response,
     showErrorBox: (title, content) => errorBox(title, content)
   };
 

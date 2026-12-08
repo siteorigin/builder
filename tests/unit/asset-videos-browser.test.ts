@@ -181,6 +181,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
   const row = (page: Page, id: string) => page.locator(`[data-document="${id}"]`);
   const facts = (page: Page, id: string) => row(page, id).locator('.doc-meta');
   const media = <T>(page: Page, selector: string, read: (v: Media) => T) =>
+    // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
     page.locator(selector).evaluate((el, f) => (0, eval)(`(${f})`)(el), read.toString()) as Promise<T>;
 
   /** Opens the row and starts its player, handing back a handle that outlives the element's removal. */
@@ -222,6 +223,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
         controls: false
       });
       expect(await row(page, 'kiln').locator('.doc-thumb svg').count()).toBe(0);
+      // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
       await expect.poll(() => page.locator(thumb).evaluate((el) => (0, eval)('getComputedStyle')(el).opacity)).toBe('1');
       expect(await facts(page, 'kiln').textContent()).toMatch(/^WebM video, 32 × 18, /);
     } finally {
@@ -321,6 +323,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
 
       // The window goes out of sight. A change that leaves it in sight does not stop it.
       paused = await playing(page, 'kiln');
+      // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
       await page.evaluate(() => (0, eval)("document.dispatchEvent(new Event('visibilitychange'))"));
       expect(await paused()).toBe(false);
       await page.evaluate(() => {
@@ -329,6 +332,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
         doc.dispatchEvent(new Event('visibilitychange'));
       });
       await expect.poll(paused).toBe(true);
+      // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
       await page.evaluate(() => (0, eval)('delete document.visibilityState'));
 
       // The file chooser for a new version stays open over it.

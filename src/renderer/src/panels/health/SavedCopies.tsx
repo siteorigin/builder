@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Archive, Check, Copy, FolderOpen, X } from 'lucide-react';
+import { Archive, Check, FolderOpen, X } from 'lucide-react';
 import type { FileText as FileContent, SavedCopy } from '@shared/api';
 import { Tooltip } from '../../components/Tooltip';
 import { api, toast } from '../../store';

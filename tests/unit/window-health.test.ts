@@ -6,7 +6,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createMainLog } from '../../src/main/main-log';
 import { createWindowHealth, loggedUrl, type HealthFailure, type HealthLogEntry } from '../../src/main/window-health';
 import { describeFailure, recoveryPage, recoveryReloadUrl, crashQuestion } from '../../src/main/recovery-page';

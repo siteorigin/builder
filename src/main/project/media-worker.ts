@@ -11,4 +11,7 @@ const port = (
   }
 ).parentPort;
 
-port.on('message', async ({ data: m }) => port.postMessage(await handleVariantRequest(m, (early) => port.postMessage(early))));
+port.on(
+  'message',
+  ({ data: m }) => void (async () => port.postMessage(await handleVariantRequest(m, (early) => port.postMessage(early))))()
+);

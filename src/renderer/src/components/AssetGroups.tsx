@@ -80,7 +80,6 @@ export function GroupEditor({
   const [busy, setBusy] = useState(false);
   const images = current(ids);
   const existing = groups.find((g) => g.key === groupKey(name));
-  const label = existing?.label ?? cleanGroupName(name);
   // Remove is for a group some of the images are in.
   const removable = !!existing && images.some((a) => groupsOf(a).some((g) => groupKey(g) === existing.key));
   const run = async (adding: boolean) => {
@@ -225,38 +224,40 @@ export function GroupTools({
     return (
       <form
         className="asset-group-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const to = cleanGroupName(renaming);
-          const toKey = groupKey(to);
-          let changes = 0;
-          const plan = (all: AssetRecord[]): Planned => {
-            const why = renameGroupProblem(all, group.key, renaming);
-            if (why) return { problem: why };
-            const ops = renameGroupOps(all, group.key, to);
-            changes = ops.length;
-            return { ops, label: `Rename group ${group.label} to ${to}`, said: `Renamed ${group.label} to ${to}.` };
-          };
-          // Planned first without sending, so the filter follows only a rename that will be sent.
-          const images = Object.values(getState().snapshot?.state.assets.assets ?? {}).filter((a) => a?.kind === 'image');
-          const first = plan(images);
-          if ('problem' in first) return setProblem(first.problem);
-          // Every image already spelled that way: nothing to change.
-          if (!changes) return setRenaming(null);
-          if (sending) return;
-          setSending(true);
-          if (toKey !== group.key) follow(toKey, group.key);
-          try {
-            const r = await applyGroupChange(plan);
-            if (r === true) setRenaming(null);
-            else {
-              if (toKey !== group.key) unfollow(toKey, group.key);
-              if (typeof r === 'string') setProblem(r);
+        onSubmit={(e) =>
+          void (async () => {
+            e.preventDefault();
+            const to = cleanGroupName(renaming);
+            const toKey = groupKey(to);
+            let changes = 0;
+            const plan = (all: AssetRecord[]): Planned => {
+              const why = renameGroupProblem(all, group.key, renaming);
+              if (why) return { problem: why };
+              const ops = renameGroupOps(all, group.key, to);
+              changes = ops.length;
+              return { ops, label: `Rename group ${group.label} to ${to}`, said: `Renamed ${group.label} to ${to}.` };
+            };
+            // Planned first without sending, so the filter follows only a rename that will be sent.
+            const images = Object.values(getState().snapshot?.state.assets.assets ?? {}).filter((a) => a?.kind === 'image');
+            const first = plan(images);
+            if ('problem' in first) return setProblem(first.problem);
+            // Every image already spelled that way: nothing to change.
+            if (!changes) return setRenaming(null);
+            if (sending) return;
+            setSending(true);
+            if (toKey !== group.key) follow(toKey, group.key);
+            try {
+              const r = await applyGroupChange(plan);
+              if (r === true) setRenaming(null);
+              else {
+                if (toKey !== group.key) unfollow(toKey, group.key);
+                if (typeof r === 'string') setProblem(r);
+              }
+            } finally {
+              setSending(false);
             }
-          } finally {
-            setSending(false);
-          }
-        }}
+          })()
+        }
       >
         <label className="asset-order-label" htmlFor={`${id}-rename`}>
           New name

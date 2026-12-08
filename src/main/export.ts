@@ -10,7 +10,7 @@ import { listFieldReferences } from '@shared/list-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   SCHEMA_VERSION,
   type AssetRecord,
@@ -59,8 +59,7 @@ import {
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
-import { NODE_SERVER_MIN_VERSION, NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
-import { PASSWORD_CONFIG_FILE } from './password-gate';
+import { runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
@@ -75,7 +74,6 @@ import {
   webMcpFormFile,
   draftOnlyComponents,
   generateProject,
-  generateServerHook,
   redirectFile
 } from '@generator/index';
 import { siteEntries, isDraftEntry } from '@shared/collections';
@@ -99,10 +97,9 @@ import {
   tunesCachingOnly,
   VERCEL_CONFIG_FILE
 } from '@generator/host-redirects';
-import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
+import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
 import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
-import { readDeclaredEnvNames } from './project/endpoint-env';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
 import { packageNameFor } from '@shared/project-name';
@@ -192,15 +189,12 @@ import {
   type ExportCleanInput,
   type ExportCleanOutput
 } from './export-clean';
-import { settleServerHook } from './export-node-server';
 import { createAllowance, createMainLane, eachSettled, type Grant } from './file-work';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
 import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
-import { isPageModule, ownRouteFiles } from './project/page-module';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
 import {
   BUILD_FAILED_UNPLACED,
   type EditorDestination,
@@ -3097,7 +3091,7 @@ Vercel, Netlify and Cloudflare can build this website from its Git repository. I
 - **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
 - **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Enter the build command \`npm run build\` (Cloudflare calls it optional, but this website needs it). ${node ? 'Change the deploy command to `npx wrangler deploy --keep-vars`, which keeps the variables set in Cloudflare’s dashboard.' : 'Keep the deploy command, `npx wrangler deploy`.'} There is no output folder to set.
-${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command \`npm run build\`, build output directory \`.svelte-kit/cloudflare\`.'}
+${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command `npm run build`, build output directory `.svelte-kit/cloudflare`.'}
 ${node ? '' : '\nRules for old addresses are written for each of those hosts (see Redirects below), so there is nothing to choose before importing.\n'}`;
 
 /** How a README says the static website is published. */
@@ -3360,7 +3354,7 @@ A site connected to a Shopify store asks the store's Storefront API for its prod
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
-- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and \`_redirects\`'}.${node ? '' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and \`.htaccess\`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).'}
+- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and `_redirects`'}.${node ? '' : ' It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and `.htaccess`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).'}
 ${
   node
     ? `- \`_headers\`: the baseline security headers (and \`X-Robots-Tag: noindex\` while the site is hidden from search engines) for the files the host serves as they are. SvelteKit's Cloudflare and Netlify adapters copy it into the build; the server hook sends the same headers with every page and answer the server makes.

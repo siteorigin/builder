@@ -53,8 +53,6 @@ export type Condition =
   | { condition: 'export.finished' }
   | { condition: 'outcome.terminal'; since: 'input' | 'start' };
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
 function only(args: Record<string, unknown>, keys: string[], name: string) {
   for (const k of Object.keys(args))
     if (k !== 'condition' && !keys.includes(k)) throw new DriverError('BAD_REQUEST', `The ${name} condition does not take "${k}".`);

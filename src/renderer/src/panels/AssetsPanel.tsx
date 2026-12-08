@@ -104,7 +104,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { isReadOnlyCollection } from '@shared/content';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
-import { libraryVideos, videoFacts, videoLabels, videoName, type VideoSize } from '../lib/videos';
+import { libraryVideos, videoFacts, videoName, type VideoSize } from '../lib/videos';
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
@@ -3001,28 +3001,30 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <button
           className="btn btn-sm"
           disabled={importing}
-          onClick={async () => {
-            const session = replaceSession.current;
-            const r = await importFiles(undefined, 'image');
-            if (replaceSession.current !== session) return;
-            // Applied only while the picker is still open for this image, and only for the one file chosen, come in
-            // cleanly. Choosing places, it is picked for them, to replace there once the author says so. Otherwise a
-            // photo the import review showed (converted or made web-sized) waits here to be picked: that review's button
-            // said Add, not Replace.
-            if (r.chosen === 1 && r.ids.length === 1 && !r.failed && (choosing || !r.reviewed)) {
-              if (choosing) {
-                // A file the library already had as this very image is no replacement for it.
-                if (r.ids[0] !== sel.id) setChoosing((c) => c && { ...c, pick: r.ids[0] });
-              } else void replaceWith(r.ids[0]);
-            } else {
-              const next = r.ids.find((id) => id !== sel.id);
-              if (!next) return;
-              setPickQ('');
-              pickSeries.choose('');
-              pickGroup.choose('');
-              focusTile(next);
-            }
-          }}
+          onClick={() =>
+            void (async () => {
+              const session = replaceSession.current;
+              const r = await importFiles(undefined, 'image');
+              if (replaceSession.current !== session) return;
+              // Applied only while the picker is still open for this image, and only for the one file chosen, come in
+              // cleanly. Choosing places, it is picked for them, to replace there once the author says so. Otherwise a
+              // photo the import review showed (converted or made web-sized) waits here to be picked: that review's button
+              // said Add, not Replace.
+              if (r.chosen === 1 && r.ids.length === 1 && !r.failed && (choosing || !r.reviewed)) {
+                if (choosing) {
+                  // A file the library already had as this very image is no replacement for it.
+                  if (r.ids[0] !== sel.id) setChoosing((c) => c && { ...c, pick: r.ids[0] });
+                } else void replaceWith(r.ids[0]);
+              } else {
+                const next = r.ids.find((id) => id !== sel.id);
+                if (!next) return;
+                setPickQ('');
+                pickSeries.choose('');
+                pickGroup.choose('');
+                focusTile(next);
+              }
+            })()
+          }
         >
           <ImagePlus /> Import a replacement…
         </button>

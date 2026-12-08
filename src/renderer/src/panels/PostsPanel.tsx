@@ -111,7 +111,6 @@ import {
   isArticleCollection
 } from '@shared/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
-import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';

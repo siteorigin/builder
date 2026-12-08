@@ -1072,7 +1072,7 @@ describe('flush order', () => {
         )
       ).ok
     ).toBe(true);
-    const { violations, at, durableWrite, durableRemove } = await trace();
+    const { violations, durableWrite, durableRemove } = await trace();
     expect(await s.completeRun('AI: test')).toBe(true);
     disarm?.();
     expect(violations).toEqual([]);

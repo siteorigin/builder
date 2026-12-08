@@ -1613,7 +1613,7 @@ function SeoViewArchive({
                   checked={hidden}
                   disabled={locked || content}
                   onChange={(v) =>
-                    commitOps(
+                    void commitOps(
                       [{ type: 'collection.update', collectionId, termSearch: { taxonomyId: term.taxonomy, termId: term.id, noindex: v } }],
                       v
                         ? `Hide the “${termLabel}” ${termKind} archive from search engines`

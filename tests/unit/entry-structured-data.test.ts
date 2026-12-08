@@ -263,7 +263,7 @@ describe('what an entry’s page is about', () => {
       } as EditOperation);
       expect(inspect(s).issues).toEqual([]);
       expect(offerOf(s)?.url).toBe(`${ROOT}${encodeURI(route.slice(1))}`);
-      expect((offerOf(s)?.url as string).length).toBeGreaterThan(300);
+      expect((offerOf(s)!.url as string).length).toBeGreaterThan(300);
     });
 
     it('still states an address on the web as it is', () => {

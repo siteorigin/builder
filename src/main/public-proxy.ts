@@ -295,7 +295,7 @@ function parseRequest(b: Buffer): { host: string; port: number; literal: boolean
       .toString('latin1')
       .toLowerCase();
     at = 5 + n;
-    if (!host || !/^[a-z0-9._:\[\]-]+$/.test(host)) return { code: REPLY.notAllowed };
+    if (!host || !/^[a-z0-9._:[\]-]+$/.test(host)) return { code: REPLY.notAllowed };
   } else if (type === 0x04) {
     if (b.length < 22) return 'more';
     const words: string[] = [];

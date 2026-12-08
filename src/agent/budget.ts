@@ -79,7 +79,11 @@ export function estimateRequestTokens(
   return estimateTokens(system) + toolTokens + items.reduce((n, i) => n + itemTokens(i, replay), 0);
 }
 
-const parse = (s: string): Record<string, any> | null => {
+/** A tool call's arguments or result as parsed JSON, read field by field in the shape its tool writes. */
+// oxlint-disable-next-line typescript/no-explicit-any -- parsed JSON, walked loosely on purpose
+type ParsedJson = Record<string, any>;
+
+const parse = (s: string): ParsedJson | null => {
   try {
     const v = JSON.parse(s);
     return v && typeof v === 'object' ? v : null;
@@ -117,7 +121,7 @@ interface ReadInfo {
 export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'icons', 'components', 'redirects', 'siteCode', 'visitorText', 'tasks'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
-function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
+function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: ParsedJson): ReadInfo | null {
   const body = parse(item.content);
   if (item.isError || body?.[SUPERSEDED] !== undefined) return null;
   // A result cut short still has its revision, beside what it left out.
@@ -314,11 +318,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
 }
 
 /** A check measured in a dark palette, as the result names it or, for one that could not run, as it was asked (#2001). */
-const darkSuffix = (body: Record<string, any> | null, args: Record<string, any>) =>
-  (body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '';
+const darkSuffix = (body: ParsedJson | null, args: ParsedJson) => ((body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '');
 
 /** Whose content an inspect_component result was measured with: the defaults, or one placement's. */
-function componentSample(body: Record<string, any> | null, args: Record<string, any>): string {
+function componentSample(body: ParsedJson | null, args: ParsedJson): string {
   const p = body?.placement ?? (args.owner && args.nodeId ? { owner: args.owner, nodeId: args.nodeId } : null);
   return p?.owner ? `${p.owner.kind}:${p.owner.id}:${p.nodeId}` : 'defaults';
 }
@@ -343,7 +346,7 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
  * The one line that stands in for a read once it is collapsed, as its result's `superseded` field. A page keeps its
  * section IDs, so the model can still address them.
  */
-export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args: Record<string, any>): string {
+export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args: ParsedJson): string {
   const body = parse(content);
   const rev = body?.revision !== undefined ? ` at rev ${body.revision}` : '';
   if (read.name === 'read_page') {
@@ -545,7 +548,7 @@ export function applyContextBudget(
   for (const it of pictured.slice(0, -1)) estimate -= dropPicture(it, PICTURE_REPLACED);
 
   if (estimate > available * SOFT_LIMIT) {
-    const argsByCall = new Map<string, Record<string, any>>();
+    const argsByCall = new Map<string, ParsedJson>();
     const assistants: number[] = [];
     items.forEach((it, i) => {
       if (it.kind !== 'assistant') return;
@@ -691,7 +694,7 @@ export function applyContextBudget(
  * there is none left to give up.
  */
 export function collapseOldestAttached(items: CanonicalItem[], revision?: number): boolean {
-  const argsByCall = new Map<string, Record<string, any>>();
+  const argsByCall = new Map<string, ParsedJson>();
   const assistants: number[] = [];
   items.forEach((it, i) => {
     if (it.kind !== 'assistant') return;

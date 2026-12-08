@@ -1031,7 +1031,7 @@ describe('a Shopify storefront', () => {
   const stub = () => pathToFileURL(join(site, 'shopify-stub.mjs')).href;
   const withStore = (extra: Record<string, string> = {}) => ({ NODE_OPTIONS: `--import ${stub()}`, ...extra });
 
-  function write(deployTarget: 'node' | 'static', storefront: ProjectState['site']['storefront'] = undefined) {
+  function write(deployTarget: 'node' | 'static', storefront?: ProjectState['site']['storefront']) {
     for (const dir of ['src', 'static', SERVER_HEADERS_FILE]) rmSync(join(site, dir), { recursive: true, force: true });
     const s = createStarterState('blank', 'Harbour Lane', false);
     const state = {

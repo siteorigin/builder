@@ -336,7 +336,7 @@ describe('the same search title typed in the writer and in the view', () => {
   /** Commit `text` as a typed edit of the post's browser title, typed in `control` from the project at `base`. */
   const typed = async (control: object, text: string, base: ProjectSnapshot | null) => {
     let done: Promise<unknown> = Promise.resolve();
-    store.commitDraft(
+    void store.commitDraft(
       base,
       () =>
         (done = store.applyOps(

@@ -234,6 +234,7 @@ async function runOne(phase: PublishHookPhase, name: string, o: PublishHooksRun)
       updateMs: 60_000,
       onOutput: (l) => (lines = l)
     })
+    // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
     .finally(() => fs.rm(npm.dir, { recursive: true, force: true }).catch(() => undefined));
   if (outcome.status === 'passed') return null;
   if (outcome.status === 'cancelled') return { cancelled: true, message: `${capital(named(phase, name))} was stopped.` };

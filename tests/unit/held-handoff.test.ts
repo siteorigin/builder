@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ProjectSnapshot, RunStatus } from '@shared/api';
@@ -332,7 +332,7 @@ async function typeAndCommit(
   check = false
 ) {
   let result: Promise<unknown> = Promise.resolve();
-  store.commitDraft(base, () => (result = store.applyOps([op], label)), text, { check });
+  store.commitDraft(base, () => void (result = store.applyOps([op], label)), text, { check });
   return result;
 }
 
@@ -870,7 +870,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
   /** Rename a page as the Pages panel and the inspector do: a typed edit, committed when the field is left. */
   async function rename(pageId: string, from: string, title: string) {
     let result: Promise<unknown> = Promise.resolve();
-    store.commitDraft(store.getState().snapshot, () => (result = store.renamePage(pageId, from, title)), title);
+    store.commitDraft(store.getState().snapshot, () => void (result = store.renamePage(pageId, from, title)), title);
     await result;
   }
 
@@ -1017,7 +1017,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const base = store.getState().snapshot;
     // The AI ran while the author typed; the edit is checked against what they saw, then saved.
     let result: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (result = store.renamePage(about, 'About', 'Our story')), 'Our story', { check: true });
+    store.commitDraft(base, () => void (result = store.renamePage(about, 'About', 'Our story')), 'Our story', { check: true });
     await result;
     await until(
       () => session.state.pages[about].title === 'Our story' && store.getState().heldEdits.length === 0,
@@ -1052,7 +1052,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
     );
     store.setState({ snapshot: snapshot() });
     let result: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (result = store.renamePage(about, 'About', 'Our story')), 'Our story');
+    store.commitDraft(base, () => void (result = store.renamePage(about, 'About', 'Our story')), 'Our story');
     await result;
     const held = store.getState().heldEdits.at(-1)!;
     expect(held).toMatchObject({ phase: 'changed', currentText: 'Team' });
@@ -1643,7 +1643,7 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     let done: Promise<unknown> = Promise.resolve();
     store.commitDraft(
       base,
-      () => (done = store.applyOps([description(about, 'Typed')], 'Change description', undefined, session.revision)),
+      () => void (done = store.applyOps([description(about, 'Typed')], 'Change description', undefined, session.revision)),
       'Typed'
     );
     await done;
@@ -1657,10 +1657,15 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     // The page showed older text than the project held when editing began: nothing to compare tells it apart, so
     // the edit is shown to the author rather than saved over text they never saw.
     let done: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', {
-      review: true,
-      shown: 'What the page showed'
-    });
+    store.commitDraft(
+      base,
+      () => void (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')),
+      'Typed on the page',
+      {
+        review: true,
+        shown: 'What the page showed'
+      }
+    );
     await done;
     expect(applyCalls).toBe(0);
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'changed', cause: 'elsewhere', text: 'Typed on the page' });
@@ -1668,10 +1673,15 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     // Unless the field holds just what the page showed.
     store.discardHeld(store.getState().heldEdits[0].id);
     const shown = session.state.pages[about].seo.description ?? '';
-    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', {
-      review: true,
-      shown
-    });
+    store.commitDraft(
+      base,
+      () => void (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')),
+      'Typed on the page',
+      {
+        review: true,
+        shown
+      }
+    );
     await done;
     expect(session.state.pages[about].seo.description).toBe('Typed on the page');
   });
@@ -1769,7 +1779,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
       let committing: Promise<unknown> = Promise.resolve();
       store.commitDraft(
         base,
-        () => (committing = store.applyOps([description(home, 'A description I spent ages on')], 'Change description')),
+        () => void (committing = store.applyOps([description(home, 'A description I spent ages on')], 'Change description')),
         'A description I spent ages on',
         { refused: () => refused++ }
       );
@@ -2413,7 +2423,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
   /** A field typed in `control` from `base`, saved as the author pauses (tentative) or as it is left. */
   async function typeIn(control: object, base: ProjectSnapshot, text: string, tentative = false) {
     let result: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (result = store.applyOps([excerpt(text)], 'Edit post details')), text, {
+    store.commitDraft(base, () => void (result = store.applyOps([excerpt(text)], 'Edit post details')), text, {
       control,
       ...(tentative ? { tentative } : {})
     });

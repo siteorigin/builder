@@ -4,7 +4,6 @@
  * editor's preview is, with plain pages: a link to another page loads it in full, a section link stays on the page.
  */
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bridge } from './bridge-script';

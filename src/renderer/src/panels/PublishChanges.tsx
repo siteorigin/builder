@@ -62,15 +62,6 @@ const popoverView = (s: Pick<State, 'hostingRun' | 'snapshot' | 'publishOpen' | 
   return s.publishOpen === 'inspect' && s.snapshot?.publishStatus?.hostTarget ? 'site' : null;
 };
 
-/** An address as the toolbar says it: its host alone. */
-const addressOf = (url: string): string => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
-};
-
 /** The state's icon: its shape says it as well as its colour. */
 function StateMark({ state, checkFailed }: { state: 'live' | 'changes' | 'never'; checkFailed?: boolean }) {
   if (state !== 'never' && checkFailed) return <TriangleAlert aria-hidden className="is-warn" />;

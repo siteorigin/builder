@@ -92,7 +92,6 @@ import {
   type PublishOutcome,
   type ShownOutcome
 } from '../lib/hosting-run';
-import { openEditorDestination } from '../lib/open-destination';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
 import { QrCode } from '../components/QrCode';

@@ -9,7 +9,6 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState, SourceDoc } from '@shared/types';
 import { exportedSourcesProblem } from '../export';
 import { ProjectSession } from '../project/session';
-import { written } from '../project/save-error';
 import { importPackageImage } from '../project/assets';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner } from '../sources/process';
 import { holdsSecret, sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from '../sources/sync';
@@ -562,6 +561,9 @@ export class SourceCoordinator {
           const out = synced ? { ...done, synced } : done;
           return clean(out, { ...out, document: null });
         }
+        case 'uploaded':
+          // Never the answer to a draft request: it is read as an invalid reply, below.
+          break;
       }
       return clean({ ok: false, code: 'invalid', message: draftFailureMessage(source.name, 'invalid', secret) });
     } catch (e) {

@@ -30,7 +30,6 @@ import {
   ServerBuildError,
   unservedBuiltFile,
   vercelAliases,
-  WEB_SERVER_MANIFEST,
   WEB_SERVER_STARTUP,
   windowsHandler,
   type LocatedServerBuild

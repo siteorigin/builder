@@ -5,18 +5,7 @@
  * folder is refused as ever, including one swapped in part way through a pass.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync
-} from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';

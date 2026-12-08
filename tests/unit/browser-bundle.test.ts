@@ -49,6 +49,7 @@ describe('browserBundlePlugin', () => {
 
   it('serves a file asked for with ?bundle as the text of its bundle, and watches every file in it', async () => {
     const { out, watched } = await load(`${FIXTURES}/entry.js?bundle`);
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const text = (new Function(`return ${out!.code.replace(/^export default /, '')}`) as () => string)();
     expect(statements(text)).toEqual([]);
     expect(text).toContain('var greeting = "Hello";');

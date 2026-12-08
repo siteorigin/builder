@@ -638,7 +638,7 @@ describe('the assistant', () => {
       ...(partId ? { partId } : {})
     } as Parameters<typeof selectionTools>[1]);
     const tool = tools?.find((t) => t.name === 'style_selected_element');
-    const state = (tool?.parameters as { properties: { state: { enum: string[]; description: string } } }).properties.state;
+    const state = (tool!.parameters as { properties: { state: { enum: string[]; description: string } } }).properties.state;
     return { states: state.enum, named: tool!.description.includes('groupHover') || state.description.includes('groupHover') };
   }
   // None of these designs has a button to choose, so "selected" is not offered either.

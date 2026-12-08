@@ -230,15 +230,19 @@ export class ExternalChanges {
     };
     const lookSoon = () => {
       if (this.watchTimer) clearTimeout(this.watchTimer);
-      this.watchTimer = setTimeout(async () => {
-        // The watch has seen the documents change and gone quiet: what follows is the look at them.
-        perf.mark('controller.watchFired');
-        // Not now: what was named waits for the next look.
-        if (!current() || this.context.aiBusy()) return;
-        if (await session.checkFolder()) return;
-        looking = looking.then(look).catch(() => undefined);
-        await looking;
-      }, 400);
+      this.watchTimer = setTimeout(
+        () =>
+          void (async () => {
+            // The watch has seen the documents change and gone quiet: what follows is the look at them.
+            perf.mark('controller.watchFired');
+            // Not now: what was named waits for the next look.
+            if (!current() || this.context.aiBusy()) return;
+            if (await session.checkFolder()) return;
+            looking = looking.then(look).catch(() => undefined);
+            await looking;
+          })(),
+        400
+      );
     };
     // Watch src/lib/siteorigin (not just custom/) so a custom folder created later is still seen; its generated/ folder
     // and src/routes/ hold generated files, which are only compared with what the app wrote there.

@@ -10,7 +10,6 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';

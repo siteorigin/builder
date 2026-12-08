@@ -213,17 +213,21 @@ function fakeVercelSignIn(o: { expiresIn?: number } = {}) {
       codes.set(code, { clientId: q.get('client_id')!, redirectUri: back.href, challenge: q.get('code_challenge')! });
       back.search = new URLSearchParams({ code, state: q.get('state')! }).toString();
     }
-    setTimeout(async () => {
-      if (oauth.browser === 'wrong-state-first') {
-        const forged = new URL(back.href);
-        forged.searchParams.set('state', 'not-this-sign-ins');
-        oauth.callbacks.push(await browse(forged.href));
-        const missing = new URL(back.href);
-        missing.searchParams.delete('state');
-        oauth.callbacks.push(await browse(missing.href));
-      }
-      oauth.callbacks.push(await browse(back.href));
-    }, 5);
+    setTimeout(
+      () =>
+        void (async () => {
+          if (oauth.browser === 'wrong-state-first') {
+            const forged = new URL(back.href);
+            forged.searchParams.set('state', 'not-this-sign-ins');
+            oauth.callbacks.push(await browse(forged.href));
+            const missing = new URL(back.href);
+            missing.searchParams.delete('state');
+            oauth.callbacks.push(await browse(missing.href));
+          }
+          oauth.callbacks.push(await browse(back.href));
+        })(),
+      5
+    );
   };
   return { oauth, fetch, openBrowser };
 }

@@ -328,7 +328,7 @@ describe('who made a component (#3461)', () => {
     const site = { kind: 'site', targetIds: [] };
     const env = await setup(
       [
-        (req) => [
+        (_req) => [
           call('c1', 'apply_operations', {
             expectedRevision: 1,
             scope: site,
@@ -380,7 +380,7 @@ describe('agent orchestrator', () => {
   it('keeps a rename of a page that already had a problem, which the run did not bring in (#205)', async () => {
     let applied: { error?: unknown } = {};
     const { session, run } = await setup([
-      (req) => {
+      (_req) => {
         const home = session.state.pages[session.state.site.homePageId];
         return [
           call('r1', 'apply_operations', {
@@ -612,7 +612,7 @@ describe('agent orchestrator', () => {
   it('completes a multi-tool run as one history group that can be undone (A02, A09)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'read_project', {})],
-      (req) => [
+      (_req) => [
         call('c2', 'apply_operations', {
           expectedRevision: 0,
           scope: { kind: 'site', targetIds: [] },
@@ -5786,7 +5786,6 @@ describe('slots in the page context (#670)', () => {
 
   it('fits the slots into the room there is, never listing fewer sections than without them', () => {
     const f = slotted();
-    const ids = f.state.pages[f.home].rootIds;
     const seen = new Set<string>();
     for (const indent of [undefined, 1])
       for (let max = 100; max <= 4096; max += 7) {
@@ -8283,7 +8282,7 @@ describe('Edit everywhere without Developer mode (#191)', () => {
       { operations: [{ type: 'component.fork', definitionId: hero.definitionId }] },
       { label: 'Edit everywhere', source: 'user' }
     );
-    const id = (r.results?.[0] as { definitionId: string }).definitionId;
+    const id = (r.results![0] as { definitionId: string }).definitionId;
     return { id, owner: { kind: 'component' as const, id }, root: session.state.components[id].tree!.rootIds[0] };
   }
 
@@ -10586,7 +10585,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(turn?.questions ?? []).toEqual([]);
     // The style tool offers the parts inside the container, and the model is told it may style them.
     const tool = env.adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(
+    expect((tool!.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(
       expect.arrayContaining(['container', 'media', 'action', 'secondaryAction'])
     );
     expect(JSON.stringify(env.adapter.requests[0].items)).toContain(
@@ -10712,7 +10711,7 @@ describe('components that are not reusable yet (#363)', () => {
       { operations: [{ type: 'component.fork', definitionId: hero.definitionId }] },
       { label: 'Edit everywhere', source: 'user' }
     );
-    const id = (r.results?.[0] as { definitionId: string }).definitionId;
+    const id = (r.results![0] as { definitionId: string }).definitionId;
     expect(reusabilityOf(session, id)).toEqual([]);
     return { id, owner: { kind: 'component', id }, root: session.state.components[id].tree!.rootIds[0] };
   }
@@ -10892,7 +10891,7 @@ describe('components that are not reusable yet (#363)', () => {
       { operations: [{ type: 'node.insert', owner: def.owner, parentId: def.root, primitive: 'stack' }] },
       { label: 'Add', source: 'user' }
     );
-    group = (r.results?.[0] as { nodeId: string }).nodeId;
+    group = (r.results![0] as { nodeId: string }).nodeId;
     // A selection may not add to the component's list fields or change what is outside it, so it is never sent back.
     const { result } = await env.run('Add a line here', {
       selection: { owner: def.owner, instancePath: [], nodeId: group },
@@ -10928,7 +10927,7 @@ describe('components that are not reusable yet (#363)', () => {
   it('does not send a run back to change what its selection does not reach, and still says so', async () => {
     const env = await setup(
       [
-        (req) => {
+        (_req) => {
           const home = env.session.state.pages[env.session.state.site.homePageId];
           return [
             call('u1', 'apply_operations', {
@@ -16997,7 +16996,7 @@ describe('tools a request asks for in any language (#2342)', () => {
     expect(menu(locked.adapter)).not.toContain('import_posts');
     expect(menu(locked.adapter)).not.toContain('download');
     const view = (
-      locked.adapter.requests[1].tools.find((t) => t.name === 'open_in_editor')?.parameters.properties as { view: { enum: string[] } }
+      locked.adapter.requests[1].tools.find((t) => t.name === 'open_in_editor')!.parameters.properties as { view: { enum: string[] } }
     ).view.enum;
     expect(view).not.toContain('import');
     expect(lastResult(locked.adapter, 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });

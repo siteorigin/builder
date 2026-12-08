@@ -1,18 +1,6 @@
 import './StatusBar.css';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Component,
-  Copy,
-  Ellipsis,
-  Lock,
-  Pencil,
-  SquarePen,
-  TriangleAlert,
-  Wrench
-} from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, Component, Ellipsis, Lock, Pencil, SquarePen, TriangleAlert, Wrench } from 'lucide-react';
 import { Tooltip } from '../components/Tooltip';
 import { setState, useStore } from '../store';
 import { refKey } from '@shared/types';

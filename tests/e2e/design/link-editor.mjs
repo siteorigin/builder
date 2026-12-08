@@ -105,18 +105,6 @@ async function select(name) {
   await pause(350);
 }
 
-async function insert(search, name) {
-  await openRail('Insert');
-  await win.getByLabel('Search items to add').fill(search);
-  await until(
-    async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
-    `the ${name} result`
-  );
-  await win.getByLabel('Search items to add').press('Enter');
-  await insp.locator('.insp-name h3', { hasText: name }).waitFor({ timeout: 45000 });
-  await pause(400);
-}
-
 const group = (title) => insp.locator('fieldset.insp-group', { has: win.locator('legend', { hasText: title }) }).first();
 
 // ---- Project: a business site with many pages, two of them with one title, and a document ----

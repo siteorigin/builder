@@ -674,7 +674,6 @@ export function websiteShellMarks(
  * stays, as an entry's, an archive's and the not-found page show it.
  */
 export function liveShell(state: ProjectState, pages: readonly PageDoc[]): ProjectState['site']['shell'] | null {
-  const site = siteLanguage(state.site);
   const out = { ...state.site.shell };
   let changed = false;
   for (const part of ['header', 'footer'] as const) {

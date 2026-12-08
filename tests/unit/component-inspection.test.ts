@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentPreviewResult } from '@shared/component-preview';
-import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueEntries } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';

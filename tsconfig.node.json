@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "composite": true, "allowImportingTsExtensions": true, "types": ["node"], "lib": ["ES2023"] },
+  "compilerOptions": { "composite": true, "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"], "lib": ["ES2023"] },
   "include": [
     "src/main",
     "src/preload",

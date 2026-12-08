@@ -3,10 +3,8 @@
  * the +server.js and +server.ts files, test requests to the preview, the environment variables they read (#1481), and
  * the source secrets linked to those variables (#3045).
  */
-import { app, dialog } from 'electron';
 import { holdingMode } from '@shared/site-visibility';
 import { ProjectSession } from '../project/session';
-import { written } from '../project/save-error';
 import { sourceStores } from '../sources/process';
 import { linkedValue } from '../sources/secrets';
 import { isSecretName, MIN_SECRET_LENGTH } from '@shared/sources';

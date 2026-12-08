@@ -138,6 +138,7 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
   let errors: string[];
 
   const so = <T>(fn: (so: So, arg: unknown) => T, arg?: unknown) =>
+    // oxlint-disable-next-line typescript/no-implied-eval -- the page runs this text as written
     page.evaluate(([body, arg]) => new Function('so', 'arg', `return (${body})(so, arg)`)((globalThis as unknown as { so: So }).so, arg), [
       fn.toString(),
       arg

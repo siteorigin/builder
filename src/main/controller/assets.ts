@@ -12,7 +12,6 @@ import { altUnchecked } from '@shared/asset-alt';
 import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
 import { ProjectSession } from '../project/session';
-import { written } from '../project/save-error';
 import {
   AUDIO_EXTENSIONS,
   DOCUMENT_EXTENSIONS,
@@ -54,7 +53,6 @@ import { familyKey, installedFonts } from '@catalogue/fonts';
 import { createHash } from 'node:crypto';
 import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
-import { libraryFamily } from '@catalogue/font-library';
 import { themeFontSampleFace } from '@catalogue/fonts';
 import { getTheme } from '@catalogue/index';
 import { readPackFile } from '../packs/files';

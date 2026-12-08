@@ -28,7 +28,6 @@ import {
   MAX_IMPORT_PAGES,
   MAX_PICTURE_BYTES,
   MAX_STYLESHEET_BYTES,
-  WEBSITE_STYLESHEETS,
   importedFolderId,
   importedPageId,
   overLimit,

@@ -74,7 +74,7 @@ const wordsOf = (html: string) => html.replace(/<[^<>]*>/g, '').trim();
  */
 function unreadShortcodes(text: string): string[] {
   const closing = new Set([...text.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
-  const names = [...text.matchAll(/\[([a-z][a-z0-9_-]{0,40})(?=[\s\]\/])/gi)].map((m) => m[1].toLowerCase());
+  const names = [...text.matchAll(/\[([a-z][a-z0-9_-]{0,40})(?=[\s\]/])/gi)].map((m) => m[1].toLowerCase());
   return [...new Set(names.filter((n) => n !== 'caption' && !closing.has(n) && !LONE_SHORTCODES.has(n) && !/[_-]/.test(n)))];
 }
 

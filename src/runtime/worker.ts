@@ -480,82 +480,86 @@ async function build(dir: string, tools: ToolsRun, bundled = false) {
   }
 }
 
-port.on('message', async (ev) => {
-  const m = ev.data;
-  // A save on its way (its hold, its release, its revision) is work the server collects after.
-  idle?.activity();
-  try {
-    if (m.type === 'start') {
-      // Vite's debug output, which the main process asks for only when the author opted into it (#3416), goes to the
-      // trace, never the server's log. Set up before Vite loads, as its debug package writes from the moment it does.
-      if (process.env.DEBUG) routeDebugOutput(process.stderr as never, (record) => post({ type: 'vite-debug', message: record }));
-      marks = m.perf === true;
-      mark('runtime.started');
+port.on(
+  'message',
+  (ev) =>
+    void (async () => {
+      const m = ev.data;
+      // A save on its way (its hold, its release, its revision) is work the server collects after.
+      idle?.activity();
       try {
-        await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false);
-      } catch (e) {
-        // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
-        // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
-        let message = 'The preview could not start.';
-        try {
-          const failure = serializeBuildError(e);
-          message = failure.stack ?? failure.message;
-        } catch {
-          /* unreadable: the failure is said all the same */
+        if (m.type === 'start') {
+          // Vite's debug output, which the main process asks for only when the author opted into it (#3416), goes to the
+          // trace, never the server's log. Set up before Vite loads, as its debug package writes from the moment it does.
+          if (process.env.DEBUG) routeDebugOutput(process.stderr as never, (record) => post({ type: 'vite-debug', message: record }));
+          marks = m.perf === true;
+          mark('runtime.started');
+          try {
+            await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false);
+          } catch (e) {
+            // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
+            // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
+            let message = 'The preview could not start.';
+            try {
+              const failure = serializeBuildError(e);
+              message = failure.stack ?? failure.message;
+            } catch {
+              /* unreadable: the failure is said all the same */
+            }
+            post({ type: 'start-failed', message });
+            closeFailedStart();
+          }
         }
-        post({ type: 'start-failed', message });
-        closeFailedStart();
+        // The editor waits for this, so it never runs ahead of the batch's own update.
+        else if (m.type === 'revision') {
+          const send = (batch = 0) => {
+            // The pages fetch what the batch changed from here: quiet is counted from now, not from the hold.
+            idle?.activity();
+            server?.ws.send({ type: 'custom', event: 'siteorigin:revision', data: { revision: m.revision, batch } });
+            // Vite has the revision's files now: what a page loads from here is that revision (a live session's guests reload).
+            if (server) post({ type: 'published', revision: m.revision, ticket: m.ticket });
+          };
+          if (gate) gate.revision(send);
+          else send();
+        }
+        // Answered once held, so the editor replaces no file before the watcher's events wait here; and once the pages
+        // show the batch before, so it replaces nothing they are still fetching for that one.
+        else if (m.type === 'hold') {
+          const held = gate;
+          const asked = performance.now();
+          if (held) await held.caughtUp(CATCH_UP_MS, () => server?.ws.clients.size ?? 0);
+          if (marks) {
+            const waited = performance.now() - asked;
+            count('catchUpMs', waited);
+            if (waited >= CATCH_UP_MS) count('catchUpCapped');
+          }
+          held?.hold(m.id);
+          post({ type: 'held', id: m.id });
+        } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
+        else if (m.type === 'warmRoute') {
+          if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
+        } else if (m.type === 'build') {
+          await build(m.dir, m.tools, m.bundlePackages);
+          // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
+          // is still being written when the process goes, and the build read as one that exited without a word. Only a
+          // worker nobody ended goes on its own, long after.
+          setTimeout(() => process.exit(0), BUILT_EXIT_MS).unref();
+        } else if (m.type === 'serve-built') {
+          // Run from the folder the main process chose for it (the worker's cwd), never the build being delivered.
+          const { url } = await serveBuilt(canonicalDir(m.dir));
+          post({ type: 'serving', url });
+        } else if (m.type === 'stop') {
+          stopping = true;
+          idle?.dispose();
+          gate?.close();
+          await (server?.close() ?? closing);
+          process.exit(0);
+        }
+      } catch (e) {
+        post({ type: 'error', message: (e as Error).stack ?? String(e) });
       }
-    }
-    // The editor waits for this, so it never runs ahead of the batch's own update.
-    else if (m.type === 'revision') {
-      const send = (batch = 0) => {
-        // The pages fetch what the batch changed from here: quiet is counted from now, not from the hold.
-        idle?.activity();
-        server?.ws.send({ type: 'custom', event: 'siteorigin:revision', data: { revision: m.revision, batch } });
-        // Vite has the revision's files now: what a page loads from here is that revision (a live session's guests reload).
-        if (server) post({ type: 'published', revision: m.revision, ticket: m.ticket });
-      };
-      if (gate) gate.revision(send);
-      else send();
-    }
-    // Answered once held, so the editor replaces no file before the watcher's events wait here; and once the pages
-    // show the batch before, so it replaces nothing they are still fetching for that one.
-    else if (m.type === 'hold') {
-      const held = gate;
-      const asked = performance.now();
-      if (held) await held.caughtUp(CATCH_UP_MS, () => server?.ws.clients.size ?? 0);
-      if (marks) {
-        const waited = performance.now() - asked;
-        count('catchUpMs', waited);
-        if (waited >= CATCH_UP_MS) count('catchUpCapped');
-      }
-      held?.hold(m.id);
-      post({ type: 'held', id: m.id });
-    } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
-    else if (m.type === 'warmRoute') {
-      if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
-    } else if (m.type === 'build') {
-      await build(m.dir, m.tools, m.bundlePackages);
-      // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
-      // is still being written when the process goes, and the build read as one that exited without a word. Only a
-      // worker nobody ended goes on its own, long after.
-      setTimeout(() => process.exit(0), BUILT_EXIT_MS).unref();
-    } else if (m.type === 'serve-built') {
-      // Run from the folder the main process chose for it (the worker's cwd), never the build being delivered.
-      const { url } = await serveBuilt(canonicalDir(m.dir));
-      post({ type: 'serving', url });
-    } else if (m.type === 'stop') {
-      stopping = true;
-      idle?.dispose();
-      gate?.close();
-      await (server?.close() ?? closing);
-      process.exit(0);
-    }
-  } catch (e) {
-    post({ type: 'error', message: (e as Error).stack ?? String(e) });
-  }
-});
+    })()
+);
 
 /** An error nothing caught: reported as the serializer read it, since reading it again could throw. */
 function reportUncaught(e: unknown) {
