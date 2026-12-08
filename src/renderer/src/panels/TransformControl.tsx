@@ -496,36 +496,39 @@ function AxisField({
           aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
         />
       </label>
-      <input
-        type="range"
-        className="style-transform-range"
-        aria-label={`${label} slider`}
-        // Off, not hidden, for an expression: the text beside it says what it is, and stays editable.
-        disabled={!reading || !range}
-        title={!reading ? 'The slider reads plain numbers only: change this one in its text.' : undefined}
-        min={range?.min ?? 0}
-        max={range?.max ?? 1}
-        step={range?.step ?? 1}
-        value={reading && range ? Math.min(range.max, Math.max(range.min, reading.n)) : 0}
-        aria-valuetext={reading ? `${written(reading.n, range?.step ?? 1)}${reading.unit}` : value}
-        onChange={(e) => {
-          const next = sliderText(read, grammar, Number(e.target.value));
-          if (next === null) return;
-          sliding.current = true;
-          onDrag(next);
-        }}
-        onPointerDown={hold}
-        // A key let go during a pointer's drag (a modifier) does not end it.
-        onKeyUp={(e) => held.current || end(e.key !== 'Escape')}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape' || !sliding.current) return;
-          // Escape calls the drag off, and goes no further (not closing the panel around it).
-          e.stopPropagation();
-          end(false);
-        }}
-        // Leaving the slider saves where it is, unless the window is what lost focus.
-        onBlur={() => end(document.hasFocus())}
-      />
+      <Tooltip label="The slider reads plain numbers only: change this one in its text." silent={!!reading}>
+        <span className="style-transform-range-tip">
+          <input
+            type="range"
+            className="style-transform-range"
+            aria-label={`${label} slider`}
+            // Off, not hidden, for an expression: the text beside it says what it is, and stays editable.
+            disabled={!reading || !range}
+            min={range?.min ?? 0}
+            max={range?.max ?? 1}
+            step={range?.step ?? 1}
+            value={reading && range ? Math.min(range.max, Math.max(range.min, reading.n)) : 0}
+            aria-valuetext={reading ? `${written(reading.n, range?.step ?? 1)}${reading.unit}` : value}
+            onChange={(e) => {
+              const next = sliderText(read, grammar, Number(e.target.value));
+              if (next === null) return;
+              sliding.current = true;
+              onDrag(next);
+            }}
+            onPointerDown={hold}
+            // A key let go during a pointer's drag (a modifier) does not end it.
+            onKeyUp={(e) => held.current || end(e.key !== 'Escape')}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || !sliding.current) return;
+              // Escape calls the drag off, and goes no further (not closing the panel around it).
+              e.stopPropagation();
+              end(false);
+            }}
+            // Leaving the slider saves where it is, unless the window is what lost focus.
+            onBlur={() => end(document.hasFocus())}
+          />
+        </span>
+      </Tooltip>
       {problem && (
         <div className="field-error style-custom-error" id={problemId} role="alert">
           {problem} <span className="field-saved">Not saved.</span>
