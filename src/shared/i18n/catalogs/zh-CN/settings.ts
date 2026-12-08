@@ -8,6 +8,7 @@ export default {
   'tabs.general': '常规',
   'tabs.themes': '主题',
   'tabs.ai': 'AI 助手',
+  'tabs.hosting': '托管',
   'foot.note': '更改会立即生效。',
   'foot.close': '关闭',
   'foot.closeWaits': '密钥检查完成后可用。',

@@ -58,6 +58,7 @@ import { PROVIDER_LABELS } from '@shared/turn-model';
 import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@shared/ai-routing';
 import { MyThemes } from './MyThemes';
 import { DictationSettings } from './DictationSettings';
+import { HostingSettings } from './HostingSettings';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, describerPrivacy } from '../lib/ai-privacy';
 import { useDescriberChoice } from '../components/AltWriter';
@@ -2107,6 +2108,12 @@ export function SettingsModal() {
               label: 'Dictation',
               icon: <Mic aria-hidden="true" />,
               panel: () => <DictationSettings />
+            },
+            {
+              value: 'hosting',
+              label: t('tabs.hosting'),
+              icon: <Cloud aria-hidden="true" />,
+              panel: () => <HostingSettings />
             }
           ]}
         />

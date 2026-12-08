@@ -728,6 +728,62 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
+  /* Hosting accounts (#4186): each host's connections in a card, a row each with its Disconnect at the end. */
+  .settings-hosting {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .settings-hosting > section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .settings-hosting-intro {
+    margin: 0;
+    padding: 0 4px;
+  }
+  .settings-hosting .settings-group-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .settings-hosting-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .settings-hosting-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .settings-hosting-account.settings-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .settings-hosting-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .settings-hosting-account > .btn {
+    flex: none;
+  }
+  .settings-hosting-problem,
+  .settings-hosting-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0 4px;
+  }
+  .settings-hosting-left > p {
+    margin: 0;
+  }
   .my-theme-list,
   .my-license-list {
     list-style: none;

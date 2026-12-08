@@ -8,6 +8,7 @@ export default {
   'tabs.general': 'عام',
   'tabs.themes': 'القوالب',
   'tabs.ai': 'مساعد الذكاء الاصطناعي',
+  'tabs.hosting': 'الاستضافة',
   'foot.note': 'تُطبَّق التغييرات فور إجرائها.',
   'foot.close': 'إغلاق',
   'foot.closeWaits': 'متاح بعد انتهاء التحقق من المفتاح.',

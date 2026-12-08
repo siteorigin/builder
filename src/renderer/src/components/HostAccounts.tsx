@@ -11,6 +11,8 @@ import {
   anotherAccountSignInNote,
   connectedAccount,
   HOSTING_PROVIDER_LABELS,
+  namesInWords,
+  type HostingAccount,
   type HostingBinding,
   type HostingConnectedAccount,
   type HostingConnection,
@@ -195,6 +197,18 @@ export const disconnectQuestion = (several = false): string =>
     ? 'Projects that publish with these accounts will ask for another account the next time you publish them, unless you connect them again.'
     : 'Projects that publish with this account will ask for another account the next time you publish them, unless you connect it again.';
 
+/**
+ * What Disconnect calls the connection it asks about: `listed`, its account's name as listed, or every account it reaches
+ * when that is more than one (`reach`, as last read of a Cloudflare token), since all of them go with it (#4428).
+ */
+export function disconnectNames(
+  reach: readonly Pick<HostingAccount, 'name'>[] | 'failed' | undefined,
+  listed: string | undefined
+): { name: string | undefined; several: boolean } {
+  const several = Array.isArray(reach) && reach.length > 1;
+  return { name: several ? namesInWords(reach.map((a) => a.name)) : listed, several };
+}
+
 /** How long Disconnect waits to learn which recent projects publish with the connection before it asks without them. */
 const USERS_WAIT_MS = 1500;
 
@@ -210,7 +224,9 @@ export async function confirmDisconnect(
   connectionId: string | undefined,
   name: string | undefined,
   method: HostingConnectionMethod | null | undefined,
-  several = false
+  several = false,
+  /** Where the recent projects are asked: App settings asks this computer whatever project is shown. */
+  usersOf: (provider: HostingProviderId, connectionId: string) => Promise<string[]> = (p, id) => api.project.hostingConnectionUsers(p, id)
 ): Promise<boolean> {
   if (asking) return false;
   asking = true;
@@ -218,7 +234,7 @@ export async function confirmDisconnect(
     const users = connectionId
       ? await Promise.race([
           Promise.resolve()
-            .then(() => api.project.hostingConnectionUsers(provider, connectionId))
+            .then(() => usersOf(provider, connectionId))
             .then((u) => (Array.isArray(u) ? u.filter((n): n is string => typeof n === 'string' && !!n) : []))
             .catch(() => [] as string[]),
           new Promise<string[]>((r) => setTimeout(() => r([]), USERS_WAIT_MS))
