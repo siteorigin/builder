@@ -532,7 +532,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const itemsRule = (decls: string[]) =>
-    `${gridItemsSelector(selector)} {\n${lastCopies(decls)
+    `${gridItemsSelector(raw, wrap)} {\n${lastCopies(decls)
       .map((d) => `\t${opts.important ? important(d) : d};`)
       .join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
@@ -643,6 +643,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     const props = styles[scope];
     if (!props || typeof props !== 'object') continue;
     const decls: string[] = [];
+    // What the columns set at this width hold the grid's items to (#4902), as addRules writes it for a screen size.
+    const items: string[] = [];
     const fallback: string[] = [];
     const reduced: string[] = [];
     for (const k of Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b))) {
@@ -655,6 +657,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
       const safe = out.filter(safeDecl);
       decls.push(...safe);
+      const cap = safe.length ? gridCapCss(k, props[k]) : null;
+      if (cap) items.push(cap);
       if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
       if ((media || linkClip) && k === 'backgroundClip' && safe.length) decls.push(...clipDecls(props[k], opts.frame === 'box'));
       if (linkClip && k === 'background' && safe.length) decls.push(...clipReplayDecls());
@@ -671,6 +675,12 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     if (decls.length)
       list.push(
         `${selector} {\n${oneStartLine(oneTranslate(decls))
+          .map((d) => `\t${mark(d)};`)
+          .join('\n')}\n}`
+      );
+    if (items.length)
+      list.push(
+        `${gridItemsSelector(raw, wrap)} {\n${lastCopies(items)
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );
