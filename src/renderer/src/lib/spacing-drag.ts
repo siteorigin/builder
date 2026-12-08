@@ -96,6 +96,11 @@ export interface DragValue {
   stop?: SpaceStop;
   /** Leave the box as it is: the drag went past where any value could change what the page shows. */
   keep?: boolean;
+  /** A corner's (#4896): the height it reaches, in frame pixels; the other styles it writes with the same edit (a
+   *  height or an aspect ratio); and the common shape it snapped to, by name. */
+  height?: number;
+  also?: Array<{ property: string; value: StyleValue }>;
+  shape?: string;
 }
 
 const finite = (n: number) => typeof n === 'number' && Number.isFinite(n);
@@ -361,6 +366,10 @@ export const storedSpacing = (target: SpacingTarget, scope: ResponsiveScope, pro
 
 export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefined) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Whether two places a drag reaches write the same: one value, and the same other styles beside it (a corner's). */
+export const sameWrites = (a: DragValue, b: DragValue) =>
+  sameStyleValue(a.value, b.value) && JSON.stringify(a.also ?? []) === JSON.stringify(b.also ?? []);
 
 /**
  * Whether a drag that lands on `landed` (at `px`) saves nothing: it is what is stored, or, for a side left at its

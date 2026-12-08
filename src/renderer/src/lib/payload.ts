@@ -122,7 +122,33 @@ export interface FrameLayout {
    * How wide it may be: centred in its container by margins on both sides (`auto`), its max width (null for none),
    * whether that width leaves out its padding and border, and the width its container gives it.
    */
-  width: { centered: boolean; max: number | null; content: boolean; basis: number } | null;
+  /**
+   * `unknownMax`: a max width is set that the page works out from something it does not report (`max` is null). `min`:
+   * its min width in pixels (0 for none, null for one the page works out from something it does not report).
+   */
+  width: { centered: boolean; max: number | null; unknownMax: boolean; min: number | null; content: boolean; basis: number } | null;
+  /**
+   * What its size handles need (#4896): the side that stays put as its width changes (`center` where both move; null
+   * where the page could move either, or a grid's item, which its area sizes), and as its max width does
+   * (`anchorMax`); which way its bottom goes as its height changes (`top` where the top holds, `middle` where both
+   * edges move; null where the bottom holds), and as its min height does (`riseMin`); whether its height
+   * is its content's as authored (`auto`), its min height in pixels (0 for none, null for one the page works out from
+   * something else, such as a percentage), its max height (null for none, or with `unknownMaxHeight` for one the page
+   * works out from something else), what keeps its shape as its width changes (`shapeBy`: its `width` alone, a `ratio`
+   * written with it, or null for neither), and whether its sizes are its content box's.
+   */
+  size: {
+    anchor: SizeAnchor | null;
+    anchorMax: SizeAnchor | null;
+    rise: SizeRise | null;
+    riseMin: SizeRise | null;
+    autoHeight: boolean;
+    minHeight: number | null;
+    maxHeight: number | null;
+    unknownMaxHeight: boolean;
+    shapeBy: 'width' | 'ratio' | null;
+    content: boolean;
+  } | null;
   /** A grid item: the grid around it and the tracks it covers, for its span handles. Absent for anything else, and for a
    *  grid whose tracks the page could not place. */
   cell?: FrameCell;
@@ -174,6 +200,11 @@ export function cellOf(v: unknown): FrameCell | null {
   return col && row ? { cols, rows, col, row, rtl: r.rtl === true, rowGap: opt(r.rowGap), autoRow: opt(r.autoRow) } : null;
 }
 
+export type SizeAnchor = 'left' | 'right' | 'center';
+export type SizeRise = 'top' | 'middle';
+const ANCHORS: readonly unknown[] = ['left', 'right', 'center'];
+const RISES: readonly unknown[] = ['top', 'middle'];
+
 const size = (n: unknown): n is number => finite(n) && n >= 0 && n < 100000;
 // Array.from visits holes too (every and map would skip them, and let a sparse list through).
 const list = (v: unknown, max: number): unknown[] | null => (Array.isArray(v) && v.length <= max ? Array.from(v) : null);
@@ -198,7 +229,36 @@ export function layoutOf(v: unknown): FrameLayout | null {
   const w = r.width && typeof r.width === 'object' ? (r.width as Record<string, unknown>) : null;
   const width =
     w && size(w.basis) && (w.max === null || size(w.max))
-      ? { centered: w.centered === true, max: w.max as number | null, content: w.content === true, basis: w.basis }
+      ? {
+          centered: w.centered === true,
+          max: w.max as number | null,
+          unknownMax: w.max === null && w.unknownMax === true,
+          min: size(w.min) ? w.min : null,
+          content: w.content === true,
+          basis: w.basis
+        }
+      : null;
+  const z = r.size && typeof r.size === 'object' ? (r.size as Record<string, unknown>) : null;
+  const sized =
+    z &&
+    [z.anchor, z.anchorMax].every((a) => a === null || ANCHORS.includes(a)) &&
+    [z.rise, z.riseMin].every((a) => a === null || RISES.includes(a)) &&
+    (z.minHeight === null || size(z.minHeight)) &&
+    (z.maxHeight === null || size(z.maxHeight)) &&
+    (z.shapeBy === null || z.shapeBy === 'width' || z.shapeBy === 'ratio')
+      ? {
+          // A width the page does not report has no side to drag.
+          anchor: width ? (z.anchor as SizeAnchor | null) : null,
+          anchorMax: width ? (z.anchorMax as SizeAnchor | null) : null,
+          rise: z.rise as SizeRise | null,
+          riseMin: z.riseMin as SizeRise | null,
+          autoHeight: z.autoHeight === true,
+          minHeight: z.minHeight as number | null,
+          maxHeight: z.maxHeight as number | null,
+          unknownMaxHeight: z.maxHeight === null && z.unknownMaxHeight === true,
+          shapeBy: z.shapeBy as 'width' | 'ratio' | null,
+          content: z.content === true
+        }
       : null;
   const cell = cellOf(r.cell);
   const i = r.inner && typeof r.inner === 'object' ? (r.inner as Record<string, unknown>) : null;
@@ -219,6 +279,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
     packedCols: r.packedCols === true,
     packedRows: r.packedRows === true,
     width,
+    size: sized,
     ...(cell ? { cell } : {})
   };
 }

@@ -44,6 +44,8 @@ export const bridge = {
    * element of it is measured with the selection and reported as `stylePart`, for the editor to mark apart from it.
    */
   selectedPart: null,
+  /** Whether a size handle's drag on the selection changes every item of its list (#4896). */
+  sizeEvery: false,
   hovered: null,
   // The empty slots of the selected placement the editor draws Add buttons in (#657): measured with each outline.
   trackedSlots: [],

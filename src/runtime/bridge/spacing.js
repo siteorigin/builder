@@ -6,6 +6,7 @@ import { bridge } from './state.js';
 import { cssEscape, findAll, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
+import { HOLD } from './token-preview.js';
 
 /** Whether a transform scales, rotates or skews: one that only moves a box keeps its padding where it is drawn. */
 function distorts(s) {
@@ -129,6 +130,289 @@ function flowChildren(el, max) {
 function autoMargin(el, prop) {
   try {
     const v = el.computedStyleMap && el.computedStyleMap().get(prop);
+    return !!v && String(v) === 'auto';
+  } catch {
+    return false;
+  }
+}
+
+/** A box's border box, through the prototype: a form's control named "getBoundingClientRect" would hide the form's. */
+const boxOf = (c) => Element.prototype.getBoundingClientRect.call(c);
+/** A max size in pixels: Infinity for none, null where the page works it out from something it does not give. */
+function capOf(cs, prop, basis) {
+  const v = cs[prop];
+  if (v === 'none') return Infinity;
+  const m = PCT.exec(v);
+  if (m) return basis === null ? Infinity : (Number.parseFloat(m[1]) / 100) * basis;
+  return PX.test(v) ? pxOf(v) : null;
+}
+
+/** How far a size handle's try moves a box's edge, in CSS pixels. */
+const TRY = 16;
+/** How many copies of a box a try looks at: more than that, and it says nothing. */
+const TRY_COPIES = 50;
+/** The sheet the size handles try a box's sizes in, adopted by the page only while it tries one. */
+let trySheet = null;
+/** The sheet that holds every transition on the page still while a try runs (a box it moves can move others, and a
+ *  container query can change what they hold), adopted beside it. */
+let stillSheet = null;
+/** The last try, by the box it tried, its selector and what it was tried against. { el, sel, key, out } */
+let tried = null;
+/** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
+ *  however it ends (played again from script, a transition has a new one). */
+const awaited = new WeakSet();
+const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, shapeBy: null };
+
+/** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
+const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
+/** What growing and shrinking a box found together: the one share both agree on, or the one that did anything. */
+const agreed = (shrink, grow) => (shrink === undefined ? (grow ?? null) : grow === undefined ? shrink : shrink === grow ? shrink : null);
+/** Whether a box scrolls what it holds, so the page keeps a place in it a try could move. */
+const scrolls = (cs) => /(auto|scroll|hidden)/.test(`${cs.overflowX} ${cs.overflowY}`);
+/** How far a box is scrolled from where it starts, and how far from where it ends, on each axis (right to left too). */
+/**
+ * How far trying a box (and the other `copies` a drag changes) may go before a box they sit in that the page keeps
+ * scrolled would lose its place: how much narrower and shorter each may be made (narrowing a picture shortens it by its
+ * `shape`, its height over its width, at least 1), and whether any wider. Inside a box scrolled down at all, none is
+ * made wider, which can shorten what it holds by any amount, and none that wraps with others (in a wrapping row,
+ * floated or inline), or sits in a box below it that does, is made narrower, which can bring a line up after it.
+ * Inside one scrolled sideways, none is made wider (a box it centres moves what it holds back by half of it), nor
+ * narrower than it has room for. The page itself is made longer while a box is tried, so only boxes inside it count,
+ * and its own sideways scroll.
+ */
+function slackOf(copies, shape) {
+  let x = scrollX !== 0 ? 0 : Infinity;
+  let y = Infinity;
+  const wraps = (c) => {
+    const cs = getComputedStyle(c);
+    if (cs.float !== 'none' || /^inline/.test(cs.display)) return true;
+    const p = layoutParent(c);
+    const ps = p && getComputedStyle(p);
+    return !!ps && /(^|\s|-)flex$/.test(ps.display) && ps.flexWrap !== 'nowrap';
+  };
+  let down = false;
+  let side = scrollX !== 0;
+  let cramped = false;
+  for (const c of copies) {
+    // It, or a box it sits in below one scrolled down, wrapping with others: what it is in can bring a line up.
+    const below = [c];
+    let checked = 0;
+    let loose = false;
+    for (let p = c.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      if (scrolls(getComputedStyle(p))) {
+        const at = scrollOf(p);
+        if (at.x > 0) {
+          x = Math.min(x, at.toX);
+          side = true;
+        }
+        if (at.y > 0) {
+          y = Math.min(y, at.toY);
+          down = true;
+          while (!loose && checked < below.length) loose = wraps(below[checked++]);
+          if (loose) cramped = true;
+        }
+      }
+      below.push(p);
+    }
+  }
+  const n = copies.length;
+  return {
+    narrower: cramped ? 0 : Math.min(TRY, (x - 1) / n, (y - 1) / (n * shape)),
+    shorter: Math.min(TRY, (y - 1) / n),
+    wider: !down && !side
+  };
+}
+
+function scrollOf(p) {
+  const x = Math.abs(p.scrollLeft);
+  const y = p.scrollTop;
+  return { x, y, toX: p.scrollWidth - p.clientWidth - x, toY: p.scrollHeight - p.clientHeight - y };
+}
+
+/**
+ * How far a box's left and top edges move as each of the sizes a size handle writes changes it (`width`, `max-width`,
+ * `height`, `min-height`), each as a share of its growth: 0 where that edge holds, 1 where the opposite one does, ½
+ * where both move half as far; null where growing and shrinking it disagree, it is moved some other way, or the size
+ * does nothing to it. Found by trying it as a drag would show it: each size alone, on every copy a drag would change
+ * (`desc`), a little smaller and (where it can be) larger, through a sheet of the size handles' own, measured and put
+ * back in one task. So the page never paints it and no observer of the page sees it: its sheets are no element of
+ * the page and are gone again after, no transition anywhere on the page starts or stops (none is tried while one is
+ * under way; it is tried once they end), a box with a page of its own (an iframe) beside or inside it is never tried,
+ * and no place the page keeps in a scrolled box moves (the page is longer while it is tried, a box in one scrolled to
+ * near its end is not made shorter, nor wider in one scrolled down at all, and a box that is scrolled itself, or holds
+ * one that is, is not tried). Tried again only when the box, where it sits in its container, how that lays it out,
+ * the viewport or the page's revision changes; while a drag is shown, never.
+ */
+function shiftsOf(el, desc) {
+  const sel = selectorOf(desc);
+  const r0 = boxOf(el);
+  const parent = layoutParent(el);
+  const pr = parent ? boxOf(parent) : null;
+  const ps = parent ? getComputedStyle(parent) : null;
+  // While a drag shows, the box is as the drag made it: what it was tried as before stands, for the same copies alone.
+  if (spacingShown.size) return tried && tried.el === el && tried.sel === sel ? tried.out : NOTHING;
+  const copies = [...document.querySelectorAll(sel)];
+  if (!copies.includes(el) || copies.length > TRY_COPIES) return NOTHING;
+  const shape = Math.max(1, r0.height / Math.max(1, r0.width));
+  const slack = slackOf(copies, shape);
+  const key = [
+    sel,
+    bridge.revision,
+    innerWidth,
+    innerHeight,
+    r0.width,
+    r0.height,
+    pr ? [pr.width, pr.height, r0.left - pr.left, r0.top - pr.top] : '',
+    ps ? [ps.display, ps.flexDirection, ps.flexWrap, ps.justifyContent, ps.alignItems] : '',
+    // How far it could be tried: scrolled away from the end of a box it sits in, it is tried again.
+    [Math.floor(slack.narrower), Math.floor(slack.shorter), slack.wider]
+  ].join('|');
+  if (tried && tried.el === el && tried.key === key) return tried.out;
+  const keep = (out) => {
+    tried = { el, sel, key, out };
+    return out;
+  };
+  // A box with a page of its own inside it, or beside it where the box's size changes theirs, would be told of the try.
+  const framed = 'iframe,frame,object,embed';
+  for (const c of copies) {
+    const p = layoutParent(c);
+    const shares = p && /(^|\s|-)(flex|grid)$/.test(getComputedStyle(p).display);
+    const holds = (x) => !!x && Element.prototype.querySelector.call(x, framed) !== null;
+    if (holds(c) || (shares && holds(p))) return keep(NOTHING);
+  }
+  // A box scrolled itself, or holding one that is, could lose its place to any change of its size (what it holds can
+  // be sized from it, as a carousel's slides are), and so could one beside it in a row or grid they share: it is not
+  // tried while one is.
+  const scrolled = (x) => x.scrollTop !== 0 || x.scrollLeft !== 0;
+  const holdsScrolled = (x) => Array.prototype.some.call(Element.prototype.getElementsByTagName.call(x, '*'), scrolled);
+  for (const c of copies) {
+    const p = layoutParent(c);
+    const shares = p && /(^|\s|-)(flex|grid)$/.test(getComputedStyle(p).display);
+    if (scrolled(c) || holdsScrolled(shares ? p : c)) return NOTHING;
+  }
+  // A transition under way anywhere on the page (paused too) would be cut short by the try: it is tried once they end.
+  const eases = (a) => typeof CSSTransition === 'function' && a instanceof CSSTransition && a.playState !== 'finished';
+  const under = document.getAnimations().filter(eases);
+  if (under.length) {
+    const again = () => scheduleRects();
+    for (const a of under) {
+      const ends = a.finished;
+      if (awaited.has(ends)) continue;
+      awaited.add(ends);
+      ends.then(again, again);
+    }
+    return NOTHING;
+  }
+  // The page is made longer while a box is tried, by more than all its copies made shorter could take from it.
+  const roomY = TRY * (copies.length + 1) * shape;
+  const doc = document;
+  trySheet ??= new CSSStyleSheet();
+  if (!stillSheet) {
+    stillSheet = new CSSStyleSheet();
+    // As strong as the token preview's hold, which beats a part's own transitions marked important.
+    stillSheet.replaceSync(`${HOLD}{transition:none!important}html{overflow-anchor:none!important}`);
+  }
+  const cs = getComputedStyle(el);
+  const inside = (a, b) =>
+    cs.boxSizing === 'content-box'
+      ? pxOf(cs[`padding${a}`]) + pxOf(cs[`padding${b}`]) + pxOf(cs[`border${a}Width`]) + pxOf(cs[`border${b}Width`])
+      : 0;
+  const longer = roomY + innerHeight;
+  // A try's share, and whether the box changed by just what was asked (where its container squeezes or stretches it,
+  // a drag's size is not the size it shows).
+  const at = (prop, from, extra, d, across) => {
+    trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{${prop}:${Math.max(0, from + d - extra)}px!important}`);
+    const r = boxOf(el);
+    const grew = across ? r.width - r0.width : r.height - r0.height;
+    // A size that (nearly) does nothing says nothing.
+    if (Math.abs(grew) < Math.abs(d) / 4) return undefined;
+    return { share: shareOf(-(across ? r.left - r0.left : r.top - r0.top) / grew), exact: Math.abs(grew - d) <= 1 };
+  };
+  // What both ways found: nothing where neither changed it by just what was asked, so a drag would not show its size.
+  const both = (shrink, grow) => {
+    if ((shrink || grow) && !shrink?.exact && !grow?.exact) return null;
+    return agreed(shrink?.share, grow?.share);
+  };
+  // As far as the boxes it sits in leave room for, and its min width: a try too small to tell anything by is not made.
+  const fit = (room) => (room >= 4 ? -room : 0);
+  const minW = cs.minWidth === 'auto' ? 0 : capOf(cs, 'minWidth', parent ? contentWidth(parent) : null);
+  const least = minW === null || minW === Infinity ? 0 : minW + inside('Left', 'Right');
+  const narrower = fit(Math.min(slack.narrower, r0.width / 2, r0.width - least));
+  const shorter = fit(Math.min(slack.shorter, r0.height / 2));
+  try {
+    doc.adoptedStyleSheets.push(stillSheet, trySheet);
+    // Wider only where its container has room for it to be: a size handle never makes it wider than that.
+    // An auto margin gives way to it.
+    const margin = (side) => (autoMargin(el, `margin-${side}`) ? 0 : pxOf(cs[`margin${side === 'left' ? 'Left' : 'Right'}`]));
+    const wider = parent ? contentWidth(parent) - (r0.width + margin('left') + margin('right')) : 0;
+    const across = (prop) =>
+      both(
+        r0.width > 1 && narrower ? at(prop, r0.width, inside('Left', 'Right'), narrower, true) : undefined,
+        wider > 1 && slack.wider ? at(prop, r0.width, inside('Left', 'Right'), Math.min(TRY, wider), true) : undefined
+      );
+    const down = (prop) =>
+      both(
+        r0.height > 1 && shorter ? at(prop, r0.height, inside('Top', 'Bottom'), shorter, false) : undefined,
+        at(prop, r0.height, inside('Top', 'Bottom'), TRY, false)
+      );
+    // What keeps its shape as its width changes: its width alone (its picture's shape, or a ratio of its own), a ratio
+    // written with it, or neither (its container, or a min or max height, holds its height). Its content box's shape.
+    // Tried narrower and wider, as far as it can be: its shape is kept where either keeps it (a min height can stop
+    // it one way, which the corner then never goes), judged by the width the page gives it, not the one asked for.
+    const shapeBy = () => {
+      const [ex, ey] = [inside('Left', 'Right'), inside('Top', 'Bottom')];
+      const [w, h] = [r0.width - ex, r0.height - ey];
+      if (!(w > 2) || !(h > 0)) return null;
+      const ways = [
+        ...(narrower && w > 2 ? [Math.max(narrower, -w / 2)] : []),
+        ...(wider > 1 && slack.wider ? [Math.min(TRY, wider)] : [])
+      ];
+      const keeps = (more) =>
+        ways.some((d) => {
+          trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{width:${w + d}px!important${more}}`);
+          const r = boxOf(el);
+          // Where its shape would move its height less than 2px, a try cannot tell it from a height that holds.
+          const by = (h * (r.width - r0.width)) / w;
+          return Math.abs(by) >= 2 && Math.abs(r.height - r0.height - by) <= 0.5 + Math.abs(by) / 20;
+        });
+      return keeps('') ? 'width' : keeps(`;aspect-ratio:${w}/${h}!important`) ? 'ratio' : null;
+    };
+    return keep({
+      width: across('width'),
+      maxWidth: across('max-width'),
+      height: down('height'),
+      minHeight: down('min-height'),
+      shapeBy: shapeBy()
+    });
+  } finally {
+    // Back as it was, with nothing animating back: its sizes first, with transitions still held, then the sheets gone,
+    // whatever the page made reading it do.
+    try {
+      trySheet.replaceSync('');
+      boxOf(el);
+    } finally {
+      const list = doc.adoptedStyleSheets;
+      for (const x of [trySheet, stillSheet]) {
+        const i = list.lastIndexOf(x);
+        if (i >= 0) list.splice(i, 1);
+      }
+    }
+  }
+}
+
+/** What trying a box found, or nothing where the page made trying it fail: the rest of its report stands either way. */
+function triedOf(el, desc) {
+  try {
+    return shiftsOf(el, desc);
+  } catch {
+    return NOTHING;
+  }
+}
+
+/** Whether a box's height is `auto` as authored, so its content (or a min height) sizes it. */
+function autoHeight(el) {
+  try {
+    const v = el.computedStyleMap && el.computedStyleMap().get('height');
     return !!v && String(v) === 'auto';
   } catch {
     return false;
@@ -265,7 +549,7 @@ function gridCell(el, s, box, parent, ps) {
  * bounded number of its own children are read, in the pass that has just measured it. Nothing inside a box whose
  * contents the page skips (content-visibility: hidden) is read, since reading it would lay it out.
  */
-export function layoutReport(el) {
+export function layoutReport(el, desc = null) {
   const s = getComputedStyle(el);
   const box = rectOf(el);
   if (!box) return null;
@@ -312,14 +596,45 @@ export function layoutReport(el) {
     const cell = gridCell(el, s, box, parent, ps);
     if (cell) out.cell = cell;
   }
+  if (!parent) return out;
+  // For its size handles (#4896): the side that holds as its width changes (none for a grid's item, sized by its
+  // area), which way its bottom goes as its height does, whether its height is its content's (or its min height's), its
+  // min height in pixels (0 for none, null for one the page works out from something else), its max height (null for
+  // none; unknown where the page works it out from something else), and the box they size.
+  const minH = s.minHeight === 'auto' ? 0 : PX.test(s.minHeight) ? pxOf(s.minHeight) : null;
+  const maxH = s.maxHeight === 'none' ? null : PX.test(s.maxHeight) ? pxOf(s.maxHeight) : undefined;
+  // Tried on the copies a drag changes: every item of a list where a drag changes them all.
+  const reach = desc && bridge.sizeEvery ? { ...desc, items: '' } : desc;
+  const shifts = reach && typeof reach.ctx === 'string' && typeof reach.node === 'string' && !bridge.editing ? triedOf(el, reach) : NOTHING;
+  const side = (x) => (x === 0 ? 'left' : x === 1 ? 'right' : x === 0.5 ? 'center' : null);
+  const rise = (y) => (y === 0 ? 'top' : y === 0.5 ? 'middle' : null);
+  out.size = {
+    // Which side holds as each size a drag writes changes it: its width, and its max width.
+    anchor: isGrid(ps.display) ? null : side(shifts.width),
+    anchorMax: isGrid(ps.display) ? null : side(shifts.maxWidth),
+    // Which way its bottom goes as its height, and its min height, change.
+    rise: rise(shifts.height),
+    riseMin: rise(shifts.minHeight),
+    // What keeps its shape as its width changes: `width` alone, a `ratio` written with it, or null for neither.
+    shapeBy: shifts.shapeBy,
+    autoHeight: autoHeight(el),
+    minHeight: minH,
+    maxHeight: maxH ?? null,
+    unknownMaxHeight: maxH === undefined,
+    content: s.boxSizing === 'content-box'
+  };
   // A grid item's container is its grid area, whose width the page does not report: no width for it.
-  if (parent && !isGrid(ps.display)) {
+  if (!isGrid(ps.display)) {
     const basis = contentWidth(parent, ps);
-    const pct = PCT.exec(s.maxWidth);
-    const max = PX.test(s.maxWidth) ? pxOf(s.maxWidth) : pct ? (Number.parseFloat(pct[1]) / 100) * basis : null;
+    const max = capOf(s, 'maxWidth', basis);
+    const min = s.minWidth === 'auto' ? 0 : capOf(s, 'minWidth', basis);
     out.width = {
       centered: autoMargin(el, 'margin-left') && autoMargin(el, 'margin-right'),
-      max,
+      // None, or one the page works out from something it does not give (a calc() of a percentage): no limit known.
+      max: max === Infinity || max === null ? null : max,
+      unknownMax: max === null,
+      // Its min width in pixels: 0 for none, null for one the page works out from something it does not give.
+      min: min === Infinity ? 0 : min,
       content: s.boxSizing === 'content-box',
       basis
     };
@@ -384,26 +699,38 @@ export function measureSpace(vars, desc, basis) {
  * own stylesheet shows the saved change. { el (a <style>), desc, props, text, still, until, deadline, raf }
  */
 export const spacingShown = new Map();
-/** What a drag can show, by property: margins may pull in (below zero), padding, gaps and widths may not, column
+/** What a drag can show, by property: margins may pull in (below zero), padding, gaps and sizes may not, column
  *  sizes are only the fr shares a column drag writes, and a grid item's lines only those a span drag writes, as the
- *  stylesheet writes them. */
+ *  stylesheet writes them, and a shape is two whole or decimal numbers, as a corner drag writes it. */
 const LENGTH_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|\d+(\.\d+)?px|0)$/;
 const SIGNED_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|-?\d+(\.\d+)?px|0)$/;
 const TRACKS_VALUE = /^minmax\(0, \d+(\.\d+)?fr\)( minmax\(0, \d+(\.\d+)?fr\)){1,11}$/;
 /** A grid item's placement as a span drag writes it: a start line, and a span along either axis. */
 const LINE_VALUE = /^(auto|[1-9]|1[0-2])$/;
 const SPAN_VALUE = /^span ([1-9]|1[0-2])$/;
+const POSITIVE = String.raw`(\d*[1-9]\d*(\.\d+)?|\d+\.\d*[1-9]\d*)`;
+const RATIO_VALUE = new RegExp(String.raw`^${POSITIVE} ?\/ ?${POSITIVE}$`);
 const SPACING_PROPS = new Map([
-  ...['padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end', 'row-gap', 'column-gap', 'max-width'].map(
-    (p) => [p, LENGTH_VALUE]
-  ),
+  ...[
+    'padding-block-start',
+    'padding-block-end',
+    'padding-inline-start',
+    'padding-inline-end',
+    'row-gap',
+    'column-gap',
+    'max-width',
+    'width',
+    'height',
+    'min-height'
+  ].map((p) => [p, LENGTH_VALUE]),
   ['margin-block-start', SIGNED_VALUE],
   ['margin-block-end', SIGNED_VALUE],
   ['grid-template-columns', TRACKS_VALUE],
   ['grid-column-start', LINE_VALUE],
   ['grid-column-end', SPAN_VALUE],
   ['grid-row-start', SPAN_VALUE],
-  ['grid-row-end', SPAN_VALUE]
+  ['grid-row-end', SPAN_VALUE],
+  ['aspect-ratio', RATIO_VALUE]
 ]);
 export const SPACING_MEDIA = /^\((min|max)-width: \d+(\.\d+)?px\)( and \((min|max)-width: \d+(\.\d+)?px\))?$/;
 /**

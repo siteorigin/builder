@@ -23,6 +23,7 @@ import {
   previewMedia,
   restLabel,
   sameStyleValue,
+  sameWrites,
   spaceScale,
   spacingOp,
   spacingTarget,
@@ -34,29 +35,41 @@ import {
   type SpacingTarget
 } from '../lib/spacing-drag';
 import {
+  HEIGHT_MOST,
   MIN_SPLIT,
   RATIO_STOPS,
   WIDTH_STEP,
   columnBoxes,
+  cornerDragValue,
+  cornerLabel,
+  cornerReach,
   contentBox,
   edgeSpot,
   freeSpot,
   gapDecls,
   gutters,
+  heightSizeValue,
   hitHalves,
   LONG_HALF,
+  planCorner,
   planGap,
+  planSizeHeight,
+  planSizeWidth,
   planSplit,
   planWidth,
+  sameShape,
   sameSplit,
   sharesPercent,
   shownSpacing,
+  sizeDecls,
+  sizeKind,
   splitDecls,
   splitDragValue,
   splitMedia,
   widthDecls,
   widthDragValue,
   widthReach,
+  widthSizeValue,
   type HandleKind,
   type Spot,
   type SplitPlan
@@ -128,10 +141,13 @@ interface Grip {
   travelFor: (amount: number) => number;
   /** Where a drag of `travel` screen pixels along its axis gets to; null for nothing to show. */
   reach: (travel: number, zoom: number, stops: SpaceStop[], exact: boolean) => DragValue | null;
-  decls: (value: StyleValue) => Array<[string, string]>;
+  /** A corner's: where a drag of `dx` and `dy` screen pixels gets to, its shape kept unless `free` (Shift). A pointer
+   *  drags it both ways; the keyboard steps it along its axis by `reach`, its shape kept. */
+  reach2?: (dx: number, dy: number, zoom: number, exact: boolean, free: boolean) => DragValue | null;
+  decls: (v: DragValue) => Array<[string, string]>;
   media: string | null;
   /** Whether a value is what the selection already has, so saving it changes nothing. */
-  unchanged: (value: StyleValue, px: number) => boolean;
+  unchanged: (v: DragValue) => boolean;
   text: (v: DragValue) => string;
   /** A column divider's columns as they were when it was drawn. */
   split?: SplitPlan;
@@ -139,6 +155,8 @@ interface Grip {
   ops?: (value: StyleValue) => Array<{ property: string; value: StyleValue }>;
   /** The box a value would give a grid item, drawn while it is dragged there. */
   area?: (value: StyleValue) => Rect | null;
+  /** A corner whose shape Shift frees. */
+  free?: boolean;
 }
 
 interface Drag {
@@ -153,7 +171,7 @@ interface Drag {
   zoom: number;
   /** The scale as the page measured it; null until it answers (and always for a grip with none). */
   stops: SpaceStop[] | null;
-  at: { x: number; y: number; exact: boolean };
+  at: { x: number; y: number; exact: boolean; free: boolean };
   moved: boolean;
   /** What the page is showing now. */
   value: DragValue | null;
@@ -192,7 +210,8 @@ export function SpacingHandles({
   focusCanvas,
   pageBehind,
   applied,
-  avoid = []
+  avoid = [],
+  adds = []
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -201,6 +220,8 @@ export function SpacingHandles({
   box: { left: number; top: number; width: number; height: number };
   /** The visible page's size on screen, which a grip stays inside. */
   frame?: { width: number; height: number };
+  /** The centres of the Add buttons the canvas draws, on screen inside the overlay, which a size handle keeps clear of. */
+  adds?: ReadonlyArray<{ left: number; top: number }>;
   spacing: FrameSpacing;
   zoom: number;
   post: (type: string, payload?: unknown) => void;
@@ -224,7 +245,9 @@ export function SpacingHandles({
   const [focused, setFocused] = useState<string | null>(null);
   const [quiet, setQuiet] = useState(false);
   /** The drag in progress, as the readout says it: where it has got to, and whether it is exact or from the keyboard. */
-  const [live, setLive] = useState<{ id: string; text: string; was: string; exact: boolean; keyboard: boolean } | null>(null);
+  const [live, setLive] = useState<{ id: string; text: string; was: string; exact: boolean; free: boolean; keyboard: boolean } | null>(
+    null
+  );
   const hudRef = useRef<HTMLDivElement>(null);
   /** A pointed-at handle's readout stays while the pointer crosses to it (WCAG 1.4.13): leaving clears it after this. */
   const leaving = useRef(0);
@@ -278,8 +301,8 @@ export function SpacingHandles({
   const gripsFor = (t: SpacingTarget): Grip[] => {
     const out: Grip[] = [];
     // `start` is the size the handle's own side showed; it stands for the edit only when every side the edit sets showed it.
-    const stored = (property: string, start: number, alike: boolean) => (v: StyleValue, px: number) =>
-      spacingUnchanged(storedSpacing(t, scope, property), v, px, alike ? start : null);
+    const stored = (property: string, start: number, alike: boolean) => (v: DragValue) =>
+      spacingUnchanged(storedSpacing(t, scope, property), v.value, v.px, alike ? start : null);
     const st = getState().snapshot?.state;
     /** A value in words: its site style (as measured, or by name until it is) and size. */
     const said = (properties: string[], px: number, scale: Scale) =>
@@ -398,7 +421,7 @@ export function SpacingHandles({
           travelFor: (px) => (px - start) * z * h.grow,
           reach: (travel, zm, stops, exact) =>
             dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
-          decls: (v) => previewDecls(plan, v, rtl),
+          decls: (v) => previewDecls(plan, v.value, rtl),
           media: previewMedia(scope),
           unchanged: stored(
             plan.property,
@@ -478,9 +501,9 @@ export function SpacingHandles({
               const v = splitDragValue(split.shares, i, a, b, travel / (zm > 0 ? zm : 1), exact, rtl);
               return v && { value: v.value, px: 0 };
             },
-            decls: (v) => splitDecls(String(v)),
+            decls: (v) => splitDecls(String(v.value)),
             media: splitMedia(scope),
-            unchanged: (v) => sameSplit(gridTemplateShares(v), split.shares),
+            unchanged: (v) => sameSplit(gridTemplateShares(v.value), split.shares),
             text: (v) => sharesPercent(gridTemplateShares(v.value) ?? []),
             split
           },
@@ -531,7 +554,7 @@ export function SpacingHandles({
             stopsAt: spaceStops,
             travelFor: (px) => (px - start) * z,
             reach: (travel, zm, stops, exact) => dragValue(draggedSize(start, travel, zm, 1), stops, exact),
-            decls: (v) => gapDecls(plan, v),
+            decls: (v) => gapDecls(plan, v.value),
             media: previewMedia(scope),
             unchanged: stored(
               plan.property,
@@ -589,9 +612,9 @@ export function SpacingHandles({
             travelFor: (px) => ((px - wr.start) * z * grow) / 2,
             // Centred: both edges move, so the width changes twice as far as the pointer goes.
             reach: (travel, zm, stops, exact) => widthDragValue(draggedSize(wr.start, travel * 2, zm, grow), stops, exact, wr),
-            decls: widthDecls,
+            decls: (v) => widthDecls(v.value),
             media: previewMedia(scope),
-            unchanged: (v) => sameStyleValue(storedSpacing(t, scope, width.property), v),
+            unchanged: (v) => sameStyleValue(storedSpacing(t, scope, width.property), v.value),
             text: dragLabel
           },
           // On its edge, kept on the page so the whole target can be reached.
@@ -678,6 +701,166 @@ export function SpacingHandles({
           : { along: 'y', from: box.top - 2 * GRIP_HALF, to: box.top + box.height + 2 * GRIP_HALF }
       );
     }
+    // Sizes (#4896): the width by the edge that moves, the height by the bottom edge, and an image's size by its
+    // bottom corner on the side that moves. Each slides along its edge past what is in its way, an edge's out past the
+    // box's corners where the box is too short (or narrow) for it beside the padding handles, its whole target on the
+    // page. A centred box's width is the centred handles', but its corner is its own.
+    const kind = sizeKind(state, t);
+    const sizeW = planSizeWidth(state, t, scope, shown, layout, edges, kind);
+    const sizeH = planSizeHeight(state, t, scope, shown, layout, edges);
+    const corner = planCorner(
+      state,
+      t,
+      scope,
+      shown,
+      layout,
+      edges,
+      kind,
+      planSizeWidth(state, t, scope, shown, layout, edges, kind, { corner: true })
+    );
+    const onPageX = (x: number) => (frame ? Math.max(GRIP_HALF, Math.min(x, frame.width - GRIP_HALF)) : x);
+    const onPage = (along: 'x' | 'y', from: number, to: number, half: number) => {
+      const size = along === 'x' ? frame?.width : frame?.height;
+      return size === undefined ? { along, from, to } : { along, from: Math.max(from, half), to: Math.min(to, size - half) };
+    };
+    const bottom = box.top + box.height;
+    /** Whole-pixel steps up to `most`, and `most` itself: where the keyboard steps a size. */
+    const sizeStops = (most: number, from = 0) => [
+      ...new Set([...Array.from({ length: Math.floor(most / WIDTH_STEP) + 1 }, (_, k) => k * WIDTH_STEP), most].filter((v) => v >= from))
+    ];
+    if (sizeW) {
+      const grow = sizeW.side === 'right' ? 1 : -1;
+      const edgeX = sizeW.side === 'right' ? box.left + box.width : box.left;
+      const measure = sizeW.property === 'maxWidth';
+      put(
+        {
+          id: `layout-size-width-${sizeW.side}`,
+          kind: 'size',
+          label: sizeW.label,
+          where: `${sizeW.side} edge`,
+          property: sizeW.property,
+          axis: 'x',
+          // A box its container centres moves both edges: each is marked.
+          bands: (sizeW.factor === 2 ? [box.left, box.left + box.width] : [edgeX]).map((x) => ({
+            left: x,
+            top: box.top,
+            width: 0,
+            height: box.height
+          })),
+          scale: measure ? 'width' : null,
+          start: sizeW.start,
+          rest: said([sizeW.property], sizeW.start, 'width'),
+          dir: grow,
+          now: Math.round(sizeW.start),
+          least: sizeW.least,
+          most: Math.round(sizeW.most),
+          amount: sizeW.start,
+          // A max width's page-width styles too, as the centred handles step through them, from its min width up.
+          stopsAt: (stops) =>
+            [...new Set([...(measure ? spaceScale(stops).map((x) => x.px) : []), sizeW.least, ...sizeStops(sizeW.most, sizeW.least)])]
+              .filter((v) => v >= sizeW.least && v <= sizeW.most)
+              .sort((m, n) => m - n),
+          travelFor: (px) => ((px - sizeW.start) * z * grow) / sizeW.factor,
+          reach: (travel, zm, stops, exact) =>
+            widthSizeValue(sizeW, draggedSize(sizeW.start, travel * sizeW.factor, zm, grow), stops, exact),
+          decls: (v) => sizeDecls(sizeW.property, v),
+          media: previewMedia(scope),
+          unchanged: stored(sizeW.property, sizeW.start, true),
+          text: dragLabel
+        },
+        { x: onPageX(edgeX), y: box.top + Math.min(box.height / 4, 40) },
+        onPage('y', box.top - 2 * LONG_HALF, bottom + 2 * LONG_HALF, LONG_HALF)
+      );
+    }
+    if (sizeH) {
+      put(
+        {
+          id: 'layout-size-height-bottom',
+          kind: 'size',
+          label: sizeH.label,
+          where: 'bottom edge',
+          property: sizeH.property,
+          axis: 'y',
+          bands: [{ left: box.left, top: bottom, width: box.width, height: 0 }],
+          scale: null,
+          start: sizeH.start,
+          rest: said([sizeH.property], sizeH.start, 'space'),
+          dir: 1,
+          now: Math.round(sizeH.start),
+          least: Math.round(sizeH.floor ?? (sizeH.property === 'height' ? 1 : 0)),
+          most: Math.round(Math.max(sizeH.start, HEIGHT_MOST)),
+          amount: sizeH.start,
+          stopsAt: () => sizeStops(Math.max(sizeH.start, HEIGHT_MOST), sizeH.floor ?? (sizeH.property === 'height' ? 1 : 0)),
+          // A box its container centres top to bottom moves both edges: the bottom half as far as it grows.
+          travelFor: (px) => ((px - sizeH.start) * z) / sizeH.factor,
+          reach: (travel, zm, _stops, exact) => heightSizeValue(sizeH, draggedSize(sizeH.start, travel * sizeH.factor, zm, 1), exact),
+          decls: (v) => sizeDecls(sizeH.property, v),
+          media: previewMedia(scope),
+          unchanged: stored(sizeH.property, sizeH.start, true),
+          text: dragLabel
+        },
+        // A quarter along from its left, clear of a corner and of an Add button three quarters along.
+        { x: box.left + box.width / 4, y: inside(bottom, bottom, frame?.height) },
+        onPage('x', box.left - 2 * LONG_HALF, box.left + box.width + 2 * LONG_HALF, LONG_HALF)
+      );
+    }
+    if (corner) {
+      const { side, factor, property } = corner.width;
+      const grow = side === 'right' ? 1 : -1;
+      const { w: w0, h: h0 } = corner.start;
+      const cx = side === 'right' ? box.left + box.width : box.left;
+      const at = { x: onPageX(cx), y: inside(bottom, bottom, frame?.height) };
+      const same = (prop: string, value: StyleValue, px: number, from: number) =>
+        spacingUnchanged(storedSpacing(t, scope, prop), value, px, from);
+      put(
+        {
+          id: `layout-size-corner-${side}`,
+          kind: 'corner',
+          label: 'Size',
+          where: `bottom ${side} corner`,
+          property,
+          axis: 'x',
+          bands: [
+            { left: cx, top: box.top, width: 0, height: box.height },
+            { left: box.left, top: bottom, width: box.width, height: 0 }
+          ],
+          scale: null,
+          start: w0,
+          rest: cornerLabel({ value: '', px: w0, height: h0 }),
+          dir: grow,
+          now: Math.round(w0),
+          least: corner.least,
+          most: corner.most,
+          amount: w0,
+          stopsAt: () => [...new Set([corner.least, ...sizeStops(corner.most, corner.least)])].sort((m, n) => m - n),
+          travelFor: (px) => ((px - w0) * z * grow) / factor,
+          // From the keyboard its shape is kept: the width steps, and the height follows.
+          reach: (travel, zm, _stops, exact) => {
+            const w = draggedSize(w0, travel * factor, zm, grow);
+            return cornerDragValue(corner, w, (w * h0) / w0, exact, false);
+          },
+          reach2: (dx, dy, zm, exact, free) => {
+            const r = cornerReach(corner, dx, dy, zm, free);
+            return cornerDragValue(corner, r.w, r.h, exact, free);
+          },
+          decls: (v) => sizeDecls(property, v),
+          media: previewMedia(scope),
+          // A shape left unset is unchanged where the size keeps the shape it showed.
+          unchanged: (v) =>
+            same(property, v.value, v.px, w0) &&
+            (v.also ?? []).every((a) => {
+              if (a.property === 'height') return same('height', a.value, v.height ?? 0, h0);
+              return sameShape(a.value, shownSpacing(state, t, shown, [a.property]), w0 / h0);
+            }),
+          text: cornerLabel,
+          free: corner.free !== null
+        },
+        at,
+        // On the corner; failing that, just along either edge from it.
+        onPage('y', bottom - 2 * GRIP_HALF, bottom + 2 * GRIP_HALF, GRIP_HALF),
+        [{ prefer: at, slide: onPage('x', cx - 2 * GRIP_HALF, cx + 2 * GRIP_HALF, GRIP_HALF) }]
+      );
+    }
     // The handle being dragged goes first, where it is shown: across its drag where it was pressed, along it where its
     // gutter or edge is now (a divider stepped from the keyboard moves along the box's top). Padding and margin keep
     // clear of it, then the rest, in order (dividers, gaps, widths).
@@ -689,7 +872,13 @@ export function SpacingHandles({
       const was = held.axis === 'x' ? held.at.y : held.at.x;
       const { slide } = [mine, ...(mine.also ?? [])].find((o) => was >= o.slide.from && was <= o.slide.to) ?? mine;
       const keep = (v: number) => Math.max(slide.from, Math.min(v, slide.to));
-      heldAt = held.axis === 'x' ? { x: mine.prefer.x, y: keep(held.at.y) } : { x: keep(held.at.x), y: mine.prefer.y };
+      // A corner goes with its corner, both ways.
+      heldAt =
+        held.kind === 'corner'
+          ? { ...mine.prefer }
+          : held.axis === 'x'
+            ? { x: mine.prefer.x, y: keep(held.at.y) }
+            : { x: keep(held.at.x), y: mine.prefer.y };
     }
     const reserved = heldLayout(heldAt);
     placeSpacing(reserved);
@@ -699,6 +888,8 @@ export function SpacingHandles({
       ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))
     ];
     if (mine && heldAt) out.push({ ...mine.grip, at: heldAt });
+    // The canvas's Add buttons are drawn over the handles, so a size handle keeps clear of them too.
+    const addSpots = adds.map((a): Spot => ({ x: a.left, y: a.top, axis: 'x', kind: 'add' }));
     for (const w of wanted) {
       if (w === mine) continue;
       const options = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])];
@@ -707,8 +898,12 @@ export function SpacingHandles({
           (got, o) => got ?? freeSpot(taken, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
           null
         );
-      // Clear of the selection's Add buttons where there is room, and under one rather than not at all.
-      const at = first(placed) ?? first(placed.filter((p) => p.kind !== 'add'));
+      // A size handle keeps clear of every Add button the canvas draws over it; the rest keep clear of the selection's
+      // own where there is room, and sit under one rather than not at all.
+      const at =
+        w.grip.kind === 'size' || w.grip.kind === 'corner'
+          ? first([...placed, ...addSpots])
+          : (first(placed) ?? first(placed.filter((p) => p.kind !== 'add')));
       if (!at) continue;
       placed.push(at);
       out.push({ ...w.grip, at: { x: at.x, y: at.y } });
@@ -744,7 +939,9 @@ export function SpacingHandles({
   /** Note whether the pointer has gone far enough to be a drag; its travel along the handle's axis. */
   const advance = (d: Drag): number => {
     const travel = d.grip.axis === 'y' ? d.at.y - d.y : d.at.x - d.x;
-    if (Math.abs(travel) >= DRAG_START) d.moved = true;
+    // A corner moves either way.
+    const far = d.grip.reach2 && !d.keyboard ? Math.max(Math.abs(d.at.x - d.x), Math.abs(d.at.y - d.y)) : Math.abs(travel);
+    if (far >= DRAG_START) d.moved = true;
     return travel;
   };
 
@@ -753,7 +950,11 @@ export function SpacingHandles({
     const travel = advance(d);
     // Snapped values wait for the page to say how large its site styles are.
     if (!d.moved || (!d.stops && !d.at.exact)) return false;
-    const v = d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact);
+    // A corner dragged by the pointer follows it both ways; from the keyboard it steps along its axis.
+    const v =
+      d.grip.reach2 && !d.keyboard
+        ? d.grip.reach2(d.at.x - d.x, d.at.y - d.y, d.zoom, d.at.exact, d.at.free)
+        : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact);
     if (!v) {
       // Nowhere this drag can go (a column with no share left): the page goes back, and a release saves nothing.
       if (d.value && !d.value.keep) post('spacingPreview', { drag: d.id, clear: true });
@@ -761,10 +962,10 @@ export function SpacingHandles({
       return false;
     }
     // Preview shows the page as saved: a drag let go just before it shows nothing there.
-    if ((!d.value || !!d.value.keep !== !!v.keep || !sameStyleValue(d.value.value, v.value)) && getState().mode === 'edit')
+    if ((!d.value || !!d.value.keep !== !!v.keep || !sameWrites(d.value, v)) && getState().mode === 'edit')
       post(
         'spacingPreview',
-        v.keep ? { drag: d.id, clear: true } : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v.value) }
+        v.keep ? { drag: d.id, clear: true } : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v) }
       );
     d.value = v;
     return true;
@@ -775,7 +976,8 @@ export function SpacingHandles({
     const d = drag.current;
     if (!d) return;
     // "Was" is the value when the drag began: the handles' own words follow the page as the preview changes it.
-    const say = (text: string) => setLive({ id: d.grip.id, text, was: d.grip.rest, exact: d.at.exact, keyboard: d.keyboard });
+    const say = (text: string) =>
+      setLive({ id: d.grip.id, text, was: d.grip.rest, exact: d.at.exact, free: d.at.free && !!d.grip.free, keyboard: d.keyboard });
     // A value that leaves the box as it is (a max width dragged out past its container) reads as what it shows.
     if (place(d)) say(d.value!.keep ? d.grip.rest : d.grip.text(d.value!));
     // Somewhere it cannot go: the HUD says nothing will be saved, as the page shows.
@@ -814,7 +1016,7 @@ export function SpacingHandles({
     const { property } = d.grip;
     const v = d.value;
     // A click, or a drag that ends on what is saved already, changes nothing.
-    if (!d.moved || !v || v.keep || d.grip.unchanged(v.value, v.px) || getState().snapshot?.workspaceKey !== d.opening) return clear();
+    if (!d.moved || !v || v.keep || d.grip.unchanged(v) || getState().snapshot?.workspaceKey !== d.opening) return clear();
     // Dragged from spacing the page measured before a save it had not shown yet: the value was read from the old page.
     if (d.behind || pageBehind()) return clear();
     try {
@@ -824,7 +1026,9 @@ export function SpacingHandles({
       const label = st
         ? forLabel(st, `Set ${d.grip.label.toLowerCase()}`, refTo(owner, nodeId), partName(st, owner, nodeId, partId))
         : `Set ${d.grip.label.toLowerCase()}`;
-      const writes = d.grip.ops ? d.grip.ops(v.value) : [{ property, value: v.value }];
+      // A grid item's start edge sets its start and span, and a corner's other style (a height or a shape) goes with
+      // it: one edit, which one Undo takes back.
+      const writes = d.grip.ops ? d.grip.ops(v.value) : [{ property, value: v.value }, ...(v.also ?? [])];
       if (!writes.length) return clear();
       const r = await commitOps(
         writes.map((w) => spacingOp(d.target, d.scope, w.property, w.value)),
@@ -857,7 +1061,7 @@ export function SpacingHandles({
     const move = (ev: PointerEvent) => {
       const d = drag.current;
       if (d?.pointer !== ev.pointerId) return;
-      d.at = { x: ev.clientX, y: ev.clientY, exact: ev.altKey };
+      d.at = { x: ev.clientX, y: ev.clientY, exact: ev.altKey, free: ev.shiftKey };
       if (!d.raf)
         d.raf = requestAnimationFrame(() => {
           d.raf = 0;
@@ -867,7 +1071,7 @@ export function SpacingHandles({
     const up = (ev: PointerEvent) => {
       const d = drag.current;
       if (d?.pointer !== ev.pointerId) return;
-      d.at = { x: ev.clientX, y: ev.clientY, exact: ev.altKey };
+      d.at = { x: ev.clientX, y: ev.clientY, exact: ev.altKey, free: ev.shiftKey };
       release();
       // Followed as a save from here, so closing the project or saving waits for it.
       trackApply(finish(d).then(() => ({ ok: true })));
@@ -885,6 +1089,11 @@ export function SpacingHandles({
       } else if (ev.key === 'Alt' && d.at.exact !== (ev.type === 'keydown')) {
         // Holding or letting go of Alt switches between exact values and the snapped ones where the pointer is.
         d.at = { ...d.at, exact: ev.type === 'keydown' };
+        update();
+      } else if (ev.key === 'Shift' && d.at.free !== ev.shiftKey) {
+        // Holding or letting go of Shift frees a corner's shape, or locks it again, where the pointer is (held while
+        // either Shift key is).
+        d.at = { ...d.at, free: ev.shiftKey };
         update();
       }
     };
@@ -915,7 +1124,7 @@ export function SpacingHandles({
       y: e.clientY,
       zoom,
       stops: grip.scale ? current(grip.scale) : [],
-      at: { x: e.clientX, y: e.clientY, exact: e.altKey },
+      at: { x: e.clientX, y: e.clientY, exact: e.altKey, free: e.shiftKey },
       moved: false,
       value: null,
       raf: 0,
@@ -936,7 +1145,7 @@ export function SpacingHandles({
       });
     onDragging(true);
     // Until it moves, the readout says what the box has now, by its site style's name where it has one.
-    setLive({ id: grip.id, text: grip.rest, was: grip.rest, exact: e.altKey, keyboard: false });
+    setLive({ id: grip.id, text: grip.rest, was: grip.rest, exact: e.altKey, free: e.shiftKey && !!grip.free, keyboard: false });
   };
 
   /**
@@ -962,7 +1171,7 @@ export function SpacingHandles({
       y: grip.at.y,
       zoom,
       stops: grip.scale ? current(grip.scale) : [],
-      at: { x: grip.at.x, y: grip.at.y, exact: false },
+      at: { x: grip.at.x, y: grip.at.y, exact: false, free: false },
       // Changed only once a key has moved it: a key that goes nowhere leaves nothing to save.
       moved: false,
       value: null,
@@ -1010,8 +1219,10 @@ export function SpacingHandles({
     const unit = split ? 0.01 : 1;
     // Where it can go: a divider keeps each column a share; a max width stays within its container; padding and gaps
     // stop at none; a margin can go below none in exact pixels, as a drag can. Exact steps go past the largest style.
-    const lo = split ? MIN_SPLIT : g.kind === 'margin' && exact ? -Infinity : 0;
-    const hi = split ? 1 - MIN_SPLIT : g.kind === 'width' ? g.most : exact ? Infinity : Math.max(g.most, g.amount);
+    // A width, and a size, keep within what their container gives them (a height within a tall screen's).
+    const bounded = g.kind === 'width' || g.kind === 'size' || g.kind === 'corner';
+    const lo = split ? MIN_SPLIT : bounded ? g.least : g.kind === 'margin' && exact ? -Infinity : 0;
+    const hi = split ? 1 - MIN_SPLIT : bounded ? g.most : exact ? Infinity : Math.max(g.most, g.amount);
     const ends = times === Infinity;
     // A step is placed where the pointer would put it, so the drag's own rules (a width's magnet, a split's rounding)
     // decide what is shown and saved, as they do for a drag. An end goes straight there, whichever way the value is
@@ -1025,12 +1236,14 @@ export function SpacingHandles({
       ? way > 0
         ? split
           ? 1 - MIN_SPLIT
-          : g.kind === 'width'
+          : bounded
             ? g.most
             : Math.max(...list)
         : split
           ? MIN_SPLIT
-          : 0
+          : bounded
+            ? g.least
+            : 0
       : null;
     for (let n = 0; n < (ends ? 0 : times); n++) {
       // The candidates that way, nearest first; the first the drag's rules do not pull back is taken.
@@ -1046,14 +1259,18 @@ export function SpacingHandles({
     }
     // A width's end is its container's width: a page-width style where one fills it, else that many whole pixels
     // (not rounded to a width step).
-    const endExact = ends && g.kind === 'width' && target !== null ? !g.reach(g.travelFor(target), d.zoom, stops, false)?.stop : exactly;
+    const endExact = ends && bounded && target !== null ? !g.reach(g.travelFor(target), d.zoom, stops, false)?.stop : exactly;
     // An end that would save what is set already (compared as a setting, so a pixel size the largest style matches
-    // is still bound to that style) changes nothing.
+    // is still bound to that style) changes nothing. One that leaves the box as it is goes there only to take back a
+    // change still pending.
     const ended = ends && target !== null ? g.reach(g.travelFor(target), d.zoom, stops, endExact) : null;
     const same =
       !!ended &&
-      (ended.keep ||
-        (d.value ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep : g.unchanged(ended.value, ended.px)));
+      (ended.keep
+        ? !d.value || !!d.value.keep
+        : d.value
+          ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep
+          : g.unchanged(ended));
     // Nowhere to go: a session this key began is let go at once, so the pointer can still take the handle.
     if (target === null || same) {
       if (!d.moved) release();
@@ -1062,7 +1279,7 @@ export function SpacingHandles({
     const travel = g.travelFor(target);
     d.moved = true;
     const ex = ends ? endExact : exactly;
-    d.at = g.axis === 'y' ? { x: d.x, y: d.y + travel, exact: ex } : { x: d.x + travel, y: d.y, exact: ex };
+    d.at = g.axis === 'y' ? { x: d.x, y: d.y + travel, exact: ex, free: false } : { x: d.x + travel, y: d.y, exact: ex, free: false };
     update();
   };
 
@@ -1259,6 +1476,10 @@ export function SpacingHandles({
       'gap y': [rightOfBox, leftOfBox, overBox, underBox, right, left],
       'width left': [leftOfBox, overBox, underBox, below],
       'width right': [rightOfBox, overBox, underBox, below],
+      'size left': [leftOfBox, overBox, underBox, below],
+      'size right': [rightOfBox, overBox, underBox, below],
+      'size bottom': [underBox, right, left, overBox],
+      'corner bottom': [underBox, below, right, left, overBox],
       split: [overBox, underBox, below],
       'span left': [leftOfBox, overBox, underBox, below],
       'span right': [rightOfBox, overBox, underBox, below],
@@ -1354,7 +1575,16 @@ export function SpacingHandles({
               }
               aria-valuetext={keyed ? live!.text : g.rest}
               onPointerDown={(e) => begin(e, g)}
-              aria-describedby={descId + (g.kind === 'split' || g.kind === 'span' ? g.kind : 'value')}
+              aria-describedby={
+                descId +
+                (g.kind === 'split' || g.kind === 'span'
+                  ? g.kind
+                  : g.kind === 'corner'
+                    ? 'corner'
+                    : g.kind === 'size' && !g.scale
+                      ? 'size'
+                      : 'value')
+              }
               onPointerEnter={() => {
                 stay();
                 setHot(g.id);
@@ -1382,6 +1612,13 @@ export function SpacingHandles({
           Left and right arrow keys move the divider to the next clean split, {altName} with an arrow by one percent. Enter saves, Escape
           cancels.
         </span>
+        <span id={`${descId}size`} hidden>
+          Arrow keys step by {WIDTH_STEP} pixels, {altName} with an arrow by one pixel. Enter saves, Escape cancels.
+        </span>
+        <span id={`${descId}corner`} hidden>
+          Arrow keys step the width by {WIDTH_STEP} pixels and keep the shape, {altName} with an arrow by one pixel. Enter saves, Escape
+          cancels.
+        </span>
       </div>
       {active && hudPlace && (
         <div
@@ -1400,11 +1637,22 @@ export function SpacingHandles({
             <span className="val">{live ? live.text : active.rest}</span>
             {moved && <span className="was">was {live!.was}</span>}
           </span>
-          {live && !live.keyboard && (active.scale || active.kind === 'split') && (
-            <span className={`hint${live.exact ? ' on' : ''}`}>
+          {live && !live.keyboard && (
+            <span className={`hint${live.exact || live.free ? ' on' : ''}`}>
+              {/* A corner whose shape Shift frees says so first. */}
+              {active.free &&
+                (live.free ? (
+                  'Any shape, '
+                ) : (
+                  <>
+                    <kbd>Shift</kbd> for any shape,{' '}
+                  </>
+                ))}
               {live.exact ? (
                 active.kind === 'split' ? (
                   'Any split'
+                ) : active.free ? (
+                  'exact pixels'
                 ) : (
                   'Exact pixels'
                 )

@@ -3,7 +3,9 @@ import { registerCanvasSurface } from '../lib/canvas-capture';
 import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { spacingTarget } from '../lib/spacing-drag';
+import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
 import {
@@ -2382,6 +2384,8 @@ export function Canvas() {
     post('track', {
       selected: descFor(s.selection),
       ...(part ? { part } : {}),
+      // A size handle's drag on a list's item changes every item, unless that item alone is chosen: the page tries it so.
+      ...(s.selection && spacingTarget(st, s.selection, chosenReach)?.everyItem ? { sizeEvery: true } : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -2460,9 +2464,11 @@ export function Canvas() {
   // Keep the bridge in sync with selection, hover and document revisions. Asked again when Site styles opens or closes,
   // or Edit and Preview change places, so the page reports afresh what the canvas can draw again (an insertion's
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
+  // And when the style reach chosen for a list's item changes, which a size handle's drag on it follows.
+  const reachV = useSyncExternalStore(subscribeReach, reachVersion);
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown, pinsTracked, pinsWhere]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown, pinsTracked, pinsWhere, reachV]); // eslint-disable-line react-hooks/exhaustive-deps
   // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
   // what else follows it follows it here, once the update that changed it is done.
   const readyNow = useRef(ready);
@@ -5520,6 +5526,7 @@ export function Canvas() {
                   desc={spaceDesc!}
                   box={toBox(rects.selected[0])}
                   frame={{ width: viewport * z, height: frameH * z }}
+                  adds={placedAdds.map((a) => a.at)}
                   spacing={spacing!}
                   zoom={z}
                   post={post}

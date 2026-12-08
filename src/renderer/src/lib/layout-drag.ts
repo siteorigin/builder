@@ -3,6 +3,7 @@
  * each handle sits on the selected box, which style it writes, and the value a drag reaches. Pure, for the canvas
  * overlay to drive.
  */
+import { parseRatioPair } from '@shared/ratio';
 import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, cascadeStyles, gridTemplateShares, styleToCss, tokenVar, type StyleLayer } from '@shared/styles';
 import { designLayers } from '@shared/variants';
@@ -320,20 +321,32 @@ export function widthReach(layout: FrameLayout, edges: BoxEdges): { start: numbe
  * only by a drag out to the container's edge: short of it, the box would not show the width it saves. Past the
  * container's width with no narrower max width to lift, it leaves the box as it is.
  */
-export function widthDragValue(px: number, stops: SpaceStop[], exact: boolean, reach: { most: number; max: number | null }): DragValue {
+export function widthDragValue(
+  px: number,
+  stops: SpaceStop[],
+  exact: boolean,
+  reach: { most: number; max: number | null; least?: number }
+): DragValue {
   const { most, max } = reach;
+  // A min width holds it no narrower than that: no style narrower is taken.
+  const least = Math.min(most, reach.least ?? 0);
   const raw = finite(px) ? px : 0;
-  const v = Math.min(most, Math.max(0, raw));
+  const v = Math.min(most, Math.max(least, raw));
   if (raw >= most - 0.5 && (max === null || max >= most - 0.5)) return { value: '', px: max ?? most, keep: true };
+  // At its min width it is that width, whole: no style wider is snapped to.
+  if (least > 0 && v <= least + 0.5) {
+    const whole = Math.ceil(least - 1e-6);
+    return { value: `${whole}px`, px: whole };
+  }
   if (exact) {
-    const whole = Math.round(v);
+    const whole = Math.max(Math.ceil(least - 1e-6), Math.round(v));
     return { value: whole === 0 ? '0' : `${whole}px`, px: whole };
   }
   let best: SpaceStop | null = null;
   let gap = WIDTH_MAGNET;
   const atEdge = v >= most - 0.5;
   for (const s of spaceScale(stops)) {
-    const d = s.px >= most - 0.5 ? (atEdge ? 0 : Infinity) : Math.abs(s.px - v);
+    const d = s.px < least - 1e-6 ? Infinity : s.px >= most - 0.5 ? (atEdge ? 0 : Infinity) : Math.abs(s.px - v);
     if (d < gap) {
       best = s;
       gap = d;
@@ -341,11 +354,423 @@ export function widthDragValue(px: number, stops: SpaceStop[], exact: boolean, r
   }
   if (best) return { value: { token: best.token }, px: best.px, stop: best };
   const step = Math.round(v / WIDTH_STEP) * WIDTH_STEP;
-  const whole = step > most ? Math.floor(most) : step;
+  const whole = step > most ? Math.floor(most) : step < least ? Math.ceil(least - 1e-6) : step;
   return { value: whole === 0 ? '0' : `${whole}px`, px: whole };
 }
 
 export const widthDecls = (value: StyleValue): Array<[string, string]> => [['max-width', cssOf(value)]];
+
+// ---------------------------------------------------------------------------
+// Sizes: an edge's width or height, an image's corner (#4896)
+// ---------------------------------------------------------------------------
+
+/** What a size handle writes. */
+export type SizeProperty = 'width' | 'maxWidth' | 'height' | 'minHeight' | 'aspectRatio';
+const SIZE_CSS: Record<SizeProperty, string> = {
+  width: 'width',
+  maxWidth: 'max-width',
+  height: 'height',
+  minHeight: 'min-height',
+  aspectRatio: 'aspect-ratio'
+};
+/** The CSS properties Custom CSS can set each one with: its own name and its logical one. */
+const SIZE_NAMES: Record<SizeProperty, string[]> = {
+  width: ['width', 'inline-size'],
+  maxWidth: ['max-width', 'max-inline-size'],
+  height: ['height', 'block-size'],
+  minHeight: ['min-height', 'min-block-size'],
+  aspectRatio: ['aspect-ratio']
+};
+/** The keyboard's largest height step: a tall screen. A drag goes as far as the pointer takes it. */
+export const HEIGHT_MOST = 1200;
+/** Within this share of a common shape, a corner dragged free takes the shape (Alt or Option for any). */
+export const SHAPE_MAGNET = 0.06;
+/** The shapes a free corner snaps to, as the Aspect ratio style writes and names them. */
+export const SHAPES: ReadonlyArray<{ value: string; label: string; ratio: number }> = [
+  { value: '16/9', label: '16:9', ratio: 16 / 9 },
+  { value: '4/3', label: '4:3', ratio: 4 / 3 },
+  { value: '1/1', label: 'Square', ratio: 1 },
+  { value: '3/4', label: 'Portrait 3:4', ratio: 3 / 4 }
+];
+
+/** What a selection is to its size handles: an image has a corner as well as edges. A figure's box holds its caption
+ *  too, so its shape is not its picture's: its picture, selected, has the corner. */
+export type SizeKind = 'image' | 'other';
+
+/** The node a target's styles are on: the placement's own, or its part in the component's design. */
+export function sizeKind(state: ProjectState, target: SpacingTarget): SizeKind {
+  const tree = treeFor(state, target.owner);
+  let node = tree?.nodes[target.nodeId];
+  if (target.partId && node?.kind === 'instance') {
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    const part = def && Object.hasOwn(def.parts, target.partId) ? def.parts[target.partId] : undefined;
+    const id = part?.nodeId ?? (target.partId === 'root' ? def?.tree?.rootIds[0] : undefined);
+    node = id ? def?.tree?.nodes[id] : undefined;
+  } else if (target.partId) node = undefined;
+  return node?.kind === 'image' ? 'image' : 'other';
+}
+
+/** A stored size that sets one, rather than leaving it to the box's container or content. */
+const setsSize = (v: StyleValue | undefined) =>
+  v !== undefined && v !== '' && !(typeof v === 'string' && ['fill', 'fit', 'auto', 'none'].includes(v));
+/** A stored size that is a share of its container's width, in pixels of `basis`, or null for one in other terms. */
+const shareSize = (v: StyleValue | undefined, basis: number) =>
+  typeof v === 'string' && /^\d+(\.\d+)?%$/.test(v.trim()) ? (Number.parseFloat(v) / 100) * basis : null;
+/** A stored size in pixels, or null for one in other terms (a site style, a percentage, a keyword). */
+const pxSize = (v: StyleValue | undefined) => (typeof v === 'string' && /^\d+(\.\d+)?px$/.test(v.trim()) ? Number.parseFloat(v) : null);
+
+/**
+ * Whether a size can be written at `scope` and show at the size the canvas shows: offered, with nothing set that would
+ * keep it where it is (a value of the size shown under a change for All sizes, a container width's, Custom CSS, or a
+ * card's own for a change to every card).
+ */
+function writable(target: SpacingTarget, scope: ResponsiveScope, shown: Size, property: SizeProperty): boolean {
+  if (!target.offered.includes(property)) return false;
+  const names = SIZE_NAMES[property];
+  if (beaten(target.styles, scope, shown, property, null, property, names)) return false;
+  return !(
+    target.everyItem &&
+    target.items &&
+    Object.values(target.items).some((own) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, property, null, names)))
+  );
+}
+
+/** What a width edge (and a corner) writes, which edge moves, and how far it can go. */
+export interface WidthSizePlan {
+  property: 'width' | 'maxWidth';
+  label: string;
+  /** The edge that moves; with `factor` 2 both do (a box its container centres), each half as far as it grows. */
+  side: 'left' | 'right';
+  factor: 1 | 2;
+  /** Its width when the press began and the most a drag reaches, in the box the property sizes (its content box,
+   *  unless it sizes its border box): its container's width, or a max width that holds it narrower. */
+  start: number;
+  most: number;
+  /** The least a drag reaches: its min width (one the page works out from something else, as wide as it is now). */
+  least: number;
+  /** Its max width now, in pixels (null for none), for a max width dragged out past its container. */
+  max: number | null;
+}
+
+/**
+ * Where a selection's width can be dragged by one edge: not a grid's item, nor (for an edge, not a corner) a box the
+ * centred max width handles drag already, with a side its container keeps where it is (or a centre it keeps). An
+ * image writes its width, so the theme's cap keeps it inside a phone's column, unless a fixed max width of its own
+ * holds it narrower (a percentage one stays, as the theme's does); a box that fills its container or is held by its
+ * max width writes the max width, so it still narrows with a phone's column; any other (sized to its content, or by a
+ * width of its own) writes its width. Where the max width cannot be written here (one for a wider screen keeps it), the
+ * width is, below the cap. Null where neither is offered here, or something set would keep it where it is.
+ */
+export function planSizeWidth(
+  state: ProjectState,
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null,
+  edges: BoxEdges,
+  kind: SizeKind,
+  { corner = false }: { corner?: boolean } = {}
+): WidthSizePlan | null {
+  if (scope !== 'base' && scope !== shown) return null;
+  const w = layout?.width;
+  const size = layout?.size;
+  if (!layout || !w || !size || !(size.anchor || size.anchorMax)) return null;
+  if (!corner && planWidth(target, scope, shown, layout) && widthReach(layout, edges)) return null;
+  const { padding: p, border: b } = edges;
+  const extra = w.content ? p.left + p.right + b.left + b.right : 0;
+  const start = layout.box.width - extra;
+  const capped = w.max !== null && Math.abs(start - w.max) < 1;
+  const fills = Math.abs(start - (w.basis - extra)) < 1;
+  const width = shownSpacing(state, target, shown, ['width']);
+  const cap = shownSpacing(state, target, shown, ['maxWidth']);
+  const fixedCap = setsSize(cap) && !(typeof cap === 'string' && cap.trim().endsWith('%'));
+  const measure = kind === 'image' ? fixedCap && capped : !setsSize(width) && (capped || fills) && target.offered.includes('maxWidth');
+  const property = measure && writable(target, scope, shown, 'maxWidth') ? 'maxWidth' : 'width';
+  if (!writable(target, scope, shown, property)) return null;
+  // The side that holds as the page lays out the size this drag writes.
+  const anchor = property === 'maxWidth' ? size.anchorMax : size.anchor;
+  if (!anchor) return null;
+  // A width is held by a max width (and by one the page does not report, as far as it is now); a max width wider than
+  // the container shows as wide as the container, and an image's wider than its own width in pixels as wide as that.
+  const own = kind === 'image' ? (pxSize(width) ?? shareSize(width, w.basis)) : null;
+  const most =
+    property === 'width'
+      ? Math.min(w.basis - extra, w.max ?? (w.unknownMax ? start : Infinity))
+      : Math.min(w.basis - extra, own !== null && own >= start ? own : Infinity);
+  if (!(most > 0) || !(start >= 0)) return null;
+  // Its min width holds it wider than a drag below it would write, so the drag stops there.
+  const least = Math.min(start, Math.max(property === 'width' ? 1 : 0, Math.ceil((w.min ?? start) - 1e-6)));
+  return {
+    property,
+    label: STYLE_PROP_MAP[property]?.label ?? property,
+    side: anchor === 'right' ? 'left' : 'right',
+    factor: anchor === 'center' ? 2 : 1,
+    start,
+    most,
+    least,
+    max: w.max
+  };
+}
+
+/** What a bottom edge writes, where it starts, and the least its content lets it be. */
+export interface HeightSizePlan {
+  property: 'height' | 'minHeight';
+  label: string;
+  /** With 2, its container centres it: both edges move, the bottom half as far as it grows. */
+  factor: 1 | 2;
+  /** Its height when the press began, in the box the property sizes. */
+  start: number;
+  /** As tall as its content (no min height holds it taller): the content's height, the least it can show. */
+  floor: number | null;
+}
+
+/**
+ * Where a selection's height can be dragged by its bottom edge: its min height, so its content can still grow it,
+ * unless a height of its own sizes it (set here, or by the page) or it offers no min height (an image). Null where its
+ * container holds its bottom where it is, where that is not offered here, or something set would keep it where it is.
+ */
+export function planSizeHeight(
+  state: ProjectState,
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null,
+  edges: BoxEdges
+): HeightSizePlan | null {
+  if (scope !== 'base' && scope !== shown) return null;
+  const size = layout?.size;
+  if (!layout || !size) return null;
+  const fixed = !size.autoHeight || setsSize(shownSpacing(state, target, shown, ['height']));
+  const property = fixed || !target.offered.includes('minHeight') ? 'height' : 'minHeight';
+  if (!writable(target, scope, shown, property)) return null;
+  // Which way its bottom goes as the page lays out the size this drag writes.
+  const rise = property === 'minHeight' ? size.riseMin : size.rise;
+  if (!rise) return null;
+  const { padding: p, border: b } = edges;
+  const start = layout.box.height - (size.content ? p.top + p.bottom + b.top + b.bottom : 0);
+  if (!(start >= 0)) return null;
+  // Its content sizes it where its min height is less: a min height of the page's own making (a percentage) is not
+  // known here, so it may be dragged anywhere.
+  const content = property === 'minHeight' && size.autoHeight && size.minHeight !== null && start > size.minHeight + 0.5;
+  return {
+    property,
+    label: STYLE_PROP_MAP[property]?.label ?? property,
+    factor: rise === 'middle' ? 2 : 1,
+    start,
+    floor: content ? start : null
+  };
+}
+
+/** What a corner writes: its width (as its edge would), and what keeps or changes its shape. */
+export interface CornerPlan {
+  width: WidthSizePlan;
+  /** With 2, its container centres it top to bottom: the bottom moves half as far as it grows. */
+  rise: 1 | 2;
+  /** Its height as it locks to its width: one that follows (its picture's shape, or its content), one written too, or
+   *  one that follows a shape written too (`shape`), where a min or max height holds it at one its own would not keep. */
+  height: 'follows' | 'height' | 'ratio';
+  /** The shape it shows, as an aspect ratio writes it ("4/3"): what a locked corner writes where its height is `ratio`. */
+  shape: string;
+  /** What a free shape (Shift) writes beside the width: an aspect ratio its height follows, or a height; null for none. */
+  free: 'aspectRatio' | 'height' | null;
+  /** Its size when the press began, in the box its sizes size. */
+  start: { w: number; h: number };
+  /** The widths it can be dragged to keeping its shape: no further than its min and max heights let its height go. */
+  least: number;
+  most: number;
+  /** The heights a free shape can take: between its min and max heights (where unknown, no further than it is). */
+  tall: { least: number; most: number };
+}
+
+/**
+ * Where an image's corner can be dragged: by the bottom corner on the edge its width grows from, keeping its shape
+ * (writing its height too where a height of its own would keep it), or free with Shift (an aspect ratio where its
+ * height follows one, otherwise its height). `width` is its width's plan as a corner takes it (planSizeWidth with
+ * `corner`). Null for anything else, where its width cannot be dragged, its container holds its bottom where it is, or
+ * its height can neither follow nor be written.
+ */
+export function planCorner(
+  state: ProjectState,
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null,
+  edges: BoxEdges,
+  kind: SizeKind,
+  width: WidthSizePlan | null
+): CornerPlan | null {
+  const size = layout?.size;
+  if (kind !== 'image' || !width || !layout || !size?.rise) return null;
+  const { padding: p, border: b } = edges;
+  const h = layout.box.height - (size.content ? p.top + p.bottom + b.top + b.bottom : 0);
+  if (!(h > 0) || !(width.start > 0)) return null;
+  // Where its width alone keeps its shape (as the page found trying it), its height follows. Where not (a min or max
+  // height holds it, or its container stretches it), the shape it shows is written too: as a ratio where the page
+  // found one keeps it (its height still following its width as the page narrows it), otherwise as its height. That
+  // shape is the one it shows at this size alone, so it is written only for this size: under All sizes, none.
+  const auto = size.autoHeight && !setsSize(shownSpacing(state, target, shown, ['height']));
+  const follows = auto && size.shapeBy === 'width';
+  const ratios = auto && size.shapeBy !== null;
+  const canRatio = ratios && writable(target, scope, shown, 'aspectRatio');
+  const canHeight = writable(target, scope, shown, 'height');
+  const height = follows
+    ? 'follows'
+    : scope === 'base'
+      ? null
+      : canRatio && size.shapeBy === 'ratio'
+        ? 'ratio'
+        : canHeight
+          ? 'height'
+          : null;
+  if (!height) return null;
+  // Its min and max heights keep its height between them, whatever its width: the corner stops where either would,
+  // so the shape it shows is the shape it gets. One the page works out from something else holds it where it is, and
+  // where none keeps its shape, it stays as it is.
+  const tall = { least: size.minHeight ?? h, most: size.unknownMaxHeight ? h : (size.maxHeight ?? Infinity) };
+  const per = width.start / h;
+  const least = Math.max(1, Math.ceil(tall.least * per - 1e-6), Math.ceil(width.least - 1e-6));
+  const most = Math.min(width.most, Math.floor(tall.most * per + 1e-6));
+  const none = least > most;
+  return {
+    width,
+    rise: size.rise === 'middle' ? 2 : 1,
+    height,
+    shape: shapeOf(width.start, h),
+    free: canRatio ? 'aspectRatio' : canHeight ? 'height' : null,
+    start: { w: width.start, h },
+    least: none ? Math.round(width.start) : least,
+    most: none ? Math.round(width.start) : most,
+    tall
+  };
+}
+
+/**
+ * What a width or height drag to `px` writes: whole WIDTH_STEPs (Alt or Option for whole pixels), kept between `least`
+ * and `most`.
+ */
+export function sizeDragValue(px: number, exact: boolean, reach: { least: number; most: number }): DragValue {
+  const v = Math.min(reach.most, Math.max(reach.least, finite(px) ? px : 0));
+  // At either end it is that end, whole: a step past it would be taken back to a step short of it.
+  const step = exact || v <= reach.least || v >= reach.most ? Math.round(v) : Math.round(v / WIDTH_STEP) * WIDTH_STEP;
+  const whole = Math.min(Math.floor(reach.most), Math.max(Math.ceil(reach.least), step));
+  return { value: whole === 0 ? '0' : `${whole}px`, px: whole };
+}
+
+/** What a width edge's drag to `px` writes: a max width as the centred handles write it, or a width. */
+export function widthSizeValue(plan: WidthSizePlan, px: number, stops: SpaceStop[], exact: boolean): DragValue {
+  // Already as narrow as its min width lets it be, a drag inward leaves it as it is.
+  if (plan.least >= plan.start - 0.5 && (finite(px) ? px : 0) <= plan.start + 0.5) return { value: '', px: plan.start, keep: true };
+  return plan.property === 'maxWidth'
+    ? widthDragValue(px, stops, exact, plan)
+    : sizeDragValue(px, exact, { least: plan.least, most: plan.most });
+}
+
+/**
+ * What a bottom edge's drag to `px` writes. Up past the height its content gives it, the box shows as it is: that
+ * saves nothing.
+ */
+export function heightSizeValue(plan: HeightSizePlan, px: number, exact: boolean): DragValue {
+  if (plan.floor !== null && px <= plan.floor + 0.5) return { value: '', px: plan.floor, keep: true };
+  return sizeDragValue(px, exact, { least: plan.property === 'minHeight' ? 0 : 1, most: Infinity });
+}
+
+/**
+ * The size a corner dragged `dx` and `dy` screen pixels reaches, at the zoom, before it is rounded: free, wherever
+ * the pointer is; locked, the nearest point to it along the line the corner moves on keeping its shape (an edge its
+ * container centres moving half as far as the box grows that way).
+ */
+export function cornerReach(plan: CornerPlan, dx: number, dy: number, zoom: number, free: boolean): { w: number; h: number } {
+  const z = finite(zoom) && zoom > 0 ? zoom : 1;
+  const { factor, side } = plan.width;
+  const out = ((finite(dx) ? dx : 0) * (side === 'right' ? 1 : -1)) / z;
+  const down = (finite(dy) ? dy : 0) / z;
+  const { w, h } = plan.start;
+  if (free && plan.free) return { w: w + out * factor, h: h + down * plan.rise };
+  const ex = w / factor;
+  const ey = h / plan.rise;
+  const s = (out * ex + down * ey) / (ex * ex + ey * ey);
+  return { w: w * (1 + s), h: h * (1 + s) };
+}
+
+/**
+ * What a corner dragged to `w` by `h` writes: its width as its edge would, then, locked, the height its shape gives
+ * that width (written only where its own height would otherwise keep it); free, the height where the pointer is, which
+ * snaps to the nearest of SHAPES within SHAPE_MAGNET (not with `exact`), written as an aspect ratio or a height.
+ */
+export function cornerDragValue(plan: CornerPlan, w: number, h: number, exact: boolean, free: boolean): DragValue {
+  if (!free || !plan.free) {
+    // Where nothing between its limits keeps its shape but the size it has, a locked corner leaves it as it is.
+    if (plan.least >= plan.most && Math.abs(plan.least - plan.start.w) <= 0.5)
+      return { value: '', px: plan.start.w, height: plan.start.h, keep: true };
+    const width = sizeDragValue(w, exact, { least: plan.least, most: plan.most });
+    const H = Math.max(1, Math.round((width.px * plan.start.h) / plan.start.w));
+    const also =
+      plan.height === 'height'
+        ? [{ property: 'height', value: `${H}px` }]
+        : plan.height === 'ratio'
+          ? [{ property: 'aspectRatio', value: plan.shape }]
+          : null;
+    return { ...width, height: H, ...(also ? { also } : {}) };
+  }
+  const width = sizeDragValue(w, exact, { least: Math.max(1, plan.width.least), most: plan.width.most });
+  const W = width.px;
+  // A free height stays between its min and max heights, and a shape it would take it past is not snapped to.
+  const fit = (x: number) => Math.max(1, Math.min(Math.floor(plan.tall.most), Math.max(Math.ceil(plan.tall.least), x)));
+  let H = fit(Math.round(finite(h) ? h : plan.start.h));
+  let shape: (typeof SHAPES)[number] | undefined;
+  if (!exact) {
+    let best = SHAPE_MAGNET;
+    for (const s of SHAPES) {
+      const off = Math.abs(Math.log(W / H / s.ratio));
+      // As a ratio its height is exactly what the ratio gives; as a height, what is written.
+      const at = W / s.ratio;
+      const fits =
+        plan.free === 'aspectRatio'
+          ? at >= plan.tall.least - 1e-6 && at <= plan.tall.most + 1e-6
+          : fit(Math.round(at)) === Math.max(1, Math.round(at));
+      if (off < best && fits) [shape, best] = [s, off];
+    }
+    if (shape) H = Math.max(1, Math.round(W / shape.ratio));
+  }
+  const ratio = shape?.value ?? `${W}/${H}`;
+  return {
+    ...width,
+    height: H,
+    ...(shape ? { shape: shape.label } : {}),
+    also: [plan.free === 'aspectRatio' ? { property: 'aspectRatio', value: ratio } : { property: 'height', value: `${H}px` }]
+  };
+}
+
+/**
+ * Whether a shape a corner writes is the one it has: the same as the one stored (here or for all sizes) however it is
+ * written (4/3 and 400/300), or as the one it shows (`shown`, its width over its height), which its rounded size only
+ * comes near and which a min or max height can make other than the one stored.
+ */
+export function sameShape(written: StyleValue, stored: StyleValue | undefined, shown: number): boolean {
+  const to = parseRatioPair(written);
+  if (!to) return false;
+  const r = to.w / to.h;
+  const was = parseRatioPair(stored);
+  return (!!was && Math.abs(r - was.w / was.h) <= 1e-9 * (was.w / was.h)) || Math.abs(r - shown) <= 0.005 * shown;
+}
+
+/** A size's shape as an aspect ratio writes it, in whole pixels at their smallest ("400 × 300" is "4/3"). */
+function shapeOf(w: number, h: number): string {
+  const a = Math.max(1, Math.round(w));
+  const b = Math.max(1, Math.round(h));
+  const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x);
+  const d = gcd(a, b);
+  return `${a / d}/${b / d}`;
+}
+
+/** The HUD's words for a corner: its size, and the shape it snapped to ("480 × 270, 16:9"). */
+export const cornerLabel = (v: DragValue) => `${Math.round(v.px)} × ${Math.round(v.height ?? 0)}${v.shape ? `, ${v.shape}` : ''}`;
+
+/** The CSS a size preview gives the box: each style it writes, as the stylesheet names it. */
+export function sizeDecls(property: SizeProperty, v: DragValue): Array<[string, string]> {
+  const writes = [{ property, value: v.value }, ...(v.also ?? [])];
+  return writes.map((x) => [SIZE_CSS[x.property as SizeProperty] ?? x.property, cssOf(x.value)]);
+}
 
 // ---------------------------------------------------------------------------
 // Column sizes
@@ -525,8 +950,10 @@ export const splitMedia = (scope: ResponsiveScope): string | null => (scope === 
 // ---------------------------------------------------------------------------
 
 /** What a handle on the overlay sets: padding, margin and gap are bars; a column divider, a max width and a grid item's
- *  span edge are grips. */
-export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span';
+ *  span edge are grips; a size is a square on the edge that moves (a bar's target), and a corner one on the corner (a
+ *  grip's). */
+/** A handle's kind, or (`add`) one of the canvas's Add buttons, which handles placed after it keep clear of. */
+export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span' | 'size' | 'corner' | 'add';
 
 /** A handle on the overlay: what it is, where it sits and which way it drags. `add` is one of the selection's own Add
  *  buttons, which stand over the handles, so a handle keeps clear of it. */
@@ -534,9 +961,11 @@ export interface Spot {
   x: number;
   y: number;
   axis: 'x' | 'y';
-  kind: HandleKind | 'add';
+  kind: HandleKind;
 }
 
+/** Half an Add button's target: .ov-add's 22px button, its press reaching 5px past it. */
+export const ADD_HALF = 16;
 /** Half a bar handle's target along its bar: .ov-space-handle runs a padding, margin or gap bar 32px along it. */
 export const LONG_HALF = 16;
 
@@ -544,10 +973,9 @@ export const LONG_HALF = 16;
  * Half a handle's press target each way, in overlay pixels, as .ov-space-handle draws it: a 24px square (WCAG 2.5.8),
  * which a bar runs LONG_HALF either side along its length (across a column, down a row's edge).
  */
-export function hitHalves(h: { kind: HandleKind | 'add'; axis: 'x' | 'y' }): { hx: number; hy: number } {
-  // An Add button's 32px target (.ov-add).
-  if (h.kind === 'add') return { hx: 16, hy: 16 };
-  if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span') return { hx: GRIP_HALF, hy: GRIP_HALF };
+export function hitHalves(h: { kind: HandleKind; axis: 'x' | 'y' }): { hx: number; hy: number } {
+  if (h.kind === 'add') return { hx: ADD_HALF, hy: ADD_HALF };
+  if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span' || h.kind === 'corner') return { hx: GRIP_HALF, hy: GRIP_HALF };
   return h.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
 }
 

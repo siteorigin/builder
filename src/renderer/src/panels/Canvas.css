@@ -466,10 +466,10 @@
   }
   /* A bar is a grab bar, long for its weight (6:1), so beside the round + it never reads as a minus sign; its target
      runs its length. */
-  .ov-space-handle.y:not(.split, .width, .span) {
+  .ov-space-handle.y:not(.split, .width, .span, .corner) {
     width: 32px;
   }
-  .ov-space-handle.x:not(.split, .width, .span) {
+  .ov-space-handle.x:not(.split, .width, .span, .corner) {
     height: 32px;
   }
   .ov-space-handle::before {
@@ -597,6 +597,29 @@
   .ov-space-handle.span.y:focus-visible::before {
     width: 24px;
     height: 10px;
+  }
+  /* A size (#4896): a white square on the edge or corner that moves, ringed in the selection's colour, as a design
+     tool's resize handles are; a corner's target is a square, and its cursor points the way it moves. */
+  .ov-space-handle.corner {
+    width: 24px;
+    height: 24px;
+    cursor: nwse-resize;
+  }
+  .ov-space-handle.corner[data-testid$='-left'] {
+    cursor: nesw-resize;
+  }
+  .ov-space-handle:is(.size, .corner)::before {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #fff;
+    box-shadow:
+      inset 0 0 0 2px var(--select),
+      0 0 0 1px #101828;
+  }
+  .ov-space-handle:is(.size, .corner):is(:hover, .active, :focus-visible)::before {
+    width: 12px;
+    height: 12px;
   }
   /* Focus: the house 2px --focus ring, 2px out, with white inside it and ink outside so it holds on the page. */
   .ov-space-handle:focus-visible {
