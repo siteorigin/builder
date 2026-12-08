@@ -742,7 +742,8 @@ export class EditorialService {
                   refused: host.aiBusy() ? 'The AI is making changes. Try again once it has finished.' : 'The project is no longer open.'
                 };
             });
-            return held.done ?? { refused: 'Another app took this project over, so nothing was recorded.' };
+            // Not run: the project is read-only here now, or this app no longer holds it.
+            return held.done ?? { refused: s.readOnly?.reason ?? 'This app no longer holds the project, so nothing was recorded.' };
           },
           publishPage: async (pageId, title) => {
             if (!open()) return { ok: false, reason: 'The project is no longer open.' };

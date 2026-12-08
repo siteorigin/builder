@@ -375,7 +375,9 @@ describe('the Review Inbox, offline end to end', () => {
       [photo]
     );
     const pageOf = (title: string) =>
-      writer.invitation.assignments.map((a) => a.brief).find((b) => b.target === 'document-page' && b.title === title) as DocumentPageBrief;
+      writer.invitation.assignments
+        .map((a) => a.brief)
+        .find((b) => b.target === 'document-page' && b.snapshot.title === title) as DocumentPageBrief;
     const pageBrief = pageOf('Privacy policy');
     const legal = await seal(writer, pageBrief, {
       attachments: [],
@@ -427,7 +429,7 @@ describe('the Review Inbox, offline end to end', () => {
     expect(reviewed.ok).toBe(true);
     const MAILBOX = mailboxOrigin(ORIGIN);
     const held = async () => (await relay.mailboxRows(MAILBOX, mailboxId, 'SELECT seq FROM messages')).length;
-    expect(await held()).toBe(4);
+    expect(await held()).toBe(5);
 
     // Builder opens the project again: the sync takes everything in and the relay lets each go once acknowledged.
     s = await opening();
