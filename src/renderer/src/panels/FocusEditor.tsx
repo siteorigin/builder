@@ -9,6 +9,7 @@ import {
   coverCrop,
   cropAxis,
   describeFocus,
+  fitCrops,
   focusFromPoint,
   formatFocus,
   parseFocus,
@@ -198,8 +199,7 @@ export function FocusEditor({
   const point = draft ?? latest;
   // Only a picture that is really showing can be cropped here.
   const showing = !!image && !!src && failed !== src && !image.missing;
-  const cropped =
-    showing && !unreached && fit !== 'contain' && ratio !== null && sourceRatio !== null ? cropAxis(sourceRatio, ratio) : null;
+  const cropped = showing && !unreached && fitCrops(fit) && ratio !== null && sourceRatio !== null ? cropAxis(sourceRatio, ratio) : null;
   const crop = cropped && sourceRatio !== null && ratio !== null ? coverCrop(sourceRatio, ratio, point) : null;
   // Choosing a ratio, fit or size that starts a crop grows the editor from a small reference into the full picture:
   // bring it into view if it grew past the panel's edge. Not when another element is selected or its picture loads.
@@ -338,8 +338,10 @@ export function FocusEditor({
   else if (sourceRatio === null) caption = '';
   else if (unreached) caption = `Phone, tablet and desktop each keep their own ${label.toLowerCase()}, so this one shows at no size.`;
   else if (backdrop && fit === 'contain') caption = `${where}, the whole picture shows, so nothing is cropped.`;
-  else if (fit === 'contain')
-    caption = `${where}, Fit (no crop) shows the whole picture. ${ratio === null ? 'Choose Fill (crop) and an aspect ratio' : sourceRatio !== null && cropAxis(sourceRatio, ratio) === null ? 'Choose Fill (crop) and a different aspect ratio' : 'Set Image fit to Fill (crop)'} to crop it.`;
+  else if (fit === 'none')
+    caption = `${where}, the picture keeps its own size, so what the box cuts off depends on how large the box is. Across and Down move it.`;
+  else if (!fitCrops(fit))
+    caption = `${where}, ${fit === 'fill' ? 'Stretch' : fit === 'contain' ? 'Contain' : 'Scale down'} shows the whole picture. ${ratio === null ? 'Choose Cover and an aspect ratio' : sourceRatio !== null && cropAxis(sourceRatio, ratio) === null ? 'Choose Cover and a different aspect ratio' : 'Set Image fit to Cover'} to crop it.`;
   // A background's box is measured on the canvas, so its crop shows only where the preview shows it. Why there is no
   // box to crop to: the preview hasn't drawn it yet, shows another picture there, or shows another size.
   else if (backdrop && ratio === null)

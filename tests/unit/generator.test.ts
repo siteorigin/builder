@@ -1125,6 +1125,14 @@ describe('SEO and performance', () => {
     expect(sizesOf({ width: '400px' })).toBe('400px');
     // Cropped to a wider shape than the 4:5 picture, it needs the width the crop scales it to.
     expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/2' })).toBe('1152px');
+    // Shown at its own size (#4606), a picture is as wide as its hint says, so the hint is its real width, wherever it
+    // sits and at whichever size that fit applies.
+    for (const objectFit of ['none', 'scale-down']) {
+      expect(sizesOf({ maxWidth: '720px', objectFit })).toBe('1024px');
+      expect(sizesOf({ objectFit }, 'desktop')).toBe('1024px');
+    }
+    // Stretched, it needs only its box.
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/2', objectFit: 'fill' })).toBe('720px');
     // With no bound of its own, the runtime default, as before.
     expect(sizesOf({})).toBe(null);
     expect(sizesOf({ maxWidth: '50%' })).toBe(null);

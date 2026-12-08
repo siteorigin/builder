@@ -60,7 +60,9 @@ import {
   type StylePropDef
 } from '@shared/styles';
 import { parseColor } from '@shared/color';
-import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
+import { cascadedStyle, cropAxis, fitCrops, parseFocus, parseRatio } from '@shared/focus';
+import { parseRatioPair, ratioPreset } from '@shared/ratio';
+import { FitControl, RatioControl } from './AspectControls';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
@@ -249,6 +251,13 @@ export function describeStyleValue(
   if (v === undefined) return '';
   if (isToken(v)) return partStrength(v) ? `${tokenText(def, tokens, v.token)} at ${strengthText(v)}` : tokenText(def, tokens, v.token);
   if (def.kind === 'boolean') return def.id === 'hidden' ? (v ? 'Hidden' : 'Visible') : v ? 'Yes' : 'No';
+  // However a ratio is spaced, it reads as its preset's name or as W:H.
+  if (def.kind === 'ratio') {
+    const preset = ratioPreset(v, def.options!);
+    const pair = parseRatioPair(v);
+    if (preset) return def.options!.find((o) => o.value === preset)!.label;
+    if (pair) return `${pair.w}:${pair.h}`;
+  }
   return (
     def.options?.find((o) => o.value === String(v))?.label ??
     (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : String(v))
@@ -1218,7 +1227,7 @@ export function StyleControls({
               onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
               state={state}
               describedBy={lines.length ? sourceId : undefined}
-              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
               changed={changed}
             />
@@ -1290,7 +1299,7 @@ export function StyleControls({
     const sourceRatio = image?.width && image.height ? image.width / image.height : null;
     const crops = (z: Size) => {
       const r = declaredAt(z);
-      return r !== null && fitAt(z) !== 'contain' && (sourceRatio === null || cropAxis(sourceRatio, r) !== null);
+      return r !== null && fitCrops(fitAt(z)) && (sourceRatio === null || cropAxis(sourceRatio, r) !== null);
     };
     const reachable = (['desktop', 'tablet', 'phone'] as const).filter((z) => !keepsOwn(z));
     const reached = edited ?? (range || !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]));
@@ -1593,7 +1602,7 @@ function Control({
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
-  onSet: (v: StyleValue | null) => unknown;
+  onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
   /** A colour picked, before its save is sent (see StyleControls). */
   onPreview?: (v: StyleValue) => void;
   /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
@@ -1689,7 +1698,33 @@ function Control({
         onSet={onSet}
       />
     );
-  if (def.kind === 'enum' || def.kind === 'ratio' || def.kind === 'focus') {
+  if (def.kind === 'ratio')
+    return (
+      // Each size and state keeps its own Custom choice and typed fields.
+      <RatioControl
+        key={`${scope}:${styleState ?? ''}`}
+        label={label}
+        value={value}
+        under={under}
+        options={def.options!}
+        ghost={ghost}
+        stateClass={state}
+        describedBy={describedBy}
+        onSet={onSet}
+      />
+    );
+  if (def.id === 'objectFit')
+    return (
+      <FitControl
+        label={label}
+        value={set ? String(value) : null}
+        options={def.options!}
+        underText={underText}
+        describedBy={describedBy}
+        onSet={onSet}
+      />
+    );
+  if (def.kind === 'enum' || def.kind === 'focus') {
     return (
       <select
         className={`select sm grow style-select${state}`}
