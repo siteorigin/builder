@@ -183,8 +183,9 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
 
 /**
  * What Content mode says of the edit giving an element's image alt text, asked as each row shows: the one operation the
- * edit comes to, checked against the project as it is, with no plan or trial run of it. A field of another shape is
- * checked with its planned edit. The save is checked again with the edit it plans.
+ * edit comes to, checked against the project as it is, with no plan or trial run of it. A field of another shape (a
+ * site setting's) is checked with its planned edit. A repeated picture inside a component's design is still written to
+ * its placement's property, as the edit plans it. The save is checked again with the edit it plans.
  */
 function contentModeHeld(state: ProjectState, f: ContentField): string | undefined {
   let check = contentCheckers.get(state);
@@ -195,7 +196,7 @@ function contentModeHeld(state: ProjectState, f: ContentField): string | undefin
   const op: EditOperation | undefined =
     s?.kind === 'node' && s.field === 'image'
       ? { type: 'node.setContent', owner, nodeId: f.nodeId, field: 'image', value }
-      : s?.kind === 'prop' && !f.defNodeId
+      : s?.kind === 'prop'
         ? {
             type: 'instance.setProp',
             owner,

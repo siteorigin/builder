@@ -275,6 +275,12 @@ describe('the image a row about missing alt text is about (#4270)', () => {
       { type: 'node.setContent', owner: own.owner, nodeId, field: 'image', value: { assetId: 'a_tide', alt: 'Alt text' } }
     ]);
     expect(checked.planned).toBe(0);
+    // A picture a component's design repeats from a list is written to the placement's list, and asked about there.
+    checked.ops = [];
+    const repeated = { ...own, source: { kind: 'prop' as const, prop: 'photos', itemId: 'p1', field: 'photo' }, defNodeId: 'd_img' };
+    altFieldHeld(s, repeated);
+    expect(checked.ops).toMatchObject([{ type: 'instance.setProp', nodeId, prop: 'photos', itemId: 'p1', field: 'photo' }]);
+    expect(checked.planned).toBe(0);
     // What Content mode says of that edit is the row's reason.
     checked.refuse = 'That is part of the design.';
     try {
