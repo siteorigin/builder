@@ -47,6 +47,7 @@ const ALLOWED_EVENTS = new Set([
   'preview:load-failed',
   'project-check:update',
   'ai:event',
+  'ai:bundledModel',
   'appearance',
   'locale',
   'dictation:models',

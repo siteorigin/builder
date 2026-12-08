@@ -271,6 +271,7 @@ const localWorkspaceState = shape({
   sampleFixtures: opt(strings),
   pagePlaces: opt(recordOf(elementRef)),
   firstSteps: opt(firstStepsRecord),
+  personalize: opt(shape({ closed: opt(bool), doing: opt(str), next: opt(str) })),
   altReviews: opt(arrayOf(shape({ entryId: str, assetId: str, withId: str, review: arrayOf(altReview), picture: opt(str) })))
 });
 /** What the author asked the assistant about, and where (ChatContext). */
@@ -898,6 +899,9 @@ export const IPC = {
   ),
   'ai:cancelDescribeImage': ch('ai.cancelDescribeImage', str),
   'ai:describerChoice': ch('ai.describerChoice'),
+  'ai:bundledModel': ch('ai.bundledModel'),
+  'ai:personalize': ch('ai.personalize', shape({ requestId: str, opening: str, revision: int, doing: str, next: str })),
+  'ai:cancelPersonalize': ch('ai.cancelPersonalize', str),
   'notes:list': ch('notes.list', str),
   'notes:add': ch('notes.add', str, noteDraft),
   'notes:resolve': ch('notes.resolve', str, str, bool),

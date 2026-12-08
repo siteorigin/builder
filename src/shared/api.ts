@@ -158,6 +158,7 @@ import type { ReviewDecisionInput, ReviewDecisionResult, ReviewDetail, ReviewInb
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
+import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -1149,6 +1150,8 @@ export interface LocalWorkspaceState {
   pagePlaces?: Record<string, ElementRef>;
   /** A new Business site's Get started list (shared/first-steps): what the starter made, and how far the author is. */
   firstSteps?: FirstStepsRecord;
+  /** The new starter's Personalize with AI card (#4996): whether it is closed for good, and the answers kept for a retry. */
+  personalize?: PersonalizeRecord;
   /** The image replacements whose alt text checks the author has not finished (Assets), oldest first (#1864). */
   altReviews?: SavedAltReview[];
 }
@@ -5233,6 +5236,18 @@ export interface BuilderApi {
     cancelDescribeImage(requestId: string): Promise<boolean>;
     /** The model and provider that would describe a library image now (#4266), sending nothing; or why none would. */
     describerChoice(): Promise<DescriberChoice>;
+    /**
+     * The model bundled with the app (#128), as it is now: Personalize with AI (#4996) runs on it alone, never on a
+     * provider set up in Settings. Its changes come as `ai:bundledModel`.
+     */
+    bundledModel(): Promise<BundledModelStatus>;
+    /**
+     * Draft the home page's lead section from the author's quick brief (#4996) with the bundled model, changing
+     * nothing: the editor writes the draft as one edit against the revision the request names.
+     */
+    personalize(request: PersonalizeRequest): Promise<PersonalizeResult>;
+    /** Stop the personalize request with this ID; false when it is not under way. */
+    cancelPersonalize(requestId: string): Promise<boolean>;
   };
   /**
    * The open project's pinned notes (#770): short feedback left on a page or an element, kept in the project's local
@@ -5390,6 +5405,8 @@ export interface BuilderApi {
   on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
   /** A dictation session's words, a slow-decode notice, or its end (#4535). */
   on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
+  /** The model bundled with the app changed: ready, warming up, or not available (#4996). */
+  on(channel: 'ai:bundledModel', cb: (status: BundledModelStatus) => void): () => void;
   /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */
   on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. `dir`: the

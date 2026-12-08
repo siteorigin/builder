@@ -47,6 +47,7 @@ import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
+import type { PersonalizeRecord } from '@shared/personalize';
 import {
   isContainerScope,
   refKey,
@@ -1119,6 +1120,8 @@ export interface State {
   sampleReview: { workspaceKey: string; open: string[]; at: { area: string; key: string; index: number } | null } | null;
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
+  /** This project's Personalize with AI card (#4996): closed for good, and the answers kept for a retry. */
+  personalize: PersonalizeRecord | null;
   /** A field to bring into view and focus once its component shows in the Inspector ("Open in inspector"). */
   inspectorFocus: InspectorFocus | null;
   /** Typed edits made while the AI was working (see HeldEdit). */
@@ -1376,6 +1379,7 @@ const live = create<State>((set) => ({
   healthRuleReceipt: null,
   sampleReview: null,
   firstSteps: null,
+  personalize: null,
   inspectorFocus: null,
   heldEdits: [],
   unsentTexts: [],

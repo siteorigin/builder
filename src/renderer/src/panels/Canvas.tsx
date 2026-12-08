@@ -3,6 +3,7 @@ import { registerCanvasSurface } from '../lib/canvas-capture';
 import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
+import { PersonalizeCard } from './PersonalizeCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { spacingTarget } from '../lib/spacing-drag';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
@@ -5894,6 +5895,7 @@ export function Canvas() {
           comes first, then a page problem (recovery close at hand), Form practice and the AI's notice. */}
       <div ref={footRef} className="canvas-foot" dir={editorDir}>
         <CommentPinBar />
+        <PersonalizeCard />
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
             <Tooltip
