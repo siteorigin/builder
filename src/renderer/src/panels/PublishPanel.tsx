@@ -32,6 +32,7 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import {
+  accountLabels,
   appRestartPending,
   connectedAccount,
   targetAccountName,
@@ -1444,13 +1445,10 @@ export function PublishPanel({
   const connectionsKey = connections
     ? `${connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')}/${hosting.refused.join(',')}/${hostsRead}`
     : null;
-  /** A connection as a choice names it: its account's name, numbered when two of the host's connections share one. */
+  /** A connection as a choice names it: as the host's own controls do, numbered when two share a name. */
   const connectionLabel = (id: string): string | undefined => {
-    const accounts = connections?.find((c) => c.accounts.some((a) => a.id === id))?.accounts ?? [];
-    const at = accounts.findIndex((a) => a.id === id);
-    if (at < 0) return undefined;
-    const name = accounts[at]!.name;
-    return accounts.filter((a) => a.name === name).length > 1 ? `${name} (connection ${at + 1})` : name;
+    const host = connections?.find((c) => c.accounts.some((a) => a.id === id));
+    return host ? accountLabels(host.accounts).get(id) : undefined;
   };
   const wrongMode = (p: HostingProviderId) =>
     `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;

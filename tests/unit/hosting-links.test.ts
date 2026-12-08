@@ -261,6 +261,17 @@ describe('what a link comes to against the connected accounts', () => {
     });
     // One that may not list Pages projects says nothing of a Worker.
     expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], false, ['pages'])])).toMatchObject({ state: 'not-found' });
+    // An account's own refusal counts for that account alone: not one the file doesn't name.
+    const refusing = (accountId: string): HostingLinkListing => ({
+      connectionId: 'hc_c',
+      accounts: [{ id: accountId, name: accountId, denied: ['worker'] }],
+      sites: []
+    });
+    expect(matchHostingLink(cfAccount, 'full', [refusing('acc_other')])).toMatchObject({ state: 'not-found' });
+    expect(matchHostingLink(cfAccount, 'full', [refusing('acc_b')])).toMatchObject({ state: 'permission' });
+    // A listing that failed may find it when checked again, whatever another refused.
+    expect(matchHostingLink(cfAccount, 'full', [null, refusing('acc_b')])).toMatchObject({ state: 'unchecked' });
+    expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], true), refusing('acc_b')])).toMatchObject({ state: 'unchecked' });
     // A Worker takes a full site alone.
     expect(matchHostingLink(cfAccount, 'static', [listing('hc_b', [site('shop', 'acc_b', 'worker')])])).toMatchObject({
       state: 'other-mode',
