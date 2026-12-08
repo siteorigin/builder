@@ -190,24 +190,24 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     // Its glyph is its own, not Desktop's monitor.
     expect(await wide.locator('svg').first().getAttribute('class')).toContain('lucide-wide-monitor');
     // Choosing it styles what choosing Desktop does.
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1440 px. Choosing it styles all sizes' });
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Choosing it styles all sizes' });
     // A click shows the canvas at its width, from a size styled alone back to All sizes, as Desktop's does.
     await set({ viewport: 834, styleScope: 'tablet' });
     await wide.click();
     expect(await page.evaluate(`(({ viewport, styleScope }) => [viewport, styleScope])(window.__store.getState())`)).toEqual([
-      1440,
+      1920,
       'base'
     ]);
     expect([await wide.getAttribute('aria-checked'), await desktop.getAttribute('aria-checked')]).toEqual(['true', 'false']);
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1440 px. Style changes go to all sizes' });
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to all sizes' });
     // Desktop alone at its width: Wide desktop, the size shown, carries the accent and the pencil.
     await set({ styleScope: 'desktop' });
     expect(await group.getAttribute('class')).toContain('narrowed');
     expect([await wide.locator('.narrowed-pencil').count(), await desktop.locator('.narrowed-pencil').count()]).toEqual([2, 0]);
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1440 px. Style changes go to desktops only' });
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to desktops only' });
     expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: [], state: '1280 px. Choosing it styles desktops only' });
     // A pixel past it is no preset: none is chosen, and the width field carries the accent instead.
-    await set({ viewport: 1441 });
+    await set({ viewport: 1921 });
     expect(await group.locator('[aria-checked="true"]').count()).toBe(0);
     expect(await page.locator('.width-field.narrowed').count()).toBe(1);
   });

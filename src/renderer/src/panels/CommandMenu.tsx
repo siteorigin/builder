@@ -1036,7 +1036,7 @@ export function CommandMenu() {
       {
         id: 'wide',
         label: 'Preview at wide desktop width',
-        keywords: 'preview 1440 large widescreen',
+        keywords: `preview ${VIEWPORT_PRESETS.wide} large widescreen`,
         group: 'View',
         icon: <WideMonitor />,
         run: () => previewSize('wide')

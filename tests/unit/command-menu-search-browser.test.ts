@@ -400,7 +400,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     for (const [query, label] of [
       ['desktop width', 'Preview at desktop width'],
       ['wide desktop', 'Preview at wide desktop width'],
-      ['1440', 'Preview at wide desktop width']
+      ['1920', 'Preview at wide desktop width']
     ]) {
       await page.evaluate('window.__reopen()');
       await box.fill(query);
