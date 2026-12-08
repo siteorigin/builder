@@ -151,6 +151,12 @@ export interface LinkValue {
    * its words alone while the term has no archive.
    */
   term?: { taxonomy: string; id: string };
+  /**
+   * On a `collection` link: the archive of one author of the site's directory in the collection, in place of its index
+   * (#4338). Only an entry's `authors.links` gives one, worked out when the site is generated and never stored: it shows
+   * its words alone while the author has no archive there.
+   */
+  authorId?: string;
   newTab?: boolean;
   /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links

@@ -271,7 +271,10 @@ describe('an entry’s byline', () => {
     let s = apply(site(), [post('en_one', { draft: false, authors: [{ authorId: A }, { credit: 'Bell & "Co" <Studio>' }] })]);
     s = apply(s, [{ type: 'site.update', baseUrl: 'https://harbour.example' }]);
     const byline = 'Ana Ruiz, Bell & "Co" <Studio>';
-    expect(generateRssFeed(s)).toContain(`<dc:creator>${xmlText(byline)}</dc:creator>`);
+    // The feed names each credit in a creator of its own, in order (#4338).
+    expect(generateRssFeed(s)).toContain(
+      `<dc:creator>Ana Ruiz</dc:creator>\n\t\t\t<dc:creator>${xmlText('Bell & "Co" <Studio>')}</dc:creator>`
+    );
     expect(generateRssFeed(s)).not.toContain('<Studio>');
     expect(entryMetadata(s, 'posts', 'en_one')?.author).toBe(byline);
     // The Markdown copy lists each name, and says apart which is the site's author (#4334).

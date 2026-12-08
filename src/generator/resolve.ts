@@ -38,7 +38,14 @@ import { withChoiceSources } from '@shared/form-choice-sources';
 import { entryRoute, findEntry, isEntryPath } from '@shared/collections';
 // collection-loops and rss import ./index, which imports this module: what they export is read only at generation time, never while loading.
 import { connectedListItems } from './collection-loops';
-import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import {
+  archivePages,
+  authorArchiveKey,
+  authorArchiveRoutes,
+  collectionIndexRoutes,
+  termArchiveKey,
+  termArchiveRoutes
+} from '@shared/archives';
 import { derived, isTracked } from './cache';
 import { storefrontPath } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
@@ -113,6 +120,12 @@ function termArchiveRoutesOf(state: ProjectState): Record<string, string> {
   return perRun(state, 'termArchiveRoutes', (s) => termArchiveRoutes(archivePages(s)));
 }
 
+/** Every author's archive address, worked out once per run as the terms' are: every post's authors read it. */
+function authorArchiveRoutesOf(state: ProjectState): Record<string, string> {
+  if (isTracked(state)) return authorArchiveRoutes(derived(state, 'archivePages', archivePages));
+  return perRun(state, 'authorArchiveRoutes', (s) => authorArchiveRoutes(archivePages(s)));
+}
+
 /**
  * A link as the site's components take it: where it goes, whether it opens a new tab, a document's download name,
  * and `rel` (the whole attribute, security tokens first) only when the author declared a relationship, so a link
@@ -164,6 +177,14 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
     case 'collection': {
       // A category's or tag's archive, at its current address, while it has one (an entry's linked terms); otherwise
       // its words alone.
+      // An author's archive in the collection, while they have one (an entry's linked authors, #4338).
+      if (typeof link.authorId === 'string') {
+        const authors = derived(ctx.state, 'authorArchiveRoutes', authorArchiveRoutesOf);
+        const key = authorArchiveKey(link.target, link.authorId);
+        if (!Object.hasOwn(authors, key)) return null;
+        href = authors[key];
+        break;
+      }
       if (link.term) {
         const terms = derived(ctx.state, 'termArchiveRoutes', termArchiveRoutesOf);
         const key = termArchiveKey(link.target, link.term);

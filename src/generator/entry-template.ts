@@ -233,8 +233,7 @@ export function materializeTemplate(
     // rows are written where the page is (see ./collection-loops).
     if (node.kind === 'repeat' && isEntryListLoop(node)) {
       const field = (node.list as { $entry?: unknown }).$entry;
-      const f = typeof field === 'string' && field.startsWith('field.') ? own(collection.settings.fields, field.slice(6)) : undefined;
-      if (f?.type !== 'list' || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw')))
+      if (!entryListField(collection, field) || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw')))
         hidden.add(node.id);
       continue;
     }

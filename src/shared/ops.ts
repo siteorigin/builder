@@ -1349,7 +1349,7 @@ export const OPERATION_SCHEMAS = {
       .string()
       .optional()
       .describe(
-        'A "repeat" in a collection\'s layout: the list field of the entry shown ("field.<name>") whose rows it repeats; its elements show each row\'s fields with { "$item": field }.'
+        'A "repeat" in a collection\'s layout: the list field of the entry shown ("field.<name>") whose rows it repeats, or "authors" for each author it credits (rows of name, role, bio, avatar and url); its elements show each row\'s fields with { "$item": field }.'
       ),
     props: z.record(z.string(), z.unknown()).optional().describe('Initial property values for a component.'),
     variant: z.string().optional().describe('One variant option, found on whichever axis has it.'),

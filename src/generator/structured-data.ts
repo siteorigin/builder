@@ -13,7 +13,7 @@
  * Only what visitors are shown or the author set for the public is written: nothing from the project's private brief
  * or notes.
  */
-import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
+import type { ComponentDefinition, EntryDoc, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isBindingRef } from '@shared/types';
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { isCalendarDate } from '@shared/dates';
@@ -30,6 +30,8 @@ import {
   type GraphContext,
   type GraphContribution,
   type GraphContributor,
+  type GraphNode,
+  isLibraryImage,
   type JsonValue,
   type SeoGraph,
   type TrailStep
@@ -37,7 +39,10 @@ import {
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
-import { archiveNoindex, type ArchivePage } from '@shared/archives';
+import { archiveNoindex, authorArchiveKey, authorArchiveRoutes, type ArchivePage } from '@shared/archives';
+import { AUTHOR_ID_RE, entryCreditNames, projectAuthors } from '@shared/authors';
+import { checkProfileUrl } from '@shared/site-identity';
+import { routeUrl } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import {
   archiveLayout,
@@ -94,8 +99,10 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   if (type === 'WebPage' || !ready) return null;
   if (type === 'Article' || type === 'BlogPosting') {
     const modified = meta.modified ?? meta.published;
+    const people = entryPeople(state, ids, collection.settings.id, entry);
     return {
       nodes: [
+        ...people.nodes,
         {
           '@type': type,
           '@id': ids.page(type.toLowerCase()),
@@ -104,7 +111,7 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
           ...opt('description', seoText(meta.description) || undefined),
           ...opt('datePublished', meta.published ?? undefined),
           ...opt('dateModified', modified ?? undefined),
-          ...opt('author', meta.author ? { '@type': 'Person', name: meta.author } : undefined),
+          ...opt('author', people.credits.length ? people.credits : undefined),
           ...opt('image', meta.imageUrl ? { '@type': 'ImageObject', url: meta.imageUrl } : undefined),
           publisher: { '@id': ids.publisher }
         }
@@ -563,9 +570,93 @@ const siteSearch: GraphContributor = ({ state, resolver, meta, ids }) => {
   };
 };
 
-/** A page of a collection's index or category archive is a collection page: a list of the entries it links to. */
-const archivePage: GraphContributor = ({ meta, ids }) =>
-  meta.subject.kind === 'archive' ? { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] } : null;
+/**
+ * A page of a collection's index or category archive is a collection page: a list of the entries it links to. An
+ * author's archive (#4333) is the author's profile page too, about the author: the same Person, by the same ID, as every
+ * entry crediting them says wrote it (#4338).
+ */
+const archivePage: GraphContributor = ({ state, meta, ids }) => {
+  if (meta.subject.kind !== 'archive') return null;
+  const { authorId, collectionId } = meta.subject;
+  const person = authorId ? personNode(state, ids, collectionId, authorId) : null;
+  if (!person) return { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] };
+  // A profile page is about one person alone. One whose layout shows a FAQ is a FAQ page about its questions (see
+  // pageContent), so it says it is about the author instead of claiming to be their profile.
+  if (contentShown(state, meta.subject)?.faq.length)
+    return { nodes: [person], extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' }, set: { about: { '@id': person['@id'] } } }] };
+  return {
+    nodes: [person],
+    extend: [{ id: ids.webpage, add: { '@type': ['CollectionPage', 'ProfilePage'] }, set: { mainEntity: { '@id': person['@id'] } } }]
+  };
+};
+
+/** An author's ID in the graph (#4338): of the whole site, from their directory ID, which never changes. */
+const personId = (ids: GraphContext['ids'], authorId: string) => ids.site(`author-${authorId.slice(3)}`);
+
+/**
+ * An author of the site's directory as a Person (#4338): their name; their archive in the collection at `collectionId`
+ * while they have one there, else their own website, as where to find them; their portrait as a full address; their
+ * role as their job title; and their profiles elsewhere (their website among them when the archive is their address).
+ * Null for an author the directory does not have, or with an ID no graph ID can be made from (a hand edit).
+ */
+function personNode(state: ProjectState, ids: GraphContext['ids'], collectionId: string, authorId: string): GraphNode | null {
+  const authors = projectAuthors(state);
+  const a = Object.hasOwn(authors, authorId) ? authors[authorId] : undefined;
+  const name = typeof a?.name === 'string' ? seoText(a.name) : '';
+  const base = publicUrl(state.site);
+  if (!a || !name || !AUTHOR_ID_RE.test(authorId) || !base) return null;
+  const routes = perRun(state, 'structured-author-archives', (s) => authorArchiveRoutes(siteArchives(s)));
+  // Their archive in this collection, else the first they have in another (collections by ID), so the same Person has an
+  // address on the site wherever it can.
+  const key = authorArchiveKey(collectionId, authorId);
+  const route = Object.hasOwn(routes, key) ? routes[key] : Object.entries(routes).find(([k]) => k.endsWith(`\n${authorId}`))?.[1];
+  const archive = route ? base + routeUrl(route) : undefined;
+  const checked = (u: unknown) => {
+    const c = typeof u === 'string' ? checkProfileUrl(u) : undefined;
+    return c?.ok && c.value ? c.value : undefined;
+  };
+  const website = checked(a.url);
+  const url = archive ?? website;
+  const sameAs: string[] = [];
+  for (const u of [website, ...(Array.isArray(a.sameAs) ? a.sameAs.map(checked) : [])])
+    if (u && u !== url && !sameAs.includes(u)) sameAs.push(u);
+  const portrait = typeof a.avatar === 'string' && isLibraryImage(state)(a.avatar) ? state.assets.assets[a.avatar] : undefined;
+  const role = typeof a.role === 'string' ? seoText(a.role) : '';
+  return {
+    '@type': 'Person',
+    '@id': personId(ids, authorId),
+    name,
+    ...opt('url', url),
+    ...opt('image', portrait ? { '@type': 'ImageObject', url: `${base}/${portrait.file.replace(/^static\//, '')}` } : undefined),
+    ...opt('jobTitle', role || undefined),
+    ...opt('sameAs', sameAs.length ? sameAs : undefined)
+  };
+}
+
+/**
+ * Who an entry credits, in its byline's order, as an article's `author` (#4338): each author of the directory by
+ * reference to their Person (in `nodes`, see personNode), each name written out as a Person of that name alone.
+ * Credits that read as no one are left out.
+ */
+function entryPeople(
+  state: ProjectState,
+  ids: GraphContext['ids'],
+  collectionId: string,
+  entry: EntryDoc
+): { credits: JsonValue[]; nodes: GraphNode[] } {
+  const credits: JsonValue[] = [];
+  const nodes: GraphNode[] = [];
+  for (const { name, authorId } of entryCreditNames(state, entry)) {
+    const person = authorId ? personNode(state, ids, collectionId, authorId) : null;
+    // An author credited twice (a hand edit) is one Person, named once.
+    if (person && nodes.some((n) => n['@id'] === person['@id'])) continue;
+    if (person) {
+      nodes.push(person);
+      credits.push({ '@id': person['@id'] });
+    } else if (seoText(name)) credits.push({ '@type': 'Person', name: seoText(name) });
+  }
+  return { credits, nodes };
+}
 
 /** What the generated website says about its documents, beyond the graph's own entities. */
 export const SITE_CONTRIBUTORS: readonly GraphContributor[] = [

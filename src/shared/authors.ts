@@ -6,7 +6,7 @@
  * public attribution alone: it holds no credential and grants no one any editing.
  */
 import { z } from 'zod';
-import type { AuthorProfile, CollectionDoc, EntryAuthorCredit, EntryDoc, ProjectState } from './types';
+import type { AuthorProfile, CollectionDoc, EntryAuthorCredit, EntryDoc, ListFieldSchema, ProjectState } from './types';
 import { SCHEMA_VERSION } from './types';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { newId } from './ids';
@@ -337,6 +337,29 @@ export function writtenCredit(name: string): { credit: string; cut: boolean } | 
   if (cut.length < t.length && /[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
   return { credit: cut.trim(), cut: cut.length < t.length };
 }
+
+/** The binding that reads an entry's credits as rows (#4338): one for each credit, in the byline's order. */
+export const AUTHORS_FIELD = 'authors';
+
+/**
+ * What each row of an entry's `authors` reads as (#4338), as a list field's cells: the credit's name, and for an author of
+ * the directory their role, bio, portrait and own website (empty for a name written out). A section's list shows the
+ * rows as it would a list field's (shared/entry-list-binding.ts): a multi-author bio block.
+ */
+export const AUTHORS_LIST_FIELD: ListFieldSchema = {
+  type: 'list',
+  label: 'Authors',
+  itemLabel: 'Author',
+  titleField: 'name',
+  fields: {
+    name: { type: 'string', label: 'Name', default: '', required: true },
+    role: { type: 'string', label: 'Role', default: '' },
+    bio: { type: 'string', label: 'Bio', default: '' },
+    avatar: { type: 'image', label: 'Portrait', default: { assetId: null, alt: '' } },
+    url: { type: 'link', label: 'Website', default: { type: 'none', target: '' } }
+  },
+  default: []
+};
 
 /** How each of an entry's credits reads, in order, with the author's ID for one of the directory's: those that read as nothing left out. */
 export function entryCreditNames(

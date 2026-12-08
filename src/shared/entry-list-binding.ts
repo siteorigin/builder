@@ -13,13 +13,19 @@
 import type { Collection, ListFieldCellSchema, ListFieldSchema, ListItem, ListProp, PropSchema, ScalarPropSchema } from './types';
 import { asType, fieldFitProblem } from './collection-rows';
 import { listFieldProp } from './list-field';
+import { AUTHORS_FIELD, AUTHORS_LIST_FIELD } from './authors';
+import { galleryFitProblem } from './gallery-field';
 import { guaranteesValue, requiredKindFits } from './required';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
   rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
-/** The list field a binding reads (`field.<name>`), or undefined when it reads anything else. */
+/**
+ * The list field a binding reads (`field.<name>`), or undefined when it reads anything else. An entry's credits
+ * (`authors`, #4338) read as one in every collection: one row for each credit (AUTHORS_LIST_FIELD).
+ */
 export function entryListField(collection: Pick<Collection, 'settings'>, field: unknown): ListFieldSchema | undefined {
+  if (field === AUTHORS_FIELD) return AUTHORS_LIST_FIELD;
   if (typeof field !== 'string' || !field.startsWith('field.')) return undefined;
   const f = own(collection.settings.fields, field.slice(6));
   return f && typeof f === 'object' && f.type === 'list' ? f : undefined;
@@ -78,6 +84,14 @@ export function defaultListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
     const first = firstFilling(cells, target);
     if (first) out[name] = first;
   }
+  // An author's rows have one picture and one link (their portrait and website): a section's own picture or link
+  // ("portrait", "photo", "link") takes them whatever it calls them, as a team's cards would show them (#4338).
+  if (field === AUTHORS_LIST_FIELD)
+    for (const [name, target] of Object.entries(itemFieldsOf(to))) {
+      if (Object.hasOwn(out, name) || Object.values(out).includes(target.type === 'image' ? 'avatar' : 'url')) continue;
+      const cell = target.type === 'image' ? 'avatar' : target.type === 'link' ? 'url' : undefined;
+      if (cell && cellFills(cells[cell], target)) out[name] = cell;
+    }
   return out;
 }
 
@@ -169,6 +183,26 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
     if (gap) return `“${to.label}” cannot show “${label}”: ${gap}.`;
   }
   return null;
+}
+
+/**
+ * Why a collection loop's section cannot show the list a row's `field` reads (`schema`) in its list `to`, or null when it
+ * can. Each entry's credits (`authors`, #4338) fill it as a list field's rows would, each item field from the cell of its
+ * own name (defaultListMap), since a loop's binding names no map; a gallery's photos fill a list of pictures.
+ */
+/**
+ * The list a collection loop's row hands a section's list `to` from `field` (`schema`), as a check of its required item
+ * fields reads it: each entry's credits (`authors`, #4338) mapped as rowListFitProblem maps them, anything else as it is.
+ */
+export function rowListSchema(field: string, schema: PropSchema, to: PropSchema | undefined): PropSchema {
+  return field === AUTHORS_FIELD && to?.type === 'list'
+    ? mappedListProp(AUTHORS_LIST_FIELD, to, defaultListMap(AUTHORS_LIST_FIELD, to))
+    : schema;
+}
+
+export function rowListFitProblem(field: string, schema: Pick<ListProp, 'label' | 'fields'>, to: PropSchema | undefined): string | null {
+  if (field === AUTHORS_FIELD) return listBindingProblem(AUTHORS_LIST_FIELD, to, defaultListMap(AUTHORS_LIST_FIELD, to));
+  return galleryFitProblem(schema, to);
 }
 
 /**

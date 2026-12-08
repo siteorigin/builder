@@ -1615,7 +1615,8 @@ function layoutCellReads(
     const props = own(state.components, n.definitionId)?.properties;
     for (const [prop, v] of Object.entries(n.props)) {
       if (!isEntryBinding(v)) continue;
-      const list = entryListField(c, v.$entry);
+      // An entry's credits (`authors`) are rows of the site's, with cells no collection setting renames or removes.
+      const list = v.$entry.startsWith('field.') ? entryListField(c, v.$entry) : undefined;
       if (!list) continue;
       const to = own(props ?? {}, prop);
       const items = to?.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {};

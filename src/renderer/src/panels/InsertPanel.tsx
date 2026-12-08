@@ -108,6 +108,7 @@ import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 import { listOf } from '../lib/list-of';
+import { AUTHORS_FIELD } from '@shared/authors';
 
 /** A preview card's left (it is 336px wide): past the panel's canvas-side edge, its right or, as the editor reads right to
  *  left, its left (#4564), and inside the window. */
@@ -1677,6 +1678,18 @@ export function InsertPanel() {
       icon: 'list'
     });
   }
+  // In a collection's layout, each author the entry shown credits (#4338): a list repeating each of them, for a bio block.
+  if (layoutOf)
+    elements.push({
+      key: 'entry-authors',
+      kind: 'element',
+      name: 'Authors rows',
+      description: '',
+      hay: 'authors author byline bio credits list rows repeat entry',
+      group: 'Basic elements',
+      spec: { primitive: 'stack', rows: { field: AUTHORS_FIELD, title: 'name' } },
+      icon: 'list'
+    });
   // While a component of the project's own is edited everywhere: the slots it declares that its design does not show
   // yet, each placed in the design as an element (see slotInsertAt).
   const editedDef = editing && Object.hasOwn(st.components, editing) ? st.components[editing] : undefined;

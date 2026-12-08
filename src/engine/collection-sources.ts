@@ -41,9 +41,10 @@ import {
   entryFieldLabel,
   entryRowsBindingProblem,
   isEntryDateField,
-  isLinkedForm
+  isShownOnly
 } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
+import { entryListField as entryListSchema, rowListFitProblem, rowListSchema } from '@shared/entry-list-binding';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
@@ -102,7 +103,7 @@ const listRows = (collection: Collection, field: string) =>
 /** Whether a query can read `field` of `collection`'s entries. */
 const queryable = (collection: Collection, field: string) =>
   QUERY_ONLY.has(field) ||
-  (!UNQUERIED.has(field) && !isLinkedForm(field) && !listRows(collection, field) && !!rowFieldSchema(collection, field));
+  (!UNQUERIED.has(field) && !isShownOnly(field) && !listRows(collection, field) && !!rowFieldSchema(collection, field));
 
 /** Which collection a query reads where it is placed: the one it names, or for `$current` the one whose layout it is in. */
 export function queryCollectionOf(
@@ -321,9 +322,10 @@ export function entryListField(
 ): { collection: Collection; name: string; schema: ListFieldSchema } | undefined {
   const read = (loop.list as { $entry?: unknown }).$entry;
   const collection = owner.kind === 'template' ? own(state.collections, owner.id) : undefined;
-  if (!collection || typeof read !== 'string' || !read.startsWith('field.')) return undefined;
-  const f = own(collection.settings.fields, read.slice(6));
-  return f && typeof f === 'object' && f.type === 'list' ? { collection, name: read.slice(6), schema: f } : undefined;
+  // A list field's rows, or an entry's credits (`authors`, #4338), which read as one.
+  const schema = collection ? entryListSchema(collection, read) : undefined;
+  if (!collection || !schema || typeof read !== 'string') return undefined;
+  return { collection, name: read.startsWith('field.') ? read.slice(6) : read, schema };
 }
 
 /** What each row of a loop placed in `owner`'s tree holds, or undefined when its rows cannot be read. */
@@ -359,9 +361,10 @@ function entryListProblem(state: ProjectState, owner: OwnerRef, list: Record<str
   const collection = own(state.collections, owner.id);
   if (!collection) return null;
   const read = list.$entry;
+  if (entryListSchema(collection, read)) return null;
   const f = typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
   if (!f || typeof f !== 'object')
-    return `repeats "${String(read).slice(0, 60)}", which entries of ${collection.settings.name} do not have. Repeat one of its list fields ("field.<name>").`;
+    return `repeats "${String(read).slice(0, 60)}", which entries of ${collection.settings.name} do not have. Repeat one of its list fields ("field.<name>"), or its authors ("authors").`;
   if (f.type !== 'list') return `repeats “${f.label}”, which is not a list field: only a list field's rows can be repeated.`;
   return null;
 }
@@ -486,7 +489,9 @@ export function loopBindingProblems(
     // A gallery's photos fill a list of pictures, as in a collection's layout (see shared/gallery-field.ts).
     const fit =
       slot.field === 'prop' && schema.type === 'list'
-        ? (scope.collection && entryRowsBindingProblem(scope.collection, field)) || galleryFitProblem(schema, nested?.[slot.prop!])
+        ? scope.collection
+          ? (entryRowsBindingProblem(scope.collection, field) ?? rowListFitProblem(field, schema, nested?.[slot.prop!]))
+          : galleryFitProblem(schema, nested?.[slot.prop!])
         : null;
     if (fit) {
       out.push(`shows “${schema.label}” in "${slot.prop}", but ${fit}`);
@@ -498,7 +503,11 @@ export function loopBindingProblems(
       out.push(`compares ${compared}`);
       continue;
     }
-    const problem = bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema);
+    const problem = bindingProblem(
+      state,
+      { node: n, field: slot.field, prop: slot.prop, comparison },
+      scope.collection && slot.field === 'prop' ? rowListSchema(field, schema, nested?.[slot.prop!]) : schema
+    );
     if (problem) out.push(problem);
   }
   return found;

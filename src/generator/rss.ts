@@ -27,7 +27,7 @@
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
-import { entryByline } from '@shared/authors';
+import { entryCreditNames } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
 import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
@@ -59,7 +59,8 @@ export interface FeedItem {
   guid: string;
   /** Its publication day (YYYY-MM-DD), when that is a valid one. */
   published?: string;
-  author?: string;
+  /** Who it is credited to, in its byline's order: each credit's name on one line, none blank (#4338). */
+  authors: string[];
   description?: string;
   /** The recording the entry plays, for podcast apps: its full address, size in bytes (0 when not known) and type. */
   enclosure?: FeedEnclosure;
@@ -168,13 +169,12 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
       link: base + routeUrl(route),
       guid: project ? `${project}:${entry.id}` : entry.id,
       categories: entryCategories(collection, entry),
+      authors: entryCreditNames(live, entry).flatMap(({ name }) => oneLine(name) || []),
       collectionId: collection.settings.id
     };
     titles.set(item, entryTitleKey(entry));
     if (isCalendarDate(entry.publishedAt)) item.published = entry.publishedAt;
     for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) days.push(day);
-    const author = oneLine(entryByline(live, entry));
-    if (author) item.author = author;
     const description = entrySummary(live, collection, entry);
     if (description) item.description = description;
     const enclosure = entryEnclosure(live, collection, entry, base);
@@ -358,8 +358,8 @@ function feedXml(feed: Feed | null): string | null {
       el('link', item.link, '\t\t\t'),
       `\t\t\t<guid isPermaLink="false">${xmlText(item.guid)}</guid>`,
       ...(item.published ? [el('pubDate', rssDate(item.published), '\t\t\t')] : []),
-      // RSS's own author element must be an email address; a byline is written as Dublin Core's creator.
-      ...(item.author ? [el('dc:creator', item.author, '\t\t\t')] : []),
+      // RSS's own author element must be an email address; each credit is written as Dublin Core's creator, in order.
+      ...item.authors.map((name) => el('dc:creator', name, '\t\t\t')),
       ...item.categories.map((label) => el('category', label, '\t\t\t')),
       ...(item.description ? [el('description', htmlText(item.description), '\t\t\t')] : []),
       // The article's HTML as text, every character escaped, so nothing it holds ("]]>" included) ends the element.

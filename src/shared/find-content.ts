@@ -25,7 +25,14 @@ import type {
 } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
-import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import {
+  archivePages,
+  authorArchiveKey,
+  authorArchiveRoutes,
+  collectionIndexRoutes,
+  termArchiveKey,
+  termArchiveRoutes
+} from '@shared/archives';
 import { describedImage, pictureImage, renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
@@ -235,6 +242,13 @@ const termRoute = (state: ProjectState, id: string, term: NonNullable<LinkValue[
   let routes = termRoutes.get(state);
   if (!routes) termRoutes.set(state, (routes = termArchiveRoutes(archivePages(state))));
   return own(routes, termArchiveKey(id, term));
+};
+const authorRoutes = new WeakMap<ProjectState, Record<string, string>>();
+/** The address of a link's author archive (#4338), while the website has it. */
+const authorRoute = (state: ProjectState, id: string, authorId: string): string | undefined => {
+  let routes = authorRoutes.get(state);
+  if (!routes) authorRoutes.set(state, (routes = authorArchiveRoutes(archivePages(state))));
+  return own(routes, authorArchiveKey(id, authorId));
 };
 const isLink = (v: unknown): v is LinkValue =>
   !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
@@ -933,6 +947,18 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
         : null;
     }
     case 'collection': {
+      // An author's archive by its address, while the website has it (an entry's linked authors, #4338).
+      if (typeof link.authorId === 'string') {
+        const route = authorRoute(state, link.target, link.authorId);
+        return route
+          ? {
+              path,
+              kind: 'link',
+              text: route,
+              blocked: 'This goes to the archive of one of the site’s authors. Choose another destination for it in the inspector.'
+            }
+          : null;
+      }
       // A term's archive by its address, while the website has it (#3140).
       if (link.term) {
         const route = termRoute(state, link.target, link.term);
