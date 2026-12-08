@@ -398,6 +398,6 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   }
   // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
   const left = themeUpdates(state);
-  if (!left.available.length && !left.kept.length) state.themeLock.theme = themeLockEntry(theme);
+  if (!left.available.length && !left.kept.length) state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
   return { updated: targets, kept: updates.kept };
 }

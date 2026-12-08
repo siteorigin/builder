@@ -10,11 +10,29 @@ import { findTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { BUNDLED_PACK_IDS } from '@catalogue/pack';
 import type { PackCatalogue } from '@shared/api';
 import { clearPackFiles, packFileInfo, readPackFile, registerPackFiles } from './files';
-import { loadPacks, resolvePacks, scanPacks, type FoundPack, type LoadedPack, type PackRoot } from './loader';
+import { packCode, resolvePacks, scanPacks, type FoundPack, type LoadedPack, type PackRoot } from './loader';
 
 let catalogue: PackCatalogue = { packs: [], refused: [], userDir: '', devDirs: [] };
-/** The code the app's own releases bring, which an installed pack may reuse unchanged (loader.ts loadPacks). */
+/** The code the first-party releases bring, which an unsigned installed pack may reuse unchanged (loader.ts loadPacks). */
 let shipped: ReadonlySet<string> = new Set();
+/** The IDs of the app's own releases that loaded, which an installed release never takes (loader.ts ResolvedPacks). */
+let committed: ReadonlySet<string> = new Set();
+/** Each first-party release that loaded, and the code it brings: what `shipped` is made of. */
+let reviewers: readonly Reviewer[] = [];
+
+/** A first-party release that loaded: its ID, whether it is an installed one, and its code. */
+interface Reviewer {
+  id: string;
+  installed: boolean;
+  code: string[];
+}
+
+/** The first-party releases among those scanned that loaded, whichever release takes their ID (loader.ts resolvePacks). */
+function reviewersOf(found: readonly FoundPack[]): Reviewer[] {
+  return found.flatMap((f) =>
+    f.loaded?.pack.firstParty ? [{ id: f.loaded.pack.id, installed: f.root.source === 'user', code: packCode(f.loaded.pack) }] : []
+  );
+}
 /** The development folders as they were last read (#3781): what installing or removing a theme loads them as. */
 let devScan: { dirs: string[]; found: FoundPack[] } | null = null;
 
@@ -52,6 +70,8 @@ export interface PreparedPacks {
   catalogue: PackCatalogue;
   packs: LoadedPack[];
   shipped: ReadonlySet<string>;
+  committed: ReadonlySet<string>;
+  reviewers: readonly Reviewer[];
   dev: { dirs: string[]; found: FoundPack[] };
 }
 
@@ -72,11 +92,15 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
     ...read.filter((f) => f.root.source !== 'dev'),
     ...[...read.filter((f) => f.root.source === 'dev'), ...kept].sort((a, b) => order(a) - order(b))
   ];
-  const { packs, refused, shipped: code } = resolvePacks(found);
+  const { packs, refused, shipped: code, committed: own } = resolvePacks(found);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
-  // A development release of the app's own theme stands in for it for the launch that named its folder.
+  // A development release of the app's own theme stands in for it for the launch that named its folder, and a release
+  // of it SiteOrigin signed stands in for it once installed.
   const builtInMissing = !packs.some(
-    (p) => (p.pack.source === 'bundled' || (p.pack.source === 'dev' && BUNDLED_PACK_IDS.includes(p.pack.id))) && !p.pack.devOnly
+    (p) =>
+      (p.pack.source === 'bundled' ||
+        ((p.pack.source === 'dev' || (p.pack.source === 'user' && p.pack.firstParty)) && BUNDLED_PACK_IDS.includes(p.pack.id))) &&
+      !p.pack.devOnly
   );
   if (builtInMissing) refused.unshift({ dir: roots[0]?.dir ?? '', reason: 'Missing from this installation of SiteOrigin Builder.' });
   for (const r of refused) console.warn(`Theme pack refused (${r.dir}): ${r.reason}`);
@@ -87,6 +111,8 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
     catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs },
     packs,
     shipped: code,
+    committed: own,
+    reviewers: reviewersOf(found),
     dev: { dirs: devDirs, found: found.filter((f) => f.root.source === 'dev') }
   };
 }
@@ -95,6 +121,8 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
 export function commitPacks(prepared: PreparedPacks): PackCatalogue {
   register(prepared.packs);
   shipped = prepared.shipped;
+  committed = prepared.committed;
+  reviewers = prepared.reviewers;
   devScan = prepared.dev;
   catalogue = prepared.catalogue;
   return catalogue;
@@ -111,13 +139,16 @@ export async function loadInstalledPacks(roots: PackRoot[], opts: { rescanDev?: 
  * through. A release that does not load is an error here, never a theme quietly missing.
  */
 export async function loadBundledPacks(resources: string): Promise<ThemePack[]> {
-  const { packs, refused, shipped: code } = await loadPacks(bundledPackRoots(resources));
+  const found = await scanPacks(bundledPackRoots(resources));
+  const { packs, refused, shipped: code, committed: own } = resolvePacks(found);
   if (refused.length) throw new Error(`The bundled theme packs do not load: ${refused.map((r) => `${r.dir}: ${r.reason}`).join(' ')}`);
   if (!packs.some((p) => !p.pack.devOnly)) throw new Error(`No bundled theme pack is under ${join(resources, 'resources', 'packs')}.`);
   const missing = BUNDLED_PACK_IDS.filter((id) => !packs.some((p) => p.pack.id === id));
   if (missing.length) throw new Error(`The bundled theme packs ${missing.join(', ')} are missing from ${join(resources, 'resources')}.`);
   register(packs);
   shipped = code;
+  committed = own;
+  reviewers = reviewersOf(found);
   devScan = null;
   catalogue = { packs: packs.map((p) => p.pack), refused: [], userDir: '', devDirs: [] };
   return packs.map((p) => p.pack);
@@ -129,11 +160,24 @@ export function installedCatalogue(): PackCatalogue {
 }
 
 /**
- * The code the app's own releases bring, which a theme installed from a file may reuse unchanged: the shipped releases',
- * also while a development release stands in for one of them.
+ * The code the first-party releases bring, which an unsigned theme installed from a file may reuse unchanged: the app's
+ * own releases' and the SiteOrigin-signed installed ones', also while another release takes their ID.
  */
 export function shippedPackCode(): ReadonlySet<string> {
   return shipped;
+}
+
+/** The IDs of the app's own releases that loaded, also while a development release stands in for one of them. */
+export function committedPackIds(): ReadonlySet<string> {
+  return committed;
+}
+
+/**
+ * The code that stays reviewed once the installed release of `id` is replaced or removed: every first-party release's
+ * but that one's (an unsigned theme that reuses code only it brings would no longer load, loader.ts reusesBeyond).
+ */
+export function reviewedWithout(id: string): ReadonlySet<string> {
+  return new Set(reviewers.flatMap((r) => (r.installed && r.id === id ? [] : r.code)));
 }
 
 /** A preview image of a loaded pack, as a data URL the editor can show under its content security policy. */

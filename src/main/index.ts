@@ -43,6 +43,7 @@ import type {
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
+import { findTheme } from '@catalogue/index';
 import {
   PREVIEW_NODE_ID,
   previewCtx,
@@ -65,10 +66,13 @@ import {
   packPreview,
   packRoots,
   preparePacks,
-  shippedPackCode
+  shippedPackCode,
+  committedPackIds,
+  reviewedWithout
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
+import { reusesBeyond } from './packs/loader';
 import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
@@ -435,6 +439,14 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
   const next = themeQueue.then(run, run);
   themeQueue = next.catch(() => undefined);
   return next;
+}
+
+/**
+ * Whether a theme the open project needs (its own, or an AI run's checkpoint's) reuses code that `reviewed` does not
+ * hold, so it would stop loading once a theme it borrows from is replaced or removed.
+ */
+function neededThemeReusesBeyond(reviewed: ReadonlySet<string>): boolean {
+  return controller.themeIdsInUse().some((id) => reusesBeyond(findTheme(id), reviewed));
 }
 
 async function reloadPacks(): Promise<void> {
@@ -1701,14 +1713,21 @@ function registerIpc() {
     return themeChanges(async () => {
       // The catalogue as the installs queued before this one left it.
       const cat = installedCatalogue();
-      // The code the app ships, also while a development release stands in for its theme (#3781).
+      // The first-party releases' code, also while a development release stands in for its theme (#3781).
       const reviewed = shippedPackCode();
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
+        committed: committedPackIds(),
+        reviewedWithout,
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
-        // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) =>
-          controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null
+        // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under
+        // the project would stop it saving, and so would replacing the release whose code its theme reuses.
+        inUse: (id, reviewed) =>
+          controller.themeIdsInUse().includes(id)
+            ? 'The open project uses this theme. Open another project first, then install it.'
+            : reviewed && neededThemeReusesBeyond(reviewed)
+              ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
+              : null
       });
       if (done.ok) await reloadPacks();
       return done;
@@ -1716,9 +1735,13 @@ function registerIpc() {
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
-    const open = controller.openThemeId();
-    if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
     return themeChanges(async () => {
+      // Against the project and the themes as the changes queued before it left them: the themes the project needs (its
+      // own, and an AI run's checkpoint's) stay, and so does the code an unsigned one of them reuses.
+      if (controller.themeIdsInUse().includes(id))
+        return { ok: false, message: 'The open project uses this theme. Open another project first.' };
+      if (neededThemeReusesBeyond(reviewedWithout(id)))
+        return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
       const r = await removeInstalledPack(id, installedCatalogue().userDir);
       if (r.ok) await reloadPacks();
       return r;

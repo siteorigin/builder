@@ -290,7 +290,13 @@ describe('a third bundled pack', () => {
     const roots = [...bundledPackRoots(root), { dir: userDir, source: 'user' as const }];
     const { packs, refused } = await loadPacks(roots, IDS);
     expect(packs.map((p) => p.pack.id)).toEqual(BUNDLED_PACK_IDS);
-    expect(refused).toEqual([{ dir: join(userDir, THIRD), packId: THIRD, reason: expect.stringMatching(/ships with SiteOrigin Builder/) }]);
+    expect(refused).toEqual([
+      {
+        dir: join(userDir, THIRD),
+        packId: THIRD,
+        reason: expect.stringMatching(/is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed/)
+      }
+    ]);
     // Not declared, the same pack installs.
     expect((await loadPacks(roots, BUNDLED_PACK_IDS)).packs.map((p) => p.pack.id)).toEqual([...BUNDLED_PACK_IDS, THIRD]);
   });

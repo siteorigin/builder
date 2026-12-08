@@ -76,10 +76,14 @@ export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: Coll
 /**
  * What a project's theme lock records for this pack: an installed pack is pinned to its exact release. A development
  * release (#3781) is not: it is rebuilt under the same version, and a project made with one opens with the release it
- * stands in for once that ships.
+ * stands in for once that ships. A committed release keeps the pin `was` (the lock's entry now) records for it.
  */
-export function themeLockEntry(theme: ThemePack): { id: string; version: string; digest?: string } {
-  return { id: theme.id, version: theme.version, ...(theme.source === 'user' && theme.digest ? { digest: theme.digest } : {}) };
+export function themeLockEntry(theme: ThemePack, was?: { id: string; digest?: string }): { id: string; version: string; digest?: string } {
+  // A pin recorded for this very release stays (#4981): a checkout's committed release opens a project made with the
+  // signed release it is, and must leave the project as pinned for the installation it came from.
+  const kept = theme.source === 'bundled' && was?.id === theme.id && !!was.digest && was.digest === theme.digest ? was.digest : undefined;
+  const digest = theme.source === 'user' && theme.digest ? theme.digest : kept;
+  return { id: theme.id, version: theme.version, ...(digest ? { digest } : {}) };
 }
 
 /**
@@ -103,8 +107,9 @@ export function themePinProblem(state: {
   if (lock?.digest && pack.source === 'dev')
     return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
   // A project made with an installed pack whose ID a theme that ships with the app now has: the built-in theme is
-  // another design under the same name, so it never stands in for the installed one.
-  if (lock?.digest && pack.source !== 'user')
+  // another design under the same name, so it never stands in for the installed one, unless it is that very release
+  // (#4981): a checkout's committed release of a SiteOrigin theme is byte for byte the signed release published from it.
+  if (lock?.digest && pack.source !== 'user' && pack.digest !== lock.digest)
     return `This project uses an installed theme "${id}" ${lock.version}, but SiteOrigin Builder now has a built-in theme with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))

@@ -348,6 +348,16 @@ edit to a project's own component.
   `LicenseRef-SiteOrigin-Commercial-1.0`; an unsigned installed release brings data only. Trusted public keys are in
   `src/main/packs/signing.ts`; the private key stays outside every repository. `npm run pack:sopack` signs and
   packages a built release.
+- A release is first-party (`ThemePack.firstParty`, #4981) when it is installed with a valid SiteOrigin signature, or is
+  one of the releases committed to this repository that a checkout loads. The code of every first-party release is
+  what an unsigned installed release may reuse unchanged: the loader reads the first-party releases before any unsigned
+  one, whatever order the folders come in, so an unsigned release never decides what counts as reviewed, and one that
+  reuses first-party code gains nothing else. A first-party release's sample pictures are dedicated to the public
+  domain (`CC0-1.0`), which the one notice exported sites carry says. A development release is not first-party.
+- The IDs in `BUNDLED_PACKS` (Foundation's) belong to SiteOrigin: a signed release installs, reloads and is removed
+  under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in a
+  checkout, the committed one), that release is used, an installed one with its ID is listed among the themes that
+  could not be loaded, and installing one from a file is refused.
 - License keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
   an installed theme works offline for good. The store (`ThemeStore` in `src/main/packs/licenses.ts`) is a stub until
   SiteOrigin's entitlement service is live.
@@ -366,7 +376,7 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   (`packManifestProblems`). It takes the place of the shipped release with its ID, in that release's place in the
   catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
   app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of
-  them fails its checks. The code an installed theme may reuse stays the shipped releases' code.
+  them fails its checks. The code an installed theme may reuse stays the first-party releases' code.
 - The folders are read at launch and by their reload, and only then: installing or removing a theme keeps the
   development releases last read, so a release part way through a rebuild never takes the place of the one the open
   project uses. A folder linked to the installed themes folder since launch is left out of the next read.

@@ -381,6 +381,19 @@ describe('pinning an installed pack', () => {
     expect(
       themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version: '0.1.0' } } })
     ).toBeNull();
+    // Unless it is the very release the project recorded: one SiteOrigin signed and installed, committed here (#4981).
+    const { version, digest } = getTheme('foundation-alt');
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest } } })
+    ).toBeNull();
+    // Edited there, the project stays pinned to that release for the installation it came from; never to another.
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version, digest });
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest: 'd1' })).toEqual({ id: 'foundation-alt', version });
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation', digest })).toEqual({ id: 'foundation-alt', version });
+    // Nor to a development release, which no pin holds even with the same bytes.
+    const devCopy: ThemePack = { ...getTheme('foundation-alt'), source: 'dev' };
+    expect(themeLockEntry(devCopy, { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version });
   });
 
   it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {

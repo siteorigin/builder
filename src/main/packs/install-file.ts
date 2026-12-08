@@ -9,16 +9,29 @@ import { randomBytes } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions } from '@catalogue/pack';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
-import { LIMITS, loadPackDir, Refused } from './loader';
+import { LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
 import { PACK_SIGNATURE } from './signing';
 import { asideName } from './install-recovery';
 
 export interface InstallOptions {
+  /**
+   * The IDs of the app's own releases that loaded (loader.ts ResolvedPacks.committed), which take precedence over an
+   * installed release with the same ID: one of them is not installed, since it would never load.
+   */
+  committed?: ReadonlySet<string>;
+  /**
+   * The code that stays reviewed once the installed release of `id` is replaced (installed.ts reviewedWithout). An
+   * unsigned release that reuses code only the release it replaces brings is refused: once in place it would not load.
+   */
+  reviewedWithout?: (id: string) => ReadonlySet<string>;
   /** The version of the theme already installed, if any; an older release than it is refused. */
   installedVersion?: (id: string) => string | undefined;
   allowDowngrade?: boolean;
-  /** Why the theme cannot be replaced now (the open project uses it), or null. */
-  inUse?: (id: string) => string | null;
+  /**
+   * Why the theme cannot be replaced now (the open project uses it, or reuses code only the release being replaced
+   * brings), or null. `reviewed`: the code reviewed once the new release is in place, when `reviewedWithout` is given.
+   */
+  inUse?: (id: string, reviewed?: ReadonlySet<string>) => string | null;
 }
 
 /** Every file under `dir`, as paths relative to it with forward slashes. */
@@ -36,9 +49,11 @@ export type InstallResult =
   { ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null } | { ok: false; message: string };
 
 /**
- * Install the release in `file` into `userDir` (the person's themes folder). `reviewed`: the code the app's own packs
- * ship, which an unsigned release may reuse unchanged. `installedVersion`: the version of the theme already there, if
- * any; an older release than it is refused (pass `allowDowngrade` to install it anyway).
+ * Install the release in `file` into `userDir` (the person's themes folder). `reviewed`: the code of the first-party
+ * releases (loader.ts ResolvedPacks.shipped), which an unsigned release may reuse unchanged. A release SiteOrigin signed
+ * may take the ID of a theme SiteOrigin publishes (BUNDLED_PACK_IDS), Foundation's included; an unsigned one never does.
+ * `installedVersion`: the version of the theme already there, if any; an older release than it is refused (pass
+ * `allowDowngrade` to install it anyway).
  */
 export async function installPackFile(
   file: string,
@@ -46,7 +61,7 @@ export async function installPackFile(
   reviewed: ReadonlySet<string>,
   opts: InstallOptions = {}
 ): Promise<InstallResult> {
-  const { installedVersion, allowDowngrade = false, inUse } = opts;
+  const { committed, reviewedWithout, installedVersion, allowDowngrade = false, inUse } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -64,8 +79,6 @@ export async function installPackFile(
       ok: false,
       message: `That file is not a theme release: a ${PACK_FILE_EXTENSION} file holds one folder, named after its theme, with ${PACK_MANIFEST} in it.`
     };
-  if ((BUNDLED_PACK_IDS as readonly string[]).includes(top))
-    return { ok: false, message: `The theme "${top}" ships with SiteOrigin Builder, so it cannot be installed from a file.` };
   // Unpacked whole before it is checked: held to a theme's size, not a project's.
   if (entries.reduce((n, e) => n + (e.path.startsWith(`${top}/`) ? e.size : 0), 0) > LIMITS.packBytes)
     return { ok: false, message: `That theme is larger than ${LIMITS.packBytes / 1024 ** 2} MB, the most a theme may be.` };
@@ -85,11 +98,29 @@ export async function installPackFile(
       };
     }
     const { pack } = loaded;
+    // Checked as the loader checks it (resolvePacks), against the release's verified signature.
+    if (!pack.signed && BUNDLED_PACK_IDS.includes(pack.id))
+      return {
+        ok: false,
+        message: `The theme was not installed: "${pack.id}" is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed can be installed with it.`
+      };
+    if (committed?.has(pack.id))
+      return {
+        ok: false,
+        message: `The theme was not installed: the release of "${pack.id}" committed to this copy of SiteOrigin Builder is used in place of an installed one.`
+      };
     // Only the files the (signed) manifest lists are kept: anything else the archive carried goes.
     // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
     const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...loaded.files.keys()].map((f) => f.toLowerCase()));
     for (const rel of await filesUnder(staged)) if (!listed.has(rel.toLowerCase())) await fs.rm(join(staged, rel), { force: true });
-    const busy = inUse?.(pack.id);
+    // What is reviewed once it is in place: the release it replaces no longer vouches for code, and a signed one does.
+    const after = reviewedWithout && new Set([...reviewedWithout(pack.id), ...(pack.firstParty ? packCode(pack) : [])]);
+    if (after && reusesBeyond(pack, after))
+      return {
+        ok: false,
+        message: `The theme was not installed: it reuses code that only the installed release of "${pack.id}" brings, which it would replace.`
+      };
+    const busy = inUse?.(pack.id, after);
     if (busy) return { ok: false, message: busy };
     const before = installedVersion?.(pack.id);
     if (before && !allowDowngrade && comparePackVersions(pack.version, before) < 0)
@@ -116,10 +147,12 @@ export async function installPackFile(
   }
 }
 
-/** Remove an installed theme's folder from `userDir`. Themes that ship with the app are not there to remove. */
+/**
+ * Remove an installed theme's folder from `userDir`, Foundation's as any other's. The app's own releases are not there
+ * to remove.
+ */
 export async function removeInstalledPack(id: string, userDir: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!PACK_ID_RE.test(id) || (BUNDLED_PACK_IDS as readonly string[]).includes(id))
-    return { ok: false, message: 'That theme ships with SiteOrigin Builder, so it cannot be removed.' };
+  if (!PACK_ID_RE.test(id)) return { ok: false, message: 'That theme is not installed.' };
   const dir = join(userDir, id);
   const st = await fs.lstat(dir).catch(() => null);
   if (!st?.isDirectory()) return { ok: false, message: 'That theme is not installed.' };
