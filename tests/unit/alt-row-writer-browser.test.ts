@@ -51,7 +51,7 @@ const ENTRY = [
  */
 const BRIDGE = `
   window.applies = [];
-  window.described = { requests: [], cancels: [], answer: null };
+  window.described = { requests: [], cancels: [], answers: [], answer: (r, i) => window.described.answers[i ?? window.described.answers.length - 1]?.(r) };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -64,11 +64,12 @@ const BRIDGE = `
       if (path === 'ai.describeImage')
         return new Promise((answer) => {
           window.described.requests.push(args[0]);
-          window.described.answer = answer;
+          window.described.answers.push(answer);
         });
       if (path === 'ai.cancelDescribeImage') {
         window.described.cancels.push(args[0]);
-        window.described.answer?.({ ok: false, reason: 'cancelled', message: 'Canceled' });
+        const i = window.described.requests.findIndex((r) => r.requestId === args[0]);
+        window.described.answers[i]?.({ ok: false, reason: 'cancelled', message: 'Canceled' });
         return Promise.resolve(true);
       }
       return Promise.resolve(undefined);
@@ -194,8 +195,12 @@ describe.skipIf(!browserInstalled)('Write with AI from a row about missing alt t
   const cancels = () => page.evaluate<string[]>('window.described.cancels');
   const applies = () =>
     page.evaluate<Array<{ batch: { operations: unknown[]; expectedRevision?: number }; opts: unknown }>>('window.applies');
-  const answer = (r: DescribeImageResult) =>
-    page.evaluate((r) => (globalThis as unknown as { described: { answer(r: unknown): void } }).described.answer(r), r);
+  /** Answers the latest description asked for, or the `i`th. */
+  const answer = (r: DescribeImageResult, i?: number) =>
+    page.evaluate(
+      ([r, i]) => (globalThis as unknown as { described: { answer(r: unknown, i?: number): void } }).described.answer(r, i ?? undefined),
+      [r, i ?? null] as const
+    );
   const applied = (r: unknown) => page.evaluate((r) => ((globalThis as unknown as { applied: unknown }).applied = r), r);
   const alts = (s: ProjectState) => validateState(s).filter((d) => d.code === 'ALT_MISSING');
   /** Project health's row about the image on Home with no alt text, listed under the Home page. */
@@ -249,6 +254,54 @@ describe.skipIf(!browserInstalled)('Write with AI from a row about missing alt t
         .getByRole('button', { name: /^Write with AI/ })
         .isEnabled()
     ).toBe(true);
+  });
+
+  it('keeps a second row describing while the first one’s warning goes, and saves both', async () => {
+    const { state, owner } = site();
+    const section = Object.values(state.pages[owner.id].nodes).find((n) => n.kind === 'instance')!.id;
+    let r = applyOperations(state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }]);
+    const other = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [
+      { type: 'node.setContent', owner, nodeId: other, field: 'image', value: { assetId: 'a_mussels', alt: '' } }
+    ]);
+    const two = r.state;
+    await call('health', two, { revision: 1, diagnostics: alts(two) });
+    const rows = page.locator('.health-row', { hasText: /^An image has no alt text\./ });
+    await expect.poll(() => rows.count()).toBe(2);
+    await rows
+      .nth(0)
+      .getByRole('button', { name: /^Write with AI/ })
+      .click();
+    await rows
+      .nth(1)
+      .getByRole('button', { name: /^Write with AI/ })
+      .click();
+    await expect.poll(requests).toHaveLength(2);
+    const tide = (await requests()).findIndex((q) => q.assetId === 'a_tide');
+    const mussels = 1 - tide;
+    await applied({ ok: true, revision: 2 });
+    await answer({ ok: true, description: { kind: 'alt', text: 'Rock pools at low tide' }, by }, tide);
+    await expect.poll(applies).toHaveLength(1);
+    const first = applyOperations(two, (await applies())[0].batch.operations as never).state;
+    await call('receive', first, { revision: 2, diagnostics: alts(first) });
+    await expect.poll(() => rows.count()).toBe(1);
+    // The row left is the same row, still describing its own picture: nothing was cancelled.
+    expect(await cancels()).toEqual([]);
+    await applied({ ok: true, revision: 3 });
+    await answer({ ok: true, description: { kind: 'alt', text: 'Mussels packed on a dark rock' }, by }, mussels);
+    await expect.poll(applies).toHaveLength(2);
+    expect((await applies())[1].batch).toEqual({
+      operations: [
+        {
+          type: 'node.setContent',
+          owner,
+          nodeId: other,
+          field: 'image',
+          value: { assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' }
+        }
+      ],
+      expectedRevision: 2
+    });
   });
 
   it('opens the image of a warning that names no field, and says why a locked element’s can’t be changed', async () => {

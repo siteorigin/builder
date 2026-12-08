@@ -11,7 +11,7 @@ import { validateState } from '@pipeline/validate';
 import { planAltText } from '@shared/find-content';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState, RichText } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import { altFieldHeld, diagnosticAltField, reviewAltField } from '../../src/renderer/src/lib/alt-targets';
+import { altFieldHeld, diagnosticAltField, planRowAlt, reviewAltField, reviewAltHeld } from '../../src/renderer/src/lib/alt-targets';
 
 const image = (id: string, altSuggestion?: string): AssetRecord => ({
   id,
@@ -88,6 +88,68 @@ describe('the image a row about missing alt text is about (#4270)', () => {
     expect(missing(after).some((x) => x.owner?.kind === 'entry')).toBe(false);
   });
 
+  it('finds the second picture of a post’s text, not the first', () => {
+    const { state } = site();
+    const two = applyOperations(state, [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_dawn',
+        body: [
+          { type: 'image', assetId: 'a_tide', alt: '' },
+          { type: 'p', spans: [{ text: 'Out on the shelf at dawn.' }] },
+          { type: 'image', assetId: 'a_mussels', alt: '' }
+        ]
+      }
+    ]).state;
+    const d = missing(two).find((x) => x.site === 'body|alt|2')!;
+    expect(diagnosticAltField(two, d)?.alt?.image?.assetId).toBe('a_mussels');
+    const after = written(two, d, 'Mussels packed on a dark rock');
+    expect(after.collections.posts.entries.en_dawn.body).toMatchObject([
+      { type: 'image', assetId: 'a_tide', alt: '' },
+      {},
+      { type: 'image', assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' }
+    ]);
+    const second: AltReview = { collectionId: 'posts', entryId: 'en_dawn', path: ['body', 2], reason: 'missing', alt: '' };
+    expect(reviewAltField(two, second)?.alt?.image?.assetId).toBe('a_mussels');
+  });
+
+  it('writes a gallery photo’s alt text by its row, leaving the other photos as they are', () => {
+    const { state } = site();
+    const s = applyOperations(state, [
+      { type: 'collection.create', collectionId: 'trips', name: 'Trips', fields: { photos: { type: 'gallery', label: 'Photos' } } },
+      {
+        type: 'entry.create',
+        collectionId: 'trips',
+        entryId: 'en_shore',
+        title: 'Shore',
+        values: {
+          photos: [
+            { id: 'g1', image: { assetId: 'a_tide', alt: '' } },
+            { id: 'g2', image: { assetId: 'a_mussels', alt: '' } }
+          ]
+        }
+      }
+    ]).state;
+    const use: AltReview = {
+      collectionId: 'trips',
+      entryId: 'en_shore',
+      path: ['values', 'photos', 'g2', 'image'],
+      reason: 'missing',
+      alt: ''
+    };
+    const f = reviewAltField(s, use)!;
+    expect(f.alt).toMatchObject({ item: 'g2', image: { assetId: 'a_mussels' } });
+    expect(altFieldHeld(s, f)).toBeUndefined();
+    const plan = planRowAlt(s, f, 'Mussels packed on a dark rock');
+    expect(plan.error).toBeUndefined();
+    const after = applyOperations(s, plan.operations).state;
+    expect(after.collections.trips.entries.en_shore.values.photos).toMatchObject([
+      { id: 'g1', image: { assetId: 'a_tide', alt: '' } },
+      { id: 'g2', image: { assetId: 'a_mussels', alt: 'Mussels packed on a dark rock' } }
+    ]);
+  });
+
   it('finds no field for a warning that names none, which names its image instead', () => {
     const { state, owner, nodeId } = site();
     const card: Diagnostic = {
@@ -105,9 +167,13 @@ describe('the image a row about missing alt text is about (#4270)', () => {
 
   it('says why a locked element’s or a synced post’s alt text can’t be changed', () => {
     const { state, owner, nodeId } = site();
-    const locked = applyOperations(state, [{ type: 'node.setLocked', owner, nodeId, locked: true }]).state;
-    const d = missing(locked).find((x) => x.nodeId === nodeId)!;
-    expect(altFieldHeld(locked, diagnosticAltField(locked, d)!)).toMatch(/locked/);
+    // Locked itself, or inside a section that is.
+    const section = Object.values(state.pages[owner.id].nodes).find((n) => n.kind === 'instance')!.id;
+    for (const id of [nodeId, section]) {
+      const locked = applyOperations(state, [{ type: 'node.setLocked', owner, nodeId: id, locked: true }]).state;
+      const d = missing(locked).find((x) => x.nodeId === nodeId)!;
+      expect(altFieldHeld(locked, diagnosticAltField(locked, d)!)).toMatch(/locked/);
+    }
     const synced = structuredClone(state);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_feed';
     const p = missing(synced).find((x) => x.owner?.kind === 'entry')!;
@@ -120,7 +186,13 @@ describe('the image a row about missing alt text is about (#4270)', () => {
     expect(reviewAltField(state, placed)?.alt?.image?.assetId).toBe('a_tide');
     const inText: AltReview = { collectionId: 'posts', entryId: 'en_dawn', path: ['body', 1], reason: 'missing', alt: '' };
     expect(reviewAltField(state, inText)?.entry).toMatchObject({ entryId: 'en_dawn', field: 'pictureAlt' });
-    // A component's starting image is no field of a page.
-    expect(reviewAltField(state, { definitionId: 'x', path: ['image'], reason: 'missing', alt: '' })).toBeNull();
+    // A component's starting image is no field of a page: a project component's says where it is changed.
+    const def = Object.values(state.components)[0];
+    const start: AltReview = { definitionId: def.id, path: ['image'], reason: 'missing', alt: '' };
+    expect(reviewAltField(state, start)).toBeNull();
+    const own = structuredClone(state);
+    own.components[def.id].owner = 'project';
+    expect(reviewAltHeld(own, start)).toMatch(/Component Studio/);
+    expect(reviewAltHeld({ ...own, components: { ...own.components, [def.id]: { ...def, owner: 'theme' } } }, start)).toBeUndefined();
   });
 });

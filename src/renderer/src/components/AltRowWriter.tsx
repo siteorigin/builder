@@ -1,9 +1,10 @@
 import { useRef, type ReactElement, type ReactNode } from 'react';
-import { planAltText, type ContentField } from '@shared/find-content';
+import type { ContentField } from '@shared/find-content';
+import { pageShowing } from '@shared/page-shell';
 import type { ProjectState } from '@shared/types';
 import { commitOps, getState, useStore } from '../store';
 import { useAltWriter, type AltNow } from './AltWriter';
-import { altFieldHeld } from '../lib/alt-targets';
+import { altFieldHeld, planRowAlt } from '../lib/alt-targets';
 import { entryRequest, placementRequest, type PlacementRequest } from '../lib/image-placement';
 import { savePostIfOpen } from '../lib/post-draft';
 
@@ -16,6 +17,23 @@ export interface RowAltWriter {
 }
 
 const NOTHING: AltNow = { assetId: null, alt: '', decorative: false, typing: false };
+
+/** Once the project is past `revision` (or a few seconds on, when it never is). */
+function newer(revision: number): Promise<void> {
+  return new Promise((done) => {
+    if ((getState().snapshot?.revision ?? 0) > revision) return done();
+    const stop = useStore.subscribe((s) => {
+      if ((s.snapshot?.revision ?? 0) <= revision) return;
+      stop();
+      clearTimeout(timer);
+      done();
+    });
+    const timer = setTimeout(() => {
+      stop();
+      done();
+    }, 5000);
+  });
+}
 
 /**
  * Write with AI for an image listed in a row away from its field (#4270): a Project health warning, or a use an image
@@ -68,7 +86,11 @@ export function useRowAltWriter(find: (state: ProjectState) => ContentField | nu
       return entry ? entryRequest(fl.entry.collectionId, entry) : null;
     }
     const d = fl.destination;
-    return d?.kind === 'prop' ? placementRequest(snap.state, d.owner, d.nodeId, d.itemId, getState().pageId) : null;
+    if (d?.kind !== 'prop') return null;
+    // A shared header's or footer's picture is described on a page that shows it: the one open when it does.
+    const pageId =
+      d.owner.kind === 'shell' ? (pageShowing(snap.state, d.owner.id, getState().pageId, d.nodeId) ?? null) : getState().pageId;
+    return placementRequest(snap.state, d.owner, d.nodeId, d.itemId, pageId);
   };
   const write = async (alt: string): Promise<string | void> => {
     const was = read();
@@ -76,17 +98,28 @@ export function useRowAltWriter(find: (state: ProjectState) => ContentField | nu
     if (!first) return 'That image is no longer on the site.';
     // A post open in the writer is saved first, so its words and this change don't overtake each other.
     const entry = first.field.entry;
+    const positional = entry?.field === 'pictureAlt';
     if (entry && !(await savePostIfOpen({ collectionId: entry.collectionId, entryId: entry.entryId }).catch(() => false)))
       return 'The post open in the writer could not be saved, so the description was not written. Try again.';
-    const l = live();
-    const now = read();
-    if (!l || now.assetId !== was.assetId || now.alt.trim() || now.decorative || (entry && l.snap.revision !== first.snap.revision))
-      return 'The image changed meanwhile, so the description wasn’t used.';
-    const plan = planAltText(l.snap.state, l.field, alt);
-    if (plan.error) return plan.error;
-    if (!plan.operations.length) return;
-    const done = await commitOps(plan.operations, `Write the alt text of ${name(l.field)}`, undefined, l.snap.revision);
-    if (!done) return 'The description could not be saved. Try again.';
+    // Saved against the project it was planned on. Another row's description saved just before moves the project on:
+    // once that has come back, it is planned again, as long as this image is still the one described and still has none.
+    for (let attempt = 0; ; attempt++) {
+      const l = live();
+      const now = read();
+      if (!l || now.assetId !== was.assetId || now.alt.trim() || now.decorative)
+        return 'The image changed meanwhile, so the description wasn’t used.';
+      const plan = planRowAlt(l.snap.state, l.field, alt);
+      if (plan.error) return plan.error;
+      if (!plan.operations.length) return;
+      const done = await commitOps(plan.operations, `Write the alt text of ${name(l.field)}`, undefined, l.snap.revision, {
+        replanStale: true
+      });
+      if (done?.ok) return;
+      // A picture in a post's text is known only by its place, which the edit that moved the project on may have moved.
+      if (!done || done.error?.code !== 'STALE_REVISION' || positional || attempt > 0)
+        return 'The description could not be saved. Try again.';
+      await newer(l.snap.revision);
+    }
   };
   const writer = useAltWriter({
     now: read,

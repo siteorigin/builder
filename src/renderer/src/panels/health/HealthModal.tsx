@@ -800,7 +800,8 @@ export function HealthModal() {
    * sharing image, #4270): it is opened in Assets, where its suggested alt text is written.
    */
   const pictureOf = (d: Diagnostic): string | null =>
-    d.code === 'ALT_MISSING' && !d.at && d.assetId && Object.hasOwn(st.assets.assets, d.assetId) ? d.assetId : null;
+    // Assets is the host's in a live session: a guest is shown the card on the page instead.
+    !role && d.code === 'ALT_MISSING' && !d.at && d.assetId && Object.hasOwn(st.assets.assets, d.assetId) ? d.assetId : null;
   /** The element an item's row would show on the page: only when nothing else (Assets, the outline, a setting) fixes it. */
   const elementOf = (d: Diagnostic): ElementRef | null => {
     if (d.code === 'ASSET_FILE_MISSING' && d.owner?.kind === 'asset') return null;
@@ -894,10 +895,16 @@ export function HealthModal() {
       </button>
     ) : undefined;
     // An image with no alt text that a field holds is described here, for where it sits (#4270), in place of the chat.
-    const altField = d.code === 'ALT_MISSING' ? diagnosticAltField(st, d) : null;
+    // A live session's guest has no describer of its own: the host's AI is offered as before.
+    const altField = d.code === 'ALT_MISSING' && !role ? diagnosticAltField(st, d) : null;
     const fix = altField ? null : aiFix(d);
     const contact = review && sample ? sampleGroups(st).find((g) => g.kind === sample) : undefined;
-    const key = sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`;
+    // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
+    const key = sample
+      ? d.site
+      : altField
+        ? `${d.code}:${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${JSON.stringify(d.at ?? d.site ?? null)}`
+        : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`;
     const row = (ai?: RowAltWriter) => (
       <HealthRow
         key={key}

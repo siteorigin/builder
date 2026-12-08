@@ -4,11 +4,15 @@
  * does. Plain functions, tested without a renderer.
  */
 import type { Diagnostic } from '@shared/api';
-import { contentFields, fieldHeld, type ContentField } from '@shared/find-content';
+import { contentFields, fieldHeld, planAltText, type ContentField, type ReplacePlan } from '@shared/find-content';
 import { treeFor } from '@shared/model';
+import { validateOperation } from '@shared/ops';
+import { contentModeOn } from '@shared/content-mode';
 import type { AltReview, OwnerRef, ProjectState } from '@shared/types';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { displayName } from '@engine/tree';
+import { applyOperations } from '@pipeline/apply';
+import { contentModeRefusal } from '@pipeline/content-mode';
 import { THEME_HELD } from './alt-text-list';
 
 /** Every image's alt text field, once per revision of the project. */
@@ -114,10 +118,50 @@ export function reviewAltField(state: ProjectState, r: AltReview): ContentField 
   return at ? elementAlt(state, { owner: r.owner, nodeId: r.nodeId, prop: p[1], ...at }) : null;
 }
 
+/** A gallery's photo or a list row's picture in an entry that isn't synced: written by its row, in the entry's field. */
+const rowPicture = (f: ContentField) => f.alt?.item !== undefined && !!f.entry && !f.entry.synced && !!f.entry.valueName;
+
+/**
+ * One edit giving an entry's gallery photo or list row picture `words`: the field's rows as stored, that row's picture
+ * alone given the words. The alt text list leaves these to the entry's field, where the row is seen; a row about the
+ * picture names it already.
+ */
+function planRowPicture(state: ProjectState, f: ContentField, words: string): ReplacePlan {
+  const fail = (error: string): ReplacePlan => ({ operations: [], changes: [], error, skipped: 0 });
+  const e = f.entry!;
+  const name = e.valueName!;
+  const c = Object.hasOwn(state.collections ?? {}, e.collectionId) ? state.collections[e.collectionId] : undefined;
+  const entry = c?.entries && Object.hasOwn(c.entries, e.entryId) ? c.entries[e.entryId] : undefined;
+  const schema = c && Object.hasOwn(c.settings.fields ?? {}, name) ? c.settings.fields[name] : undefined;
+  if (!entry || !schema || (schema.type !== 'gallery' && schema.type !== 'list')) return fail('That image is no longer on the site.');
+  const next = words.replace(/\s+/g, ' ').trim();
+  if (!next) return fail('Write what the picture shows, or open it to mark it decorative.');
+  const stored: unknown = Object.hasOwn(entry.values ?? {}, name) ? entry.values[name] : schema.default;
+  const rows = Array.isArray(stored) ? (structuredClone(stored) as Array<Record<string, unknown>>) : [];
+  const [rowId, cell] = schema.type === 'gallery' ? [f.alt!.item!, 'image'] : f.alt!.item!.split('|');
+  const row = rows.find((r) => !!r && typeof r === 'object' && r.id === rowId);
+  const cellDefault = schema.type === 'list' && Object.hasOwn(schema.fields, cell) ? schema.fields[cell].default : undefined;
+  const picture = row && (Object.hasOwn(row, cell) ? row[cell] : cellDefault);
+  if (!row || !picture || typeof picture !== 'object') return fail('That image is no longer on the site.');
+  row[cell] = { ...(picture as Record<string, unknown>), alt: next };
+  const v = validateOperation({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, values: { [name]: rows } });
+  if (!v.ok) return fail(v.message);
+  try {
+    applyOperations(state, [v.op]);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+  return { operations: [v.op], changes: [{ field: f, kind: 'text', before: String(f.value ?? ''), after: next }], skipped: 0 };
+}
+
+/** The one edit giving an image's alt text `words`, as the alt text list plans it, or an entry row's picture by its row. */
+export function planRowAlt(state: ProjectState, f: ContentField, words: string): ReplacePlan {
+  return rowPicture(f) ? planRowPicture(state, f, words) : planAltText(state, f, words);
+}
+
 /**
  * Why an image's alt text can't be changed from a row, when it can't: part of a theme's design, in a locked element, an
- * entry synced from a source, a gallery's photo or a list row's picture (changed in the entry's field), and the rest
- * the alt text list holds.
+ * entry synced from a source, a layout while the project is in Content mode, and the rest the alt text list holds.
  */
 export function altFieldHeld(state: ProjectState, f: ContentField): string | undefined {
   if (!f.entry && f.owner.kind !== 'site' && f.owner.kind !== 'entry') {
@@ -128,5 +172,21 @@ export function altFieldHeld(state: ProjectState, f: ContentField): string | und
     const lock = tree && lockableOwner(owner) ? lockedAt(tree, f.nodeId) : undefined;
     if (lock) return `It is in “${displayName(state, lock)}”, which is locked. Unlock it to change its alt text.`;
   }
-  return fieldHeld(state, f);
+  const held = rowPicture(f) ? undefined : fieldHeld(state, f);
+  if (held || !contentModeOn(state)) return held;
+  // Content mode keeps the site's layouts as they are: the edit is checked as the project would check it.
+  return contentModeRefusal(state, planRowAlt(state, f, 'Alt text').operations)?.message;
+}
+
+/**
+ * Why a use a replacement left with no alt text has no field to write it in from its row, when the place is a
+ * component's own: its design, or a starting image every copy without one of its own shows. A theme's says so already.
+ */
+export function reviewAltHeld(state: ProjectState, r: AltReview): string | undefined {
+  const id = 'definitionId' in r ? r.definitionId : !('collectionId' in r) && r.owner.kind === 'component' ? r.owner.id : null;
+  const def = id && Object.hasOwn(state.components, id) ? state.components[id] : undefined;
+  if (!def || def.owner === 'theme') return undefined;
+  return 'definitionId' in r
+    ? `The starting image of the “${def.name}” component: change its alt text in Component Studio.`
+    : `Part of the “${def.name}” component’s design: change its alt text in Component Studio.`;
 }
