@@ -18,7 +18,7 @@ timeout = "15m"
 # its full run.
 queue_timeout = "60m"
 pool = ["aws"]
-env_allow = ["NODE_OPTIONS", "TZ"]
+env_allow = ["NODE_OPTIONS", "TZ", "SITEORIGIN_TEST_RSS_LIMIT_MB"]
 
 # The same fleet Daintree uses: 8-vCPU AMD VMs with at least 32 GiB, up to four
 # jobs to a VM (exclusive tasks take a whole one), and at most twenty VMs per
@@ -53,8 +53,9 @@ timeout = "20m"
 [container]
 dockerfile = ".spotexec/Dockerfile"
 
+# Through scripts/test-unit.mjs for its RSS ceiling on each worker (#4569).
 [tasks.test]
-run = "npx vitest run {args}"
+run = "node scripts/test-unit.mjs run {args}"
 
 # `npm test`: the general suite in one run, then the filesystem-sensitive files
 # one at a time (scripts/test-unit.mjs), on a VM of its own. One GitHub runner
