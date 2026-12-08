@@ -16,7 +16,7 @@ import {
   type Bezier
 } from '@shared/easing';
 import { Tooltip } from '../components/Tooltip';
-import { DraftInput, openMenus } from '../components/ui';
+import { DraftInput, openMenus, type DraftHandle } from '../components/ui';
 import { useStore } from '../store';
 
 /** How long a run takes where no duration is set: the transition's own default. */
@@ -156,14 +156,18 @@ export function EasingControl({
   const points = easingCurve(shown) ?? (set || under === undefined ? null : easingCurve('ease'));
   const name = !set && under === undefined ? 'Default' : shown === undefined ? '' : describeEasing(shown);
 
-  const commit = (next: string | null, expectedRevision?: number) => {
+  // Whether the newest save on its way is CSS typed in the field (a typed save may yet be kept apart as a conflict).
+  const typedLast = useRef(false);
+  const commit = (next: string | null, expectedRevision?: number, typed = false) => {
     // A row the Inspector has stood aside from (another person editing the element) saves nothing.
     if (toggle.current?.closest('[inert]')) return;
     // A value stored outside the grammar (a hand-edited time past 1) is compared as written, so saving its repair saves.
     // The value shown is the newest this control knows of, so one the same is not saved again (which would move the
-    // project's revision for nothing).
+    // project's revision for nothing). A choice matching typed CSS still on its way is saved all the same: that typed save
+    // may not land as sent.
     const current = own === undefined ? null : typeof own === 'string' ? (easingError(own) ? own : canonicalEasing(own)) : undefined;
-    if (next === current) return;
+    if (next === current && !(typedLast.current && sending())) return;
+    typedLast.current = typed;
     inFlight.current++;
     setPending(next ?? '');
     const sentAt = latestRevision.current;
@@ -227,7 +231,7 @@ function EasingPopover({
   anchor,
   savedKey,
   sending,
-  commit,
+  commit: save,
   onClose
 }: {
   id: string;
@@ -240,11 +244,18 @@ function EasingPopover({
   savedKey: string;
   /** Whether a save of this control's is still on its way: a drag starts only from the project as saved. */
   sending: () => boolean;
-  commit: (next: string | null, expectedRevision?: number) => void;
+  commit: (next: string | null, expectedRevision?: number, typed?: boolean) => void;
   onClose: (refocus: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const pad = useRef<HTMLDivElement>(null);
+  const field = useRef<DraftHandle | null>(null);
+  // A curve chosen here (a preset, a nudge, a drag) is newer than any CSS typed and not yet saved: that text is settled
+  // first, so a save of it waiting behind another is never sent after this choice and kept as a conflict with it.
+  const commit = (next: string | null, expectedRevision?: number) => {
+    field.current?.discard();
+    save(next, expectedRevision);
+  };
   const close = useRef(onClose);
   close.current = onClose;
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
@@ -530,13 +541,7 @@ function EasingPopover({
               <div className="easing-family-presets">
                 {group.id === 'default' && (
                   <Tooltip label={under === undefined ? 'Default (ease)' : 'Default (what shows through)'}>
-                    <button
-                      type="button"
-                      className="easing-preset"
-                      aria-pressed={!set}
-                      aria-label="Default"
-                      onClick={() => commit(null)}
-                    >
+                    <button type="button" className="easing-preset" aria-pressed={!set} aria-label="Default" onClick={() => commit(null)}>
                       <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} />
                     </button>
                   </Tooltip>
@@ -618,11 +623,12 @@ function EasingPopover({
           return error ? { message: error } : null;
         }}
         onProblem={(p) => setProblem(p?.message ?? null)}
+        handle={field}
         onCommit={(t) => {
-          if (!t.trim()) return void commit(null);
+          if (!t.trim()) return void save(null, undefined, true);
           const next = canonicalEasing(t);
           if (next === null) return false;
-          commit(next);
+          save(next, undefined, true);
         }}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? problemId : undefined}
