@@ -220,7 +220,7 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     // Read on comparing, again just before the merge, and once more after it was refused for a changed file.
     await expect.poll(() => page.evaluate('window.__compares')).toBe(3);
     // Focus carries on from the row's Compare control, as the merge it was in goes while the versions are read.
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/versions/);
+    expect(await page.evaluate('document.activeElement?.textContent')).toMatch(/versions/);
     // The newer file's differences, each starting afresh as SiteOrigin Builder's: no pick made for the older one is kept.
     await row.getByText('Merge the two, difference by difference').click();
     const hunks = row.getByRole('group', { name: /Difference \d of 3/ });
