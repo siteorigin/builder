@@ -14,6 +14,7 @@ import { build, createServer, type Rolldown, type ViteDevServer } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import type { ProjectState } from '@shared/types';
 import type * as OneByte from '../../build/one-byte.cjs';
 import { withEditorHeaders } from '../../src/main/editor-security';
 import { editorCsp, editorCspPlugin, withEditorCsp } from '../../src/shared/editor-csp';
@@ -23,6 +24,10 @@ import appConfig from '../../electron.vite.config';
 import '../../src/renderer/src/lib/project-worker/bridge';
 import '../../src/renderer/src/lib/project-worker/mirror';
 import '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
+import '../../src/renderer/src/lib/project-worker/queries/token-use-places.worker-query';
+import '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
+import { tokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
+import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
 /** The editor's worker build options, as electron.vite.config.ts gives them to the renderer's build. */
@@ -43,6 +48,7 @@ const lib = (p: string) => path(`src/renderer/src/lib/project-worker/${p}`);
 const HARNESS = [
   `import { ProjectFeed, ProjectFeedReader } from ${path('src/shared/project-feed')};`,
   `import { projectInfo } from ${lib('queries/project-info')};`,
+  `import { tokenUsePlacesQuery, tokenUsageQuery } from ${lib('queries/token-uses')};`,
   'let feed = new ProjectFeed();',
   'let reader = new ProjectFeedReader();',
   'let revision = 0;',
@@ -55,6 +61,7 @@ const HARNESS = [
   '  rename(name) { state = { ...state, site: { ...state.site, name } }; revision++; show(); },',
   '  close() { setProject(null); },',
   '  info: () => ask(projectInfo).then((value) => ({ value }), (e) => ({ error: e.name, reason: e.reason ?? null, message: e.message })),',
+  '  tokens: () => Promise.all([ask(tokenUsePlacesQuery), ask(tokenUsageQuery)]).then(([places, usage]) => ({ places: [...places].map(([id, u]) => [id, Object.fromEntries(Object.entries(u).map(([k, m]) => [k, [...m]]))]), usage })),',
   '  running: () => running()',
   '};'
 ];
@@ -146,6 +153,15 @@ const typeOf = (file: string) =>
     : file.endsWith('.html')
       ? 'text/html; charset=utf-8'
       : 'application/octet-stream';
+
+/** Site styles' token usage of `state`, as the page hands it back: its maps as lists of entries. */
+const tokensOf = (state: ProjectState) => ({
+  places: [...tokenUsePlaces(state)].map(([id, u]: [string, TokenUsePlaces]) => [
+    id,
+    Object.fromEntries(Object.entries(u).map(([k, m]: [string, Map<string, string>]) => [k, [...m]]))
+  ]),
+  usage: tokenUsage(state)
+});
 
 interface Info {
   value?: { name: string; pages: number; entries: number; theme: { id: string; loaded: string | null } };
@@ -239,6 +255,8 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     });
     const worker = await started;
     expect(p.workers()).toEqual([worker]);
+    // Site styles' token usage (#4301), worked out there as the editor would work it out itself.
+    expect(await call(p, 'tokens')).toEqual(tokensOf(project));
     expect(worker.url()).toMatch(workerUrl);
     expect(await headersOf(p, worker.url())).toEqual({ type: expect.stringMatching(/^text\/javascript/), csp: policy });
     expect(await reachesElsewhere(worker)).toBe('TypeError');

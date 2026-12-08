@@ -13,7 +13,12 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { allTrees } from '@engine/tree';
-import { literalTokenUses, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
+import { darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts, tokenUsePlaces } from '@engine/tokens';
+import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
+import type { FromWorker, QueryHandler } from '../../src/renderer/src/lib/project-worker/protocol';
+import { tokenUsageQuery, tokenUsePlacesQuery } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
+import placesAnswer from '../../src/renderer/src/lib/project-worker/queries/token-use-places.worker-query';
+import usageAnswer from '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-query';
 import { effectiveTokens } from '@engine/effective-tokens';
 
 const TEAL = 'color.custom-teal';
@@ -158,6 +163,70 @@ describe('where a site style is linked (#2308)', () => {
     node.props.stray = { token: TEAL };
     expect([...tokenUsePlaces(s).get(TEAL)!.shared.entries()]).toEqual([['archive:notes', 'Notes archive layout']]);
     expect(tokenUsageCounts(s)[TEAL]).toBe(1);
+  });
+});
+
+describe('token usage, worked out by the project worker (#4301)', () => {
+  /** The worker's answer to `query` for `state`, as the editor receives it: cloned on its way. */
+  function answer(state: ProjectState, query: string): unknown {
+    const sent: FromWorker[] = [];
+    const tasks: Array<() => void> = [];
+    const mirror = createMirror([placesAnswer, usageAnswer] as QueryHandler[], {
+      post: (m) => void sent.push(structuredClone(m)),
+      install: () => undefined,
+      later: (fn) => void tasks.push(fn),
+      now: () => 0
+    });
+    const stamp = { opening: 'w1', seq: 1, revision: 1, packs: 1 };
+    mirror.receive({ kind: 'seed', stamp, state: structuredClone(state), packs: [] });
+    mirror.receive({ kind: 'query', id: 1, stamp, query, input: undefined });
+    while (tasks.length) tasks.shift()!();
+    const [m] = sent;
+    if (m?.kind !== 'answer') throw new Error(`No answer: ${JSON.stringify(m)}`);
+    return m.value;
+  }
+
+  /** A project that uses Teal every way Site styles counts and names one. */
+  function usingTeal(): ProjectState {
+    const s = structuredClone(colour(withArchive(), homeOwner(withArchive()), { token: TEAL }));
+    const node = tree(s, { kind: 'archive', id: 'notes' }).tree.nodes.n_archived as InstanceNode;
+    const def = s.components[node.definitionId];
+    def.properties = { ...def.properties, tint: P.token('Tint', 'color', themeColour(s).id) };
+    node.props.tint = { token: TEAL };
+    s.tokens.overrides['color.retired'] = { token: TEAL } as never;
+    // Another value in the dark palette, while the home page sets Teal directly: its value cannot be kept on removal.
+    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, [TEAL]: '#00ffff' };
+    s.site.globalCss = '.x { color: var(--so-color-custom-teal); }';
+    return s;
+  }
+
+  it('names the same places Site styles names, and counts the same uses Yours counts', () => {
+    const s = usingTeal();
+    const places = answer(s, tokenUsePlacesQuery.id) as ReturnType<typeof tokenUsePlaces>;
+    expect(places).toEqual(tokenUsePlaces(s));
+    expect([...places.get(TEAL)!.pages.keys()]).toEqual([s.site.homePageId]);
+    expect([...places.get(TEAL)!.shared.keys()]).toEqual(['archive:notes']);
+    expect([...places.get(TEAL)!.styles.keys()]).toEqual(['color.retired']);
+
+    const usage = answer(s, tokenUsageQuery.id);
+    expect(usage).toEqual({
+      counts: tokenUsageCounts(s),
+      props: tokenPropUsageCounts(s),
+      written: { [TEAL]: literalTokenUses(s, TEAL) },
+      darkBlocked: [TEAL]
+    });
+    expect(tokenUsageCounts(s)[TEAL]).toBe(3);
+    expect(tokenPropUsageCounts(s)[TEAL]).toBe(1);
+    expect(literalTokenUses(s, TEAL)).toEqual(["the site's custom CSS"]);
+    expect(darkBlocksKeep(s, s.tokens.custom[0])).toBe(true);
+  });
+
+  it('blocks keeping a colour’s value only while it is used directly and the dark palette differs', () => {
+    const s = usingTeal();
+    const same = structuredClone(s);
+    same.tokens.darkOverrides = { ...same.tokens.darkOverrides, [TEAL]: '#008080' };
+    expect((answer(same, tokenUsageQuery.id) as { darkBlocked: string[] }).darkBlocked).toEqual([]);
+    expect((answer(withTeal(), tokenUsageQuery.id) as { darkBlocked: string[] }).darkBlocked).toEqual([]);
   });
 });
 
