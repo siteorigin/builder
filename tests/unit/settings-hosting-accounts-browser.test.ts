@@ -53,6 +53,7 @@ const bridge = (setup: Setup) => `
       ? { ok: true, connectionId: id, sites: [], accounts: b.setup.reach[id].map((name, i) => ({ id: 'a' + i, name })) }
       : { ok: false, code: 'failed', message: 'Offline.' },
     'project.hostingConnectionUsers': () => ['Corner Bakery'],
+    'ai.providers': () => [],
     'project.hostingDisconnect': (provider, id) => {
       if (b.setup.disconnect && !b.setup.disconnect.ok) return b.setup.disconnect;
       b.setup.accounts[provider] = b.setup.accounts[provider].filter((a) => a.id !== id);
