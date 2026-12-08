@@ -181,6 +181,30 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
     expect(await calls()).toEqual([]);
   });
 
+  it('drops a screen sample taken while its swatch was taken over, though the swatch is editable again (#4647)', async () => {
+    await page.evaluate(`window.EyeDropper = class {
+      open() { return new Promise((resolve) => (window.sampled = (hex) => resolve({ sRGBHex: hex }))); }
+    }`);
+    const sample = async () => {
+      await page.locator('button.color-pick').click();
+      await page.locator('.color-pop-dropper').click();
+      await page.waitForFunction('typeof window.sampled === "function"');
+    };
+    // Taken over, closing the picker, and given back before the sample comes: it changes nothing.
+    await sample();
+    await page.evaluate("document.getElementById('root').setAttribute('inert', '')");
+    await page.evaluate("window.setSaved('#0000ff')");
+    await page.locator('.color-pop').waitFor({ state: 'detached' });
+    await page.evaluate("document.getElementById('root').removeAttribute('inert')");
+    await page.evaluate("window.sampled('#00ff00'); window.sampled = undefined");
+    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+    expect(await calls()).toEqual([]);
+    // Left alone, a sample is the colour.
+    await sample();
+    await page.evaluate("window.sampled('#00ff00')");
+    await expect.poll(calls).toEqual(['#00ff00']);
+  });
+
   it('hands each step shown its own save, never a dropped step’s, and only a preview that is a shown colour', async () => {
     // Without \`handing\`, a preview that returns something else (a number) is not taken for a shown colour.
     await page.evaluate('window.handing = true');

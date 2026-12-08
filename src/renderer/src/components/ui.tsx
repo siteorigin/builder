@@ -585,8 +585,9 @@ export function Menu({
       setTimeout(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
         const o = typeof returning.current === 'function' ? returning.current() : opener.current;
-        // Not to an opener a layout change has stopped drawing (a toolbar control a narrow window lets go).
-        const back = o && o.isConnected && o.getClientRects().length > 0 ? o : fallbackIn(region.current);
+        // Not to an opener a layout change has stopped drawing (a toolbar control a narrow window lets go), or one turned
+        // read-only (someone else in a live session took over what it was about, #4647).
+        const back = o && o.isConnected && o.getClientRects().length > 0 && !o.closest('[inert]') ? o : fallbackIn(region.current);
         // Back where the person was: their button's tooltip has nothing new to say (components/Tooltip).
         if (back) quietFocus(back, { preventScroll: true });
         if (dir && back) stepTab(back, dir);
