@@ -149,7 +149,13 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
   const sent = () => page.evaluate<unknown[][]>('window.calls.map((c) => c[0].operations)');
   const reset = () => page.evaluate('window.calls.length = 0');
   const optionsOf = (select: ReturnType<typeof motion>) =>
-    select.locator('option').evaluateAll((os) => os.map((o) => ({ label: o.textContent, disabled: (o as HTMLOptionElement).disabled })));
+    select.locator('option').evaluateAll((os) =>
+      // Run in the page: the DOM's types are not this program's.
+      os.map((o) => {
+        const option = o as unknown as { textContent: string; disabled: boolean };
+        return { label: option.textContent, disabled: option.disabled };
+      })
+    );
   /** The summary line a closed Advanced section shows, as part of its button's name. */
   const summary = () => page.getByRole('button', { name: /^Advanced/ }).innerText();
 
