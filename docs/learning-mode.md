@@ -48,9 +48,12 @@ SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 SITEORIGIN_LEA
 It works the same in an automated launch (a Playwright run, or `SITEORIGIN_HEADLESS=1`), which is otherwise never
 recorded, whatever learning variables the environment it inherits sets. The request is a command-line switch rather than
 a variable for that reason: a test started from a shell that exports the variables inherits them, never the switch. A
-teacher setting that can't be used (an unknown model, no folder named, a folder inside a project or the default folder,
-or `SITEORIGIN_LEARNING` not on) leaves learning mode off, and the log says why: chats are never recorded some other way
-instead. An automated launch logs only into the profile it was given (`SITEORIGIN_USER_DATA`).
+teacher setting that can't be used (an unknown model, no folder named, a folder inside a project or a default folder, the
+profile's own or the one a test launch's `SITEORIGIN_USER_DATA` names, or `SITEORIGIN_LEARNING` not on) leaves learning
+mode off, and the log says why: chats are never recorded some other way instead. An automated launch logs only into the
+profile it was given (`SITEORIGIN_USER_DATA`). The switch is read as the app starts, so launch it as the only copy of
+the app running with that profile: a second copy hands its window over to the one already open, whose learning mode
+stays as it started.
 
 While it is on, a chat sent to OpenAI or Anthropic is held to the SiteOrigin AI model's contract: its context window
 (65,536 tokens) and output cap (4,096 tokens), its small tool set with each tool's short description, `request_tools`

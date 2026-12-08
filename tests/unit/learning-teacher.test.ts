@@ -354,13 +354,14 @@ describe('teacher mode at launch (#4919)', () => {
   const on = { SITEORIGIN_LEARNING: '1' };
   const SWITCH = '--learning-teacher=siteorigin';
 
-  function launch(env: Record<string, string>, argv: string[], automated: boolean, defaultDir = '/data/learning') {
+  function launch(env: Record<string, string>, argv: string[], automated: boolean, defaultDir = '/data/learning', ordinary?: string[]) {
     const said: Array<[string, string]> = [];
     const recorder = openLearning({
       env,
       argv: ['electron', '.', ...argv],
       automated,
       defaultDir,
+      ordinary,
       app: APP,
       log: (level, message) => said.push([level, message])
     });
@@ -441,5 +442,39 @@ describe('teacher mode at launch (#4919)', () => {
         expect(said).toEqual([['warn', expect.stringContaining(why)]]);
         expect(said[0][1]).toContain('Learning mode is off.');
       }
+  });
+
+  it('reads the switch only among the switches, never in what follows --', () => {
+    const env = { ...on, SITEORIGIN_LEARNING_DIR: join(scratch('so-teacher-dashes'), 'records') };
+    // A folder named like the switch, opened after --, is not a request to record.
+    const named = launch(env, ['--', SWITCH], true);
+    expect(named.recorder).toBeNull();
+    expect(named.said).toEqual([]);
+    // Nor can it take back a switch given before it.
+    expect(launch(env, [SWITCH, '--', '--learning-teacher=gpt'], true).recorder).toMatchObject({ teacher: 'siteorigin' });
+  });
+
+  it("refuses the person's own profile's folder while a test launch names another profile", () => {
+    const own = join(scratch('so-teacher-own-profile'), 'learning');
+    const test = join(scratch('so-teacher-test-profile'), 'learning');
+    for (const dir of [own, join(own, 'teacher')]) {
+      const { recorder, said } = launch({ ...on, SITEORIGIN_LEARNING_DIR: dir }, [SWITCH], true, test, [own]);
+      expect(recorder).toBeNull();
+      expect(said).toEqual([['warn', expect.stringContaining(`ordinary recordings go to, ${own}`)]]);
+    }
+    expect(
+      launch({ ...on, SITEORIGIN_LEARNING_DIR: join(scratch('so-teacher-elsewhere'), 'records') }, [SWITCH], true, test, [own]).recorder
+    ).toMatchObject({
+      teacher: 'siteorigin'
+    });
+  });
+
+  it('refuses the default folder spelled in other case where the file system ignores case, before either exists', () => {
+    const parent = scratch('so-teacher-case');
+    const upper = join(parent, 'Learning');
+    const { recorder } = launch({ ...on, SITEORIGIN_LEARNING_DIR: upper }, [SWITCH], true, join(parent, 'learning'));
+    // Linux tells the two apart; macOS and Windows, by default, would make them one folder.
+    if (process.platform === 'linux') expect(recorder).toMatchObject({ teacher: 'siteorigin' });
+    else expect(recorder).toBeNull();
   });
 });

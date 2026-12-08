@@ -330,6 +330,8 @@ const reportMainError = createMainErrorReporter({
   exit: (code) => app.exit(code)
 });
 process.on('uncaughtException', reportMainError);
+/** The profile's own folder, before a test names another: a teacher's recordings never go to its learning folder (#4919). */
+const ownUserData = app.getPath('userData');
 // Tests and side-by-side development can isolate settings, credentials and caches.
 if (process.env.SITEORIGIN_USER_DATA) app.setPath('userData', process.env.SITEORIGIN_USER_DATA);
 // A test session's own home and Documents folders: new projects default to ~/SiteOrigin and exports start in Documents,
@@ -4640,6 +4642,7 @@ learning = openLearning({
   argv: process.argv,
   automated,
   defaultDir: join(app.getPath('userData'), 'learning'),
+  ordinary: [join(ownUserData, 'learning')],
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
   log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
 });

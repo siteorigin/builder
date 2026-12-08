@@ -44,10 +44,14 @@ export const LEARNING_ENV = {
  */
 export const TEACHER_SWITCH = '--learning-teacher';
 
-/** The target the command line names after TEACHER_SWITCH (the last one given), '' for the bare switch, or null without one. */
+/**
+ * The target the command line names after TEACHER_SWITCH (the last one given), '' for the bare switch, or null without
+ * one. Only among the switches: what follows `--` is named as it is (a folder to open, folder-handoff.ts), never a switch.
+ */
 function teacherAsked(argv: readonly string[]): string | null {
   let asked: string | null = null;
   for (const a of argv) {
+    if (a === '--') break;
     if (a === TEACHER_SWITCH) asked = '';
     else if (a.startsWith(`${TEACHER_SWITCH}=`)) asked = a.slice(TEACHER_SWITCH.length + 1).trim();
   }
@@ -102,7 +106,12 @@ export function parseLearningLabels(raw: string | undefined): { labels: Record<s
 export function readLearningConfig(
   env: Record<string, string | undefined>,
   defaultDir: string,
-  launch: { automated?: boolean; argv?: readonly string[] } = {}
+  launch: {
+    automated?: boolean;
+    argv?: readonly string[];
+    /** Other folders ordinary recordings go to, such as the person's own profile's while a test names another. */
+    ordinary?: readonly string[];
+  } = {}
 ): LearningConfig | { refused: string } | null {
   const on = ON.test(env[LEARNING_ENV.on]?.trim() ?? '');
   const asked = teacherAsked(launch.argv ?? []);
@@ -118,9 +127,20 @@ export function readLearningConfig(
   const dir = resolve(named);
   const holder = projectHolding(dir);
   if (holder) return off(`${dir} is inside the project ${holder}, and teacher recordings must stay outside every project.`);
-  if (isWithin(dir, defaultDir))
-    return off(`${dir} is the folder ordinary recordings go to, ${defaultDir}, or inside it: name a folder of teacher recordings' own.`);
+  const ordinary = [defaultDir, ...(launch.ordinary ?? [])].find((folder) => holds(folder, dir));
+  if (ordinary)
+    return off(`${dir} is the folder ordinary recordings go to, ${ordinary}, or inside it: name a folder of teacher recordings' own.`);
   return { ...ordinaryConfig(env, dir), teacher: asked };
+}
+
+/**
+ * Whether `path` is `folder` or inside it (isWithin), ignoring case where the file system usually does (macOS, Windows):
+ * a folder not made yet, named `Learning`, would be the same folder as `learning` once it is.
+ */
+function holds(folder: string, path: string): boolean {
+  const fold = (p: string) => (process.platform === 'linux' ? realPath(p) : realPath(p).toLowerCase());
+  const rel = relative(fold(folder), fold(path));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function ordinaryConfig(env: Record<string, string | undefined>, dir: string): LearningConfig {
@@ -138,10 +158,12 @@ export function openLearning(opts: {
   argv: readonly string[];
   automated: boolean;
   defaultDir: string;
+  /** readLearningConfig's `ordinary`. */
+  ordinary?: readonly string[];
   app: LearningRecorderOptions['app'];
   log: (level: 'start' | 'warn', message: string) => void;
 }): LearningRecorder | null {
-  const config = readLearningConfig(opts.env, opts.defaultDir, { automated: opts.automated, argv: opts.argv });
+  const config = readLearningConfig(opts.env, opts.defaultDir, { automated: opts.automated, argv: opts.argv, ordinary: opts.ordinary });
   if (!config) return null;
   if ('refused' in config) {
     opts.log('warn', config.refused);
