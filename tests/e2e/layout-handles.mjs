@@ -407,10 +407,11 @@ try {
   await win.locator('[aria-label^="Undo"]').first().click();
   await landed(rowsSaved, (s) => assert.equal(homeNodes(s)[cellId].styles?.base?.rowSpan, undefined));
 
-  step('on a phone the grid stacks, with no span edges to drag');
+  step('on a phone the grid stacks: no column edges to drag, and the bottom edge sets the phone’s own Row span');
   await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
   await eventually(async () => assert.equal((await tracks()).length, 1, 'one column on a phone'), 15000);
-  for (const id of ['layout-span-start', 'layout-span-end', 'layout-span-bottom']) assert.equal(await win.getByTestId(id).count(), 0);
+  await win.getByTestId('layout-span-bottom').waitFor();
+  for (const id of ['layout-span-start', 'layout-span-end']) assert.equal(await win.getByTestId(id).count(), 0, `no ${id} on a phone`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nlayout-handles: ok');
