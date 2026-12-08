@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AssetRecord, EditOperation, ProjectState } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { installedFonts } from '@catalogue/fonts';
 import { applyOperations } from '@pipeline/apply';
@@ -103,13 +104,12 @@ describe('how each web font loads (font-display, #4528)', () => {
 describe('an ordered fallback stack reaches the site (#4528)', () => {
   it('keeps the fallbacks in the order given in the CSS variable, and ships a theme font named only as a fallback', () => {
     const s0 = fresh();
-    const [lead, tail] = installedFonts(s0);
+    const tail = installedFonts(s0)[1];
     const s = apply(fresh(), [{ type: 'asset.add', asset: face('f1') }]);
     const stack = `'Brand Sans', 'Noto Sans JP', '${tail.family}', serif`;
     const after = apply(s, [{ type: 'token.set', tokenId: 'font.body', value: stack }]);
     const css = tokensCss(after);
     expect(css).toContain(`--so-font-body: ${stack};`);
     expect(displays(css, tail.family).length).toBeGreaterThan(0);
-    expect(lead).toBeDefined();
   });
 });
