@@ -208,7 +208,14 @@ describe('the backgroundImage value', () => {
       'linear-gradient(to top left, #000, #fff)',
       'linear-gradient(#000 -20%, #fff 120%)',
       'radial-gradient(circle at center, #0000, #000c)',
-      'radial-gradient(farthest-corner circle at 30% 40%, #000, #fff)'
+      'radial-gradient(farthest-corner circle at 30% 40%, #000, #fff)',
+      // Conic and repeating gradients, as the gradient editor writes them (#4520).
+      'conic-gradient(#000, #fff)',
+      'conic-gradient(from 45deg at 20% 30%, #000 0deg, #0000 0.5turn, #000 100%)',
+      'conic-gradient(at left top, #000, #fff)',
+      'repeating-linear-gradient(45deg, #000 0%, #0000 10%)',
+      'repeating-radial-gradient(circle closest-side at 50% 50%, #0008 0%, #0000 20%)',
+      'repeating-conic-gradient(var(--so-color-text) 0% 25%, transparent 25% 50%)'
     ])
       expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim }), scrim).toBeNull();
     for (const scrim of [
@@ -249,7 +256,12 @@ describe('the backgroundImage value', () => {
       'radial-gradient(at top -10%, #000, #fff)',
       'linear-gradient(to left right, #000, #fff)',
       'radial-gradient(circle ellipse, #000, #fff)',
-      'conic-gradient(#000, #fff)',
+      'conic-gradient(#000 10px, #fff)',
+      'conic-gradient(from 10%, #000, #fff)',
+      'conic-gradient(from 45deg at 10px 20px, #000, #fff)',
+      'conic-gradient(circle, #000, #fff)',
+      'repeating-conic-gradient(#000)',
+      'repeating-linear-gradient(#000, #fff), #000',
       'red; color: blue'
     ])
       expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim }), scrim).toMatch(/scrim/);

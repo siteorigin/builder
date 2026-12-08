@@ -72,6 +72,7 @@ describe('an overlay that darkens the picture (#4089)', () => {
     // A stop past the section's edge paints nothing there.
     expect(darkensPicture('linear-gradient(to right, transparent -20%, black 0%, black)')).toBe(true);
     expect(darkensPicture('linear-gradient(45deg, black, black 100%, transparent 120%)')).toBe(true);
+    expect(darkensPicture('conic-gradient(from 90deg, #000c, rgb(0 0 0 / 60%))')).toBe(true);
   });
 
   it('is not a light one, a faint one, one that leaves the words light anywhere, or one that follows a site colour', () => {
@@ -91,6 +92,10 @@ describe('an overlay that darkens the picture (#4089)', () => {
     expect(darkensPicture('radial-gradient(closest-side, black 110%, transparent 120%, black 130%)')).toBe(false);
     expect(darkensPicture('linear-gradient(rgb(0 0 0 / 80%) 0, transparent 400px)')).toBe(false);
     expect(darkensPicture('var(--so-color-inverse)')).toBe(false);
+    // Repeating, a gradient clear at its start is clear again in every band, wherever the middle falls (#4520).
+    expect(darkensPicture('linear-gradient(transparent 0%, #000c 50%)')).toBe(true);
+    expect(darkensPicture('repeating-linear-gradient(transparent 0%, #000c 50%)')).toBe(false);
+    expect(darkensPicture('conic-gradient(#000c 0%, transparent 50%)')).toBe(false);
     expect(darkensPicture('rgba(255, 255, 255, 0.6)')).toBe(false);
     expect(darkensPicture('rgba(0, 0, 0, 0.39)')).toBe(false);
     expect(darkensPicture('rgba(52, 52, 52, 0.5)')).toBe(false);

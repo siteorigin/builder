@@ -16,7 +16,7 @@ type Size = Exclude<ResponsiveScope, 'base'>;
 
 /** Why an overlay typed can't be used: it is drawn over the picture, so only colours and gradients spelled out in full, or the site's own colours. */
 const OVERLAY_REFUSED =
-  'An overlay is a color, such as #00000080, rgba(0, 0, 0, 0.5) or oklch(0.2 0 0 / 0.5), a site color such as color-mix(in srgb, var(--so-color-background) 75%, transparent), or a linear-gradient() or radial-gradient() of such colors.';
+  'An overlay is a color, such as #00000080, rgba(0, 0, 0, 0.5) or oklch(0.2 0 0 / 0.5), a site color such as color-mix(in srgb, var(--so-color-background) 75%, transparent), or a linear-gradient(), radial-gradient() or conic-gradient() of such colors, repeating or not.';
 const overlayProblem = (text: string) => (isScrim(normalizeColorText(text)) ? null : { message: OVERLAY_REFUSED });
 
 /** A typed tile width, with or without "px": undefined for an empty field, NaN for anything but a whole number. */

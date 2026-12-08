@@ -2347,56 +2347,60 @@ export function linkShapeError(propId: string, value: StyleTokenRef): string | n
 
 /**
  * A background image's scrim: a colour, or one gradient (a background colour already shows beneath the picture, and
- * several layers would paint over each other).
+ * several layers would paint over each other): linear, radial or conic, repeating or not.
  */
 export function isScrim(raw: string): boolean {
-  const s = raw.trim();
-  // Plain printable text only: a space CSS doesn't count as one (a no-break space inside var()) would make the browser
-  // drop the scrim's declaration as it reads the stylesheet, and another rule's scrim show in its place.
-  if (s.length > 400 || /[^\x20-\x7e]/.test(s) || !isSafeCssValue(s)) return false;
-  const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
-  if (!m) return isScrimColor(s);
-  // An empty argument (two commas together, or one at either end) is no gradient a browser draws.
-  if (/(^|,)\s*(,|$)/.test(m[2])) return false;
-  const parts = splitTop(m[2], (ch) => ch === ',');
-  // A direction or shape first, when there is one; then two colour stops or more, each at up to two places.
-  const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
-  const lead = parts.length && !isScrimColor(words(parts[0])[0] ?? '') ? parts.shift()! : null;
-  if (
-    lead !== null &&
-    !(m[1].toLowerCase() === 'linear'
-      ? SCRIM_DIRECTION_RE.test(words(lead).join(' '))
-      : SCRIM_SHAPE_RE.test(words(lead).join(' ')) && scrimPosition(words(lead).join(' ')))
-  )
-    return false;
-  return (
-    parts.length >= 2 &&
-    parts.every((p) => {
-      const [color, ...at] = words(p);
-      return isScrimColor(color) && at.length <= 2 && at.every((x) => SCRIM_STOP_RE.test(x));
-    })
-  );
+  return readScrim(raw) !== null;
+}
+
+/** A scrim read: one colour, or a gradient's kind, its direction, shape or start (`lead`) and its stops. */
+export interface ScrimRead {
+  kind: 'color' | 'linear' | 'radial' | 'conic';
+  repeating: boolean;
+  lead: string | null;
+  stops: Array<{ color: string; at: string[] }>;
 }
 
 /**
- * A scrim as written, for reading it: one colour, or a gradient's direction or shape (`lead`, as isScrim reads it) and
- * its stops, each a colour at up to two places. Null for one that is no scrim.
+ * A scrim as written, for reading it: one colour, or a gradient's direction, shape or start (`lead`) and its stops,
+ * each a colour at up to two places. Null for one that is no scrim.
  */
-export function scrimStops(
-  raw: string
-): { kind: 'color' | 'linear' | 'radial'; lead: string | null; stops: Array<{ color: string; at: string[] }> } | null {
+export function scrimStops(raw: string): ScrimRead | null {
+  return readScrim(raw);
+}
+
+const SCRIM_GRADIENT_RE = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/is;
+
+function readScrim(raw: string): ScrimRead | null {
   const s = raw.trim();
-  if (!isScrim(s)) return null;
-  const m = /^(linear|radial)-gradient\((.*)\)$/is.exec(s);
-  if (!m) return { kind: 'color', lead: null, stops: [{ color: s, at: [] }] };
-  const parts = splitTop(m[2], (ch) => ch === ',');
+  // Plain printable text only: a space CSS doesn't count as one (a no-break space inside var()) would make the browser
+  // drop the scrim's declaration as it reads the stylesheet, and another rule's scrim show in its place.
+  if (s.length > 400 || /[^\x20-\x7e]/.test(s) || !isSafeCssValue(s)) return null;
+  const m = SCRIM_GRADIENT_RE.exec(s);
+  if (!m) return isScrimColor(s) ? { kind: 'color', repeating: false, lead: null, stops: [{ color: s, at: [] }] } : null;
+  const kind = m[2].toLowerCase() as 'linear' | 'radial' | 'conic';
+  // An empty argument (two commas together, or one at either end) is no gradient a browser draws.
+  if (/(^|,)\s*(,|$)/.test(m[3])) return null;
+  const parts = splitTop(m[3], (ch) => ch === ',');
+  // A direction, shape or start first, when there is one; then two colour stops or more, each at up to two places.
   const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
   const lead = parts.length && !isScrimColor(words(parts[0])[0] ?? '') ? words(parts.shift()!).join(' ') : null;
+  if (
+    lead !== null &&
+    !(kind === 'linear'
+      ? SCRIM_DIRECTION_RE.test(lead)
+      : (kind === 'radial' ? SCRIM_SHAPE_RE : SCRIM_CONIC_RE).test(lead) && scrimPosition(lead))
+  )
+    return null;
+  // A conic gradient's stops are places around the turn: angles, or percentages of it.
+  const place = kind === 'conic' ? SCRIM_ANGLE_STOP_RE : SCRIM_STOP_RE;
   const stops = parts.map((p) => {
     const [color, ...at] = words(p);
     return { color, at };
   });
-  return { kind: m[1].toLowerCase() as 'linear' | 'radial', lead, stops };
+  return stops.length >= 2 && stops.every(({ color, at }) => isScrimColor(color) && at.length <= 2 && at.every((x) => place.test(x)))
+    ? { kind, repeating: !!m[1], lead, stops }
+    : null;
 }
 
 /**
@@ -2511,6 +2515,9 @@ function scrimPosition(lead: string): boolean {
   );
 }
 const SCRIM_STOP_RE = /^(0|-?(\d+(\.\d+)?|\.\d+)(%|px))$/;
+const SCRIM_ANGLE_STOP_RE = /^(0|-?(\d+(\.\d+)?|\.\d+)(%|deg|turn|rad|grad))$/i;
+/** Where a conic gradient's turn starts, and where it is centred, each optional but one of them there. */
+const SCRIM_CONIC_RE = /^(from -?(\d+(\.\d+)?|\.\d+)(deg|turn|rad|grad)( at( [^ ]+){1,2})?|at( [^ ]+){1,2})$/i;
 
 /**
  * The image layers a `background` value paints (a gradient, or several), without the colour a value may end with:

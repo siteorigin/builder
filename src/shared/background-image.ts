@@ -45,7 +45,7 @@ export function backgroundImageError(v: unknown, scrimOk: (s: string) => boolean
     b.scrim !== undefined &&
     (typeof b.scrim !== 'string' || b.scrim.trim().length > MAX_SCRIM || (b.scrim.trim() !== '' && !scrimOk(b.scrim.trim())))
   )
-    return 'Background image scrim must be a color such as rgba(0, 0, 0, 0.55), #0008, oklch(0.2 0 0 / 0.5) or color-mix(in srgb, var(--so-color-background) 75%, transparent) (a site color that follows the dark palette), or one linear-gradient() or radial-gradient() of such colors.';
+    return 'Background image scrim must be a color such as rgba(0, 0, 0, 0.55), #0008, oklch(0.2 0 0 / 0.5) or color-mix(in srgb, var(--so-color-background) 75%, transparent) (a site color that follows the dark palette), or one linear-gradient(), radial-gradient() or conic-gradient() of such colors, repeating or not.';
   return null;
 }
 
