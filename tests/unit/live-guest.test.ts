@@ -1903,19 +1903,23 @@ describe('pointers (#4645)', () => {
     expect(JSON.stringify(wide).length).toBeLessThan(MAX_CURSOR_BYTES);
     for (const bad of [{ ...cursor, page: { x: Infinity, y: 0 } }, { ...cursor, previewPath: 'about' }, 42, oversized, wide, undefined])
       expect(g.manager.cursor(joinId, bad)).toBe(false);
-    // Behind a backlog, no position is queued; a pointer leaving still is.
+    // Behind a backlog, no position is queued, nor a remark being typed; a pointer leaving still is, and a remark just
+    // sent (#4646), said only once.
     g.socket().bufferedAmount = 1024 * 1024;
     expect(g.manager.cursor(joinId, cursor)).toBe(false);
+    expect(g.manager.cursor(joinId, { ...cursor, chat: { text: 'Here', typing: true, id: 1 } })).toBe(false);
     expect(g.manager.cursor(joinId, null)).toBe(true);
+    expect(g.manager.cursor(joinId, { ...cursor, chat: { text: 'Here?', typing: false, id: 1 } })).toBe(true);
     g.socket().bufferedAmount = 0;
     expect(g.manager.cursor('another-join', cursor)).toBe(false);
     g.socket().receive(admitted({ role: 'viewer' }));
     expect(g.manager.cursor(joinId, cursor)).toBe(false);
-    // The two at first, and the pointer leaving behind the backlog: nothing else.
+    // The two at first, and the pointer leaving and the remark sent behind the backlog: nothing else.
     expect(sent()).toEqual([
       { type: 'cursor:update', cursor },
       { type: 'cursor:update', cursor: null },
-      { type: 'cursor:update', cursor: null }
+      { type: 'cursor:update', cursor: null },
+      { type: 'cursor:update', cursor: { ...cursor, chat: { text: 'Here?', typing: false, id: 1 } } }
     ]);
   });
 });

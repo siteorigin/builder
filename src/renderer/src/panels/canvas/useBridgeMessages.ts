@@ -94,7 +94,7 @@ import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
-import { slashOnPage } from '../../lib/live-cursor';
+import { closeCursorChat, slashOnPage } from '../../lib/live-cursor';
 import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
@@ -532,6 +532,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const sameFrame = readySession.current === session;
           const reloaded = sameFrame && s.mode === 'preview';
           readySession.current = session;
+          // A new document: a remark open beside the pointer was on the one it replaced (#4646).
+          closeCursorChat();
           // The page's bridge is ready for the author to work on it (src/shared/perf.ts).
           perfMark('canvas.ready', { revision: shownRevision.current, path, mode: s.mode, studio });
           // The visitor left the page they were on.

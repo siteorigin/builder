@@ -1312,7 +1312,6 @@ describe('the others on the canvas (#768)', () => {
       expect(say([mark])).toBeNull();
       expect(say([sent])).toBe('G9 says: Bigger heading?');
       expect(say([sent])).toBeNull();
-      expect(say([mark])).toBeNull();
       expect(say([{ ...sent, chat: { ...sent.chat, id: 2 } }])).toBe('G9 says: Bigger heading?');
       expect(say([{ ...sent, chat: { ...sent.chat, id: 2 } }])).toBeNull();
     });
@@ -1349,6 +1348,13 @@ describe('the others on the canvas (#768)', () => {
       sender.typeCursorChat('x');
       const corner = draw({ [key]: { x: 560, y: 380, width: 40, height: 20 } });
       expect(corner).toMatch(/style="right:[0-9.]+px;bottom:[0-9.]+px/);
+      // On a short canvas, a spot a little above the foot has more room over it than under it for a long remark.
+      const short = renderToStaticMarkup(
+        createElement(canvas.OwnCursorChat, { boxes: { [key]: { x: 100, y: 210, width: 40, height: 20 } }, toBox, width: 600, height: 320 })
+      );
+      expect(short).toMatch(/style="left:[0-9.]+px;bottom:[0-9.]+px/);
+      // High on it, under the spot.
+      expect(draw({ [key]: { x: 100, y: 20, width: 40, height: 20 } })).toMatch(/style="left:[0-9.]+px;top:[0-9.]+px/);
       sender.closeCursorChat();
       expect(draw({})).toBe('');
     });

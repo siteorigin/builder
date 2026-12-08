@@ -260,6 +260,8 @@ const CHAT_MAX = 240;
 const CHAT_H = 76;
 /** How long the keyboard waits to go back from a remark ended with a key held down. */
 const GIVE_BACK_MS = 5_000;
+/** About as tall as this app's own remark grows: its longest, wrapped at its widest. */
+const CHAT_TALL = 150;
 
 type CursorsProps = { boxes: Record<string, Rect>; toBox: (r: Rect) => Box; width: number; height: number };
 
@@ -277,8 +279,9 @@ export function LivePeerCursors(props: CursorsProps) {
   return (
     <>
       <PeerCursors cursors={cursors} {...props} />
+      {/* Each remark a node of its own, so the same words said again are announced again. */}
       <span className="sr-only" role="status" data-testid="peer-chat-said">
-        {said}
+        {said.text && <span key={said.n}>{said.text}</span>}
       </span>
     </>
   );
@@ -288,7 +291,7 @@ export function LivePeerCursors(props: CursorsProps) {
  * What a screen reader hears of the others' cursor chat (#4646): each remark once it is sent, said once, never the
  * keystrokes of one being typed.
  */
-export function useRemarkSaid(cursors: CursorMark[]): string {
+export function useRemarkSaid(cursors: CursorMark[]): { text: string; n: number } {
   const heard = useRef(new Map<string, string>());
   const [said, setSaid] = useState({ text: '', n: 0 });
   useEffect(() => {
@@ -296,8 +299,7 @@ export function useRemarkSaid(cursors: CursorMark[]): string {
     heard.current = fresh.heard;
     if (fresh.said) setSaid((was) => ({ text: fresh.said!, n: was.n + 1 }));
   }, [cursors]);
-  // The same words said again are still news: a space that comes and goes makes them a change the reader announces.
-  return said.text && said.n % 2 ? `${said.text}\u00a0` : said.text;
+  return said;
 }
 
 /**
@@ -454,30 +456,31 @@ export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
   } else if (chat.client) at = toBox({ x: chat.client.x, y: chat.client.y, width: 0, height: 0 });
   if (!at) return null;
   // The keyboard goes back once the key that ended it is let go: held down, its repeats reach the page (or the editor
-  // through it) no more, where Escape would let go of the selection too.
+  // through it) no more, where Escape would let go of the selection too. Only while it is still nowhere (the field
+  // gone with the remark): never over a remark opened since, nor from whatever the author has moved on to.
   const giveBack = (key: string) => {
     const el = before.current;
     before.current = null;
     if (!(el instanceof HTMLElement) || el === document.body) return;
-    // Not over a remark opened since, nor long after: a key let go elsewhere (another window) never comes back here.
-    const stop = () => {
+    const restore = () => {
       window.removeEventListener('keyup', up, true);
       clearTimeout(timer);
+      const nowhere = !document.activeElement || document.activeElement === document.body;
+      if (nowhere && el.isConnected && cursorChat()?.phase !== 'typing') el.focus();
     };
-    const up = (e: KeyboardEvent) => {
-      if (e.key !== key) return;
-      stop();
-      if (el.isConnected && cursorChat()?.phase !== 'typing') el.focus();
-    };
-    const timer = setTimeout(stop, GIVE_BACK_MS);
+    const up = (e: KeyboardEvent) => e.key === key && restore();
+    // A key let go in another window never comes back here: the keyboard goes back a moment later all the same.
+    const timer = setTimeout(restore, GIVE_BACK_MS);
     window.addEventListener('keyup', up, true);
   };
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const x = clamp(at.left, 0, width);
-  // Under the spot, or over it where a remark of a few lines would run past the foot of what shows.
-  const below = clamp(at.top, 0, height) + 14;
+  // Under the spot, or over it where there is more room above for a remark of several lines than below.
+  const y = clamp(at.top, 0, height);
+  const below = y + 14;
+  const roomBelow = height - 4 - below;
   const place =
-    below + CHAT_H > height ? { bottom: clamp(height - clamp(at.top, 0, height) + 6, 4, Math.max(4, height - 30)) } : { top: below };
+    roomBelow < CHAT_TALL && y - 10 > roomBelow ? { bottom: clamp(height - y + 6, 4, Math.max(4, height - 30)) } : { top: below };
   const roomRight = width - 4 - (x + 10);
   const side =
     roomRight >= CHAT_MAX || roomRight >= x - 14 ? { left: Math.max(4, x + 10) } : { right: clamp(width - x + 10, 4, width - 4) };
