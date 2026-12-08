@@ -249,14 +249,24 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
     await page.setViewportSize({ width, height: 800 });
     return measure(page);
   };
+  /**
+   * How many of the site grid's twelve columns the first of two columns side by side spans (#4903): each is whole
+   * columns and the gutters inside it, a gutter apart, so `first` over a column and a gutter is its count.
+   */
+  const columnsOf = (first: Column, second: Column) => {
+    const gutter = Math.abs(second.x - first.x) - (second.x > first.x ? first.width : second.width);
+    const column = (first.width + second.width - 10 * gutter) / 12;
+    return (first.width + gutter) / (column + gutter);
+  };
 
   it.each(['foundation', 'foundation-alt'])(
     'stacks on phones and keeps each ratio from tablet up in %s',
     async (themeId) => {
+      // The first column's share of the grid's twelve columns.
       for (const [ratio, expected] of [
-        ['equal', 1],
-        ['wide-left', 2],
-        ['wide-right', 0.5]
+        ['equal', 6],
+        ['wide-left', 8],
+        ['wide-right', 4]
       ] as const) {
         const p = placed(themeId);
         fill(p);
@@ -268,7 +278,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
         for (const width of [834, 1280]) {
           const wide = await at(page, width);
           expect(wide.secondary.x, `${ratio} at ${width}`).toBeGreaterThan(wide.primary.x + wide.primary.width);
-          expect(wide.primary.width / wide.secondary.width, `${ratio} at ${width}`).toBeCloseTo(expected, 1);
+          expect(columnsOf(wide.primary, wide.secondary), `${ratio} at ${width}`).toBeCloseTo(expected, 1);
         }
         await page.close();
       }
@@ -322,13 +332,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
   it.each(['foundation', 'foundation-alt'])(
     'puts Primary on the end side from tablet up with every ratio, the wide column keeping its side, and on top on phones in %s (#4072)',
     async (themeId) => {
-      // Left column's width over the right one's, whichever slot is in it.
-      for (const [ratio, leftOverRight] of [
-        ['equal', 1],
-        ['wide-left', 2],
-        ['wide-right', 0.5],
-        ['wider-left', 1.5],
-        ['wider-right', 2 / 3]
+      // The left column's share of the grid's twelve columns, whichever slot is in it.
+      for (const [ratio, left] of [
+        ['equal', 6],
+        ['wide-left', 8],
+        ['wide-right', 4],
+        ['wider-left', 7],
+        ['wider-right', 5]
       ] as const) {
         const p = placed(themeId);
         fill(p);
@@ -346,7 +356,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
           const wide = await at(page, width);
           expect(primaryLeft(wide), `${ratio} at ${width}`).toBe(false);
           expect(Math.abs(wide.primary.y - wide.secondary.y), `${ratio} at ${width}`).toBeLessThan(1);
-          expect(wide.secondary.width / wide.primary.width, `${ratio} at ${width}`).toBeCloseTo(leftOverRight, 1);
+          expect(columnsOf(wide.secondary, wide.primary), `${ratio} at ${width}`).toBeCloseTo(left, 1);
         }
         await page.close();
       }
@@ -373,15 +383,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
       const phone = await at(page, 390);
       seen[side] = {
         primaryLeft: primaryLeft(wide),
-        firstWider: Math.round((right.width / left.width) * 10) / 10,
+        firstWider: right.width > left.width * 1.5,
         hairline: wide.primary.border,
         phonePrimaryOnTop: phone.secondary.y > phone.primary.bottom
       };
       await page.close();
     }
     expect(seen).toEqual({
-      start: { primaryLeft: false, firstWider: 2, hairline: { left: 1, right: 0, bottom: 0 }, phonePrimaryOnTop: true },
-      end: { primaryLeft: true, firstWider: 2, hairline: { left: 0, right: 1, bottom: 0 }, phonePrimaryOnTop: true }
+      start: { primaryLeft: false, firstWider: true, hairline: { left: 1, right: 0, bottom: 0 }, phonePrimaryOnTop: true },
+      end: { primaryLeft: true, firstWider: true, hairline: { left: 0, right: 1, bottom: 0 }, phonePrimaryOnTop: true }
     });
   }, 60_000);
 
