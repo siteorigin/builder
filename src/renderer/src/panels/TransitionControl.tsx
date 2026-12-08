@@ -162,7 +162,8 @@ export function TransitionControl({
     const at = keys.current.indexOf(key);
     const to = at + by;
     if (at < 0 || to < 0 || to >= latest.current.length) return;
-    const name = transitionPropertyLabel(latest.current[at].property);
+    const moved = latest.current[at];
+    const name = typeof moved?.property === 'string' ? transitionPropertyLabel(moved.property) : 'Unknown transition';
     move(at, to);
     setSaid(`${name} moved to ${to + 1} of ${latest.current.length}.`);
     focus(`[data-layer="${key}"] [data-grip]`);

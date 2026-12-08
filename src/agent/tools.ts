@@ -4127,7 +4127,7 @@ function valueHint(p: StylePropDef): string {
   if (p.id === 'translateX' || p.id === 'translateY')
     return ` (0 or one length such as "-4px": at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or em, or ${TRANSLATE_LIMITS['%']}% either way)`;
   if (p.kind === 'transition')
-    return ` (a preset, timed by transitionDuration and transitionEasing) or {"transitions": up to ${MAX_TRANSITION_LAYERS}, in order}, each {"property": a CSS property such as opacity, box-shadow, filter, clip-path or gap, "all", or a group: ${Object.keys(TRANSITION_GROUPS).join(', ')}; "duration": a time such as "200ms" or "1.2s"; optional "delay", "easing" (${TRANSITION_EASINGS.map((e) => e.value).join(', ')} or a cubic-bezier()) and "hidden": true to keep it unwritten}: each property eases with its own timing, and {"transitions": []} turns off a transition set elsewhere`;
+    return `: {"transitions": up to ${MAX_TRANSITION_LAYERS}, in order}, each {"property": a CSS property such as opacity, box-shadow, filter, clip-path or gap, "all", or a group: ${Object.keys(TRANSITION_GROUPS).join(', ')}; "duration": a time such as "200ms" or "1.2s"; optional "delay", "easing" (${TRANSITION_EASINGS.map((e) => e.value).join(', ')} or a cubic-bezier()) and "hidden": true to keep it unwritten}: each property eases with its own timing, timed by itself, never by transitionDuration or transitionEasing; {"transitions": []} turns off a transition set elsewhere`;
   if (p.kind === 'number') return ` (${p.integer ? 'whole number ' : ''}${p.min} to ${p.max}${p.unit ? ` ${p.unit}` : ''})`;
   return '';
 }
@@ -4476,7 +4476,7 @@ async function runTool(
         }));
       out.styleProperties = STYLE_PROPS.map(
         (p) =>
-          `${p.id}${p.tokenGroup ? ` (token: ${p.tokenGroup}${p.containerTokens ? `, of container only ${p.containerTokens.join(' or ')}` : ''})` : ''}${p.options ? ` [${p.options.map((o) => o.value).join('|')}]` : ''}${p.kind === 'focus' ? ' or "X% Y%": the focal point across and down a cropped image, each 0 to 100 with at most one decimal, such as "50% 20%"' : ''}${valueHint(p)}`
+          `${p.id}${p.tokenGroup ? ` (token: ${p.tokenGroup}${p.containerTokens ? `, of container only ${p.containerTokens.join(' or ')}` : ''})` : ''}${p.options && p.kind !== 'transition' ? ` [${p.options.map((o) => o.value).join('|')}]` : ''}${p.kind === 'focus' ? ' or "X% Y%": the focal point across and down a cropped image, each 0 to 100 with at most one decimal, such as "50% 20%"' : ''}${valueHint(p)}`
       );
       return { ok: true, content: out };
     }
