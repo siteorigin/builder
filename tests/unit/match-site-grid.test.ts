@@ -18,6 +18,7 @@ import {
   gridTemplateShares,
   gridCapCss,
   gridItemsSelector,
+  GRID_CAP_THROUGH_CODE_CSS,
   parseGridTemplate,
   styleToCss,
   validateStyleValue,
@@ -53,12 +54,14 @@ describe('the Match site grid preset', () => {
 
   it('names a grid’s items through the boxes that lay out as none', () => {
     expect(gridItemsSelector('.g')).toBe('.g > *, .g > picture > img');
-    // The editor's canvas wraps a code component in a box of its own; the website has none.
-    expect(gridItemsSelector('.g', undefined, true)).toBe(
-      '.g > *, .g > picture > img, .g > [data-so-code] > *, .g > [data-so-code] > picture > img'
-    );
     // A converted component's stylesheet takes each one whole as global.
     expect(gridItemsSelector('.g', (s) => `:global(${s})`)).toBe(':global(.g > *), :global(.g > picture > img)');
+  });
+
+  it('passes the hold through the canvas’s code wrappers, and writes nothing of them for the website', () => {
+    const state = withColumns('4');
+    expect(generateSiteCss(state, true)).toContain(GRID_CAP_THROUGH_CODE_CSS);
+    expect(generateSiteCss(state)).not.toContain('data-so-code');
   });
 
   it('holds the grid’s items to the site’s count, and any other columns to none', () => {
@@ -159,9 +162,12 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     await browser?.close();
   });
 
-  type Box = { id: string; styles: ResponsiveStyles; children?: Box[] };
-  /** A page of the boxes, styled as the site's stylesheets write a page's own elements, the outer one 1000px wide. */
-  function pageOf(state: ProjectState, root: Box) {
+  type Box = { id: string; styles: ResponsiveStyles; children?: Box[]; code?: boolean };
+  /**
+   * A page of the boxes, styled as the site's stylesheets write a page's own elements, the outer one 1000px wide; on the
+   * editor's canvas (`instrument`) a `code` box sits in the wrapper the canvas gives a code component.
+   */
+  function pageOf(state: ProjectState, root: Box, instrument = false) {
     const home = state.pages[state.site.homePageId];
     const add = (b: Box): string => {
       home.nodes[`n_${b.id}`] = {
@@ -171,11 +177,12 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
         children: (b.children ?? []).map((c) => `n_${c.id}`),
         styles: b.styles
       };
-      return `<div id="${b.id}" class="so-n-n_${b.id}">${(b.children ?? []).map(add).join('')}</div>`;
+      const box = `<div id="${b.id}" class="so-n-n_${b.id}">${(b.children ?? []).map(add).join('')}</div>`;
+      return b.code && instrument ? `<div style="display: contents" data-so-code="true">${box}</div>` : box;
     };
     const markup = add(root);
     home.rootIds.push(`n_${root.id}`);
-    return `<style>${generateTokensCss(state)}\n${generateSiteCss(state)}\n#${root.id} { width: 1000px; }</style>${markup}`;
+    return `<style>${generateTokensCss(state)}\n${generateSiteCss(state, instrument)}\n#${root.id} { width: 1000px; }</style>${markup}`;
   }
 
   /**
@@ -185,7 +192,9 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
   const MEASURE = `(ids) => Object.fromEntries(ids.map((id) => {
     const el = document.getElementById(id);
     const own = getComputedStyle(el);
-    const grid = el.parentElement;
+    // The grid it is an item of, past any box that lays out as none (a code component's wrapper on the canvas).
+    let grid = el.parentElement;
+    while (getComputedStyle(grid).display === 'contents') grid = grid.parentElement;
     const g = getComputedStyle(grid);
     const widths = g.gridTemplateColumns === 'none' ? [] : g.gridTemplateColumns.split(' ').map(parseFloat);
     // The gap as laid out: a computed column-gap with a percentage in it is the expression, not its length.
@@ -304,6 +313,24 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     const desktop = (await laidOut(html, ['grid', 'a']))[2];
     expect(desktop.grid.columns).toBe(4);
     expect(desktop.a.at).toBe('3-5');
+  });
+
+  it('holds a code component to the site’s columns through its wrapper on the canvas', async () => {
+    const grid = (id: string): Box => ({
+      id: 'outer',
+      styles: {},
+      children: [
+        {
+          id: 'grid',
+          styles: { base: { layout: 'grid', gridTemplate: 'site' } },
+          children: [{ id, code: true, styles: { base: { columnStart: '6', columnSpan: '2' } } }]
+        }
+      ]
+    });
+    const canvas = (await laidOut(pageOf(withColumns('4'), grid('a'), true), ['grid', 'a']))[2];
+    const site = (await laidOut(pageOf(withColumns('4'), grid('b')), ['grid', 'b']))[2];
+    expect([canvas.grid.columns, canvas.a.at]).toEqual([4, '4-5']);
+    expect(site.b.at).toBe(canvas.a.at);
   });
 
   it('lets an item span as it asks in a grid with columns of its own', async () => {
