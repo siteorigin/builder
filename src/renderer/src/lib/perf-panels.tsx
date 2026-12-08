@@ -14,7 +14,7 @@ import { useContext, type ReactNode } from 'react';
 import { useStore as useStoreOf } from 'zustand';
 import { countTreeWalks } from '@engine/tree';
 import { countSiteEntryWalks } from '@shared/collections';
-import { countSeoOverviews } from './seo-overview';
+import { countSeoReports } from './seo-report-cache';
 import { countChatStarters } from '@shared/chatSuggestions';
 import { overlayView, StoreViewContext, useStore, type OverlayState, type State } from '../store';
 import { perfCount, perfOn, perfPanel, perfTimed, setPerfPanelTypes } from './perf';
@@ -71,8 +71,9 @@ if (perfOn) {
     perfCount(`walk.${walk}Ms`, 0);
   }
   countWalks(perfTimed, perfCount);
-  // The work panels do over the whole site while they render: the SEO overview, the website read for an entry's
-  // address (SeoPreview's useDocumentPreview) and the AI panel's starters.
+  // The work panels do over the whole site while they render: the SEO report (its audit and overview, worked out in the
+  // project worker for the panels shown, lib/seo-report-cache.ts), the website read for an entry's address (SeoPreview's
+  // useDocumentPreview) and the AI panel's starters.
   perfCount('seo.overviews', 0);
   perfCount('seo.routes', 0);
   perfCount('chat.starters', 0);
@@ -81,7 +82,7 @@ if (perfOn) {
   // the project's size, however small the change it renders.
   perfCount('collections.siteEntries', 0);
   countSiteEntryWalks(() => perfCount('collections.siteEntries'));
-  countSeoOverviews(() => perfCount('seo.overviews'));
+  countSeoReports(() => perfCount('seo.overviews'));
   countChatStarters(() => perfCount('chat.starters'));
 }
 

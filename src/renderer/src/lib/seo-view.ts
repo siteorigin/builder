@@ -8,7 +8,7 @@ import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
-import { todayDate } from '@shared/dates';
+import { thisDay } from '@shared/generation-day';
 import { publishedState } from '@engine/published-state';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
@@ -110,8 +110,9 @@ const archivesByState = new WeakMap<ProjectState, { day: string; found: ArchiveP
  * An author's archive (#4333) says what its author's profile says, which the view has no settings for, and is not listed.
  */
 function publishedArchives(state: ProjectState): ArchivePage[] {
-  // Once for each state and day: an index listing entries by date (#4227) has other archives on another.
-  const day = todayDate();
+  // Once for each state and day: an index listing entries by date (#4227) has other archives on another. The day a
+  // report is worked out for (lib/seo-report.ts), else this computer's.
+  const day = thisDay();
   const kept = archivesByState.get(state);
   let found = kept?.day === day ? kept.found : undefined;
   if (!found) {
@@ -244,14 +245,17 @@ export function seoCollectionScopes(groups: readonly SeoDocumentGroup[]): Array<
   });
 }
 
-/** The filter as it applies to this opening of this project: a collection gone since it was chosen narrows nothing. */
+/**
+ * The filter as it applies to this opening of this project, whose documents the list groups as `groups` (null while
+ * they are worked out): a collection gone since it was chosen narrows nothing.
+ */
 export function seoFilterFor(
   filter: SeoFilter | null,
   workspaceKey: string | undefined,
-  state: ProjectState | undefined
+  groups: readonly SeoDocumentGroup[] | null
 ): { query: string; scope: string } {
-  if (!filter || !state || filter.workspaceKey !== workspaceKey) return { query: '', scope: 'all' };
-  const gone = filter.scope.startsWith(COLLECTION_SCOPE) && !seoCollectionScopes(seoDocuments(state)).some((c) => c.value === filter.scope);
+  if (!filter || filter.workspaceKey !== workspaceKey) return { query: '', scope: 'all' };
+  const gone = !!groups && filter.scope.startsWith(COLLECTION_SCOPE) && !seoCollectionScopes(groups).some((c) => c.value === filter.scope);
   return { query: filter.query, scope: gone ? 'all' : filter.scope };
 }
 

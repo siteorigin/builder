@@ -703,10 +703,13 @@ describe('the SEO view\u2019s search and filter (#2302)', () => {
     ]).state;
     const stored = { workspaceKey: 'one', query: 'hello', scope: 'collection:posts' };
     expect(seoCollectionScopes(seoDocuments(state))).toEqual([{ value: 'collection:posts', label: 'Posts' }]);
-    expect(seoFilterFor({ ...stored, scope: 'collection:quotes' }, 'one', state).scope).toBe('all');
-    expect(seoFilterFor(stored, 'one', state)).toEqual({ query: 'hello', scope: 'collection:posts' });
-    expect(seoFilterFor(stored, 'two', state)).toEqual({ query: '', scope: 'all' });
-    expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', state)).toEqual({ query: 'hello', scope: 'all' });
+    const groups = seoDocuments(state);
+    expect(seoFilterFor({ ...stored, scope: 'collection:quotes' }, 'one', groups).scope).toBe('all');
+    expect(seoFilterFor(stored, 'one', groups)).toEqual({ query: 'hello', scope: 'collection:posts' });
+    expect(seoFilterFor(stored, 'two', groups)).toEqual({ query: '', scope: 'all' });
+    expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', groups)).toEqual({ query: 'hello', scope: 'all' });
+    // While the documents are worked out (#4300), a collection is kept chosen: it may be among them.
+    expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', null)).toEqual({ query: 'hello', scope: 'collection:gone' });
   });
 });
 

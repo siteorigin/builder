@@ -158,7 +158,7 @@ import {
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
-import { auditOnce } from '../lib/seo-health';
+import { useSeoReport } from '../lib/seo-report-cache';
 import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
@@ -261,12 +261,6 @@ export { PHASE, StripParts, outcome } from './chat/turn';
 export { openFrom, scopeOf, selectsPart, boundaryOf, widenNoteFor } from './chat/scope';
 export { measureQuestion, markScrolled, FOLLOW_PX, sizeToFit } from './chat/layout';
 export { Locations, openLocation, openChange } from './chat/Locations';
-
-/** The SEO audit's findings for the starters (#599): none when the audit could not read the project, which Project health reports. */
-const seoFindingsOf = (state: ProjectState) => {
-  const audit = auditOnce(state);
-  return audit.ok ? audit.findings : [];
-};
 
 /** Said when a starter widens what the AI may change, so the change of scope is heard as well as seen. */
 /** How long after the reader's own wheel, key or focus a move of the log is still theirs, as the scroll it started plays out. */
@@ -1153,6 +1147,13 @@ export function Chat() {
   const shownStarters = useRef<Array<{ text: string; kind: string }>>([]);
   /** A compaction asked for and not answered yet (#4543): a second press asks nothing more. */
   const compactingNow = useRef(false);
+  // Starters are offered on an empty conversation, with no draft, while a model can answer it.
+  const fresh = msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
+  // The site's search findings for the starters (#599), from the project worker's report (#4300), asked for only while
+  // the panel shows starters: none until it is ready, and none when the audit could not read the project, which
+  // Project health reports.
+  const seoReport = useSeoReport(aiOpen && fresh);
+  const seoFindings = seoReport?.report.audit.ok ? seoReport.report.audit.findings : [];
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
@@ -1257,7 +1258,6 @@ export function Chat() {
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
   // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -1272,7 +1272,7 @@ export function Chat() {
             ask: askMode,
             toSelection,
             developerMode: !!settings?.developerMode,
-            seoFindings: scope.seo ? seoFindingsOf(st) : undefined,
+            seoFindings: scope.seo ? seoFindings : undefined,
             entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined
           }) ??
           (askMode
@@ -1294,7 +1294,7 @@ export function Chat() {
                   pageId: page?.id ?? null,
                   selection: workspace ? null : selection,
                   context: { page: ctxOn.page, selection: toSelection },
-                  seoFindings: seoFindingsOf(st)
+                  seoFindings
                 }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question

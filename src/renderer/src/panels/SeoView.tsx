@@ -42,7 +42,6 @@ import {
   docWords,
   seoCollectionScopes,
   seoDocument,
-  seoDocuments,
   seoFilterFor,
   seoFiltering,
   seoMatches,
@@ -63,7 +62,6 @@ import { isImeComposing } from '../lib/ime';
 import {
   ALWAYS_WARNINGS,
   auditProblem,
-  seoOverviewOnce,
   seoOverviewProblems,
   type SeoImageStatus,
   type SeoOverviewLevel,
@@ -96,7 +94,8 @@ import { browseChoices } from '@shared/collection-browse';
 import { postAt } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
-import { Hideable, useShownValue } from '../lib/hideable';
+import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
+import { useSeoReport } from '../lib/seo-report-cache';
 import { WindowedRows, type RowBlock, type RowShape, type WindowedRowsApi } from '../components/WindowedRows';
 
 /** True while the Close button shows its words (a narrow bar drops them to an icon), so a tooltip would repeat them. */
@@ -112,11 +111,13 @@ export function SeoPanel() {
   const snap = useStore((s) => s.snapshot);
   const subject = useStore((s) => s.seoSubject);
   const state = snap?.state;
-  const groups = useMemo(() => (state ? seoDocuments(state) : []), [state]);
+  // The documents, and where each stands as the overview says it (beside each row), from the project's SEO report
+  // (#4300): worked out in the project worker while the list shows, and none until it is ready.
+  const seo = useSeoReport(!usePanelHidden());
+  const groups = seo?.report.documents ?? NO_GROUPS;
   const noun = state ? docWords(state) : docWords({ collections: {} } as ProjectState);
-  // Where each document stands, as the overview says it, so the list shows it beside each row.
-  const rows = state ? seoOverviewOnce(state) : [];
-  const { filter } = useSeoFilter();
+  const rows = seo?.report.overview ?? NO_ROWS;
+  const { filter } = useSeoFilter(seo ? groups : null);
   const filtering = seoFiltering(filter);
   // What the search and filter leave listed. The chosen document stays open whether or not it is among them.
   const listed = filtering
@@ -209,7 +210,7 @@ export function SeoPanel() {
             </span>
             <span className="seo-row-meta">
               <span className="sr-only">, </span>
-              {toFix ? `${plural(toFix, noun.one, noun.many)} to fix` : 'Nothing to fix'}
+              {!seo ? 'Checking' : toFix ? `${plural(toFix, noun.one, noun.many)} to fix` : 'Nothing to fix'}
             </span>
           </button>
         </div>
@@ -253,25 +254,30 @@ export function SeoPanel() {
 /** A document as the windowed sidebar list lays it out: its row, and its place in its group. */
 type SeoListRow = RowShape & { d: SeoDocument; place: number; of: number };
 
-/** The search and filter in force, and how the controls change them. The list and the overview share them. */
-function useSeoFilter() {
+const NO_GROUPS: SeoDocumentGroup[] = [];
+const NO_ROWS: SeoOverviewRow[] = [];
+
+/**
+ * The search and filter in force over the documents `groups` lists (null while they are worked out), and how the
+ * controls change them. The list and the overview share them.
+ */
+function useSeoFilter(groups: readonly SeoDocumentGroup[] | null) {
   const stored = useStore((s) => s.seoFilter);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
-  const state = useStore((s) => s.snapshot?.state);
-  const filter = useMemo(() => seoFilterFor(stored, workspaceKey, state), [stored, workspaceKey, state]);
+  const filter = useMemo(() => seoFilterFor(stored, workspaceKey, groups), [stored, workspaceKey, groups]);
   const change = (p: Partial<typeof filter>) => setState({ seoFilter: { ...filter, ...p, workspaceKey: workspaceKey ?? '' } });
   return { filter, change };
 }
 
 /** Search by title or address, and one kind of document or collection, above the overview table. */
-function SeoFilterControls({ groups }: { groups: readonly SeoDocumentGroup[] }) {
-  const { filter, change } = useSeoFilter();
+function SeoFilterControls({ groups }: { groups: readonly SeoDocumentGroup[] | null }) {
+  const { filter, change } = useSeoFilter(groups);
   const input = useRef<HTMLInputElement>(null);
   const clear = () => {
     change({ query: '' });
     input.current?.focus();
   };
-  const collections = seoCollectionScopes(groups);
+  const collections = seoCollectionScopes(groups ?? NO_GROUPS);
   return (
     <div className="seo-filter">
       <div className={`search seo-search${filter.query ? ' has-query' : ''}`}>
@@ -621,11 +627,13 @@ function SeoOverview({
   onFocusRow: (key: string) => void;
   onOpen: (row: SeoOverviewRow) => void;
 }) {
-  const all = seoOverviewOnce(state);
+  // Every document and where it stands, from the project's SEO report (#4300): none until it is ready.
+  const seo = useSeoReport();
+  const all = seo?.report.overview ?? NO_ROWS;
   const noun = docWords(state);
   const problems = useMemo(() => seoOverviewProblems(all), [all]);
-  const groups = useMemo(() => seoDocuments(state), [state]);
-  const { filter, change } = useSeoFilter();
+  const groups = seo?.report.documents ?? NO_GROUPS;
+  const { filter, change } = useSeoFilter(seo ? groups : null);
   const filtering = seoFiltering(filter);
   const narrowed = filtering || problemsOnly;
   // The list's own predicate, over the ranked rows. The counts above the table stay the whole site's.
@@ -685,8 +693,9 @@ function SeoOverview({
   // Back or Escape from a document puts focus on its row while it is still listed, else on what left it out: the search,
   // the kind or collection chosen, else Problems only (or the first row / Search if the document was deleted).
   // Re-entering the view restores the last focused row if it still renders, without falling back to a filter control.
+  // Once the report is ready: until then no row is drawn to go back to.
   useLayoutEffect(() => {
-    if (!sought || !ref.current) return;
+    if (!sought || !ref.current || !seo) return;
     const { key, back } = sought;
     let at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`);
     if (!at && back) {
@@ -702,7 +711,7 @@ function SeoOverview({
     }
     if (at) quietFocus(at);
     at?.scrollIntoView({ block: 'nearest' });
-  }, [sought]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sought, !seo]); // eslint-disable-line react-hooks/exhaustive-deps
   const overviewRow = ({ r, i }: RowShape & { r: SeoOverviewRow; i: number }) => {
     const listed = listing(r, siteNoindex(state.site));
     const imageMissing = r.image === 'none' || r.image === 'gone';
@@ -837,7 +846,7 @@ function SeoOverview({
           {/* The site's counts, each a word and a glyph, and how many of them the list shows while narrowed: on the left,
             so the search, filter and Problems only to the right never move as the list narrows. */}
           <p className="seo-ov-summary">
-            <span className="seo-ov-total">{plural(all.length, noun.one, noun.many)}</span>
+            <span className="seo-ov-total">{seo ? plural(all.length, noun.one, noun.many) : `Checking the ${noun.many}`}</span>
             {fixes ? <Status tone="warn">{fixes} to fix</Status> : null}
             {notes ? <Status tone="note">{notes} worth a look</Status> : null}
             {!problems.length && all.length ? <Status tone="ok">Nothing to fix</Status> : null}
@@ -849,7 +858,7 @@ function SeoOverview({
             )}
           </p>
           <div className="seo-ov-narrow">
-            <SeoFilterControls groups={groups} />
+            <SeoFilterControls groups={seo ? groups : null} />
             <label className="seo-ov-filter">
               <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
             </label>
@@ -885,7 +894,7 @@ function SeoOverview({
               { key: 'rows', rows: rows.map((r, i) => ({ key: r.key, kind: 'row', r, i })), props: {} }
             ]}
           />
-        ) : (
+        ) : !seo ? null : (
           <p className="seo-ov-empty">
             {!all.length ? (
               'The site has no pages yet.'
@@ -1174,8 +1183,11 @@ function SeoViewDocument({
     () => (settingsLocked || !shown ? undefined : { typed, from: 'view' }),
     [settingsLocked, shown, typed]
   );
-  // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it.
-  const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
+  // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it: from the
+  // project's SEO report (#4300), held as it was while the view is put away, as `seen` is. None until the project's
+  // own is ready, never one of before; while the next is worked out, the one shown stays.
+  const report = useSeoReport(shown);
+  const row = useMemo(() => report?.report.overview.find((r) => r.key === doc.key), [report, doc.key]);
   // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
   // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
   // yet. Warnings first, then notes, each in its own order.
@@ -1404,7 +1416,9 @@ function SeoViewArchive({
     () => (archive ? previewArchive(shownState, archive, !!archiveOwnDescription(shownState, subject)) : null),
     [shownState, archive, subject]
   );
-  const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
+  // From the project's SEO report (#4300), as a page's and a post's are.
+  const report = useSeoReport(shown);
+  const row = useMemo(() => report?.report.overview.find((r) => r.key === doc.key), [report, doc.key]);
   const findings = row ? docFindings(row, docWords(seen)) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
@@ -1811,6 +1825,7 @@ export function SeoView({ shown }: { shown: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   const shownKey = useRef<string | null>(null);
+  const shownSubject = useRef<SeoViewSubject | null>(null);
   const viewFocused = useRef(false);
   const wasHidden = useRef(hidden);
   const seenWorkspace = useRef(workspaceKey);
@@ -1822,7 +1837,9 @@ export function SeoView({ shown }: { shown: boolean }) {
     const projectChanged = seenWorkspace.current !== workspaceKey;
     seenWorkspace.current = workspaceKey;
     const was = shownKey.current;
+    const wasSubject = shownSubject.current;
     shownKey.current = doc?.key ?? null;
+    shownSubject.current = doc?.subject ?? null;
     const prevHidden = wasHidden.current;
     wasHidden.current = hidden;
     if (projectChanged) {
@@ -1840,7 +1857,7 @@ export function SeoView({ shown }: { shown: boolean }) {
     if (!doc && was && !returnTo.current) {
       const active = document.activeElement;
       const inOtherChrome = active instanceof HTMLElement && active !== document.body && !root.current?.contains(active);
-      const stillInProject = !!state && seoDocuments(state).some((g) => g.documents.some((d) => d.key === was));
+      const stillInProject = !!state && !!seoDocument(state, wasSubject);
       if (!inOtherChrome && (stillInProject || viewFocused.current)) returnTo.current = was;
     } else if (!doc && prevHidden && !returnTo.current && lastOverviewRow.current?.workspaceKey === workspaceKey) {
       reenterTo.current = lastOverviewRow.current.key;

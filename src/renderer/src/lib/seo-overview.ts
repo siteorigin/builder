@@ -24,7 +24,6 @@ import { seoText } from '@shared/seo';
 import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
-import { eachStateDay } from '@generator/collection-query';
 import { readableState } from '@pipeline/seo-audit';
 import {
   type DescriptionCandidate,
@@ -38,7 +37,7 @@ import {
 } from '@pipeline/seo-rules';
 import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
-import { auditOnce, needsFixing } from './seo-health';
+import { auditForHealth, needsFixing, type SeoAuditResult } from './seo-health';
 import { ownSettings } from './seo-preview';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
@@ -170,9 +169,8 @@ export const auditProblem = (code: string): SeoOverviewProblem =>
  * The audit's warnings about each page and post, by the overview's row key, leaving out what the overview works out
  * itself. An entry is found by its collection where the finding says it, else by its id (unique across collections).
  */
-function documentFindings(project: ProjectState): Map<string, SeoFinding[]> {
+function documentFindings(project: ProjectState, audit: SeoAuditResult): Map<string, SeoFinding[]> {
   const out = new Map<string, SeoFinding[]>();
-  const audit = auditOnce(project);
   if (!audit.ok) return out;
   for (const f of audit.findings) {
     if (!needsFixing(f) || !f.owner || OWN_FINDINGS.test(f.code)) continue;
@@ -230,9 +228,10 @@ function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImag
  * Every document the SEO view lists with where it stands, the ones with the most to fix first (a warning, then only a
  * note, then nothing), each level in the view's own order: the pages in page order, then each collection's entries.
  * A record too damaged to read (a page with no address, written by hand) is left out, as the audit leaves it out:
- * Project health reports it.
+ * Project health reports it. `audit` is the project's SEO audit as Project health has it (seo-health.ts), passed in where
+ * it is already worked out (lib/seo-report.ts), so the overview and Project health read one answer.
  */
-export function seoOverview(project: ProjectState): SeoOverviewRow[] {
+export function seoOverview(project: ProjectState, audit: SeoAuditResult = auditForHealth(project)): SeoOverviewRow[] {
   const state = readableState(project);
   const resolver = createSeoResolver(state);
   // A draft the audit never reads may hold a value damaged by hand that the resolver can't read: it is left out, and
@@ -255,7 +254,7 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
   const repeats = descriptionRepeats(
     [...listedDocs, ...listedIndexes(state)].map((d) => descriptionCandidate(state, seoDocumentId(d.subject), d))
   );
-  const audited = documentFindings(project);
+  const audited = documentFindings(project, audit);
   /** The listed documents a description repeats, by key, to name once every row is known. */
   const describedLike = new Map<SeoOverviewRow, Set<string>>();
 
@@ -270,7 +269,7 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       seen.add(doc.key);
       if (doc.subject.kind === 'archive') {
         if (!doc.archive) continue;
-        const { row, like } = archiveRow(project, state, doc.subject, doc.archive, doc.title, group.label, repeats);
+        const { row, like } = archiveRow(audit, state, doc.subject, doc.archive, doc.title, group.label, repeats);
         rows.push(row);
         describedLike.set(row, new Set(like.map((p) => p.id)));
         continue;
@@ -366,7 +365,7 @@ function describedText(meta: Pick<EffectiveSeo, 'description' | 'descriptionSour
  * the audit finds about a collection's index (nothing published to list, nothing linking to it) is its index's warning.
  */
 function archiveRow(
-  project: ProjectState,
+  audit: SeoAuditResult,
   state: ProjectState,
   subject: Extract<SeoViewSubject, { kind: 'archive' }>,
   archive: ArchivePage,
@@ -393,7 +392,6 @@ function archiveRow(
   }
   if (image === 'none' || image === 'gone') problems.push('image-missing');
   if (!subject.term) {
-    const audit = auditOnce(project);
     if (audit.ok)
       for (const f of audit.findings) {
         const problem = ARCHIVE_FINDINGS[f.code];
@@ -419,20 +417,4 @@ function archiveRow(
     level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)
   };
   return { row, like };
-}
-
-const overviews = eachStateDay<SeoOverviewRow[]>();
-
-/** Told of every overview worked out, for the editor's timing marks (lib/perf-panels.tsx); unset otherwise. */
-let countOverview: (() => void) | null = null;
-export function countSeoOverviews(count: typeof countOverview): void {
-  countOverview = count;
-}
-
-/** The overview of one saved project state, worked out once: a saved state is never changed, only replaced. */
-export function seoOverviewOnce(state: ProjectState): SeoOverviewRow[] {
-  return overviews(state, () => {
-    countOverview?.();
-    return seoOverview(state);
-  });
 }
