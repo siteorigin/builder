@@ -172,9 +172,13 @@ describe('saved versions', () => {
       expect(listed[0]).toMatchObject({ id: saved.id, name: 'Approved portfolio', auto: false, pages: approvedPages.length, missing: [] });
       expect(Date.parse(listed[0].time)).toBeGreaterThanOrEqual(started - 1000);
       expect(Date.parse(listed[0].time)).toBeLessThanOrEqual(started + 5000);
-      // A version in Git frees nothing when deleted: its snapshot stays in the history.
-      if (mode === 'git') expect(listed[0].bytes).toBeNull();
-      else expect(listed[0].bytes).toBeGreaterThan(0);
+      // Listed as the project opens, its size measured once the editor has it (#4398). A version in Git frees nothing
+      // when deleted: its snapshot stays in the history.
+      expect(again.versionsInfo().sizesPending).toBe(true);
+      expect(await again.measureVersionSizes()).toBe(true);
+      expect(again.versionsInfo().sizesPending).toBeUndefined();
+      if (mode === 'git') expect(again.versionsInfo().list[0].bytes).toBeNull();
+      else expect(again.versionsInfo().list[0].bytes).toBeGreaterThan(0);
 
       const { review } = await ok(again.reviewVersion(saved.id!));
       expect(review).toMatchObject({ site: true, unchanged: false, files: [], missing: [] });
