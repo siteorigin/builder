@@ -407,6 +407,43 @@ export function articleWords(root: HTMLElement, state: ProjectState): number {
   return wordCount(blocksFromDom(articleDom(root), state.pages, articleLinks(state)).blocks);
 }
 
+/** The inline wrappers a deletion can leave around an empty line's break. */
+const BLANK_INLINE = 'br, a, b, code, em, font, i, span, strong';
+
+/**
+ * Whether the writer's text is still to be started: nothing at all, or one plain line with nothing on it. A second line,
+ * a heading, list or quote, a picture, a rule or a space typed all count as started.
+ */
+function isBlankArticle(root: HTMLElement): boolean {
+  let only: Node | null = null;
+  for (const n of root.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE && !(n as Text).data) continue;
+    if (only) return false;
+    only = n;
+  }
+  if (!only || only.nodeName === 'BR') return true;
+  if (only.nodeName !== 'P' && only.nodeName !== 'DIV') return false;
+  const line = only as HTMLElement;
+  return (
+    !line.textContent && line.querySelectorAll('br').length <= 1 && [...line.querySelectorAll('*')].every((e) => e.matches(BLANK_INLINE))
+  );
+}
+
+/**
+ * Marks `el` with `data-empty` while its text is blank, for the writer's prompt (PostsPanel.css): now, and with every
+ * change, an IME's candidates and the whole text drawn again included. Returns a function that stops watching.
+ */
+export function watchBlankArticle(el: HTMLElement): () => void {
+  const mark = () => el.toggleAttribute('data-empty', isBlankArticle(el));
+  const observer = new MutationObserver(mark);
+  observer.observe(el, { subtree: true, childList: true, characterData: true });
+  mark();
+  return () => {
+    observer.disconnect();
+    el.removeAttribute('data-empty');
+  };
+}
+
 /**
  * Counts the words in `el` (with `count`) now, and again once its text has rested for `delay` ms (400) after a change: typing,
  * a paste, a picture or table added, or the whole text drawn again (an undo, the saved text). Never on every keystroke.

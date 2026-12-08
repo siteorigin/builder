@@ -4,7 +4,7 @@
  * after Undo and Redo, and when the saved text replaces what was typed. Never a live region; not shown for entries
  * without text; and whole on one line at the foot of the paper, however narrow the writer. In the same writer, Enter on
  * a quote's empty last line leaves the quote, with Undo bringing the line back, and Italic lights in a quote only on
- * words made italic (#4076).
+ * words made italic (#4076), and an empty text prompts to start writing until something is on it (#4951).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -289,6 +289,78 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.getByRole('button', { name: 'Use the saved text' }).click();
     await page.clock.runFor(500);
     await expect.poll(count).toBe('450 words, 3 min read');
+  });
+
+  /** What the text's first line shows as its prompt, and whether it is the writer's own (never part of the text). */
+  const prompt = () =>
+    page.evaluate<string>(
+      `(() => { const c = getComputedStyle(document.querySelector('#writer .post-body'), '::before').content; return c === 'none' || c === 'normal' ? '' : c; })()`
+    );
+  // Chromium reports the computed content as the attribute's own words, quoted.
+  const PROMPT = '"Start writing…"';
+
+  it('prompts to start writing while the text is empty, never as part of it (#4951)', async () => {
+    await open([]);
+    const body = page.locator('#writer .post-body');
+    await expect.poll(prompt).toBe(PROMPT);
+    expect(await body.getAttribute('aria-placeholder')).toBe('Start writing…');
+    expect(await body.textContent()).toBe('');
+    // The prompt takes no room: the empty line is as tall as a written one, and a click on it lands in the text.
+    const line = () => page.locator('#writer .post-body > p').first().boundingBox();
+    const empty = (await line())!;
+    // On the first line itself, not above it.
+    expect(empty.y).toBeCloseTo((await body.boundingBox())!.y + 4, 0);
+    await page.mouse.click(empty.x + 20, empty.y + empty.height / 2);
+    await page.keyboard.type('H');
+    await expect.poll(prompt).toBe('');
+    expect((await line())!.height).toBe(empty.height);
+    await expect.poll(saved).toBe(JSON.stringify(para('H')));
+    // Erased again, it is back; Undo brings the words and takes it away.
+    await page.keyboard.press('Backspace');
+    await expect.poll(prompt).toBe(PROMPT);
+    await expect.poll(saved).toBe('[]');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(prompt).toBe('');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(prompt).toBe(PROMPT);
+    await page.keyboard.type('Again');
+    await expect.poll(prompt).toBe('');
+    // All of it selected and deleted.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect.poll(prompt).toBe(PROMPT);
+  });
+
+  it('drops the prompt for a second line or a styled one, and shows none over a written post (#4951)', async () => {
+    await open(para('Written.'));
+    await expect.poll(count).toBe('1 word, 1 min read');
+    expect(await prompt()).toBe('');
+    await page.context().close();
+    await open([]);
+    await expect.poll(prompt).toBe(PROMPT);
+    await page.locator('#writer .post-body').click();
+    await page.keyboard.press('Enter');
+    await expect.poll(prompt).toBe('');
+    await page.keyboard.press('Backspace');
+    await expect.poll(prompt).toBe(PROMPT);
+    // `- ` makes a list of the empty line: it has its own marker, and no prompt beside it.
+    await page.keyboard.type('- ');
+    await page.locator('#writer .post-body ul').waitFor();
+    await expect.poll(prompt).toBe('');
+  });
+
+  it('drops the prompt for words being composed, shows it again if they are given up, and none in a locked project (#4951)', async () => {
+    await open([]);
+    await page.locator('#writer .post-body').click();
+    const ime = await page.context().newCDPSession(page);
+    await ime.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+    await expect.poll(prompt).toBe('');
+    await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await expect.poll(prompt).toBe(PROMPT);
+    await page.evaluate(
+      `window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Locked', canUnlock: false } } }))`
+    );
+    await expect.poll(prompt).toBe('');
   });
 
   it('is not shown for an entry without text', async () => {
