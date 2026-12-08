@@ -2,8 +2,9 @@
 // canvas's foot; a click on the page drops pin 1 on the element there, takes a crop of it into the project's private
 // chat folder (never Assets) and opens its editor, where `@` offers mentions and Escape closes them first; a click
 // outside keeps what was written, and Escape on a new pin takes it away again; the pins come back after a restart;
-// Send hands the pins to the AI as one message, its crop shown to the model beside the pin's facts, and the pins leave
-// the page. The model is a local OpenAI-compatible server in this process, so nothing is sent to a real provider.
+// Send hands the pins to the AI as one message, its crop shown to the model beside the pin's facts, and the pin stays
+// on the page with its request's live status (#4548): working while it runs, then how it ended, with a read-only card
+// that shows its turn in the chat and reopens it as a draft. The model is a local OpenAI-compatible server in this process, so nothing is sent to a real provider.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -207,8 +208,14 @@ try {
 
   step('Send hands the pins to the AI as one message, with the crop beside the pin’s facts');
   const before = posts().length;
-  // An edit answered with no change is checked again: every answer says the same.
-  server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Shortened it.' })));
+  // An edit answered with no change is checked again: every answer says the same. The first is held, so the pin is
+  // seen working.
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  server.script(
+    { ...envelopeReply('finish', { message: 'Shortened it.' }), hold: held },
+    ...Array.from({ length: 3 }, () => envelopeReply('finish', { message: 'Shortened it.' }))
+  );
   await bar()
     .getByRole('button', { name: /Send 1/ })
     .click();
@@ -230,10 +237,62 @@ try {
   );
   assert.ok(context.pins[0].includes(`node "${movedTarget.nodeId}"`), 'the facts name the element the pin was moved to');
   await win.locator('.chat-log .msg-user .screenshot-chip').waitFor();
-  await eventually(async () => assert.equal(await markers().count(), 0, 'the sent pin left the page'));
-  await bar().getByText('Click the page to pin a comment').waitFor();
+
+  step('the sent pin stays on the page, working while its request runs');
+  await eventually(async () => assert.equal(await markers().first().getAttribute('data-pin-status'), 'working'), 20000);
+  assert.equal(await markers().count(), 1);
+  await bar().getByText('1 working').waitFor();
+  await eventually(() => {
+    const pins = workspace().commentPins?.pins ?? [];
+    assert.equal(pins.length, 1, 'kept with the project');
+    assert.equal(pins[0].sent?.status, 'working');
+    assert.match(pins[0].sent?.runId ?? '', /\S/);
+  });
+  await markers().first().click();
+  const card = () => win.locator('.comment-pin-sent');
+  await card().getByText('Working', { exact: true }).waitFor();
+  assert.equal(await comment(1).count(), 0, 'read-only: no comment box');
+  await win.screenshot({ path: join(SHOTS, 'comment-pins-working.png') });
+  release();
+
+  step('then shows how its request ended, until it is reopened');
+  // The mock answers with no change, so the request ends unfinished: the pin stays, needing the author.
+  await eventually(async () => assert.equal(await markers().first().getAttribute('data-pin-status'), 'unfinished'), 60000);
+  await card().getByText('Unfinished', { exact: true }).waitFor();
+  await bar().getByText('1 needs you').waitFor();
+  await eventually(() => assert.equal(workspace().commentPins?.pins?.[0]?.sent?.status, 'unfinished'));
   await win.screenshot({ path: join(SHOTS, 'comment-pins-sent.png') });
-  await eventually(() => assert.equal(workspace().commentPins?.pins?.length ?? 0, 0, 'and from the project’s workspace'));
+  // Out of the mode, a pin that needs the author stays on the canvas with its status.
+  await bar().getByRole('button', { name: 'Exit' }).click();
+  await bar().waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await markers().first().getAttribute('data-pin-status'), 'unfinished'));
+  await toggle().click();
+  await bar().getByText('1 needs you').waitFor();
+  if (!(await card().isVisible())) await markers().first().click();
+  await card().getByRole('button', { name: 'Show in chat' }).click();
+  await card().waitFor({ state: 'detached' });
+  await eventually(async () => {
+    const asked = win.locator('.chat-log .msg-user').last();
+    const box = await asked.boundingBox();
+    const log = await win.locator('.chat-log').boundingBox();
+    assert.ok(box && log && box.y >= log.y - 2 && box.y < log.y + log.height, 'the pins’ message is in view');
+  });
+  if (!(await card().isVisible())) await markers().first().click();
+  await card().getByRole('button', { name: 'Reopen' }).click();
+  await comment(1).waitFor();
+  assert.equal(await comment(1).inputValue(), 'Make the heading shorter', 'reopened with its words');
+  assert.equal(await markers().first().getAttribute('data-pin-status'), null);
+  await win.keyboard.press('Escape');
+  await editor().waitFor({ state: 'detached' });
+  await eventually(() => {
+    const pins = workspace().commentPins?.pins ?? [];
+    assert.equal(pins.length, 1);
+    assert.equal(pins[0].sent, undefined, 'a draft again');
+    assert.equal(pins[0].saved.text, 'Make the heading shorter');
+  });
+  await bar()
+    .getByRole('button', { name: /Send 1/ })
+    .waitFor();
 
   step('Exit leaves the mode');
   await bar().getByRole('button', { name: 'Exit' }).click();

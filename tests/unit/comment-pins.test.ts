@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AiEvent, ChatContext } from '@shared/api';
+import type { AiEvent, ChatContext, ChatMessage, RunStatus } from '@shared/api';
 import type { ChatScreenshot } from '@shared/chat-screenshots';
 import {
   cleanCommentPins,
@@ -31,6 +31,12 @@ import { pruneChatScreenshots, UNNAMED_SCREENSHOT_MS } from '../../src/main/chat
 import {
   afterSendPins,
   discardPinEdits,
+  endedStatus,
+  liveStatus,
+  pinTally,
+  withoutDonePins,
+  withPinReopened,
+  withRunStatus,
   keepPin,
   pinBatch,
   pinKey,
@@ -89,6 +95,9 @@ function drop(state: CommentPinsState, pageId: string, target: ElementRef, id: s
 }
 
 const said = (text: string, crop: ChatScreenshot | null = null, assetIds: string[] = []) => ({ text, assetIds, crop });
+
+/** The request a Send of pins went as. */
+const RUN = { conversationId: 'c_pins', runId: 'run_pins' };
 
 describe('a pin dropped and written', () => {
   it('takes the next number, opens with nothing in it, and is kept by a click outside only once it says something', () => {
@@ -300,14 +309,28 @@ describe('a Send of the page’s pins', () => {
     expect(readSentPins(JSON.parse(JSON.stringify(batch.context.pins)))).toEqual(batch.context.pins);
   });
 
-  it('takes the sent pins off the page, but keeps one changed while the message waited', () => {
+  it('keeps the sent pins on the page with their request, but leaves one changed while the message waited a draft', () => {
     const { st, pageId, ref } = site();
     const state = twoPins(pageId, ref, 'a_photo001');
     const batch = pinBatch(st, pageId, sendablePins(state, pageId), 1280);
     if ('error' in batch) throw new Error(batch.error);
-    expect(afterSendPins(state, batch.sent)).toEqual(NO_COMMENT_PINS);
+    const sentIds = (s: CommentPinsState) => s.pins.filter((p) => !!p.sent).map((p) => p.id);
+    const draftIds = (s: CommentPinsState) => s.pins.filter((p) => !p.sent).map((p) => p.id);
+    const bound = afterSendPins(state, batch.sent, RUN);
+    expect(sentIds(bound)).toEqual(['pin_aaaaaaaa', 'pin_bbbbbbbb']);
+    expect(bound.pins.map((p) => p.sent)).toEqual([
+      { ...RUN, status: 'working' },
+      { ...RUN, status: 'working' }
+    ]);
+    // What they said stays with them, and nothing sends them again.
+    expect(bound.pins[0].saved).toEqual(state.pins[0].saved);
+    expect(sendablePins(bound, pageId)).toEqual([]);
+    expect(pinsStillAsSent(bound, st, batch.sent)).toBe(false);
+    // A second binding (another request's) never takes a pin from the request it went with.
+    expect(afterSendPins(bound, batch.sent, { conversationId: 'c_other', runId: 'run_other' })).toBe(bound);
     const edited = keepPin(withPinDraft(state, 'pin_bbbbbbbb', said('Use a darker photo')), 'pin_bbbbbbbb');
-    expect(afterSendPins(edited, batch.sent).pins.map((p) => p.id)).toEqual(['pin_bbbbbbbb']);
+    expect(draftIds(afterSendPins(edited, batch.sent, RUN))).toEqual(['pin_bbbbbbbb']);
+    expect(sentIds(afterSendPins(edited, batch.sent, RUN))).toEqual(['pin_aaaaaaaa']);
     const moved = withPinMoved(state, 'pin_aaaaaaaa', {
       target: ref(2),
       label: 'Other',
@@ -315,7 +338,8 @@ describe('a Send of the page’s pins', () => {
       point: { x: 0, y: 0 },
       viewport: 1280
     });
-    expect(afterSendPins(moved, batch.sent).pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    expect(draftIds(afterSendPins(moved, batch.sent, RUN))).toEqual(['pin_aaaaaaaa']);
+    expect(sentIds(afterSendPins(moved, batch.sent, RUN))).toEqual(['pin_bbbbbbbb']);
     // Left out of Send, shown at another width or on another copy of its element, or with words in its open editor not
     // kept yet: it stays. An editor open on it with nothing changed doesn't keep it.
     const changed = (fn: (p: CommentPin) => CommentPin) => ({
@@ -328,8 +352,11 @@ describe('a Send of the page’s pins', () => {
       changed((p) => ({ ...p, occurrence: 2 })),
       withPinDraft(state, 'pin_aaaaaaaa', said('Not kept yet', shot('s_cropcrop', pageId)))
     ])
-      expect(afterSendPins(kept, batch.sent).pins.map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
-    expect(afterSendPins(withPinOpened(state, null, 'pin_aaaaaaaa'), batch.sent)).toEqual(NO_COMMENT_PINS);
+      expect(draftIds(afterSendPins(kept, batch.sent, RUN))).toEqual(['pin_aaaaaaaa']);
+    // An editor open on it with nothing changed is closed by the binding: a sent pin holds no draft.
+    const opened = afterSendPins(withPinOpened(state, null, 'pin_aaaaaaaa'), batch.sent, RUN);
+    expect(sentIds(opened)).toEqual(['pin_aaaaaaaa', 'pin_bbbbbbbb']);
+    expect(opened.pins[0].draft).toBeUndefined();
   });
 
   it('goes from the chat only as the canvas still has its pins', () => {
@@ -369,6 +396,112 @@ describe('a Send of the page’s pins', () => {
     expect(pinBatch(st, pageId, many, 1280)).toMatchObject({ error: expect.stringMatching(/^Up to 8 pins/) });
     const images = pins.map((p, i) => ({ ...p, saved: { ...p.saved, assetIds: [`a_${i}1`, `a_${i}2`, `a_${i}3`] } }));
     expect(pinBatch(st, pageId, images, 1280)).toMatchObject({ error: expect.stringMatching(/up to 4 images/) });
+  });
+});
+
+describe('sent pins on the canvas (#4548)', () => {
+  const sent = () => {
+    const { st, pageId, ref } = site();
+    const state = twoPins(pageId, ref);
+    const batch = pinBatch(st, pageId, sendablePins(state, pageId), 1280);
+    if ('error' in batch) throw new Error(batch.error);
+    return { st, pageId, ref, state: afterSendPins(state, batch.sent, RUN) };
+  };
+  const statuses = (s: CommentPinsState) => s.pins.map((p) => p.sent?.status ?? null);
+
+  it('work while the request runs, and need the author while it waits on a question', () => {
+    expect(liveStatus('preparing')).toBe('working');
+    expect(liveStatus('running')).toBe('working');
+    expect(liveStatus('validating')).toBe('working');
+    expect(liveStatus('stopping')).toBe('working');
+    expect(liveStatus('awaiting-input')).toBe('needs-you');
+    const { state } = sent();
+    const asking = withRunStatus(state, RUN.runId, 'needs-you');
+    expect(statuses(asking)).toEqual(['needs-you', 'needs-you']);
+    expect(statuses(withRunStatus(asking, RUN.runId, 'working'))).toEqual(['working', 'working']);
+    // Another request's status is not theirs.
+    expect(withRunStatus(state, 'run_other', 'failed')).toBe(state);
+  });
+
+  it('end as their turn’s result says, done only when it finished cleanly', () => {
+    const result = (status: RunStatus, more: Partial<NonNullable<ChatMessage['result']>> = {}) =>
+      ({ status, summary: '', changes: [], validation: [], canUndo: false, ...more }) as NonNullable<ChatMessage['result']>;
+    expect(endedStatus(result('completed'))).toBe('done');
+    expect(endedStatus(result('completed', { incomplete: false }))).toBe('done');
+    // A request can say completed and still be unfinished, or wait on a setting.
+    expect(endedStatus(result('completed', { incomplete: true }))).toBe('unfinished');
+    expect(endedStatus(result('completed', { needs: 'developer-mode' }))).toBe('unfinished');
+    expect(endedStatus(result('completed', { incomplete: true, needs: 'developer-mode' }))).toBe('unfinished');
+    expect(endedStatus(result('partial'))).toBe('unfinished');
+    expect(endedStatus(result('no-changes'))).toBe('unfinished');
+    expect(endedStatus(result('cancelled'))).toBe('stopped');
+    expect(endedStatus(result('failed'))).toBe('failed');
+    expect(endedStatus(result('conflicted'))).toBe('failed');
+    expect(endedStatus(result('running'))).toBe('interrupted');
+  });
+
+  it('never go back to working once ended, from a late event', () => {
+    const { state } = sent();
+    const failed = withRunStatus(state, RUN.runId, 'failed');
+    expect(withRunStatus(failed, RUN.runId, 'working')).toBe(failed);
+    expect(withRunStatus(failed, RUN.runId, 'needs-you')).toBe(failed);
+    // An ended status read later (its result arrived after a read said interrupted) still corrects it.
+    expect(statuses(withRunStatus(withRunStatus(state, RUN.runId, 'interrupted'), RUN.runId, 'done'))).toEqual(['done', 'done']);
+  });
+
+  it('are read-only: no draft, no move, no crop, no Send choice', () => {
+    const { state, ref } = sent();
+    expect(withPinDraft(state, 'pin_aaaaaaaa', said('Changed'))).toBe(state);
+    expect(withPinOpened(state, null, 'pin_aaaaaaaa')).toBe(state);
+    expect(withPinIncluded(state, 'pin_aaaaaaaa', false)).toBe(state);
+    expect(withPinCrop(state, 'pin_aaaaaaaa', null)).toBe(state);
+    expect(withPinCrop(state, 'pin_aaaaaaaa', shot('s_newcrop1'))).toBe(state);
+    expect(
+      withPinMoved(state, 'pin_aaaaaaaa', { target: ref(2), label: 'Other', offset: { x: 0, y: 0 }, point: { x: 0, y: 0 }, viewport: 1280 })
+    ).toBe(state);
+    // Closing its card keeps it as it is, by a click outside or Escape.
+    expect(keepPin(state, 'pin_aaaaaaaa')).toBe(state);
+    expect(discardPinEdits(state, 'pin_aaaaaaaa')).toBe(state);
+  });
+
+  it('reopen as drafts with what they said, taken by the next Send', () => {
+    const { state, pageId } = sent();
+    const failed = withRunStatus(state, RUN.runId, 'failed');
+    const reopened = withPinReopened(failed, 'pin_aaaaaaaa');
+    expect(reopened.pins[0].sent).toBeUndefined();
+    expect(reopened.pins[0]).toMatchObject({ included: true, saved: state.pins[0].saved, number: 1 });
+    expect(sendablePins(reopened, pageId).map((p) => p.id)).toEqual(['pin_aaaaaaaa']);
+    // A request's later status no longer reaches the pin reopened from it.
+    expect(statuses(withRunStatus(reopened, RUN.runId, 'done'))).toEqual([null, 'done']);
+    expect(withPinReopened(reopened, 'pin_aaaaaaaa')).toBe(reopened);
+  });
+
+  it('are tallied for the bar, and the done ones clear in one step while the others stay', () => {
+    const { state, pageId } = sent();
+    expect(pinTally(state.pins)).toEqual({ working: 2, needsYou: 0, done: 0 });
+    // A draft is not counted.
+    expect(pinTally(withPinReopened(state, 'pin_aaaaaaaa').pins)).toEqual({ working: 1, needsYou: 0, done: 0 });
+    const done = withRunStatus(state, RUN.runId, 'done');
+    const one = { ...done, pins: done.pins.map((p, i) => (i ? { ...p, sent: { ...p.sent!, status: 'stopped' as const } } : p)) };
+    expect(pinTally(one.pins)).toEqual({ working: 0, needsYou: 1, done: 1 });
+    expect(withoutDonePins(one, pageId).pins.map((p) => p.id)).toEqual(['pin_bbbbbbbb']);
+    expect(withoutDonePins(one, 'p_other')).toBe(one);
+    expect(withoutDonePins(done, pageId)).toEqual(NO_COMMENT_PINS);
+  });
+
+  it('come back from the workspace file with their request, and no draft', () => {
+    const { state } = sent();
+    const raw = JSON.parse(JSON.stringify({ ...state, pins: state.pins.map((p) => ({ ...p, draft: said('Stray') })) }));
+    const clean = cleanCommentPins(raw);
+    expect(clean.pins.map((p) => p.sent)).toEqual([
+      { ...RUN, status: 'working' },
+      { ...RUN, status: 'working' }
+    ]);
+    expect(clean.pins.every((p) => p.draft === undefined)).toBe(true);
+    // A request that doesn't read leaves a draft pin.
+    raw.pins[0].sent = { ...RUN, status: 'gone' };
+    raw.pins[1].sent = { conversationId: '', runId: 'run_pins', status: 'done' };
+    expect(cleanCommentPins(raw).pins.map((p) => p.sent)).toEqual([undefined, undefined]);
   });
 });
 

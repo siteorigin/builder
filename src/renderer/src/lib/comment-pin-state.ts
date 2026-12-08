@@ -17,9 +17,13 @@ import {
   pinBreakpoint,
   type CommentPin,
   type CommentPinsState,
+  pinRunLive,
   type PinContent,
+  type PinRun,
+  type PinStatus,
   type SentCommentPin
 } from '@shared/comment-pins';
+import type { ChatMessage, RunStatus } from '@shared/api';
 import { newId } from '@shared/ids';
 import { MAX_CHAT_IMAGES } from './chatDrafts';
 
@@ -87,14 +91,15 @@ export function withNewPin(
  */
 export function withPinOpened(state: CommentPinsState, closing: string | null, opening: string | null): CommentPinsState {
   let next = closing ? keepPin(state, closing) : state;
-  const pin = opening ? next.pins.find((p) => p.id === opening) : undefined;
+  // A sent pin opens read-only: it has no editor to hold a draft.
+  const pin = opening ? next.pins.find((p) => p.id === opening && !p.sent) : undefined;
   if (pin) next = withPinDraft(next, pin.id, pin.draft ?? pin.saved);
   return next;
 }
 
-/** The pins with one's editor holding `content`. */
+/** The pins with one's editor holding `content`: never a sent pin's, which is read-only until it is reopened. */
 export const withPinDraft = (state: CommentPinsState, id: string, content: PinContent): CommentPinsState =>
-  change(state, id, (p) => (p.draft && same(p.draft, content) ? p : { ...p, draft: content }));
+  change(state, id, (p) => (p.sent || (p.draft && same(p.draft, content)) ? p : { ...p, draft: content }));
 
 /** Whether a pin was ever kept: one never kept goes when its editor closes with nothing kept. */
 export const everKept = (p: CommentPin): boolean => hasComment(p.saved);
@@ -124,11 +129,11 @@ export const withoutPin = (state: CommentPinsState, id: string): CommentPinsStat
 
 /** The pins with one included in the next Send, or left out of it. */
 export const withPinIncluded = (state: CommentPinsState, id: string, included: boolean): CommentPinsState =>
-  change(state, id, (p) => (p.included === included ? p : { ...p, included }));
+  change(state, id, (p) => (p.sent || p.included === included ? p : { ...p, included }));
 
 /** The pins with one's crop replaced (or taken away): in its editor while it is open, else in what was kept. */
 export const withPinCrop = (state: CommentPinsState, id: string, crop: ChatScreenshot | null): CommentPinsState =>
-  change(state, id, (p) => (p.draft ? { ...p, draft: { ...p.draft, crop } } : { ...p, saved: { ...p.saved, crop } }));
+  change(state, id, (p) => (p.sent ? p : p.draft ? { ...p, draft: { ...p.draft, crop } } : { ...p, saved: { ...p.saved, crop } }));
 
 /**
  * The pins with one moved onto another element (a drag of its marker): anchored there from now, at the place and width
@@ -139,12 +144,17 @@ export const withPinMoved = (
   id: string,
   to: Pick<CommentPin, 'target' | 'occurrence' | 'label' | 'offset' | 'point' | 'viewport'>
 ): CommentPinsState =>
-  change(state, id, ({ occurrence: _was, ...p }) => ({
-    ...p,
-    ...to,
-    saved: { ...p.saved, crop: null },
-    ...(p.draft ? { draft: { ...p.draft, crop: null } } : {})
-  }));
+  change(state, id, (pin) => {
+    // A sent pin stays where it was sent from until it is reopened.
+    if (pin.sent) return pin;
+    const { occurrence: _was, ...p } = pin;
+    return {
+      ...p,
+      ...to,
+      saved: { ...p.saved, crop: null },
+      ...(p.draft ? { draft: { ...p.draft, crop: null } } : {})
+    };
+  });
 
 /** The pins with every crop taken away: Clear history removes the chat folder their pictures are in. */
 export const withoutCrops = (state: CommentPinsState): CommentPinsState =>
@@ -163,9 +173,9 @@ export const withoutCrops = (state: CommentPinsState): CommentPinsState =>
 export const pagePins = (state: CommentPinsState, pageId: string | null | undefined): CommentPin[] =>
   pageId ? state.pins.filter((p) => p.pageId === pageId).sort((a, b) => a.number - b.number) : [];
 
-/** The pins a Send of a page takes: its kept, included pins. */
+/** The pins a Send of a page takes: its kept, included pins not sent already. */
 export const sendablePins = (state: CommentPinsState, pageId: string | null | undefined): CommentPin[] =>
-  pagePins(state, pageId).filter((p) => p.included && everKept(p));
+  pagePins(state, pageId).filter((p) => !p.sent && p.included && everKept(p));
 
 /** What a pin was sent as, to tell whether it changed since: what it kept, where it was, and whether Send takes it. */
 const sentKey = (p: CommentPin) =>
@@ -185,13 +195,87 @@ export function withDraftsKept(state: CommentPinsState, pageId: string | null | 
 const editing = (p: CommentPin) => !!p.draft && !same(p.draft, p.saved);
 
 /**
- * The pins once a Send of `sent` is on its way: each leaves the page, unless it changed since it was sent, or its editor
- * holds words not kept yet.
+ * The pins once a Send of `sent` is on its way as request `run`: each stays on the page, read-only, with that request's
+ * status (#4548), unless it changed since it was sent, or its editor holds words not kept yet: that one stays a draft.
  */
-export function afterSendPins(state: CommentPinsState, sent: ReadonlyArray<{ id: string; key: string }>): CommentPinsState {
+export function afterSendPins(
+  state: CommentPinsState,
+  sent: ReadonlyArray<{ id: string; key: string }>,
+  run: Pick<PinRun, 'conversationId' | 'runId'>
+): CommentPinsState {
   let next = state;
-  for (const s of sent) next = change(next, s.id, (p) => (sentKey(p) === s.key && !editing(p) ? null : p));
+  for (const s of sent)
+    next = change(next, s.id, (p) =>
+      !p.sent && sentKey(p) === s.key && !editing(p)
+        ? { ...withoutDraft(p), sent: { conversationId: run.conversationId, runId: run.runId, status: 'working' } }
+        : p
+    );
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Sent pins (#4548)
+// ---------------------------------------------------------------------------
+
+/** A sent pin's status while its request runs: waiting on a question needs the author, anything else is working. */
+export const liveStatus = (status: RunStatus): PinStatus => (status === 'awaiting-input' ? 'needs-you' : 'working');
+
+/** How a request ended, by its turn's result: only a cleanly finished one is done. */
+export function endedStatus(result: NonNullable<ChatMessage['result']>): PinStatus {
+  switch (result.status) {
+    case 'completed':
+      return result.incomplete || result.needs ? 'unfinished' : 'done';
+    case 'partial':
+    case 'no-changes':
+      return 'unfinished';
+    case 'cancelled':
+      return 'stopped';
+    case 'failed':
+    case 'conflicted':
+      return 'failed';
+    default:
+      // A turn's result always says how it ended; one that does not is read as interrupted.
+      return 'interrupted';
+  }
+}
+
+/**
+ * The pins with request `runId`'s status: once it has ended, its status no longer moves with the run's live events
+ * (an event that arrives late never takes an ended pin back to working).
+ */
+export const withRunStatus = (state: CommentPinsState, runId: string, status: PinStatus): CommentPinsState => {
+  let next = state;
+  for (const p of state.pins)
+    if (p.sent?.runId === runId && p.sent.status !== status && (pinRunLive(p.sent.status) || !pinRunLive(status)))
+      next = change(next, p.id, (x) => ({ ...x, sent: { ...x.sent!, status } }));
+  return next;
+};
+
+/** The pins with one sent pin made a draft again (Reopen): its words, images and crop kept, and taken by the next Send. */
+export const withPinReopened = (state: CommentPinsState, id: string): CommentPinsState =>
+  change(state, id, (p) => {
+    if (!p.sent) return p;
+    const { sent: _sent, ...rest } = p;
+    return { ...rest, included: true };
+  });
+
+/** The pins without the page's sent pins whose request is done. */
+export const withoutDonePins = (state: CommentPinsState, pageId: string | null | undefined): CommentPinsState => {
+  let next = state;
+  for (const p of pagePins(state, pageId)) if (p.sent?.status === 'done') next = change(next, p.id, () => null);
+  return next;
+};
+
+/** How many of `pins` are sent and working, need the author (a question, or an end short of done), or are done. */
+export function pinTally(pins: readonly CommentPin[]): { working: number; needsYou: number; done: number } {
+  const t = { working: 0, needsYou: 0, done: 0 };
+  for (const p of pins) {
+    if (!p.sent) continue;
+    if (p.sent.status === 'working') t.working++;
+    else if (p.sent.status === 'done') t.done++;
+    else t.needsYou++;
+  }
+  return t;
 }
 
 /**
@@ -202,7 +286,7 @@ export function afterSendPins(state: CommentPinsState, sent: ReadonlyArray<{ id:
 export function pinsStillAsSent(state: CommentPinsState, st: ProjectState, sent: ReadonlyArray<{ id: string; key: string }>): boolean {
   return sent.every((s) => {
     const p = state.pins.find((x) => x.id === s.id);
-    return !!p && sentKey(p) === s.key && !editing(p) && refExists(st, p.target);
+    return !!p && !p.sent && sentKey(p) === s.key && !editing(p) && refExists(st, p.target);
   });
 }
 

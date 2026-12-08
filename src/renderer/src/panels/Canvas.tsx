@@ -1,7 +1,7 @@
 import './Canvas.css';
 import { registerCanvasSurface } from '../lib/canvas-capture';
 import { computedValues, provideComputedStyle } from '../lib/computed-style';
-import { commentModeOn, trackedPins } from '../lib/comment-pins';
+import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
@@ -690,8 +690,11 @@ export function Canvas() {
   // What the page is asked to measure, so the page is asked again whenever any of it changes.
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
   /** The comment pins the page is asked to track (#4547): asked again whenever the mode, the pins or the width change. */
-  const pinsTracked = useStore((s) => (commentModeOn(s) ? s.commentPins : null));
-  const pinsWhere = useStore((s) => (commentModeOn(s) ? `${s.pageId}|${scopeForWidth(s.viewport)}` : ''));
+  // Out of the mode, its sent pins not done yet still show (#4548).
+  const pinsTracked = useStore((s) => (commentModeOn(s) || shownPins(s).length ? s.commentPins : null));
+  const pinsWhere = useStore((s) =>
+    commentModeOn(s) || shownPins(s).length ? `${s.pageId}|${scopeForWidth(s.viewport)}|${commentModeOn(s)}` : ''
+  );
   /** The part whose picture is framed while its placement is selected (the store's `framedPart`), measured with them. */
   const framed = useStore((s) => (s.framedPart ? framedKey(s.framedPart) : null));
   /** The part of the selection its Style edits, when the page is to mark it (see shownStylePart). */
@@ -2211,7 +2214,7 @@ export function Canvas() {
         ...trackedMarks(st, marksNow(s).marks),
         ...trackedCursors(st, cursorsNow(s)),
         // The comment pins shown (#4547), each on its element: after the others', whose room on the page they never take.
-        ...(commentModeOn(s) ? trackedPins(s) : [])
+        ...trackedPins(s)
       ],
       // Whether the page reports the pointer, for the others in a live session to see (#4645).
       cursor: sharesCursor(s),
