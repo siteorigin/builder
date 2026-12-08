@@ -1,7 +1,7 @@
 /**
  * The Inspector shows a bulleted list's Carousel switch (#2333), on a page's own elements and in a component's design,
- * and sends the edit that turns it on or off. The real Inspector and store run in a real browser, over a project the
- * engine made.
+ * and sends the edit that turns it on or off; and it adds a slide to a content carousel, or another expandable section
+ * after one (#4233). The real Inspector and store run in a real browser, over a project the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -88,7 +88,13 @@ function project() {
     }
   ]);
   const placed = r.results[1].nodeId as string;
-  const s: ProjectState = applyOperations(r.state, [{ type: 'component.detachInstance', owner, nodeId: placed }]).state;
+  const section = r.results[0].nodeId as string;
+  // A content carousel and an expandable section, as Insert's elements make them (#4233).
+  const s: ProjectState = applyOperations(r.state, [
+    { type: 'component.detachInstance', owner, nodeId: placed },
+    { type: 'node.insert', newNodeId: 'n_content01', owner, parentId: section, slot: 'content', primitive: 'carousel' },
+    { type: 'node.insert', newNodeId: 'n_details01', owner, parentId: section, slot: 'content', primitive: 'expandable' }
+  ]).state;
   const nodes = s.pages[home].nodes;
   const track = Object.values(nodes).find((n) => n.kind === 'element' && n.carousel)!.id;
   nodes.n_plainlist = { id: 'n_plainlist', kind: 'element', tag: 'ul', children: [] } as ElementNode;
@@ -104,7 +110,7 @@ function project() {
   nodes.n_stale = { id: 'n_stale', kind: 'element', tag: 'div', children: [], carousel: true } as ElementNode;
   nodes.n_damaged = { id: 'n_damaged', kind: 'element', tag: 'div', children: [], carousel: false } as unknown as ElementNode;
   s.pages[home].rootIds.push('n_plainlist', 'n_linklist', 'n_box', 'n_stale', 'n_damaged');
-  return { s, home, track, design: design.id };
+  return { s, home, track, design: design.id, section };
 }
 
 describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#2333)', { timeout: 30_000 }, () => {
@@ -113,7 +119,7 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, home, track, design } = project();
+  const { s, home, track, design, section } = project();
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -200,5 +206,48 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
     expect(await control.isChecked()).toBe(true);
     await control.click();
     await expect.poll(sent).toEqual(toggled('track', false, { kind: 'component', id: design }));
+  });
+
+  describe('the content carousel and expandable section Insert makes (#4233)', () => {
+    const owner = { kind: 'page', id: home };
+
+    it('adds an empty slide to the end of a carousel, as a list item', async () => {
+      await onPage('n_content01');
+      await page.getByRole('button', { name: 'Add slide' }).click();
+      const ops = (await expect.poll(sent).toHaveLength(1), (await sent())[0]) as Array<Record<string, unknown>>;
+      const id = ops[0].newNodeId;
+      expect(ops).toEqual([
+        expect.objectContaining({ type: 'node.insert', owner, parentId: 'n_content01', primitive: 'stack', newNodeId: id }),
+        { type: 'node.setContent', owner, nodeId: id, field: 'tag', value: 'li' },
+        { type: 'node.rename', owner, nodeId: id, name: 'Slide 4' }
+      ]);
+    });
+
+    it('adds no slide to a carousel whose slides come from a list, nor to another container', async () => {
+      // The Carousel design repeats its slides from its Slides property.
+      await show({
+        definitionMode: { definitionId: design },
+        selection: { owner: { kind: 'component', id: design }, instancePath: [], nodeId: 'track' }
+      });
+      expect(await page.getByRole('switch', { name: 'Carousel', exact: true }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Add slide' }).count()).toBe(0);
+      // Back on the page: a plain list and a plain container show their Inspector, with no Add slide.
+      for (const nodeId of ['n_plainlist', 'n_box']) {
+        await show({ definitionMode: null, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } });
+        expect(await page.getByRole('button', { name: 'Add expandable section after' }).count(), nodeId).toBe(0);
+        expect(await page.locator('#dock-panel-inspect').innerText(), nodeId).toContain('A container with');
+        expect(await page.getByRole('button', { name: 'Add slide' }).count(), nodeId).toBe(0);
+      }
+    });
+
+    it('adds another expandable section just after this one, beside it rather than inside', async () => {
+      await onPage('n_details01');
+      await page.getByRole('button', { name: 'Add expandable section after' }).click();
+      await expect
+        .poll(sent)
+        .toEqual([
+          [expect.objectContaining({ type: 'node.insert', owner, parentId: section, slot: 'content', index: 2, primitive: 'expandable' })]
+        ]);
+    });
   });
 });

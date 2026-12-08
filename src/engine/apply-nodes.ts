@@ -67,7 +67,7 @@ import {
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ruleToken, withStartStyles } from '@shared/start-styles';
-import { ELEMENT_STUBS } from '@shared/element-stubs';
+import { ELEMENT_STUBS, SLIDE_WIDTHS } from '@shared/element-stubs';
 import { isWebMcpForm, WEBMCP_TYPED_NAME_MAX, webMcpToolName, WEBMCP_DESCRIPTION_MAX, toolOverrides } from '@shared/webmcp';
 import { findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -306,6 +306,73 @@ function primitiveRecipe(state: ProjectState, kind: NonNullable<Op<'node.insert'
         },
         image,
         ...caption
+      ];
+    }
+    case 'carousel': {
+      // A bulleted list marked as a carousel, its slides each a Stack that takes any elements (#4233). Its Previous and
+      // Next buttons show once its slides don't all fit, which their widths make so from the start.
+      const slides: GraphNode[] = [1, 2, 3].map((i) => ({
+        id: newId('n'),
+        kind: 'element',
+        tag: 'li',
+        name: `Slide ${i}`,
+        children: [],
+        styles: { base: { layout: 'stack', gap: space('space.md'), ...SLIDE_WIDTHS.base }, tablet: { ...SLIDE_WIDTHS.tablet } }
+      }));
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'ul',
+          name: 'Carousel',
+          carousel: true,
+          children: slides.map((n) => n.id),
+          styles: { base: { layout: 'row', wrap: false, gap: space('space.lg') } }
+        },
+        ...slides
+      ];
+    }
+    case 'expandable': {
+      // A disclosure: its summary is the title a visitor clicks, with a plus a theme may turn while it is open, and its
+      // body a Stack that takes any elements, shown once it opens.
+      const title: GraphNode = {
+        id: newId('n'),
+        kind: 'text',
+        tag: 'span',
+        name: 'Title',
+        text: text?.trim() ? text : ELEMENT_STUBS.summary,
+        styles: { base: declared({ fontWeight: '600' }) }
+      };
+      const icon: GraphNode = { id: newId('n'), kind: 'icon', icon: 'plus', styles: { base: { fontSize: '1.25em', flexShrink: 0 } } };
+      const summary: GraphNode = {
+        id: newId('n'),
+        kind: 'element',
+        tag: 'summary',
+        name: 'Summary',
+        children: [title.id, icon.id],
+        styles: { base: { layout: 'row', align: 'center', justify: 'space-between', gap: space('space.md'), cursor: 'pointer' } }
+      };
+      const body: GraphNode = {
+        id: newId('n'),
+        kind: 'element',
+        tag: 'div',
+        name: 'Content',
+        children: [],
+        styles: { base: { layout: 'stack', gap: space('space.md'), paddingBlock: space('space.sm') } }
+      };
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'details',
+          name: 'Expandable section',
+          children: [summary.id, body.id],
+          styles: { base: { paddingBlock: space('space.sm') } }
+        },
+        summary,
+        title,
+        icon,
+        body
       ];
     }
   }

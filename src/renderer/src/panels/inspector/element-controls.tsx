@@ -1,9 +1,15 @@
 import { useId } from 'react';
-import type { GraphNode, ElementNode, ProjectState, OwnerRef, ElementRef, DividerNode } from '@shared/types';
+import { Plus } from 'lucide-react';
+import type { GraphNode, ElementNode, ProjectState, OwnerRef, ElementRef, DividerNode, NodeTree } from '@shared/types';
+import type { InsertSpec } from '@shared/insert-search';
+import type { InsertAt } from '@shared/insert-at';
 import { DIVIDER_SHAPES, DIVIDER_ICON } from '@shared/types';
 import { isCarouselTrack } from '@engine/card-links';
+import { findParent } from '@engine/tree';
+import { treeFor } from '@shared/model';
 import { forLabel, refTo } from '../../lib/edit-label';
-import { applyOps, useStore } from '../../store';
+import { insertHere } from '../../lib/actions';
+import { applyOps, getState, setState, useStore } from '../../store';
 import { SwitchRow, Field } from '../../components/ui';
 import { IconPicker } from '../PropEditors';
 import { EntrySourceNote } from '../CollectionListControls';
@@ -35,6 +41,84 @@ export function CarouselSwitch({ state, owner, node }: { state: ProjectState; ow
         )
       }
     />
+  );
+}
+
+/**
+ * Inserts `spec` at `at` beside or inside `from` (see insertHere), and in a component's design, where insertHere leaves
+ * the selection alone, selects what it made while `from` is still selected there: `made` finds it in the saved design.
+ */
+async function addFrom(
+  spec: InsertSpec,
+  name: string,
+  owner: OwnerRef,
+  from: ElementNode,
+  at: InsertAt,
+  made: (tree: NodeTree) => string | undefined
+): Promise<void> {
+  const snap = getState().snapshot;
+  if (!snap || !(await insertHere(spec, name, 'element', at, snap)) || owner.kind !== 'component') return;
+  const now = getState();
+  const sel = now.selection;
+  // Still selected: in Component Studio, or through the placement it is edited everywhere from (an instance path).
+  const studio = now.definitionMode?.definitionId === owner.id && sel?.owner.kind === 'component' && sel.owner.id === owner.id;
+  if (!sel || sel.nodeId !== from.id || (!studio && !sel.instancePath.length)) return;
+  const tree = now.snapshot ? treeFor(now.snapshot.state, owner) : undefined;
+  const id = tree ? made(tree) : undefined;
+  if (id) setState({ selection: { ...sel, nodeId: id } });
+}
+
+/**
+ * Adds an empty slide to the end of a carousel (#4233): a Stack made a list item in the same change, selected so the
+ * next element inserted fills it. Offered while every slide is the list's own, not repeated from a list or collection.
+ */
+export function AddSlideButton({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  const tree = treeFor(state, owner);
+  const own = (id: string) => (tree && Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);
+  if (!tree || !isCarouselTrack(node) || node.children.some((id) => own(id)?.kind !== 'element')) return null;
+  const add = () =>
+    void addFrom(
+      { primitive: 'stack', slide: `Slide ${node.children.length + 1}` },
+      'slide',
+      owner,
+      node,
+      { owner, parentId: node.id },
+      (t) => {
+        const track = Object.hasOwn(t.nodes, node.id) ? t.nodes[node.id] : undefined;
+        return track?.kind === 'element' ? track.children.at(-1) : undefined;
+      }
+    );
+  return (
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={add}>
+      <Plus /> Add slide
+    </button>
+  );
+}
+
+/**
+ * Adds a new, empty expandable section just after this one (#4233), in the same container or slot, so several can
+ * stand one after another as an accordion, or in a design's slot fallback. Not for one repeated from a list, nor at the
+ * top of a page (whose top level holds sections) or of a design (which has one top-level element); at the top of a
+ * collection's layout, beside it.
+ */
+export function AddExpandableButton({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  const tree = treeFor(state, owner);
+  if (!tree || node.tag !== 'details') return null;
+  const at = findParent(tree, node.id);
+  if (!at) return null;
+  const parent = at.parentId && Object.hasOwn(tree.nodes, at.parentId) ? tree.nodes[at.parentId] : undefined;
+  const top = at.parentId === null && (owner.kind === 'template' || owner.kind === 'archive');
+  if (!top && parent?.kind !== 'element' && parent?.kind !== 'instance' && parent?.kind !== 'slot') return null;
+  const place: InsertAt = { owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), index: at.index + 1 };
+  const add = () =>
+    void addFrom({ primitive: 'expandable' }, 'expandable section', owner, node, place, (t) => {
+      const now = findParent(t, node.id);
+      return now ? now.list[now.index + 1] : undefined;
+    });
+  return (
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={add}>
+      <Plus /> Add expandable section after
+    </button>
   );
 }
 

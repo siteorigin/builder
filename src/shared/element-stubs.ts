@@ -11,5 +11,14 @@ export const ELEMENT_STUBS = {
   badge: 'New',
   /** A figure's caption. */
   caption: 'Add a caption.',
-  button: 'Button'
+  button: 'Button',
+  /** An expandable section's title, the words a visitor clicks to open it. */
+  summary: 'More information'
 } as const;
+
+/**
+ * How wide each slide of a content carousel starts (`primitive: 'carousel'`, and a slide the Inspector adds to one): most
+ * of the list on phones, under half of it from tablets up, so the next slide always peeks in and even three empty slides
+ * scroll, which is when the carousel shows its Previous and Next buttons.
+ */
+export const SLIDE_WIDTHS = { base: { width: '85%' }, tablet: { width: '45%' } } as const;

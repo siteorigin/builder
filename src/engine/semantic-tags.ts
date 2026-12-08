@@ -389,6 +389,14 @@ function treeProblems(reader: Reader, owner: OwnerRef, tree: NodeTree): NestingP
         say('error', 'in-paragraph', 'can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.');
       if (inSpan) say('error', 'in-span', 'can’t go inside a span container, which holds only inline text, buttons, links and icons.');
     }
+    // A disclosure's title is what a visitor clicks to open it: a list or another disclosure inside it is no title, and
+    // the browser builds it into something else.
+    if (some(tags, ['details', 'summary', 'ul', 'ol', 'dl']) && above.some((a) => some(a.tags, ['summary'])))
+      say(
+        'error',
+        'in-summary',
+        'can’t go inside an expandable section’s title (summary), which holds only its words, icons and a heading.'
+      );
     if (some(tags, LANDMARK_ENDS) && above.some((a) => some(a.tags, LANDMARK_ENDS)))
       say('error', 'landmark', 'can’t be a header or footer inside another header or footer.');
     for (const at of structure.up(ctx, id).parents) {

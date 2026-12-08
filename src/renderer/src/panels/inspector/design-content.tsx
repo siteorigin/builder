@@ -20,7 +20,7 @@ import { TagField } from '../TagField';
 import { LinkEditor, ImageEditor, IconPicker } from '../PropEditors';
 import { type ContentField, designContent, type DesignContent, designContentOp } from '../../lib/design-content';
 import { TagBindingControl, BindingControl } from '../ContractControls';
-import { carouselOffered, CarouselSwitch, DividerShapeFields } from './element-controls';
+import { AddExpandableButton, AddSlideButton, carouselOffered, CarouselSwitch, DividerShapeFields } from './element-controls';
 import { elementKind, LEVEL, Section } from './chrome';
 import { DefaultField } from './definition-parts';
 import { nodeAlive } from './edits';
@@ -35,7 +35,15 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   // A tag each placement chooses, through whatever property: it can be made the design's own again.
   const tagBinding =
     (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
-  if (!fields.length && !tag && !tagBinding && node.kind !== 'divider' && !carouselOffered(node)) return null;
+  if (
+    !fields.length &&
+    !tag &&
+    !tagBinding &&
+    node.kind !== 'divider' &&
+    !(node.kind === 'element' && node.tag === 'details') &&
+    !carouselOffered(node)
+  )
+    return null;
   const kind = elementKind(node).name;
   const set = (f: DesignContent, label: string) => (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [designContentOp(def, node.id, f.field, v)], label, `${def.id}:${node.id}:${f.field}`);
@@ -77,6 +85,8 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
       )}
       {tagBinding && <TagBindingControl key={`${tagBinding.$prop}:${tagBinding.field ?? ''}`} def={def} node={node} binding={tagBinding} />}
       {carouselOffered(node) && <CarouselSwitch state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
+      {node.kind === 'element' && <AddSlideButton state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
+      {node.kind === 'element' && <AddExpandableButton state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
       {node.kind === 'divider' && (
         <DividerShapeFields
           node={node}

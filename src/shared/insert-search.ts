@@ -18,6 +18,8 @@ export type Primitive =
   | 'divider'
   | 'badge'
   | 'figure'
+  | 'carousel'
+  | 'expandable'
   | 'slot';
 
 /**
@@ -38,6 +40,8 @@ export type InsertSpec = {
   shape?: DividerShape;
   variants?: Record<string, string>;
   /** A collection list: a Stack holding a loop over this collection's entries, each showing its title. */ loop?: string;
+  /** Another slide for a carousel's list, named this: a Stack made a list item, as wide as a content carousel's slides start. */
+  slide?: string;
   /** In a collection's layout, a Stack repeating each row of the entry's list field (`field.<name>`), each showing its `title` cell when it has one. */ rows?: {
     field: string;
     title?: string;
@@ -155,6 +159,20 @@ export const BASICS: Basic[] = [
   { id: 'divider', primitive: 'divider', name: 'Divider', icon: 'separator-horizontal', tags: 'line rule separator' },
   { id: 'badge', primitive: 'badge', name: 'Badge', icon: 'tag', tags: 'pill label eyebrow tag chip kicker' },
   { id: 'figure', primitive: 'figure', name: 'Figure', icon: 'book-image', tags: 'image photo picture caption figcaption captioned' },
+  {
+    id: 'carousel',
+    primitive: 'carousel',
+    name: 'Content carousel',
+    icon: 'gallery-horizontal-end',
+    tags: 'carousel slider slides slideshow scroll sideways testimonials cards quotes swipe list'
+  },
+  {
+    id: 'expandable',
+    primitive: 'expandable',
+    name: 'Expandable section',
+    icon: 'layout-panel-top',
+    tags: 'accordion expandable collapsible disclosure toggle details summary show more faq question'
+  },
   {
     id: 'divider-angle',
     primitive: 'divider',

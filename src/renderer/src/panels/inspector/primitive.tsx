@@ -52,7 +52,16 @@ import {
 import { revealContentField, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
-import { carouselOffered, CarouselSwitch, DividerShapeFields, EntryNoteSection, GroupSwitch, UnstyledStructure } from './element-controls';
+import {
+  AddExpandableButton,
+  AddSlideButton,
+  carouselOffered,
+  CarouselSwitch,
+  DividerShapeFields,
+  EntryNoteSection,
+  GroupSwitch,
+  UnstyledStructure
+} from './element-controls';
 import { nodeAlive } from './edits';
 
 export function PrimitiveInspector({
@@ -308,6 +317,8 @@ export function PrimitiveInspector({
           <>
             {!isBinding(node.tag) && <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />}
             {carouselOffered(node) && <CarouselSwitch state={state} owner={owner} node={node} />}
+            <AddSlideButton state={state} owner={owner} node={node} />
+            <AddExpandableButton state={state} owner={owner} node={node} />
             <GroupSwitch owner={owner} node={node} />
             <p className="faint insp-note">
               A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}. With it selected, add elements inside it

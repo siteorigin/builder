@@ -17,6 +17,7 @@ import type {
 import { slotChildren } from '@shared/types';
 import { newId } from '@shared/ids';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
+import { SLIDE_WIDTHS } from '@shared/element-stubs';
 import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
@@ -42,6 +43,8 @@ const PRIMITIVE_KINDS: Record<Exclude<Primitive, 'slot'>, SlotPrimitive> = {
   grid: 'element',
   badge: 'element',
   figure: 'element',
+  carousel: 'element',
+  expandable: 'element',
   heading: 'text',
   paragraph: 'text',
   richtext: 'text',
@@ -398,7 +401,27 @@ export function slotWhere(st: ProjectState, target: SlotTarget): Where {
  * that fill it.
  */
 export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, nodeId?: string): EditOperation[] {
-  const { columns, starter, loop: loopOf, rows: entryList, ...rest } = spec;
+  const { columns, starter, loop: loopOf, rows: entryList, slide, ...rest } = spec;
+  if (slide !== undefined) {
+    // A slide goes straight into its carousel's list: a Stack, made a list item in the same change, so the list never
+    // holds anything but list items.
+    const id = nodeId ?? newId('n');
+    const startStyles = { base: { ...SLIDE_WIDTHS.base }, tablet: { ...SLIDE_WIDTHS.tablet } };
+    return [
+      {
+        type: 'node.insert',
+        newNodeId: id,
+        owner: at.owner,
+        parentId: at.parentId,
+        slot: at.slot,
+        index: at.index,
+        primitive: 'stack',
+        startStyles
+      },
+      { type: 'node.setContent', owner: at.owner, nodeId: id, field: 'tag', value: 'li' },
+      { type: 'node.rename', owner: at.owner, nodeId: id, name: slide }
+    ];
+  }
   if (entryList !== undefined) {
     // An entry's list: a Stack repeating each row of it, starting with its title cell (or its picture, for a list of
     // pictures), shown in each row that has one, for the author to design. The Stack hides on an entry with no rows, leaving no blank band.

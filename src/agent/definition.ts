@@ -84,7 +84,9 @@ const INSERTED = [
   'icon',
   'divider',
   'badge',
-  'figure'
+  'figure',
+  'carousel',
+  'expandable'
 ] as const;
 
 export const DEFINITION_ARGS = {
@@ -231,7 +233,7 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
   add_definition_variant:
     'Add a variant option that placements can choose, on an axis such as tone or layout. Then style it with style_definition_element and its variant.',
   insert_definition_node:
-    "Add an element to the design inside one of its containers (at index among its children, by default the end): a heading, paragraph, button, image, icon, divider (a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule), badge (a pill label with an optional leading icon), figure (an image with a caption) or a layout container. The result names the new node's nodeId, to bind, style or expose in the next step.",
+    "Add an element to the design inside one of its containers (at index among its children, by default the end): a heading, paragraph, button, image, icon, divider (a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule), badge (a pill label with an optional leading icon), figure (an image with a caption), carousel (a bulleted list of three empty slides that scrolls sideways with Previous and Next buttons), expandable (a disclosure: a title a visitor clicks, text sets it, and an empty body it opens) or a layout container. The result names the new node's nodeId, to bind, style or expose in the next step.",
   remove_definition_node: 'Remove a node, and everything inside it, from the design: every placement loses it.'
 };
 
@@ -708,7 +710,8 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
           text: {
             type: 'string',
             maxLength: 2000,
-            description: 'Its text, for a heading, paragraph, button or badge, or a figure\'s caption ("" leaves the caption out).'
+            description:
+              'Its text, for a heading, paragraph, button or badge, a figure\'s caption ("" leaves the caption out), or an expandable section\'s title (blank: "More information").'
           },
           shape: { type: 'string', enum: [...DIVIDER_SHAPES], description: 'A divider only: "line" (default), "angle", "wave" or "icon".' },
           icon: { type: 'string', description: 'A badge\'s leading icon, or the icon of a divider of shape "icon", by name.' },
