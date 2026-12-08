@@ -5,6 +5,8 @@ import { STYLE_PROP_MAP } from '@shared/styles';
 import { declaredTokens } from '@engine/tokens';
 import { ownStyleChanges, ownStylesWords, type OwnStyleEntry, type OwnStyleRule } from '@engine/own-styles';
 import { openEditorDestination } from '../lib/open-destination';
+import { getState } from '../store';
+import { styleDesignAt } from './inspector/definition-parts';
 import { changeLabel } from '../lib/style-copy';
 import { Facts } from '../components/ui';
 
@@ -12,7 +14,11 @@ const RESPONSIVE: readonly string[] = ['base', 'phone', 'tablet', 'desktop'];
 
 /** What the entry is: the element, or a part of a placement, or one item's part. "Card (item 2) in Pricing". */
 export const entryTitle = (e: OwnStyleEntry) =>
-  e.partLabel ? `${e.partLabel}${e.itemNumber ? ` (item ${e.itemNumber})` : ''} in ${e.label}` : e.label;
+  e.partLabel
+    ? `${e.partLabel}${e.itemNumber ? ` (item ${e.itemNumber})` : ''} in ${e.label}`
+    : e.look
+      ? `${e.label} (${e.look.label} look)`
+      : e.label;
 
 /** Where a rule applies, in words: "All sizes", "Phone (hover)". */
 const whereWords = (r: OwnStyleRule) => {
@@ -30,6 +36,19 @@ function sizeOf(e: OwnStyleEntry): ResponsiveScope | undefined {
 /** Open the entry where it is, with its part (or its one item) chosen in the Inspector, where it can be reset. */
 export function openOwnStyles(e: OwnStyleEntry) {
   const scope = sizeOf(e);
+  if (e.look) {
+    // A look's rules: the design in Component Studio, in that look, at its first rule's size and state.
+    const def = e.owner.kind === 'component' ? getState().snapshot?.state.components[e.owner.id] : undefined;
+    const first = parseStyleScopeKey(e.rules[0].key);
+    if (def)
+      styleDesignAt(
+        def,
+        e.nodeId,
+        { axis: e.look.axis, variant: e.look.variant },
+        { scope: first?.scope ?? 'base', ...(first?.state ? { state: first.state } : {}), prop: e.rules[0].prop }
+      );
+    return;
+  }
   openEditorDestination({
     kind: 'style',
     owner: e.owner,
@@ -88,7 +107,7 @@ export function OwnStyleList({ state, active }: { state: ProjectState; active: b
             {g.entries.map((e) => (
               <li
                 className="ss-own-row"
-                key={`${e.nodeId}:${e.partId ?? ''}:${e.itemId ?? ''}`}
+                key={`${e.nodeId}:${e.partId ?? ''}:${e.itemId ?? ''}:${e.look ? `${e.look.axis}=${e.look.variant}` : ''}`}
                 data-own-node={e.nodeId}
                 data-own-part={e.partId}
                 data-own-item={e.itemId}

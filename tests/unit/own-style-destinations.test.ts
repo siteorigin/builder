@@ -9,12 +9,14 @@ import type { OwnStyleEntry } from '@engine/own-styles';
 import { ownStyleChanges } from '@engine/own-styles';
 import { DEF, project } from './fixtures/own-styles';
 
+/** The events the jump sends the Inspector. */
+const dispatched: Array<{ type: string; detail: unknown }> = [];
 vi.stubGlobal('window', {
   builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } },
   platform: 'darwin',
   addEventListener: () => undefined,
   removeEventListener: () => undefined,
-  dispatchEvent: () => true
+  dispatchEvent: (e: { type: string; init?: { detail?: unknown } }) => (dispatched.push({ type: e.type, detail: e.init?.detail }), true)
 });
 // The Inspector is never drawn here: nothing waits a frame to land on its Style section.
 vi.stubGlobal('requestAnimationFrame', () => 0);
@@ -43,8 +45,9 @@ const { openOwnStyles, entryTitle } = (await load('../../src/renderer/src/panels
   openOwnStyles: (e: OwnStyleEntry) => void;
   entryTitle: (e: OwnStyleEntry) => string;
 };
-const { reachByItem, itemReachKey } = (await load('../../src/renderer/src/lib/item-reach')) as {
+const { reachByItem, itemReachKey, ITEM_REACH_EVENT } = (await load('../../src/renderer/src/lib/item-reach')) as {
   reachByItem: Map<string, string>;
+  ITEM_REACH_EVENT: string;
   itemReachKey: (owner: OwnerRef, placement: string, itemId: string) => string;
 };
 
@@ -88,6 +91,8 @@ describe('an element with its own styles, opened from Site styles', () => {
       itemPath: ['i2']
     });
     expect(reachByItem.get(itemReachKey(home, 'n_cards', 'i2'))).toBe('item');
+    // An Inspector already showing that card for every card is asked to style it alone.
+    expect(dispatched).toContainEqual({ type: ITEM_REACH_EVENT, detail: { key: itemReachKey(home, 'n_cards', 'i2') } });
   });
 
   it('selects the placement itself for its own values', () => {
@@ -95,6 +100,30 @@ describe('an element with its own styles, opened from Site styles', () => {
     open(s);
     openOwnStyles(entry(s, (e) => e.nodeId === 'n_cards' && e.partId === 'root'));
     expect(store.getState().selection).toEqual({ owner: home, instancePath: [], nodeId: 'n_cards' });
+  });
+
+  it('selects a placement in a design as a whole when its component is code, and never one item there', () => {
+    const { s } = project();
+    const design: OwnerRef = { kind: 'component', id: DEF };
+    const tree = s.components[DEF].tree!;
+    s.components['project.code'] = {
+      ...structuredClone(s.components[DEF]),
+      id: 'project.code',
+      componentId: 'project.code',
+      kind: 'code',
+      tree: undefined
+    } as never;
+    tree.nodes.n_inner = {
+      id: 'n_inner',
+      kind: 'instance',
+      definitionId: 'project.code',
+      props: {},
+      overrides: { heading: { base: { color: '#050505' } } }
+    } as never;
+    (tree.nodes.root as { children: string[] }).children.push('n_inner');
+    open(s);
+    openOwnStyles(entry(s, (e) => e.nodeId === 'n_inner'));
+    expect(store.getState().selection).toEqual({ owner: design, instancePath: [], nodeId: 'n_inner' });
   });
 
   it('opens a project design’s element in its component', () => {

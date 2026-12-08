@@ -15,7 +15,7 @@ import { useStore, applyOps, setState, applyWith, type PendingEdit, getState, co
 import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
 import { repeatedPartList, itemStylesOf, liveItemStyles } from '@shared/item-styles';
-import { itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
+import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
 import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import { useRevealedItem, CountsLinks, PropField, ScalarField, ContactMismatch } from '../PropEditors';
@@ -178,6 +178,13 @@ export function PartInspector({
     if (reachKey) reachByItem.set(reachKey, r);
     setReachState(r);
   };
+  // A jump to this card's own styles (Site styles' list) asks for this card alone while this Inspector shows it.
+  useEffect(() => {
+    if (!reachKey) return;
+    const take = (e: Event) => (e as CustomEvent<{ key: string }>).detail?.key === reachKey && setReachState('item');
+    window.addEventListener(ITEM_REACH_EVENT, take);
+    return () => window.removeEventListener(ITEM_REACH_EVENT, take);
+  }, [reachKey]);
   // The canvas's spacing handles write where this says, while the Inspector shows it: hidden, it says nothing, and the
   // handles follow the card's remembered reach, as they do with nothing open here (lib/hideable).
   const hidden = usePanelHidden();

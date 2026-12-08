@@ -340,6 +340,13 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await edit('delete node.overrides');
     await expect.poll(() => mark(row)).toBe(0);
     expect(await row.getAttribute('aria-label')).toBe(plain);
+    // A change to one of its parts alone marks the placement's row too.
+    await edit(
+      "const pid = Object.keys(state.components[node.definitionId].parts).find((p) => p !== 'root'); node.overrides = { [pid]: { base: { color: '#010101' } } }"
+    );
+    await expect.poll(() => mark(row)).toBe(1);
+    await edit('delete node.overrides');
+    await expect.poll(() => mark(row)).toBe(0);
   });
 
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {

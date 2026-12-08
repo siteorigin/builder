@@ -217,6 +217,7 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(await row.locator('.ss-own-rule.custom .ss-own-source').textContent()).toBe('Custom value');
     expect(await row.locator('.ss-own-rule.token .ss-own-source').textContent()).toMatch(/^Follows /);
     expect(await row.locator('button.ss-own-open').isVisible()).toBe(true);
+    expect(await own.locator('.ss-custom-intro').textContent()).not.toMatch(/^No element/);
   });
 
   it('say in Yours that nothing keeps style values of its own in a new project (#4083)', async () => {

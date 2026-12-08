@@ -4,7 +4,7 @@
  * and nothing for an element that only has the styles it started with.
  */
 import { describe, expect, it } from 'vitest';
-import type { ProjectState, TextNode } from '@shared/types';
+import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
 import { DEF, cards, project } from './fixtures/own-styles';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
@@ -117,5 +117,108 @@ describe('ownStylesWords', () => {
     expect(ownStylesWords([r('token'), r('custom'), r('custom')])).toBe('2 custom values and 1 site style');
     expect(ownStylesWords([r('prop')])).toBe('1 site style');
     expect(ownStylesWords([r('custom'), r('token'), r('removed')])).toBe('1 custom value, 1 site style and 1 starting style taken away');
+    expect(ownStylesWords([r('token'), r('prop'), r('removed'), r('removed')])).toBe('2 site styles and 2 starting styles taken away');
+  });
+});
+
+describe('what ownStyleChanges reads, and what it leaves out', () => {
+  const at = (s: ProjectState, test: (e: ReturnType<typeof ownStyleChanges>[number]) => boolean) => ownStyleChanges(s).filter(test);
+
+  it('marks a basic element with a changed or taken-away starting style, and reads the shared footer', () => {
+    const { s, home } = project();
+    expect(hasOwnStyles(s, home, s.pages[home.id].nodes.n_text)).toBe(true);
+    const footer = s.site.shell.footer;
+    footer.nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: 'Note', styles: { base: { color: '#020202' } } } as TextNode;
+    footer.rootIds.push('n_note');
+    expect(at(s, (e) => e.owner.kind === 'shell' && e.owner.id === 'footer')).toEqual([
+      expect.objectContaining({ nodeId: 'n_note', ownerLabel: 'Footer' })
+    ]);
+  });
+
+  it('calls a value that reads a site style by its variable a site style, in a literal and a drop shadow', () => {
+    const { s, home } = project();
+    s.pages[home.id].nodes.n_text.styles = {
+      base: {
+        borderColor: 'var(--so-color-brand)',
+        filter: { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] },
+        outlineColor: 'var(--so-header-offset)'
+      }
+    } as never;
+    s.pages[home.id].nodes.n_text.startStyles = undefined;
+    expect(at(s, (e) => e.nodeId === 'n_text')[0].rules).toEqual([
+      { key: 'base', prop: 'borderColor', source: 'token', token: 'color.brand' },
+      { key: 'base', prop: 'filter', source: 'token', token: 'color.text' },
+      // A variable that is no site style's is the element's own value.
+      { key: 'base', prop: 'outlineColor', source: 'custom' }
+    ]);
+  });
+
+  it('lists a project design’s look rules, with the look, and never a theme design’s', () => {
+    const { s } = project();
+    s.components[DEF].variantAxes = {
+      tone: {
+        label: 'Tone',
+        default: 'light',
+        options: {
+          light: { label: 'Light' },
+          dark: { label: 'Dark', styles: { heading: { 'phone:hover': { color: '#fefefe' } } } }
+        }
+      }
+    } as never;
+    expect(at(s, (e) => e.owner.kind === 'component' && !!e.look)).toEqual([
+      expect.objectContaining({
+        nodeId: 'heading',
+        look: { axis: 'tone', variant: 'dark', label: 'Dark' },
+        rules: [{ key: 'phone:hover', prop: 'color', source: 'custom' }]
+      })
+    ]);
+    expect(hasOwnStyles(s, { kind: 'component', id: DEF }, s.components[DEF].tree!.nodes.root)).toBe(false);
+  });
+
+  it('leaves out the items of a list connected to a collection, which show its entries instead', () => {
+    const { s, home } = project();
+    (s.pages[home.id].nodes.n_cards as InstanceNode).listSources = { items: { collection: 'posts' } } as never;
+    expect(at(s, (e) => e.itemId !== undefined)).toEqual([]);
+    expect(at(s, (e) => e.nodeId === 'n_cards').map((e) => e.partId)).toEqual(['root', 'heading']);
+  });
+
+  it('leaves out a node no root reaches, and a list’s loop and a slot’s outlet, which draw nothing', () => {
+    const { s, home } = project();
+    const page = s.pages[home.id];
+    page.nodes.n_lost = { id: 'n_lost', kind: 'text', tag: 'p', text: 'Lost', styles: { base: { color: '#030303' } } } as TextNode;
+    s.components[DEF].tree!.nodes.rep.styles = { base: { gap: '4px' } };
+    expect(at(s, (e) => e.nodeId === 'n_lost' || e.nodeId === 'rep')).toEqual([]);
+  });
+
+  it('reads a collection’s index layout only while its index pages are on', () => {
+    const { s } = project();
+    const tpl = {
+      rootIds: ['n_a'],
+      nodes: { n_a: { id: 'n_a', kind: 'text', tag: 'p', text: 'A', styles: { base: { color: '#040404' } } } }
+    };
+    s.collections = {
+      posts: { settings: { id: 'posts', name: 'Posts', archiveTemplate: tpl, pages: { detail: true, archive: true } }, entries: {} }
+    } as unknown as ProjectState['collections'];
+    expect(at(s, (e) => e.owner.kind === 'archive')).toEqual([
+      expect.objectContaining({ nodeId: 'n_a', ownerLabel: 'Posts archive layout' })
+    ]);
+    (s.collections.posts.settings as { pages: unknown }).pages = { detail: true, archive: false };
+    expect(at(s, (e) => e.owner.kind === 'archive')).toEqual([]);
+  });
+
+  it('compares a theme design made unique with the theme design it was copied from', () => {
+    const { s } = project();
+    const theme = structuredClone(cards());
+    Object.assign(theme, { id: 'theme.cards', componentId: 'theme.cards', owner: 'theme' });
+    s.components['theme.cards'] = theme;
+    const copy = structuredClone(theme);
+    Object.assign(copy, { id: 'project.mine', componentId: 'project.mine', owner: 'project', provenance: { forkedFrom: 'theme.cards' } });
+    s.components['project.mine'] = copy;
+    // As it came: its heading's colour is the theme's, not its own.
+    expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([]);
+    copy.tree!.nodes.heading.styles = { base: { color: '#123456', letterSpacing: '0.1em' } };
+    expect(at(s, (e) => e.owner.id === 'project.mine')).toEqual([
+      expect.objectContaining({ nodeId: 'heading', rules: [{ key: 'base', prop: 'letterSpacing', source: 'custom' }] })
+    ]);
   });
 });

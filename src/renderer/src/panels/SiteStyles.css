@@ -2367,6 +2367,7 @@
     gap: 4px;
   }
   .ss-own-place {
+    overflow-wrap: anywhere;
     font-size: 11px;
     font-weight: 600;
     color: var(--text-3);
@@ -2427,6 +2428,7 @@
   }
   .ss-own-source {
     color: var(--text-3);
+    overflow-wrap: anywhere;
   }
   .ss-own-source.badge {
     color: var(--text);

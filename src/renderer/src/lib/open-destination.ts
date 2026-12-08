@@ -13,7 +13,7 @@ import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/ty
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
-import { itemReachKey, reachByItem } from './item-reach';
+import { itemReachKey, requestItemReach } from './item-reach';
 import { isBinding } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
@@ -407,20 +407,28 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   if (!node) return toast('That element is no longer on the site.', 'info');
   const def =
     node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  // In a component's design only a managed component's parts are styled one by one (definitionView): a code
+  // component placed there is styled as a whole.
+  const inDesign = dest.owner.kind === 'component';
   const declared =
-    def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) ? def.parts[dest.partId] : undefined;
-  const itemId = declared ? dest.itemId : undefined;
+    def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) && (!inDesign || def.kind === 'managed')
+      ? def.parts[dest.partId]
+      : undefined;
+  // One item is styled on its own only where a page places the component, never in a design.
+  const itemId = declared && !inDesign ? dest.itemId : undefined;
   const part = declared ? { id: dest.partId!, nodeId: declared.nodeId, ...(itemId !== undefined ? { itemId } : {}) } : undefined;
-  // One item's styles open on that item alone ("This item"), as if it had been chosen there (see showItemStyle).
-  if (itemId !== undefined) reachByItem.set(itemReachKey(dest.owner, dest.nodeId, itemId), 'item');
+  // One item's styles open on that item alone ("This item"), as if it had been chosen there, even when its part is
+  // shown for every item already (see showItemStyle).
+  if (itemId !== undefined) requestItemReach(itemReachKey(dest.owner, dest.nodeId, itemId));
+  const workspace = getState().snapshot?.workspaceKey;
   if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { part })) return;
   // The resting style, at the size the colour was set for (or the size named), so its row shows (and edits) that
   // value. With neither named, the size being edited stays as it was.
   setState({ styleState: null, styleStatePart: null, ...(dest.prop || dest.scope ? { styleScope: dest.scope ?? 'base' } : {}) });
   if (node.kind === 'instance' && !part)
     window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
-  // A basic element of a component's design is styled in the design's own Style.
-  const section = node.kind !== 'instance' ? (dest.owner.kind === 'component' ? 'def-style' : 'prim-style') : part ? 'part-style' : 'style';
+  // An element of a component's design, a placement in it included, is styled in the design's own Style.
+  const section = part ? 'part-style' : inDesign ? 'def-style' : node.kind !== 'instance' ? 'prim-style' : 'style';
   // The colour's row, or the first row of the section.
   const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
   const ref: ElementRef = part
@@ -432,12 +440,16 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
         ...(itemId !== undefined ? { itemPath: [itemId] } : {})
       }
     : { owner: dest.owner, instancePath: [], nodeId: dest.nodeId };
-  revealWhenShown(
-    section,
-    control,
-    () => sameSelection(getState().selection, ref),
-    () => focusInspector(0, () => sameSelection(getState().selection, ref))
-  );
+  // Still the same element, item and project: another item of the same part is not this one.
+  const still = () => {
+    const now = getState();
+    return (
+      now.snapshot?.workspaceKey === workspace &&
+      sameSelection(now.selection, ref) &&
+      JSON.stringify(now.selection?.itemPath ?? []) === JSON.stringify(ref.itemPath ?? [])
+    );
+  };
+  revealWhenShown(section, control, still, () => focusInspector(0, still));
 }
 
 /**
@@ -450,7 +462,7 @@ export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [str
   const workspace = getState().snapshot?.workspaceKey;
   const placement = ref.instancePath[ref.instancePath.length - 1];
   // The part's Inspector opens on this item alone ("This image"), as if it had been chosen there.
-  reachByItem.set(itemReachKey(ref.owner, placement, ref.itemPath[0]), 'item');
+  requestItemReach(itemReachKey(ref.owner, placement, ref.itemPath[0]));
   setState({ selection: ref, styleState: null, styleStatePart: null, ...(scope ? { styleScope: scope } : {}) });
   const still = () => {
     const now = getState();
