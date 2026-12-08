@@ -259,9 +259,10 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
         (m) => m.type === 'ready',
         PREVIEW_LOAD_MS,
         () =>
-          // A window that cannot be pointed at the preview is done with, and so is what it showed.
+          // A window that cannot be pointed at the preview is done with, and so is what it showed: while it is still
+          // this load's, never once a later step has moved the frame on.
           target.navigate(url + prepared.path).catch((e: unknown) => {
-            if (surface === target) {
+            if (surface === target && address === prepared.path) {
               lostWindow = true;
               drop();
             }

@@ -422,4 +422,32 @@ describe('a batch of component previews in hidden windows', () => {
     expect(results[1].error).toBe('The component preview could not be shown: its window closed.');
     expect(stuck.open()).toBe(0);
   });
+
+  it('leaves a later step’s window be when an earlier step’s load fails only after it gave up on it', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    const surface = w.deps.surface;
+    let first = true;
+    const deps: ComponentBatchDeps = {
+      ...w.deps,
+      surface: async (opts, signal, lost) => {
+        const s = await surface(opts, signal, lost);
+        return {
+          ...s,
+          // The first load is never answered, and its command fails long after its step gave up on it.
+          // The next load takes a moment, so the failure comes while it is under way.
+          navigate: (url) => {
+            if (!first) return new Promise((r) => setTimeout(r, 100)).then(() => s.navigate(url));
+            first = false;
+            return new Promise((_, reject) => setTimeout(() => reject(new Error('gone')), PREVIEW_LOAD_MS + 50));
+          }
+        };
+      }
+    };
+    const done = run([both(spec('cmp_a'))[0], ...both(spec('cmp_b'))], deps);
+    await vi.advanceTimersByTimeAsync(PREVIEW_LOAD_MS + 500);
+    const results = await done;
+    expect(results.map((r) => r.error ?? r.state)).toEqual(['Timed out loading the component preview.', 'ready', 'ready']);
+    expect(w.windows).toHaveLength(1);
+  });
 });
