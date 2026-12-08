@@ -886,6 +886,10 @@ describe('Up next for AI from Chat (#4032)', () => {
     });
     expect(actions('Add a video to the AI queue on the Pricing page.')).toEqual([]);
     expect(actions('Add a video to the AI queue on the Customer Pricing page.')).toEqual([]);
+    expect(actions('Add a video to the AI queue on @page.')).toEqual([]);
+    expect(
+      withoutTaskAsks('Add a task for the footer. Add a video to the AI queue on the New Customer Pricing page, then build the About page.')
+    ).toBe('Add a video to the AI queue on the New Customer Pricing page, then build the About page.');
     expect(actions('Add a video to “AI queue" on the Pricing page: then build the About page.')).toEqual([]);
     // A veto holds however the lane is named, quoted or followed.
     expect(actions('Queue the hero task. Actually, don’t move it into the AI queue in the app.')).toEqual([]);

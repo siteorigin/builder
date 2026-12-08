@@ -183,7 +183,11 @@ export const NOTES_PLACE = String.raw`(?:\s+(?:on|from|for)(?:\s+(?!(?:tasks?|to
  */
 /** The lane's own names, however a word is joined. */
 const LANE = String.raw`(?:up[\s\-‐‑]+next\s+(?:lane\s+)?for\s+(?:the\s+)?(?:ai|assistant)|up[\s\-‐‑]+next\s+lane|(?:ai|assistant)(?:['’]s)?\s+(?:queue|lane)|queue\s+for\s+(?:the\s+)?(?:ai|assistant))\b`;
-const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?${LANE}(?!\s+(?:(?:on|in|at|of)\s+(?:(?:the|my|our|this|a)\s+)?(?:[\w’'-]+\s+){0,2})?(?:section|sections|block|component|card|cards|grid|widget|app|page|pages|template|link|links|button|buttons|menu|nav|navigation|tab|tabs|heading|headline|title|label|icon|column|columns|board|view|feature|tracker|manager|demo|copy|text|image|images|graphic|illustration|diagram)\b)`;
+/**
+ * The lane in a request that changes it, never a thing on the website: not before a site word ("the AI queue section"),
+ * nor in a clause that goes on to name a page or section ("to the AI queue on the New Pricing page").
+ */
+const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?${LANE}(?!\s+(?:(?:on|in|at|of)\s+(?:(?:the|my|our|this|a)\s+)?(?:[\w’'-]+\s+){0,2})?(?:section|sections|block|component|card|cards|grid|widget|app|page|pages|template|link|links|button|buttons|menu|nav|navigation|tab|tabs|heading|headline|title|label|icon|column|columns|board|view|feature|tracker|manager|demo|copy|text|image|images|graphic|illustration|diagram)\b)(?!(?:(?!\b(?:and|then|but|or)\b)[^.?!\n,;:])*?\b(?:page|pages|homepage|section|sections|site|website|block|component|template)\b)`;
 /** The lane however it is written, quoted or followed, for what a message takes back. */
 const LANE_LOOSE = String.raw`[“"‘'\x60]?(?:(?:the|my|our|your)\s+)?[“"‘'\x60]?${LANE}`;
 /** For the assistant: "for the AI", "for AI", "for you", never a thing named for it ("for the AI landing page"). */
