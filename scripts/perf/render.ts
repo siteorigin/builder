@@ -30,8 +30,8 @@ let values: { iterations: string; warmup: string; scenario: string; json: boolea
 try {
   values = parseArgs({
     options: {
-      iterations: { type: 'string', default: '20' },
-      warmup: { type: 'string', default: '3' },
+      iterations: { type: 'string', default: '15' },
+      warmup: { type: 'string', default: '2' },
       scenario: { type: 'string', default: RENDER_SCENARIOS.join(',') },
       json: { type: 'boolean', default: false }
     }
@@ -63,13 +63,13 @@ if (!chromiumInstalled()) cannot('Playwright’s Chromium is not installed: run 
 
 let bundle: RenderBundle;
 let packs: Awaited<ReturnType<typeof loadBundledPacks>>;
-const bundling = performance.now();
+const setup = performance.now();
 try {
   [bundle, packs] = await Promise.all([bundleRenderPage(), loadBundledPacks(resolve(import.meta.dirname, '../..'))]);
 } catch (e) {
   cannot(`The render benchmark could not be built: ${e instanceof Error ? e.message : String(e)}`);
 }
-const bundleMs = performance.now() - bundling;
+const setupMs = performance.now() - setup;
 try {
   const run = await runRenderBench({
     bundle,
@@ -77,8 +77,8 @@ try {
     iterations,
     warmup,
     scenarios,
-    bundleMs,
-    progress: values.json ? undefined : (c) => process.stderr.write(`  ${c.scenario}: done\n`)
+    setupMs,
+    progress: values.json ? undefined : (c) => process.stderr.write(`  ${c.scenario}: done in ${(c.durationMs / 1000).toFixed(1)} s\n`)
   });
   console.log(values.json ? JSON.stringify(run, null, 2) : renderTable(run));
 } catch (e) {

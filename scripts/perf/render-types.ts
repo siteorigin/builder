@@ -11,6 +11,12 @@ import type { ElementRef } from '../../src/shared/types';
 export const RENDER_SCENARIOS = ['keystroke', 'save', 'hover', 'select', 'rects', 'stream'] as const;
 export type RenderScenario = (typeof RENDER_SCENARIOS)[number];
 
+/**
+ * The scenarios that share a page, in turn: each starts from where its setup puts the panels, so those that begin from
+ * the same place (a heading selected, its field focused) run on one page rather than load the editor again.
+ */
+export const RENDER_PAGES: RenderScenario[][] = [['keystroke', 'save'], ['hover', 'select', 'rects'], ['stream']];
+
 /** What each scenario does, for the table and the JSON. */
 export const RENDER_LABELS: Record<RenderScenario, string> = {
   keystroke: 'content keystroke',
@@ -48,6 +54,8 @@ export interface PanelCounts {
 export interface RenderSample {
   /** Why the trigger did not do its job (it threw, or what it changes did not change), or null. */
   problem: string | null;
+  /** Commits that landed after the previous sample closed, before this one's trigger: work no sample counted. */
+  late: number;
   /** Commits of the root that reached any panel. */
   commits: number;
   /** Their render time, as React's profiler measures it (`actualDuration`). */
@@ -75,5 +83,7 @@ export interface RenderPage {
   sample(scenario: RenderScenario, index: number): Promise<RenderSample>;
   /** The preload calls the panels made, by name, over the page's life. */
   calls(): Record<string, number>;
+  /** Preload calls the stand-in has no answer for, by name: what the panels asked and got nothing a real main gives. */
+  unanswered(): string[];
   unmount(): void;
 }

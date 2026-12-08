@@ -1331,30 +1331,40 @@ change that leaves the benchmark measuring nothing fails there.
 `npm run perf:render` (`render.ts`, `render-bench.ts`, `render-page.ts`, `render-types.ts`) counts the React commits and
 render time the editor's panels spend on each of its high-frequency actions, over the real store (`src/renderer/src/store.ts`).
 It needs no build, no Electron, no Vite server and no network: `render-page.ts` is bundled in memory by Vite's build
-with the editor's stylesheets and React's profiling build (`react-dom/profiling`, in production mode: the renderer the app
-ships, with `<Profiler>` reporting), and loaded into headless Playwright Chromium (`npx playwright install chromium`
-once) behind routed origins that answer nothing else. The default run takes about 12 seconds on a current laptop.
+with the editor's stylesheets and React's production profiling variant (`react-dom/profiling` in production mode: the
+renderer the app ships, with `<Profiler>` reporting), and loaded into headless Playwright Chromium (`npx playwright
+install chromium` once) behind routed origins that answer nothing else. The default run takes about 14 seconds on a
+current laptop; the table's header says how long the scenarios took, and how long bundling and loading the themes took
+before them.
 
-Each scenario gets a fresh page, which mounts Layers, the Inspector, the Canvas, Chat, the Toolbar and the StatusBar side by
-side, each in a `<Profiler>` of its own, on a new blank project showing the `layers` scenario's page of 400 nodes
-(`layers-page.ts`: 16 sections of 25, seeded so it is the same project every run) and a conversation whose last reply
-is still streaming. The preload is a stand-in that answers what the panels ask, and answers `project.apply` as main
-does: the edit applied by the engine, the new snapshot delivered as its own message, then the reply. The preview is a
-stand-in page that says it is ready as the bridge does, so the canvas draws its chrome over it.
+Each page mounts Layers, the Inspector, the Canvas, Chat, the Toolbar and the StatusBar side by side, each in a
+`<Profiler>` of its own, on a new blank project showing the `layers` scenario's page of 400 nodes (`layers-page.ts`: 16
+sections of 25, seeded so it is the same project every run) and a conversation whose last reply is still streaming.
+Scenarios that start from the same place share a page (`RENDER_PAGES`: the keystroke and the save; the hover, the
+selection and the rects; the stream), each set up afresh before its samples.
 
-| Scenario (`--scenario`)           | Trigger                                                                                       | Checked                                          | Must render       |
-| --------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------- |
-| `keystroke`: content keystroke    | a character typed into the selected heading's Text field (its `input` event)                  | the field holds it, and nothing was saved        | Inspector         |
-| `save`: content save (field left) | the field left after a character typed (the typing is not counted), saving it                 | the project holds the text, at the next revision | Inspector, Layers |
-| `hover`: layer hover              | another heading hovered, as a Layers row sets it (`setOverlay({ hover })`)                    | the overlay holds the hover                      | Canvas            |
-| `select`: selection change        | another heading selected, as a Layers click does (`showLayer`)                                | the selection, and Layers' selected row          | Inspector, Layers |
-| `rects`: overlay rect update      | the page's `rects` report with the selection's box moved, as the bridge sends while scrolling | the overlay holds the new box                    | Canvas            |
-| `stream`: AI streaming chunk      | a piece of the reply's text, as main sends it (`applyAiEvent`)                                | the reply ends with it                           | Chat              |
+- **The preload** is a stand-in that answers each call the panels make as main would (the AI providers, which App loads
+  as the editor starts, and Chat then shows as connected), and answers `project.apply` as main does: the edit applied by
+  the engine, recorded in History, the new snapshot delivered as its own message, then the reply. A call it has no
+  answer for fails the run, naming it, so a panel is never measured doing less than it does because main said nothing.
+- **The preview** is a stand-in page that answers the canvas as the bridge does: it says it is ready, answers each
+  `track` with a `rects` report of a box for each element named, and once told of a save reports the revision shown
+  two frames on (`revisionApplied`).
+
+| Scenario (`--scenario`)           | Trigger                                                                                       | Checked                                                                    | Must render       |
+| --------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------- |
+| `keystroke`: content keystroke    | a character typed into the selected heading's Text field (its `input` event)                  | React rendered the field with it, and nothing was saved                    | Inspector         |
+| `save`: content save (field left) | the field left after a character typed (the typing is not counted), saving it                 | the project holds the text at the next revision, in History, and previewed | Inspector, Layers |
+| `hover`: layer hover              | another heading hovered, as a Layers row sets it (`setOverlay({ hover })`)                    | the preview outlined it, and the canvas draws the hover box                | Canvas            |
+| `select`: selection change        | another heading selected, as a Layers click does (`showLayer`)                                | its Layers row selected, its Text field shown, the selection box drawn     | Inspector, Layers |
+| `rects`: overlay rect update      | the page's `rects` report with the selection's box moved, as the bridge sends while scrolling | the overlay holds the new box, and the canvas moved its outline            | Canvas            |
+| `stream`: AI streaming chunk      | a piece of the reply's text, as main sends it (`applyAiEvent`)                                | the reply ends with it, and the chat shows it                              | Chat              |
 
 The `rects` report is dispatched on the editor's window as a message from the preview's frame, with the frame's origin
-and session, so the canvas takes it as the bridge's. Each sample is the trigger and the animation frame and task after
-it, so what its effects set off is its own. Each scenario starts once its panels have stopped rendering. Every row is
-`--iterations` samples (default 20) after `--warmup` (default 3):
+and session, so the canvas takes it as the bridge's. Each sample is the trigger, what it waits for, and everything it
+set off until nothing has rendered for a short quiet window of the scenario's own (longer for a selection, whose Layers
+row scrolls into view 60 ms on). A commit that lands after a sample closed, before the next trigger, is counted by
+neither and fails the run. Every row is `--iterations` samples (default 15) after `--warmup` (default 2):
 
 - **commits**: React commits that reached any panel, over the samples, and per sample at the middle.
 - **p50 ms** and **p95 ms**: each sample's render time (React's `actualDuration`, summed over its commits), nearest-rank.
@@ -1362,12 +1372,13 @@ it, so what its effects set off is its own. Each scenario starts once its panels
 - per panel: how many commits re-rendered it over the samples, and their time: the panels a change reaches that do not
   show it are the ones to look at.
 
-A sample that threw, whose check fails, that committed nothing, or that left a panel which must show it unrendered fails
-the run (exit 1) rather than reporting less work, as does a page that threw or a scenario that does not finish; a run that
-cannot start exits 2. `--json` prints the whole run, every sample and the preload calls each page made, in place of the
-tables: run it as `npm run --silent perf:render -- --json` so npm adds nothing before it. `--scenario` picks scenarios,
-a comma-separated list. `tests/unit/perf-render.test.ts` runs every scenario, so a change that leaves the benchmark
-measuring nothing fails there.
+A sample that threw, whose check fails, that committed nothing, that came after uncounted commits, or that left a panel
+which must show it unrendered fails the run (exit 1) rather than reporting less work, as does a page that threw, a
+preload call with no answer, or a scenario that does not finish; a run that cannot start (Chromium missing, the page
+never loading) exits 2. `--json` prints the whole run, every sample and the preload calls each page made, in place of
+the tables: run it as `npm run --silent perf:render -- --json` so npm adds nothing before it. `--scenario` picks
+scenarios, a comma-separated list. `tests/unit/perf-render.test.ts` runs every scenario, so a change that leaves the
+benchmark measuring nothing fails there.
 
 ## The trace format
 

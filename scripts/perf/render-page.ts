@@ -7,7 +7,7 @@
  *
  * Nothing here is the app's: the preload (`window.builder`) is a stand-in render-bench.ts puts in place first, which
  * answers `project.apply` with `apply` below, as main does: the edit applied by the engine, the new snapshot sent as
- * its own message, then the reply.
+ * its own message, then the reply. The preview is a stand-in page that answers the canvas as the bridge does.
  */
 import { createElement as h, Profiler, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -23,7 +23,16 @@ import { Inspector } from '../../src/renderer/src/panels/Inspector';
 import { LayersPanel } from '../../src/renderer/src/panels/LayersPanel';
 import { StatusBar } from '../../src/renderer/src/panels/StatusBar';
 import { Toolbar } from '../../src/renderer/src/panels/Toolbar';
-import { applyAiEvent, getOverlay, provideEditing, setOverlay, showLayer, shownUpdate, useStore } from '../../src/renderer/src/store';
+import {
+  applyAiEvent,
+  getOverlay,
+  getState,
+  provideEditing,
+  setOverlay,
+  setState,
+  showLayer,
+  shownUpdate
+} from '../../src/renderer/src/store';
 import {
   PANELS,
   type Panel,
@@ -38,6 +47,7 @@ type Window = typeof globalThis & {
   __perfRender: RenderPage;
   __perfRenderAnswer: (path: string, args: unknown[]) => unknown;
   __perfRenderCalls: Record<string, number>;
+  __perfRenderUnanswered: string[];
 };
 const win = globalThis as Window;
 
@@ -69,19 +79,15 @@ const onPanel: ProfilerOnRenderCallback = (id, _phase, actual) => {
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
-/** The end of a sample: the frame after its trigger and the task after that, so what its effects set off is its own. */
-async function after() {
-  await frame();
-  await tick();
-}
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Waits until nothing renders for `quietMs`, or fails after `maxMs`. */
 async function settle(what: string, quietMs = 150, maxMs = 5000) {
-  const until = performance.now() + maxMs;
+  const end = performance.now() + maxMs;
   for (;;) {
     const before = log.commits;
-    await new Promise((r) => setTimeout(r, quietMs));
+    await wait(quietMs);
     if (log.commits === before) return;
-    if (performance.now() > until) throw new Error(`The panels were still rendering ${maxMs / 1000} s after ${what}.`);
+    if (performance.now() > end) throw new Error(`The panels were still rendering ${maxMs / 1000} s after ${what}.`);
   }
 }
 /** Waits for `ok`, a task at a time, or fails after `maxMs`. */
@@ -93,20 +99,29 @@ async function until(ok: () => boolean, what: string, maxMs = 3000) {
   }
 }
 
+/**
+ * How long each scenario's sample stays open once what it waits for has happened: until nothing has rendered for this
+ * long, so the work it set off later is its own. A selection scrolls its Layers row into view 60 ms on.
+ */
+const QUIET_MS: Record<RenderScenario, number> = { keystroke: 25, save: 40, hover: 30, select: 75, rects: 25, stream: 25 };
+
 // ---------------------------------------------------------------------------
 // the editor around the panels
 // ---------------------------------------------------------------------------
 
 let root: Root | null = null;
 let input: RenderMount;
-/** The last `track` the canvas sent the page: what the page measures for it, and names in its reports. */
-let tracked: { selected?: unknown; hovered?: unknown } | null = null;
-let navigation = '';
+/** What the stand-in preview page has said: the canvas's last `track`, its reports, and the revision it shows. */
+const preview = { navigation: '', tracked: null as { selected?: unknown; hovered?: unknown } | null, reports: 0, applied: 0 };
+const previewFrame = () => document.querySelector<HTMLIFrameElement>('iframe[title="Website preview"]');
 
-/** main's side of `project.apply`: applied by the engine, the snapshot sent as its own message, then the reply. */
-async function apply(batch: EditBatch): Promise<ApplyResult> {
+/**
+ * main's side of `project.apply`: applied by the engine, recorded in History, the new snapshot sent as its own message
+ * (handled as App handles `project:changed`), then the reply. The preview is told the revision, as its server's update is.
+ */
+async function apply(batch: EditBatch, opts: { label?: string } = {}): Promise<ApplyResult> {
   await tick();
-  const snap = useStore.getState().snapshot;
+  const snap = getState().snapshot;
   if (!snap) throw new Error('No project is open.');
   if (batch.expectedRevision !== undefined && batch.expectedRevision !== snap.revision)
     return {
@@ -115,15 +130,19 @@ async function apply(batch: EditBatch): Promise<ApplyResult> {
       error: { code: 'STALE_REVISION', message: 'The project has moved on.', recoverable: true }
     };
   const r = applyOperations(snap.state, batch.operations);
+  const revision = snap.revision + 1;
+  const label = opts.label ?? 'Edit';
+  const entry = { id: `h_${revision}`, label, source: 'user', time: new Date(0).toISOString(), revision, applied: true };
   const next: ProjectSnapshot = {
     ...snap,
     state: r.state,
-    revision: snap.revision + 1,
-    history: { canUndo: true, canRedo: false, entries: [] } as unknown as ProjectSnapshot['history']
+    revision,
+    history: { ...snap.history, canUndo: true, canRedo: false, undoLabel: label, entries: [...snap.history.entries, entry] }
   };
-  useStore.setState(shownUpdate(next));
+  setState(shownUpdate(next, getState()));
+  previewFrame()?.contentWindow?.postMessage({ perfRender: 'update', revision }, input.preview);
   await tick();
-  return { ok: true, revision: next.revision, results: r.results as ApplyResult['results'] };
+  return { ok: true, revision, results: r.results as ApplyResult['results'], entryId: entry.id };
 }
 
 const panel = (id: Panel, area: string, child: ReactNode, wrap?: Record<string, unknown>) =>
@@ -175,11 +194,27 @@ const textField = () =>
   document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
     '#dock-panel-inspect [data-field="text"] textarea, #dock-panel-inspect [data-field="text"] input'
   );
+/** The value React last rendered into a field (its props), not what was set on the element. */
+const renderedValue = (el: Element): unknown => {
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+  return key ? (el as unknown as Record<string, { value?: unknown }>)[key]?.value : undefined;
+};
 const nodeText = (ref: ElementRef): unknown => {
-  const n = useStore.getState().snapshot?.state.pages[ref.owner.id]?.nodes[ref.nodeId] as { text?: unknown } | undefined;
+  const n = getState().snapshot?.state.pages[ref.owner.id]?.nodes[ref.nodeId] as { text?: unknown } | undefined;
   return n?.text;
 };
-const liveMessage = () => useStore.getState().conversation?.messages.find((m) => m.runId === input.runId && m.role === 'assistant');
+const liveMessage = () => getState().conversation?.messages.find((m) => m.runId === input.runId && m.role === 'assistant');
+const liveReply = () => document.querySelector<HTMLElement>(`#dock-panel-ai .msg-ai[data-run-id="${CSS.escape(input.runId)}"]`);
+/** The Layers row selected, when it is the row of `ref`. */
+const selectedRow = (ref: ElementRef) =>
+  Array.from(document.querySelectorAll<HTMLElement>('.layers-tree [role="treeitem"][aria-selected="true"]')).find((r) =>
+    (r.dataset.row ?? '').includes(ref.nodeId)
+  ) ?? null;
+/** The box a measured element's report draws: whether the overlay holds one measured for the `track` it answered. */
+const reported = (which: 'selected' | 'hovered') => {
+  const desc = preview.tracked?.[which] as { node?: unknown } | null | undefined;
+  return !!desc && getOverlay().rects[which].length > 0;
+};
 
 /** Types one character at the field's end, as a key press does: the native value set, then React's `input` event. */
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, char: string): string {
@@ -191,76 +226,91 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, char: string): 
 }
 
 /**
- * The scenarios' samples: each runs its trigger and returns why what it changes did not change, or null. Which panels must
- * have committed for it is render-bench.ts's check (REQUIRED).
+ * The scenarios' samples: each runs its trigger, waits for what it changes to show, and returns why it did not, or
+ * null. Which panels must have committed for it is render-bench.ts's check (REQUIRED).
  */
 const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = {
   async keystroke(i) {
     const field = textField();
     if (!field) return 'the Inspector shows no text field';
-    const revision = useStore.getState().snapshot?.revision;
+    const revision = getState().snapshot?.revision;
     const value = typeInto(field, String.fromCharCode(97 + (i % 26)));
-    await after();
-    if (field.value !== value) return 'the field does not hold what was typed';
-    if (useStore.getState().snapshot?.revision !== revision) return 'a keystroke saved the project';
+    await frame();
+    if (renderedValue(field) !== value) return 'the field’s draft does not hold what was typed';
+    if (getState().snapshot?.revision !== revision) return 'a keystroke saved the project';
     return null;
   },
   async save(i) {
     // Typed first, outside the sample: what is counted is the save as the field is left.
     const field = textField();
     if (!field) return 'the Inspector shows no text field';
-    field.focus();
+    flushSync(() => field.focus());
     const value = typeInto(field, String.fromCharCode(65 + (i % 26)));
-    await after();
+    await frame();
+    await settle('typing before the save', 25);
     resetLog();
-    const revision = useStore.getState().snapshot?.revision ?? 0;
+    const revision = getState().snapshot?.revision ?? 0;
     flushSync(() => field.blur());
-    await until(() => (useStore.getState().snapshot?.revision ?? 0) > revision && useStore.getState().pendingSave === 0, 'The save');
-    await after();
+    await until(() => (getState().snapshot?.revision ?? 0) === revision + 1 && getState().pendingSave === 0, 'The save');
+    // The preview shows the saved revision (its update, then its report that it has).
+    await until(() => preview.applied >= revision + 1, 'The preview showing the save');
     if (nodeText(input.refs[0]) !== value) return `the project does not hold what was typed (${JSON.stringify(nodeText(input.refs[0]))})`;
+    if (getState().snapshot?.history.entries.at(-1)?.revision !== revision + 1) return 'History has no step for the save';
     return null;
   },
   async hover(i) {
-    const ref = refAt(i + 1);
+    // Never the selection (the first heading), which the canvas outlines as selected, not hovered.
+    const ref = input.refs[1 + (i % (input.refs.length - 1))];
+    const reports = preview.reports;
     flushSync(() => setOverlay({ hover: ref }));
-    await after();
+    // The canvas tells the page what to outline, and draws the box the page reports for it.
+    await until(() => preview.reports > reports && reported('hovered'), 'The page’s outline of the hover');
+    await frame();
     if (!sameRef(getOverlay().hover, ref)) return 'the hover is not the row hovered';
+    if (!document.querySelector('.canvas .ov-hover')) return 'the canvas draws no outline for the hover';
     return null;
   },
   async select(i) {
     const ref = refAt(i + 1);
+    const reports = preview.reports;
     flushSync(() => showLayer(ref));
-    await after();
-    if (!sameRef(useStore.getState().selection, ref)) return 'the selection is not the layer chosen';
-    const row = document.querySelector('.layers-tree [role="treeitem"][aria-selected="true"]');
-    if (!row) return 'Layers shows no selected row';
+    await until(() => preview.reports > reports && reported('selected'), 'The page’s outline of the selection');
+    await frame();
+    if (!sameRef(getState().selection, ref)) return 'the selection is not the layer chosen';
+    if (!selectedRow(ref)) return 'Layers does not show the layer chosen as selected';
+    if (!textField()) return 'the Inspector shows no text field for the heading';
+    if (!document.querySelector('.canvas .ov-selected')) return 'the canvas draws no outline for the selection';
     return null;
   },
   async rects(i) {
-    const frameEl = document.querySelector<HTMLIFrameElement>('iframe[title="Website preview"]');
+    const frameEl = previewFrame();
     if (!frameEl?.contentWindow) return 'the canvas has no preview frame';
     // The selection's box, moved down a pixel a frame, as the page reports it while it scrolls.
     const y = 120 + i;
     const box = { x: 40, y, width: 520, height: 64 };
+    const top = () => parseFloat(document.querySelector<HTMLElement>('.canvas .ov-selected')?.style.top ?? 'NaN');
+    const was = top();
     const data = {
       protocolVersion: 1,
       sessionId: frameEl.name,
-      navigationId: navigation,
-      revision: useStore.getState().snapshot?.revision ?? 1,
+      navigationId: preview.navigation,
+      revision: getState().snapshot?.revision ?? 1,
       type: 'rects',
       payload: {
         selected: [box],
         hovered: [],
         revealed: [],
         headers: [],
-        selectedDesc: tracked?.selected ?? null,
+        selectedDesc: preview.tracked?.selected ?? null,
         hoveredDesc: null,
         viewport: { width: 900, height: 800, scrollY: i }
       }
     };
     flushSync(() => window.dispatchEvent(new MessageEvent('message', { data, origin: input.preview, source: frameEl.contentWindow })));
-    await after();
+    await frame();
     if (getOverlay().rects.selected[0]?.y !== y) return 'the overlay does not hold the box the page reported';
+    // Drawn where the page put it, in the canvas's own place for the frame: moved, as the box did.
+    if (!Number.isFinite(top()) || top() === was) return 'the canvas does not move the selection’s outline to where the page reported it';
     return null;
   },
   async stream(i) {
@@ -269,8 +319,9 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     flushSync(() =>
       applyAiEvent({ runId: input.runId, conversationId: input.conversation.id, kind: 'text', text: chunk, at: before.length })
     );
-    await after();
+    await frame();
     if (liveMessage()?.text !== before + chunk) return 'the reply does not end with the piece streamed';
+    if (!liveReply()?.textContent?.includes(`word${i}`)) return 'the chat does not show the piece streamed';
     return null;
   }
 };
@@ -289,40 +340,66 @@ const SETUPS: Record<RenderScenario, () => Promise<void>> = {
     if (!textField()) throw new Error('The Inspector shows no text field for the heading.');
   },
   async hover() {
-    await selectFirst();
+    await openAll();
   },
   async select() {
-    await selectFirst();
+    await openAll();
   },
   async rects() {
     await selectFirst();
-    await until(() => !!tracked?.selected, 'The canvas telling the page what is selected');
-    await settle('the page being told what is selected');
+    if (!preview.tracked?.selected) throw new Error('The canvas has not told the page what is selected.');
   },
   async stream() {
-    if (!document.querySelector(`#dock-panel-ai [data-run-id="${input.runId}"]`)) throw new Error('The chat shows no reply streaming.');
+    if (!liveReply()) throw new Error('The chat shows no reply streaming.');
+    if (!document.querySelector('#dock-panel-ai .composer')) throw new Error('The chat shows no composer: it is not connected.');
     await settle('showing the chat');
   }
 };
 
+/** Selects the first heading, and waits until the page has outlined it and the panels have stopped rendering. */
 async function selectFirst() {
-  flushSync(() => showLayer(input.refs[0]));
+  const ref = input.refs[0];
+  flushSync(() => setOverlay({ hover: null }));
+  flushSync(() => showLayer(ref));
+  await until(() => reported('selected'), 'The page’s outline of the first heading');
   await settle('selecting the first heading');
-  if (!document.querySelector('.layers-tree [role="treeitem"][aria-selected="true"]')) throw new Error('Layers shows no selected row.');
+  if (!selectedRow(ref)) throw new Error('Layers does not show the first heading as selected.');
+}
+
+/** A Layers row of `ref`'s, shown: its branch is open. */
+const rowOf = (ref: ElementRef) =>
+  Array.from(document.querySelectorAll<HTMLElement>('.layers-tree [role="treeitem"]')).some((r) =>
+    (r.dataset.row ?? '').includes(ref.nodeId)
+  );
+
+/** Selects each heading the samples reach whose row Layers does not show yet, so its branch opens, then the first again. */
+async function openAll() {
+  for (const ref of input.refs.slice(1).filter((r) => !rowOf(r))) {
+    flushSync(() => showLayer(ref));
+    await settle('opening the sampled headings’ branches', 75);
+    if (!selectedRow(ref)) throw new Error(`Layers does not show ${ref.nodeId} as selected.`);
+  }
+  await selectFirst();
 }
 
 // ---------------------------------------------------------------------------
 // the page's side
 // ---------------------------------------------------------------------------
 
-win.__perfRenderAnswer = (path, args) => (path === 'project.apply' ? apply(args[0] as EditBatch) : undefined);
-// What the stand-in preview page says it was told: the canvas's `track`, and its navigation.
+win.__perfRenderAnswer = (path, args) =>
+  path === 'project.apply' ? apply(args[0] as EditBatch, args[1] as { label?: string }) : undefined;
+// What the stand-in preview page says (render-bench.ts), outside the bridge's protocol.
 window.addEventListener('message', (e) => {
-  const d = e.data as { perfRender?: string; payload?: typeof tracked; navigationId?: string } | null;
-  if (!d || e.origin !== input?.preview) return;
-  if (d.perfRender === 'track') tracked = d.payload ?? null;
-  if (d.perfRender === 'ready') navigation = d.navigationId ?? '';
+  const d = e.data as { perfRender?: string; payload?: typeof preview.tracked; navigationId?: string; revision?: number } | null;
+  if (!d || !input || e.origin !== input.preview) return;
+  if (d.perfRender === 'ready') preview.navigation = d.navigationId ?? '';
+  if (d.perfRender === 'track') preview.tracked = d.payload ?? null;
+  if (d.perfRender === 'reported') preview.reports++;
+  if (d.perfRender === 'applied') preview.applied = Math.max(preview.applied, d.revision ?? 0);
 });
+
+/** Commits since the last sample closed: work that landed after it, between samples. */
+let closedAt = 0;
 
 win.__perfRender = {
   async mount(given) {
@@ -330,8 +407,10 @@ win.__perfRender = {
     registerPacks(given.packs);
     // As the editor does once its code loads (editor-entry.ts): saves are read back through the engine.
     provideEditing(applyOperations);
+    // As App does as the editor starts: the AI providers, from main.
+    const providers = await window.builder.ai.providers();
     const settings = {
-      ...useStore.getState().settings,
+      ...getState().settings,
       ai: {
         provider: 'local',
         models: { local: 'bench-model' },
@@ -339,9 +418,9 @@ win.__perfRender = {
         sendOnEnter: true
       },
       developerMode: false
-    } as unknown as ReturnType<typeof useStore.getState>['settings'];
+    } as unknown as ReturnType<typeof getState>['settings'];
     flushSync(() =>
-      useStore.setState({
+      setState({
         screen: 'editor',
         mode: 'edit',
         zoom: 1,
@@ -357,13 +436,14 @@ win.__perfRender = {
         rightTab: 'inspect',
         aiOpen: true,
         settings,
+        providers,
         conversation: given.conversation,
         runStatus: 'running',
         activeRunId: given.runId,
         runMode: 'ask',
         runConversationId: given.conversation.id,
         chatMode: 'ask'
-      } as Partial<ReturnType<typeof useStore.getState>>)
+      } as Partial<ReturnType<typeof getState>>)
     );
     const el = document.getElementById('root');
     if (!el) throw new Error('The page has no root.');
@@ -371,28 +451,35 @@ win.__perfRender = {
     flushSync(() => root!.render(h(Profiler, { id: 'root', onRender: onRoot }, h(Panels))));
     await until(() => !!document.querySelector('main.canvas[data-frame="ready"]'), 'The preview frame becoming ready', 8000);
     await settle('mounting the panels', 200, 8000);
-    const rows = document.querySelectorAll('.layers-tree [role="treeitem"]').length;
-    if (!rows) throw new Error('Layers shows no rows.');
+    if (!document.querySelectorAll('.layers-tree [role="treeitem"]').length) throw new Error('Layers shows no rows.');
   },
   async setup(scenario) {
     await SETUPS[scenario]();
+    resetLog();
+    closedAt = 0;
   },
   async sample(scenario, index) {
+    const late = log.commits - closedAt;
     resetLog();
     let problem: string | null;
     try {
       problem = await TRIGGERS[scenario](index);
+      if (!problem) await settle(`${scenario} sample ${index + 1}`, QUIET_MS[scenario]);
     } catch (e) {
       problem = `it threw: ${e instanceof Error ? e.message : String(e)}`;
     }
-    return {
+    const sample: RenderSample = {
       problem,
+      late,
       commits: log.commits,
       ms: log.ms,
       panels: Object.fromEntries(PANELS.map((p) => [p, { ...log.panels[p] }])) as Record<Panel, PanelCounts>
     };
+    closedAt = log.commits;
+    return sample;
   },
   calls: () => ({ ...win.__perfRenderCalls }),
+  unanswered: () => [...win.__perfRenderUnanswered],
   unmount() {
     root?.unmount();
     root = null;

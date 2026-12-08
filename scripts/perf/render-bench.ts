@@ -20,6 +20,7 @@ import { layersPage } from './layers-page';
 import {
   PANELS,
   RENDER_LABELS,
+  RENDER_PAGES,
   RENDER_SCENARIOS,
   REQUIRED,
   type Panel,
@@ -215,51 +216,86 @@ const PROVIDERS = [
 ];
 
 /**
- * The preload's stand-in: every call is counted and answers a promise of what main would (nothing, unless listed), its
- * synchronous calls answer at once, a listener's subscription answers its removal, and `project.apply` is answered by
- * the page (render-page.ts).
+ * The preload's stand-in. Every call is counted. Each one the panels make is answered as main would answer it: a promise
+ * of the listed value, a synchronous call at once, a listener's subscription with its removal, and `project.apply` by
+ * the page (render-page.ts). A call with no answer listed still answers nothing, but is noted, and fails the run: a
+ * panel that got nothing a real main gives may be measured doing less than it does.
  */
 const PRELOAD = `
   window.__perfRenderCalls = {};
+  window.__perfRenderUnanswered = [];
   const answers = {
+    'ai.providers': ${JSON.stringify(PROVIDERS)},
     'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null },
     'ai.localModels': { ok: true, models: ['bench-model'] },
-    'ai.providers': ${JSON.stringify(PROVIDERS)},
+    'ai.bundledModel': { state: 'unavailable' },
     'project.previewRouteReady': true,
-    'project.draftCopies': null,
+    'project.draftCopies': { token: 'bench', copies: [] },
+    'project.keepDraftCopies': true,
     'project.keptDrafts': []
   };
   // Answered as they are, not as a promise: the preload's synchronous calls.
   const now = { zoomFactor: 1, trace: undefined, pathForFile: '' };
+  const own = new Set(['project.apply']);
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       window.__perfRenderCalls[path] = (window.__perfRenderCalls[path] || 0) + 1;
       if (path === 'on' || path.endsWith('.on')) return () => {};
       if (path in now) return now[path];
-      const own = window.__perfRenderAnswer ? window.__perfRenderAnswer(path, args) : undefined;
-      return own !== undefined ? own : Promise.resolve(answers[path]);
+      if (own.has(path)) return window.__perfRenderAnswer(path, args);
+      if (!(path in answers) && !window.__perfRenderUnanswered.includes(path)) window.__perfRenderUnanswered.push(path);
+      return Promise.resolve(structuredClone(answers[path]));
     }
   });
   window.builder = any('');
 `;
 
 /**
- * The preview's stand-in: says it is ready as the preview's bridge does, on the route it was loaded at, and tells the
- * editor's page (not the canvas: it is not the bridge's protocol) what the canvas asks it to measure.
+ * The preview's stand-in, answering the canvas as the preview's bridge does: it says it is ready on the route it was
+ * loaded at; it answers each `track` with a `rects` report of a box for each element named, measured for it; and once
+ * told of a save (as its server's update tells the bridge), it reports the revision shown two frames on. It also tells
+ * the editor's page (outside the bridge's protocol) what it was asked and what it reported.
  */
 const PREVIEW_PAGE = `<!doctype html><meta charset="utf-8"><title>Preview</title><body><script>
   const doc = 'd' + Math.random().toString(36).slice(2);
+  const navigationId = doc + '.0';
   let revision = 1;
+  const send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision, type, payload }, '*');
+  const tell = (m) => parent.postMessage({ perfRender: m.perfRender, ...m }, '*');
+  // A box for an element, the same each time it is named.
+  const boxOf = (desc) => {
+    let n = 0;
+    for (const c of JSON.stringify(desc)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+    return { x: 40, y: 80 + (n % 24) * 40, width: 520, height: 36 };
+  };
   addEventListener('message', (e) => {
     const d = e.data;
     if (!d || e.source !== parent) return;
-    if (typeof d.revision === 'number' && d.revision > revision) revision = d.revision;
-    if (d.type === 'track') parent.postMessage({ perfRender: 'track', payload: d.payload }, '*');
+    if (d.perfRender === 'update') {
+      revision = Math.max(revision, d.revision);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        send('revisionApplied', { revision: d.revision });
+        tell({ perfRender: 'applied', revision: d.revision });
+      }));
+      return;
+    }
+    if (d.type !== 'track') return;
+    const p = d.payload || {};
+    tell({ perfRender: 'track', payload: p });
+    send('rects', {
+      selected: p.selected ? [boxOf(p.selected)] : [],
+      hovered: p.hovered ? [boxOf(p.hovered)] : [],
+      revealed: [],
+      headers: [],
+      selectedDesc: p.selected || null,
+      hoveredDesc: p.hovered || null,
+      viewport: { width: innerWidth, height: innerHeight, scrollY: 0 }
+    });
+    tell({ perfRender: 'reported' });
   });
-  const navigationId = doc + '.0';
-  parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision, type: 'ready', payload: { path: location.pathname, title: 'Preview' } }, '*');
-  parent.postMessage({ perfRender: 'ready', navigationId }, '*');
+  send('ready', { path: location.pathname, title: 'Preview' });
+  tell({ perfRender: 'ready', navigationId });
 </script></body>`;
 
 const editorPage = (css: string) =>
@@ -269,45 +305,74 @@ const editorPage = (css: string) =>
 
 type InPage = { __perfRender: RenderPage };
 
-/** Fails `work` after `ms`, so a page that stops cannot hold the run. */
-function deadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+/** Fails `work` after `ms` with `fail`'s error, so a page that stops cannot hold the run. */
+function deadline<T>(work: Promise<T>, ms: number, fail: () => Error): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     work,
-    new Promise<never>((_, fail) => {
-      timer = setTimeout(() => fail(new RenderScenarioError(`${what} took over ${ms / 1000} s`)), ms);
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(fail()), ms);
     })
   ]).finally(() => clearTimeout(timer));
 }
+const late = (what: string) => () => new RenderScenarioError(`${what} took too long`);
 
+/**
+ * A fresh page with the panels mounted. A page that never loads the benchmark, or is not cross-origin isolated, means
+ * the run cannot go on (a plain Error: exit 2); panels that throw or do not mount are the result (RenderScenarioError).
+ * The page's context is closed on any failure.
+ */
 async function openPage(browser: Browser, bundle: RenderBundle, mount: RenderMount): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  const html = editorPage(bundle.css);
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === SITE && url.pathname === '/app.js')
-      return route.fulfill({ contentType: 'text/javascript; charset=utf-8', headers: ISOLATED, body: bundle.script });
-    if (url.origin === SITE && url.pathname === '/')
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: ISOLATED, body: html });
-    if (url.origin === PREVIEW) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: ISOLATED, body: PREVIEW_PAGE });
-    // Offline: nothing else is fetched.
-    return route.abort();
-  });
-  await page.goto(`${SITE}/`);
   try {
-    await page.waitForFunction(() => !!(globalThis as unknown as Partial<InPage>).__perfRender, null, { timeout: 10_000 });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const html = editorPage(bundle.css);
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === SITE && url.pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', headers: ISOLATED, body: bundle.script });
+      if (url.origin === SITE && url.pathname === '/')
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: ISOLATED, body: html });
+      if (url.origin === PREVIEW) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: ISOLATED, body: PREVIEW_PAGE });
+      // Offline: nothing else is fetched.
+      return route.abort();
+    });
+    await page.goto(`${SITE}/`, { timeout: 10_000 });
+    try {
+      await page.waitForFunction(() => !!(globalThis as unknown as Partial<InPage>).__perfRender, null, { timeout: 10_000 });
+    } catch (e) {
+      failOnErrors(errors, 'as it loaded');
+      throw new Error(`The benchmark's page never started: ${pageMessage(e)}`);
+    }
+    if (!(await page.evaluate(() => (globalThis as unknown as { crossOriginIsolated: boolean }).crossOriginIsolated)))
+      throw new Error('The page is not cross-origin isolated: its clock would read to 100 µs.');
+    try {
+      await deadline(
+        page.evaluate((m) => (globalThis as unknown as InPage).__perfRender.mount(m as RenderMount), mount as unknown),
+        20_000,
+        late('Mounting the panels')
+      );
+    } catch (e) {
+      failOnErrors(errors, 'as the panels mounted');
+      throw e instanceof RenderScenarioError ? e : new RenderScenarioError(`Mounting the panels: ${pageMessage(e)}`);
+    }
+    failOnErrors(errors, 'as the panels mounted');
+    return { page, errors };
   } catch (e) {
-    failOnErrors(errors, 'as it loaded');
+    await context.close().catch(() => undefined);
     throw e;
   }
-  if (!(await page.evaluate(() => (globalThis as unknown as { crossOriginIsolated: boolean }).crossOriginIsolated)))
-    throw new Error('The page is not cross-origin isolated: its clock would read to 100 µs.');
-  await page.evaluate((m) => (globalThis as unknown as InPage).__perfRender.mount(m as RenderMount), mount as unknown);
-  failOnErrors(errors, 'as the panels mounted');
-  return { page, errors };
+}
+
+/** What went wrong in the page, as it said it: without Playwright's prefix and call log. */
+export function pageMessage(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  return text
+    .split('\n')[0]
+    .replace(/^(page\.evaluate|page\.waitForFunction): /, '')
+    .replace(/^(Error|TypeError|RangeError): /, '');
 }
 
 /** The page's errors so far, as a failure, or nothing. */
@@ -330,8 +395,10 @@ export interface RenderCase {
   p95: number;
   /** Each panel's renders and time over every counted sample. */
   panels: Record<Panel, PanelCounts>;
-  /** The preload calls the panels made in this scenario's page, by name. */
+  /** The preload calls the panels made on this scenario's page so far, by name. */
   calls: Record<string, number>;
+  /** The scenario's time, its setting up included, and its page's loading for the first on a page. */
+  durationMs: number;
 }
 
 export interface RenderRun {
@@ -340,8 +407,10 @@ export interface RenderRun {
   warmup: number;
   react: 'profiling';
   cases: RenderCase[];
+  /** The scenarios' time, from the browser's launch to its close. */
   durationMs: number;
-  bundleMs: number;
+  /** What came before: bundling the page and loading the theme packs. */
+  setupMs: number;
 }
 
 export interface RenderBenchOptions {
@@ -351,16 +420,17 @@ export interface RenderBenchOptions {
   /** Samples run first and left out, so the code has run before it is counted. */
   warmup?: number;
   scenarios?: readonly RenderScenario[];
-  /** How long bundling took, for the result. */
-  bundleMs?: number;
+  /** How long bundling and loading the packs took, for the result. */
+  setupMs?: number;
   /** The project and conversation, when not renderFixture's. */
   fixture?: RenderFixture;
   progress?: (c: RenderCase) => void;
 }
 
-/** Why a sample shows its trigger did not do its job, or null when it did. */
+/** Why a sample shows its trigger did not do its job, or that its count is not its own, or null when it did. */
 export function sampleProblem(scenario: RenderScenario, sample: RenderSample): string | null {
   if (sample.problem) return sample.problem;
+  if (sample.late) return `${sample.late} commit(s) landed after the sample before it closed, counted by neither`;
   if (!sample.commits) return 'nothing was committed';
   const quiet = REQUIRED[scenario].filter((p) => !sample.panels[p]?.renders);
   return quiet.length ? `${quiet.join(' and ')} did not render` : null;
@@ -384,14 +454,15 @@ export function summarizeCase(scenario: RenderScenario, samples: RenderSample[],
     p50: samples.length ? percentile(ms, 50) : 0,
     p95: samples.length ? percentile(ms, 95) : 0,
     panels,
-    calls
+    calls,
+    durationMs: 0
   };
 }
 
-/** Runs every scenario, `iterations` counted samples each after `warmup`, each scenario on a fresh page in one Chromium. */
+/** Runs every scenario, `iterations` counted samples each after `warmup`, a fresh page for each of RENDER_PAGES, in one Chromium. */
 export async function runRenderBench(options: RenderBenchOptions): Promise<RenderRun> {
   const started = performance.now();
-  const warmup = options.warmup ?? 3;
+  const warmup = options.warmup ?? 2;
   const scenarios = options.scenarios ?? RENDER_SCENARIOS;
   const fixture = options.fixture ?? renderFixture();
   const mount: RenderMount = {
@@ -407,47 +478,65 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
   const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   const cases: RenderCase[] = [];
   try {
-    for (const scenario of scenarios) {
-      const where = RENDER_LABELS[scenario];
-      const { page, errors } = await deadline(openPage(browser, options.bundle, mount), 30_000, `Mounting the panels for ${where}`).catch(
-        (e: unknown) => {
-          throw e instanceof RenderScenarioError
-            ? e
-            : new RenderScenarioError(`Mounting the panels for ${where}: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      );
+    for (const group of RENDER_PAGES) {
+      const run = group.filter((s) => scenarios.includes(s));
+      if (!run.length) continue;
+      let begun = performance.now();
+      const what = run.map((s) => RENDER_LABELS[s]).join(', ');
+      const { page, errors } = await openPage(browser, options.bundle, mount).catch((e: unknown) => {
+        if (e instanceof RenderScenarioError) throw new RenderScenarioError(`${what}: ${e.message}`);
+        throw e;
+      });
       try {
-        const call = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
+        const inPage = async <T>(label: string, fn: () => Promise<T>, ms = 15_000): Promise<T> => {
           try {
-            return await deadline(fn(), 15_000, what);
+            return await deadline(fn(), ms, late(label));
           } catch (e) {
-            failOnErrors(errors, `in ${what}`);
-            throw new RenderScenarioError(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+            failOnErrors(errors, `in ${label}`);
+            throw e instanceof RenderScenarioError ? e : new RenderScenarioError(`${label}: ${pageMessage(e)}`);
           }
         };
-        await call(`Setting up ${where}`, () =>
-          page.evaluate((s) => (globalThis as unknown as InPage).__perfRender.setup(s as RenderScenario), scenario)
-        );
-        failOnErrors(errors, `setting up ${where}`);
-        const samples: RenderSample[] = [];
-        for (let i = 0; i < warmup + options.iterations; i++) {
-          const sample = await call(`${where}, sample ${i + 1}`, () =>
-            page.evaluate(([s, n]) => (globalThis as unknown as InPage).__perfRender.sample(s as RenderScenario, n as number), [
-              scenario,
-              i
-            ] as const)
+        for (const scenario of run) {
+          const where = RENDER_LABELS[scenario];
+          await inPage(`Setting up ${where}`, () =>
+            page.evaluate((s) => (globalThis as unknown as InPage).__perfRender.setup(s as RenderScenario), scenario)
           );
-          failOnErrors(errors, `in ${where}, sample ${i + 1}`);
-          const problem = sampleProblem(scenario, sample);
-          if (problem) throw new RenderScenarioError(`${where}, sample ${i + 1}: ${problem}.`);
-          if (i >= warmup) samples.push(sample);
+          failOnErrors(errors, `setting up ${where}`);
+          const samples: RenderSample[] = [];
+          for (let i = 0; i < warmup + options.iterations; i++) {
+            const sample = await inPage(`${where}, sample ${i + 1}`, () =>
+              page.evaluate(([s, n]) => (globalThis as unknown as InPage).__perfRender.sample(s as RenderScenario, n as number), [
+                scenario,
+                i
+              ] as const)
+            );
+            failOnErrors(errors, `in ${where}, sample ${i + 1}`);
+            const problem = sampleProblem(scenario, sample);
+            if (problem) throw new RenderScenarioError(`${where}, sample ${i + 1}: ${problem}.`);
+            if (i >= warmup) samples.push(sample);
+          }
+          const [calls, unanswered] = await inPage(`Reading ${where}'s preload calls`, () =>
+            page.evaluate(() => {
+              const p = (globalThis as unknown as InPage).__perfRender;
+              return [p.calls(), p.unanswered()] as const;
+            })
+          );
+          if (unanswered.length)
+            throw new RenderScenarioError(
+              `${where}: the panels called ${unanswered.map((c) => `builder.${c}`).join(', ')}, which the benchmark's preload does not answer (render-bench.ts, PRELOAD).`
+            );
+          const c = { ...summarizeCase(scenario, samples, calls), durationMs: Math.round(performance.now() - begun) };
+          begun = performance.now();
+          cases.push(c);
+          options.progress?.(c);
         }
-        const calls = await page.evaluate(() => (globalThis as unknown as InPage).__perfRender.calls());
-        const c = summarizeCase(scenario, samples, calls);
-        cases.push(c);
-        options.progress?.(c);
       } finally {
-        await page.evaluate(() => (globalThis as unknown as InPage).__perfRender.unmount()).catch(() => undefined);
+        // Bounded: a page whose renderer is stuck is closed with its context all the same.
+        await deadline(
+          page.evaluate(() => (globalThis as unknown as InPage).__perfRender.unmount()),
+          2_000,
+          late('Unmounting')
+        ).catch(() => undefined);
         await page.context().close();
       }
     }
@@ -461,7 +550,7 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
     react: 'profiling',
     cases,
     durationMs: Math.round(performance.now() - started),
-    bundleMs: Math.round(options.bundleMs ?? 0)
+    setupMs: Math.round(options.setupMs ?? 0)
   };
 }
 
@@ -489,14 +578,14 @@ export function renderTable(run: RenderRun): string {
     ...PANELS.map((p) => (c.panels[p].renders ? `${c.panels[p].renders} in ${ms(c.panels[p].ms)} ms` : '0'))
   ]);
   return [
-    `Editor panels on a page of ${run.nodes} nodes, ${run.iterations} sample(s) per scenario after ${run.warmup} warm-up, React profiling build,`,
-    `${(run.durationMs / 1000).toFixed(1)} s (bundling ${(run.bundleMs / 1000).toFixed(1)} s)`,
+    `Editor panels on a page of ${run.nodes} nodes, ${run.iterations} sample(s) per scenario after ${run.warmup} warm-up, React's`,
+    `production profiling build: scenarios ${(run.durationMs / 1000).toFixed(1)} s, after ${(run.setupMs / 1000).toFixed(1)} s bundling and loading themes`,
     table(head, rows),
     '',
     'Renders per panel over every counted sample, and their time',
     table(panelHead, panelRows),
     '',
-    'Each sample is one trigger and the frame after it. commits: React commits that reached any panel; p50 and p95 ms: the',
-    'samples’ render time (React’s actualDuration over their commits); per panel: how many commits re-rendered it, and the time.'
+    'Each sample is one trigger and what it set off, until nothing renders. commits: React commits that reached any panel; p50 and',
+    'p95 ms: the samples’ render time (React’s actualDuration over their commits); per panel: how many commits re-rendered it, and the time.'
   ].join('\n');
 }
