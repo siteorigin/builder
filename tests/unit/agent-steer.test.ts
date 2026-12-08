@@ -97,8 +97,8 @@ async function setup(turns: Turn[]) {
     return { runId: r.runId!, turn };
   };
   /** The heading edit the first step makes, against the project as it is then. */
-  const editHeading = (value: string) =>
-    call('c1', 'apply_operations', {
+  const editHeading = (value: string, id = 'c1') =>
+    call(id, 'apply_operations', {
       expectedRevision: session.revision,
       scope: { kind: 'selection', targetIds: [hero(session.state).id] },
       operations: [
@@ -127,7 +127,7 @@ describe('steering a running request (#4540)', () => {
       },
       () => {
         expect(heading(env.session.state)).toBe('Fresh bread daily');
-        return [env.editHeading(`${String(heading(env.session.state))} at the café`)];
+        return [env.editHeading(`${String(heading(env.session.state))} at the café`, 'c2')];
       },
       () => finish('Added the café.')
     ]);
