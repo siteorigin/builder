@@ -331,6 +331,9 @@ describe('clean-file digests across preview module loads', () => {
       expect(load('', alias)).toBe(VARIANT);
       replace(dir, alias, CLEAN.replace('Hero', 'Hera'));
       expect(load('', alias)).toBeNull();
+      // Gone by either name: deleted, never stood in for.
+      rmSync(join(dir, REL));
+      expect(load('', alias)).toBeNull();
     } else {
       // A disk that tells case apart: a file by the other name, even with the same bytes, is another file, its own.
       put(dir, alias, CLEAN);

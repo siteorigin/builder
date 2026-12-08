@@ -174,7 +174,8 @@ function cleanFiles(dir: string, count?: DevCount) {
   /**
    * The hash the editor names for a project path: by the name it was written under, or (a disk that ignores case lets
    * Vite name a file in another case, and finds its variant so too) by the one name that matches it ignoring case,
-   * while both names open the same file. On a disk that tells case apart, the other name is another file.
+   * while both names open the same file, or neither opens anything (the file named is gone). On a disk that tells case
+   * apart, the other name is another file.
    */
   const hashFor = (files: Record<string, string>, rel: string, abs: string): string | null => {
     const hashOf = (path: string) => (typeof files[path] === 'string' && files[path] ? files[path] : null);
@@ -189,6 +190,7 @@ function cleanFiles(dir: string, count?: DevCount) {
     if (!path) return null;
     const asked = handleStat(abs);
     const other = handleStat(join(dir, ...path.split('/')));
+    if (asked === 'missing' && other === 'missing') return hashOf(path);
     if (typeof asked === 'string' || typeof other === 'string' || asked.dev !== other.dev || asked.ino !== other.ino) return null;
     return hashOf(path);
   };
