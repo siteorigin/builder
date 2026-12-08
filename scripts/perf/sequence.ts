@@ -93,7 +93,7 @@ const CLOSE = 0.01;
  * What an engine's correctness probes got wrong, one line each; none when everything held. A run with any stops before
  * its timings, so a broken engine is never timed against a working one.
  */
-export function checkFailures(c: Json): string[] {
+export function checkFailures(c: Json, engine: Motion): string[] {
   const out: string[] = [];
   const at = (path: string): unknown => path.split('.').reduce<unknown>((v, k) => (v as Json | undefined)?.[k], c);
   const close = (path: string) => {
@@ -106,7 +106,11 @@ export function checkFailures(c: Json): string[] {
   close('seek.error');
   is('seek.duration', 950);
   close('clock.error');
-  if (at('clock.spread') !== null) close('clock.spread');
+  // The native engine has a clock per card to compare; Anime keeps one and gives the browser none.
+  if (engine === 'waapi') {
+    is('clock.clocks', 3);
+    close('clock.spread');
+  } else is('clock.clocks', 0);
   const holds: Array<[string, (t: number) => boolean, string]> = [
     ['beforeStart', (t) => t < 300, 'before 300 ms'],
     ['midFlight', (t) => t > 300 && t < 900, 'between 300 and 900 ms'],
@@ -122,13 +126,15 @@ export function checkFailures(c: Json): string[] {
   is('grow.grown', 1225);
   is('grow.after', 1225);
   close('grow.x');
+  close('grow.reached');
   for (const when of ['now', 'settled']) {
     is(`cancel.${when}.styled`, 0);
     is(`cancel.${when}.animations`, 0);
     is(`cancel.${when}.resting`, true);
   }
   is('cancel.ticking', 0);
-  is('lifecycle.listenersAdded', at('lifecycle.cycles'));
+  is('lifecycle.cycles', 20);
+  is('lifecycle.listenersAdded', 20);
   for (const k of ['listenersLeft', 'styledCards', 'animations', 'documentAnimations', 'ticking']) is(`lifecycle.${k}`, 0);
   is('lifecycle.hostEmpty', true);
   for (const k of ['moving', 'atRest', 'stillAtRest', 'playDisabled', 'back.playEnabled']) is(`reducedMotion.${k}`, true);
@@ -156,10 +162,15 @@ export function animePackage(dir = WORK): string {
     throw new Error(`animejs-${ANIME.version}.tgz does not match its pinned integrity (got ${got})`);
   }
   const pkg = mkdtempSync(join(dir, `animejs-${ANIME.version}-`));
-  execFileSync('tar', ['xzf', tarball, '-C', pkg, '--strip-components=1']);
-  const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
-  if (version !== ANIME.version) throw new Error(`${pkg} holds animejs ${version}, not ${ANIME.version}`);
-  return pkg;
+  try {
+    execFileSync('tar', ['xzf', tarball, '-C', pkg, '--strip-components=1']);
+    const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
+    if (version !== ANIME.version) throw new Error(`${pkg} holds animejs ${version}, not ${ANIME.version}`);
+    return pkg;
+  } catch (e) {
+    rmSync(pkg, { recursive: true, force: true });
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------- //
@@ -354,7 +365,7 @@ const PROBES = `(() => {
       const clocks = document.getAnimations().map((a) => Number(a.currentTime));
       const spread = clocks.length ? Math.max(...clocks) - Math.min(...clocks) : null;
       seq.cancel();
-      return { t, error, spread };
+      return { t, error, spread, clocks: clocks.length };
     },
     /**
      * Plays to \`hold\` ms and pauses, then moves step b's x from where it is to 120 px over 300 ms: before b starts
@@ -405,8 +416,10 @@ const PROBES = `(() => {
       const after = seq.duration;
       seq.seek(1200);
       const x = read(els[1]).x - 60;
+      // The sequence itself reaches 1,200 ms, not only its reported length.
+      const reached = seq.currentTime - 1200;
       seq.cancel();
-      return { grown, after, x };
+      return { grown, after, x, reached };
     },
     /** Cancels mid-play: inline styles and animations left at once and a few frames on, and frames still requested. */
     async cancel() {
@@ -500,13 +513,15 @@ const PROBES = `(() => {
       const work0 = stats.rafWork;
       const calls0 = stats.rafCalls;
       let busy = null;
-      let midway = null;
+      const samples = [];
       const cards = cardsNow();
       need(read(cards[0]).opacity === 0, 'The sequence is not held at its start');
       const start = performance.now();
       host().querySelector('[data-play]').click();
-      // One look at card b mid-sequence, so a Play that jumps to the end is not timed as one that plays.
-      setTimeout(() => { midway = read(cards[1]).opacity; }, 500);
+      // Three looks at card b while it moves, each in a frame after the engines have updated it and against the
+      // sequence's value at that frame's time, so a Play that jumps or seeks from pose to pose is not timed as one
+      // that plays. Taken in the probe's own frames, after the stall too, they never read a frame that is behind.
+      const marks = [400, 550, 700];
       if (contention) setTimeout(() => {
         console.timeStamp('so-busy-start');
         const s = performance.now();
@@ -515,15 +530,25 @@ const PROBES = `(() => {
         console.timeStamp('so-busy-end');
       }, 475);
       const stamps = [];
-      while (performance.now() - start < 1150) stamps.push(await frame());
+      while (performance.now() - start < 1150) {
+        const t = await frame();
+        stamps.push(t);
+        if (samples.length < marks.length && t - start >= marks[samples.length]) samples.push({ t: t - start, opacity: read(cards[1]).opacity });
+      }
       const work = stats.rafWork - work0;
       const calls = stats.rafCalls - calls0;
-      need(midway > 0.05 && midway < 0.95, 'The sequence was not moving halfway through (card b at opacity ' + midway + ')');
+      const { STEPS, expectedAt } = B();
+      need(samples.length === 3, 'Card b was not sampled three times');
+      for (const [i, s] of samples.entries()) {
+        const want = expectedAt(STEPS, s.t)[1].opacity;
+        need(Math.abs(s.opacity - want) <= 0.1, 'Card b was at opacity ' + s.opacity + ' at ' + Math.round(s.t) + ' ms, not about ' + want.toFixed(2));
+        need(!i || s.opacity > samples[i - 1].opacity, 'Card b did not keep moving');
+      }
       need(resting(cards), 'The sequence did not play to its end');
       if (contention) need(busy && busy.start < 950, 'The main-thread task did not land inside the sequence');
       await unmountIt();
       const intervals = stamps.slice(1).map((t, i) => t - stamps[i]);
-      return { idle, intervals, work, calls, busy };
+      return { idle, intervals, work, calls, busy, samples };
     }
   };
 })();`;
@@ -568,6 +593,19 @@ async function prepare(context: BrowserContext, harness: string): Promise<Opened
   await page.waitForFunction('window.__ready === true', undefined, { timeout: 15_000 });
   if (await page.evaluate('document.hidden')) throw new Error('The benchmark page is hidden: frames would be throttled');
   return { page, errors, close: () => context.close() };
+}
+
+/** `promise`, or a failure naming `what` once a minute has gone by, so a stalled browser call cannot hold the run. */
+async function within<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took over a minute`)), 60_000);
+  });
+  try {
+    return await Promise.race([promise, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** One probe, which fails on an error in the page or after a minute, so a stalled page cannot hold the run. */
@@ -669,14 +707,17 @@ async function tracedRun(browser: Browser, harness: string, engine: Motion, out:
     });
     // Handled here too, so the deadline cannot end the process before the cleanup below runs.
     done.catch(() => {});
-    await cdp.send('Tracing.start', {
-      transferMode: 'ReportEvents',
-      traceConfig: {
-        includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.animations', 'cc', 'viz']
-      }
-    });
+    await within(
+      cdp.send('Tracing.start', {
+        transferMode: 'ReportEvents',
+        traceConfig: {
+          includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.animations', 'cc', 'viz']
+        }
+      }),
+      'Tracing.start'
+    );
     const run = await probe<FrameRun>(opened, 'frames(true)');
-    await cdp.send('Tracing.end');
+    await within(cdp.send('Tracing.end'), 'Tracing.end');
     await done;
     const file = join(dirname(out), `${basename(out, '.json')}-trace-${engine}.json`);
     writeFileSync(file, JSON.stringify({ traceEvents: events }));
@@ -746,6 +787,8 @@ async function main(): Promise<void> {
   const anime = animePackage();
   // This run's own unpacked copy goes when the process does, however it ends.
   process.on('exit', () => rmSync(anime, { recursive: true, force: true }));
+  // Interrupted runs exit through the handler above too.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(130));
   if (!existsSync(chromium.executablePath())) throw new Error('Playwright Chromium is not installed (npx playwright install chromium)');
 
   const sizes = {} as Record<Engine, Size>;
@@ -773,7 +816,7 @@ async function main(): Promise<void> {
     const time = new Date().toISOString();
     const out = resolve(args.out ?? join(WORK, `${time.replace(/[:.]/g, '-')}.json`));
     mkdirSync(dirname(out), { recursive: true });
-    const failures = Object.fromEntries(motion.map((e) => [e, checkFailures(checks[e])]));
+    const failures = Object.fromEntries(motion.map((e) => [e, checkFailures(checks[e], e)]));
     if (motion.some((e) => failures[e].length)) {
       writeFileSync(out, JSON.stringify({ schemaVersion: 1, issue: 5053, animejs: ANIME, time, checks, failures }, null, 2));
       throw new Error(

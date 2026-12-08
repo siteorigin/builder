@@ -71,7 +71,8 @@ The callback time is the synchronous JavaScript inside requestAnimationFrame cal
 tick, about 0.04 ms a frame on this machine, measured with the browser's coarse clock and without the style and paint
 work those writes cause. The native engine asks for no callbacks at all.
 
-A separate traced contention run per engine shows what the visitor sees. With WAAPI, the page's compositor drew **5
+A separate traced contention run per engine counts the frames the page's compositor drew while its main thread was
+blocked. With WAAPI, the page's compositor drew **5
 frames** during the 100 ms stall (Chromium traced 3 native animations and composited all of them), and the cards kept
 moving. With Anime.js it drew **0**: Anime writes inline styles from its main-thread tick, so the cards froze until the
 task ended. The count is of `DrawFrame` events from the page's renderer, and the raw traces are written beside the

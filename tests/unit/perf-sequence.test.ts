@@ -111,9 +111,9 @@ describe('correctness verdict', () => {
   const hold = (t: number) => ({ t, jump: 0, others: 0.003, halfway: 0, end: 0, seekBackError: 0, playedEnd: 0, styled: 0 });
   const passing = () => ({
     seek: { duration: 950, error: 0.003 },
-    clock: { t: 510, error: 0, spread: null as number | null },
+    clock: { t: 510, error: 0, spread: 0 as number | null, clocks: 3 },
     retarget: { beforeStart: hold(110), midFlight: hold(510), afterEnd: hold(940) },
-    grow: { grown: 1225, after: 1225, x: 0 },
+    grow: { grown: 1225, after: 1225, x: 0, reached: 0 },
     cancel: { now: { styled: 0, animations: 0, resting: true }, settled: { styled: 0, animations: 0, resting: true }, ticking: 0 },
     lifecycle: {
       cycles: 20,
@@ -139,7 +139,10 @@ describe('correctness verdict', () => {
   });
 
   it('passes a run where everything held', () => {
-    expect(checkFailures(passing())).toEqual([]);
+    expect(checkFailures(passing(), 'waapi')).toEqual([]);
+    const anime = passing();
+    anime.clock = { ...anime.clock, spread: null, clocks: 0 };
+    expect(checkFailures(anime, 'anime')).toEqual([]);
   });
 
   it('names each thing that did not hold', () => {
@@ -147,14 +150,18 @@ describe('correctness verdict', () => {
     c.retarget.midFlight.end = 120;
     c.retarget.beforeStart.t = 320;
     c.clock.spread = 4;
+    c.grow.grown = 950;
     c.grow.after = 990;
+    c.grow.reached = -210;
     c.lifecycle.listenersLeft = 1;
     c.reducedMotion.back.playEnabled = false;
-    expect(checkFailures(c)).toEqual([
+    expect(checkFailures(c, 'waapi')).toEqual([
       'clock.spread is 4, not within 0.01',
       'retarget.beforeStart held at 320, not before 300 ms',
       'retarget.midFlight.end is 120, not within 0.01',
+      'grow.grown is 950, not 1225',
       'grow.after is 990, not 1225',
+      'grow.reached is -210, not within 0.01',
       'lifecycle.listenersLeft is 1, not 0',
       'reducedMotion.back.playEnabled is false, not true'
     ]);
@@ -162,6 +169,18 @@ describe('correctness verdict', () => {
 
   it('fails a probe that is missing', () => {
     const { seek: _, ...rest } = passing();
-    expect(checkFailures(rest)).toEqual(['seek.error is undefined, not within 0.01', 'seek.duration is undefined, not 950']);
+    expect(checkFailures(rest, 'waapi')).toEqual(['seek.error is undefined, not within 0.01', 'seek.duration is undefined, not 950']);
+  });
+
+  it('wants the native clocks compared and every mount cycle run', () => {
+    const c = passing();
+    c.clock = { ...c.clock, spread: null, clocks: 0 };
+    c.lifecycle = { ...c.lifecycle, cycles: 0, listenersAdded: 0 };
+    expect(checkFailures(c, 'waapi')).toEqual([
+      'clock.clocks is 0, not 3',
+      'clock.spread is null, not within 0.01',
+      'lifecycle.cycles is 0, not 20',
+      'lifecycle.listenersAdded is 0, not 20'
+    ]);
   });
 });
