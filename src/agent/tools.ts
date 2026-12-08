@@ -353,7 +353,8 @@ import {
   type NoteToolHost,
   type NoteToolName
 } from './note-tools';
-import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
+import { layoutLabel, type AuthorityGrants, type RequestedScope } from './scope';
+import { operationsWhere } from '@shared/operation-policy';
 import { collectionRouteOwner, hasArchivePages, hasDetailPages, importBlogName } from '@shared/collections';
 import { importOffer } from '@pipeline/content-import';
 import {
@@ -1302,17 +1303,12 @@ const DEFINITION_OPERATIONS = new Set<OperationType>([
  * What a run limited to one page can do with operations: change its sections and their content (a copy may come from
  * anywhere), its own settings, and detach a placement on it. scope.ts decides what each one may reach.
  */
-export const PAGE_OPERATIONS = new Set<OperationType>([
-  ...(Object.keys(OP_REACH) as OperationType[]).filter(
-    (t) => ['node', 'insert', 'copy'].includes(OP_REACH[t]) && t !== 'component.makeUnique' && t !== 'component.convertToCode'
-  ),
-  'page.update'
-]);
+export const PAGE_OPERATIONS = operationsWhere((p) => p.pageRun !== 'none');
 /**
  * A small model's page run: the page tool builds sections, and these remove one by its ID (whole, or keeping what it
  * holds) or reorder it, and set the page's own settings.
  */
-export const FOCUSED_PAGE_OPERATIONS = new Set<OperationType>(['node.remove', 'node.removeKeepContent', 'node.move', 'page.update']);
+export const FOCUSED_PAGE_OPERATIONS = operationsWhere((p) => p.pageRun === 'focused');
 
 /**
  * What a run limited to a collection's layout can do with operations (#679): its sections and elements, their content,
@@ -1320,21 +1316,9 @@ export const FOCUSED_PAGE_OPERATIONS = new Set<OperationType>(['node.remove', 'n
  * component's design or the collection's entries. A copy and a detached placement are left out: the engine does those
  * only on a page.
  */
-export const LAYOUT_OPERATIONS = new Set<OperationType>([
-  ...[...PAGE_OPERATIONS].filter((t) => t !== 'page.update' && t !== 'node.copy' && t !== 'component.detachInstance'),
-  'node.setBinding'
-]);
+export const LAYOUT_OPERATIONS = operationsWhere((p) => p.layoutRun !== 'none');
 /** A small model's layout run: the few that build and bind it one element at a time. */
-export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>([
-  'node.insert',
-  'node.remove',
-  'node.move',
-  'node.setContent',
-  'node.setBinding',
-  'node.setStyle',
-  'node.setHoverPreset',
-  'instance.setProp'
-]);
+export const FOCUSED_LAYOUT_OPERATIONS = operationsWhere((p) => p.layoutRun === 'focused');
 /** What a layout run reads and asks with, beside its own operations and tools. */
 /** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
 const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>([

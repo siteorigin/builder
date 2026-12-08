@@ -1,5 +1,6 @@
 import type { GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { operationPolicy } from '@shared/operation-policy';
 import { shellLanguage, shellLanguageMark } from '@shared/shell-languages';
 import { childLists, displayName, fail, getTree } from './tree';
 import { peek, unread } from './draft';
@@ -255,80 +256,23 @@ function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: Node
   ];
 }
 
-/**
- * The changes the whole site takes, which reach locked nodes too: site styles, the theme, the library's images, fonts
- * and documents, components' designs and contracts, and the site's own details. A lock protects what the node holds and
- * where it sits, not what it shares with the rest of the site. Every other operation may change a locked node in no
- * way, not even as a consequence (a menu following the pages, a page list losing a deleted page's card).
- */
-const SITE_WIDE = new Set<EditOperation['type']>([
-  'node.setLocked',
-  'token.set',
-  'token.setColorScheme',
-  'token.setMotion',
-  'token.setFontDisplay',
-  'token.resetAll',
-  'token.create',
-  'token.rename',
-  'token.remove',
-  'token.replace',
-  'theme.apply',
-  'theme.applyVariation',
-  'theme.refresh',
-  'asset.add',
-  'asset.update',
-  'asset.remove',
-  'asset.replace',
-  'asset.relink',
-  'asset.edit',
-  'asset.convert',
-  'storefront.customize',
-  'component.create',
-  'component.createCode',
-  'component.upsert',
-  'component.updateSource',
-  'component.rename',
-  'component.setInsertAs',
-  'component.duplicate',
-  'component.fork',
-  'component.remove',
-  'component.setPropSchema',
-  'component.removePropSchema',
-  'component.orderProperties',
-  'component.setPropDefault',
-  'component.setState',
-  'component.removeState',
-  'component.setPart',
-  'component.removePart',
-  'component.setVariant',
-  'component.removeVariant',
-  'component.setSlot',
-  'component.removeSlot',
-  'component.containerToSlot',
-  // A collection's settings and a term's name are the site's (a renamed term keeps every list choosing what it chose).
-  'collection.update',
-  'collection.renameTerm',
-  'site.update',
-  'brief.update',
-  'task.add',
-  'task.update',
-  'task.setDone',
-  'task.move',
-  'task.remove',
-  'task.clearCompleted'
-]);
-
 /** The locked nodes of a project as an operation finds them, to tell afterwards whether it changed any (refuseLockedDrift). */
 export interface LockedViews {
   trees: Array<{ owner: OwnerRef; tree: NodeTree; unread: boolean; views: Array<{ node: GraphNode; view: string }> }>;
 }
 
 /**
- * What `op` must leave of the locked nodes, or null when it is a site-wide change or the project has no locks. An edit
- * of a component's own design is one: it reaches every placement, as its contract edits do.
+ * What `op` must leave of the locked nodes, or null when it is a site-wide change or the project has no locks. A lock
+ * protects what the node holds and where it sits, not what it shares with the rest of the site, so a change the whole
+ * site takes (shared/operation-policy.ts, locks: 'site-wide') reaches locked nodes too. Every other operation may change
+ * a locked node in no way, not even as a consequence (a menu following the pages, a page list losing a deleted page's
+ * card). An edit of a component's own design is one: it reaches every placement, as its contract edits do.
  */
 export function lockedViews(state: ProjectState, op: EditOperation): LockedViews | null {
-  if (SITE_WIDE.has(op.type) || ('owner' in op && (op.owner as OwnerRef | undefined)?.kind === 'component' && !('toOwner' in op)))
+  if (
+    operationPolicy(op.type)?.locks === 'site-wide' ||
+    ('owner' in op && (op.owner as OwnerRef | undefined)?.kind === 'component' && !('toOwner' in op))
+  )
     return null;
   const trees: LockedViews['trees'] = [];
   for (const { owner, tree, unread } of lockableTrees(state)) {

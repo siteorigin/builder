@@ -37,6 +37,7 @@ import {
   displayName
 } from '@engine/tree';
 import { refuseLocked, lockedViews, refuseLockedDrift, lockableOwner } from '@engine/locks';
+import { ordersPages } from '@shared/operation-policy';
 import { placedItemIndex, installedDefinition } from '@engine/install';
 import { refuseTopLevelGrowth, requireValue } from '@engine/values';
 import { itemStateProblems } from '@engine/schema';
@@ -181,7 +182,7 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   // menu that follows the pages takes that order. A project saved with a section split is brought together first, so the
   // edit places pages among whole sections. A page's other settings leave the order as it is: a title or SEO edit never
   // moves a page, nor a header menu that follows them.
-  const moves = op.type.startsWith('page.') && (op.type !== 'page.update' || op.route !== undefined);
+  const moves = ordersPages(op);
   if (moves) keepSectionsTogether(state);
   const result = applyOne(state, op, ctx);
   if (moves) keepSectionsTogether(state);
