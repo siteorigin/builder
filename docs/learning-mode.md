@@ -152,7 +152,7 @@ npm run learning:export -- --out /data/teacher/export-1 /data/teacher/run-1
 ```
 
 Name recordings or folders of them (each folder's `.jsonl` files are read) and a new folder for the export, outside the
-recordings' folders. The recordings are only read, never changed, so they can be exported again as prompts or the
+recordings' folders. The recordings are only read, never changed, so they can be exported again as the prompts or the
 format change. The export folder gets three files:
 
 | File | What it holds |
