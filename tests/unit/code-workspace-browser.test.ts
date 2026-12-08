@@ -49,7 +49,7 @@ const ENTRY = [
   // The Properties tab reads the theme's tokens, and the Reference tab lists them with its stylesheet's variables.
   "registerPacks([{ id: 'test', tokens: [{ id: 'text.h2', label: 'H2', group: 'text', value: {} }, { id: 'space.section', label: 'Section', group: 'space', value: '4rem' }], baseCss: ':root { --so-test-rule: 1px; }' }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: window.__ai ? { provider: 'openai' } : {}, externalEditor: { kind: 'system' } }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start, at: window.__at ?? undefined } : {}), h(ConfirmHost, {}))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start, at: window.__at ?? undefined, spots: window.__spots ?? undefined } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
   // The project taken over by another window: read-only from now on.
   'window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
@@ -230,6 +230,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       start?: unknown;
       /** Where in the file it starts: a package's use in Packages (#4633). */
       at?: { line: number; column?: number };
+      /** Every place in the file to step through (#4630). */
+      spots?: { line: number; column?: number }[];
       files?: Record<string, { text: string; hash: string }>;
       styles?: boolean;
       viewport?: { width: number; height: number };
@@ -251,7 +253,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
       'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
     };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__spots = ${json(setup.spots ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -1331,6 +1333,183 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("cm-content")')).toBe(true);
     await page.keyboard.type('@');
     await expect.poll(() => page.locator('.cm-content').textContent()).toContain("import { z } from '@zod';");
+  });
+
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const code = () => page.evaluate(`[...document.querySelectorAll('.cm-line')].map((l) => l.textContent).join('\\n')`);
+  const inCode = () => page.evaluate('document.activeElement?.classList.contains("cm-content")');
+  const bar = () => page.locator('.code-find');
+  const count = () => page.locator('.code-find-count').textContent();
+  const caretLine = async () => (await page.locator('.code-status-pos').textContent())!;
+  const spotsCount = () => page.locator('.cw-spots-count').textContent();
+  const openText = async (text: string) => {
+    await open({ files: { 'src/lib/util.js': { text, hash: 'h-util' } } });
+    await openFile('util.js');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+Home`);
+  };
+
+  it('finds in the code with a count, steps, and narrows by case, whole word and pattern (#4630)', async () => {
+    await openText('let item = 1;\nlet Item = 2;\nitems(item);\n');
+    await page.keyboard.press(`${mod}+f`);
+    const field = bar().getByRole('textbox', { name: 'Find' });
+    await expect.poll(() => field.evaluate((el) => el === document.activeElement)).toBe(true);
+    await field.fill('item');
+    await expect.poll(count).toBe('1 of 4');
+    await page.keyboard.press('Enter');
+    await expect.poll(count).toBe('2 of 4');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(count).toBe('4 of 4');
+    await bar().getByRole('button', { name: 'Next match' }).click();
+    await expect.poll(count).toBe('1 of 4');
+    await bar().getByRole('button', { name: 'Match case' }).click();
+    await expect.poll(count).toContain('of 3');
+    await bar().getByRole('button', { name: 'Match whole word' }).click();
+    await expect.poll(count).toContain('of 2');
+    await bar().getByRole('button', { name: 'Use regular expression' }).click();
+    await field.fill('(');
+    await expect.poll(count).toBe('Invalid pattern');
+    await field.fill('nothing');
+    await expect.poll(count).toBe('No results');
+    // A pattern of no width is moved on from, line by line, rather than found again.
+    await bar().getByRole('button', { name: 'Match whole word' }).click();
+    await field.fill('^');
+    const first = await caretLine();
+    await field.press('Enter');
+    const second = await caretLine();
+    await field.press('Enter');
+    expect(new Set([first, second, await caretLine()]).size).toBe(3);
+  });
+
+  it('closes Find with Escape, from the bar or the code, without arming the way out or closing the dialog (#4630)', async () => {
+    await openText('alpha beta\n');
+    await page.keyboard.press(`${mod}+f`);
+    await bar().getByRole('textbox', { name: 'Find' }).fill('beta');
+    await page.keyboard.press('Escape');
+    await bar().waitFor({ state: 'detached' });
+    await expect.poll(inCode).toBe(true);
+    // From the code, with a match still selected.
+    await page.keyboard.press(`${mod}+f`);
+    await bar().waitFor();
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Escape');
+    await bar().waitFor({ state: 'detached' });
+    expect(await page.locator('.code-status-hint.active').count()).toBe(0);
+    await page.keyboard.press(`${mod}+Home`);
+    await page.keyboard.press('Tab');
+    await expect.poll(code).toBe('\talpha beta\n');
+    expect(await page.getByRole('dialog').count()).toBe(1);
+  });
+
+  it('replaces one match or all of them, as edits Undo takes back (#4630)', async () => {
+    await openText('one two one two one\n');
+    await page.keyboard.press(`${mod}+h`);
+    await bar().getByRole('textbox', { name: 'Find' }).fill('one');
+    const replacement = bar().getByRole('textbox', { name: 'Replace with' });
+    await replacement.fill('$1\\n');
+    // As typed: neither a group nor a line break outside a regular expression.
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('$1\\n two one two one\n');
+    await replacement.fill('1');
+    await bar().getByRole('button', { name: 'Replace all' }).click();
+    await expect.poll(code).toBe('$1\\n two 1 two 1\n');
+    await page.locator('.code-chip.unsaved').waitFor();
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+z`);
+    await expect.poll(code).toBe('$1\\n two one two one\n');
+  });
+
+  it('finds but never replaces in code that cannot be edited (#4630)', async () => {
+    await openText('alpha alpha\n');
+    await page.evaluate("window.__readOnly('Open in another window.')");
+    await page.locator('.code-frame.readonly .cm-content').click();
+    await page.keyboard.press(`${mod}+h`);
+    expect(await bar().count()).toBe(0);
+    await page.keyboard.press(`${mod}+f`);
+    await bar().getByRole('textbox', { name: 'Find' }).fill('alpha');
+    await expect.poll(count).toBe('1 of 2');
+    expect(await bar().getByRole('button', { name: 'Replace' }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await bar().waitFor({ state: 'detached' });
+    await expect.poll(inCode).toBe(true);
+    expect(await page.getByRole('dialog').count()).toBe(1);
+  });
+
+  const USES = {
+    start: { kind: 'file', path: 'src/lib/util.js' },
+    at: { line: 40, column: 1 },
+    spots: [
+      { line: 2, column: 1 },
+      { line: 40, column: 1 },
+      { line: 80, column: 1 }
+    ],
+    files: {
+      'src/lib/util.js': { text: Array.from({ length: 100 }, (_, i) => `// line ${i + 1}`).join('\n'), hash: 'h-util' },
+      'src/lib/other.js': { text: 'export const b = 2;\n', hash: 'h-other' }
+    },
+    styles: true
+  };
+
+  it('steps round the places a file was opened at, flashing each, and follows them through edits (#4630)', async () => {
+    await open(USES);
+    await expect.poll(spotsCount).toBe('2 of 3');
+    await expect.poll(caretLine).toBe('Ln 40, Col 1');
+    await expect.poll(() => page.locator('.cm-line.cm-flash').textContent()).toBe('// line 40');
+    await page.locator('.cm-line.cm-flash').waitFor({ state: 'detached' });
+    // A line added above moves the places after it down.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+Home`);
+    await page.keyboard.press('Enter');
+    const next = page.getByRole('button', { name: 'Next place' });
+    await next.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(spotsCount).toBe('3 of 3');
+    await expect.poll(caretLine).toBe('Ln 81, Col 1');
+    // Centred, not left against an edge.
+    await expect
+      .poll(async () => {
+        const frame = (await page.locator('.cm-scroller').boundingBox())!;
+        const line = (await page.locator('.cm-activeLine').boundingBox())!;
+        return Math.abs(line.y + line.height / 2 - (frame.y + frame.height / 2)) / frame.height;
+      })
+      .toBeLessThan(0.25);
+    // Focus stays on the button for the next press, which wraps round.
+    await page.keyboard.press('Enter');
+    await expect.poll(spotsCount).toBe('1 of 3');
+    await expect.poll(caretLine).toBe('Ln 3, Col 1');
+    await page.getByRole('button', { name: 'Previous place' }).click();
+    await expect.poll(spotsCount).toBe('3 of 3');
+  });
+
+  it('puts the stepper away when another file is chosen, or another version takes the file’s place (#4630)', async () => {
+    await open(USES);
+    await expect.poll(spotsCount).toBe('2 of 3');
+    await openFile('other.js');
+    await page.locator('.cw-spots').waitFor({ state: 'detached' });
+    await openFile('util.js');
+    expect(await page.locator('.cw-spots').count()).toBe(0);
+    await open(USES);
+    await expect.poll(spotsCount).toBe('2 of 3');
+    await page.evaluate(
+      "window.__files['src/lib/util.js'] = { text: '// new\\n', hash: 'h-new' }; window.dispatchEvent(new Event('focus'))"
+    );
+    await page.locator('.cw-spots').waitFor({ state: 'detached' });
+  });
+
+  it('steps through a file’s problems once one is opened from the checks (#4630)', async () => {
+    await open({ files: { 'src/lib/Card.svelte': { text: '<p>a</p>\n<p>b</p>\n<p>c</p>\n', hash: 'h-card' } } });
+    await page.getByRole('button', { name: 'Checks' }).click();
+    await page.getByRole('button', { name: 'Check Svelte files' }).click();
+    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
+    await page.evaluate(
+      `window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 3, message: 'Second' }, { file: 'src/lib/Card.svelte', line: 1, message: 'First' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`
+    );
+    await page.getByRole('button', { name: /Second/ }).click();
+    await expect.poll(spotsCount).toBe('2 of 2');
+    await expect.poll(caretLine).toBe('Ln 3, Col 1');
+    await page.getByRole('button', { name: 'Next place' }).click();
+    await expect.poll(caretLine).toBe('Ln 1, Col 1');
   });
 
   it('adds a package the code imports and the project lacks from the problem, keeping the code open (#4633)', async () => {
