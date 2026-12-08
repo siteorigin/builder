@@ -84,13 +84,14 @@ interface Node {
 /** The longest base address kept: a longer one is passed over, so no relative address grows past it. */
 const MAX_BASE = 2048;
 
-function resolveBase(raw: string | undefined, base: string): string {
-  if (!raw?.trim() || raw.length > MAX_BASE) return base;
+/** The base an `xml:base` declares, read against the one around it; undefined for one passed over. */
+function resolveBase(raw: string, base: string): string | undefined {
+  if (!raw.trim() || raw.length > MAX_BASE) return undefined;
   try {
     const href = new URL(raw.trim(), base).href;
-    return href.length > MAX_BASE ? base : href;
+    return href.length > MAX_BASE ? undefined : href;
   } catch {
-    return base;
+    return undefined;
   }
 }
 
@@ -119,8 +120,9 @@ function named(el: XmlElement, scope: Scope, base: string, declared = false): No
     if (!Object.hasOwn(attrs, local) || !k.includes(':')) attrs[local] = v;
   }
   const xmlBase = el.attrs['xml:base'];
-  const b = xmlBase !== undefined ? resolveBase(xmlBase, base) : base;
-  const d = declared || xmlBase !== undefined;
+  const declares = xmlBase !== undefined ? resolveBase(xmlBase, base) : undefined;
+  const b = declares ?? base;
+  const d = declared || declares !== undefined;
   return {
     ns,
     local: el.name.slice(colon + 1),
@@ -297,6 +299,12 @@ export function cleanHtml(html: string, base: string, budget?: { left: number })
       continue;
     }
     const tag = readTag(html, lt);
+    if (!tag && (html[lt + 1] === '!' || html[lt + 1] === '?')) {
+      // A declaration or processing instruction (`<!doctype html>`) is no part of a post's text.
+      const gt = html.indexOf('>', lt);
+      i = gt < 0 ? html.length : gt + 1;
+      continue;
+    }
     if (!tag) {
       // A closing tag is written again by its name alone (a dropped element's not at all); any other `<` is text, so
       // nothing dropped after it can join it into a tag no one read.
@@ -385,17 +393,23 @@ function firstPicture(html: string | undefined, base: string): string | undefine
 }
 
 /** An XHTML element written back out as HTML, prefixes dropped. */
+/** Takes `piece` from what a feed's posts may still hold, or throws once they hold more. */
+function charge(budget: { left: number }, piece: string): string {
+  budget.left -= piece.length;
+  if (budget.left < 0) throw new FeedError('its posts’ text is larger than a sync reads');
+  return piece;
+}
+
 function xhtml(n: Node, budget: { left: number }): string {
-  if (budget.left <= 0) throw new FeedError('its posts’ text is larger than a sync reads');
-  // Each address against the base where it is written, which an element's own xml:base changes.
+  // Each address against the base where it is written, which an element's own xml:base changes. Each piece is
+  // charged as it is made, so no expanded address or escaped text outgrows the budget before it is counted.
   const attrs = Object.entries(n.attrs)
     .map(([k, v]) => [k, URL_ATTRS.has(k) ? (linkInText(v, n.base) ?? null) : v] as const)
     .filter((a): a is readonly [string, string] => a[1] !== null)
-    .map(([k, v]) => ` ${k}="${escapeAttr(v)}"`)
+    .map(([k, v]) => charge(budget, ` ${k}="${escapeAttr(v)}"`))
     .join('');
-  // Charged as it is made, so no expanded address outgrows the budget before it is counted.
-  budget.left -= attrs.length;
-  const inner = n.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c, budget))).join('');
+  charge(budget, `<${n.local}></${n.local}>`);
+  const inner = n.children.map((c) => (typeof c === 'string' ? charge(budget, escapeText(c)) : xhtml(c, budget))).join('');
   return `<${n.local}${attrs}>${inner}</${n.local}>`;
 }
 
@@ -534,9 +548,11 @@ function unique(list: string[]): string[] {
 
 /** RSS's `author` is an email address, with a name in brackets after it when it has one. */
 function rssAuthor(raw: string): string {
-  const t = raw.trim().slice(0, 500);
-  const m = /^\S+@\S+\s*\((.+)\)$/.exec(t);
-  return (m ? m[1] : t).trim();
+  const t = raw.trim();
+  // The address, then the name in brackets to the end: found by where the bracket opens, not by trying every split.
+  const open = t.indexOf('(');
+  const named = open > 0 && t.endsWith(')') && /^\S+@\S+\s*$/.test(t.slice(0, open));
+  return (named ? t.slice(open + 1, -1) : t).trim().slice(0, 500);
 }
 
 /** Media RSS's pictures and files of an item, its groups' included. */
@@ -864,7 +880,9 @@ export function discoverFeeds(html: string, pageUrl: string): FeedLink[] {
         if (close < 0 || /[\s/>]/.test(html[close + raw.length + 2] ?? '>')) break;
         from = close + 2;
       }
-      at = close < 0 ? html.length : close + 2;
+      // Past the whole end tag, whatever it carries.
+      const gt = close < 0 ? -1 : html.indexOf('>', close);
+      at = gt < 0 ? html.length : gt + 1;
       continue;
     }
     if (atCI(html, lt, '</head') || atCI(html, lt, '<body')) break;

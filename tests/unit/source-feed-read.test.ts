@@ -470,3 +470,30 @@ describe('a hostile feed, again (#4557 review)', () => {
     ).toThrow(/larger than a sync reads/);
   });
 });
+
+describe('a hostile feed, a third time (#4557 review)', () => {
+  it('drops declarations from a post, and reads a page’s title past its whole end tag', () => {
+    expect(cleanHtml('<!doctype html><p>Hello</p>', FEED)).toBe('<p>Hello</p>');
+    const html = `<head><title>T</title data-x="<link rel=alternate type=application/rss+xml href=/fake.xml>">
+      <link rel=alternate type=application/rss+xml href=/real.xml></head>`;
+    expect(discoverFeeds(html, 'https://www.example.com/').map((f) => f.url)).toEqual(['https://www.example.com/real.xml']);
+  });
+
+  it('reads an RSS author’s name in brackets however long, and never its address', () => {
+    const name = 'N'.repeat(600);
+    const [r] = readFeed(
+      `<rss><channel><item><title>a</title><guid>g</guid><author>a@b.example (${name})</author></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(r.author).toBe(name.slice(0, 500));
+  });
+
+  it('passes over an xml:base it can’t read, keeping the post’s page as the base', () => {
+    const [r] = readFeed(
+      `<rss><channel><item xml:base="http://["><title>a</title><link>https://blog.example.com/articles/one/</link><guid>g</guid>
+        <description><![CDATA[<img src="x.jpg">]]></description></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(r.content).toBe('<img src="https://blog.example.com/articles/one/x.jpg">');
+  });
+});

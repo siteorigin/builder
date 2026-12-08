@@ -77,7 +77,7 @@ function decode(bytes: Buffer, contentType: string): string {
   const head = bytes.subarray(0, 4096).toString('latin1');
   // A page's <meta charset> says nothing of a feed, where it can only be text inside a comment or a post: it is read
   // only from what is sent as no XML and is no feed by its root, however long its prolog.
-  const page = () => !/xml/i.test(contentType) && !/^\s*<\?xml\b/i.test(head) && !looksLikeFeed(bytes.toString('latin1'));
+  const page = () => !/xml/i.test(contentType.split(';')[0]) && !/^\s*<\?xml\b/i.test(head) && !looksLikeFeed(bytes.toString('latin1'));
   const declared =
     /;\s*charset\s*=\s*"?([\w.:-]+)"?/i.exec(contentType)?.[1] ??
     /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/i.exec(head)?.[1] ??

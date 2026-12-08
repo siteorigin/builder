@@ -11,6 +11,7 @@ import { copyFeedChoice, isFeedChoice } from '@shared/feed-source';
 import { SOURCE_ADAPTERS, sourceDocProblem, sourceEndpoint } from '@shared/sources';
 import { ADAPTER_IDS, addressProblem, sourceDraft, sourceForm } from '../../src/renderer/src/lib/sources';
 import { CONNECT_SOURCE_ARGS } from '../../src/agent/source-tools';
+import { shownFeeds } from '../../src/main/sources/sync';
 import { asksForSource } from '../../src/agent/tools';
 
 function project() {
@@ -102,6 +103,18 @@ describe('a feed’s settings (#4557)', () => {
     expect(
       isFeedChoice({ ...choice, feeds: Array.from({ length: 21 }, (_, i) => ({ url: `https://x.example/${i}`, format: 'rss' })) })
     ).toBe(false);
+  });
+
+  it('never shows a website’s feeds that spell a secret, escaped or not', () => {
+    const choice = (path: string) => ({
+      page: 'https://blog.example.com/',
+      feeds: [{ url: `https://blog.example.com/${path}`, format: 'rss' as const }]
+    });
+    expect(shownFeeds(choice('feed/'), ['garden-note'])).toEqual({ feeds: choice('feed/') });
+    expect(shownFeeds(choice('garden-note/feed'), ['garden-note'])).toEqual({});
+    expect(shownFeeds(choice('%67arden-note/feed'), ['garden-note'])).toEqual({});
+    // A byte that reads as no character leaves the rest of its run read.
+    expect(shownFeeds(choice('%FF%67arden-note/feed'), ['garden-note'])).toEqual({});
   });
 
   it('is one the assistant can connect, and asks about by name', () => {

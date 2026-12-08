@@ -461,19 +461,13 @@ export async function sampleSource(
 }
 
 /** The feeds a website's page names, as a Test shows them (#4557): unless any of it is one of the user's secrets. */
-function shownFeeds(feeds: FeedChoice | undefined, values: readonly string[]): { feeds?: FeedChoice } {
+export function shownFeeds(feeds: FeedChoice | undefined, values: readonly string[]): { feeds?: FeedChoice } {
   if (!feeds) return {};
   // Each address as written and as its escapes read, so a secret spelled %-encoded in a path is still found.
   const urls = [feeds.page, ...feeds.feeds.map((f) => f.url)];
-  // Each run of escapes on its own, so one that can't be read leaves the rest read.
+  // Each run of escapes read as UTF-8 that forgives a byte it can't read, so one such byte leaves the rest read.
   const decoded = urls.map((u) =>
-    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
-      try {
-        return decodeURIComponent(run);
-      } catch {
-        return run;
-      }
-    })
+    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => new TextDecoder().decode(Buffer.from(run.replace(/%/g, ''), 'hex')))
   );
   return holdsSecret(textOf([feeds, decoded]), values) ? {} : { feeds };
 }
