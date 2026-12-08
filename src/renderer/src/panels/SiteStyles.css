@@ -890,6 +890,9 @@
     text-underline-offset: 2px;
     cursor: default;
   }
+  .crawler-path-store {
+    color: var(--text-3);
+  }
   .crawler-path-over {
     display: flex;
     align-items: center;

@@ -21,11 +21,12 @@ export function crawlerRoutes(state: ProjectState): CrawlerRoute[] {
   if (known) return known;
   const hidden = siteNoindex(state.site);
   const out = new Map<string, CrawlerRoute>();
-  const add = (route: string, title: string, noindex: boolean) => {
+  // A store's page added where the author has one of their own leaves that page as it is: the author's stands.
+  const add = (route: string, title: string, noindex: boolean, generated = false) => {
     const key = routeUrl(route);
     const had = out.get(key);
     if (!had) out.set(key, { route, title, noindex: noindex || hidden });
-    else if (noindex) had.noindex = true;
+    else if (noindex && !generated) had.noindex = true;
   };
   for (const meta of createSeoResolver(state).published()) add(meta.route, meta.socialTitle || meta.title, meta.noindex);
   try {
@@ -40,11 +41,11 @@ export function crawlerRoutes(state: ProjectState): CrawlerRoute[] {
   // A connected store's own pages, where no page of the author's stands in their place, and one address standing for
   // each kind of catalogue page, whose handles only the store knows: a rule closing the folder still counts them.
   if (isShopifyConnection(state.site.shopify)) {
-    add(STOREFRONT_PAGES.shop, 'Shop', false);
-    add(STOREFRONT_PAGES.cart, 'Cart', true);
-    add(STOREFRONT_PAGES.search, 'Search', true);
-    add(`/${CATALOGUE_FOLDERS.product}/${CATALOGUE_STAND_IN}/`, 'Every product', false);
-    add(`/${CATALOGUE_FOLDERS.collection}/${CATALOGUE_STAND_IN}/`, 'Every collection', false);
+    add(STOREFRONT_PAGES.shop, 'Shop', false, true);
+    add(STOREFRONT_PAGES.cart, 'Cart', true, true);
+    add(STOREFRONT_PAGES.search, 'Search', true, true);
+    add(`/${CATALOGUE_FOLDERS.product}/${CATALOGUE_STAND_IN}/`, 'products', false, true);
+    add(`/${CATALOGUE_FOLDERS.collection}/${CATALOGUE_STAND_IN}/`, 'collections', false, true);
   }
   const routes = [...out.values()].sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
   byState.set(state, routes);

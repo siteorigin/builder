@@ -30,6 +30,11 @@ describe('crawlerPathPatterns', () => {
     expect(pattern('folder', '/blog')).toBe('/blog/');
     expect(pattern('folder', 'blog/')).toBe('/blog/');
     expect(pattern('exact', '/about/')).toBe('/about/$');
+    // A page typed without its slash still means the page, which ends in one; a file keeps its name.
+    expect(pattern('exact', '/about')).toBe('/about/$');
+    expect(pattern('exact', 'about')).toBe('/about/$');
+    expect(pattern('exact', '/files/report.pdf')).toBe('/files/report.pdf$');
+    expect(pattern('exact', '/')).toBe('/$');
     expect(pattern('starts', 'drafts')).toBe('/drafts');
     expect(pattern('ends', '.pdf')).toBe('/*.pdf$');
     expect(pattern('contains', 'print')).toBe('/*print');
@@ -173,10 +178,18 @@ describe('crawlerRoutes', () => {
     expect(at('/shop/')).toMatchObject({ noindex: false });
     expect(at('/cart/')).toMatchObject({ noindex: true });
     expect(at('/search/')).toMatchObject({ noindex: true });
-    expect(crawlerPathMatchesRoutes('/products/', routes).matched.map((r) => r.route)).toEqual(['/products/…/']);
+    // The catalogue is reached by kind, never counted as a page, and a rule for one product reaches it too.
+    expect(crawlerPathMatchesRoutes('/products/', routes)).toMatchObject({ matched: [], catalogue: ['products'] });
+    expect(crawlerPathMatchesRoutes('/products/red-shirt/$', routes).catalogue).toEqual(['products']);
+    expect(crawlerPathMatchesRoutes('/', routes).catalogue).toEqual(['collections', 'products']);
+    expect(crawlerPathMatchesRoutes('/shop/', routes).catalogue).toEqual([]);
     const choices = crawlerRouteChoices(routes);
     expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
     expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);
     expect(crawlerRoutes(site()).some((r) => r.route === '/shop/')).toBe(false);
+    // An authored page at a store's address stands, its own noindex with it.
+    const own = run(site(), { type: 'page.create', pageId: 'pg_search', title: 'Find', route: '/search/' });
+    own.site.shopify = s.site.shopify;
+    expect(crawlerRoutes(own).find((r) => r.route === '/search/')).toMatchObject({ title: 'Find', noindex: false });
   });
 });

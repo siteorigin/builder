@@ -56,8 +56,12 @@ export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Check
       const path = rooted(words);
       return one(checkCrawlerPath(path.endsWith('/') ? path : `${path}/`));
     }
-    case 'exact':
-      return one(checkCrawlerPath(`${rooted(words)}$`));
+    case 'exact': {
+      // The site's pages all end in "/": "/about" means the page /about/, where "/report.pdf" is a file.
+      const path = rooted(words);
+      const last = path.slice(path.lastIndexOf('/') + 1);
+      return one(checkCrawlerPath(`${last && !last.includes('.') ? `${path}/` : path}$`));
+    }
     case 'starts':
       return one(checkCrawlerPath(rooted(words)));
     case 'ends':
@@ -132,13 +136,23 @@ export interface CrawlerRoute {
 export function crawlerPathMatchesRoutes(
   pattern: string | readonly string[],
   routes: readonly CrawlerRoute[]
-): { matched: CrawlerRoute[]; noindex: CrawlerRoute[] } {
+): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[] } {
   const patterns = typeof pattern === 'string' ? [pattern] : pattern;
-  const matched = routes.filter((r) => {
+  const matched: CrawlerRoute[] = [];
+  const catalogue: string[] = [];
+  for (const r of routes) {
     const address = routeUrl(r.route);
-    return patterns.some((p) => crawlerPathMatches(p, address));
-  });
-  return { matched, noindex: matched.filter((r) => r.noindex) };
+    const at = r.route.indexOf(`/${CATALOGUE_STAND_IN}/`);
+    if (at < 0) {
+      if (patterns.some((p) => crawlerPathMatches(p, address))) matched.push(r);
+      continue;
+    }
+    // A stand-in for a store's catalogue is reached by a rule closing its folder or more, or one inside the folder,
+    // since the pages there are only known to the store.
+    const folder = r.route.slice(0, at + 1);
+    if (patterns.some((p) => crawlerPathMatches(p, address) || (p.startsWith(folder) && p.length > folder.length))) catalogue.push(r.title);
+  }
+  return { matched, noindex: matched.filter((r) => r.noindex), catalogue };
 }
 
 /** The part of a route standing for every product or collection of a store, whose handles only the store knows. */
