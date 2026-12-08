@@ -168,7 +168,7 @@ import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
 import { EMPTY_LABEL, MOVE_GRIP, emptyLabelAvoid, placeMoveGrip } from '../lib/move-grip-place';
-import { emptyFrameLabel } from '@engine/card-links';
+import { selectedFrameLabel } from '@engine/card-links';
 import {
   setShownPageReturn,
   writePageWithAi,
@@ -5132,7 +5132,7 @@ export function Canvas() {
     // in the strip above the page (onGrip), at its outline's leading top corner (see placeMoveGrip), clear of the Add
     // buttons and of a header that stays in view. Only on one box measured for this selection (a repeated item's part
     // shows on every item, and a grip on one would read as moving that one), and only while nothing else is in hand.
-    const selLabel = state && selection ? emptyFrameLabel(resolveRef(state, selection).node) : null;
+    const frameName = state && selection ? selectedFrameLabel(state, resolveRef(state, selection).node) : null;
     const placeGrip =
       firstSel &&
       selBoxes.length === 1 &&
@@ -5180,7 +5180,7 @@ export function Canvas() {
                 ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
                 ...handles,
                 // The name written in an empty container's frame (#4942): the grip keeps off it, and off the edge above it.
-                ...(selLabel === null ? [] : emptyLabelAvoid(firstSel, labelWidth(selLabel), z, selRtl)),
+                ...(frameName === null ? [] : emptyLabelAvoid(firstSel, labelWidth(frameName), z, selRtl)),
                 ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
               ]
             )

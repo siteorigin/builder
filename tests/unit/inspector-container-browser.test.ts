@@ -88,7 +88,8 @@ function project() {
   const nodes = s.pages[home].nodes;
   nodes.n_list = { id: 'n_list', kind: 'element', tag: 'ul', children: [], interactionGroup: true } as ElementNode;
   nodes.n_broken = { id: 'n_broken', kind: 'element', tag: 'blink', children: [] } as unknown as ElementNode;
-  s.pages[home].rootIds.push('n_list', 'n_broken');
+  nodes.n_untagged = { id: 'n_untagged', kind: 'element', children: [] } as unknown as ElementNode;
+  s.pages[home].rootIds.push('n_list', 'n_broken', 'n_untagged');
   return { s, home, column };
 }
 
@@ -130,9 +131,9 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
   });
 
   type Win = { show: (a: unknown, b: unknown, c: unknown) => void; leftTab: () => string | null; selected: () => string | null };
-  const onPage = async (nodeId: string, snap: Record<string, unknown> = {}) => {
+  const onPage = async (nodeId: string, snap: Record<string, unknown> = {}, st: ProjectState = s) => {
     await page.evaluate(([st, p, sn]) => (globalThis as unknown as Win).show(st, p, sn), [
-      s,
+      st,
       { leftTab: null, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } },
       snap
     ] as const);
@@ -152,6 +153,8 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
     expect(await content.locator('.section-body').locator('button, select, input, [role="switch"]').first().textContent()).toContain(
       'Add element'
     );
+    // The button comes before the note that says what the container holds.
+    expect(await content.locator('.section-body > *').first().textContent()).toContain('Add element');
     expect(await content.innerText()).toContain('A container with 0 items.');
     expect(await content.innerText()).not.toContain('from Insert');
     expect(await tag().count()).toBe(0);
@@ -179,19 +182,28 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
     expect(await content.innerText()).toContain('add elements inside it from Insert');
   });
 
+  it('offers no Add element in Content mode, where nothing is inserted', async () => {
+    await onPage(column, {}, { ...s, manifest: { ...s.manifest, editingMode: 'content' } });
+    await section('prim-content').waitFor();
+    expect(await section('prim-content').getByRole('button', { name: 'Add element', exact: true }).count()).toBe(0);
+  });
+
   it('names a tag other than a plain container’s, and an Interaction group, in the Advanced summary', async () => {
     await onPage('n_list');
     expect(await section('prim-content').getByRole('button', { name: 'Add element', exact: true }).count()).toBe(0);
     expect(await tag().count()).toBe(0);
     const summary = await advancedSummary();
-    expect(summary).toContain('(ul)');
+    expect(summary).toContain('Bulleted list (ul)');
     expect(summary).toContain('Interaction group');
   });
 
   it('keeps a tag that needs putting right in Content, where it can be seen', async () => {
     await onPage('n_broken');
-    const select = section('prim-content').locator('.tag-field select');
-    expect(await select.count()).toBe(1);
+    expect(await section('prim-content').locator('.tag-field select').count()).toBe(1);
     expect(await section('prim-content').innerText()).toContain('isn’t a tag this container can use');
+    // And a container with no tag at all.
+    await onPage('n_untagged');
+    expect(await section('prim-content').locator('.tag-field select').count()).toBe(1);
+    expect(await section('prim-content').innerText()).toContain('This has no tag.');
   });
 });

@@ -150,11 +150,14 @@ describe('the grip on the selection’s outline', () => {
       const tall = { ...b, height: 120 };
       expect(placeMoveGrip(tall, top)?.side).toBe('inside');
       expect(placeMoveGrip(tall, top, false, emptyLabelAvoid(tall, 52, z))).toEqual({ left: 100 - S, top: 300, side: 'start' });
+      expect(placeMoveGrip(tall, top, true, emptyLabelAvoid(tall, 52, z, true))).toEqual({ left: 420, top: 300, side: 'start' });
     });
 
     it('keeps off all of the top edge a name too long for the frame covers', () => {
       const narrow = { left: 100, top: 300, width: 90, height: 120 };
       expect(emptyLabelAvoid(narrow, 400, 1)[1]).toEqual({ left: 100, top: 300 - S, width: 90, height: S });
+      // A short name covers only its own stretch, padding and all.
+      expect(emptyLabelAvoid(b, 40, 1)[1]).toEqual({ left: 100, top: 300 - S, width: 60, height: S });
       expect(placeMoveGrip(narrow, view, false, emptyLabelAvoid(narrow, 400, 1))?.side).toBe('start');
     });
   });

@@ -338,3 +338,14 @@ export function brokenCardKeys(state: ProjectState): Set<string> {
 export function slotsInsideCards(state: ProjectState, def: ComponentDefinition): string[] {
   return [...cardSlots(newPass(state), def).keys()];
 }
+
+/**
+ * The name in the frame the page draws for a selected node (see emptyFrameLabel): a component's placement draws its
+ * design's one top-level element, which carries the frame when it is empty.
+ */
+export function selectedFrameLabel(state: ProjectState, n: GraphNode | undefined): string | null {
+  if (n?.kind !== 'instance') return emptyFrameLabel(n);
+  const tree = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].tree : undefined;
+  const root = tree?.rootIds.length === 1 && Object.hasOwn(tree.nodes, tree.rootIds[0]) ? tree.nodes[tree.rootIds[0]] : undefined;
+  return emptyFrameLabel(root);
+}
