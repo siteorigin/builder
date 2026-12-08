@@ -55,7 +55,11 @@ describe('Get started', () => {
     const node = pictured.pages[target.pageId].nodes[target.nodeId];
     if (node.kind !== 'instance') throw new Error('the starter leads with a section');
     delete node.props[target.prop];
-    pictured.components[node.definitionId].properties[target.prop] = { type: 'image', label: 'Heading' };
+    pictured.components[node.definitionId].properties[target.prop] = {
+      type: 'image',
+      label: 'Heading',
+      default: { assetId: null, alt: '' }
+    };
     expect(shownFirstSteps(pictured, true)).not.toContain('heading');
     // An emptied heading can be written again; one filled from elsewhere, or under a lock, cannot be.
     expect(shownFirstSteps(withHeading(''), true)).toContain('heading');
