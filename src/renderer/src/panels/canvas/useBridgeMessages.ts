@@ -149,6 +149,8 @@ export interface BridgeContext {
   assetDrag: RefObject<{ end: (commit: boolean) => void; remeasure: () => void } | null>;
   /** The build error the canvas is recovering from (#4509), as the problem it shows, and its recovery. */
   buildIssue: RefObject<string | null>;
+  /** Where the page with the build error said it was, before it could say it was ready (#4509). */
+  buildAt: RefObject<string | null>;
   buildRecovery: RefObject<BuildErrorRecovery | null>;
   errorAt: RefObject<number | null>;
   frameApplied: RefObject<number | null>;
@@ -276,6 +278,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       arrivals,
       assetDrag,
       buildIssue,
+      buildAt,
       buildRecovery,
       errorAt,
       frameApplied,
@@ -383,7 +386,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
      * The page reported a build error (#4509): Vite's overlay, or an update that failed to compile. It is the canvas's
      * problem, and the page is loaded again once the preview can serve it. A component preview has its own way back.
      */
-    const raiseBuildError = (error: { message?: unknown; file?: unknown; stack?: unknown }, revision: number | null) => {
+    const raiseBuildError = (error: { message?: unknown; file?: unknown; stack?: unknown; address?: unknown }, revision: number | null) => {
       if (typeof error.message !== 'string' || showsStudio()) return;
       const message = error.message.slice(0, 400);
       const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
@@ -392,6 +395,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setFrameError(message);
       setRetrying(false);
       buildIssue.current = message;
+      // Where the page is, when it said so before the bridge could (VITE_OVERLAY_WATCH_JS): otherwise where it said it
+      // was ready.
+      buildAt.current =
+        typeof error.address === 'string' && error.address.startsWith('/') && !error.address.startsWith('//')
+          ? error.address.slice(0, 2000)
+          : null;
+      // The recovery loads the page from here: a wait for a page that had not arrived yet loads none of its own.
+      recoverySeq.current++;
       buildRecovery.current!.start();
     };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
@@ -468,10 +479,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             frameAt.current = null;
             // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
             setState({ frameReady: false, ...(s.sitePreviewAt !== null ? { sitePreviewAt: null } : {}) });
-            recoverRoute(intended.route, s.snapshot!.revision, session);
-            // An error page under Vite's overlay is recovered from for as long as the build error stands, not only as
-            // long as a page that has not arrived yet is waited for.
-            if (buildError) raiseBuildError(buildError, null);
+            // An error page under Vite's overlay is recovered from as a build error, for as long as it stands and within
+            // its cap on loads (#4509); any other, as a page that has not arrived yet.
+            if (buildError && !showsStudio()) raiseBuildError(buildError, null);
+            else recoverRoute(intended.route, s.snapshot!.revision, session);
             break;
           }
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.

@@ -1363,6 +1363,8 @@ export function Canvas() {
    * now and then whether the page can be served, and the page is loaded again (as Try again does) once it can.
    */
   const buildIssue = useRef<string | null>(null);
+  /** Where the page with the build error said it was, when it said so before it was ready (the address, path first). */
+  const buildAt = useRef<string | null>(null);
   const recoveryHooks = useRef({ probe: async () => false, reload: () => {} });
   const buildRecovery = useRef<BuildErrorRecovery | null>(null);
   buildRecovery.current ??= createBuildErrorRecovery({
@@ -1379,7 +1381,7 @@ export function Canvas() {
       const s = getState();
       if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
       // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
-      const route = frameAt.current ?? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
+      const route = addressPath(buildAt.current ?? '') || frameAt.current || shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
       if (!route) return false;
       return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
     },
@@ -1387,11 +1389,11 @@ export function Canvas() {
       // Try again or Revert is loading the page already.
       if (!recovering() || retrying || reverting) return;
       const s = getState();
-      const at = frameAt.current;
+      const at = buildAt.current ?? frameAt.current;
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
       const frame = frameRef.current;
       // A visitor previewing an address of their own is shown it again, in place: a new frame would open the editor's page.
-      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && samePath(shown, at))) {
+      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && samePath(shown, addressPath(at)))) {
         reloadingFrame(scrollMemory.current, session);
         frame.src = s.runtime.url + at;
         return;
@@ -1994,6 +1996,7 @@ export function Canvas() {
     arrivals,
     assetDrag,
     buildIssue,
+    buildAt,
     buildRecovery,
     errorAt,
     frameApplied,

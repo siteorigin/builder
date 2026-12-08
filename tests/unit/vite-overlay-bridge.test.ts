@@ -212,6 +212,33 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     await o.page.close();
   });
 
+  it('matches a file on a Windows drive to the update Vite names it by, through /@fs/ or from the server’s root', async () => {
+    for (const path of ['/@fs/C:/Site/src/lib/Widget.svelte?t=1', '/src/lib/Widget.svelte?t=1']) {
+      const o = await open(PAGE());
+      await o
+        .frame()
+        .evaluate(
+          `window.__fire('vite:error', { err: { message: 'Broken', loc: { file: 'c:\\\\Site\\\\src\\\\lib\\\\Widget.svelte' } } })`
+        );
+      await o.frame().evaluate(`window.__update([${JSON.stringify(path)}])`);
+      await expect.poll(() => cleared(o), { timeout: 5000 }).toBe(1);
+      await o.page.close();
+    }
+  });
+
+  it('says a placement’s note again once the build error over it is mended, which the editor did not show meanwhile', async () => {
+    const note = `<div data-so-render-error="Cannot read x" data-so-error-file="src/lib/siteorigin/custom/Card.svelte">Card couldn’t be shown</div>`;
+    const o = await open(PAGE(note + DRAW_HERO));
+    const said = async () => (await errors(o)).filter((e) => e.message === 'Cannot read x').length;
+    await expect.poll(said, { timeout: 5000 }).toBe(1);
+    await o.frame().evaluate(`window.__update(['/src/lib/siteorigin/custom/Hero.svelte?t=1'])`);
+    await expect.poll(() => cleared(o), { timeout: 5000 }).toBe(1);
+    await expect.poll(said, { timeout: 5000 }).toBe(2);
+    const order = (await o.messages()).map((m) => m.type).filter((t) => t === 'overlayCleared' || t === 'runtimeError');
+    expect(order.slice(-2)).toEqual(['overlayCleared', 'runtimeError']);
+    await o.page.close();
+  });
+
   it('says nothing while an update of the file leaves the overlay it reported on the page', async () => {
     const o = await open(PAGE());
     await o.frame().evaluate(`window.__drawOverlay({ message: 'Still broken', file: '/src/d.svelte' })`);
@@ -246,7 +273,7 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
           type: 'runtimeError',
           protocolVersion: PROTOCOL,
           navigationId: expect.stringMatching(/\S/),
-          payload: { message: '[plugin:vite-plugin-svelte] Unexpected token', file: HERO, stack: 'at compile', build: true }
+          payload: { message: '[plugin:vite-plugin-svelte] Unexpected token', file: HERO, stack: 'at compile', build: true, address: '/' }
         }
       ]);
     await o.frame().evaluate(`document.body.appendChild(document.createElement('div'))`);

@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { send } from './dom.js';
-import { reportError } from './reporting.js';
+import { queueRenderErrors, renderErrorsSent, reportError } from './reporting.js';
 
 /** The element Vite draws over the page for a compile or update error (vite/dist/client/client.mjs, createErrorOverlay). */
 export const OVERLAY_TAG = 'vite-error-overlay';
@@ -23,12 +23,19 @@ let broken = false;
 /** The file the error is in, as Vite named it ('' when it named none): an update that touches it may be its fix. */
 let brokenFile = '';
 
-/** A file as Vite names it in an error, or in an update (an address from the server's root, `/@fs/` for any other). */
-const plainFile = (file) =>
-  String(file || '')
+/**
+ * A file as Vite names it in an error, or in an update (an address from the server's root, `/@fs/` for any other), in
+ * one spelling: forward slashes, no query, and a Windows drive's path without the slash `/@fs/` puts before it.
+ */
+const plainFile = (file) => {
+  const plain = String(file || '')
     .replace(/\\/g, '/')
     .split('?')[0]
-    .replace(/^\/@fs(?=\/)/, '');
+    .replace(/^\/@fs(?=\/)/, '')
+    .replace(/^\/(?=[a-z]:\/)/i, '');
+  // A drive's letter, and every name on it, in either case.
+  return /^[a-z]:\//i.test(plain) ? plain.toLowerCase() : plain;
+};
 
 /** Whether the update Vite applied touched the file the error is in. */
 function touchesBroken(payload) {
@@ -36,7 +43,9 @@ function touchesBroken(payload) {
   if (!file || file === 'unknown file' || !Array.isArray(payload?.updates)) return false;
   return payload.updates.some((u) =>
     [u?.path, u?.acceptedPath].some((p) => {
-      const path = plainFile(p);
+      let path = plainFile(p);
+      // An address from the server's root, against a file on a Windows drive: compared in one case, as the drive is.
+      if (/^[a-z]:\//.test(file)) path = path.toLowerCase();
       return !!path && (file === path || file.endsWith(path.startsWith('/') ? path : `/${path}`));
     })
   );
@@ -116,6 +125,9 @@ export function updateApplied(payload) {
   brokenFile = '';
   reported = null;
   send('overlayCleared', {});
+  // A placement's note the editor was not shown while the build error stood is said again now (reporting.js).
+  renderErrorsSent.clear();
+  queueRenderErrors();
 }
 
 /** Whether the page still has a build error no update has mended (see updateApplied). */
