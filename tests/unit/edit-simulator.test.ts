@@ -273,6 +273,8 @@ describe('an external edit racing a save', () => {
       expect(held?.kind).toBe('canonical');
       expect(await sim.step(2, { kind: 'resolve', path: external[0], choice: 'restore' })).toMatchObject({ outcome: 'conflict-resolved' });
       expect(sim.disk.readText(external[0])).not.toBe(external[1]);
+      const kept = sim.savedCopies().filter((c) => c.path === external[0] && c.side === 'external');
+      expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([external[1]]);
       expect(sim.session.conflicts).toEqual([]);
       expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });
     }));

@@ -500,9 +500,10 @@ class Simulation {
         if (ext !== undefined) {
           const mine = this.memory().get(action.path) ?? null;
           if (!sameContent(action.path, mine, ext)) {
-            // Replaced on disk by the app's version: the external one must be kept as a copy, byte for byte.
-            const kept = this.disk.files('.siteorigin').some((f) => !f.startsWith('.siteorigin/history/') && this.disk.readText(f) === ext);
-            if (!kept) this.fail(`Restoring ${action.path} replaced an external edit without keeping a copy of it.`);
+            // Replaced on disk by the app's version: the external one must be kept as a saved copy, listed for its path
+            // as the external side, byte for byte.
+            if (!this.savedCopies().some((c) => c.path === action.path && c.side === 'external' && this.disk.readText(c.file) === ext))
+              this.fail(`Restoring ${action.path} replaced an external edit without keeping a saved copy of it.`);
           }
           this.externals.delete(action.path);
         }
@@ -570,6 +571,12 @@ class Simulation {
   }
 
   // --- Checking -----------------------------------------------------------------------------------------------------
+
+  /** The saved copies the recovery folder lists. */
+  savedCopies(): { path: string; side: string; file: string }[] {
+    const text = this.disk.readText('.siteorigin/recovery/copies.json');
+    return text === null ? [] : (JSON.parse(text) as { copies: { path: string; side: string; file: string }[] }).copies;
+  }
 
   /**
    * External edits the session now holds are its own from here on: loaded by a reload, by a Retry (which reads the
