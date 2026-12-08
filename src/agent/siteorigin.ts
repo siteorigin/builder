@@ -18,7 +18,8 @@ import {
   type ModelErrorCode,
   type ModelEvent,
   type StopReason,
-  type ToolCall
+  type ToolCall,
+  type ToolDefinition
 } from './types';
 
 /** The service is held to a first token within this, however long the prompt. */
@@ -168,7 +169,7 @@ export function checkOf(f: ServiceFailure): ServiceCheck | null {
   };
 }
 
-type WireMessage =
+export type WireMessage =
   | { role: 'system' | 'user'; content: string }
   | {
       role: 'assistant';
@@ -200,6 +201,13 @@ export function wireMessages(system: string, items: CanonicalItem[]): WireMessag
   }
   return out;
 }
+
+/** The tools as the service reads them: OpenAI-style functions, in the order offered. */
+export function wireTools(tools: readonly ToolDefinition[]): WireTool[] {
+  return tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+}
+
+export type WireTool = { type: 'function'; function: { name: string; description: string; parameters: unknown } };
 
 const FINISH: Record<string, StopReason> = { stop: 'end', tool_calls: 'tool_use', length: 'max_tokens', content_filter: 'refusal' };
 
@@ -297,14 +305,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: Math.min(req.maxOutputTokens, SITEORIGIN_AI_MODEL.maxOutput),
-      ...(req.tools.length
-        ? {
-            tools: req.tools.map((t) => ({
-              type: 'function',
-              function: { name: t.name, description: t.description, parameters: t.parameters }
-            }))
-          }
-        : {})
+      ...(req.tools.length ? { tools: wireTools(req.tools) } : {})
     };
   }
 

@@ -25,6 +25,7 @@
     "test:analytics": "tsx --tsconfig tsconfig.node.json tests/e2e/published-analytics.ts",
     "test:ai": "node tests/e2e/ai.mjs",
     "eval:agent": "tsx --tsconfig tsconfig.node.json scripts/eval-agent.ts",
+    "learning:export": "tsx --tsconfig tsconfig.node.json scripts/learning-export.ts",
     "pack": "npm run build:packs -- --committed && electron-vite build && electron-builder --dir",
     "dist": "npm run build:packs -- --committed && electron-vite build && electron-builder",
     "test:packaged": "node tests/e2e/packaged.mjs",
