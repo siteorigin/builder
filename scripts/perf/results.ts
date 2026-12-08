@@ -215,6 +215,16 @@ export function median(values: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+/**
+ * The nearest-rank percentile `p` (0 to 100) of `values`: the smallest value at least `p`% of them are at or below, so
+ * always one of the values measured, never one between two. NaN for none.
+ */
+export function percentile(values: number[], p: number): number {
+  if (!values.length) return NaN;
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.min(s.length, Math.max(1, Math.ceil((p / 100) * s.length))) - 1];
+}
+
 export function summarize(unit: Unit, values: number[]): Summary {
   const m = median(values);
   return {
