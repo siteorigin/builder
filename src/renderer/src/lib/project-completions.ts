@@ -107,7 +107,7 @@ function stringSpot(state: EditorState, node: SyntaxNode, pos: number) {
 function inPrelude(node: SyntaxNode, back: string): boolean {
   const plain = masked(back);
   // `@scope (.card) to (.content)` names selectors in its condition.
-  if (/@scope\b[^{};]*$/.test(plain)) return false;
+  if (/@scope\b[^{};]*$/i.test(plain)) return false;
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
     if (n.name === 'Block') return false;
     if (/Statement$/.test(n.name) || n.name === 'AtRule') return true;
@@ -217,7 +217,9 @@ function markupSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
     // Inside an expression (`class="card {active ? 'on' : ''}"`), however deeply its own braces nest: what it holds is
     // the script's, not a class list.
     if (classWords(before).depth) return { kind: 'none' };
-    const word = /[^\s"'{}]*$/.exec(before)?.[0] ?? '';
+    let begin = before.length;
+    while (begin > 0 && !/[\s"'{}]/.test(before[begin - 1])) begin--;
+    const word = before.slice(begin);
     return { kind: 'class', from: pos - word.length, to: pos + after(state, pos, /^[^\s"'{}]*/), where: 'markup' };
   }
   // `class:` typed with no name after it yet, in a tag that may run over several lines.
@@ -263,7 +265,7 @@ const masked = (css: string): string => {
       i = end - 1;
     } else if (ch === '"' || ch === "'") {
       let j = i + 1;
-      while (j < css.length && css[j] !== ch && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1;
+      while (j < css.length && css[j] !== ch && css[j] !== '\n') j += css[j] !== '\\' ? 1 : css.startsWith('\r\n', j + 1) ? 3 : 2;
       const end = Math.min(j, css.length);
       blank(i + 1, end);
       i = end;
@@ -293,7 +295,11 @@ export function declaredVariables(css: string): Array<[name: string, value: stri
 
 /** The end of the call that opens at `open` (its `(`), or -1 when it never closes. Brackets in a string don't count. */
 function closing(text: string, open: number): number {
-  const plain = masked(text);
+  return closingIn(masked(text), open);
+}
+
+/** closing(), in text already masked. */
+function closingIn(plain: string, open: number): number {
   let depth = 0;
   for (let i = open; i < plain.length; i++) {
     if (plain[i] === '(') depth++;
@@ -310,13 +316,15 @@ interface Following {
   memo: Map<string, string | null>;
   looped: ReadonlySet<string>;
   work: number;
+  /** How deeply the value being followed nests, var()s and fallbacks together. */
+  depth: number;
 }
 
 /** How many variables one value may follow before it is shown as written. */
 const MOST_WORK = 2000;
 
 /** The variables each variable's value reads, its fallbacks' included. */
-const reads = (value: string) => [...masked(value).matchAll(/\bvar\(\s*(--[\w-]+)/gi)].map((m) => m[1]);
+const reads = (value: string) => [...masked(value).matchAll(/(?<![\w-])var\(\s*(--[\w-]+)/gi)].map((m) => m[1]);
 
 const loopsOf = new WeakMap<ReadonlyMap<string, string>, ReadonlySet<string>>();
 
@@ -396,66 +404,93 @@ export function resolveValue(
 ): string {
   const loops = looped(vars);
   for (const n of seen) if (loops.has(n)) return value;
-  const got = resolved(value, vars, seen, { memo, looped: loops, work: MOST_WORK });
-  return got === null || got === TOO_LONG ? value : got;
+  let shared = budgets.get(memo);
+  if (!shared) budgets.set(memo, (shared = { left: MOST_SHARED_WORK }));
+  const work = Math.min(MOST_WORK, shared.left);
+  const f: Following = { memo, looped: loops, work, depth: 0 };
+  const got = resolved(value, vars, seen, f);
+  shared.left -= work - Math.max(0, f.work);
+  return got === null || got === TOO_LONG || got === CUT ? value : got;
 }
 
-/** A variable's value that grew too long, or took too long, to show. */
+/** A variable's value that grew too long to show. */
 const TOO_LONG = '\u0000';
+/** A value whose following was cut short: nested too deeply, or out of work. */
+const CUT = '\u0001';
+/** The work left to every value followed with the same memo, so a list of thousands is bounded as a whole too. */
+const budgets = new WeakMap<Map<string, string | null>, { left: number }>();
+/** How many variables every value followed with one memo may follow between them. */
+const MOST_SHARED_WORK = 50_000;
 
 /** What a variable comes to, or null when it comes to nothing (unknown, in a loop, or reading such a variable). */
 function variable(name: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, f: Following): string | null {
   // In a loop, or (with `seen` naming a declaration that was not in `vars`) reading itself.
   if (f.looped.has(name) || seen.has(name)) return null;
   if (f.memo.has(name)) return f.memo.get(name) ?? null;
-  if (--f.work < 0) return TOO_LONG;
   const own = vars.get(name);
   // Out of loops, what a variable comes to never depends on where it was reached from: it is kept for every reader.
   const got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), f);
-  f.memo.set(name, got);
+  // Cut short by how deep or how far it was reached, it may come to more read from elsewhere: that is not kept.
+  if (got !== CUT) f.memo.set(name, got);
   return got;
 }
 
+/** How deeply var()s and fallbacks may nest before a value is shown as written. */
+const DEEPEST = 64;
+
+/** A `var(` that is the function itself, not the end of another's name (`foo-var(`). */
+const VAR_CALL = /(?<![\w-])var\(/gi;
+
 /**
  * `value` with its var()s followed, null when one of them comes to nothing and gives no fallback, or TOO_LONG when it
- * grows past what is shown.
+ * grows past what is shown, nests too deeply, or takes too much following.
  */
 function resolved(value: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, f: Following): string | null {
-  let out = '';
-  let at = 0;
-  let ok = true;
-  for (;;) {
-    const found = masked(value.slice(at)).search(/\bvar\(/i);
-    if (found < 0) break;
-    const start = at + found;
-    const open = start + 3;
-    const end = closing(value, open);
-    if (end < 0) break;
-    const inner = value.slice(open + 1, end);
-    const plain = masked(inner);
-    let depth = 0;
-    let comma = -1;
-    for (let i = 0; i < plain.length && comma < 0; i++) {
-      if (plain[i] === '(') depth++;
-      else if (plain[i] === ')') depth--;
-      else if (plain[i] === ',' && depth === 0) comma = i;
-    }
-    const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
-    const fallback = comma < 0 ? null : inner.slice(comma + 1).trim();
-    let replaced = variable(name, vars, seen, f);
-    if (replaced === null && fallback !== null) replaced = resolved(fallback, vars, seen, f);
-    if (replaced === TOO_LONG) return TOO_LONG;
-    if (replaced === null) {
-      ok = false;
-      replaced = value.slice(start, end + 1);
-    }
-    out += value.slice(at, start) + replaced;
-    at = end + 1;
-    if (out.length > LONGEST_VALUE) return TOO_LONG;
+  if (++f.depth > DEEPEST || --f.work < 0) {
+    f.depth--;
+    return CUT;
   }
-  out += value.slice(at);
-  if (out.length > LONGEST_VALUE) return TOO_LONG;
-  return ok ? out : null;
+  try {
+    const plainValue = masked(value);
+    let out = '';
+    let at = 0;
+    let ok = true;
+    for (;;) {
+      VAR_CALL.lastIndex = at;
+      const found = VAR_CALL.exec(plainValue);
+      if (!found) break;
+      const start = found.index;
+      const open = start + 3;
+      const end = closingIn(plainValue, open);
+      if (end < 0) break;
+      const inner = value.slice(open + 1, end);
+      const plain = plainValue.slice(open + 1, end);
+      let depth = 0;
+      let comma = -1;
+      for (let i = 0; i < plain.length && comma < 0; i++) {
+        if (plain[i] === '(') depth++;
+        else if (plain[i] === ')') depth--;
+        else if (plain[i] === ',' && depth === 0) comma = i;
+      }
+      const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+      const fallback = comma < 0 ? null : inner.slice(comma + 1).trim();
+      let replaced = variable(name, vars, seen, f);
+      if (replaced === null && fallback !== null) replaced = resolved(fallback, vars, seen, f);
+      if (replaced === TOO_LONG || replaced === CUT) return replaced;
+      if (replaced === null) {
+        ok = false;
+        replaced = value.slice(start, end + 1);
+      }
+      out += value.slice(at, start) + replaced;
+      at = end + 1;
+      if (out.length > LONGEST_VALUE) return TOO_LONG;
+    }
+    out += value.slice(at);
+    if (out.length > LONGEST_VALUE) return TOO_LONG;
+    return ok ? out : null;
+  } finally {
+    f.depth--;
+  }
 }
 
 /** The theme's stylesheet, or nothing while no theme pack is loaded (a project still opening, a bare test). */

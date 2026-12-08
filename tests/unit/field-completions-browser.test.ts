@@ -220,6 +220,19 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     // The list, made again for the text as it is, has nothing there: the field's own Enter starts a line.
     expect(await field().inputValue()).toBe(':root { --base: red; --brand: var(--base); }\n');
     expect(await list().count()).toBe(0);
+
+    // An Escape that comes before the list is made again still only puts it away: the draft is kept.
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('\n.b { color: var(--ba');
+    await options().first().waitFor();
+    const before = await field().inputValue();
+    await page.evaluate(`(() => {
+      const el = document.getElementById('site-global-css');
+      document.execCommand('insertText', false, 'se); }');
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    })()`);
+    expect(await field().inputValue()).toBe(`${before}se); }`);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-global-css');
   });
 
   it('puts the list away when the panel around it scrolls, but not when the list scrolls itself', async () => {

@@ -144,6 +144,11 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       const padLeft = parseFloat(getComputedStyle(el).paddingLeft) || 0;
       // Kept inside the field's column, so it never runs off a narrow panel's edge.
       const room = Math.max(0, b.width - Math.min(LIST_WIDTH, b.width));
+      // The caret's line scrolled out of the field's sight, or the panel's: no list it could not be seen choosing from.
+      const inField = PAD + (before.length - 1) * LINE - el.scrollTop;
+      if (inField < 0 || inField + LINE > el.clientHeight) return close();
+      const placed = place(r.top - b.top + inField, b);
+      if (!placed) return close();
       return show({
         from: spot.from,
         to: spot.to,
@@ -151,18 +156,19 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         caret,
         options: list,
         active: 0,
-        ...place(r.top - b.top + PAD + (before.length - 1) * LINE - el.scrollTop, b),
+        ...placed,
         left: Math.min(room, Math.max(0, r.left - b.left + padLeft + column * charWidth(el) - el.scrollLeft - 22))
       });
     };
 
     /** Below the line starting at `line` (in the box), or above it when what scrolls the field has no room below. */
-    const place = (line: number, b: DOMRect): { top?: number; bottom?: number; height: number } => {
+    const place = (line: number, b: DOMRect): { top?: number; bottom?: number; height: number } | null => {
       let view: Element | null = el.parentElement;
       while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
       const v = view?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
       const below = v.bottom - (b.top + line + LINE);
       const above = b.top + line - v.top;
+      if (below < 0 || above < 0) return null;
       // As tall as the side it opens on has room for, so no entry it can pick is ever out of sight.
       if (below < LIST_HEIGHT && above > below) return { bottom: b.height - line + 2, height: Math.max(LINE * 2, above - 4) };
       return { top: line + LINE + 2, height: Math.max(LINE * 2, below - 4) };
@@ -174,7 +180,8 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       if (!o || !pick) return;
       setOpen(null);
       el.focus();
-      el.setSelectionRange(o.from, Math.max(o.to, el.selectionEnd));
+      // The name the list was made for, the part after the caret included, and nothing past it.
+      el.setSelectionRange(o.from, o.to);
       // Inserted as typing is, so the field hears it and the textarea's own Undo takes it back.
       document.execCommand('insertText', false, pick.label);
     };
@@ -207,27 +214,28 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       }
       let o = openRef.current;
       if (!o) return;
-      // Typed on since the list was made (a key can come before the browser says the text changed): made again for the
-      // text as it is, so a pick never takes in what was typed after it.
-      if (o.text !== el.value || o.caret !== el.selectionStart) {
-        seen = el.value;
-        o = ask(false);
-        if (!o) return;
-      }
-      const at = o;
-      const move = (to: number) => show({ ...at, active: (to + at.options.length) % at.options.length });
       const spend = () => {
         e.preventDefault();
         // Only the list hears it: the field's Enter, and Escape's discard or the dialog's close, are not run.
         e.stopPropagation();
       };
-      // Any Escape puts the list away and goes no further, so it never discards the draft as well.
+      // Any Escape with a list showing, up to date or not, puts it away and goes no further, so it never discards the
+      // draft as well.
       if (e.key === 'Escape') {
         spend();
         escaping = true;
         close();
         return;
       }
+      // Typed on since the list was made (a key can come before the browser says the text changed), or text selected:
+      // made again for the field as it is, so a pick never takes in what was typed or selected after it.
+      if (o.text !== el.value || o.caret !== el.selectionStart || el.selectionEnd !== el.selectionStart) {
+        seen = el.value;
+        o = ask(false);
+        if (!o) return;
+      }
+      const at = o;
+      const move = (to: number) => show({ ...at, active: (to + at.options.length) % at.options.length });
       // Otherwise only the plain keys: Shift+arrows still select text, and Shift+Tab still leaves the field.
       const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
       if (!plain) return;

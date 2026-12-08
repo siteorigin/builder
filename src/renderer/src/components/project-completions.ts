@@ -74,14 +74,30 @@ function variableInfo(v: VariableHint): HTMLElement {
   return root;
 }
 
+/** The most custom properties one file offers of its own: a stylesheet of thousands lists its first. */
+const MOST_OWN = 2000;
+
+/** The file's stylesheet text: a component's `<style>` blocks (its script and markup blanked out), or the whole file. */
+function styleText(state: EditorState): string {
+  const doc = state.doc.toString();
+  if (!/<style[\s>]/i.test(doc)) return doc;
+  let out = '';
+  for (const m of doc.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)) out += `${m[1]}\n`;
+  return out;
+}
+
 function variables(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: 'variable' }>, index: ProjectIndex): CompletionResult {
   const typed = ctx.state.sliceDoc(spot.from, spot.to);
   const known = new Set(index.variables.map((v) => v.name));
+  known.add(typed);
   const own: VariableHint[] = [];
-  // The file's own custom properties, apart from the one being typed.
-  for (const [name, value] of declaredVariables(ctx.state.doc.toString()))
-    if (name !== typed && !known.has(name) && !own.some((v) => v.name === name))
-      own.push({ name, value, resolved: value, source: 'This file' });
+  // The file's own custom properties, apart from the one being typed: in a component, only what its styles declare.
+  for (const [name, value] of declaredVariables(styleText(ctx.state))) {
+    if (known.has(name)) continue;
+    known.add(name);
+    own.push({ name, value, resolved: value, source: 'This file' });
+    if (own.length >= MOST_OWN) break;
+  }
   const options = [...own, ...index.variables].map((v): VariableCompletion => {
     const swatch = colorOf(v.resolved);
     return {
@@ -130,6 +146,8 @@ export function projectCompletions(hints: () => ProjectHints | null, { typescrip
       if (!ctx.explicit && spot.where === 'markup' && spot.from === ctx.pos && quote !== '"' && quote !== "'") return null;
       return classes(ctx, spot, got.index, got.importer);
     }
+    // Asked before the project's files were read: asked again once they are, whatever this answer is.
+    if (!got.index.ready) got.missed?.(ctx.state);
     const options = pathOptions(spot, got.index, got.importer).map((o): Completion => ({
       label: o.label,
       detail: o.detail,
@@ -138,7 +156,7 @@ export function projectCompletions(hints: () => ProjectHints | null, { typescrip
     // A name no declared package starts is left to TypeScript, which knows the rest (`svelte/store`, a package's paths).
     const bare = typescript && spot.host === 'script' && spot.typed && !/^[.#]/.test(spot.typed);
     if (bare && !options.some((o) => o.label.startsWith(spot.typed))) return undefined;
-    if (!options.length && !got.index.ready) got.missed?.(ctx.state);
+
     return options.length ? { from: spot.from, to: spot.to, options } : null;
   };
 }

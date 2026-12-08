@@ -82,6 +82,7 @@ describe('where the caret is', () => {
     expect(spot('css', '@supports (display: grid) { .ca| }')).toMatchObject({ kind: 'class' });
     // @scope's condition names selectors, and an at-rule in a comment is none.
     expect(spot('css', '@scope (.ca|rd) { .x {} }')).toMatchObject({ kind: 'class' });
+    expect(spot('css', '@SCOPE (.ca|rd) { .x {} }')).toMatchObject({ kind: 'class' });
     expect(spot('css', '/* @media */ .ca|rd {}')).toMatchObject({ kind: 'class' });
     // One long line costs no more than a short one.
     const long = `.a { --message: "${'a'.repeat(50000)}|" }`;
@@ -105,6 +106,13 @@ describe('where the caret is', () => {
     expect(spot('svelte', `<div class="a {ok ? '{' : ''} ca|rd"></div>`)).toMatchObject({ kind: 'class', where: 'markup' });
     // Nor do quotes in its comments.
     expect(spot('svelte', `<div class="a {ok /* don't */ ? 'b' : ''} ca|rd"></div>`)).toMatchObject({ kind: 'class', where: 'markup' });
+    // The word is the one the caret is in, however long the one before it.
+    expect(spot('svelte', `<div class="${'a'.repeat(1000)} ca|rd"></div>`)).toMatchObject({
+      kind: 'class',
+      from: 1013,
+      to: 1017,
+      where: 'markup'
+    });
     // An attribute's own `>` does not end the tag.
     expect(spot('svelte', '<div title="1 > 0" class:|></div>')).toMatchObject({ kind: 'class', where: 'markup' });
     // `class:` with no name yet, on a line of its own in a tag over several lines.
@@ -209,6 +217,13 @@ describe('the site’s variables', () => {
       ['--b', 'var(--a, blue)']
     ]);
     expect(resolveValue('var(--b)', unused)).toBe('blue');
+    // Another function's name ending in `var(` reads nothing.
+    const named = new Map([
+      ['--ok', 'red'],
+      ['--accent', 'var(--ok, foo-var(--accent))'],
+      ['--brand', 'var(--accent, blue)']
+    ]);
+    expect(resolveValue('var(--brand)', named)).toBe('red');
     // A bracket in a fallback's string does not end it.
     expect(resolveValue('var(--missing, "a)b")', vars)).toBe('"a)b"');
   });
@@ -237,7 +252,13 @@ describe('the site’s variables', () => {
     const kept = new Map<string, string | null>();
     for (const [name, value] of chain) resolveValue(value, chain, new Set([name]), kept);
     expect(resolveValue('var(--c999)', chain, new Set(), kept)).toBe('red');
-    expect(performance.now() - started).toBeLessThan(500);
+    // Fallbacks nested deep in every declaration of a long chain: shown as written, never a stack overflow.
+    const nested = new Map<string, string>([['--n0', 'red']]);
+    for (let i = 1; i <= 120; i++) nested.set(`--n${i}`, `${'var(--x, '.repeat(50)}var(--n${i - 1})${')'.repeat(50)}`);
+    const deep = new Map<string, string | null>();
+    for (const [name, value] of nested) expect(() => resolveValue(value, nested, new Set([name]), deep)).not.toThrow();
+    expect(resolveValue('var(--n120)', nested)).toBe('var(--n120)');
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 
   it('lists the theme’s tokens and the project’s own with their values, then the theme stylesheet’s and Custom CSS’s', () => {
