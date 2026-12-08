@@ -102,12 +102,19 @@ export class FolderPass {
   /** Per folder: how many folders in it were looked at one by one, or the names of its entries that are folders of their own once it has been read whole. */
   private inside = new Map<string, number | Set<string>>();
 
+  /**
+   * `readWhole` false: no folder is read whole, each folder on the way looked at one by one. For passes made again and
+   * again over the paths of one project (passPerTurn), where reading a wide folder whole for each would cost more than
+   * looking at the few of its folders each pass meets.
+   */
+  constructor(private readonly readWhole = true) {}
+
   /** Whether `at`, the entry `name` of the folder `dir` (one found to be its own already), is known to be a folder of its own. */
   isOwn(dir: string, name: string, at: string): boolean {
     if (this.own.has(at)) return true;
     let names = this.inside.get(dir);
     if (names === undefined || typeof names === 'number') {
-      if ((names ?? 0) < READ_FOLDER_AT) return false;
+      if (!this.readWhole || (names ?? 0) < READ_FOLDER_AT) return false;
       names = new Set();
       perf.count('fs.syncCalls');
       try {
@@ -146,13 +153,14 @@ export class FolderPass {
 /**
  * A FolderPass for the paths checked in the code running now, up to its next wait, and a new one after that: paths
  * checked one after another with nothing read between them share what was found on the way, as in one synchronous
- * pass, and nothing found is trusted across a wait.
+ * pass, and nothing found is trusted across a wait. Only for code that keeps the getter to itself: a wait already
+ * queued elsewhere could otherwise take the pass up before it is dropped. No folder is read whole (FolderPass).
  */
 export function passPerTurn(): () => FolderPass {
   let pass: FolderPass | null = null;
   return () => {
     if (!pass) {
-      pass = new FolderPass();
+      pass = new FolderPass(false);
       queueMicrotask(() => (pass = null));
     }
     return pass;

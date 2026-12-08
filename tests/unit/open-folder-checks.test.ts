@@ -27,8 +27,9 @@ import { stampOf } from '../../src/main/project/stable-read';
 import { ProjectSession } from '../../src/main/project/session';
 
 /** Every path looked at by lstatSync, and by an async stat, while recording, as given. */
-const { looked, statted, watch, hooks } = vi.hoisted(() => ({
+const { looked, listed, statted, watch, hooks } = vi.hoisted(() => ({
   looked: [] as string[],
+  listed: [] as string[],
   statted: [] as string[],
   watch: { on: false },
   /** Called once just after the next look at the path `at`, then dropped. */
@@ -50,8 +51,12 @@ vi.mock('node:fs', async (importOriginal) => {
     if (watch.on) statted.push(String(path));
     return (fs.promises.stat as (...a: unknown[]) => unknown)(path, ...rest);
   }) as typeof fs.promises.stat;
+  const readdirSync = ((path: unknown, ...rest: unknown[]) => {
+    if (watch.on) listed.push(String(path));
+    return (fs.readdirSync as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fs.readdirSync;
   const promises = { ...fs.promises, stat };
-  return { ...fs, default: { ...fs, lstatSync, promises }, lstatSync, promises };
+  return { ...fs, default: { ...fs, lstatSync, readdirSync, promises }, lstatSync, readdirSync, promises };
 });
 
 // The test setup loads the project's file helpers before this file's mock is in place: loaded again, they look through it.
@@ -121,6 +126,7 @@ async function makeProject(more = 0): Promise<string> {
 /** How many times each project-relative path was looked at while `fn` ran, by lstatSync and by an async stat. */
 async function looks(dir: string, fn: () => Promise<unknown>): Promise<{ sync: Map<string, number>; stats: number }> {
   looked.length = 0;
+  listed.length = 0;
   statted.length = 0;
   watch.on = true;
   try {
@@ -183,6 +189,15 @@ describe('the folders on the way to the documents (#4399)', () => {
     for (const f of FOLDERS) expect(sync.get(f), f).toBeLessThanOrEqual(batches);
     const entries = [...sync].filter(([rel]) => rel.startsWith(`${ENTRY_DIR}/`));
     expect(Object.fromEntries(entries)).toEqual(Object.fromEntries(Array.from({ length: ENTRIES }, (_, i) => [entryPath(i), 1])));
+  });
+
+  it('are each looked at one by one by the format scan, however many sit side by side, never by reading their folder', async () => {
+    const dir = await makeProject(12);
+    const { sync } = await looks(dir, () => foreignDocument(dir));
+    expect(listed).toEqual([]);
+    const documents = [...sync.keys()].filter((rel) => rel.endsWith('.json')).length;
+    for (let c = 0; c < 12; c++)
+      expect(sync.get(`siteorigin/collections/col${c}`), `col${c}`).toBeLessThanOrEqual(Math.ceil(documents / 16));
   });
 
   it('are each looked at once by the read, and every entry file on its own', async () => {
