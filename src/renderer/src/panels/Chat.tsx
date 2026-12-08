@@ -3144,7 +3144,7 @@ export function Chat() {
     if (!now || !it || now.sending || it.editing) return;
     const conversationId = q.conversationId;
     const state = getState().snapshot?.state;
-    const checked = state ? queuedContext(it, state, viewport) : { error: 'The project is not open.' };
+    const checked = state ? queuedContext(it, state) : { error: 'The project is not open.' };
     if ('error' in checked) {
       if (!auto) toast(checked.error, 'info');
       return pause(conversationId, checked.error, true);
@@ -3318,7 +3318,7 @@ export function Chat() {
     // so an element the allowed work took away never stops it.
     const widenedTurn = !!turn && !turn.guest && turnQuestions(turn).some((q) => grantsWider(q, q?.answered));
     const allowed = widenedTurn && !!conversation && Object.hasOwn(getState().chatSiteGrants, conversation.id);
-    const c = continueContext(user?.context ? { ...user, context: withGrant(user.context, allowed) } : user, st, viewport);
+    const c = continueContext(user?.context ? { ...user, context: withGrant(user.context, allowed) } : user, st);
     if ('error' in c) {
       // The user picks the target in the editor and sends "Continue" from the composer, never over a draft.
       toast(c.error, 'info');
@@ -3336,7 +3336,7 @@ export function Chat() {
 
   /** Send a request that failed on the AI setup again, as it was: same words, page, selection and images. */
   const retryRequest = (user: ChatMessage | undefined) => {
-    const c = continueContext(user, st, viewport, 'send your request again');
+    const c = continueContext(user, st, 'send your request again');
     if ('error' in c) return toast(c.error, 'info');
     void send(user!.text, c.ctx);
   };

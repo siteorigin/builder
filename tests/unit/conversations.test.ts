@@ -36,15 +36,13 @@ describe('conversation titles', () => {
     expect(autoTitle(`${'word '.repeat(10)}end, and then much more text that keeps going past the cut`)).not.toMatch(/[,\s]…$/);
   });
 
-  it('shows a conversation stored with the old mid-word cut by its request cut at a word, and keeps a name the author gave', () => {
+  it('goes by the title it was saved with, and never rebuilds one from its first request (#4312)', () => {
     const opening = 'Interview me about the Contact page so the copy sounds like our studio and not a template';
     const messages = [{ id: 'm_1', role: 'user', text: opening, time: '2026-11-20T09:00:00.000Z' }] as ChatMessage[];
-    expect(storedTitle({ title: opening.slice(0, 60), messages })).toBe(autoTitle(opening));
+    expect(storedTitle({ title: opening.slice(0, 60), messages })).toBe(opening.slice(0, 60));
     expect(storedTitle({ title: 'Contact interview', messages })).toBe('Contact interview');
-    expect(storedTitle({ title: opening.slice(0, 60), named: true, messages })).toBe(opening.slice(0, 60));
     expect(storedTitle({ title: '', messages: [] })).toBe('New conversation');
-    // A title lost by an earlier version (an images-only first message) reads as its first request with words.
-    expect(storedTitle({ title: '', messages })).toBe(autoTitle(opening));
+    expect(storedTitle({ title: '', messages })).toBe('New conversation');
   });
 
   it('takes a typed name on one line, refusing an empty or overlong one', () => {

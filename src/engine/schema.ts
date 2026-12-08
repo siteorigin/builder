@@ -748,7 +748,9 @@ export function styleBindingSites(def: ComponentDefinition): StyleBindingSite[] 
 
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
 const ELEMENT_TAG_SET = new Set<string>(ELEMENT_TAGS);
-const optionValues = (schema: PropSchema) => (schema.type === 'enum' ? schema.options.map((o) => o.value) : []);
+// A hand-edited choice can lack its options (reported with its schema): it then offers none here, never a crash.
+const optionValues = (schema: PropSchema) =>
+  schema.type === 'enum' && Array.isArray(schema.options) ? schema.options.map((o) => o?.value) : [];
 const listed = (values: string[]) => values.map((v) => `"${v}"`).join(', ');
 
 /**

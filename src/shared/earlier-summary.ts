@@ -9,7 +9,7 @@ import { answeredImage, replayedChoices, turnQuestions, turnSteers, type ChatMes
 import { codeAsNames } from './chat-mentions';
 import { estimateTokens } from './tokens';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
-import { resultAsSaid, runStanding, withoutKeptClaims, type TurnHistory } from './turns';
+import { runStanding, withoutKeptClaims, type TurnHistory } from './turns';
 
 /** One earlier exchange as the summary keeps it: the author's words and answers, and what the turn did. */
 export interface SummaryTurn {
@@ -34,8 +34,6 @@ export interface SummaryTurn {
   changed?: true;
   /** It ended before the request was finished. */
   unfinished?: true;
-  /** Undone once, by what an earlier version recorded (see resultAsSaid). */
-  undoneOnce?: true;
   /** How it ended, when it did not complete. */
   ended?: 'failed' | 'cancelled' | 'conflicted';
 }
@@ -140,7 +138,7 @@ function takeReply(turn: SummaryTurn, m: ChatMessage) {
   if (added.length) turn.added = added;
   const raw = m.result && typeof m.result === 'object' ? m.result : null;
   if (raw) {
-    const { result, undoneOnce } = resultAsSaid(raw, typeof m.text === 'string' ? m.text : undefined);
+    const result = raw;
     const said = brief(typeof result.summary === 'string' ? withoutKeptClaims(result.summary) : '', SAID_CHARS);
     if (said) turn.said = said;
     const changes = (Array.isArray(result.changes) ? result.changes : []).map((c) => brief(c?.label, CHANGE_CHARS)).filter(Boolean);
@@ -148,7 +146,6 @@ function takeReply(turn: SummaryTurn, m: ChatMessage) {
       turn.changes = changes.length > CHANGES ? [...changes.slice(0, CHANGES), `${changes.length - CHANGES} more`] : changes;
     if (result.canUndo === true) turn.changed = true;
     if (result.incomplete) turn.unfinished = true;
-    if (undoneOnce) turn.undoneOnce = true;
     if (result.status === 'failed' || result.status === 'cancelled' || result.status === 'conflicted') turn.ended = result.status;
     if (typeof m.runId === 'string' && m.runId) turn.runId = m.runId;
   } else {
@@ -180,7 +177,6 @@ function isTurn(t: unknown, covered: number): t is SummaryTurn {
     ) &&
     optional(x.changed, (v) => v === true) &&
     optional(x.unfinished, (v) => v === true) &&
-    optional(x.undoneOnce, (v) => v === true) &&
     optional(x.ended, (v) => v === 'failed' || v === 'cancelled' || v === 'conflicted')
   );
 }
@@ -396,9 +392,7 @@ function standingText(t: SummaryTurn, history: TurnHistory | null | undefined): 
       ? 'its changes are still in the site'
       : standing === 'undone'
         ? 'its changes were undone afterwards'
-        : t.undoneOnce
-          ? 'its changes were undone afterwards, and may have been redone since'
-          : 'whether its changes are still in the site is not known';
+        : 'whether its changes are still in the site is not known';
   return how ? `${how}; ${where}.` : `${where[0].toUpperCase()}${where.slice(1)}.`;
 }
 

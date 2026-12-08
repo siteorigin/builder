@@ -209,11 +209,11 @@ describe('a pinned project on the Recent projects list (#259)', () => {
     site('clients/site');
     await settings.addRecent(folder, 'New client', 'pnew');
     expect((await settings.recents()).map((r) => [r.name, r.pinned === true])).toEqual([['New client', false]]);
-    // An entry listed before IDs were kept, or with an empty one, cannot be told apart from it, and keeps its pin.
-    for (const legacy of [at(), { ...at(), projectId: '' }]) {
-      s.recents = [legacy];
+    // A pin goes only with its own project's ID: an entry with none, or an empty one, gives none (#4312).
+    for (const unnamed of [at(), { ...at(), projectId: '' }]) {
+      s.recents = [unnamed];
       await settings.addRecent(folder, 'New client', 'pnew');
-      expect((await settings.recents()).map((r) => [r.name, r.pinned === true])).toEqual([['New client', true]]);
+      expect((await settings.recents()).map((r) => [r.name, r.pinned === true])).toEqual([['New client', false]]);
     }
   });
 

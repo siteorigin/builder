@@ -279,10 +279,10 @@ describe('a code component open in Component Studio (#367, #1410)', () => {
       scope: 'site',
       missing: null
     });
-    expect(continueContext(user('u', ctx), state, 1280)).toEqual({ ctx });
+    expect(continueContext(user('u', ctx), state)).toEqual({ ctx });
     const gone = structuredClone(state) as ProjectState;
     delete gone.components[code];
-    expect(continueContext(user('u', ctx), gone, 1280)).toEqual({
+    expect(continueContext(user('u', ctx), gone)).toEqual({
       error: 'Note is no longer in the site. Choose what to change, then send "Continue".'
     });
     expect(retryView(gone, ctx, { pageId: home, definitionMode: null })).toMatchObject({ definitionMode: null, missing: 'Note' });
@@ -451,12 +451,12 @@ describe('trying a request about a component again (#191)', () => {
       component: { id: hero, name: 'Split hero' },
       viewport: 1280
     };
-    expect(continueContext(user('u', ctx), state, 1280)).toEqual({ ctx });
+    expect(continueContext(user('u', ctx), state)).toEqual({ ctx });
     const { state: noAbout } = applyOperations(state, [{ type: 'page.remove', pageId: about, replacementPageId: home }]);
-    expect(continueContext(user('u', ctx), noAbout, 1280)).toEqual({ ctx: { ...ctx, pageId: home, pageTitle: state.pages[home].title } });
+    expect(continueContext(user('u', ctx), noAbout)).toEqual({ ctx: { ...ctx, pageId: home, pageTitle: state.pages[home].title } });
     const gone = structuredClone(state) as ProjectState;
     delete gone.components[hero];
-    expect(continueContext(user('u', ctx), gone, 1280)).toEqual({
+    expect(continueContext(user('u', ctx), gone)).toEqual({
       error: 'Split hero is no longer in the site. Choose what to change, then send "Continue".'
     });
     // Saved before requests named their component: its selection inside it still carries on, page or not.
@@ -467,17 +467,17 @@ describe('trying a request about a component again (#191)', () => {
       selectionLabel: 'Heading',
       viewport: 1280
     };
-    expect(continueContext(user('u', older), noAbout, 1280)).toEqual({
+    expect(continueContext(user('u', older), noAbout)).toEqual({
       ctx: { ...older, pageId: home, pageTitle: state.pages[home].title }
     });
     // Still checked like any other: a selected node that has gone, an image no longer in Assets.
     const { state: noHeading } = applyOperations(state, [
       { type: 'node.remove', owner: { kind: 'component', id: hero }, nodeId: 'heading' }
     ]);
-    expect(continueContext(user('u', { ...ctx, selection: older.selection, selectionLabel: 'Heading' }), noHeading, 1280)).toEqual({
+    expect(continueContext(user('u', { ...ctx, selection: older.selection, selectionLabel: 'Heading' }), noHeading)).toEqual({
       error: 'Heading is no longer in the site. Choose what to change, then send "Continue".'
     });
-    expect(continueContext(user('u', { ...ctx, assetIds: ['a_missing'] }), state, 1280)).toMatchObject({
+    expect(continueContext(user('u', { ...ctx, assetIds: ['a_missing'] }), state)).toMatchObject({
       error: expect.stringMatching(/no longer in Assets/)
     });
   });
@@ -742,7 +742,7 @@ describe('the composer on a page: selection, this page or the whole site (#513)'
       missing: 'About'
     });
     // Continue carries the scope it was sent with.
-    expect(continueContext(user('u', { ...base, scope: 'page' }), state, 1280)).toEqual({ ctx: { ...base, scope: 'page' } });
+    expect(continueContext(user('u', { ...base, scope: 'page' }), state)).toEqual({ ctx: { ...base, scope: 'page' } });
   });
 });
 
@@ -883,7 +883,7 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     // Carried on with the home page gone, it goes on from the home page there is now.
     const moved = structuredClone(withTerm);
     const ctx = { ...homeCtx, pageId: 'pg_gone', seo: materials };
-    const carried = continueContext({ id: 'u', role: 'user', text: 'Go on', time: '', context: ctx }, moved, 1280);
+    const carried = continueContext({ id: 'u', role: 'user', text: 'Go on', time: '', context: ctx }, moved);
     expect(carried).toMatchObject({ ctx: { pageId: moved.site.homePageId, scope: 'site', seo: materials } });
   });
 
@@ -980,23 +980,23 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       definitionMode: null,
       missing: null
     });
-    expect(continueContext(user('u', ctx), state, 1280)).toEqual({ ctx });
+    expect(continueContext(user('u', ctx), state)).toEqual({ ctx });
     // The page the writer covered may go; the post goes on.
     const noHome = { ...ctx, pageId: 'pg_gone' };
-    expect(continueContext(user('u', noHome), state, 1280)).toMatchObject({ ctx: { pageId: home, post: { entryId: 'en_spring' } } });
+    expect(continueContext(user('u', noHome), state)).toMatchObject({ ctx: { pageId: home, post: { entryId: 'en_spring' } } });
     const gone = structuredClone(state);
     delete gone.collections.posts.entries.en_spring;
     expect(retryView(gone, ctx, { pageId: home, definitionMode: null })).toMatchObject({
       post: null,
       missing: 'The post “Spring open studio”'
     });
-    expect(continueContext(user('u', ctx), gone, 1280)).toEqual({
+    expect(continueContext(user('u', ctx), gone)).toEqual({
       error: 'The post “Spring open studio” is no longer in the site. Open a post, then send "Continue".'
     });
     expect(
-      continueContext(user('u', { ...ctx, post: { collectionId: 'posts', entryId: 7 } } as unknown as ChatContext), state, 1280)
+      continueContext(user('u', { ...ctx, post: { collectionId: 'posts', entryId: 7 } } as unknown as ChatContext), state)
     ).toMatchObject({ error: expect.stringMatching(/^That post is no longer in the site/) });
-    expect(continueContext(user('u', { ...ctx, post: { ...post, title: 3 } } as unknown as ChatContext), state, 1280)).toMatchObject({
+    expect(continueContext(user('u', { ...ctx, post: { ...post, title: 3 } } as unknown as ChatContext), state)).toMatchObject({
       error: expect.stringMatching(/^That post/)
     });
     // One read back damaged is still a post's request, never one about the page under the writer.
@@ -1080,17 +1080,17 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     const badNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: 7 } } as unknown as ChatContext;
     const nullNoun = { ...legacyProject, post: { ...legacyProject.post!, noun: null } } as unknown as ChatContext;
     expect(targetOf(badNoun, state)).toBe('Project “River book”');
-    expect(continueContext(user('u', badNoun), state, 1280)).toMatchObject({
+    expect(continueContext(user('u', badNoun), state)).toMatchObject({
       ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } }
     });
-    expect(continueContext(user('u', nullNoun), state, 1280)).toMatchObject({
+    expect(continueContext(user('u', nullNoun), state)).toMatchObject({
       ctx: { post: { collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' } }
     });
     expect(retryView(state, badNoun, { pageId: home, definitionMode: null })).toMatchObject({
       post: { collectionId: 'projects', entryId: 'en_river' },
       missing: null
     });
-    expect(continueContext(user('u', projectCtx), state, 1280)).toEqual({ ctx: projectCtx });
+    expect(continueContext(user('u', projectCtx), state)).toEqual({ ctx: projectCtx });
     expect(
       retryView(state, { ...legacyProject, post: null } as unknown as ChatContext, { pageId: home, definitionMode: null })
     ).toMatchObject({ post: null, missing: 'The entry' });
@@ -1106,14 +1106,14 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       post: null,
       missing: 'The project “River book”'
     });
-    expect(continueContext(user('u', projectCtx), deleted, 1280)).toEqual({
+    expect(continueContext(user('u', projectCtx), deleted)).toEqual({
       error: 'The project “River book” is no longer in the site. Open a project, then send "Continue".'
     });
     expect(retryView(deleted, rdCtx, { pageId: home, definitionMode: null })).toMatchObject({
       post: null,
       missing: 'The R&D project “North poster”'
     });
-    expect(continueContext(user('u', rdCtx), deleted, 1280)).toEqual({
+    expect(continueContext(user('u', rdCtx), deleted)).toEqual({
       error: 'The R&D project “North poster” is no longer in the site. Open an R&D project, then send "Continue".'
     });
     const recordGone = structuredClone(state);
@@ -1122,7 +1122,7 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
       post: null,
       missing: 'The entry “Alpha record”'
     });
-    expect(continueContext(user('u', recordCtx), recordGone, 1280)).toEqual({
+    expect(continueContext(user('u', recordCtx), recordGone)).toEqual({
       error: 'The entry “Alpha record” is no longer in the site. Open an entry, then send "Continue".'
     });
   });
@@ -1227,8 +1227,8 @@ describe('the composer with a collection layout open on the canvas (#679)', () =
       definitionMode: null,
       missing: null
     });
-    expect(continueContext(user('u', ctx), state, 1280)).toEqual({ ctx });
-    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone' }), state, 1280)).toMatchObject({
+    expect(continueContext(user('u', ctx), state)).toEqual({ ctx });
+    expect(continueContext(user('u', { ...ctx, pageId: 'pg_gone' }), state)).toMatchObject({
       ctx: { pageId: home, template: { collectionId: 'team' } }
     });
     const gone = structuredClone(state);
@@ -1245,7 +1245,7 @@ describe('the composer with a collection layout open on the canvas (#679)', () =
       template: { collectionId: 'team', entryId: null, archive: true },
       missing: null
     });
-    expect(continueContext(user('u', index), state, 1280)).toEqual({ ctx: index });
+    expect(continueContext(user('u', index), state)).toEqual({ ctx: index });
     const noIndex = applyOperations(state, [
       { type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: false } }
     ]).state;
@@ -1253,10 +1253,10 @@ describe('the composer with a collection layout open on the canvas (#679)', () =
       template: null,
       missing: 'The Team index layout'
     });
-    expect(continueContext(user('u', index), noIndex, 1280)).toMatchObject({
+    expect(continueContext(user('u', index), noIndex)).toMatchObject({
       error: expect.stringMatching(/^The Team index layout is no longer in the site/)
     });
-    expect(continueContext(user('u', ctx), gone, 1280)).toEqual({
+    expect(continueContext(user('u', ctx), gone)).toEqual({
       error: 'The Team layout is no longer in the site. Open a layout or page, then send "Continue".'
     });
   });

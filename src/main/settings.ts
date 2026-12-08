@@ -533,8 +533,8 @@ function listedFolderGone(dir: string): boolean {
 
 /**
  * Whether a project just opened is the one a recent entry listed (#217), by the project ID the entry remembers. An
- * entry listed before IDs were kept can never be told apart from another project of its name (a project's folder is
- * named after it), so nothing replaces it: it stays until it is removed.
+ * entry without one (a hand-edited row) can never be told apart from another project of its name (a project's folder
+ * is named after it), so nothing replaces it: it stays until it is removed.
  */
 function sameProject(old: RecentProject, opened: RecentProject): boolean {
   return typeof old.projectId === 'string' && old.projectId !== '' && old.projectId === opened.projectId;
@@ -589,9 +589,8 @@ export async function addRecent(dir: string, name: string, projectId: string, re
   let rest = s.recents.filter((r) => !same.includes(r));
   const folderId = folderIdentity(dir);
   const entry: RecentEntry = { dir, name, openedAt: new Date().toISOString(), projectId, ...(folderId ? { folderId } : {}) };
-  // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it. An
-  // entry listed before IDs were kept cannot be told apart, so its pin is kept.
-  let pinned = same.some((r) => r.pinned === true && (typeof r.projectId !== 'string' || r.projectId === '' || r.projectId === projectId));
+  // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it.
+  let pinned = same.some((r) => r.pinned === true && r.projectId === projectId);
   let old = replaces === undefined ? undefined : rest.find((r) => r.dir === replaces);
   // Listed already, this folder is the missing entry's only when it is the very folder that entry was listed with.
   const itsOwn = same.length === 0 || (folderId !== undefined && old?.folderId === folderId);

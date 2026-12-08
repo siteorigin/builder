@@ -12,27 +12,6 @@ export type TurnHistory = {
 /** Applied: the change is in the site. Undone: it is not. Unknown: History has no record of the turn's step. */
 export type TurnStanding = 'applied' | 'undone' | 'unknown';
 
-/** What earlier versions appended to a turn's summary when it was undone from chat. */
-const UNDONE_MARK = ' (Undone.)';
-
-/**
- * A result as the assistant gave it. Earlier versions recorded Undo turn by appending "(Undone.)" to the summary and
- * clearing canUndo, which no Redo ever took back (issue 276). Read back, that is the original summary, a turn that
- * did change the site, and `undoneOnce`: it was undone at least once, whatever it is now. Nothing is rewritten. The
- * mark was only ever added to the summary, so one the turn's own `text` says too is the assistant's words.
- */
-export function resultAsSaid(r: TurnResult, text?: string): { result: TurnResult; undoneOnce: boolean } {
-  if (
-    r.status !== 'completed' ||
-    r.canUndo !== false ||
-    typeof r.summary !== 'string' ||
-    !r.summary.endsWith(UNDONE_MARK) ||
-    (!!text && text === r.summary)
-  )
-    return { result: r, undoneOnce: false };
-  return { result: { ...r, summary: r.summary.slice(0, -UNDONE_MARK.length), canUndo: true }, undoneOnce: true };
-}
-
 /**
  * Where a run's step stands: from History's step while it holds one, else from what it noted when letting it go. A
  * later step that took the run back on its own (issue 164) leaves it undone while that step is applied.
@@ -64,17 +43,12 @@ export interface TurnState {
   standing: TurnStanding;
   /** Applied, but some of its changes were undone on their own since (#4549): not all of it is in the site. */
   partlyUndone: boolean;
-  /**
-   * Undone once, by what an earlier version recorded, and History no longer shows whether it was redone since: the
-   * turn is not called either applied or undone.
-   */
-  undoneEarlier: boolean;
 }
 
 /** An assistant turn's result as it was said, and where its change stands in the site now. */
-export function turnState(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, history: TurnHistory | null | undefined): TurnState | null {
+export function turnState(m: Pick<ChatMessage, 'runId' | 'result'>, history: TurnHistory | null | undefined): TurnState | null {
   if (!m.result) return null;
-  const { result, undoneOnce } = resultAsSaid(m.result, m.text);
+  const result = m.result;
   const standing = result.canUndo ? runStanding(m.runId, history) : 'unknown';
   // Some of it taken back by a step History still holds, or by one it let go (#4549).
   const partlyUndone =
@@ -85,7 +59,7 @@ export function turnState(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, his
         Object.hasOwn(history.droppedRuns, m.runId) &&
         history.droppedRuns[m.runId] === 'partly' &&
         !history.entries.some((e) => e.runId === m.runId)));
-  return { result, standing, partlyUndone, undoneEarlier: undoneOnce && standing === 'unknown' };
+  return { result, standing, partlyUndone };
 }
 
 /**

@@ -305,10 +305,9 @@ export function sameDestination(q: Pick<QueuedMessage, 'recipient'>, now: Queued
  */
 export function queuedContext(
   q: Pick<QueuedMessage, 'id' | 'text' | 'context'>,
-  state: ProjectState,
-  viewport: number
+  state: ProjectState
 ): { ctx: ChatContext } | { error: string } {
-  return continueContext({ id: q.id, role: 'user', text: q.text, time: '', context: q.context }, state, viewport, 'edit it and send it');
+  return continueContext({ id: q.id, role: 'user', text: q.text, time: '', context: q.context }, state, 'edit it and send it');
 }
 
 /** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */

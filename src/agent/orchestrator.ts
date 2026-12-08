@@ -2467,16 +2467,14 @@ export class Orchestrator extends ConversationStore {
             r?.incomplete && r.canUndo && r.changes.length && turn?.standing === 'applied' && !turn.partlyUndone
               ? ` Changes made so far: ${r.changes.map((c) => c.label).join('; ')}.`
               : '';
-          const unsure = !!r?.incomplete && r.canUndo && turn?.standing === 'unknown' && !turn.undoneEarlier;
+          const unsure = !!r?.incomplete && r.canUndo && turn?.standing === 'unknown';
           const standing = undone
             ? ' These changes were undone afterwards.'
             : turn?.partlyUndone
               ? ' Some of these changes were undone afterwards, and the rest kept.'
-              : turn?.undoneEarlier
-                ? ' These changes were undone afterwards, and may have been redone since.'
-                : unsure
-                  ? ' Whether these changes are still in the site is not known.'
-                  : '';
+              : unsure
+                ? ' Whether these changes are still in the site is not known.'
+                : '';
           const summary = turn ? summaryNow(turn) : '';
           const said = summary || h.text ? (summary || h.text) + done + standing : '';
           const text = [said, ...unanswered].filter(Boolean).join(' ');

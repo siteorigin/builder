@@ -12,8 +12,6 @@ export const NEW_CONVERSATION = 'New conversation';
 export const TITLE_MAX = 80;
 /** How much of the first request an unnamed conversation's title shows. */
 const AUTO_TITLE_CHARS = 60;
-/** The cut the first versions made: the first request's first 60 UTF-16 units, often mid-word. */
-const LEGACY_TITLE_CHARS = 60;
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -79,17 +77,9 @@ export function changesOf(messages: ChatMessage[]): string[] {
   return out;
 }
 
-/**
- * The title a stored conversation goes by. One the author named keeps that name. An unnamed one stored with the old
- * mid-word cut of its first request is shown with that request cut at a word instead, so every list reads the same.
- */
-export function storedTitle(c: Pick<Conversation, 'title' | 'named' | 'messages'>): string {
-  const title = typeof c.title === 'string' ? c.title : '';
-  if (c.named) return title || NEW_CONVERSATION;
-  const first = promptsOf(Array.isArray(c.messages) ? c.messages : [])[0];
-  if (first !== undefined && (!title || title === NEW_CONVERSATION || title === first.trim().slice(0, LEGACY_TITLE_CHARS)))
-    return autoTitle(plainMentions(first));
-  return title || NEW_CONVERSATION;
+/** The title a stored conversation goes by: the one it was saved with (named by the author or by its first request). */
+export function storedTitle(c: Pick<Conversation, 'title'>): string {
+  return (typeof c.title === 'string' && c.title) || NEW_CONVERSATION;
 }
 
 /** When a conversation was last added to: its newest message, or when it was started. */

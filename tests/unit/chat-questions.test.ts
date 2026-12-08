@@ -58,10 +58,6 @@ describe('the question the composer answers', () => {
         'awaiting-input'
       )
     ).toBeNull();
-    // A question stored by an earlier version has no ID, so nothing can answer it.
-    expect(
-      waitingQuestion(conv(turn({ questions: undefined, question: { text: 'Which tone?', choices: [] } })), 'run_1', 'awaiting-input')
-    ).toBeNull();
     expect(waitingQuestion(null, 'run_1', 'awaiting-input')).toBeNull();
   });
 
@@ -159,9 +155,9 @@ describe('a turn shows every question it asked', () => {
     expect(shownQuestions(m, null).map((q) => q.text)).toEqual(['Kept?']);
   });
 
-  it('shows a question stored by an earlier version', () => {
-    const m = turn({ questions: undefined, question: { text: 'Which tone?', choices: ['Calm'], answered: 'Calm' } });
-    expect(shownQuestions(m, null)).toEqual([{ text: 'Which tone?', choices: ['Calm'], answered: 'Calm', key: 'm_a:0', index: 0 }]);
+  it('reads no question from a singular `question` field: a turn keeps its questions in `questions` (#4312)', () => {
+    const m = turn({ questions: undefined, question: { text: 'Which tone?', choices: ['Calm'], answered: 'Calm' } } as never);
+    expect(shownQuestions(m, null)).toEqual([]);
   });
 });
 

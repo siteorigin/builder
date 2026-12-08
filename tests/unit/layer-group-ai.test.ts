@@ -483,11 +483,11 @@ describe('the composer and the requests it sends about layers selected together 
   it('carries on only while every one of them is there', () => {
     const user = (context: ChatContext) =>
       ({ id: 'm1', role: 'user', text: 'Rename these', context, createdAt: 0 }) as unknown as ChatMessage;
-    expect(continueContext(user(groupCtx(state)), state, 1280)).toMatchObject({ ctx: { additionalSelections: [ref(a), ref(d)] } });
+    expect(continueContext(user(groupCtx(state)), state)).toMatchObject({ ctx: { additionalSelections: [ref(a), ref(d)] } });
     const lost = { error: expect.stringContaining('One of the selected layers is no longer where it was') };
-    expect(continueContext(user(groupCtx(state, { additionalSelections: [ref('n_gone')] })), state, 1280)).toMatchObject(lost);
+    expect(continueContext(user(groupCtx(state, { additionalSelections: [ref('n_gone')] })), state)).toMatchObject(lost);
     const moved = boxed(state);
-    expect(continueContext(user(groupCtx(moved, { additionalSelections: [ref('n_kid')] })), moved, 1280)).toMatchObject(lost);
+    expect(continueContext(user(groupCtx(moved, { additionalSelections: [ref('n_kid')] })), moved)).toMatchObject(lost);
   });
 });
 
