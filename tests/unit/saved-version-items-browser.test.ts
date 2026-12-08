@@ -43,7 +43,11 @@ const ENTRY = [
 const BRIDGE = `
   window.calls = [];
   const project = {
-    reviewVersion: async (id) => (window.calls.push(['review', id]), { ok: true, review: window.review }),
+    reviewVersion: async (id) => {
+      window.calls.push(['review', id]);
+      if (window.holdReview) await new Promise((r) => (window.releaseReview = r));
+      return { ok: true, review: window.review };
+    },
     restoreVersionItem: async (id, revision, target, key) => {
       window.calls.push(['restore', id, revision, target, key]);
       if (window.hold) await new Promise((r) => (window.release = r));
@@ -101,7 +105,7 @@ const HASH = 'b'.repeat(64);
 const items: VersionReviewItem[] = [
   {
     kind: 'page',
-    path: 'siteorigin/pages/p_about.json',
+    path: 'siteorigin/pages/pg_about.json',
     title: 'About',
     detail: '/about/',
     status: 'changed',
@@ -110,7 +114,7 @@ const items: VersionReviewItem[] = [
   },
   {
     kind: 'entry',
-    path: 'siteorigin/collections/posts/entries/en_w.json',
+    path: 'siteorigin/collections/posts/entries/en_winter.json',
     title: 'Winter workshop',
     detail: 'Posts',
     status: 'back',
@@ -119,7 +123,7 @@ const items: VersionReviewItem[] = [
   },
   {
     kind: 'entry',
-    path: 'siteorigin/collections/news/entries/en_n.json',
+    path: 'siteorigin/collections/news/entries/en_oldnews.json',
     title: 'Old news',
     detail: 'News',
     status: 'back',
@@ -135,6 +139,15 @@ const items: VersionReviewItem[] = [
     status: 'changed',
     current: HASH,
     design: false
+  },
+  {
+    kind: 'media',
+    path: 'static/fonts/brand.woff2',
+    title: 'brand.woff2',
+    detail: 'static/fonts',
+    status: 'back',
+    current: null,
+    design: true
   }
 ];
 const review: VersionReview = {
@@ -151,7 +164,7 @@ const review: VersionReview = {
   authors: false,
   other: false,
   documents: true,
-  files: ['static/assets/logo.png'],
+  files: ['static/assets/logo.png', 'static/fonts/brand.woff2'],
   replaced: ['static/assets/logo.png'],
   left: [],
   others: [],
@@ -213,24 +226,31 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await open();
     expect(await section().getByRole('heading').textContent()).toBe('Restore one at a time');
     const text = await rows().evaluateAll((li) =>
-      li.map((l) => [
-        l.querySelector('.badge')?.textContent,
-        l.querySelector('.version-item-title')?.textContent,
-        l.querySelector('.version-item-place')?.textContent,
-        l.querySelector('.version-item-why')?.textContent ?? null
-      ])
+      li.map((el) => {
+        const l = el as HTMLElement;
+        return [
+          l.querySelector('.badge')?.textContent,
+          l.querySelector('.version-item-title')?.textContent,
+          l.querySelector('.version-item-place')?.textContent,
+          l.querySelector('.version-item-why')?.textContent ?? null
+        ];
+      })
     );
     expect(text).toEqual([
       ['Changed', 'About', 'Page at /about/', null],
       ['Deleted', 'Winter workshop', 'Entry in Posts', null],
       ['Deleted', 'Old news', 'Entry in News', items[2].problem],
-      ['Changed', 'logo.png', 'File in static/assets', null]
+      ['Changed', 'logo.png', 'File in static/assets', null],
+      ['Missing', 'brand.woff2', 'File in static/fonts', null]
     ]);
     // Each Restore names its item; one that can't go back on its own offers nothing.
     expect(await button('Restore page “About”').isEnabled()).toBe(true);
     expect(await button('Restore entry “Winter workshop”').isEnabled()).toBe(true);
     expect(await button('Restore entry “Old news”').isDisabled()).toBe(true);
     expect(await button('Restore file logo.png').isEnabled()).toBe(true);
+    // Where it is is read with its button.
+    expect(await button('Restore file logo.png').getAttribute('aria-describedby')).toBe('version-item-3-place');
+    expect(await button('Restore entry “Old news”').getAttribute('aria-describedby')).toBe('version-item-2-place version-item-2-why');
     // Restore this version is still the whole site's.
     expect(await page.getByTestId('restore-version').isEnabled()).toBe(true);
   });
@@ -266,6 +286,60 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
   });
 
+  it('puts back a missing file without asking, and holds Restore until the review has caught up', async () => {
+    await open();
+    await run('window.holdReview = true');
+    await run('window.restored = { ok: true, revision: 1 }');
+    await button('Restore file brand.woff2').click();
+    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/fonts/brand.woff2', current: null }, 'w1']]);
+    expect(await run('window.question()')).toBeNull();
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
+    // The rows shown are from before the restore until the review lands: nothing can be restored from them meanwhile.
+    expect(await button('Restore page “About”').isDisabled()).toBe(true);
+    expect(await page.getByTestId('restore-version').isDisabled()).toBe(true);
+    await run('window.review = { ...window.review, items: window.review.items.slice(0, 4) }');
+    await run('window.releaseReview()');
+    await expect.poll(() => button('Restore page “About”').isEnabled()).toBe(true);
+    expect(await rows().count()).toBe(4);
+  });
+
+  it('still replaces the file once agreed when the review was brought up to date while it asked', async () => {
+    await open();
+    await button('Restore file logo.png').click();
+    await expect.poll(() => run('window.question()')).toBe('Replace this file?');
+    // The site moved on while the question was open: the review is brought up to date in place.
+    await run('window.review = { ...window.review, revision: 2 }');
+    await run('window.bump(2)');
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
+    expect(await run('window.question()')).toBe('Replace this file?');
+    await run('window.restored = { ok: true, revision: 2 }');
+    await run('window.answer(true)');
+    // Sent as the review it was asked from saw it: the main process says if that has changed since.
+    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true }, 'w1']]);
+  });
+
+  it('takes the question back when the review gives way to the version’s pages', async () => {
+    await open();
+    await button('Restore file logo.png').click();
+    await expect.poll(() => run('window.question()')).toBe('Replace this file?');
+    await run(`document.querySelector('[data-testid="review-view"]').click()`);
+    await expect.poll(() => run('window.question()')).toBeNull();
+    expect(await restores()).toEqual([]);
+  });
+
+  it('offers its items beside a problem that keeps the whole version from going back', async () => {
+    await open();
+    await run(
+      `window.review = { ...window.review, problem: 'The code for “Hero” in “Before launch” has problems, so it can’t be restored.' }`
+    );
+    await page.getByRole('button', { name: 'All saved versions' }).click();
+    await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
+    await rows().first().waitFor();
+    await expect(page.getByTestId('version-review').textContent()).resolves.toContain('has problems, so it can’t be restored');
+    expect(await page.getByTestId('restore-version').isDisabled()).toBe(true);
+    expect(await button('Restore page “About”').isEnabled()).toBe(true);
+  });
+
   it('reviews again when the item changed since, and holds every Restore while one runs or the AI works', async () => {
     await open();
     await run('window.hold = true');
@@ -294,5 +368,8 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await expect.poll(() => button('Restore page “About”').isDisabled()).toBe(true);
     expect(await rows().first().locator('.version-item-why').textContent()).toMatch(/^Part of the site’s design\. Content mode protects/);
     expect(await button('Restore entry “Winter workshop”').isEnabled()).toBe(true);
+    // A file is held for what it is, not for being a file: the font is the design's, the picture isn't.
+    expect(await button('Restore file brand.woff2').isDisabled()).toBe(true);
+    expect(await button('Restore file logo.png').isEnabled()).toBe(true);
   });
 });

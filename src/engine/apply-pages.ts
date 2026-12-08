@@ -385,7 +385,7 @@ export function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: Appl
  * now, because kept addresses name the page). An address no export delivered for the page was never given to anyone:
  * correcting it leaves nothing behind.
  */
-function movePages(state: ProjectState, moves: RouteMove[], atStart?: ReadonlySet<string>) {
+export function movePages(state: ProjectState, moves: RouteMove[], atStart?: ReadonlySet<string>) {
   for (const m of moves) state.pages[m.pageId].route = m.to;
   for (const m of moves) if (!isDraftPage(state, state.pages[m.pageId])) claimRoute(state, m.to);
   const used = new Set(Object.values(state.pages).map((p) => p.route.toLowerCase()));

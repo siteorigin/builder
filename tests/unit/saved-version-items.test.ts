@@ -378,6 +378,91 @@ describe('restoring one item of a saved version (#4619)', () => {
       message: expect.stringMatching(/changes the site’s design\. Content mode protects/)
     });
     expect(readFileSync(join(dir, 'static/brand/mark.svg'), 'utf8')).toBe('<svg>new</svg>');
+    // Missing now, putting it back changes the design all the same.
+    rmSync(join(dir, 'static/brand/mark.svg'));
+    const again = await ok(s.reviewVersion(saved.id!));
+    const gone = item(again.review, 'static/brand/mark.svg')!;
+    expect(gone).toMatchObject({ status: 'back', current: null, design: true });
+    expect(await s.restoreVersionItem(saved.id!, again.review!.revision, gone)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/changes the site’s design\. Content mode protects/)
+    });
+  });
+
+  both('takes back the address a page left, kept working for it since, when it goes back there', async () => {
+    const { s } = await make();
+    await edit(s, 'Pricing', { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' });
+    const saved = await ok(s.saveVersion('V1'));
+    await edit(
+      s,
+      'Move pricing',
+      { type: 'page.update', pageId: 'pg_pricing', route: '/plans/' },
+      { type: 'redirect.add', from: '/pricing/', pageId: 'pg_pricing' }
+    );
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    await ok(s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath('pg_pricing'))!));
+    expect(s.state.pages.pg_pricing.route).toBe('/pricing/');
+    expect((s.state.site.redirects ?? []).map((r) => r.from)).not.toContain('/pricing/');
+  });
+
+  both('refuses an edit made outside the app and not loaded yet, even one that already holds the version’s page', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const file = join(dir, pagePath(home));
+    const saved = await ok(s.saveVersion('V1'));
+    const was = readFileSync(file, 'utf8');
+    await edit(s, 'Rename home', { type: 'page.update', pageId: home, title: 'Second title' });
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    const row = item(review, pagePath(home))!;
+    // What the restore would write, there already: put there outside the app, and the editor still shows the edit.
+    writeFileSync(file, was);
+    expect(await s.restoreVersionItem(saved.id!, review!.revision, row)).toMatchObject({
+      ok: false,
+      stale: true,
+      message: expect.stringMatching(/changed outside the app/)
+    });
+    expect(s.historyInfo().undoLabel).toBe('Rename home');
+  });
+
+  both('still offers its pages and files one at a time when the whole version can’t go back', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    const a = picture(dir, 'photo');
+    await edit(s, 'Import photo', { type: 'asset.add', asset: { id: 'a_photo', ...a.asset } });
+    const saved = await ok(s.saveVersion('V1'));
+    await edit(s, 'Rename home', { type: 'page.update', pageId: home, title: 'Second title' });
+    // A folder where one of its files was: the whole version can't put that back, but the rest can go on its own.
+    rmSync(join(dir, a.files[1]));
+    mkdirSync(join(dir, a.files[1]));
+    writeFileSync(join(dir, a.files[2]), 'edited elsewhere');
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review!.problem).toMatch(/is not a file/);
+    expect(review!.items.map((i) => i.path)).toEqual([pagePath(home), a.files[2]]);
+    await ok(s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath(home))!));
+    expect(s.state.pages[home].title).not.toBe('Second title');
+  });
+
+  both('replaces nothing when the file changed while it was being kept, even back to what the review saw', async () => {
+    const { dir, s } = await make();
+    const a = picture(dir, 'photo');
+    await edit(s, 'Import photo', { type: 'asset.add', asset: { id: 'a_photo', ...a.asset } });
+    const saved = await ok(s.saveVersion('V1'));
+    const file = join(dir, a.files[2]);
+    writeFileSync(file, 'B');
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    const row = item(review, a.files[2])!;
+    // C while the site is kept first, then B again before the write: the copy kept would be C, and B lost.
+    const host = s as unknown as { captureAuto: (...args: unknown[]) => Promise<SavedVersion> };
+    const capture = host.captureAuto.bind(s);
+    host.captureAuto = async (...args) => {
+      writeFileSync(file, 'C');
+      const kept = await capture(...args);
+      writeFileSync(file, 'B');
+      return kept;
+    };
+    expect(await s.restoreVersionItem(saved.id!, review!.revision, { ...row, replace: true })).toMatchObject({ ok: false, stale: true });
+    expect(readFileSync(file, 'utf8')).toBe('B');
+    expect(names(s)).toEqual(['V1']);
   });
 
   it('refuses every item in a project open read-only', async () => {

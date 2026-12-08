@@ -96,6 +96,8 @@ export function SavedVersionsPanel({
   const setBusy = (b: boolean) => (setBusyState(b), onBusy(b));
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ version: SavedVersionInfo; review: VersionReview | null } | null>(null);
+  const shownNow = useRef(open);
+  shownNow.current = open;
   // A version whose pages are being looked at as they were saved (#4062), in place of the list and of any review.
   const [viewing, setViewing] = useState<SavedVersionInfo | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -115,8 +117,9 @@ export function SavedVersionsPanel({
   const [restoringItem, setRestoringItem] = useState<string | null>(null);
   // Held the moment a restore starts, so a second click before the render that disables the buttons restores nothing.
   const restoringNow = useRef(false);
-  // The question asked before replacing a file, taken back unanswered once its review has gone.
-  const replacing = useRef<string | null>(null);
+  // The question asked before replacing a file, and the version under review it is about: taken back unanswered once
+  // that review is no longer shown.
+  const replacing = useRef<{ key: string; version: string } | null>(null);
   const lock = historyLock(snap, 'versions', runStatus);
   const readOnly = snap?.readOnly?.reason ?? null;
   // Saving and restoring wait for the AI; renaming and deleting a version change only the versions, as deleting always has.
@@ -186,6 +189,7 @@ export function SavedVersionsPanel({
       setOpen({ version, review: null });
       setReviewSaid('Checking what restoring it changes.');
       setError(note);
+      setRefreshFailed(null);
     }
     // A change that could not be saved would leave the review comparing with something other than the screen.
     const problem = await settled();
@@ -275,19 +279,21 @@ export function SavedVersionsPanel({
     const key = getState().snapshot?.workspaceKey;
     if (!key || !open?.review || busy || blocked || restoringNow.current) return;
     const { version, review: seen } = open;
-    const ask = asked.current;
+    // Still this project, with this version's review shown: the author may have gone back, or on to another review,
+    // while asked or while it ran (brought up to date in place, it is still the one; the restore says if it changed).
+    const here = () => getState().snapshot?.workspaceKey === key && shownNow.current?.version.id === version.id;
     restoringNow.current = true;
     try {
       let replace = false;
       if (item.kind === 'media' && item.current !== null) {
         const question = `restore-item:${version.id}:${item.path}`;
-        replacing.current = question;
+        replacing.current = { key: question, version: version.id };
         const yes = await confirmDialog({
           title: 'Replace this file?',
           body: `The file in the project folder now is different from the one in “${version.name}”.`,
           subject: item.path,
           details: [
-            { kind: 'keep', text: 'The file there now is saved first as a version of its own, so you can restore it from there.' },
+            { kind: 'keep', text: 'Your site is saved first as a version with the file there now, so you can restore the file from it.' },
             { kind: 'note', text: 'Undo doesn’t bring back a replaced file.' }
           ],
           confirmLabel: 'Replace file',
@@ -295,30 +301,33 @@ export function SavedVersionsPanel({
           icon: 'replace',
           key: question
         });
-        if (replacing.current === question) replacing.current = null;
-        // Gone on to another review, or another project, meanwhile: nothing is restored.
-        if (!yes || getState().snapshot?.workspaceKey !== key || ask !== asked.current) return;
+        if (replacing.current?.key === question) replacing.current = null;
+        if (!yes || !here()) return;
         replace = true;
       }
       setBusy(true);
       setRestoringItem(item.path);
       setError(null);
       const problem = await settled();
-      if (getState().snapshot?.workspaceKey !== key) return;
+      if (!here()) return;
       const r: RestoreVersionItemResult = problem
         ? { ok: false, message: problem }
         : await api.project
             .restoreVersionItem(version.id, seen.revision, { path: item.path, current: item.current, ...(replace ? { replace } : {}) }, key)
             .catch((err: Error) => ({ ok: false, message: err.message }));
-      if (getState().snapshot?.workspaceKey !== key) return;
+      if (!here()) return;
       // The item changed since the review (a field still being typed in landed, say): show what restoring does now.
-      if (r.stale) return void review(version, r.message ?? null);
+      if (r.stale) return void (await review(version, r.message ?? null));
       if (!r.ok) return setError(r.message ?? 'That could not be restored.');
       if (r.unchanged) toast(`“${item.title}” already matches “${version.name}”.`, 'info');
       else if (item.kind === 'media')
         toast(
-          `Restored ${item.title} from “${version.name}”.${r.backup ? ' The file it replaced is kept in Saved versions.' : ''}`,
-          'success'
+          [
+            `Restored ${item.title} from “${version.name}”.`,
+            ...(r.backup ? ['The file it replaced is kept in Saved versions.'] : []),
+            ...(r.message ? [r.message] : [])
+          ].join(' '),
+          r.message ? 'info' : 'success'
         );
       else
         toast(
@@ -326,23 +335,25 @@ export function SavedVersionsPanel({
           'success',
           r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision ?? 0, workspaceKey: key }) : undefined
         );
-      // The documents' new revision brings the review up to date by itself; a file put back changes none of them.
-      if (!r.entryId && ask === asked.current) void review(version, null, true);
-      // The row's button was disabled while restoring, which drops focus: the review's heading takes it.
-      requestAnimationFrame(() => (!document.activeElement || document.activeElement === document.body) && heading.current?.focus());
+      // The documents' new revision brings the review up to date by itself; a file put back changes none of them, so it
+      // is brought up to date here, and Restore waits for it.
+      if (!r.entryId) await review(version, null, true);
     } finally {
       restoringNow.current = false;
       setRestoringItem(null);
       setBusy(false);
+      // The row's button was disabled while restoring, which drops focus: the review's heading takes it.
+      if (here())
+        requestAnimationFrame(() => (!document.activeElement || document.activeElement === document.body) && heading.current?.focus());
     }
   };
-  // A question about replacing a file is taken back once its review is no longer shown.
+  // A question about replacing a file is taken back once its review is no longer the one shown.
   useEffect(() => {
-    if (replacing.current && !open) withdrawConfirm(replacing.current);
-  }, [open]);
+    if (replacing.current && replacing.current.version !== open?.version.id) withdrawConfirm(replacing.current.key);
+  }, [open?.version.id]);
   useEffect(
     () => () => {
-      if (replacing.current) withdrawConfirm(replacing.current);
+      if (replacing.current) withdrawConfirm(replacing.current.key);
     },
     []
   );
@@ -489,10 +500,21 @@ export function SavedVersionsPanel({
   // The site moved on since this review was worked out: Restore waits for the review to catch up, so what it says is what
   // restoring does.
   const stale = !!r && revision !== undefined && revision > r.revision;
-  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode && !stale;
+  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode && !stale && !refreshFailed;
   // A failure is said as one; a state that only holds things up (the AI working, read-only) is said as that.
   // Each keeps its own note: an earlier failure never takes the place of the reason the form is held now.
   const failure = error ?? info?.problem ?? null;
+  // What it can put back one at a time, whether or not the whole of it can go back.
+  const items = open && r && r.restorable.length > 0 && (
+    <VersionItems
+      items={r.restorable}
+      versionName={open.version.name}
+      restoring={restoringItem}
+      held={!!blocked || busy || stale || !!refreshFailed}
+      contentMode={contentMode}
+      onRestore={(item) => void restoreItem(item)}
+    />
+  );
   const note = (
     <>
       {active && <BlockedStatus block={lock} lifted="You can save or restore a version now." />}
@@ -588,8 +610,8 @@ export function SavedVersionsPanel({
             </p>
           </Tooltip>
           {note}
-          {contentMode && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
-          {stale && refreshFailed ? (
+          {contentMode && <p className="muted">Restoring the whole version brings back its design too. {CONTENT_MODE_UNLOCK}</p>}
+          {r && refreshFailed ? (
             <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
               The site changed, and what restoring it would change now could not be worked out: {refreshFailed}{' '}
               <button type="button" className="link" onClick={() => (setRefreshFailed(null), void review(open.version, null, true))}>
@@ -603,9 +625,12 @@ export function SavedVersionsPanel({
               <Spinner decorative /> {r ? 'The site changed: updating what restoring it changes…' : 'Checking what restoring it changes…'}
             </p>
           ) : r.problem ? (
-            <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
-              {r.problem}
-            </HistoryNote>
+            <>
+              <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
+                {r.problem}
+              </HistoryNote>
+              {items}
+            </>
           ) : r.unchanged && r.others.length ? (
             // Only files a restore never copies differ (#1396): said so, rather than that the whole site matches.
             <>
@@ -634,26 +659,17 @@ export function SavedVersionsPanel({
               )}
               {r.replaced.length > 0 ? (
                 <p className="muted">
-                  Your current work is saved first as a version of its own. Undo takes back the pages and settings in one step, but not the{' '}
-                  {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
+                  Restore this version saves your current work first as a version of its own. Undo takes back the pages and settings in one
+                  step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
                   {r.replaced.length === 1 ? 'it' : 'them'} back.
                 </p>
               ) : (
                 <p className="muted">
-                  Your current work is saved first as a version of its own, and Undo takes the restore back in one step.
+                  Restore this version saves your current work first as a version of its own, and Undo takes it back in one step.
                 </p>
               )}
               {diffs}
-              {r.restorable.length > 0 && (
-                <VersionItems
-                  items={r.restorable}
-                  versionName={open.version.name}
-                  restoring={restoringItem}
-                  held={!!blocked || busy || stale}
-                  contentMode={contentMode}
-                  onRestore={(item) => void restoreItem(item)}
-                />
-              )}
+              {items}
             </>
           )}
         </div>
@@ -937,9 +953,11 @@ function VersionItems({
       <h4 id="version-items-heading">Restore one at a time</h4>
       <p className="muted">Puts back just that one from “{versionName}”, and leaves the rest of your site as it is.</p>
       <ul>
-        {items.map((item) => {
+        {items.map((item, i) => {
           const why = item.problem ?? (contentMode && item.design ? `Part of the site’s design. ${CONTENT_MODE_UNLOCK}` : null);
           const name = item.kind === 'media' ? `file ${item.title}` : `${item.kind} “${item.title}”`;
+          // Where it is, and why it can't go back, read with its button: two files of one name are told apart.
+          const id = `version-item-${i}`;
           return (
             <li key={item.path} data-item={item.path}>
               <div className="version-item-text">
@@ -947,14 +965,21 @@ function VersionItems({
                   <span className={`badge${item.status === 'back' ? ' amber' : ''}`}>{itemStatus(item)}</span>
                   <span className="version-item-title">{item.title}</span>
                 </span>
-                <span className="version-item-place muted">{itemPlace(item)}</span>
-                {why && <span className="version-item-why muted">{why}</span>}
+                <span id={`${id}-place`} className="version-item-place muted">
+                  {itemPlace(item)}
+                </span>
+                {why && (
+                  <span id={`${id}-why`} className="version-item-why muted">
+                    {why}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 className="btn btn-sm"
                 data-testid="restore-item"
                 aria-label={`Restore ${name}`}
+                aria-describedby={why ? `${id}-place ${id}-why` : `${id}-place`}
                 disabled={held || !!why}
                 onClick={() => onRestore(item)}
               >
