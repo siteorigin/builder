@@ -37,6 +37,7 @@ import {
 import { generateComponentPreview, PREVIEW_NODE_ID, relativeImports } from '@generator/preview';
 import { FONTS_DIR, RUNTIME_DIR, STYLES_DIR, generateLibrary, generateProject } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { tokenVar } from '@shared/styles';
 import { defFile } from '@shared/component-paths';
 import { brandParts, colourProjection } from '../../src/main/runtime/component-thumbs';
 import { item } from '@catalogue/dsl';
@@ -519,10 +520,16 @@ describe('a preview and the site’s colours', () => {
       ] as never).state;
       // Every colour of the site given another value, in both palettes.
       const recoloured = structuredClone(base);
+      // A colour the theme gives no dark value (a button's, which follows its text) is written to the dark palette
+      // only once a site gives it one: that is a declaration added, not a colour changed, so only the colours the
+      // dark palette already declares are given another dark value.
+      const darkStart = brandParts(base).tokens.indexOf('/* The dark palette');
+      const darkCss = darkStart < 0 ? '' : brandParts(base).tokens.slice(darkStart);
       effectiveTokens(base)
         .filter((t) => t.group === 'color')
         .forEach((t, i) => {
           recoloured.tokens.overrides[t.id] = `#${(0x102030 + i * 0x010203).toString(16).padStart(6, '0')}`;
+          if (!darkCss.includes(`${tokenVar(t.id)}: `)) return;
           recoloured.tokens.darkOverrides = {
             ...(recoloured.tokens.darkOverrides ?? {}),
             [t.id]: `#${(0x302010 + i * 0x030201).toString(16).padStart(6, '0')}`
