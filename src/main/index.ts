@@ -65,7 +65,8 @@ import {
   packPreview,
   packRoots,
   preparePacks,
-  shippedPackCode
+  shippedPackCode,
+  committedPackIds
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
@@ -1701,10 +1702,11 @@ function registerIpc() {
     return themeChanges(async () => {
       // The catalogue as the installs queued before this one left it.
       const cat = installedCatalogue();
-      // The code the app ships, also while a development release stands in for its theme (#3781).
+      // The first-party releases' code, also while a development release stands in for its theme (#3781).
       const reviewed = shippedPackCode();
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
+        committed: committedPackIds(),
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
         inUse: (id) =>

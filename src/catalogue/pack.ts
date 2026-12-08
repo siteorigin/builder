@@ -115,6 +115,13 @@ export interface ThemePack extends ThemeContent {
    * generator honours it only from a release whose word it takes (attestsStaticHtml).
    */
   staticHtml?: Record<string, StaticHtmlRow>;
+  /**
+   * SiteOrigin's own release (#4981): one installed with a valid SiteOrigin release signature (`signed`), or one of the
+   * releases committed to this repository that a checkout loads (`bundled`). Its code is what an unsigned release may
+   * reuse unchanged, and its sample pictures carry BUNDLED_SAMPLE_LICENSE. A development release is not, and an
+   * unsigned release that reuses first-party code is not either.
+   */
+  firstParty?: boolean;
 }
 
 /**
@@ -125,7 +132,7 @@ export interface ThemePack extends ThemeContent {
 export const attestsStaticHtml = (pack: Pick<ThemePack, 'source' | 'signed'>): boolean => pack.source === 'bundled' || pack.signed === true;
 
 /** Everything a pack is made from except its components and built files. */
-export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media' | 'staticHtml'> & {
+export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'firstParty' | 'fonts' | 'media' | 'staticHtml'> & {
   fonts: PackFontSource[];
   media?: PackMediaSource[];
 };
@@ -207,7 +214,7 @@ export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
 
 /** A release's manifest: the pack's data and the size and hash of every file it ships. */
-export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'signed'> {
+export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'signed' | 'firstParty'> {
   format: number;
   /** The document schema the component definitions are written in. */
   schemaVersion: number;

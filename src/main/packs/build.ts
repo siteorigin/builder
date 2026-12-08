@@ -195,10 +195,8 @@ export function fileSource(abs: string): PackFileSource {
 /** The manifest of a release, serialized; its SHA-256 is the release's digest. */
 export function manifestJson(pack: ThemePack, inventory: PackManifest['files']): string {
   // Where a pack was loaded from and whether its signature held are the loader's to say, never the release's.
-  const { digest: _d, source: _s, signed: _signed, ...data } = pack;
-  void _d;
-  void _s;
-  void _signed;
+  const { digest: _d, source: _s, signed: _g, firstParty: _f, ...data } = pack;
+  void [_d, _s, _g, _f];
   const sorted = Object.fromEntries(Object.entries(inventory).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   const manifest: PackManifest = { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, ...data, files: sorted };
   return JSON.stringify(manifest, null, '\t') + '\n';

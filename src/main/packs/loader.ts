@@ -11,7 +11,7 @@ import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types
 import { LIST_FEEDS, SCHEMA_VERSION, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
-import { trustedPackKeys } from './signing';
+import { PACK_SIGNATURE, trustedPackKeys } from './signing';
 import { sha256Hex } from '@shared/sha256';
 import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, type PackNode, type PackTree } from '@catalogue/content';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
@@ -72,8 +72,9 @@ function namesCount(prop: unknown, given: unknown[] = []): boolean {
 }
 
 /**
- * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
- * launch (`dev`), trusted as the app's own for that launch, or installed by the person (`user`).
+ * A folder of releases, and what its releases are: the app's own (`bundled`: committed to this repository, which a
+ * checkout loads), a theme author's build output named at launch (`dev`), trusted as the app's own for that launch, or
+ * installed by the person (`user`), SiteOrigin's own when it carries a valid SiteOrigin release signature.
  */
 export interface PackRoot {
   dir: string;
@@ -321,7 +322,8 @@ function checkTree(def: ComponentDefinition) {
 async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>, signed = false) {
   const ids = new Set<string>();
   // Its code held to its manifests (below), asked for together so the compile workers share them (#4280), read in turn:
-  // only code the pack may bring, so a pack refused for its code sets the workers nothing to do.
+  // only code the pack may bring, so a pack refused for its code sets the workers nothing to do. A signed release is
+  // held to them here too: signing (scripts/packs/sopack.ts) relies on this check, as a committed release relies on its build's.
   const code =
     source === 'bundled'
       ? []
@@ -515,7 +517,7 @@ function checkStaticHtml(m: PackManifest) {
   }
 }
 
-function checkContent(m: PackManifest, source: PackRoot['source']) {
+function checkContent(m: PackManifest, firstParty: boolean) {
   const componentIds = new Set(m.components.map((c) => c.componentId));
   const mediaIds = new Set((m.media ?? []).map((x) => x.id));
   const unique = (kind: string, ids: string[]) => {
@@ -694,10 +696,10 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
     if (x.file !== `media/${x.id}.webp`) refuse(`The sample picture ${x.id} must be the file media/${x.id}.webp.`);
     if (!MEDIA_LICENSE.test(x.license))
       refuse(`The sample picture ${x.id} has the license "${x.license}", which does not allow it to be published in websites.`);
-    // One public-domain notice covers every bundled theme's pictures, so it stays true only while each is in it.
-    if (source === 'bundled' && x.license !== BUNDLED_SAMPLE_LICENSE)
+    // One public-domain notice covers every first-party theme's pictures, so it stays true only while each is in it.
+    if (firstParty && x.license !== BUNDLED_SAMPLE_LICENSE)
       refuse(
-        `The sample picture ${x.id} has the license "${x.license}", but a theme that ships with SiteOrigin Builder dedicates its sample pictures to the public domain (${BUNDLED_SAMPLE_LICENSE}).`
+        `The sample picture ${x.id} has the license "${x.license}", but a SiteOrigin theme dedicates its sample pictures to the public domain (${BUNDLED_SAMPLE_LICENSE}).`
       );
   }
 }
@@ -784,8 +786,8 @@ async function checkFiles(dir: string, files: ListedFile[]): Promise<PackProblem
 }
 
 /**
- * Read and check one pack folder. `reviewed` holds the code the app's own packs ship, which an installed pack may
- * reuse as it is. Throws a refusal on the first problem.
+ * Read and check one pack folder. `reviewed` holds the code of the first-party releases (ThemePack.firstParty), which an
+ * unsigned installed pack may reuse as it is. Throws a refusal on the first problem.
  */
 export async function loadPackDir(dir: string, root: PackRoot, reviewed: ReadonlySet<string> = new Set()): Promise<LoadedPack> {
   await plain(dir, 'dir');
@@ -811,12 +813,14 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   if ('error' in read) throw new Error(read.error);
   const m = read.manifest as PackManifest;
   const signed = read.signed;
+  // SiteOrigin's own release: committed to this repository, or installed with a valid SiteOrigin release signature.
+  const firstParty = root.source === 'bundled' || (root.source === 'user' && signed);
   if (!licenseAllowed(m.license, vouched(root.source, signed)))
     refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
   await checkComponents(m, root.source, reviewed, signed);
   checkStaticHtml(m);
-  checkContent(m, root.source);
+  checkContent(m, firstParty);
   if (m.devOnly && root.source === 'user') refuse('Development fixtures cannot be installed.');
 
   // Every file the pack uses is listed, and every listed file is used.
@@ -893,7 +897,16 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   void _files;
   perf.count('files.hashed');
   perf.count('files.hashedBytes', read.bytes);
-  return { pack: { ...data, digest: read.digest, source: root.source, ...(signed ? { signed: true } : {}) }, files };
+  return {
+    pack: {
+      ...data,
+      digest: read.digest,
+      source: root.source,
+      ...(signed ? { signed: true } : {}),
+      ...(firstParty ? { firstParty: true } : {})
+    },
+    files
+  };
 }
 
 /**
@@ -917,67 +930,98 @@ export interface FoundPack {
   refusal?: string;
 }
 
+/** The code a release's components bring. */
+const codeOf = (pack: ThemePack): string[] => pack.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []));
+
+/** Read and check one release folder of a scan, adding a first-party release's code to `reviewed` once all of it passes. */
+async function scanOne(dir: string, root: PackRoot, reviewed: Set<string>): Promise<FoundPack> {
+  try {
+    const loaded = await loadPackDir(dir, root, reviewed);
+    if (loaded.pack.firstParty) for (const code of codeOf(loaded.pack)) reviewed.add(code);
+    return { dir, root, loaded };
+  } catch (e) {
+    // The app is quitting: the scan stops, rather than calling every release left unreadable.
+    if (e instanceof ThreadTaskError && e.code === 'stopped') throw e;
+    return { dir, root, refusal: e instanceof Refused ? e.message : `It could not be read: ${(e as Error).message}` };
+  }
+}
+
 /**
- * Read and check every release under these folders: the app's own first, since their code is what an installed pack may
- * reuse unchanged, then the development folders', then the installed ones. `bundledIds` orders a bundled folder (loadPacks).
+ * Read and check every release under these folders. What an unsigned installed release may reuse unchanged is the code
+ * of the first-party releases (ThemePack.firstParty), so those are read first, whatever order the folders come in: the
+ * app's own, then each installed release that has a signature (`pack.sig`), which loads signed or not at all. Only then
+ * are the development folders' and the unsigned installed releases read, against all of it: an unsigned release never
+ * decides what counts as reviewed. They are listed as the folders hold them: the app's own, the development folders',
+ * then the installed ones, each folder's by name. `bundledIds` orders a bundled folder (loadPacks).
  */
 export async function scanPacks(roots: PackRoot[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): Promise<FoundPack[]> {
-  const found: FoundPack[] = [];
   const reviewed = new Set<string>();
   const order: PackRoot['source'][] = ['bundled', 'dev', 'user'];
+  const folders: { dir: string; root: PackRoot; first: boolean }[] = [];
   try {
     for (const root of order.flatMap((source) => roots.filter((r) => r.source === source))) {
       const names = await fs.readdir(root.dir).catch(() => [] as string[]);
       for (const name of root.source === 'bundled' ? bundledOrder(names, bundledIds) : names.sort()) {
         if (name.startsWith('.')) continue;
         const dir = join(root.dir, name);
-        try {
-          const loaded = await loadPackDir(dir, root, reviewed);
-          if (root.source === 'bundled') for (const c of loaded.pack.components) if (c.kind === 'code' && c.source) reviewed.add(c.source);
-          found.push({ dir, root, loaded });
-        } catch (e) {
-          // The app is quitting: the scan stops, rather than calling every release left unreadable.
-          if (e instanceof ThreadTaskError && e.code === 'stopped') throw e;
-          found.push({ dir, root, refusal: e instanceof Refused ? e.message : `It could not be read: ${(e as Error).message}` });
-        }
+        const first =
+          root.source === 'bundled' ||
+          (root.source === 'user' &&
+            (await fs.lstat(join(dir, PACK_SIGNATURE)).then(
+              () => true,
+              () => false
+            )));
+        folders.push({ dir, root, first });
       }
     }
+    const found: FoundPack[] = new Array(folders.length);
+    for (const pass of [true, false])
+      for (const [i, f] of folders.entries()) if (f.first === pass) found[i] = await scanOne(f.dir, f.root, reviewed);
+    return found;
   } finally {
     threads?.trim();
   }
-  return found;
 }
 
 /**
- * Load every pack under these folders, in order. IDs are unique: a pack the person installed cannot replace one
- * shipped with the app, and when two installed packs claim one ID, neither loads. A development release (a `dev` root,
+ * Load every pack under these folders, in order. IDs are unique: the app's own (committed) release takes precedence
+ * over an installed one with its ID, an unsigned installed release never takes the ID of a theme SiteOrigin publishes
+ * (`bundledIds`, and the app's own folders), and when two installed packs claim one ID, neither loads. A SiteOrigin-signed
+ * release may hold such an ID where the app has no release of its own that loads. A development release (a `dev` root,
  * dev-packs.ts) is used in place of the shipped release with its ID, in its place, so Foundation built from a theme
  * author's checkout is still the default theme; one with an ID of its own follows the app's packs. An installed pack
- * keeps its ID from a development release, which says how to load it instead. `shipped` is the code the app's own
- * releases bring, whether or not a development release stands in for them: what an installed pack may reuse.
+ * keeps its ID from a development release, which says how to load it instead. `shipped` is the code the first-party
+ * releases bring, whether or not another release takes their ID: what an unsigned installed pack may reuse.
  * `bundledIds` are the packs the app ships (BUNDLED_PACKS), in their order; a build or a test passes the list it declares.
  */
 export async function loadPacks(roots: PackRoot[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): Promise<ResolvedPacks> {
   return resolvePacks(await scanPacks(roots, bundledIds), bundledIds);
 }
 
-/** What loads (loadPacks), with the app's own releases a development release stands in for (`shadowed`). */
+/**
+ * What loads (loadPacks), with the app's own releases a development release stands in for (`shadowed`), and the IDs of
+ * the app's own releases that loaded (`committed`), which an installed release with the same ID never takes.
+ */
 export interface ResolvedPacks {
   packs: LoadedPack[];
   refused: PackRefusal[];
   shipped: ReadonlySet<string>;
   shadowed: ThemePack[];
+  committed: ReadonlySet<string>;
 }
 
 /** Which of the scanned releases load, in what order, and why the others do not (loadPacks). */
 export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly string[] = BUNDLED_PACK_IDS): ResolvedPacks {
   const refused: PackRefusal[] = [];
   const packs: LoadedPack[] = [];
-  // A bundled pack's folder is named for it, so its ID stays the app's even when that release fails to load.
-  const bundled = new Set([
+  // A bundled pack's folder is named for it, so its ID stays SiteOrigin's even when that release fails to load: an
+  // unsigned installed release never takes it.
+  const reserved = new Set([
     ...bundledIds,
     ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? basename(f.dir))
   ]);
+  // The app's own releases that loaded (in a checkout, those committed to it) take precedence over an installed one.
+  const committed = new Set(found.flatMap((f) => (f.root.source === 'bundled' && f.loaded ? [f.loaded.pack.id] : [])));
   const userCount = new Map<string, number>();
   for (const f of found)
     if (f.loaded && f.root.source === 'user') userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
@@ -993,11 +1037,17 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
       continue;
     }
     const id = f.loaded!.pack.id;
-    if (f.root.source === 'user' && bundled.has(id))
+    if (f.root.source === 'user' && !f.loaded!.pack.signed && reserved.has(id))
       refused.push({
         dir: f.dir,
         packId: id,
-        reason: `A theme with the ID "${id}" ships with SiteOrigin Builder, so an installed pack cannot replace it.`
+        reason: `"${id}" is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed can be installed with it.`
+      });
+    else if (f.root.source === 'user' && committed.has(id))
+      refused.push({
+        dir: f.dir,
+        packId: id,
+        reason: `The release of "${id}" committed to this copy of SiteOrigin Builder is used in its place.`
       });
     else if (f.root.source === 'user' && userCount.get(id)! > 1)
       refused.push({ dir: f.dir, packId: id, reason: `More than one installed pack has the ID "${id}". Remove all but one.` });
@@ -1007,12 +1057,9 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
     // punctuation sit side by side (#3799).
     else packs.push(f.loaded!);
   }
-  // The code of the app's own releases that loaded, before any development release stands in for one.
-  const shipped = new Set(
-    packs.flatMap((p) =>
-      p.pack.source === 'bundled' ? p.pack.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : [])) : []
-    )
-  );
+  // The code of every first-party release that loaded (scanPacks reviewed it so), whichever release takes its ID: a
+  // development release standing in for the app's own, or the app's own taking an installed one's.
+  const shipped = new Set(found.flatMap((f) => (f.loaded?.pack.firstParty ? codeOf(f.loaded.pack) : [])));
   // Then each development release: in the place of the release with its ID, or after the app's own packs.
   const added: LoadedPack[] = [];
   const shadowed: ThemePack[] = [];
@@ -1042,5 +1089,5 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
   added.sort((a, b) => rank(a.pack.id) - rank(b.pack.id));
   const firstUser = packs.findIndex((p) => p.pack.source === 'user');
   packs.splice(firstUser < 0 ? packs.length : firstUser, 0, ...added);
-  return { packs, refused, shipped, shadowed };
+  return { packs, refused, shipped, shadowed, committed };
 }
