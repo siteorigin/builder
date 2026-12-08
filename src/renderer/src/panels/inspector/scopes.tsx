@@ -12,7 +12,7 @@ import {
   shownShellRoots,
   shellLanguage
 } from '@shared/shell-languages';
-import { columnLayoutPart } from '@shared/styles';
+import { columnLayoutPart, partStacksInCode } from '@shared/styles';
 import { forLabel, refTo } from '../../lib/edit-label';
 import { getState, applyOps, setState, commitOps, useStore } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
@@ -330,6 +330,7 @@ export function ColumnLayout({
         inherited={designStyles(def, part.nodeId, variants)}
         wideColumns
         allowed={columns.controls}
+        stacksInCode={partStacksInCode(def, columns.partId)}
         tokens={tokens}
         onSet={onSet(columns.partId)}
         onReset={(sc) =>

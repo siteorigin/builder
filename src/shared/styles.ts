@@ -55,7 +55,7 @@ export type StyleValueKind =
 export interface StylePropDef {
   id: string;
   label: string;
-  group: 'layout' | 'spacing' | 'size' | 'typography' | 'appearance' | 'position' | 'motion' | 'visibility' | 'custom';
+  group: 'layout' | 'spacing' | 'size' | 'typography' | 'multicol' | 'appearance' | 'position' | 'motion' | 'visibility' | 'custom';
   kind: StyleValueKind;
   /** Token group whose tokens can be linked. */
   tokenGroup?: TokenGroup | TokenGroup[];
@@ -671,6 +671,58 @@ export const STYLE_PROPS: StylePropDef[] = [
       { value: 'end', label: 'Right' }
     ]
   },
+  // CSS multi-column layout: one box's content flowing down several columns, apart from a grid's columns of boxes.
+  {
+    id: 'columnCount',
+    label: 'Text columns',
+    group: 'multicol',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Flows the content of this box down several columns, like a magazine page. With a Column width too, this is the most columns there can be. Set 1 for one size to keep it a single column there. Needs Layout set to Flow.',
+    options: [{ value: 'auto', label: 'Auto' }, ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))]
+  },
+  {
+    id: 'columnWidth',
+    label: 'Column width',
+    group: 'multicol',
+    kind: 'length',
+    advanced: true,
+    placeholder: '18rem',
+    options: [{ value: 'auto', label: 'Auto' }],
+    description:
+      'The narrowest a text column should get: as many as fit are made, so narrow screens drop to one on their own. Needs Layout set to Flow.'
+  },
+  {
+    id: 'columnRuleStyle',
+    label: 'Column rule',
+    group: 'multicol',
+    kind: 'enum',
+    advanced: true,
+    description: 'A line drawn down the middle of each gap between text columns.',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'solid', label: 'Solid' },
+      { value: 'dashed', label: 'Dashed' },
+      { value: 'dotted', label: 'Dotted' },
+      { value: 'double', label: 'Double' }
+    ]
+  },
+  { id: 'columnRuleWidth', label: 'Rule width', group: 'multicol', kind: 'length', advanced: true, placeholder: '1px' },
+  { id: 'columnRuleColor', label: 'Rule color', group: 'multicol', kind: 'color', tokenGroup: 'color', advanced: true },
+  {
+    id: 'multicolSpan',
+    label: 'Span columns',
+    group: 'multicol',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Lets a heading or block inside a box with text columns run across all of them: the text above is balanced over the columns, and carries on below.',
+    options: [
+      { value: 'none', label: 'One column' },
+      { value: 'all', label: 'All columns' }
+    ]
+  },
   { id: 'color', label: 'Text color', group: 'appearance', kind: 'color', tokenGroup: 'color' },
   {
     id: 'background',
@@ -1103,8 +1155,11 @@ export function ownStatesOf(node: { kind: string; rich?: boolean; stateAction?: 
   }
 }
 
+/** What lays a box's content out in text columns (CSS multi-column), with Column gap between them. */
+export const MULTICOL_PROPS: readonly string[] = ['columnCount', 'columnWidth', 'columnRuleStyle', 'columnRuleWidth', 'columnRuleColor'];
+
 /** The style properties that do something on a node of this kind; undefined offers all of them. */
-export function styleSetFor(node: { kind: string }): string[] | undefined {
+export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | undefined {
   const margins = ['marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd'];
   const spacing = [
     ...margins,
@@ -1156,6 +1211,9 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'fontVariationSettings',
         'textAlign',
         'maxWidth',
+        // Rich text holds paragraphs of its own to flow into columns; any block of text can span a box's columns.
+        ...(node.rich ? [...MULTICOL_PROPS, 'columnGap'] : []),
+        'multicolSpan',
         ...spacing,
         ...appearance,
         ...child,
@@ -1226,6 +1284,8 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'gap',
         'rowGap',
         'columnGap',
+        ...MULTICOL_PROPS,
+        'multicolSpan',
         ...child,
         ...spacing,
         'width',
@@ -1248,7 +1308,28 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
 }
 
 /** What a part's controls are read from. A definition that does not say what or whose it is is no release section. */
-type StyleControlsDef = Pick<ComponentDefinition, 'parts' | 'tree'> & Partial<Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId'>>;
+type StyleControlsDef = Pick<ComponentDefinition, 'parts' | 'tree'> &
+  Partial<Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId' | 'provenance'>>;
+
+/** A Section is the theme's `layout.section`, or a copy made from one (Make unique keeps the ID in its provenance). */
+const isSection = (def: Partial<Pick<ComponentDefinition, 'componentId' | 'provenance'>>): boolean =>
+  def.componentId === 'layout.section' || def.provenance?.componentId === 'layout.section';
+
+/**
+ * Whether the component's own code stacks this part, which no style says: a Section written in code lays its
+ * Container out as a column, so text columns on it need Layout set to Flow first.
+ */
+export const partStacksInCode = (def: StyleControlsDef, partId: string): boolean =>
+  def.kind === 'code' && isSection(def) && partId === 'container';
+
+/**
+ * A box whose Layout may change also takes text columns, whatever its list names: an element of a design, or a
+ * Section's Container. Other code draws its own markup, and offers them only where its manifest lists them.
+ */
+function columned(list: string[], box: boolean): string[] {
+  if (!box || !list.includes('layout')) return list;
+  return [...list, ...['columnGap', ...MULTICOL_PROPS].filter((p) => !list.includes(p))];
+}
 
 /** The release sections, written in code, whose outer box is known to show a picture behind its content. */
 const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
@@ -1265,8 +1346,8 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 export function partStyleControls(def: StyleControlsDef, partId: string): string[] | undefined {
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   if (!part || !part.styleControls?.length) return part?.styleControls;
-  const list = withRadiusCorners(part.styleControls);
   const node = def.tree && Object.hasOwn(def.tree.nodes, part.nodeId) ? def.tree.nodes[part.nodeId] : undefined;
+  const list = columned(withRadiusCorners(part.styleControls), node?.kind === 'element' || (partId === 'container' && isSection(def)));
   const after = (list: string[], prop: string, add: string) => {
     const at = list.indexOf(prop);
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
@@ -1351,7 +1432,8 @@ const COLUMN_CONTROLS = [
   'rowGap',
   'columnGap',
   'align',
-  'justify'
+  'justify',
+  ...MULTICOL_PROPS
 ];
 
 /**
@@ -1365,7 +1447,7 @@ export function columnLayoutPart(
   def: Pick<ComponentDefinition, 'kind' | 'componentId' | 'provenance' | 'parts' | 'tree' | 'slots'>
 ): { partId: string; controls: string[] } | null {
   const tree = def.kind === 'managed' ? def.tree : undefined;
-  if (def.componentId !== 'layout.section' && def.provenance?.componentId !== 'layout.section') return null;
+  if (!isSection(def)) return null;
   const part = Object.hasOwn(def.parts, 'container') ? def.parts.container : undefined;
   if (!part) return null;
   if (tree) {
@@ -1392,6 +1474,7 @@ export const STYLE_GROUP_LABELS: Record<StylePropDef['group'], string> = {
   spacing: 'Spacing',
   size: 'Size',
   typography: 'Typography',
+  multicol: 'Multi-column',
   appearance: 'Appearance',
   position: 'Position',
   motion: 'Transform and motion',
@@ -1563,6 +1646,7 @@ const AUTO_LENGTHS = new Set([
 ]);
 /** Lengths CSS gives no negative value: a negative padding, gap, size, corner radius or font size is dropped. */
 const NON_NEGATIVE_LENGTHS = new Set([
+  'columnWidth',
   'paddingBlock',
   'paddingInline',
   'paddingBlockStart',
@@ -2535,6 +2619,12 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       // One offset: spaces inside calc() and friends do not separate values.
       if (isInsetSide(propId) && (splitTop(s, (ch) => /\s/.test(ch)).length > 1 || (FN_RE.test(s) && !wholeCall(s))))
         return `"${s.slice(0, 40)}" is not one offset. Use one length such as 0 or 12px, or auto.`;
+      if (propId === 'columnRuleWidth')
+        return isFilterLength(s, OUTLINE_LIMITS, false)
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid rule width. Use 0 or one length such as 1px or 0.25rem, at most ${OUTLINE_LIMITS.px}px.`;
+      // A column's width is a length of its own: CSS takes no share of the box for it.
+      if (propId === 'columnWidth' && s.includes('%')) return `${def.label} cannot be a percentage. Use a length such as 18rem.`;
       if (FN_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
       const length = LENGTH_RE.test(s);
@@ -2618,7 +2708,12 @@ const CHECKED_AT_OUTPUT = new Set([
   'outlineWidth',
   'outlineOffset',
   'cursor',
-  'pointerEvents'
+  'pointerEvents',
+  'columnCount',
+  'columnWidth',
+  'columnRuleStyle',
+  'columnRuleWidth',
+  'multicolSpan'
 ]);
 
 /**
@@ -2724,6 +2819,19 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`row-gap: ${v}`];
     case 'columnGap':
       return [`column-gap: ${v}`];
+    // Longhands, never the `columns` shorthand: a count set for one size must leave the width set for another.
+    case 'columnCount':
+      return [`column-count: ${v}`];
+    case 'columnWidth':
+      return [`column-width: ${v}`];
+    case 'columnRuleStyle':
+      return [`column-rule-style: ${v}`];
+    case 'columnRuleWidth':
+      return [`column-rule-width: ${v}`];
+    case 'columnRuleColor':
+      return [`column-rule-color: ${v}`];
+    case 'multicolSpan':
+      return [`column-span: ${v}`];
     case 'paddingBlock':
       return [`padding-block: ${v}`];
     case 'paddingInline':

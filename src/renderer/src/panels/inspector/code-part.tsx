@@ -3,7 +3,7 @@ import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
-import { placementStyleControls } from '@shared/styles';
+import { placementStyleControls, partStacksInCode } from '@shared/styles';
 import { codePartImage, codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { codeTakesOverrides, codeImportantProps } from '@engine/tree';
@@ -411,6 +411,7 @@ export function CodePartInspector({
                 inherited={inst.overrides?.[partId]}
                 wideColumns
                 allowed={allowed}
+                stacksInCode={partStacksInCode(def, partId)}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
@@ -456,6 +457,7 @@ export function CodePartInspector({
                 inherited={undefined}
                 wideColumns
                 allowed={allowed}
+                stacksInCode={partStacksInCode(def, partId)}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}

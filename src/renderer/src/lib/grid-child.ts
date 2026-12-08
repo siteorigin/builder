@@ -370,6 +370,8 @@ export interface StyleRowGroup {
  * The inspector's style rows by group, in the order the properties come. A long list shows the common rows of its
  * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's heading. A grid item's
  * placement controls always show. Neither they nor Order make a list long or take another group's place among the first two.
+ * Multi-column is an advanced group of its own: closed in a short list too until something in it is set, it comes
+ * ahead of Appearance whatever order the list names it in.
  */
 export function styleRowGroups(
   props: StylePropDef[],
@@ -378,13 +380,20 @@ export function styleRowGroups(
   const promoted = (id: string) => !!gridChild && GRID_CHILD_PROPS.includes(id);
   // What places an item in its parent says nothing about how long the element's own list is.
   const placing = (id: string) => promoted(id) || id === 'order';
+  const aside = (p: StylePropDef) => placing(p.id) || p.group === 'multicol';
   const groups = new Map<StylePropDef['group'], StylePropDef[]>();
   for (const p of props) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
   const entries = [...groups.entries()];
-  const long = props.filter((p) => !placing(p.id) && relevant(p.id)).length > 10;
+  const multicol = entries.findIndex(([g]) => g === 'multicol');
+  if (multicol >= 0) {
+    const [entry] = entries.splice(multicol, 1);
+    const appearance = entries.findIndex(([g]) => g === 'appearance');
+    entries.splice(appearance < 0 ? entries.length : appearance, 0, entry);
+  }
+  const long = props.filter((p) => !aside(p) && relevant(p.id)).length > 10;
   const primary = new Set(
     entries
-      .filter(([, list]) => list.some((p) => !placing(p.id)))
+      .filter(([, list]) => list.some((p) => !aside(p)))
       .slice(0, 2)
       .map(([g]) => g)
   );
@@ -392,13 +401,13 @@ export function styleRowGroups(
   const added = entries.findIndex(([g, list]) => g === 'layout' && list.some((p) => promoted(p.id)) && list.every((p) => placing(p.id)));
   if (added > 0) entries.unshift(...entries.splice(added, 1));
   const tucked = (g: StylePropDef['group'], p: StylePropDef) =>
-    long && !promoted(p.id) && !(primary.has(g) && !p.advanced) && !setAnywhere(p.id);
+    (long || g === 'multicol') && !promoted(p.id) && !(primary.has(g) && !p.advanced) && !setAnywhere(p.id);
   return entries
     .map(([g, list]) => {
       const rel = list.filter((p) => relevant(p.id));
       // A group of one row shows it: a heading that hides a single control costs a click to save nothing. Custom CSS
-      // stays tucked, its field being a block of code.
-      const visible = rel.length === 1 && g !== 'custom' ? rel : rel.filter((p) => !tucked(g, p));
+      // stays tucked, its field being a block of code, and so does Multi-column, which few elements ever use.
+      const visible = rel.length === 1 && g !== 'custom' && g !== 'multicol' ? rel : rel.filter((p) => !tucked(g, p));
       return { g, rel, visible, hidden: rel.length - visible.length };
     })
     .filter((x) => x.rel.length);

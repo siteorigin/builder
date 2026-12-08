@@ -570,7 +570,8 @@ export function StyleControls({
   onPreview,
   hoverPresets,
   start,
-  spacingHints
+  spacingHints,
+  stacksInCode
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -673,6 +674,8 @@ export function StyleControls({
    * it sets on that box on the canvas, with their sizes (#4512).
    */
   spacingHints?: boolean;
+  /** The component's own code stacks this box (see `partStacksInCode`), though no style says so. */
+  stacksInCode?: boolean;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -872,7 +875,11 @@ export function StyleControls({
       setState({ styleFocus: null });
       el.focus();
       el.scrollIntoView?.({ block: 'nearest' });
-    } else if (def && props.some((x) => x.id === def.id) && !open.has(def.group)) setOpen((was) => new Set(was).add(def.group));
+    } else {
+      // The group that lists it here: Column gap moves to Multi-column on a box that flows.
+      const group = grouping.find((x) => x.id === def?.id)?.group;
+      if (group && !open.has(group)) setOpen((was) => new Set(was).add(group));
+    }
   });
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
   // container width applies at every screen size too, so what the element shows there at each of them counts.
@@ -886,6 +893,10 @@ export function StyleControls({
   const layouts = reached('layout');
   const flexLike = layouts.some((l) => l === 'stack' || l === 'row' || l === 'grid');
   const grid = layouts.includes('grid');
+  // Text columns need a box that flows: stacked or a grid at every size the edit reaches, they draw nothing.
+  const stacked = !layouts.includes('block') && (layouts.length > 0 || !!stacksInCode);
+  // On a box that flows, Column gap is the space between its text columns, and is listed with them.
+  const textColumnGap = offered('columnCount') && !flexLike && !stacked;
   const positioned = reached('position').some((v) => v !== 'static');
   // Set at any size: such a row always shows, so "From All sizes" and "Phone uses …" are never hidden.
   const setAnywhere = (id: string) =>
@@ -906,7 +917,8 @@ export function StyleControls({
       return grid;
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
     if (id === 'wrap') return wrapApplies(layouts);
-    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap' || id === 'columnGap') return flexLike;
+    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap') return flexLike;
+    if (id === 'columnGap') return flexLike || textColumnGap;
     // Offsets do nothing until the element is positioned, and show as one box of four.
     if (isInsetSide(id)) return positioned || INSET_SIDES.some(setAnywhere);
     // An origin, duration or easing shows once what it refines is in effect.
@@ -1092,6 +1104,15 @@ export function StyleControls({
       ![styles, inherited].some((rules) => Object.values(rules ?? {}).some((r) => r?.outlineStyle && r.outlineStyle !== 'none'))
     )
       lines.push({ text: 'Draws once Outline style is set' });
+    // A column rule draws nothing without a line style either.
+    if (
+      (p.id === 'columnRuleWidth' || p.id === 'columnRuleColor') &&
+      value !== undefined &&
+      ![styles, inherited].some((rules) => Object.values(rules ?? {}).some((r) => r?.columnRuleStyle && r.columnRuleStyle !== 'none'))
+    )
+      lines.push({ text: 'Draws once Column rule is set' });
+    if ((p.id === 'columnCount' || p.id === 'columnWidth') && stacked && offered('layout'))
+      lines.push({ text: `Needs ${labelOf(STYLE_PROP_MAP.layout)} set to Flow` });
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
@@ -1443,7 +1464,8 @@ export function StyleControls({
   // Each group once, in registry order. A group in a long list shows its common rows and anything set at any size;
   // the rest open from its own heading, so every group is a direct way in.
   // The four offsets stay together: one set anywhere keeps the whole box in view.
-  const groupList = styleRowGroups(props, {
+  const grouping = textColumnGap ? props.map((p) => (p.id === 'columnGap' ? { ...p, group: 'multicol' as const } : p)) : props;
+  const groupList = styleRowGroups(grouping, {
     relevant,
     setAnywhere: (id) => (isInsetSide(id) ? INSET_SIDES.some(setAnywhere) : setAnywhere(id)),
     gridChild

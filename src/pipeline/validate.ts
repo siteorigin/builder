@@ -2871,7 +2871,12 @@ const GRAMMAR_PROPS = new Set([
   'bottom',
   'left',
   'float',
-  'clear'
+  'clear',
+  'columnCount',
+  'columnWidth',
+  'columnRuleStyle',
+  'columnRuleWidth',
+  'multicolSpan'
 ]);
 
 /**

@@ -4053,6 +4053,14 @@ function valueHint(p: StylePropDef): string {
     return ' (a grid child: the column line it starts on, or "auto"; a line set for all sizes applies from tablet up, set it at scope phone to place it there; Full width always starts on line 1)';
   if (p.id === 'columnSpan' || p.id === 'rowSpan')
     return ' (a grid child; above 1 for all sizes it applies from tablet up, set it at scope phone to span there)';
+  if (p.id === 'columnCount')
+    return ' (text columns: flows one box\'s content down several columns, apart from a grid\'s "columns"; the box needs layout "block". It applies to every size as set, so give scope phone "1")';
+  if (p.id === 'columnWidth')
+    return ' or a length such as "18rem", never a percentage (text columns: the narrowest each should get, as many as fit; columnCount then caps them; columnGap is the space between)';
+  if (p.id === 'multicolSpan')
+    return ' (a heading or block inside a box with text columns: "all" runs it across every column; not the grid\'s columnSpan)';
+  if (p.id === 'columnRuleWidth')
+    return ` (0 or one length in px, rem or em up to ${OUTLINE_LIMITS.px}px; a rule draws once columnRuleStyle is set)`;
   if (p.id === 'gridTemplateAreas')
     return ` (on a grid: named regions as quoted rows of cells, such as '"hero hero" "side main"': every row as many cells, "." for an empty cell, each name one rectangle, at most ${MAX_AREA_TRACKS} columns and rows; "none" turns off areas set elsewhere. Set for all sizes it applies from tablet up; set it at scope phone to use it on phones)`;
   if (p.id === 'gridArea')
