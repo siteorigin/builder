@@ -3,6 +3,7 @@
  * or the one item's part, chosen in the Inspector and the size its values are set for, where they can be reset.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { refLabel } from '@shared/model';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import type { OwnStyleEntry } from '@engine/own-styles';
@@ -53,7 +54,7 @@ const { reachByItem, itemReachKey, ITEM_REACH_EVENT } = (await load('../../src/r
 
 const open = (state: ProjectState) =>
   store.setState({ snapshot: { state, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
-const entry = (s: ProjectState, test: (e: OwnStyleEntry) => boolean) => ownStyleChanges(s).find(test)!;
+const entry = (s: ProjectState, test: (e: OwnStyleEntry) => boolean) => ownStyleChanges(s, refLabel).find(test)!;
 
 describe('an element with its own styles, opened from Site styles', () => {
   beforeEach(() =>
@@ -123,7 +124,7 @@ describe('an element with its own styles, opened from Site styles', () => {
     (tree.nodes.root as { children: string[] }).children.push('n_inner');
     open(s);
     expect(
-      ownStyleChanges(s)
+      ownStyleChanges(s, refLabel)
         .filter((e) => e.nodeId === 'n_inner')
         .map((e) => e.partId)
     ).toEqual(['root', 'heading']);

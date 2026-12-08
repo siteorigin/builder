@@ -8,7 +8,6 @@
 import { catalogueComponent, packsGeneration } from '@catalogue/index';
 import { changedStyles, ruleToken, startStylesOf } from '@shared/start-styles';
 import { liveItemStyles, placementItems } from '@shared/item-styles';
-import { refLabel } from '@shared/model';
 import { hasArchivePages } from '@shared/collections';
 import { tokenVar } from '@shared/styles';
 import { isFilterValue, filterColors } from '@shared/filters';
@@ -16,6 +15,7 @@ import { isBackgroundImageValue } from '@shared/background-image';
 import { variantOptions } from '@shared/variants';
 import type {
   ComponentDefinition,
+  ElementRef,
   GraphNode,
   InstanceNode,
   OwnerRef,
@@ -229,7 +229,7 @@ const shown = (state: ProjectState, owner: OwnerRef) =>
  * Every element across the site that keeps style values of its own, where it is: the shared header and footer,
  * the pages, the collection layouts, then the project's own component designs, each in its tree's order.
  */
-export function ownStyleChanges(state: ProjectState): OwnStyleEntry[] {
+export function ownStyleChanges(state: ProjectState, refLabel: (state: ProjectState, ref: ElementRef) => string): OwnStyleEntry[] {
   const out: OwnStyleEntry[] = [];
   for (const t of allTrees(state)) {
     // A theme's design is its own, fixed: only its placements' changes are the project's, listed where they are placed.
