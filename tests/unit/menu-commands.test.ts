@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRoutedCommands, type RoutedCommand } from '../../src/main/menu-commands';
+import { createMenuCommands, type RoutedCommand } from '../../src/main/menu-commands';
 
 type Win = { id: number };
 
@@ -11,7 +11,7 @@ type Win = { id: number };
 function setup({ window = null as Win | null, opening = null as string | null } = {}) {
   const state = { window, opening, opens: 0, live: new Set<number>() };
   const sent: [number, RoutedCommand][] = [];
-  const router = createRoutedCommands<Win>({
+  const router = createMenuCommands<Win>({
     window: () => state.window,
     openWindow: () => void state.opens++,
     opening: () => state.opening,
@@ -34,7 +34,7 @@ describe('File menu commands', () => {
   it('carries Open Recent’s project to the editor, through a window brought up for it and past an older choice (#4146)', () => {
     const sent: { cmd: RoutedCommand; id: number; dir?: string }[] = [];
     const state = { window: null as Win | null, opens: 0 };
-    const router = createRoutedCommands<Win>({
+    const router = createMenuCommands<Win>({
       window: () => state.window,
       openWindow: () => void state.opens++,
       opening: () => null,
