@@ -52,8 +52,9 @@ const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
 
 /**
  * Take out what the page shows of each deleted element, now: the outermost of them only (one inside another goes with
- * it). One the page shows again for a row it took out before has been rendered afresh (another change reached the page
- * first): the earlier is the page's no more, and only the new one is put back if it comes to that.
+ * it). One the page shows again for a row it took out before, in the same place, has been rendered afresh (another
+ * change reached the page first): the earlier is the page's no more, and only the new one is put back if it comes to
+ * that. One that shows in another place (a second layout of the same slot, mounting) is another, and both are kept.
  */
 function park(d, again = false) {
   const units = [];
@@ -64,7 +65,7 @@ function park(d, again = false) {
     }
   const top = units.filter((u) => !units.some((o) => o !== u && CONTAINS.call(o.unit, u.unit)));
   if (!top.length) return false;
-  const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items);
+  const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === p.mark.parentNode);
   for (const p of d.parked) if (rendered(p)) p.mark.remove();
   d.parked = d.parked.filter((p) => !rendered(p));
   for (const u of top) {
@@ -89,7 +90,7 @@ function frame(d) {
  * Take the deletion off the page. `restore`: put back every element taken out where its comment stands (the save was
  * refused, never arrived, or the page left Edit), else only drop the comments (the page shows the change, or another
  * page is shown, whose elements are none of these); `'again'`: put back only those the page rendered after the deletion
- * was shown, dropping the rest.
+ * was shown, dropping the rest. Short of the page showing the change, the empty frames given meanwhile come off.
  */
 function end(d, restore) {
   if (shown.get(d.id) !== d) return;
@@ -100,7 +101,7 @@ function end(d, restore) {
     if (restore === true || (restore === 'again' && p.again)) p.mark.replaceWith(p.unit);
     else p.mark.remove();
   }
-  if (restore === true)
+  if (restore)
     for (const el of d.emptied) {
       // Only the frame given here: one the page has given it since is the page's.
       const frameOf = d.empty.find((e) => GET.call(el, 'data-so-ctx') === e.ctx && GET.call(el, 'data-so-node') === e.node);

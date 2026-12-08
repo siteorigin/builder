@@ -11,7 +11,7 @@ import { isCarouselTrack } from '@engine/card-links';
 import { elementKind, findParent, isEmptyLayout } from '@engine/tree';
 import { descOf, treeFor } from '@shared/model';
 import type { ApplyResult } from '@shared/ops';
-import type { OwnerRef, ProjectState } from '@shared/types';
+import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 
 /** An element as the page finds it, in every row it is repeated in. */
 export interface DeletionDesc {
@@ -27,20 +27,35 @@ export interface DeletionShow {
   empty: Array<DeletionDesc & { label: string }>;
 }
 
+/** Where the page shows the element a reference names, as the page finds it: none for a part or a slot. */
+export function deletionAddress(state: ProjectState, ref: ElementRef): DeletionDesc[] {
+  const d = descOf(state, ref);
+  return d.part === undefined && d.slot === undefined ? [{ ctx: d.ctx, node: d.node }] : [];
+}
+
+/** The nodes the page shows elements for: a list's own elements for a list (a Repeat renders none of its own). */
+function rendered(tree: NodeTree, id: string, depth = 0): string[] {
+  const n = tree.nodes[id];
+  if (n?.kind !== 'repeat') return [id];
+  return depth > 20 ? [] : n.children.flatMap((c) => rendered(tree, c, depth + 1));
+}
+
 /**
- * What the page takes off for deleting `ids` of `owner`'s tree, read from the project before the save: null when it
- * holds none of them, or one is part of a placed section rather than an element of the tree.
+ * What the page takes off for deleting `ids` of `owner`'s tree, read from the project before the save, each element
+ * where `addresses` finds it (by default, where the page shows the tree itself; through each placement of a design
+ * edited everywhere): null when it holds none of them, or the page shows none of them.
  */
-export function deletionShow(state: ProjectState, owner: OwnerRef, ids: readonly string[]): DeletionShow | null {
+export function deletionShow(
+  state: ProjectState,
+  owner: OwnerRef,
+  ids: readonly string[],
+  addresses: (ref: ElementRef) => DeletionDesc[] = (ref) => deletionAddress(state, ref)
+): DeletionShow | null {
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
-  const at = (nodeId: string) => descOf(state, { owner, instancePath: [], nodeId });
-  const descs: DeletionDesc[] = [];
-  for (const id of ids) {
-    const d = at(id);
-    if (d.part !== undefined || d.slot !== undefined) return null;
-    descs.push({ ctx: d.ctx, node: d.node });
-  }
+  const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
+  const descs = ids.flatMap((id) => rendered(tree, id)).flatMap(at);
+  if (!descs.length) return null;
   // A container whose every element goes is left empty, which the page frames while editing (emptyFrameAttr in
   // generator/markup.ts): named as it names it.
   const gone = new Set(ids);
@@ -54,15 +69,18 @@ export function deletionShow(state: ProjectState, owner: OwnerRef, ids: readonly
     const parent = tree.nodes[pid];
     if (parent?.kind !== 'element' || info.list.some((c) => !gone.has(c))) continue;
     const left = { ...parent, children: [] };
-    if (!isEmptyLayout(left) || isCarouselTrack(left)) continue;
-    const d = at(pid);
-    empty.push({ ctx: d.ctx, node: d.node, label: parent.name?.trim() || elementKind(parent) });
+    // One that goes from the page when it holds nothing (an entry layout's) is no frame either.
+    if (!isEmptyLayout(left) || isCarouselTrack(left) || parent.collapseEmpty) continue;
+    const label = parent.name?.trim() || elementKind(parent);
+    for (const d of at(pid)) empty.push({ ...d, label });
   }
   return { descs, empty };
 }
 
 /** The canvas's way to its page's bridge (Canvas.tsx sets it while it shows a page in Edit). */
 export interface DeletionSink {
+  /** Where the page shows the element a reference names: through each placement on it of a design edited everywhere. */
+  addresses(state: ProjectState, ref: ElementRef): DeletionDesc[];
   /** Take the elements off the page; false when the canvas cannot (Preview, Component Studio, the AI working). */
   show(id: string, show: DeletionShow): boolean;
   handoff(id: string, revision: number): void;
@@ -84,7 +102,8 @@ export function showDeletion(
   ids: readonly string[]
 ): (r: Pick<ApplyResult, 'ok' | 'revision'> | null | undefined) => void {
   const id = Math.random().toString(36).slice(2);
-  const show = sink && state ? deletionShow(state, owner, ids) : null;
+  const at = sink;
+  const show = at && state ? deletionShow(state, owner, ids, (ref) => at.addresses(state, ref)) : null;
   const to = show && sink?.show(id, show) ? sink : null;
   let done = false;
   return (r) => {

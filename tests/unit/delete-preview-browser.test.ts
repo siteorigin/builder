@@ -219,6 +219,33 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
   });
 
+  it('gives the page an Undo rendered in the same update as the save: the element back, and no empty frame', async () => {
+    await del([d('only')], [{ ...d('box'), label: 'Stack' }]);
+    await send('deletePreview', { id: `d${n}`, handoff: revision + 1 });
+    // The save and its Undo reach the page in one update: the Stack is rendered afresh, holding the element again.
+    await inFrame(`
+      const box = doc.createElement('div');
+      box.innerHTML = ${JSON.stringify('<div id="box" class="stack" data-so-ctx="page:p" data-so-node="box"><p data-so-ctx="page:p" data-so-node="only">only</p></div>')};
+      doc.getElementById('box').replaceWith(box.firstChild);
+    `);
+    await send('revision', { revision: revision + 2 });
+    expect(await nodes('#box p')).toEqual(['only']);
+    expect(await inFrame(`return doc.getElementById('box').hasAttribute('data-so-empty-layout');`)).toBe(false);
+    expect(await marks()).toBe(0);
+  });
+
+  it('keeps each place an element shows in when another layout of it mounts meanwhile, and puts both back', async () => {
+    await del([d('b')]);
+    // A second layout of the same element mounts while the save is on its way: taken out too, beside its own place.
+    await inFrame(`doc.getElementById('root').insertAdjacentHTML('beforeend', '<ul id="phone">' + ${JSON.stringify(li('b'))} + '</ul>');`);
+    expect(await nodes('#phone li')).toEqual([]);
+    expect(await marks()).toBe(2);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    expect(await nodes('#phone li')).toEqual(['b']);
+    expect(await marks()).toBe(0);
+  });
+
   it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {
     await del([d('b')]);
     await send('mode', { mode: 'preview' });

@@ -110,7 +110,7 @@ import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { earlyDesc, setStandInSink } from '../lib/stand-ins';
-import { setDeletionSink } from '../lib/delete-preview';
+import { deletionAddress, setDeletionSink } from '../lib/delete-preview';
 import { replayHolds, setVariantPreviewSink } from '../lib/variant-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
@@ -2765,12 +2765,20 @@ export function Canvas() {
     return () => setStandInSink(null);
   });
   // An element deleted, taken off the page before its save (lib/delete-preview, #4506): on the canvas in Edit, never in
-  // Preview or Component Studio, nor while the AI works on the project (the save is refused then). On the same port.
+  // Preview or Component Studio, nor while the AI works on the project (the save is refused then). On the same port. A
+  // design's element edited everywhere goes from every placement of the design on the page shown.
   useEffect(() => {
     setDeletionSink({
+      addresses: (st, ref) => {
+        const s = getState();
+        const dm = s.definitionMode;
+        if (!dm || !inDefinition(ref, dm.definitionId)) return deletionAddress(st, ref);
+        if (dm.studio || !s.pageId) return [];
+        return placementsOn(st, dm.definitionId, s.pageId).flatMap((pl) => deletionAddress(st, throughPlacement(ref, pl)));
+      },
       show: (id, show) => {
         const s = getState();
-        if (!ready || s.mode !== 'edit' || s.definitionMode || s.snapshot?.aiBusy) return false;
+        if (!ready || s.mode !== 'edit' || s.definitionMode?.studio || s.snapshot?.aiBusy) return false;
         sendStyle({ deletion: true, id, ...show }, 'deletePreview');
         return true;
       },

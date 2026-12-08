@@ -4,8 +4,8 @@
  * save takes.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deletionShow, setDeletionSink, showDeletion, type DeletionShow } from '../../src/renderer/src/lib/delete-preview';
-import type { OwnerRef, ProjectState } from '@shared/types';
+import { deletionAddress, deletionShow, setDeletionSink, showDeletion, type DeletionShow } from '../../src/renderer/src/lib/delete-preview';
+import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 
 const page: OwnerRef = { kind: 'page', id: 'p' };
 const stack = { base: { layout: 'stack' } };
@@ -16,7 +16,7 @@ const state = () =>
         id: 'p',
         rootIds: ['s', 'h'],
         nodes: {
-          s: { id: 's', kind: 'element', tag: 'section', children: ['box', 'named', 'plain', 'track', 'two'] },
+          s: { id: 's', kind: 'element', tag: 'section', children: ['box', 'named', 'plain', 'track', 'two', 'wide', 'folds', 'list'] },
           box: { id: 'box', kind: 'element', tag: 'div', styles: stack, children: ['only'] },
           only: { id: 'only', kind: 'text', tag: 'p', text: 'Only' },
           named: { id: 'named', kind: 'element', tag: 'div', name: ' Column 1 ', styles: stack, children: ['n1'] },
@@ -28,6 +28,16 @@ const state = () =>
           two: { id: 'two', kind: 'element', tag: 'div', styles: stack, children: ['w1', 'w2'] },
           w1: { id: 'w1', kind: 'text', tag: 'p', text: 'One' },
           w2: { id: 'w2', kind: 'text', tag: 'p', text: 'Two' },
+          // A Stack laid out only on wide screens, and one an entry layout drops when it holds nothing.
+          wide: { id: 'wide', kind: 'element', tag: 'div', styles: { desktop: { layout: 'row' } }, children: ['wd1'] },
+          wd1: { id: 'wd1', kind: 'text', tag: 'p', text: 'One' },
+          folds: { id: 'folds', kind: 'element', tag: 'div', styles: stack, collapseEmpty: true, children: ['f1'] },
+          f1: { id: 'f1', kind: 'text', tag: 'p', text: 'One' },
+          // A list whose rows each render a title and a nested list's items: the list itself renders no element.
+          list: { id: 'list', kind: 'repeat', children: ['title', 'inner'] },
+          title: { id: 'title', kind: 'text', tag: 'h3', text: 'Title' },
+          inner: { id: 'inner', kind: 'repeat', children: ['item'] },
+          item: { id: 'item', kind: 'text', tag: 'p', text: 'Item' },
           h: { id: 'h', kind: 'instance', definitionId: 'hero', props: {} }
         }
       }
@@ -47,6 +57,30 @@ describe('what the page takes off for a deletion', () => {
   it('names each element as the page finds it in every row, a placement by the root its design renders', () => {
     expect(deletionShow(state(), page, ['w1'])).toEqual({ descs: [{ ctx: 'page:p', node: 'w1' }], empty: [] });
     expect(deletionShow(state(), page, ['h'])?.descs).toEqual([{ ctx: 'page:p|h', node: 'hr' }]);
+    // A list by the elements each of its rows renders, nested lists' too.
+    expect(deletionShow(state(), page, ['list'])?.descs).toEqual([
+      { ctx: 'page:p', node: 'title' },
+      { ctx: 'page:p', node: 'item' }
+    ]);
+    // Where else the canvas shows them (a design edited everywhere, through each placement).
+    const through = (ref: ElementRef) => [
+      { ctx: `page:p|one`, node: ref.nodeId },
+      { ctx: `page:p|two`, node: ref.nodeId }
+    ];
+    expect(deletionShow(state(), page, ['only'], through)).toEqual({
+      descs: [
+        { ctx: 'page:p|one', node: 'only' },
+        { ctx: 'page:p|two', node: 'only' }
+      ],
+      empty: [
+        { ctx: 'page:p|one', node: 'box', label: 'Stack' },
+        { ctx: 'page:p|two', node: 'box', label: 'Stack' }
+      ]
+    });
+    // Shown nowhere: nothing to take off.
+    expect(deletionShow(state(), page, ['w1'], () => [])).toBeNull();
+    // A part or a slot is no element of the tree's own.
+    expect(deletionAddress(state(), { owner: page, instancePath: [], nodeId: 'h', slot: 'body' })).toEqual([]);
     // Nothing for a node the project does not hold, or nothing at all.
     expect(deletionShow(state(), page, ['w1', 'gone'])).toBeNull();
     expect(deletionShow(state(), page, [])).toBeNull();
@@ -56,6 +90,10 @@ describe('what the page takes off for a deletion', () => {
   it('frames a container it leaves empty as the page names it, and only one laid out as a container', () => {
     expect(deletionShow(state(), page, ['only'])?.empty).toEqual([{ ctx: 'page:p', node: 'box', label: 'Stack' }]);
     expect(deletionShow(state(), page, ['n1'])?.empty).toEqual([{ ctx: 'page:p', node: 'named', label: 'Column 1' }]);
+    // Laid out at one width only is laid out all the same.
+    expect(deletionShow(state(), page, ['wd1'])?.empty).toEqual([{ ctx: 'page:p', node: 'wide', label: 'Container' }]);
+    // One the page drops once it holds nothing is not framed.
+    expect(deletionShow(state(), page, ['f1'])?.empty).toEqual([]);
     // Something left in it, no layout of its own, a carousel's track: no frame.
     expect(deletionShow(state(), page, ['w1'])?.empty).toEqual([]);
     expect(deletionShow(state(), page, ['p1'])?.empty).toEqual([]);
@@ -69,7 +107,12 @@ describe('what the page takes off for a deletion', () => {
 describe('a deletion shown while it saves', () => {
   afterEach(() => setDeletionSink(null));
   const sinkWith = (canShow = true) => {
-    const sink = { show: vi.fn((_id: string, _show: DeletionShow) => canShow), handoff: vi.fn(), clear: vi.fn() };
+    const sink = {
+      addresses: (st: ProjectState, ref: ElementRef) => deletionAddress(st, ref),
+      show: vi.fn((_id: string, _show: DeletionShow) => canShow),
+      handoff: vi.fn(),
+      clear: vi.fn()
+    };
     setDeletionSink(sink);
     return sink;
   };
@@ -87,16 +130,25 @@ describe('a deletion shown while it saves', () => {
 
   it('has the page put the elements back when the save is refused or fails', () => {
     const sink = sinkWith();
-    showDeletion(state(), page, ['w1'])({ ok: false, revision: 3 });
-    showDeletion(state(), page, ['w2'])(null);
-    expect(sink.clear).toHaveBeenCalledTimes(2);
+    const refused = showDeletion(state(), page, ['w1']);
+    const failed = showDeletion(state(), page, ['w2']);
+    const [first, second] = sink.show.mock.calls.map((c) => c[0]);
+    expect(first).not.toBe(second);
+    refused({ ok: false, revision: 3 });
+    failed(undefined);
+    // Each put back by its own id, once, whatever comes after.
+    refused({ ok: true, revision: 4 });
+    expect(sink.clear.mock.calls).toEqual([[first], [second]]);
     expect(sink.handoff).not.toHaveBeenCalled();
   });
 
   it('says nothing more to a page that could not show it, nor without a canvas', () => {
     const sink = sinkWith(false);
     showDeletion(state(), page, ['w1'])({ ok: true, revision: 2 });
+    showDeletion(state(), page, ['w2'])(null);
+    expect(sink.show).toHaveBeenCalledTimes(2);
     expect(sink.handoff).not.toHaveBeenCalled();
+    expect(sink.clear).not.toHaveBeenCalled();
     setDeletionSink(null);
     expect(() => showDeletion(state(), page, ['w1'])({ ok: true, revision: 2 })).not.toThrow();
     // Nothing the page can find: nothing is sent.
