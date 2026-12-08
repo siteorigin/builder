@@ -88,6 +88,18 @@ describe('the parts a code part holds', () => {
     expect(card).not.toContain('featuredQuote');
   });
 
+  it('offers each part a component is passed in its own attribute, and none named beside the wrapper or the root', () => {
+    const def = getTheme('foundation').components.find((d) => d.name === 'Product grid')!;
+    expect(codePartsInside(def.source!, 'grid', Object.keys(def.parts))).toEqual(expect.arrayContaining(['card', 'cardTitle']));
+    const source = `<div class={so_o?.actions}><a class={flag ? so_o?.action : so_o?.actions}>A</a><b class={x ? so_o?.note : so_o?.root}>B</b></div>`;
+    expect(codePartsInside(source, 'actions', PARTS)).toEqual([]);
+  });
+
+  it('reads on past a regular expression that holds two slashes', () => {
+    const source = `<div class={so_o?.actions}>{/^https?:\\/\\//.test(url)}<a class={so_o?.action}>A</a></div>`;
+    expect(codePartsInside(source, 'actions', PARTS)).toEqual(['action']);
+  });
+
   it('skips an expression between tags that holds a closing tag, an escaped quote or a comment', () => {
     const source = `<div class={so_o?.actions}>{'It\\'s </div>'}{/* ' */ text}<a class={so_o?.action}>A</a></div>`;
     expect(codePartsInside(source, 'actions', PARTS)).toEqual(['action']);

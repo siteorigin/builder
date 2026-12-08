@@ -161,11 +161,8 @@ function expressionEnd(source: string, from: number): number {
     if (quote) {
       if (c === '\\') i++;
       else if (c === quote) quote = '';
-    } else if (c === '/' && source[i + 1] === '/') {
-      // A comment's quotes and braces are not code.
-      const eol = source.indexOf('\n', i);
-      i = eol < 0 ? source.length : eol;
     } else if (c === '/' && source[i + 1] === '*') {
+      // A comment's quotes and braces are not code. (A line comment is not read: `/^https?:\/\//` holds `//`.)
       const close = source.indexOf('*/', i + 2);
       i = close < 0 ? source.length : close + 1;
     } else if (c === '"' || c === "'" || c === '`') quote = c;
@@ -195,6 +192,24 @@ export function codePartTags(source: string, partId: string): string[] {
 }
 
 /**
+ * The parts a tag may be one or another of: two named in one expression (`class={featured ? so_o?.featuredQuote :
+ * so_o?.quote}`). A component passed several parts' classes, each in its own attribute, is each of them.
+ */
+function eitherParts(tag: MarkupTag, parts: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  if (parts.length < 2 || /\sdata-so-part\s*=/.test(tag.text)) return out;
+  for (let i = 0; i < tag.text.length; i++) {
+    if (tag.text[i] !== '{') continue;
+    const end = expressionEnd(tag.text, i);
+    const expr = { ...tag, text: tag.text.slice(i, end) };
+    const named = parts.filter((id) => isPartTag(expr, id));
+    if (named.length > 1) named.forEach((id) => out.add(id));
+    i = end - 1;
+  }
+  return out;
+}
+
+/**
  * The other parts a code component's source shows inside its part `partId` (#4934): a part whose tag opens within one
  * of the part's own elements, as written, at any depth. A Split hero's Actions holds its Primary and Secondary button.
  * `only` says every tag of the part is inside, so what the part shows is all shown there. A tag that may be either of
@@ -220,16 +235,17 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
     }
   });
   if (!ranges.length) return [];
-  const others = partIds.filter((id) => id !== partId && id !== 'root');
   /** Parts with a tag surely theirs inside, in the order they are written; parts with a tag elsewhere or in doubt. */
   const inside: string[] = [];
   const elsewhere = new Set<string>();
   for (const tag of tags) {
     if (tag.closing) continue;
-    const parts = others.filter((id) => isPartTag(tag, id));
+    const parts = partIds.filter((id) => isPartTag(tag, id));
+    const doubt = eitherParts(tag, parts);
     const within = ranges.some(([from, to]) => tag.at >= from && tag.at < to);
     for (const id of parts) {
-      if (within && parts.length === 1) {
+      if (id === partId || id === 'root') continue;
+      if (within && !doubt.has(id)) {
         if (!inside.includes(id)) inside.push(id);
       } else elsewhere.add(id);
     }
