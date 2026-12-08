@@ -397,7 +397,10 @@ describe("Foundation's split hero image, framed", () => {
   it('is still preloaded from the page’s head as the first section’s picture: its frame loads the same picture the same way', () => {
     const { def } = twice(CASES[3]);
     expect(def.source).toContain('frame={so_px?.media}');
-    expect(eagerCodeImage(def.source!, 'image', true)).toEqual({ thumbnail: false, sizes: '(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw' });
+    expect(eagerCodeImage(def.source!, 'image', true)).toEqual({
+      thumbnail: false,
+      sizes: '(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw'
+    });
   });
 });
 

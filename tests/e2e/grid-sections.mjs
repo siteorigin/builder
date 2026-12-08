@@ -84,7 +84,9 @@ async function selectPart(section, label) {
 try {
   step('a Studio site at the Desktop width, with the column grid shown: twelve columns');
   await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
-  await eventually(async () => assert.ok((await frame.locator('html').evaluate(() => innerWidth)) >= 1024, 'the page is laid out for a desktop'));
+  await eventually(async () =>
+    assert.ok((await frame.locator('html').evaluate(() => innerWidth)) >= 1024, 'the page is laid out for a desktop')
+  );
   await win.locator('.rail [aria-label="Layers"]').click();
   await command('Show the column grid');
   await win.getByTestId('column-grid').waitFor();

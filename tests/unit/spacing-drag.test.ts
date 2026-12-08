@@ -397,7 +397,13 @@ describe('handlesTarget: a code component’s part takes the size handles it dec
     // The Split hero's Copy and Image container lie on the site's grid and size its picture (#4903); the picture itself
     // declares no size of its own, so it has no handles.
     expect(handlesTarget(s, part(s, 'hero.split', 'content'))?.offered).toEqual(['maxWidth', 'columnSpan']);
-    expect(handlesTarget(s, part(s, 'hero.split', 'figure'))?.offered).toEqual(['width', 'maxWidth', 'height', 'aspectRatio', 'columnSpan']);
+    expect(handlesTarget(s, part(s, 'hero.split', 'figure'))?.offered).toEqual([
+      'width',
+      'maxWidth',
+      'height',
+      'aspectRatio',
+      'columnSpan'
+    ]);
     expect(handlesTarget(s, part(s, 'hero.split', 'media'))).toBeNull();
     // Content with image's picture declares Aspect ratio alone.
     const studio = createStarterState('studio', 'Test Studio', true);

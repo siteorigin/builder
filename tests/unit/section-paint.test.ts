@@ -623,7 +623,10 @@ describe('how a bundled theme’s sections paint their text, held to each releas
       ['font-weight: var(--so-text-lead-weight);', ''],
       // Markup: a second value, a wrapper around the heading, a class directive, an item named otherwise.
       ['{heading}</svelte:element>', '{heading}{lead}</svelte:element>'],
-      ["<div class={['hero__content', so_o?.content]}>", "<div class={['hero__content', so_o?.content]}><div class=\"hero__wrap\"><p class=\"hero__extra\">{heading}</p></div>"],
+      [
+        "<div class={['hero__content', so_o?.content]}>",
+        '<div class={[\'hero__content\', so_o?.content]}><div class="hero__wrap"><p class="hero__extra">{heading}</p></div>'
+      ],
       ["class={['hero__lead', so_o?.lead]}", "class={['hero__lead', so_o?.lead]} class:washed={true}"]
     ])
       expect(edit(from, to), to).not.toEqual([]);

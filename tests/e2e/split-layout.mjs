@@ -174,7 +174,10 @@ const onGrid = (first, second, share, what) => {
   assert.ok(gutter > 0 && column > 0, `${what}: side by side, a gutter apart (${gutter})`);
   const near = (a, b) => Math.abs(a - b) <= 1.5;
   assert.ok(near(first.width, share * column + (share - 1) * gutter), `${what}: the first column is ${share} of 12 (${first.width})`);
-  assert.ok(near(second.width, (12 - share) * column + (11 - share) * gutter), `${what}: the second is ${12 - share} of 12 (${second.width})`);
+  assert.ok(
+    near(second.width, (12 - share) * column + (11 - share) * gutter),
+    `${what}: the second is ${12 - share} of 12 (${second.width})`
+  );
 };
 for (const [value, label, share] of [
   ['wide-left', 'First column wider (2:1)', 8],
@@ -301,7 +304,11 @@ assert.doesNotMatch(snippet('secondary'), /Entry 30\./);
 assert.match(route, /variant_ratio="wide-left"/);
 assert.match(route, /variant_sticky="pin-secondary"/);
 assert.match(route, /Entry 30\./);
-assert.match(component, /grid-template-columns: repeat\(var\(--split-columns\), minmax\(0, 1fr\)\)/, 'the code component exports its columns on the site’s grid');
+assert.match(
+  component,
+  /grid-template-columns: repeat\(var\(--split-columns\), minmax\(0, 1fr\)\)/,
+  'the code component exports its columns on the site’s grid'
+);
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
