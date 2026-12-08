@@ -3,7 +3,7 @@
  * one that passes the ceiling, names its test file and peak, and exits 1. The sampling is driven by a scripted `ps`;
  * the last test runs the real script on a fixture that holds memory split across two processes.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -32,9 +32,23 @@ async function guardOver(samples: string[], options: { limitMb: number; markerDi
     kill: (pid: number) => void killed.push(pid),
     onWarning: (message: string) => void warnings.push(message)
   });
-  await expect.poll(() => (options.fail ? warnings.length > 0 : at >= samples.length), { timeout: 5000, interval: 5 }).toBe(true);
-  await guard.stop();
+  try {
+    await expect.poll(() => (options.fail ? warnings.length > 0 : at >= samples.length), { timeout: 5000, interval: 5 }).toBe(true);
+  } finally {
+    await guard.stop();
+  }
   return { killed, warnings, breaches: guard.breaches, peaks: guard.peaks };
+}
+
+/** Whether `pid` is running: listed by `ps` and not a zombie. */
+function alive(pid: number): boolean {
+  try {
+    return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+      .trim()
+      .startsWith('Z');
+  } catch {
+    return false;
+  }
 }
 
 describe('rss-guard', () => {
@@ -43,6 +57,9 @@ describe('rss-guard', () => {
     expect(limitFrom({ SITEORIGIN_TEST_RSS_LIMIT_MB: '512' })).toBe(512 * MB);
     expect(limitFrom({ SITEORIGIN_TEST_RSS_LIMIT_MB: 'lots' })).toBe(DEFAULT_LIMIT_MB * MB);
     expect(limitFrom({ SITEORIGIN_TEST_RSS_LIMIT_MB: '0' })).toBeNull();
+    expect(limitFrom({ SITEORIGIN_TEST_RSS_LIMIT_MB: ' 0 ' })).toBeNull();
+    expect(limitFrom({ SITEORIGIN_TEST_RSS_LIMIT_MB: '-5' })).toBe(4096 * MB);
+    expect(DEFAULT_LIMIT_MB).toBe(4096);
     expect(supported('darwin') && supported('linux') && !supported('win32')).toBe(true);
   });
 
@@ -121,6 +138,69 @@ describe('rss-guard', () => {
     expect(breaches).toEqual([{ pid: 100, suite: null, peak: 1100 * MB, processes: 3 }]);
   });
 
+  it('kills at the first sample past the ceiling, never at it, and only once', async () => {
+    const { killed, breaches } = await guardOver(
+      [
+        listing([
+          [100, 1, 100],
+          [101, 100, 1000]
+        ]),
+        listing([
+          [100, 1, 100],
+          [101, 100, 1001]
+        ]),
+        listing([
+          [100, 1, 100],
+          [101, 100, 1500]
+        ])
+      ],
+      { limitMb: 1000 }
+    );
+    // Still listed (a zombie not yet reaped) is still stopped: one kill, one report.
+    expect(killed).toEqual([101]);
+    expect(breaches.map((b) => b.peak)).toEqual([1001 * MB]);
+  });
+
+  it('measures a pid afresh once it has left the table', async () => {
+    const { killed } = await guardOver(
+      [
+        listing([
+          [100, 1, 100],
+          [101, 100, 1100]
+        ]),
+        listing([[100, 1, 100]]),
+        listing([
+          [100, 1, 100],
+          [101, 100, 1100]
+        ])
+      ],
+      { limitMb: 1000 }
+    );
+    expect(killed).toEqual([101, 101]);
+  });
+
+  it('reports a breach it sampled even when Vitest exits before the sample is read', async () => {
+    let release: (text: string) => void = () => {};
+    const killed: number[] = [];
+    const guard = watchRss({
+      root: 100,
+      limit: 1000 * MB,
+      intervalMs: 1,
+      ps: () => new Promise<string>((done) => (release = done)),
+      kill: (pid: number) => void killed.push(pid)
+    });
+    await expect.poll(() => release.length, { timeout: 5000, interval: 5 }).toBe(1);
+    const stopping = guard.stop();
+    release(
+      listing([
+        [100, 1, 100],
+        [101, 100, 1100]
+      ])
+    );
+    await stopping;
+    expect(guard.breaches.map((b) => b.pid)).toEqual([101]);
+  });
+
   it('kills nothing under the ceiling, keeps each worker’s peak and says when ps keeps failing', async () => {
     const quiet = await guardOver(
       [
@@ -149,27 +229,33 @@ describe('rss-guard', () => {
     async () => {
       const scratch = mkdtempSync(join(tmpdir(), 'rss-guard-run-'));
       const childFile = join(scratch, 'child.pid');
+      let child = 0;
       try {
         const script = resolve('scripts/test-unit.mjs');
         const config = 'tests/unit/fixtures/rss-guard/vitest.config.mjs';
         const run = spawn(process.execPath, [script, 'run', '--config', config], {
           cwd: resolve('.'),
-          env: { ...process.env, SITEORIGIN_TEST_RSS_LIMIT_MB: '320', RSS_HOG_MB: '224', RSS_HOG_CHILD: childFile },
+          // Each process holds 200 MiB over its own baseline: neither alone reaches 400 MiB, the two together do.
+          env: { ...process.env, SITEORIGIN_TEST_RSS_LIMIT_MB: '400', RSS_HOG_MB: '200', RSS_HOG_CHILD: childFile },
           stdio: ['ignore', 'pipe', 'pipe']
         });
         let output = '';
         run.stdout.on('data', (chunk) => (output += chunk));
         run.stderr.on('data', (chunk) => (output += chunk));
-        const status = await new Promise<number | null>((done) => run.once('exit', (code) => done(code)));
+        const status = await new Promise<number | null>((done) => run.once('close', (code) => done(code)));
 
-        expect(output).toMatch(
-          /RSS guard: tests\/unit\/fixtures\/rss-guard\/hog\.fixture\.ts \(pid \d+\) reached \d+\.\d\d GB across 2 processes, past the 0\.31 GB ceiling/
-        );
+        const line =
+          /RSS guard: tests\/unit\/fixtures\/rss-guard\/hog\.fixture\.ts \(pid \d+\) reached (\d+\.\d\d) GB across 2 processes, past the 0\.39 GB ceiling/;
+        expect(output).toMatch(line);
+        expect(Number(line.exec(output)![1])).toBeGreaterThan(0.39);
+        // The wrapper's own summary, after Vitest finished: the status is the guard's, not only Vitest's.
+        expect(output).toContain('The RSS guard stopped these test files for using too much memory:');
         expect(status).toBe(1);
-        // The detached child went with the worker that started it.
-        const child = Number(readFileSync(childFile, 'utf8'));
-        expect(() => process.kill(child, 0)).toThrow();
+        // The detached child went with the worker that started it: gone, or a zombie waiting to be reaped.
+        child = Number(readFileSync(childFile, 'utf8'));
+        await expect.poll(() => alive(child), { timeout: 5000, interval: 50 }).toBe(false);
       } finally {
+        if (child && alive(child)) process.kill(child, 'SIGKILL');
         rmSync(scratch, { recursive: true, force: true });
       }
     },

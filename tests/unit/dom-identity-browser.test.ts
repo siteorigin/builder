@@ -52,7 +52,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-type Failure = { fiberKeys: boolean; message: string; ms: number; heapGrowth: number; descriptions: string[] };
+type Failure = { rows: number; twin: string; fiberKeys: boolean; message: string; ms: number; heapGrowth: number; descriptions: string[] };
 
 describe.skipIf(!browserInstalled)('expectSameElement on a React-rendered tree, in a browser', () => {
   let browser: Browser;
@@ -86,8 +86,17 @@ describe.skipIf(!browserInstalled)('expectSameElement on a React-rendered tree, 
       let message = '';
       try { window.__expectSame(last, first, 'selected row'); } catch (error) { message = error.message; }
       const ms = performance.now() - started;
+      const hasFiber = (el) => Object.keys(el).some((key) => key.startsWith('__reactFiber$'));
+      // Two rows that describe alike: still two rows.
+      let twin = '';
+      const copy = first.cloneNode(true);
+      document.getElementById('list').append(copy);
+      try { window.__expectSame(copy, first, 'row'); } catch (error) { twin = error.message; }
+      copy.remove();
       return {
-        fiberKeys: Object.keys(first).some((key) => key.startsWith('__reactFiber$')),
+        rows: document.querySelectorAll('#list > li').length,
+        fiberKeys: hasFiber(first) && hasFiber(last),
+        twin,
         message,
         ms,
         heapGrowth: heap() - before,
@@ -97,7 +106,9 @@ describe.skipIf(!browserInstalled)('expectSameElement on a React-rendered tree, 
     })()`)) as Failure;
 
     // The elements really carry React's fiber keys, as the diff that froze machines found them.
+    expect(failure.rows).toBe(5000);
     expect(failure.fiberKeys).toBe(true);
+    expect(failure.twin).toBe('Expected the row to be <li#row-0.row.row-0>, but it was <li#row-0.row.row-0>');
     expect(failure.message).toBe('Expected the selected row to be <li#row-0.row.row-0>, but it was <li#row-4999.row.row-4>');
     expect(failure.ms).toBeLessThan(calibratedMs(20));
     expect(failure.heapGrowth).toBeLessThan(1024 * 1024);

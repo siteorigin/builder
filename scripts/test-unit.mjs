@@ -6,13 +6,15 @@
  * get the same guard: `node scripts/test-unit.mjs run tests/unit/foo.test.ts`.
  *
  * Any worker whose process tree passes the ceiling (`SITEORIGIN_TEST_RSS_LIMIT_MB`, 4096 by default, `0` for none) is
- * killed and named with its peak, the rest of the run finishes, and the script exits 1.
+ * killed and named with its peak, the rest of the run finishes, and the script exits 1. A signal ends the run with the
+ * shell's status for it.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeBreach, limitFrom, MARKER_ENV, supported, watchRss } from './rss-guard.mjs';
+import { describeBreach, limitFrom, MARKER_ENV, parsePs, supported, treeOf, watchRss } from './rss-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const vitest = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
@@ -29,7 +31,30 @@ const serial = [
   'tests/unit/rich-toolbar.test.ts'
 ];
 
-const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 };
+/** How long Vitest gets to wind down after a signal before everything under it is killed. */
+const SHUTDOWN_MS = 10_000;
+
+/** The shell's status for a process ended by `signal`: 128 and the signal's number. */
+const signalStatus = (signal) => 128 + (constants.signals[signal] ?? 0);
+
+/** SIGKILLs `root` and every process under it, deepest first. */
+function killTree(root) {
+  let pids = [root];
+  if (supported()) {
+    try {
+      pids = treeOf(parsePs(execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], { encoding: 'utf8' })), root);
+    } catch {
+      // Without a listing, Vitest alone is killed.
+    }
+  }
+  for (const pid of pids.reverse()) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Gone already.
+    }
+  }
+}
 
 /**
  * One Vitest run with the guard watching it. Resolves with the status to exit with: Vitest's, or 1 when the guard
@@ -61,31 +86,37 @@ async function run(args) {
       })
     : null;
 
-  // A signal to this script reaches Vitest too; a second one ends it at once.
+  // Ctrl-C reaches Vitest from the terminal with this script, so SIGINT is never sent on; SIGTERM (a timeout, a `kill`)
+  // reaches this script alone and is. Vitest then has SHUTDOWN_MS to wind down, and a second signal or the deadline
+  // kills everything under it.
   let signalled = null;
-  const forward = (signal) => {
-    if (signalled) child.kill('SIGKILL');
-    else child.kill(signal);
-    signalled ??= signal;
+  let deadline;
+  const onSignal = (signal) => {
+    if (signalled) return killTree(child.pid);
+    signalled = signal;
+    if (signal === 'SIGTERM') child.kill('SIGTERM');
+    deadline = setTimeout(() => killTree(child.pid), SHUTDOWN_MS);
+    deadline.unref();
   };
-  process.on('SIGINT', forward);
-  process.on('SIGTERM', forward);
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
   try {
     const { code, signal } = await exited;
     // A sample still in flight may yet stop something, so it finishes before the breaches are read.
     await guard?.stop();
-    if (signalled) return SIGNAL_CODES[signalled];
+    if (signalled) return signalStatus(signalled);
     if (guard?.breaches.length) {
       console.error('\nThe RSS guard stopped these test files for using too much memory:');
       for (const breach of guard.breaches) console.error(`  ${describeBreach(breach, limit)}`);
       return 1;
     }
-    return code ?? (signal ? 1 : 0);
+    return code ?? signalStatus(signal);
   } finally {
+    clearTimeout(deadline);
     await guard?.stop();
-    process.off('SIGINT', forward);
-    process.off('SIGTERM', forward);
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
     if (markerDir) rmSync(markerDir, { recursive: true, force: true });
   }
 }
@@ -95,9 +126,8 @@ const runs = given.length
   ? [given]
   : [['run', ...serial.flatMap((file) => ['--exclude', file])], ...serial.map((file) => ['run', file, '--maxWorkers', '1'])];
 
-let status = 0;
+// Set rather than exited with, so the guard's report reaches a piped stderr in full.
 for (const args of runs) {
-  status = await run(args);
-  if (status !== 0) break;
+  process.exitCode = await run(args);
+  if (process.exitCode !== 0) break;
 }
-process.exit(status);

@@ -18,7 +18,7 @@ timeout = "15m"
 # its full run.
 queue_timeout = "60m"
 pool = ["aws"]
-env_allow = ["NODE_OPTIONS", "TZ"]
+env_allow = ["NODE_OPTIONS", "TZ", "SITEORIGIN_TEST_RSS_LIMIT_MB"]
 
 # The same fleet Daintree uses: 8-vCPU AMD VMs with at least 32 GiB, up to four
 # jobs to a VM (exclusive tasks take a whole one), and at most twenty VMs per

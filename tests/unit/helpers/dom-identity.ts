@@ -14,58 +14,69 @@ const MAX_CLASSES = 4;
 /** How much of a text node's content a description quotes. */
 const MAX_TEXT = 40;
 
-type NodeLike = {
-  nodeType?: unknown;
-  nodeName?: unknown;
-  tagName?: unknown;
-  id?: unknown;
-  textContent?: unknown;
-  getAttribute?: unknown;
-};
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+/** One named property of a value, or undefined when reading it throws (a getter a test or a library planted). */
+function read(value: object, key: string): unknown {
+  try {
+    return (value as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
 }
 
-/** The element's class attribute, read as the attribute so an SVG element's animated `className` isn't walked. */
-function classesOf(node: NodeLike): string[] {
+/** Text clipped to `max` characters and kept on one line. */
+function clip(text: string, max: number): string {
+  const line = text.slice(0, max + 1).replace(/\s+/g, ' ');
+  return line.length > max ? `${line.slice(0, max)}…` : line;
+}
+
+/** The element's classes, read as the attribute so an SVG element's animated `className` isn't walked. */
+function classesOf(node: object): { shown: string[]; total: number } {
   let value: unknown;
-  if (typeof node.getAttribute === 'function') {
+  const getAttribute = read(node, 'getAttribute');
+  if (typeof getAttribute === 'function') {
     try {
-      value = (node.getAttribute as (name: string) => unknown).call(node, 'class');
+      value = (getAttribute as (name: string) => unknown).call(node, 'class');
     } catch {
       value = undefined;
     }
   }
-  return typeof value === 'string' ? value.split(/\s+/).filter(Boolean) : [];
+  if (typeof value !== 'string') return { shown: [], total: 0 };
+  const names = value.trim().split(/\s+/).filter(Boolean);
+  return { shown: names.slice(0, MAX_CLASSES).map((name) => clip(name, MAX_TEXT)), total: names.length };
 }
 
 /**
- * A short description of a DOM node or any other value: `<button#save.primary.wide>`, `#text "Hello"`, `#document`,
- * `null`, `object Object`. Reads only `nodeType`, `nodeName`, `tagName`, `id`, `textContent` and the class attribute.
+ * A short description of a DOM node or any other value, on one line: `<button#save.primary.wide>`, `#text "Hello"`,
+ * `#document`, `null`, `object Object`. Reads only `localName`, `tagName`, `nodeType`, `nodeName`, `id`, `textContent`
+ * and the class attribute, each guarded, so a getter that throws never replaces the assertion's own failure.
  */
 export function describeElement(value: unknown): string {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
   if (typeof value !== 'object' && typeof value !== 'function') return `${typeof value} ${clip(String(value), MAX_TEXT)}`;
-  const node = value as NodeLike;
-  if (typeof node.tagName === 'string') {
-    const id = typeof node.id === 'string' && node.id ? `#${node.id}` : '';
-    const classes = classesOf(node);
-    const shown = classes
-      .slice(0, MAX_CLASSES)
-      .map((name) => `.${name}`)
-      .join('');
-    const more = classes.length > MAX_CLASSES ? ` (+${classes.length - MAX_CLASSES} classes)` : '';
-    return `<${node.tagName.toLowerCase()}${clip(id, MAX_TEXT)}${shown}>${more}`;
+  const tagName = read(value, 'tagName');
+  if (typeof tagName === 'string') {
+    // `localName` keeps an SVG element's case (`linearGradient`); `tagName` is upper case in HTML.
+    const localName = read(value, 'localName');
+    const name = typeof localName === 'string' && localName ? localName : tagName.toLowerCase();
+    const id = read(value, 'id');
+    const { shown, total } = classesOf(value);
+    const more = total > shown.length ? ` (+${total - shown.length} classes)` : '';
+    return `<${clip(name, MAX_TEXT)}${typeof id === 'string' && id ? `#${clip(id, MAX_TEXT)}` : ''}${shown.map((c) => `.${c}`).join('')}>${more}`;
   }
-  if (node.nodeType === 3) {
-    const text = typeof node.textContent === 'string' ? node.textContent : '';
-    return `#text ${JSON.stringify(clip(text, MAX_TEXT))}`;
+  if (read(value, 'nodeType') === 3) {
+    const text = read(value, 'textContent');
+    return `#text ${JSON.stringify(clip(typeof text === 'string' ? text : '', MAX_TEXT))}`;
   }
-  if (typeof node.nodeName === 'string') return node.nodeName.toLowerCase();
-  const name = Object.getPrototypeOf(value)?.constructor?.name;
-  return `${typeof value} ${typeof name === 'string' && name ? name : 'Object'}`;
+  const nodeName = read(value, 'nodeName');
+  if (typeof nodeName === 'string') return clip(nodeName.toLowerCase(), MAX_TEXT);
+  let name: unknown;
+  try {
+    name = Object.getPrototypeOf(value)?.constructor?.name;
+  } catch {
+    name = undefined;
+  }
+  return `${typeof value} ${typeof name === 'string' && name ? clip(name, MAX_TEXT) : 'Object'}`;
 }
 
 /**

@@ -87,6 +87,22 @@ describe('expectSameElement', () => {
     expect(thrown(() => expectDifferentElement(save, save)).message).toBe('Expected the element not to be <button#save.primary.wide>');
   });
 
+  it('compares by reference, not by description', () => {
+    // Two nodes that describe alike are still two nodes.
+    const [a, b] = [element('li', 'row', 'item'), element('li', 'row', 'item')];
+    expect(thrown(() => expectSameElement(a, b, 'row')).message).toBe('Expected the row to be <li#row.item>, but it was <li#row.item>');
+    expect(() => expectDifferentElement(a, b)).not.toThrow();
+  });
+
+  it('throws a bare Error with nothing on it for Vitest to diff or serialize', () => {
+    const bare = Object.getOwnPropertyNames(new Error('x')).sort();
+    for (const error of [thrown(() => expectSameElement(element('a'), element('b'))), thrown(() => expectDifferentElement(1, 1))]) {
+      expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+      // No `actual`, `expected` or `cause`, enumerable or not: Vitest diffs and serializes a failure through those.
+      expect(Object.getOwnPropertyNames(error).sort()).toEqual(bare);
+    }
+  });
+
   it('describes text, documents, empty values and plain objects without reading anything else', () => {
     expect(describeElement({ nodeType: 3, nodeName: '#text', textContent: 'Hello there' })).toBe('#text "Hello there"');
     expect(describeElement({ nodeType: 9, nodeName: '#document' })).toBe('#document');
@@ -103,11 +119,43 @@ describe('expectSameElement', () => {
       }
     });
     expect(describeElement(trap)).toBe('<span#x>');
+    // Nor is the node ever enumerated: listing its keys throws.
+    const unlistable = new Proxy(element('em', 'y'), {
+      ownKeys: () => {
+        throw new Error('enumerated');
+      }
+    });
+    expect(describeElement(unlistable)).toBe('<em#y>');
+    // A named property that throws is passed over, never thrown on.
+    const broken = element('b', 'z');
+    Object.defineProperty(broken, 'id', {
+      get: () => {
+        throw new Error('id');
+      }
+    });
+    expect(describeElement(broken)).toBe('<b>');
+  });
+
+  it('keeps an SVG name’s case and every description on one line', () => {
+    expect(describeElement({ ...element('linearGradient', 'g'), localName: 'linearGradient' })).toBe('<linearGradient#g>');
+    expect(describeElement(element('div', 'a\nb', 'x'))).toBe('<div#a b.x>');
+    expect(describeElement(element('div', 'x'.repeat(100)))).toBe(`<div#${'x'.repeat(40)}…>`);
   });
 
   it('fails quickly, with flat memory, on two elements of a large rendered tree', () => {
     const tree = renderedTree(20_000);
     const [first, last] = [tree[0], tree[tree.length - 1]];
+    // Both carry fibers that reach each other through the tree, as a rendered app's elements do.
+    type Fiber = { stateNode: unknown; sibling: Fiber | null };
+    const fiberOf = (el: FakeElement) => el[`__reactFiber$${KEY}`] as Fiber;
+    expect(fiberOf(first).stateNode).toBe(first);
+    let reach: Fiber | null = fiberOf(first);
+    let hops = 0;
+    while (reach && reach.stateNode !== last) {
+      reach = reach.sibling;
+      hops++;
+    }
+    expect(hops).toBe(19_999);
     globalThis.gc?.();
     const heapBefore = process.memoryUsage().heapUsed;
     const started = performance.now();
@@ -119,9 +167,7 @@ describe('expectSameElement', () => {
     expect(error.message).toBe(
       'Expected the focused element to be <div#node-19999.item.item-0.odd>, but it was <button#node-0.item.item-0.even>'
     );
-    // Nothing for the reporter to diff or serialize: Vitest diffs a failure only through its `actual` and `expected`.
-    expect(Object.keys(error)).toEqual([]);
-    expect('actual' in error || 'expected' in error).toBe(false);
+    expect(Object.getOwnPropertyNames(error).sort()).toEqual(Object.getOwnPropertyNames(new Error('x')).sort());
     expect(elapsed).toBeLessThan(calibratedMs(50));
     expect(grown).toBeLessThan(8 * 1024 * 1024);
   });

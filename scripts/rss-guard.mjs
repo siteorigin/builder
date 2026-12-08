@@ -191,8 +191,12 @@ export function watchRss({
       if (++failures === 20) onWarning?.(`RSS guard: ps has failed 20 times in a row (${error?.message ?? error}).`);
       return;
     }
-    if (done) return;
+    // A listing taken before `stop()` is still read: a worker that passed the ceiling just before Vitest exited is
+    // still reported.
     const table = parsePs(text);
+    // A pid gone from the table is forgotten, so a process that later reuses it is measured afresh.
+    for (const pid of [...peaks.keys()]) if (!table.has(pid)) peaks.delete(pid);
+    for (const pid of [...stopped]) if (!table.has(pid)) stopped.delete(pid);
     if (!table.has(root) || stopped.has(root)) return;
     const own = table.get(root).rss;
     peaks.set(root, Math.max(peaks.get(root) ?? 0, own));
