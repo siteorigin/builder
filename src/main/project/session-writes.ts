@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
 import { promises as fs, statSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import type { PackageUsage, SavedCopy } from '@shared/api';
@@ -1276,7 +1276,30 @@ export async function publishGeneratedNow(
   // The preview serves a variant only while the project file is the one generated here; written before the
   // project files, so a file mid-publication is never mistaken for an edit made outside the app.
   const record = JSON.stringify(desired);
-  await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
+  // Left alone when the file already holds these exact bytes (an unchanged reopen, a reload that publishes nothing):
+  // read only through a regular file with no link on the way, and written as ever when it is missing, unreadable,
+  // different, or anything else the check cannot vouch for.
+  const recordBytes = Buffer.from(record);
+  const recordFile = (() => {
+    try {
+      return safeJoinLooking(devRoot, CLEAN_HASHES);
+    } catch {
+      return null; // a link on the way: the record is written afresh in its place
+    }
+  })();
+  // Only a file of the right size is read, and only when nothing from the project down to it is a link
+  // (the cache folder itself included, which `safeJoinLooking` starts below).
+  const unlinked =
+    recordFile?.st && recordFile.st.size === BigInt(recordBytes.length)
+      ? await Promise.all([fs.realpath(recordFile.abs), fs.realpath(session.dir)]).then(
+          ([real, root]) => real === join(root, relativePath(session.dir, recordFile.abs)),
+          () => false
+        )
+      : false;
+  const recorded = unlinked && recordFile ? await readFileAt(recordFile.abs) : null;
+  if (!recorded || typeof recorded === 'string' || !recorded.bytes.equals(recordBytes)) {
+    await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
+  }
   session.cleanRecord = record;
   next('session.publish.write', { files: plan.length });
   // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)
