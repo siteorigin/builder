@@ -274,10 +274,14 @@ function SnippetForm({ list, at, done }: { list: readonly DictationSnippet[]; at
   );
 }
 
-/** Settings › Dictation's Vocabulary and Snippets. */
+/** Settings › Dictation's Vocabulary and Snippets, as the settings hold them. */
 export function DictationWords() {
   const dictation = useStore((s) => s.settings?.dictation) ?? DEFAULT_DICTATION_SETTINGS;
-  const { vocabulary, snippets } = dictation;
+  return <DictationWordLists vocabulary={dictation.vocabulary} snippets={dictation.snippets} />;
+}
+
+/** The Vocabulary and Snippets lists, for these words and snippets. */
+export function DictationWordLists({ vocabulary, snippets }: { vocabulary: readonly DictationTerm[]; snippets: readonly DictationSnippet[] }) {
   const removeTerm = (at: number) => {
     const gone = vocabulary[at]!;
     void save((now) => ({ vocabulary: now.vocabulary.filter((t) => dictationWordKey(t.word) !== dictationWordKey(gone.word)) })).then(

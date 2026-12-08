@@ -71,3 +71,45 @@ describe('a speech model’s row in Settings › Dictation', () => {
     expect(buttons(html)).toEqual(['Resume', 'Delete']);
   });
 });
+
+// @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
+const { DictationWordLists, heardAsList, snippetProblem, termProblem } = await import('../../src/renderer/src/panels/DictationWords');
+
+describe('Settings › Dictation’s vocabulary and snippets (#4537)', () => {
+  const lists = (dictation: object) => renderToStaticMarkup(createElement(DictationWordLists, dictation));
+
+  it('lists each word with what it is heard as, and each snippet with its text, each with Edit and Delete, then Add', () => {
+    const html = lists({
+      vocabulary: [
+        { word: 'SiteOrigin', heardAs: ['sight origin', 'site oregon'] },
+        { word: 'Figma', heardAs: [] }
+      ],
+      snippets: [{ trigger: 'my email', text: 'hello@example.com' }]
+    });
+    expect(text(html)).toContain('SiteOrigin Heard as “sight origin”, “site oregon” Edit Delete Figma Edit Delete Add word');
+    expect(text(html)).toContain('my email hello@example.com Edit Delete Add snippet');
+    expect(html).toContain('aria-label="Delete SiteOrigin"');
+    expect(html).toContain('aria-label="Edit my email"');
+    expect(html).not.toContain('·');
+  });
+
+  it('says when a list is empty', () => {
+    const html = lists({ vocabulary: [], snippets: [] });
+    expect(buttons(html)).toEqual(['Add word', 'Add snippet']);
+    expect(text(html)).toContain('No words yet.');
+    expect(text(html)).toContain('No snippets yet.');
+  });
+
+  it('says why a word or snippet can’t be saved: blank, or already there, whatever its capitals or spaces', () => {
+    const vocabulary = [{ word: 'SiteOrigin', heardAs: [] }];
+    expect(termProblem(vocabulary, '  ', null)).toMatch(/Type the word/);
+    expect(termProblem(vocabulary, 'Site Origin', null)).toBe('“SiteOrigin” is already in your vocabulary.');
+    expect(termProblem(vocabulary, 'Site Origin', 0)).toBeNull();
+    expect(termProblem(vocabulary, 'C#', null)).toBeNull();
+    const snippets = [{ trigger: 'My email', text: 'a@b.c' }];
+    expect(snippetProblem(snippets, 'my email!', 'x', null)).toBe('“My email” is already a snippet’s trigger.');
+    expect(snippetProblem(snippets, 'sign off', '  ', null)).toMatch(/Type the text/);
+    expect(snippetProblem(snippets, 'sign off', 'Thanks', null)).toBeNull();
+    expect(heardAsList(' sight origin,, site  oregon ,')).toEqual(['sight origin', 'site oregon']);
+  });
+});
