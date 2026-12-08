@@ -31,7 +31,7 @@ import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
-import { refExists, treeFor } from '@shared/model';
+import { codeTextDesc, refExists, treeFor } from '@shared/model';
 import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
@@ -187,6 +187,7 @@ import {
   setShownPageReturn,
   writePageWithAi,
   canInlineEdit,
+  canInlineEditCode,
   chromeCodeText,
   dropAsset,
   dropAssetAt,
@@ -222,6 +223,7 @@ import { practiceSentNote, type FormSend, type PracticeResult, type PreviewForm 
 import { FormPractice } from './FormPractice';
 import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
 import { clickPickPanel } from '../lib/right-rail';
+import { takeHeadingEdits } from '../lib/first-heading';
 import { SpacingHandles } from './SpacingHandles';
 import { SpacingHints } from './SpacingHints';
 import { QuickInsert } from './QuickInsert';
@@ -274,6 +276,9 @@ import { createBuildErrorRecovery, type BuildErrorRecovery, type BuildErrorWhere
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder, takePageShield } from './canvas/reorder';
+
+/** How long Get started's heading waits for its page to show in Edit before going to its field in the Inspector. */
+const HEADING_WAIT_MS = 5000;
 
 export { frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 export { showEditedPage, stepVisitor, visitAddress } from './canvas/navigation';
@@ -1640,6 +1645,8 @@ export function Canvas() {
       [...pendingEdits.current.values()].some((e) => e.changed)
     );
   }
+  /** How many text edits the canvas has asked the page to begin: one begun since a request is the author's. */
+  const editsBegun = useRef(0);
   /** The inline edit is over (committed, cancelled, or its page went away): shortcuts work again. */
   function endInlineEdit(editId?: string) {
     // Edits whose page went away (it crashed, or loaded again) without handing their text back: what was kept of it
@@ -1656,14 +1663,16 @@ export function Canvas() {
   }
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
-   *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. */
+   *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. `all` begins it with the
+   *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994). */
   function beginTextEdit(
     ref: ElementRef,
     desc: BridgeDesc,
     hit?: string,
     code?: CodeTextTarget,
     within?: BridgeDesc,
-    restore?: { id: string; seed: { text: string } | { rich: unknown } }
+    restore?: { id: string; seed: { text: string } | { rich: unknown } },
+    opts?: { all?: boolean; fallback?: () => void }
   ) {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
@@ -1675,6 +1684,7 @@ export function Canvas() {
     if (pageBehind()) return;
     // Kept text put back carries on as the draft it was kept as.
     const editId = restore?.id ?? Math.random().toString(36).slice(2);
+    editsBegun.current++;
     // Where it is typed, to keep its text through a crash (lib/canvas-drafts).
     const kept = canvasDraftBase(getState(), { ref, desc, code, within });
     pendingEdits.current.set(editId, {
@@ -1684,7 +1694,8 @@ export function Canvas() {
       ai: aiActivity(),
       ...(code ? { code } : {}),
       ...(kept ? { kept } : {}),
-      ...(restore ? { restored: true } : {})
+      ...(restore ? { restored: true } : {}),
+      ...(opts?.fallback ? { fallback: opts.fallback } : {})
     });
     inlineEdit.active = true;
     setEditing(true);
@@ -1701,7 +1712,8 @@ export function Canvas() {
       ...(within ? { within } : {}),
       ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}),
       ...(kept ? { keep: true } : {}),
-      ...(restore ? { seed: restore.seed } : {})
+      ...(restore ? { seed: restore.seed } : {}),
+      ...(opts?.all ? { all: true } : {})
     });
   }
   /**
@@ -1758,6 +1770,77 @@ export function Canvas() {
     timer = setInterval(tick, 150);
     return () => clearInterval(timer);
   }, [canvasRestore]); // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * Get started's Rewrite the main heading (#4994): the heading's words, selected on the page to type over, once the
+   * frame shows its page in Edit and has caught up with the project. The author moving on ends the wait with nothing
+   * done: another selection or project, a dialog, focus taken somewhere else, a text edit begun, or a newer request. A
+   * frame that never gets there in a while, or a heading the page cannot edit there, goes to its field in the Inspector.
+   */
+  const headingWait = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  useEffect(() => {
+    const stop = takeHeadingEdits((req) => {
+      clearInterval(headingWait.current);
+      const began = Date.now();
+      // Where focus was as it was asked for (the step's button): focus somewhere else since is the author's. A text
+      // edit open then is let finish (the click on the step ends it); one begun since is the author's too.
+      const from = document.activeElement;
+      const begun = editsBegun.current;
+      const finish = () => {
+        clearInterval(headingWait.current);
+        headingWait.current = undefined;
+      };
+      const tick = () => {
+        const s = getState();
+        const focus = document.activeElement;
+        if (
+          s.snapshot?.workspaceKey !== req.opening ||
+          !sameRef(s.selection, req.ref) ||
+          s.modal ||
+          editsBegun.current !== begun ||
+          (focus !== from && !!focus && focus !== document.body && focus !== frameRef.current)
+        )
+          return finish();
+        const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
+        const there =
+          req.ref.owner.kind === 'page' &&
+          s.pageId === req.ref.owner.id &&
+          !s.definitionMode &&
+          !s.templateMode &&
+          !!shown?.route &&
+          !!frameAt.current &&
+          samePath(frameAt.current, shown.route) &&
+          !nav.current.request;
+        if (!readyNow.current || s.mode !== 'edit' || !there || pageBehind() || inlineEdit.active || canvasCovered(activeWorkspace(s))) {
+          if (Date.now() - began < HEADING_WAIT_MS) return;
+          finish();
+          return req.fallback();
+        }
+        finish();
+        const within = descFor(req.ref);
+        if (req.code && within && canInlineEditCode(req.code)) {
+          frameRef.current?.focus();
+          return beginTextEditNow.current(req.ref, codeTextDesc(req.code), undefined, req.code, within, undefined, {
+            all: true,
+            fallback: req.fallback
+          });
+        }
+        if (!req.code && within && canInlineEdit(req.ref)) {
+          frameRef.current?.focus();
+          return beginTextEditNow.current(req.ref, within, undefined, undefined, undefined, undefined, {
+            all: true,
+            fallback: req.fallback
+          });
+        }
+        req.fallback();
+      };
+      // Not at once: the page chosen for it is opened by an effect of the render the selection sets off.
+      headingWait.current = setInterval(tick, 100);
+    });
+    return () => {
+      stop();
+      clearInterval(headingWait.current);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** The site's pages, in the editor's order, as the canvas link field suggests them. */
   function linkPages() {
     const live = getState().snapshot?.state;

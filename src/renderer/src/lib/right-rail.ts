@@ -83,10 +83,16 @@ export const PICK_OPENS_DOCK = { rightTab: 'inspect', dockOpen: true } as const 
 
 /**
  * What a click on the page (or on the name over an element) asks of the right side: the right panel brought forward on
- * the Inspector while it waits for the first pick (#3765), else as canvasPickPanel says.
+ * the Inspector while it waits for the first pick (#3765), else as canvasPickPanel says. A click on text the page lets
+ * the author type into (`onText`) leaves a waiting panel waiting (#4994): the page keeps its room, and its scale, while
+ * the author reads and edits its words, so the second press of a double-click lands where the first did. The next pick
+ * of anything else, or the Inspector asked for, brings it forward.
  */
-export function clickPickPanel(s: Pick<State, 'rightTab' | 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): Partial<State> | null {
-  return pickOpensDock(s) ? { ...PICK_OPENS_DOCK } : canvasPickPanel(s);
+export function clickPickPanel(
+  s: Pick<State, 'rightTab' | 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>,
+  onText = false
+): Partial<State> | null {
+  return pickOpensDock(s) && !onText ? { ...PICK_OPENS_DOCK } : canvasPickPanel(s);
 }
 
 /**

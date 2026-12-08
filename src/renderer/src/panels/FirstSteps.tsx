@@ -10,6 +10,9 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { keepingPages } from '../lib/small-window-pages';
+import { headingCodeText, headingRef, requestHeadingEdit } from '../lib/first-heading';
+import { sameRef } from '@shared/types';
+import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
@@ -23,7 +26,7 @@ import { Tooltip } from '../components/Tooltip';
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
-  heading: { title: 'Rewrite the main heading', hint: 'Opens the home page heading in the Inspector, ready to type.' },
+  heading: { title: 'Rewrite the main heading', hint: 'Selects the home page heading on the page, ready to type over.' },
   style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
   page: { title: 'Add a page', hint: 'Opens Add page at the top of this list.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
@@ -63,20 +66,42 @@ function openColors() {
   requestAnimationFrame(() => openSection('tok-basics', { focus: 'button[data-color-pick]' }));
 }
 
+/**
+ * Rewrite the main heading (#4994): its words selected on the page to type over, as the Welcome screen shows, with the
+ * page kept at its size (no right panel opens for it). Where the canvas cannot do that (a read-only project, a heading
+ * with no words for the page to show, no canvas, or a page that never shows it), its field in the Inspector instead.
+ * The list is in the Pages view, which stays either way.
+ */
+function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof headingTarget>>) {
+  const field = () =>
+    keepingPages(() =>
+      openEditorDestination(
+        { kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, control: 'replace' },
+        'pages'
+      )
+    );
+  const code = headingCodeText(snap.state, h);
+  if (snap.readOnly || !h.value || (h.prop !== 'text' && !code)) return field();
+  const ref = headingRef(h);
+  const opening = snap.workspaceKey;
+  backToEdit();
+  keepingPages(() => selectPage(h.pageId, ref));
+  // Should the canvas not begin it, the field opens, unless the author has moved on meanwhile (another selection, a
+  // dialog) or the project is closing.
+  const fallback = () => {
+    const now = getState();
+    if (now.screen === 'editor' && !now.modal && now.snapshot?.workspaceKey === opening && sameRef(now.selection, ref)) field();
+  };
+  if (!requestHeadingEdit({ opening, ref, code, fallback })) field();
+}
+
 function go(id: FirstStepId) {
   const s = getState();
   const snap = s.snapshot;
   if (!snap || !s.firstSteps) return;
   if (id === 'heading') {
     const h = headingTarget(snap.state);
-    // The list is in the Pages view, which stays while the field opens in the Inspector.
-    if (h)
-      return keepingPages(() =>
-        openEditorDestination(
-          { kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop, control: 'replace' },
-          'pages'
-        )
-      );
+    if (h) return rewriteHeading(snap, h);
     // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
     // page's own Add a section does. A read-only project takes no new section, and only opens the page.
     backToEdit();

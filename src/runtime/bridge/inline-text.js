@@ -105,10 +105,18 @@ function wordRange(el, node, at) {
  * kept from an edit a crash ended, put back in the element to carry on with: `{ text }`, or `{ rich }` as richCopy made
  * it. The element's own text is what the edit goes back to (Escape) and was typed over.
  */
-export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed) {
-  // An answer to an older double-click leaves the newer one waiting for its own answer.
-  const hit = hitId && bridge.pendingHit && bridge.pendingHit.id === hitId ? bridge.pendingHit : null;
-  if (hit) bridge.pendingHit = null;
+export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll) {
+  // An answer to an older double-click leaves the newer one waiting for its own answer. A press (clickHit) is answered
+  // the same way: a later press has moved on from it.
+  const hit = !hitId
+    ? null
+    : bridge.pendingHit && bridge.pendingHit.id === hitId
+      ? bridge.pendingHit
+      : bridge.clickHit && bridge.clickHit.id === hitId
+        ? bridge.clickHit
+        : null;
+  if (hit && hit === bridge.pendingHit) bridge.pendingHit = null;
+  if (hit && hit === bridge.clickHit) bridge.clickHit = null;
   if (bridge.mode !== 'edit' || (hitId && !hit)) return send('textCancel', { desc, editId });
   let clicked = null;
   if (hit) {
@@ -136,8 +144,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     inScope.find(ok) ||
     all.find(ok) ||
     all[0];
-  // The editor is waiting for this edit to end: tell it there is nothing to edit.
-  if (!el) return send('textCancel', { desc, editId });
+  // The editor is waiting for this edit to end: tell it there is nothing to edit. Nor is there for an edit begun to type
+  // over (`selectAll`) whose text does not show at this width: the editor goes to its field instead (#4994).
+  if (!el || (selectAll && !ok(el))) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
@@ -198,11 +207,18 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Focus alone would scroll the text under a sticky header: showEdited does the scrolling.
   el.focus({ preventScroll: true });
   let range;
-  if (node && el.contains(node)) range = wordRange(el, node, hit.at);
+  if (node && el.contains(node) && hit.click) {
+    // A press puts the caret where it landed, as a click in any text does.
+    range = document.createRange();
+    range.setStart(node, Math.min(hit.at.caret, node.length));
+    range.collapse(true);
+  } else if (node && el.contains(node)) range = wordRange(el, node, hit.at);
   else {
+    // `selectAll`: the whole text selected, to type over (Get started's Rewrite the main heading, #4994); else a caret
+    // at its end.
     range = document.createRange();
     range.selectNodeContents(el);
-    range.collapse(false);
+    if (!selectAll) range.collapse(false);
   }
   const s = getSelection();
   s.removeAllRanges();
