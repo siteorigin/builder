@@ -557,7 +557,7 @@ export function CodeEditor({
    * chat's message at its caret. A selection that ends at the start of a line does not take that line in. Nothing
    * selected is refused, and so is more than a message can carry, each with a toast. True when the key was this.
    */
-  const addSelection = (): boolean => {
+  const addSelection = (nextFrame = false): boolean => {
     const v = view.current;
     const { chat: c, offered } = chatRef.current;
     if (!v || !c || !offered) return false;
@@ -570,7 +570,9 @@ export function CodeEditor({
       endLine: doc.lineAt(sel.to > sel.from && doc.lineAt(sel.to).from === sel.to ? sel.to - 1 : sel.to).number,
       code: v.state.sliceDoc(sel.from, sel.to)
     };
-    addCodeToChat(picked, c.leave);
+    // The lines as they are now, added once a menu that holds focus has gone.
+    if (nextFrame) requestAnimationFrame(() => void addCodeToChat(picked, c.leave));
+    else addCodeToChat(picked, c.leave);
     return true;
   };
   /** The editor's own context menu where code can go to the chat (#4545): Add to chat, and the editing it replaces. */
@@ -587,12 +589,12 @@ export function CodeEditor({
       caret?.left ?? e.clientX,
       caret?.bottom ?? e.clientY,
       [
-        // On the next frame, once the menu has gone: while it is open it keeps focus, and the message box is to take it.
+        // The message box takes focus once the menu has gone: while it is open it keeps focus.
         {
           label: 'Add to chat',
           icon: <MessageSquarePlus />,
           shortcut: '⌘J',
-          onSelect: () => void requestAnimationFrame(() => void addSelection())
+          onSelect: () => void addSelection(true)
         },
         { separator: true },
         {
@@ -742,8 +744,9 @@ export function CodeEditor({
       { delay: 600, needsRefresh: (u) => u.transactions.some((tr) => tr.annotation(manifestChanged)) }
     );
     const findKeys = [
-      // Add to chat (#4545), where the editor offers it; otherwise the key is left to the editor's Edit with AI.
-      { key: 'Mod-j', preventDefault: true, stopPropagation: true, run: () => addSelection() },
+      // Add to chat (#4545), where the editor offers it; otherwise the key goes on to the editor's Edit with AI, so it is
+      // stopped only when taken.
+      { key: 'Mod-j', stopPropagation: true, run: () => addSelection() },
       { key: 'Mod-f', preventDefault: true, stopPropagation: true, run: () => find(false) },
       { key: 'Mod-g', preventDefault: true, stopPropagation: true, run: () => findStep(true), shift: () => findStep(false) },
       { key: 'F3', preventDefault: true, run: () => findStep(true), shift: () => findStep(false) }

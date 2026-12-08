@@ -44,8 +44,8 @@ const ENTRY = [
   "    runStatus: null, activeRunId: null, chatMode: 'edit', aiOpen: true",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', gap: '16px' } },",
-  "    h('div', { style: { width: '480px' } }, h(CodeEditor, { value: code, label: 'Hero source', language: 'javascript', checked: false, height: '300px', inDialog: false, chat: dialog ? { path, leave: (after) => { window.leaving = after; } } : { path } })),",
-  "    h('div', { style: { width: '420px' } }, h(Chat)))));",
+  "    h('div', { style: { width: '480px' } }, h(CodeEditor, { value: code, label: 'Hero source', language: 'javascript', checked: false, height: '300px', inDialog: false, chat: !path ? undefined : dialog ? { path, leave: (after) => { window.leaving = after; } } : { path } })),",
+  "    h('div', { id: 'chat-column', style: { width: '420px' } }, h(Chat)))));",
   '};',
   "window.so = { draft: () => useStore.getState().chatDrafts.c_k ?? '', addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text), leave: (left) => window.leaving(left) };"
 ].join('\n');
@@ -115,7 +115,7 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     await browser?.close();
   }, 60_000);
 
-  const mount = async (draft = '', code = CODE, dialog = false) => {
+  const mount = async (draft = '', code = CODE, dialog = false, path = PATH) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -133,7 +133,7 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
       state,
       draft,
       code,
-      PATH,
+      path,
       dialog
     ] as unknown[]);
   };
@@ -250,10 +250,12 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     // It closed: the message box takes focus with the caret after the code.
     await page.evaluate('so.leave(true)');
     await expect.poll(focused).toBe('Message');
-    expect(await box().evaluate((b: HTMLTextAreaElement) => [b.selectionStart, b.selectionEnd])).toEqual([
-      'Explain @Hero.svelte @Hero.svelte:5 '.length,
-      'Explain @Hero.svelte @Hero.svelte:5 '.length
-    ]);
+    expect(
+      await box().evaluate((b) => [
+        (b as unknown as { selectionStart: number }).selectionStart,
+        (b as unknown as { selectionEnd: number }).selectionEnd
+      ])
+    ).toEqual(['Explain @Hero.svelte @Hero.svelte:5 '.length, 'Explain @Hero.svelte @Hero.svelte:5 '.length]);
     // Kept open (Keep editing): the code stays in the message, and a toast says where it is.
     await selectLines(1, 1);
     await code().press('ControlOrMeta+j');
@@ -261,6 +263,31 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     await page.evaluate('so.leave(false)');
     await expect.poll(toasts).toEqual([expect.stringContaining(`Line 1 of ${PATH} is in your AI message`)]);
     expect(await focused()).toBe('Hero source');
+    // Closed while something still covers the message box: it waits, but a key pressed meanwhile means the author has
+    // moved on, and the box takes nothing from them once it is free.
+    await selectLines(3, 3);
+    await code().press('ControlOrMeta+j');
+    await expect.poll(draft).toContain(lines(3, 3));
+    await box().evaluate((b) => b.closest('#chat-column')!.setAttribute('inert', ''));
+    await page.evaluate('so.leave(true)');
+    await code().press('ArrowRight');
+    await box().evaluate((b) => b.closest('#chat-column')!.removeAttribute('inert'));
+    await page.waitForTimeout(200);
+    expect(await focused()).toBe('Hero source');
+  });
+
+  it('leaves Cmd+J to the app in an editor with no chat to add to', async () => {
+    await mount('', CODE, false, '');
+    await page.evaluate(() => {
+      const w = window as unknown as { keys: string[] };
+      w.keys = [];
+      window.addEventListener('keydown', (e) => w.keys.push(`${e.key}${e.defaultPrevented ? ' prevented' : ''}`));
+    });
+    await selectLines(1, 1);
+    expect(await page.getByRole('button', { name: 'Add to chat' }).count()).toBe(0);
+    await code().press('ControlOrMeta+j');
+    expect(await page.evaluate<string[]>('window.keys')).toContain('j');
+    expect(await draft()).toBe('');
   });
 
   it('shows a sent message’s code chip by its file and lines, and previews the code it sent', async () => {

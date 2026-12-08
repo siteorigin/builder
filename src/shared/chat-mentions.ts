@@ -119,9 +119,10 @@ export function mentionToken(m: ChatMention): string {
 }
 
 // An ID of up to 200 UTF-16 units encodes to at most 1,800 characters, and a path of up to 1,024 to at most 9,216. A
-// code token's text follows its range as one JSON string.
+// code token's text follows its range as one JSON string, which never holds "@[" as itself (mentionToken writes it
+// escaped): a string left open by hand ends at the next token instead of taking it in.
 const TOKEN =
-  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n]|\\.)*"))/g;
+  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n@]|@(?!\[)|\\.)*"))/g;
 
 function decode(part: string, max = MAX_ID): string | null {
   try {
@@ -132,8 +133,14 @@ function decode(part: string, max = MAX_ID): string | null {
   }
 }
 
-/** A project path as a token holds it: one line, with no NUL. */
-const pathOk = (p: unknown): p is string => typeof p === 'string' && p.length > 0 && p.length <= MAX_CODE_PATH && !/[\n\r\0]/.test(p);
+/** A project file's path: relative, within the project, on one line. */
+const pathOk = (p: unknown): p is string =>
+  typeof p === 'string' &&
+  p.length > 0 &&
+  p.length <= MAX_CODE_PATH &&
+  !/[\n\r\0]/.test(p) &&
+  !/^(?:[\\/]|[A-Za-z]:)/.test(p) &&
+  !p.split(/[\\/]/).includes('..');
 
 /** The text a code token's JSON holds, or null when it is not one JSON string within what a chip carries. */
 function readCode(json: string | undefined): string | null {

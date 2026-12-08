@@ -72,6 +72,11 @@ describe('file and code tokens', () => {
     expect(mentionSpans(`@[a.svelte:1–2](code:${enc}/1-2)"unterminated`)).toEqual([]);
     expect(mentionSpans(`@[a.svelte:1](code:${enc}/1-1)${JSON.stringify('x'.repeat(MAX_CODE_CHARS + 1))}`)).toEqual([]);
     expect(mentionSpans(`@[a.svelte:1](code:${enc}/1-1)${JSON.stringify('x'.repeat(MAX_CODE_CHARS))}`)).toHaveLength(1);
+    // A code string left open by hand ends at the next token, which reads as itself.
+    const next = mentionToken(codeMention('src/b.js', 1, 1, 'return 2'));
+    expect(mentionSpans(`@[old](code:a/1-1)"unfinished ${next}`).map((x) => x.mention)).toEqual([
+      codeMention('src/b.js', 1, 1, 'return 2')
+    ]);
     // A file token names one path, never a range.
     expect(mentionSpans(`@[a.svelte](file:${enc}/1-2)`)).toEqual([]);
   });
@@ -91,6 +96,10 @@ describe('file and code tokens', () => {
     expect(readMentions([{ kind: 'file', path: '', label: 'x' }])).toBeNull();
     expect(readMentions([{ kind: 'file', path: 'a\nb', label: 'x' }])).toBeNull();
     expect(readMentions([{ kind: 'file', path: 'x'.repeat(1025), label: 'x' }])).toBeNull();
+    // A project path: never absolute, or out of the project.
+    for (const path of ['/etc/hosts', '\\share\\a.css', 'C:/a.css', '../outside.css', 'src/../../outside.css'])
+      expect(readMentions([{ kind: 'file', path, label: 'x' }])).toBeNull();
+    expect(readMentions([{ kind: 'file', path: 'src/a..b.css', label: 'x' }])).not.toBeNull();
   });
 
   it('shows a code chip in the box by its name, and takes it out whole', () => {

@@ -194,7 +194,7 @@ import {
 import { outsideOffer } from './theme-update';
 import { mentionedNow } from './mentions';
 import { attachedComponentNow, readCopiedComponent } from './copied-component';
-import { isCodeMention, maskMentions, MAX_CODE_DRAFT_CHARS, mentionSpans, plainMentions, readMentions } from '@shared/chat-mentions';
+import { maskMentions, MAX_CODE_DRAFT_CHARS, mentionSpans, plainMentions, readMentions, withoutCode } from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import {
   authorityCheck,
@@ -1722,10 +1722,11 @@ export class Orchestrator extends ConversationStore {
       !ask &&
       authority.kind === 'site' &&
       (userMsg.context?.task === 'component' || (CONTINUE.test(userMsg.text) && requestTask === 'component'));
-    /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's. */
-    const gateText = withoutNoteFeedback(userMsg.text);
+    /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's,
+     *  and code added from the code editor (#4545) is material to read, never the author asking for anything. */
+    const gateText = withoutNoteFeedback(withoutCode(userMsg.text));
     /** And the request a "Continue" carries on, read the same way. */
-    const requestGate = request ? withoutNoteFeedback(request) : request;
+    const requestGate = request ? withoutNoteFeedback(withoutCode(request)) : request;
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
     const componentAsked =
       !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForComponent(requestGate)));
@@ -1957,9 +1958,9 @@ export class Orchestrator extends ConversationStore {
       const text = (t: string) => ({ about: mentions(t), yes: asksDecorative(t) });
       // In the order the author said them: the latest words about decorative decide, so a later no undoes an earlier yes.
       const words = [
-        text(continuing ? (request ?? '') : ''),
+        text(continuing ? withoutCode(request ?? '') : ''),
         ...since.flatMap(said),
-        text(withoutNoteFeedback(userMsg.text)),
+        text(withoutNoteFeedback(withoutCode(userMsg.text))),
         ...said(msg)
       ];
       return words.findLast((w) => w.about)?.yes === true;
@@ -2300,7 +2301,8 @@ export class Orchestrator extends ConversationStore {
     /** Whether the request a "continue" carries on has left the messages replayed in full, as they stand now. */
     const carriedOut = () => continuing && !!requestGate && !earlier.slice(replayFrom).some((m) => m.role === 'user' && m.text === request);
     /** What was asked for: a "continue" carries on with the request before it (a blank page there stays wanted blank). */
-    const requestText = (continuing && request) || userMsg.text;
+    // The author's words: code added from the code editor (#4545) never asks for pages, components or anything else.
+    const requestText = withoutCode((continuing && request) || userMsg.text);
     /** The earlier conversation as the model hears it: the summary, labelled, then the recent messages as they were said. */
     const historyItems = (): CanonicalItem[] => {
       const items: CanonicalItem[] = [];
@@ -2377,7 +2379,12 @@ export class Orchestrator extends ConversationStore {
     const items: CanonicalItem[] = historyItems();
     const ctx = userMsg.context;
     /** Whether the request names items with `@` (#1999), and code among them (#4545): the run is told how to read them. */
-    const mentioned: boolean | 'code' = ctx?.mentions?.some(isCodeMention) ? 'code' : !!ctx?.mentions?.length;
+    // Code is read from the words the model hears, this request's or an earlier one's it still has, not the mentions sent
+    // beside them: a follow-up about the code still reads it as code.
+    const hasCode = (t: unknown) =>
+      typeof t === 'string' && t.includes('](code:') && mentionSpans(t).some((x) => x.mention.kind === 'code');
+    const mentioned: boolean | 'code' =
+      hasCode(userMsg.text) || earlier.some((m) => m.role === 'user' && hasCode(m.text)) ? 'code' : !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx
       ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts })
@@ -3395,7 +3402,7 @@ export class Orchestrator extends ConversationStore {
               stage: noteStage,
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
-              only: notesNamed(userMsg.text),
+              only: notesNamed(withoutCode(userMsg.text)),
               // Only notes inside what the request may change (#2270), as the run's scope stands when each is changed: a
               // widened one reaches them all.
               outside: (note) =>

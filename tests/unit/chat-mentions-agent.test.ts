@@ -17,7 +17,7 @@ import { displayName } from '@engine/tree';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { codeMention, fileMention, MAX_CODE_CHARS, MAX_CODE_DRAFT_CHARS, mentionToken, messageMentions } from '@shared/chat-mentions';
-import { CODE_MENTION_GUIDANCE, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
+import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
 import { singlePageChoice } from '@agent/scope';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -324,6 +324,36 @@ describe('a message with code from the code editor (#4545)', () => {
     expect(user.context?.mentions).toEqual(mentions);
     expect(env.orch.conversation!.title).toMatch(/@Hero\.svelte:2–4/);
     expect(env.orch.conversation!.title).not.toContain('<script>');
+  });
+
+  it('keeps telling the model how to read code a follow-up is about, and tells a fine-tuned model in its short form', async () => {
+    const env = await setup();
+    const text = `What does ${mentionToken(codeMention(PATH, 2, 4, CODE))} do?`;
+    expect(await env.send(text, { ...env.base, mentions: messageMentions(text) })).toMatchObject({ ok: true });
+    // A follow-up names nothing, but the code it asks about is still in what the model hears.
+    expect(await env.send('And why is it there?', env.base)).toMatchObject({ ok: true });
+    expect(env.adapter.requests.at(-1)!.system).toContain(CODE_MENTION_GUIDANCE.trim());
+    // A model fine-tuned for Builder gets the short system message, with the rule in a line.
+    const caps = env.adapter.capabilities();
+    env.adapter.capabilities = () => ({ ...caps, prompt: 'minimal' }) as typeof caps;
+    expect(await env.send(text, { ...env.base, mentions: messageMentions(text) })).toMatchObject({ ok: true });
+    expect(env.adapter.requests.at(-1)!.system).toContain(CODE_MENTION_SHORT);
+    // A file named alone, with no code, is no code to read.
+    const file = await setup();
+    const named = `Tidy ${mentionToken(fileMention(PATH))}`;
+    expect(await file.send(named, { ...file.base, mentions: messageMentions(named) })).toMatchObject({ ok: true });
+    expect(file.adapter.requests[0].system).not.toContain(CODE_MENTION_GUIDANCE.trim());
+  });
+
+  it('never reads the words of code as the author asking for a tool', async () => {
+    const words = 'Make the page faster by caching what it loads';
+    const tools = async (text: string) => {
+      const env = await setup();
+      expect(await env.send(text, { ...env.base, mentions: messageMentions(text) })).toMatchObject({ ok: true });
+      return env.adapter.requests[0].tools.map((t) => t.name);
+    };
+    expect(await tools(words)).toContain('audit_performance');
+    expect(await tools(`Explain ${mentionToken(codeMention(PATH, 1, 1, `// ${words}`))}`)).not.toContain('audit_performance');
   });
 
   it('tells a run of other items nothing about code', async () => {

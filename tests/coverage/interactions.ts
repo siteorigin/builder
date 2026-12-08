@@ -5389,7 +5389,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:CodeEditor:Select all'
     ],
     outcome:
-      'A file chip and a code chip go into the unsent message at its caret, everything already written kept and nothing sent, and the message box takes focus (once the code editor’s dialog has closed, asking about unsaved changes first); nothing selected, or more code than a chip or a message carries, is refused whole with a toast; the chips preview the path, lines and code in the composer and in the sent message; the model is told the file, the lines and the exact code',
+      'A file chip and a code chip go into the unsent message at its caret, everything already written kept and nothing sent, and the message box takes focus (from a dialog, once it has closed); nothing selected, or a selection longer than a chip carries, is refused whole with a toast; a sent code chip previews its path, lines and code; Cmd/Ctrl+J in an editor with no chat goes on to the app; the model is told the file, the lines and the exact code',
     scenario: 'Business starter · fake preload bridge and fake model adapter',
     proof: [
       {
@@ -5413,12 +5413,28 @@ export const INTERACTIONS: Interaction[] = [
         step: 'shows a sent message’s code chip by its file and lines, and previews the code it sent'
       },
       {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'from a dialog, writes the code in at once and focuses the message only once the dialog has closed'
+      },
+      {
+        test: 'tests/unit/chat-code-handoff-browser.test.ts',
+        kind: 'unit',
+        step: 'leaves Cmd+J to the app in an editor with no chat to add to'
+      },
+      {
         test: 'tests/unit/chat-mentions-agent.test.ts',
         kind: 'unit',
         step: 'gives the model the file, the lines and their exact code, and how to read them'
       }
     ],
-    gaps: [{ missing: 'No e2e script adds code from the code workspace dialog to the chat', owner: 'assistant' }]
+    gaps: [
+      {
+        missing:
+          'No e2e script adds code from the real code workspace or component source dialog (their unsaved-changes prompt included), or uses the context menu’s Cut, Copy and Paste',
+        owner: 'assistant'
+      }
+    ]
   },
   {
     id: 'assistant.conversations',

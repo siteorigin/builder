@@ -2288,7 +2288,8 @@ export function Chat() {
     });
   }, [chatCodeAdd]); // eslint-disable-line react-hooks/exhaustive-deps
   // Focus once the dialog the code was added from has closed (#4545), with the caret after the code. A dialog still
-  // going, or the chat still showing, is waited for; past CODE_FOCUS_WAIT_MS the author has moved on.
+  // going, or the chat still showing, is waited for; past CODE_FOCUS_WAIT_MS, or once the author presses a key or the
+  // pointer anywhere, they have moved on.
   useLayoutEffect(() => {
     const req = chatCodeFocus;
     if (!req) return;
@@ -2325,8 +2326,15 @@ export function Chat() {
       }
       frame = requestAnimationFrame(attempt);
     };
+    const movedOn = () => (cancelAnimationFrame(frame), done());
+    window.addEventListener('keydown', movedOn, true);
+    window.addEventListener('pointerdown', movedOn, true);
     frame = requestAnimationFrame(attempt);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', movedOn, true);
+      window.removeEventListener('pointerdown', movedOn, true);
+    };
   }, [chatCodeFocus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Answer the waiting question, with a choice, an offered picture or the composer's text. Each question takes one answer. */
@@ -4296,7 +4304,7 @@ export function Chat() {
               {!queued.sending && !queued.held && ' to send if this request finishes without a problem'}
               {queued.held && !queued.sending && <span className="queued-why">: {queued.held}</span>}
             </span>
-            <span className="queued-text">{queued.text.trim()}</span>
+            <span className="queued-text">{plainMentions(queued.text).trim()}</span>
             <span className="queued-target">{queuedTarget(queued.context)}</span>
             <span className="queued-actions">
               {queued.held && (
