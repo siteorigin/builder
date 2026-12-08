@@ -25,7 +25,7 @@ import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
-import { hasStylePropRef, styleBindingProblem, tokenVar } from '@shared/styles';
+import { hasStylePropRef, styleBindingProblem, tokenVarNames } from '@shared/styles';
 import { designHasMedia } from '@engine/design-styles';
 import { slotIdent } from '@shared/component-names';
 import {
@@ -48,11 +48,23 @@ import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
 import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
 
-/** Whether a component property's declaration, its default or a field's at any depth, names the site's column count. */
-const namesCount = (v: unknown): boolean =>
-  Array.isArray(v)
-    ? v.some(namesCount)
-    : !!v && typeof v === 'object' && ((v as { token?: unknown }).token === GRID_COLUMNS || Object.values(v).some(namesCount));
+/**
+ * Whether a component property starts a token on the site's column count: its own default as a token property, or, at
+ * any depth of an object's or list's fields, a token field's default or the value the property's default gives it.
+ */
+function namesCount(prop: unknown): boolean {
+  if (!prop || typeof prop !== 'object') return false;
+  const p = prop as { type?: unknown; default?: unknown; fields?: unknown };
+  const isCount = (v: unknown) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS;
+  if (p.type === 'token') return isCount(p.default);
+  if (!p.fields || typeof p.fields !== 'object') return false;
+  const rows = (Array.isArray(p.default) ? p.default : [p.default]).filter(
+    (r): r is Record<string, unknown> => !!r && typeof r === 'object'
+  );
+  return Object.entries(p.fields as Record<string, unknown>).some(
+    ([k, f]) => namesCount(f) || ((f as { type?: unknown } | null)?.type === 'token' && rows.some((r) => isCount(r[k])))
+  );
+}
 
 /**
  * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
@@ -523,12 +535,12 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
   );
   // Nor two that write the same custom property, the later overwriting the earlier on the page.
   const varOf = new Map<string, string>();
-  for (const t of m.tokens) {
-    const name = tokenVar(t.id);
-    const other = varOf.get(name);
-    if (other !== undefined && other !== t.id) refuse(`The site styles "${other}" and "${t.id}" both write ${name}.`);
-    varOf.set(name, t.id);
-  }
+  for (const t of m.tokens)
+    for (const name of tokenVarNames([t])) {
+      const other = varOf.get(name);
+      if (other !== undefined && other !== t.id) refuse(`The site styles "${other}" and "${t.id}" both write ${name}.`);
+      varOf.set(name, t.id);
+    }
   const tokenIds = new Set(m.tokens.map((t) => t.id));
   // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it, written as
   // the editor writes it; no other style follows it, as no size is a count. A theme that leaves it out is drawn on the

@@ -393,6 +393,33 @@ describe('loading a theme pack release', () => {
       /the property "frame" starts on the site's column count/
     ],
     [
+      'a list whose token field’s starting item is on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = {
+            ...hero.properties,
+            bands: {
+              type: 'list',
+              label: 'Bands',
+              itemLabel: 'Band',
+              fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'container.content' } } },
+              default: [{ width: { token: 'grid.columns' } }]
+            }
+          } as typeof hero.properties;
+        }),
+      /the property "bands" starts on the site's column count/
+    ],
+    [
+      'a spacing style that overwrites a text style’s metric',
+      (d) =>
+        edit(d, (m) => {
+          const text = m.tokens.find((t) => t.group === 'text')!;
+          m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.gutter')!, id: `${text.id}-size`, value: '4px' });
+        }),
+      /both write --so-text-.*-size/
+    ],
+    [
       'a site grid count that follows another style',
       (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),
       /Grid columns needs a column count/
@@ -1345,6 +1372,27 @@ describe('loading a theme pack release', () => {
     const dir = await release(root);
     await damage(dir);
     await expect(loadPackDir(dir, user(root))).rejects.toThrow(reason);
+  });
+
+  it('loads a text field that happens to be called token, and a style named like a text style it writes no metric of (#4899)', async () => {
+    const root = tmp();
+    const dir = await release(root);
+    edit(dir, (m) => {
+      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+      hero.properties = {
+        ...hero.properties,
+        note: {
+          type: 'object',
+          label: 'Note',
+          fields: { token: { type: 'string', label: 'Token', default: '' } },
+          default: { token: 'grid.columns' }
+        }
+      } as typeof hero.properties;
+      const text = m.tokens.find((t) => t.group === 'text')!;
+      m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.gutter')!, id: text.id.replace('.', '-'), label: 'Lookalike', value: '4px' });
+    });
+    const { pack } = await loadPackDir(dir, user(root));
+    expect(pack.components.find((c) => c.componentId === 'hero.centered')!.properties.note).toBeDefined();
   });
 
   it('loads two components whose IDs differ only in punctuation, each with files of its own (#3799)', async () => {

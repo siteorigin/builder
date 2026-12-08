@@ -3592,8 +3592,11 @@ function slotDeclarationDiagnostics(state: ProjectState): Diagnostic[] {
 function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleContext): Diagnostic[] {
   const out: Diagnostic[] = [];
   // The site's column count, as tokens.json has it: a whole number in range, following nothing (#4899).
-  if (Object.hasOwn(state.tokens.overrides, GRID_COLUMNS)) {
-    const problem = gridColumnsError(state.tokens.overrides[GRID_COLUMNS], 'Grid columns');
+  // A link to another kind of style is reported with every other such link, below.
+  const count = state.tokens.overrides[GRID_COLUMNS];
+  const ref = count && typeof count === 'object' ? (count as { token?: unknown }).token : undefined;
+  if (Object.hasOwn(state.tokens.overrides, GRID_COLUMNS) && !(typeof ref === 'string' && groupOf.get(ref) !== groupOf.get(GRID_COLUMNS))) {
+    const problem = gridColumnsError(count, 'Grid columns');
     if (problem) out.push({ severity: 'error', code: 'TOKEN_GROUP', message: `${problem} Set it in Site styles, Layout, Grid.` });
   }
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((t) => [t.id, t.value] as const)]) {
