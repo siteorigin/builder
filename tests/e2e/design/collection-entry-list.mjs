@@ -58,6 +58,8 @@ async function until(check, what, ms = 20000) {
 
 const list = win.locator('.post-writer .entry-list');
 const rows = list.locator('[role="option"]');
+/** Whether the list holds `n` rows, as its rows say it (a long list draws only those near its view, #4303). */
+const listed = async (n) => (await rows.count()) > 0 && (await rows.first().getAttribute('aria-setsize')) === String(n);
 /** Capture the window in the given themes; `verify` must hold at the moment of capture, with every row picture loaded. */
 async function shot(state, verify, themes = BOTH) {
   for (const theme of themes) {
@@ -302,10 +304,10 @@ await apply(
   'Add projects'
 );
 await showCollection('projects', 'Projects');
-await until(async () => (await rows.count()) === 42, 'the 42 project rows');
+await until(() => listed(42), 'the 42 project rows');
 await shot(
   'many-list',
-  async () => (await rows.count()) === 42 && (await list.locator('.entry-list-count').innerText()) === '42 projects, including 6 drafts',
+  async () => (await listed(42)) && (await list.locator('.entry-list-count').innerText()) === '42 projects, including 6 drafts',
   BOTH
 );
 // Scrolled into the middle: the find and filter stay in reach.
@@ -328,7 +330,7 @@ await setWindow(1180, 760);
 await pause(400);
 await shot(
   'many-narrow',
-  async () => (await rows.count()) === 42 && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+  async () => (await listed(42)) && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
   LIGHT
 );
 await setWindow(1440, 900);

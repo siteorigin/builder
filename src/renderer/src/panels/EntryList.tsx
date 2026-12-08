@@ -13,7 +13,7 @@ import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { SourceStaleBadge, syncAgainLabel, SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
-import { POST_STATUSES, postSummaries, type PostRow, type PostStatus } from '../lib/posts';
+import { POST_STATUSES, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import {
   emptyCollectionNote,
@@ -195,10 +195,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       ),
     [view.rows]
   );
-  const summaries = useMemo(
-    () => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()),
-    [state, collection]
-  );
+  // A record's facts under its title (#2869), read for the rows the list draws, each once while the project is the
+  // same, so a find or a scroll only looks them up.
+  const summaryOf = useMemo(() => {
+    if (!state) return (): PostSummary | undefined => undefined;
+    const summary = postSummarizer(state, collection);
+    const seen = new Map<string, PostSummary | undefined>();
+    return (entryId: string) => {
+      if (!seen.has(entryId)) seen.set(entryId, summary(entryId));
+      return seen.get(entryId);
+    };
+  }, [state, collection]);
   // Pictures and dates are the collection's, not the find's: the slots stay as they are however the list is narrowed.
   const pictured = useMemo(
     () => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)),
@@ -502,7 +509,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const excerpt = dated ? entry?.excerpt?.trim() : undefined;
     // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect,
     // Civic"); one in a field the line leaves out is said with its field's name.
-    const own = dated ? excerpt : summaries.get(r.id)?.text;
+    const own = dated ? excerpt : summaryOf(r.id)?.text;
     const inOwn = !!why && !!own && found(own, words).includes(true);
     // Kept to a window round the hit when it sits late in a long line, so the ellipsis never hides it.
     const ownHit = inOwn ? found(own!, words).indexOf(true) : -1;
@@ -531,7 +538,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         aria-label={`${r.title}, ${spoken}`}
         aria-description={
           [
-            (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken),
+            (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaryOf(r.id)?.spoken),
             r.matched === 'route' ? undefined : r.route
           ]
             .filter(Boolean)
