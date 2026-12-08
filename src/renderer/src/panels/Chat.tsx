@@ -3831,9 +3831,11 @@ export function Chat() {
       steer: intent === 'steer',
       sinceAnswerMs: Date.now() - answeredAt.current
     });
+    // A message on its way into the request is still in the box until main has taken it: it goes nowhere else meanwhile.
+    if (steering && action !== 'answer' && action !== 'command') return;
     // Anything still being dictated is let go: the message goes as it stands. A correction just made is offered now.
     if (action !== 'none') dictation.cancel();
-    if (action === 'send' || action === 'queue') learner.flush();
+    if (action === 'send' || action === 'queue' || action === 'steer') learner.flush();
     if (action === 'answer') {
       // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
       if (asking) void answer(asking, composerText, true);
@@ -5358,7 +5360,7 @@ export function Chat() {
               >
                 <button
                   className="send-btn"
-                  disabled={!draft.trim() || switching || (!command && (running || sending))}
+                  disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
                   aria-label={running && !command ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
                   onClick={(e) => {
                     if (e.detail > 1) return;

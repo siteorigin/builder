@@ -1246,6 +1246,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await expect.poll(steers).toHaveLength(2);
     });
 
+    it('keeps a steered message in the box until main takes it, and sends or queues nothing else meanwhile (#4540)', async () => {
+      await page.evaluate("window.answers['ai.steer'] = new Promise((resolve) => (window.releaseSteer = resolve))");
+      await box().fill('Use a warmer tone');
+      await box().press('Enter');
+      await expect.poll(steers).toHaveLength(1);
+      expect(await page.evaluate<string>('so.draft()')).toBe('Use a warmer tone');
+      // Neither queued nor sent again while it is on its way.
+      await box().press('ControlOrMeta+Enter');
+      await box().press('Enter');
+      expect(await page.getByRole('button', { name: 'Queue' }).isDisabled()).toBe(true);
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      expect(await steers()).toHaveLength(1);
+      await page.evaluate('window.releaseSteer({ ok: true })');
+      await expect.poll(() => page.evaluate<string>('so.draft()')).toBe('');
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      expect(await sends()).toEqual([]);
+    });
+
     it('queues a message the request no longer takes, or that cannot go into it, and says so (#4540)', async () => {
       await page.evaluate(
         "window.answers['ai.steer'] = { ok: false, message: 'The request is finishing, so your message can’t be added to it.' }"

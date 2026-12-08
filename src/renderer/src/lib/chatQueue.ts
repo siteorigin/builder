@@ -190,11 +190,30 @@ function aboutName(ctx: ChatContext): string | null {
   return named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle);
 }
 /**
- * What a message is about or may change, as one key (`requestTarget`): never its attachments, the width it was written
- * at, or labels. A whole-site edit's is the site, from wherever it was written.
+ * What a message is about or may change, as one key (`requestTarget`, with the repeated item and the part an element
+ * is): never its attachments, the width it was written at, or labels. A whole-site edit may change anything from
+ * whichever page it was written on, but still says which post, layout, component or SEO view it was written from.
  */
-const targetKey = (ctx: ChatContext): string =>
-  siteEdit(ctx) ? JSON.stringify(['site', ctx.task ?? null, ctx.rebuild?.definitionId ?? null]) : requestTarget({ context: ctx });
+function targetKey(ctx: ChatContext): string {
+  const task = [ctx.task ?? null, ctx.rebuild?.definitionId ?? null];
+  if (siteEdit(ctx))
+    return JSON.stringify([
+      'site',
+      ctx.post ? [ctx.post.collectionId, ctx.post.entryId] : null,
+      ctx.template ? [ctx.template.collectionId, !!ctx.template.archive, ctx.template.entryId ?? null] : null,
+      ctx.component?.id ?? null,
+      ctx.seo ?? null,
+      ...task
+    ]);
+  const exact = (r: ChatContext['selection']) => (r ? [r.itemPath ?? [], r.partId ?? null] : null);
+  return JSON.stringify([
+    requestTarget({ context: ctx }),
+    exact(ctx.selection),
+    (ctx.additionalSelections ?? []).map(exact),
+    ctx.template?.entryId ?? null,
+    ...task
+  ]);
+}
 
 /**
  * Why a queued message or a draft cannot be sent into the request running now (#4540), or null when it can: only words
@@ -321,10 +340,8 @@ export function keptWithQueue(
   for (const q of kept) {
     const id = q.conversationId;
     const typed = draftFor(d, id);
-    const words: string[] = [];
     // Nothing the draft holds is ever dropped to make room: each queued message's attachments come back, oldest first,
-    // only while they fit beside the draft's own and those already back. What does not fit is named under its words,
-    // for the author to attach again: one draft carries no more than one message.
+    // only while they fit beside the draft's own and those already back.
     let ids: string[] = [];
     let own: ReturnType<typeof textFilesFor> = [];
     let ownShots: ReturnType<typeof screenshotsFor> = [];
@@ -336,33 +353,34 @@ export function keptWithQueue(
       const nextFiles = [...own, ...(m.context.textFiles ?? []).filter((x) => !own.some((o) => o.id === x.id))];
       const allIds = [...nextIds, ...draftIds.filter((x) => !nextIds.includes(x))];
       const allFiles = [...nextFiles, ...draftFiles.filter((x) => !nextFiles.some((o) => o.id === x.id))];
-      const left: string[] = [];
       if (allIds.length <= MAX_CHAT_IMAGES && allFiles.length <= MAX_TEXT_FILES && filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES) {
         ids = nextIds;
         own = nextFiles;
-      } else {
-        const images = (m.context.assetIds ?? []).filter((x) => !ids.includes(x) && !draftIds.includes(x)).length;
-        if (images) left.push(images === 1 ? '1 image' : `${images} images`);
-        for (const file of m.context.textFiles ?? [])
-          if (!own.some((o) => o.id === file.id) && !draftFiles.some((o) => o.id === file.id)) left.push(`“${file.name}”`);
       }
       // Screenshots come back whenever they fit themselves (#4538): their pictures are kept only while a message or a
       // draft names them, so they never wait on the images' or files' room.
       const nextShots = [...ownShots, ...(m.context.screenshots ?? []).filter((x) => !ownShots.some((o) => o.id === x.id))];
       if ([...nextShots, ...draftShots.filter((x) => !nextShots.some((o) => o.id === x.id))].length <= MAX_CHAT_SCREENSHOTS)
         ownShots = nextShots;
-      else {
-        const missed = (m.context.screenshots ?? []).filter(
-          (x) => !ownShots.some((o) => o.id === x.id) && !draftShots.some((o) => o.id === x.id)
-        ).length;
-        if (missed) left.push(missed === 1 ? '1 screenshot' : `${missed} screenshots`);
-      }
+    }
+    // What did not come back is named under its message's words, for the author to attach again: one draft carries no
+    // more than one message.
+    const words = q.items.flatMap((m) => {
+      const left: string[] = [];
+      const images = (m.context.assetIds ?? []).filter((x) => !ids.includes(x) && !draftIds.includes(x)).length;
+      if (images) left.push(images === 1 ? '1 image' : `${images} images`);
+      for (const file of m.context.textFiles ?? [])
+        if (!own.some((o) => o.id === file.id) && !draftFiles.some((o) => o.id === file.id)) left.push(`“${file.name}”`);
+      const missed = (m.context.screenshots ?? []).filter(
+        (x) => !ownShots.some((o) => o.id === x.id) && !draftShots.some((o) => o.id === x.id)
+      ).length;
+      if (missed) left.push(missed === 1 ? '1 screenshot' : `${missed} screenshots`);
       const said = [
         m.text.trim(),
         left.length ? `(Attach again: ${left.join(', ')}. The queued messages came back as one, which can’t carry them all.)` : ''
       ].filter(Boolean);
-      if (said.length) words.push(said.join('\n'));
-    }
+      return said.length ? [said.join('\n')] : [];
+    });
     d = withDraft(d, id, [...words, ...(typed.trim() ? [typed] : [])].join('\n\n'));
     if (ids.length || own.length) {
       i = withImages(i, id, [...ids, ...draftIds.filter((x) => !ids.includes(x))]);

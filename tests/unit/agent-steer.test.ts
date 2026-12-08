@@ -17,7 +17,8 @@ import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
 import { createWebPageHost } from '../../src/main/web-page/host';
 import { inProcessParser } from './web-page-parser';
 
-type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
+/** A step's reply: its events, and anything to do between two of them (Stop pressed while it streams). */
+type Turn = (req: CanonicalModelRequest) => Array<ModelEvent | (() => void)> | Promise<Array<ModelEvent | (() => void)>>;
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
@@ -40,6 +41,10 @@ class FakeAdapter implements AgentModelAdapter {
       return;
     }
     for (const ev of await turn(req)) {
+      if (typeof ev === 'function') {
+        ev();
+        continue;
+      }
       if (signal.aborted) {
         yield { type: 'error', code: 'cancelled', message: 'Canceled' };
         return;
@@ -227,6 +232,22 @@ describe('steering a running request (#4540)', () => {
     expect(turn.text).toBe('A favicon is the small picture a browser shows beside the page title.');
   });
 
+  it('counts a message heard once the model has started answering it, even if Stop comes before it finishes', async () => {
+    let orch: Orchestrator | null = null;
+    const env = await setup([
+      () => {
+        orch!.steer(orch!.runId!, 'Also mention the café');
+        return [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })];
+      },
+      () => [{ type: 'text', delta: 'Adding the café' }, () => orch!.stop(), ...finish('Never finished.')]
+    ]);
+    orch = env.orch;
+    const { turn } = await env.run('Does the home page fit a phone?', { mode: 'ask', scope: undefined });
+    expect(userTexts(env.adapter.requests[1]).join('\n')).toContain('Also mention the café');
+    expect(turn.result?.status).toBe('cancelled');
+    expect(turn.steers?.map((s) => [s.text, s.heard])).toEqual([['Also mention the café', true]]);
+  });
+
   it('lets the model read a web page the author names in a message sent into the run (#3270)', async () => {
     let orch: Orchestrator | null = null;
     const env = await setup(
@@ -244,6 +265,10 @@ describe('steering a running request (#4540)', () => {
     const tools = (i: number) => env.adapter.requests[i].tools.map((t) => t.name);
     expect(tools(0)).not.toContain('fetch_web_page');
     expect(tools(1)).toContain('fetch_web_page');
+    // A later request in the conversation may still read it, as one an earlier request named.
+    await env.run('Which is shorter?', { mode: 'ask', scope: undefined });
+    expect(env.adapter.requests).toHaveLength(3);
+    expect(tools(2)).toContain('fetch_web_page');
   });
 
   it('is refused while a question waits, and once the run is stopped, leaving a message never heard as it was', async () => {

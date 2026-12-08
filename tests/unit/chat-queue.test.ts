@@ -225,9 +225,21 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(steerRefusal({ ...post, post: { ...post.post, entryId: 'p2', title: 'Recap' } }, 'edit', post)).toBe(
       'It is about Recap, and the request running is about Launch.'
     );
-    // A whole-site edit may change anything, wherever either was written from.
+    // Another card of the same repeated list, or another part of the same element, is another target.
+    const card = { ...running, selection: { ...heading, itemPath: ['i1'] } };
+    expect(steerRefusal(card, 'edit', running)).toBe('It is about something other than what the request running is about.');
+    expect(steerRefusal({ ...running, selection: { ...heading, itemPath: ['i2'] } }, 'edit', card)).not.toBeNull();
+    expect(steerRefusal({ ...running, selection: { ...heading, partId: 'title' } }, 'edit', running)).not.toBeNull();
+    expect(steerRefusal({ ...card, viewport: 390 }, 'edit', card)).toBeNull();
+    // A whole-site edit may change anything, from whichever page either was written on.
     const site = { ...page, scope: 'site' as const };
     expect(steerRefusal({ ...about, scope: 'site' }, 'edit', site)).toBeNull();
+    // From a post, it is still from that post: "this post" means the one it was written from.
+    const fromPost = { ...post, scope: 'site' as const };
+    expect(steerRefusal(fromPost, 'edit', fromPost)).toBeNull();
+    expect(steerRefusal({ ...fromPost, post: { ...post.post, entryId: 'p2', title: 'Recap' } }, 'edit', fromPost)).toBe(
+      'It is about something other than what the request running is about.'
+    );
     expect(steerRefusal(running, 'edit', site)).toBe('It is about Home → Heading, and the request running is about the whole site.');
   });
 
@@ -347,6 +359,19 @@ describe('queued follow-up messages (#1998, #4540)', () => {
         ]
       })
     };
+    // One that comes back with a later message is not asked for again.
+    const later = {
+      c1: line({
+        items: [
+          queued({ text: 'Both', context: { ...queued().context, assetIds: ['a', 'b'] } }),
+          queued({ id: 'q2', text: 'One', context: { ...queued().context, assetIds: ['a'] } })
+        ]
+      })
+    };
+    expect(keptWithQueue({}, { c1: ['x', 'y', 'z'] }, {}, later, 'w1')).toMatchObject({
+      drafts: { c1: `Both\n${again}\n\nOne` },
+      images: { c1: ['a', 'x', 'y', 'z'] }
+    });
     expect(keptWithQueue({}, {}, {}, files, 'w1')).toMatchObject({
       drafts: { c1: 'Four\n\n(Attach again: “notes-5.txt”. The queued messages came back as one, which can’t carry them all.)' },
       files: { c1: [1, 2, 3, 4].map(file) }

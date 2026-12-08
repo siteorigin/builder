@@ -2164,13 +2164,17 @@ export class Orchestrator extends ConversationStore {
       : { images: [], shown: new Set<string>() };
     /**
      * The web pages this run may read (#3270): those the author's own words name, in this request (or the one a
-     * "Continue" carries on), in an earlier one, or in an answer they typed. Never a pinned note's words, a choice the
-     * model wrote, or a collaborator's request, whose run never reaches the web from the host's computer.
+     * "Continue" carries on), in an earlier one, in an answer they typed, or in a message they sent into a run that its
+     * model heard (#4540). Never a pinned note's words, a choice the model wrote, or a collaborator's request, whose run
+     * never reaches the web from the host's computer.
      */
     const webPages = delegation ? null : (this.deps.webPages?.(signal) ?? null);
     const webRoom = newWebRoom(capabilities.contextWindowTokens);
     if (webPages) {
-      const typed = (m: ChatMessage) => (Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []);
+      const typed = (m: ChatMessage) => [
+        ...(Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []),
+        ...turnSteers(m).flatMap((s) => (s.heard ? [s.text] : []))
+      ];
       for (const m of earlier)
         for (const said of m.role === 'user' ? (typeof m.text === 'string' ? [m.text] : []) : typed(m))
           webPages.name(maskMentions(withoutNoteFeedback(maskCode(said))), true);
@@ -2720,16 +2724,18 @@ export class Orchestrator extends ConversationStore {
       return true;
     };
     /**
-     * The model has answered a request with them in it: they are heard. A request that never reached it (a limit met, a
-     * refusal for its length, Stop) leaves them unheard, which the turn says.
+     * The model has started answering a request with them in it: they are heard, true when there were any. A request
+     * that never reached it (a limit met, a refusal for its length, Stop before it answered) leaves them unheard, which
+     * the turn says.
      */
     const heardSteers = () => {
       if (!staged.length) return;
       for (const s of staged.splice(0)) s.heard = true;
-      // An answer kept from before them no longer fits what the author asked for, as after an answered question.
-      unlinked = '';
+      steeredSince = true;
       this.emitMessage(msg, runId);
     };
+    /** The model has heard something the author added since its last whole reply. */
+    let steeredSince = false;
 
     let mutated = false;
     const executedOps: EditOperation[] = [];
@@ -5016,7 +5022,10 @@ export class Orchestrator extends ConversationStore {
                 : ad.adapter.streamTurn(request, turn.signal, note);
             for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, send, taught?.note) : send()) {
               // Anything but an error is the model answering, so it has this turn's request.
-              if (ev.type !== 'error') run.reached = true;
+              if (ev.type !== 'error') {
+                run.reached = true;
+                heardSteers();
+              }
               if (signal.aborted) throw new Error('Canceled');
               if (expired) break;
               if (ev.type === 'text') {
@@ -5214,7 +5223,12 @@ export class Orchestrator extends ConversationStore {
           continue;
         }
         truncations = 0;
-        heardSteers();
+        // Once the model has answered what the author added, an answer kept from before it no longer fits what they
+        // asked for, as after an answered question.
+        if (steeredSince) {
+          steeredSince = false;
+          unlinked = '';
+        }
         items.push({ kind: 'assistant', text: done.text, toolCalls: done.toolCalls, providerData: done.providerData });
         if (done.stopReason === 'refusal') {
           await revertAndFinish('failed', 'The model declined this request.', 'refusal');
