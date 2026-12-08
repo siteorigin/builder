@@ -76,7 +76,10 @@ async function bundle(files: Map<string, string>): Promise<string> {
           const path = id.slice(GEN.length);
           const source = all.get(path);
           if (source === undefined) throw new Error(`Not generated: ${path}`);
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true }).js.code : source;
+          // A component's own styles come with it, as the site's build loads them.
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
