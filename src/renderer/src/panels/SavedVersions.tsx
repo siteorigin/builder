@@ -101,6 +101,7 @@ export function SavedVersionsPanel({
   // The search and filter live here, not in the list, so they are still set when a review is left for the list.
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<VersionFilter>('all');
+  const searchField = useRef<HTMLInputElement>(null);
   const shown = filterVersions(list, query, filter);
   const filtering = query.trim() !== '' || filter !== 'all';
   // Which versions the site is as it is now, once that is known for it, and which one its publish target has (#4216).
@@ -726,11 +727,15 @@ export function SavedVersionsPanel({
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
               </button>
             </form>
-            {list.length > 1 && (
+          </div>
+          <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+            {/* Scrolls with the list: pinned, it would leave a short dialog no room for the versions. */}
+            {(list.length > 1 || filtering) && (
               <div className="version-find">
                 <div className="version-search">
                   <Search aria-hidden="true" />
                   <input
+                    ref={searchField}
                     className="input"
                     type="search"
                     aria-label="Search saved versions by name"
@@ -755,9 +760,6 @@ export function SavedVersionsPanel({
                 />
               </div>
             )}
-          </div>
-          <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
-            {/* Scrolls with the list: pinned, it would leave a short dialog no room for the versions. */}
             {sayGit && (
               <p className="history-intro versions-git" data-testid="versions-git">
                 {gitOn
@@ -786,7 +788,7 @@ export function SavedVersionsPanel({
               <div className="empty-insp history-empty" role="status">
                 <Search />
                 <span>No saved versions match.</span>
-                <button type="button" className="btn btn-sm" onClick={() => (setQuery(''), setFilter('all'))}>
+                <button type="button" className="btn btn-sm" onClick={() => (setQuery(''), setFilter('all'), searchField.current?.focus())}>
                   Clear filters
                 </button>
               </div>
