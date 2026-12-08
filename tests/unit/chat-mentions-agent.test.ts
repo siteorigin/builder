@@ -270,7 +270,9 @@ describe('a design token named with @ (#4544)', () => {
     expect(told[2]).toMatchObject({
       tokenId: 'text.h3',
       group: 'text',
-      cssVariables: ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'].map((k) => `--so-text-h3-${k}`)
+      cssVariables: ['family', 'size', 'line-height', 'weight', 'tracking', 'transform', 'features', 'variations'].map(
+        (k) => `--so-text-h3-${k}`
+      )
     });
     expect(told[2]).not.toHaveProperty('cssVariable');
     expect(told[3]).toEqual({ kind: 'token', tokenId: 'color.gone', name: 'Gone', removed: true });

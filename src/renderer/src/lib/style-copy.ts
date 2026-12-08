@@ -34,6 +34,7 @@ import {
   scrimVars,
   stateStyleError,
   styleSetFor,
+  TEXT_VAR_SUFFIXES,
   tokenVar,
   validateStyleValue
 } from '@shared/styles';
@@ -420,7 +421,7 @@ function isStyleValue(v: unknown): v is StyleValue {
 /** CSS variables named in CSS text, such as a gradient's `var(--so-color-brand)` (`var` in any case, as CSS reads it). */
 const CSS_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)/gi;
 /** The variables a text style is read through, one per metric, after its own name. */
-const TEXT_METRICS = ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'];
+const TEXT_METRICS = TEXT_VAR_SUFFIXES;
 const removed = (token: string) => `It uses the site style “${token}”, which has been removed since it was copied.`;
 
 /** What a check of the copy needs: the site styles now (by ID and as CSS text names them), and when it was copied. */

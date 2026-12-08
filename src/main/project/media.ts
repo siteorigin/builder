@@ -6,6 +6,8 @@
 import { promisify } from 'node:util';
 import { brotliDecompress, inflate } from 'node:zlib';
 import { fontCoverageOf, type FontCoverage } from '@shared/font-scripts';
+import type { FontAxis, FontTypography } from '@shared/font-features';
+import { isTag } from '@shared/font-features';
 import type { FontCategory } from '@shared/types';
 
 const inflateAsync = promisify(inflate);
@@ -541,17 +543,24 @@ const MAX_META_TABLE = 2 * 1024 * 1024;
 const MAX_WOFF2_OUTPUT = 64 * 1024 * 1024;
 
 /** Tables read when they are there and sound, and skipped otherwise. */
-const OPTIONAL_TABLES = new Set(['cmap', 'post']);
+const OPTIONAL_TABLES = new Set(['cmap', 'post', 'GSUB', 'GPOS']);
+/** The tables a font's family, weight, style, kind and coverage come from. */
+const META_TABLES = ['name', 'OS/2', 'fvar', 'cmap', 'post'];
+/** A font's layout tables can run to megabytes (a CJK font's GSUB); only their feature lists are read. */
+const MAX_LAYOUT_TABLE = 16 * 1024 * 1024;
+const tableLimit = (tag: string) => (tag === 'GSUB' || tag === 'GPOS' ? MAX_LAYOUT_TABLE : MAX_META_TABLE);
 
 /** A message the import dialog can show. Anything else thrown while parsing means the file is damaged. */
 class FontFileError extends Error {}
 
 /** The sfnt tables a font's metadata comes from, out of a WOFF or WOFF2 file. */
-async function fontTables(buf: Buffer): Promise<Map<string, Buffer>> {
-  const want = new Set(['name', 'OS/2', 'fvar', 'cmap', 'post']);
+async function fontTables(buf: Buffer, tags: readonly string[] = META_TABLES): Promise<Map<string, Buffer>> {
+  const want = new Set(tags);
   const tables = new Map<string, Buffer>();
   const sig = buf.toString('ascii', 0, 4);
   if (sig === 'wOFF') {
+    // An optional table is inflated once at most, though the file list it again and again and every try fail.
+    const tried = new Set<string>();
     const n = buf.readUInt16BE(12);
     if (44 + n * 20 > buf.length) throw new FontFileError('it is damaged');
     for (let k = 0; k < n; k++) {
@@ -562,9 +571,10 @@ async function fontTables(buf: Buffer): Promise<Map<string, Buffer>> {
       const comp = buf.readUInt32BE(e + 8);
       const orig = buf.readUInt32BE(e + 12);
       // The character map only adds what a file covers: a font is never refused over it.
-      if (OPTIONAL_TABLES.has(tag) && (tables.has(tag) || orig > MAX_META_TABLE || comp > orig || offset + comp > buf.length)) continue;
+      if (OPTIONAL_TABLES.has(tag) && (tried.has(tag) || orig > tableLimit(tag) || comp > orig || offset + comp > buf.length)) continue;
+      tried.add(tag);
       if (tables.has(tag)) throw new FontFileError('it is damaged');
-      if (orig > MAX_META_TABLE || comp > orig || offset + comp > buf.length) throw new FontFileError('it is damaged');
+      if (orig > tableLimit(tag) || comp > orig || offset + comp > buf.length) throw new FontFileError('it is damaged');
       const raw = buf.subarray(offset, offset + comp);
       const inflated = comp < orig ? inflateAsync(raw, { maxOutputLength: orig }) : Promise.resolve(raw);
       const table = OPTIONAL_TABLES.has(tag) ? await inflated.catch(() => null) : await inflated;
@@ -611,8 +621,8 @@ async function fontTables(buf: Buffer): Promise<Map<string, Buffer>> {
   let at = 0;
   for (const t of dir) {
     if (at + t.length > data.length) throw new FontFileError('it is damaged');
-    if (want.has(t.tag) && !(OPTIONAL_TABLES.has(t.tag) && (tables.has(t.tag) || t.length > MAX_META_TABLE))) {
-      if (tables.has(t.tag) || t.length > MAX_META_TABLE) throw new FontFileError('it is damaged');
+    if (want.has(t.tag) && !(OPTIONAL_TABLES.has(t.tag) && (tables.has(t.tag) || t.length > tableLimit(t.tag)))) {
+      if (tables.has(t.tag) || t.length > tableLimit(t.tag)) throw new FontFileError('it is damaged');
       tables.set(t.tag, data.subarray(at, at + t.length));
     }
     at += t.length;
@@ -792,6 +802,113 @@ export async function fontCoverage(buf: Buffer): Promise<FontCoverage | null> {
     const cmap = (await fontTables(buf)).get('cmap');
     const has = cmap ? cmapLookup(cmap) : null;
     return has ? fontCoverageOf(has) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Most feature records a layout table's feature list is read for: real fonts list a few hundred at most. */
+const MAX_FEATURE_RECORDS = 4096;
+/** Most axes a font's fvar is read for: real fonts have a handful, and the registered and custom ones together a few dozen. */
+const MAX_AXES = 64;
+
+/** The feature tags a GSUB or GPOS table (version 1) lists. Empty when it has none that can be read. */
+function layoutFeatures(table: Buffer | undefined): string[] {
+  if (!table || table.length < 10 || table.readUInt16BE(0) !== 1) return [];
+  const list = table.readUInt16BE(6);
+  // The list sits after the table's header (version 1.1's is four bytes longer), never inside it.
+  const header = table.readUInt16BE(2) >= 1 ? 14 : 10;
+  if (list < header || list + 2 > table.length) return [];
+  const count = Math.min(table.readUInt16BE(list), MAX_FEATURE_RECORDS);
+  const out = new Set<string>();
+  for (let k = 0; k < count; k++) {
+    const r = list + 2 + k * 6;
+    if (r + 6 > table.length) break;
+    const tag = table.toString('latin1', r, r + 4);
+    if (isTag(tag)) out.add(tag);
+  }
+  return [...out];
+}
+
+/** The most of one name string read: an axis's name is a word or two. */
+const MAX_NAME_BYTES = 200;
+
+/**
+ * A font's name records by ID, found once and decoded only when asked for: the first a Windows or Unicode record gives,
+ * else a Macintosh one, at most MAX_NAME_BYTES of it.
+ */
+function nameIndex(name: Buffer | undefined): (id: number) => string | null {
+  if (!name || name.length < 6) return () => null;
+  const count = Math.min(name.readUInt16BE(2), Math.floor((name.length - 6) / 12));
+  const strings = name.readUInt16BE(4);
+  const unicode = new Map<number, [number, number]>();
+  const mac = new Map<number, [number, number]>();
+  for (let k = 0; k < count; k++) {
+    const r = 6 + k * 12;
+    const platform = name.readUInt16BE(r);
+    const id = name.readUInt16BE(r + 6);
+    const length = name.readUInt16BE(r + 8);
+    const offset = strings + name.readUInt16BE(r + 10);
+    if (offset + length > name.length) continue;
+    if ((platform === 3 || platform === 0) && !unicode.has(id) && length % 2 === 0) unicode.set(id, [offset, length]);
+    else if (platform === 1 && !mac.has(id)) mac.set(id, [offset, length]);
+  }
+  return (id) => {
+    const u = unicode.get(id);
+    if (u) {
+      const raw = Buffer.from(name.subarray(u[0], u[0] + Math.min(u[1], MAX_NAME_BYTES)));
+      raw.swap16();
+      return raw.toString('utf16le').trim();
+    }
+    const m = mac.get(id);
+    return m ? name.toString('latin1', m[0], m[0] + Math.min(m[1], MAX_NAME_BYTES)).trim() : null;
+  };
+}
+
+/**
+ * A variable font's axes, from its `fvar` table, named from its `name` table where it names them. An axis the font
+ * marks hidden (flag 1), one it means to be set only through another, is kept marked, so a saved value on it is known
+ * to be the font's, but offered no slider.
+ */
+function fontAxes(fvar: Buffer | undefined, name: Buffer | undefined): FontAxis[] {
+  if (!fvar || fvar.length < 16) return [];
+  const at = fvar.readUInt16BE(4);
+  const count = Math.min(fvar.readUInt16BE(8), MAX_AXES);
+  const size = fvar.readUInt16BE(10);
+  if (size < 20) return [];
+  const named = nameIndex(name);
+  const fixed = (o: number) => fvar.readInt32BE(o) / 65536;
+  const seen = new Set<string>();
+  const out: FontAxis[] = [];
+  for (let k = 0; k < count; k++) {
+    const a = at + k * size;
+    if (a + 20 > fvar.length) break;
+    const tag = fvar.toString('latin1', a, a + 4);
+    if (!isTag(tag) || seen.has(tag)) continue;
+    seen.add(tag);
+    const min = fixed(a + 4);
+    const def = fixed(a + 8);
+    const max = fixed(a + 12);
+    if (!(min <= def && def <= max) || min === max) continue;
+    const clean = named(fvar.readUInt16BE(a + 18))
+      ?.replace(/[^\p{L}\p{N} _-]/gu, '')
+      .trim()
+      .slice(0, 40);
+    const hidden = (fvar.readUInt16BE(a + 16) & 1) === 1;
+    out.push({ tag, min, max, default: def, ...(clean ? { name: clean } : {}), ...(hidden ? { hidden: true as const } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The OpenType features a WOFF or WOFF2 font's layout tables (GSUB and GPOS) list and its variable axes (#4527). Null
+ * when its tables cannot be read: like coverage, it is only ever shown, never a reason to refuse a font.
+ */
+export async function fontTypography(buf: Buffer): Promise<FontTypography | null> {
+  try {
+    const tables = await fontTables(buf, ['name', 'fvar', 'GSUB', 'GPOS']);
+    const features = [...new Set([...layoutFeatures(tables.get('GSUB')), ...layoutFeatures(tables.get('GPOS'))])].sort();
+    return { features, axes: fontAxes(tables.get('fvar'), tables.get('name')) };
   } catch {
     return null;
   }

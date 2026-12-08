@@ -13,7 +13,7 @@
  * early: a family the page does not use yet has no face on it until the save adds one.
  */
 import type { ProjectState, TokenGroup } from '@shared/types';
-import { tokenVar } from '@shared/styles';
+import { TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import type { Op } from '@shared/ops';
 import { tokenDeclarations, DARK_PALETTE_RULES, type TokenDecl } from '@generator/tokens';
@@ -39,7 +39,7 @@ function declared(state: ProjectState): Declared {
 }
 
 /** The metrics a text style is declared as, one custom property each (generator/tokens.ts). */
-const TEXT_METRICS = ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'];
+const TEXT_METRICS = TEXT_VAR_SUFFIXES;
 /** A text style value's metric, as the custom property it is declared as ends. */
 const TEXT_METRIC_OF: Record<string, string> = {
   family: 'family',
@@ -47,7 +47,9 @@ const TEXT_METRIC_OF: Record<string, string> = {
   lineHeight: 'line-height',
   weight: 'weight',
   tracking: 'tracking',
-  transform: 'transform'
+  transform: 'transform',
+  features: 'features',
+  variations: 'variations'
 };
 
 /**

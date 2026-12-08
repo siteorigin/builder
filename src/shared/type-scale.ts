@@ -182,7 +182,7 @@ export const TYPE_SCALES: TypeScale[] = [
 /** What a scale sets on each text style; the font, weight and letter case are left as they are. */
 export type ScaleMetrics = Pick<TextStyleValue, 'size' | 'lineHeight' | 'tracking'>;
 const SCALE_KEYS = ['size', 'lineHeight', 'tracking'] as const;
-const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'] as const;
+const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations'] as const;
 /** The letter cases the engine accepts on a text style. */
 const CASES = ['none', 'uppercase', 'lowercase', 'capitalize', 'inherit'];
 
@@ -229,7 +229,9 @@ function sameText(a: TextStyleValue, b: TextStyleValue): boolean {
     fam(a.family) === fam(b.family) &&
     SCALE_KEYS.every((k) => same(a[k], b[k])) &&
     Number(a.weight) === Number(b.weight) &&
-    same(a.transform ?? 'none', b.transform ?? 'none')
+    same(a.transform ?? 'none', b.transform ?? 'none') &&
+    same(a.features, b.features) &&
+    same(a.variations, b.variations)
   );
 }
 const asStyle = (role: string, value: unknown): TokenDef[] => [{ id: role, label: role, group: 'text', value: value as TextStyleValue }];

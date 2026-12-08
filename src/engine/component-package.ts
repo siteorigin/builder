@@ -34,7 +34,7 @@ import {
 } from '@shared/component-package';
 import { definitionHash } from '@shared/definition-hash';
 import { sha256Hex } from '@shared/sha256';
-import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
+import { linkOf, TEXT_VAR_SUFFIXES, tokenVar, validateStyleValue } from '@shared/styles';
 import { darkValue, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { normalizeColorText } from '@shared/color-names';
 import { slugify } from '@shared/routes';
@@ -69,7 +69,7 @@ const quoted = (name: string) => `“${name}”`;
 
 const TEXT_TOKEN = /^text\.[a-z0-9-]+$/;
 /** What the generator writes after a text style's variable for each of its metrics. */
-const VAR_SUFFIXES = ['', '-family', '-size', '-line-height', '-weight', '-tracking', '-transform'];
+const VAR_SUFFIXES = ['', ...TEXT_VAR_SUFFIXES.map((k) => `-${k}`)];
 const VAR_NAME = /--so-[A-Za-z0-9-]+/g;
 
 /** Site styles by the CSS variable the generator names them with. */
@@ -608,7 +608,7 @@ export interface ImportHelpers {
 }
 
 const MAX_CUSTOM_TOKENS = 200;
-const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'] as const;
+const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations'] as const;
 const SAFE_NODE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 
 function pascal(name: string): string {

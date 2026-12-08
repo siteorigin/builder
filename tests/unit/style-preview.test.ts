@@ -121,9 +121,18 @@ describe('style preview: the declarations a pick shows before its save', () => {
     }
     // A hex colour is shown as the save stores it, with its #.
     expect(stylePreviewDecls(pick(state, owner, hero.id, { value: 'ff0000' }))).toEqual([['color', '#ff0000']]);
-    // A text style writes all six of its outputs.
+    // A text style writes all eight of its outputs, its OpenType features and variable axes among them (#4527).
     expect(stylePreviewDecls(pick(state, owner, hero.id, { property: 'textStyle', value: { token: 'text.h3' } }))?.map(([k]) => k)).toEqual(
-      ['font-family', 'font-size', 'line-height', 'font-weight', 'letter-spacing', 'text-transform']
+      [
+        'font-family',
+        'font-size',
+        'line-height',
+        'font-weight',
+        'letter-spacing',
+        'text-transform',
+        'font-feature-settings',
+        'font-variation-settings'
+      ]
     );
   });
 

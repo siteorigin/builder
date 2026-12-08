@@ -22,7 +22,7 @@ import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
 import { getState, useStore } from '../../store';
-import { savePick, showPick, type StylePick } from '../../lib/style-preview';
+import { endPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
 import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
 import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
@@ -79,9 +79,12 @@ export const savedWithPreview =
       () => pickAt(t, scope, property, value, inState),
       () => save(property, value, expectedRevision, inState)
     );
-/** A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save. */
-export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue) =>
-  void showPick(pickId(t, property), pickAt(t, scope, property, value));
+/**
+ * A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save. Null takes
+ * the control's pick off the canvas, so the page shows what is saved (an axis let go where it began, #4527).
+ */
+export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue | null) =>
+  value === null ? endPick(pickId(t, property)) : void showPick(pickId(t, property), pickAt(t, scope, property, value));
 
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design

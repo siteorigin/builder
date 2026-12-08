@@ -51,6 +51,8 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'textTransform',
   'lineHeight',
   'letterSpacing',
+  'fontFeatureSettings',
+  'fontVariationSettings',
   'textAlign',
   'layout',
   'justify',

@@ -27,6 +27,7 @@ import { healthRuleLabel, isHealthRule, ruleLevels } from '@shared/health-rules'
 import { isMotionSpeed, isPageTransition } from '@shared/motion';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
+import { normalSettings } from '@shared/font-features';
 import { BUTTON_SECONDARY_EDGE_WIDTH } from '@shared/button-styles';
 import {
   linkOf,
@@ -294,7 +295,7 @@ export function tokenSetMotion(state: ProjectState, op: Op<'token.setMotion'>): 
   return {};
 }
 
-const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'] as const;
+const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations'] as const;
 
 /** Check a literal value for a style's kind and store it as the style's override. */
 function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carried?: readonly string[]) {
@@ -344,6 +345,29 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     // inherit: the case of the text around it (a theme's Heading 4 inside text).
     if (merged.transform !== undefined && !['none', 'uppercase', 'lowercase', 'capitalize', 'inherit'].includes(String(merged.transform)))
       fail('Text transform must be none, uppercase, lowercase, capitalize or inherit.');
+    // OpenType features and variable axes (#4527), kept in their one spelling; none (null, "" or normal) is the font's own.
+    for (const k of ['features', 'variations'] as const) {
+      const x = merged[k];
+      if (x === null || x === '' || x === 'normal') {
+        delete merged[k];
+        continue;
+      }
+      if (x === undefined) continue;
+      const css = typeof x === 'string' && x.length <= 2000 ? normalSettings(x, k) : null;
+      // A broken value kept from before (a hand edit) is let go rather than blocking an unrelated change.
+      if (css === null && !Object.hasOwn(v, k)) {
+        delete merged[k];
+        continue;
+      }
+      if (css === null)
+        fail(
+          k === 'features'
+            ? `Features must be four-letter OpenType tags in quotes, each with 1 for on or 0 for off, such as "tnum" 1, "liga" 0, not "${String(x).slice(0, 60)}".`
+            : `Variations must be four-letter axis tags in quotes, each with a number, such as "opsz" 32, "wdth" 90, not "${String(x).slice(0, 60)}".`
+        );
+      if (css === 'normal') delete merged[k];
+      else merged[k] = css;
+    }
     state.tokens.overrides[id] = merged as unknown as TokenValue;
   } else if (tdef.group === 'font') {
     const s = String(v);
@@ -398,9 +422,7 @@ export function tokenCreate(state: ProjectState, op: Op<'token.create'>): OpResu
     // Only the text-style keys are kept, so nothing else can change how the style is generated.
     op = {
       ...op,
-      value: Object.fromEntries(
-        ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'].filter((k) => v[k] !== undefined).map((k) => [k, v[k]])
-      )
+      value: Object.fromEntries(TEXT_KEYS.filter((k) => v[k] !== undefined).map((k) => [k, v[k]]))
     };
   }
   // Custom IDs carry a "custom-" step so a later theme token can never take the same name.

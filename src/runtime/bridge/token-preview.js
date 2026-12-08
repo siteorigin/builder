@@ -29,6 +29,9 @@ const TOKEN_RULES = new Set([
 const TOKEN_NAME = /^--so-[a-zA-Z0-9-]+$/;
 /** A value as the token stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const TOKEN_VALUE = /^[a-zA-Z0-9\s#%.,()+\-*/_]+$/;
+/** A text style's OpenType features and variable axes (#4527), as shared/font-features writes them. */
+const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
+const FONT_SETTINGS_NAME = /^--so-text-[a-zA-Z0-9-]+-(features|variations)$/;
 /** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
 const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
 /** Brackets must close, or the rest of the rule is read as part of the value. */
@@ -58,7 +61,8 @@ function validTokenRules(rules) {
       if (!Array.isArray(d) || d.length !== 2) return null;
       const [name, value] = d;
       if (typeof name !== 'string' || !TOKEN_NAME.test(name)) return null;
-      if (typeof value !== 'string' || !value.trim() || value.length > 300 || !TOKEN_VALUE.test(value)) return null;
+      if (typeof value !== 'string' || !value.trim() || value.length > 300) return null;
+      if (!(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) && !TOKEN_VALUE.test(value)) return null;
       if (TOKEN_INJECTION.test(value) || !balanced(value)) return null;
       decls.push([name, value]);
     }

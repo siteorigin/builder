@@ -610,7 +610,9 @@ describe('style registry', () => {
       transitionDuration: 300,
       transitionEasing: 'ease-out',
       underlineReveal: 'shown',
-      parallax: 'subtle'
+      parallax: 'subtle',
+      fontFeatureSettings: '"tnum" 1',
+      fontVariationSettings: '"opsz" 32'
     };
     for (const p of STYLE_PROPS) {
       // A background image names a library image, which only the generator writes (background-image.test.ts).

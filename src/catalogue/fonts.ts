@@ -115,7 +115,7 @@ const IDENT_WORD_RE = /^[A-Za-z_\u0080-\uFFFF][\w\u0080-\uFFFF-]*$/;
 
 const unquoted = (entry: string) => entry.replace(/^['"]|['"]$/g, '').trim();
 /** CSS family names ignore case, and an unquoted name treats any run of spaces as one. */
-const familyKey = (entry: string) => unquoted(entry).replace(/\s+/g, ' ').toLowerCase();
+export const familyKey = (entry: string) => unquoted(entry).replace(/\s+/g, ' ').toLowerCase();
 
 /** The family names in a font stack, without quotes. */
 export function fontFamilies(stack: string): string[] {

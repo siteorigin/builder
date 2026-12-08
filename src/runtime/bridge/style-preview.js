@@ -31,6 +31,8 @@ const STYLE_PREVIEW_PROPS = new Set([
   'font-style',
   'letter-spacing',
   'text-transform',
+  'font-feature-settings',
+  'font-variation-settings',
   'text-align',
   'display',
   'flex-direction',
@@ -75,6 +77,9 @@ const STYLE_LONGHANDS = {
 };
 /** A value as the stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
+/** OpenType features and variable axes (#4527), as shared/font-features writes them: quoted four-letter tags and numbers. */
+const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
+const FONT_SETTINGS_PROPS = new Set(['font-feature-settings', 'font-variation-settings']);
 /** The class the saved rule names: a page element's, or a placement's override of one of its parts. */
 const STYLE_CLASS = /^so-[A-Za-z0-9_-]{1,300}$/;
 /**
@@ -97,7 +102,8 @@ function validStyleDecls(decls, props, max) {
   for (const d of decls) {
     if (!Array.isArray(d) || d.length !== 2) return null;
     const [prop, value] = d;
-    if (!props.has(prop) || typeof value !== 'string' || value.length > 300 || !STYLE_PREVIEW_VALUE.test(value)) return null;
+    if (!props.has(prop) || typeof value !== 'string' || value.length > 300) return null;
+    if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.
     if (value.includes('/*') || value.includes('*/')) return null;
     if (window.CSS && CSS.supports && !CSS.supports(prop, value)) return null;

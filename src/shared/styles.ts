@@ -1,4 +1,5 @@
 import { isFocusValue } from './focus';
+import { normalSettings } from './font-features';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
@@ -45,7 +46,9 @@ export type StyleValueKind =
   | 'media'
   | 'filter'
   | 'areas'
-  | 'area';
+  | 'area'
+  | 'fontFeatures'
+  | 'fontVariations';
 
 export interface StylePropDef {
   id: string;
@@ -594,6 +597,24 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'lineHeight', label: 'Line height', group: 'typography', kind: 'length', placeholder: '1.5' },
   { id: 'letterSpacing', label: 'Letter spacing', group: 'typography', kind: 'length', placeholder: '0em' },
   {
+    id: 'fontFeatureSettings',
+    label: 'OpenType features',
+    group: 'typography',
+    kind: 'fontFeatures',
+    advanced: true,
+    placeholder: '"tnum" 1, "liga" 0',
+    description: 'Features of the font, such as tabular figures, small capitals, ligatures and stylistic sets.'
+  },
+  {
+    id: 'fontVariationSettings',
+    label: 'Variable axes',
+    group: 'typography',
+    kind: 'fontVariations',
+    advanced: true,
+    placeholder: '"opsz" 32, "wdth" 90',
+    description: 'Where a variable font sits on its axes beside weight, such as width, optical size and slant.'
+  },
+  {
     id: 'textAlign',
     label: 'Alignment',
     group: 'typography',
@@ -1029,6 +1050,8 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'textTransform',
         'lineHeight',
         'letterSpacing',
+        'fontFeatureSettings',
+        'fontVariationSettings',
         'textAlign',
         'maxWidth',
         ...spacing,
@@ -1279,7 +1302,7 @@ export function tokenVar(tokenId: string): string {
 }
 
 /** The metrics tokens.css writes for a text style, each as its own variable (`--so-text-h1-size`). */
-const TEXT_VAR_SUFFIXES = ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'];
+export const TEXT_VAR_SUFFIXES = ['family', 'size', 'line-height', 'weight', 'tracking', 'transform', 'features', 'variations'];
 
 /** Every CSS variable tokens.css defines for these tokens: a text style as one variable per metric, any other as one. */
 export function tokenVarNames(tokens: ReadonlyArray<{ id: string; group: string }>): Set<string> {
@@ -1876,6 +1899,11 @@ export function textMetrics(tokens: TokenDef[], id: string, fallback?: unknown):
   if (size === null || lineHeight === null || tracking === null || !(weight >= 100 && weight <= 900) || !familyOk) return null;
   const out: TextStyleValue = { family: family as TextStyleValue['family'], size, lineHeight, tracking, weight };
   if (typeof v.transform === 'string') out.transform = v.transform as TextStyleValue['transform'];
+  // OpenType features and variable axes (#4527), kept only in the one spelling tokens.css can write.
+  const features = typeof v.features === 'string' ? normalSettings(v.features, 'features') : null;
+  if (features && features !== 'normal') out.features = features;
+  const variations = typeof v.variations === 'string' ? normalSettings(v.variations, 'variations') : null;
+  if (variations && variations !== 'normal') out.variations = variations;
   return out;
 }
 
@@ -2396,6 +2424,14 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     case 'border':
     case 'font':
       return s.length < 200 ? null : `${def.label} value is too long.`;
+    case 'fontFeatures':
+      return typeof value === 'string' && s.length <= 2000 && normalSettings(s, 'features') !== null
+        ? null
+        : `${def.label} must be four-letter feature tags in quotes, each with 1 for on or 0 for off, such as "tnum" 1, "liga" 0; or normal for none.`;
+    case 'fontVariations':
+      return typeof value === 'string' && s.length <= 2000 && normalSettings(s, 'variations') !== null
+        ? null
+        : `${def.label} must be four-letter axis tags in quotes, each with a number, such as "opsz" 32, "wdth" 90; or normal for none.`;
   }
   return null;
 }
@@ -2597,7 +2633,9 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
           `line-height: var(${base}-line-height)`,
           `font-weight: var(${base}-weight)`,
           `letter-spacing: var(${base}-tracking)`,
-          `text-transform: var(${base}-transform, none)`
+          `text-transform: var(${base}-transform, none)`,
+          `font-feature-settings: var(${base}-features, normal)`,
+          `font-variation-settings: var(${base}-variations, normal)`
         ];
       }
       return [];
@@ -2616,6 +2654,13 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`line-height: ${v}`];
     case 'letterSpacing':
       return [`letter-spacing: ${v}`];
+    case 'fontFeatureSettings':
+    case 'fontVariationSettings': {
+      // Only tags and numbers, in their one spelling: anything else writes nothing.
+      const kind = propId === 'fontFeatureSettings' ? 'features' : 'variations';
+      const css = typeof value === 'string' ? normalSettings(value, kind) : null;
+      return css ? [`${kind === 'features' ? 'font-feature-settings' : 'font-variation-settings'}: ${css}`] : [];
+    }
     case 'textAlign':
       return [`text-align: ${v}`];
     case 'color':
@@ -3127,7 +3172,16 @@ export function pairSidesOverridden(layers: StyleLayer[], pair: string): Partial
  */
 const SHORTHANDS: Record<string, string[]> = {
   gap: ['rowGap', 'columnGap'],
-  textStyle: ['fontFamily', 'fontSize', 'lineHeight', 'fontWeight', 'letterSpacing', 'textTransform'],
+  textStyle: [
+    'fontFamily',
+    'fontSize',
+    'lineHeight',
+    'fontWeight',
+    'letterSpacing',
+    'textTransform',
+    'fontFeatureSettings',
+    'fontVariationSettings'
+  ],
   paddingBlock: ['paddingBlockStart', 'paddingBlockEnd'],
   paddingInline: ['paddingInlineStart', 'paddingInlineEnd'],
   marginInline: ['marginInlineStart', 'marginInlineEnd'],

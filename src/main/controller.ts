@@ -194,6 +194,7 @@ import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
 import { applyPageProposal, type NewPageOverrides, type PageApplyResult } from './editorial/apply-pages';
 import type { SubmissionRef } from './editorial/staging';
+import type { FamilyTypography } from '@shared/font-features';
 import { importImageBytes, importPackageImage } from './project/assets';
 import { EditorialService } from './controller/editorial';
 import { z } from 'zod';
@@ -1773,6 +1774,10 @@ export class Controller {
 
   themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
     return this.assets.themeFontFace(family, opening);
+  }
+
+  fontTypography(family: string, opening: string): Promise<FamilyTypography | null> {
+    return this.assets.fontTypography(family, opening);
   }
 
   webCopyPlan(assetId: string): Promise<WebCopyPlan> {

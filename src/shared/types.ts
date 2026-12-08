@@ -1469,6 +1469,13 @@ export interface TextStyleValue {
   weight: number;
   tracking: string;
   transform?: string;
+  /**
+   * OpenType features (#4527), as a font-feature-settings value in its one spelling (`"tnum" 1, "liga" 0`; see
+   * shared/font-features.ts). Absent for the font's own defaults.
+   */
+  features?: string;
+  /** Variable font axes beside weight (#4527), as a font-variation-settings value (`"opsz" 32, "wdth" 90`). */
+  variations?: string;
 }
 export type TokenValue = string | TextStyleValue | { token: string };
 

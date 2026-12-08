@@ -1,4 +1,5 @@
 import './StyleControls.css';
+import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -53,6 +54,7 @@ import {
   cornerRules,
   winningRival,
   stylePropBindingError,
+  textWeight,
   validateStyleValue,
   withColumnSizes,
   wrapApplies,
@@ -565,7 +567,8 @@ export function StyleControls({
    * A resting style being picked, before `onSet` is given it: a colour dragged in its picker, whose saves wait for the
    * one before (see pick-gate), so the canvas may show each step at once.
    */
-  onPreview?: (prop: string, value: StyleValue) => void;
+  /** Null takes the control's pick off the canvas. */
+  onPreview?: (prop: string, value: StyleValue | null) => void;
   /**
    * Clears this element's changes: at one size when a size is given, otherwise at every size. With `states`, only the
    * changes for those interactive states (at that size, or at every size), in one step.
@@ -1213,6 +1216,32 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
+          ) : p.kind === 'fontFeatures' || p.kind === 'fontVariations' ? (
+            // What the element's font offers (#4527): its own font, else its text style's, else Body's.
+            (() => {
+              const kind = p.kind === 'fontFeatures' ? 'features' : 'variations';
+              const textStyle = own.textStyle ?? shownUnder('textStyle');
+              const metrics = textStyleMetrics(tokens, textStyle);
+              // With nothing set here or showing through, the text style's own settings are in effect.
+              const inEffect = typeof under === 'string' ? under : metrics?.[kind];
+              const weight = textWeight(own.fontWeight ?? shownUnder('fontWeight') ?? metrics?.weight);
+              return (
+                <FontSettingsField
+                  key={`${scope}:${state ?? ''}`}
+                  kind={kind}
+                  label={label}
+                  value={typeof value === 'string' ? value : inEffect}
+                  stack={textFontStack(tokens, own.fontFamily ?? shownUnder('fontFamily'), textStyle)}
+                  style={String(own.fontStyle ?? shownUnder('fontStyle') ?? '') === 'italic' ? 'italic' : 'normal'}
+                  weight={Number.isFinite(weight) ? weight : 400}
+                  // Clearing what is in effect from elsewhere saves "normal", so it stays cleared here.
+                  clearTo={inEffect !== undefined ? 'normal' : null}
+                  onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+                  // A drag let go where it began, or cut short, takes its preview off: the page shows what is saved.
+                  onLive={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+                />
+              );
+            })()
           ) : (
             <Control
               def={p}

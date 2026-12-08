@@ -4047,6 +4047,9 @@ function valueHint(p: StylePropDef): string {
     return ` (on a grid: named regions as quoted rows of cells, such as '"hero hero" "side main"': every row as many cells, "." for an empty cell, each name one rectangle, at most ${MAX_AREA_TRACKS} columns and rows; "none" turns off areas set elsewhere. Set for all sizes it applies from tablet up; set it at scope phone to use it on phones)`;
   if (p.id === 'gridArea')
     return " (a grid child: the name of one of its grid's named areas, which places it there whatever its order in the page; columnStart, columnSpan and rowSpan set alongside it still move its edges. Set for all sizes it applies from tablet up; set it at scope phone to place it there)";
+  if (p.kind === 'fontFeatures') return ` (tags in double quotes, 1 on or 0 off: '"tnum" 1, "liga" 0'; "normal" clears)`;
+  if (p.kind === 'fontVariations')
+    return ` (axis tags in double quotes with numbers, weight is fontWeight's: '"opsz" 32'; "normal" clears)`;
   if (p.id === 'backdropBlur')
     return ` or one length in px, rem or em up to ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass`;
   if (p.kind === 'filter')

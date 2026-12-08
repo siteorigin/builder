@@ -581,6 +581,7 @@ export const IPC = {
   'project:exportCollectionCsv': ch('project.exportCollectionCsv', str, str),
   'project:fontFile': ch('project.fontFile', str, str),
   'project:themeFontFace': ch('project.themeFontFace', str, str),
+  'project:fontTypography': ch('project.fontTypography', str, str),
   'project:addLibraryFont': ch('project.addLibraryFont', anything, str),
   'project:fontLibraryPreview': ch('project.fontLibraryPreview', anything, opt(str)),
   'project:fontsourceFamilies': ch('project.fontsourceFamilies'),

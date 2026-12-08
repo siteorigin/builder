@@ -332,6 +332,8 @@ export function generateNotFound(state: ProjectState): string {
 		line-height: var(--so-text-h1-line-height, 1.1);
 		font-weight: var(--so-text-h1-weight, 600);
 		letter-spacing: var(--so-text-h1-tracking, normal);
+		font-feature-settings: var(--so-text-h1-features, normal);
+		font-variation-settings: var(--so-text-h1-variations, normal);
 		text-transform: var(--so-text-h1-transform, none);
 	}
 	.so-not-found__message {
@@ -341,6 +343,8 @@ export function generateNotFound(state: ProjectState): string {
 		line-height: var(--so-text-lead-line-height, 1.5);
 		font-weight: var(--so-text-lead-weight, 400);
 		letter-spacing: var(--so-text-lead-tracking, normal);
+		font-feature-settings: var(--so-text-lead-features, normal);
+		font-variation-settings: var(--so-text-lead-variations, normal);
 		text-transform: var(--so-text-lead-transform, none);
 	}
 ${search ? NOT_FOUND_SEARCH_CSS : ''}${links.length ? NOT_FOUND_LINKS_CSS : ''}</style>
