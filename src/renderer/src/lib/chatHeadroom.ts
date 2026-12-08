@@ -154,7 +154,7 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  */
 export const FULL_OVERHEAD_TOKENS = 34_816;
 /** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. */
-export const SITE_OVERHEAD_TOKENS = 81_920;
+export const SITE_OVERHEAD_TOKENS = 84_992;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(

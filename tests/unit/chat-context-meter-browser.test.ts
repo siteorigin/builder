@@ -45,7 +45,7 @@ const BRIDGE = `
     'app.getSettings': () => b.settings,
     'ai.providers': () => b.providers,
     'ai.compactConversation': (id) => ({ id, compactions: [{ throughId: 'a1', time: '2026-12-08T00:00:00.000Z' }] }),
-    'app.updateSettings': (patch) => (b.settings = { ...b.settings, ai: { ...b.settings.ai, ...patch.ai } })
+    'app.setSettings': (patch) => (b.settings = { ...b.settings, ai: { ...b.settings.ai, ...patch.ai } })
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -223,10 +223,8 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     const popover = page.getByRole('dialog', { name: 'Context window' });
     await popover.getByRole('radio', { name: '80%' }).click();
     await expect
-      .poll(async () =>
-        (await page.evaluate(() => (globalThis as unknown as Win).bridge.calls)).filter((c) => c[0] === 'app.updateSettings')
-      )
-      .toEqual([['app.updateSettings', { ai: { autoCompact: 80 } }]]);
+      .poll(async () => (await page.evaluate(() => (globalThis as unknown as Win).bridge.calls)).filter((c) => c[0] === 'app.setSettings'))
+      .toEqual([['app.setSettings', { ai: { autoCompact: 80 } }]]);
   });
 
   it('marks a compaction the conversation was saved with', async () => {

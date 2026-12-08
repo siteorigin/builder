@@ -543,7 +543,10 @@ export function Chat() {
   // a message is written: worked out only then, and again only when they change, never at every key typed nor at every
   // piece of a reply that streams while the box is empty.
   const replayWanted = configured && provider?.id === 'local' && !asking && !!draft.trim();
-  const replayed = useMemo(() => (replayWanted ? replayedWords(conversation?.messages ?? []) : []), [replayWanted, conversation?.messages]);
+  const replayed = useMemo(
+    () => (replayWanted ? replayedWords(conversation?.messages ?? [], conversation?.compactions) : []),
+    [replayWanted, conversation?.messages, conversation?.compactions]
+  );
   // What the next request replays of the conversation, for the context ring (#4543), and where Compact conversation
   // would cut it: the author's own turns, as their requests hear them. Worked out again when the messages settle, never
   // at every piece of a reply that streams in while a request runs.
