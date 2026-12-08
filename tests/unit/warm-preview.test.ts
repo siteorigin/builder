@@ -55,7 +55,9 @@ const env = vi.hoisted(() => ({
   userData: '',
   onFork: null as null | ((cwd: string) => void),
   exitGate: null as Promise<void> | null,
-  stuck: [] as string[]
+  stuck: [] as string[],
+  /** Every folder whose website tools were looked at (dependenciesReady), as each look finished. */
+  toolsLooked: [] as string[]
 }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
@@ -82,7 +84,12 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
       throw new Error('An install was started');
     },
     // The projects macOS's security check was stuck on a native binary of (#3439).
-    nativeCheckStuck: (dir: string) => env.stuck.includes(dir)
+    nativeCheckStuck: (dir: string) => env.stuck.includes(dir),
+    dependenciesReady: async (...args: Parameters<typeof real.dependenciesReady>) => {
+      const ready = await real.dependenciesReady(...args);
+      env.toolsLooked.push(args[0]);
+      return ready;
+    }
   };
 });
 
@@ -92,6 +99,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
 const { removeRecent } = await import('../../src/main/settings');
+const { TRUST_CHANGED } = await import('../../src/main/controller/shared');
 const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 const { startTrace, stopTrace } = await import('../../src/main/trace');
 
@@ -108,6 +116,7 @@ beforeEach(() => {
   env.onFork = null;
   env.exitGate = null;
   env.stuck = [];
+  env.toolsLooked = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -769,6 +778,128 @@ describe('a project whose open would not start its preview without asking', () =
     await until(() => !c.isWarm, 'the warm start to give up');
     expect(forkedIn(other)).toHaveLength(1);
     expect(existsSync(lockPath(other))).toBe(false);
+  });
+});
+
+type Opening = InstanceType<typeof ProjectSession>;
+const opening = ProjectSession.prototype as unknown as {
+  publishGenerated(this: Opening, initial: boolean, ...rest: unknown[]): Promise<string[]>;
+  recoverRestore(this: Opening): Promise<void>;
+  reconcileHolds(this: Opening, ...rest: unknown[]): Promise<boolean>;
+};
+
+/** Run `begun` as the first publication of a project being opened (never a new project's) begins, then hold it until `gate` settles. */
+function atOpeningPublication(begun: () => void, gate: Promise<void> = Promise.resolve()) {
+  const real = opening.publishGenerated;
+  let first = true;
+  vi.spyOn(opening, 'publishGenerated').mockImplementation(async function (this: Opening, initial: boolean, ...rest: unknown[]) {
+    if (!initial && first) {
+      first = false;
+      begun();
+      await gate;
+    }
+    return real.call(this, initial, ...rest);
+  });
+}
+
+/** Run `then` once the open has found the documents sound, after giving a preview's checks every chance to finish first. */
+function onceSound(dir: string, then: () => void) {
+  const real = opening.reconcileHolds;
+  let first = true;
+  vi.spyOn(opening, 'reconcileHolds').mockImplementation(async function (this: Opening, ...rest: unknown[]) {
+    if (first) {
+      first = false;
+      for (let i = 0; i < 50 && !env.toolsLooked.includes(dir); i++) await new Promise((r) => setTimeout(r, 10));
+      then();
+    }
+    return real.apply(this, rest);
+  });
+}
+
+describe('the preview started while a project opens (#4396)', () => {
+  it('is forked before the opening’s publication begins, and the start takes that same server over', async () => {
+    const c = controller();
+    const dir = await makeProject('early');
+    const events: string[] = [];
+    env.onFork = (cwd) => void (cwd === dir && events.push('fork'));
+    atOpeningPublication(() => events.push('publish'));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(events).toEqual(['fork', 'publish']);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(forkedIn(dir)[0].exited).toBe(false);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.indexOf(forkedIn(dir)[0]) + 1}`);
+  });
+
+  it('looks at the configuration and website tools while the documents are read, before the open has found them sound', async () => {
+    const c = controller();
+    const dir = await makeProject('overlap');
+    const seen: boolean[] = [];
+    const real = opening.recoverRestore;
+    vi.spyOn(opening, 'recoverRestore').mockImplementation(async function (this: Opening) {
+      // Given every chance to: checks that begin only once the open's own are done never come.
+      for (let i = 0; i < 50 && !env.toolsLooked.includes(dir); i++) await new Promise((r) => setTimeout(r, 10));
+      seen.push(env.toolsLooked.includes(dir));
+      return real.call(this);
+    });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(seen[0]).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
+  it('is not taken over when an environment file changed after it was forked, and one of the open’s own serves', async () => {
+    const c = controller();
+    const dir = await makeProject('early-env');
+    let release!: () => void;
+    let publishing = false;
+    atOpeningPublication(() => (publishing = true), new Promise<void>((r) => (release = r)));
+    const opened = c.trustAndOpen(dir);
+    await until(() => publishing && forkedIn(dir).length === 1, 'the early start to fork');
+    const early = forkedIn(dir)[0];
+    writeFileSync(join(dir, '.env.local'), 'PUBLIC_GREETING=hello\n');
+    release();
+    expect((await opened).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && early.exited && forkedIn(dir).length === 2, 'the preview');
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+  });
+
+  it('forks nothing when the configuration changes after its checks, and the start says it changed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-config');
+    onceSound(dir, () => writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };'));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'error', 'the preview to stop');
+    expect(c.snapshot()?.runtime.message).toBe(TRUST_CHANGED);
+    expect(forkedIn(dir)).toHaveLength(0);
+  });
+
+  it('forks nothing when another app takes the project after its checks', async () => {
+    const c = controller();
+    const dir = await makeProject('early-taken');
+    onceSound(dir, () =>
+      writeFileSync(
+        lockPath(dir),
+        JSON.stringify({ pid: 1, host: 'other.local', instance: 'other', token: 'theirs', started: new Date().toISOString() })
+      )
+    );
+    await c.trustAndOpen(dir);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(JSON.parse(readFileSync(lockPath(dir), 'utf8')).token).toBe('theirs');
+  });
+
+  it('forks nothing for a project whose open fails after its checks began, and lets its lock go', async () => {
+    const c = controller();
+    const dir = await makeProject('early-theme');
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
+    // Opened for inspection instead, with no preview.
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(workers).toHaveLength(0);
+    expect(existsSync(lockPath(dir))).toBe(false);
   });
 });
 
