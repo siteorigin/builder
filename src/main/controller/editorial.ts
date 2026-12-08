@@ -19,7 +19,7 @@ import { websitePrint } from '../later-edits';
 import type { ProjectSession } from '../project/session';
 import { sanitizeContributorPictureInWorker } from '../project/assets';
 import { considerUnattended, TrustFence, type ApprovalDeps, type DeployResult } from '../editorial/approval';
-import { createInvitation } from '@shared/editorial/bootstrap';
+import { createInvitation, grantPublicKey } from '@shared/editorial/bootstrap';
 import type { InvitationPayload } from '@shared/editorial/briefs';
 import { newId } from '@shared/editorial/bytes';
 import { MAX_GRANTS } from '@shared/editorial/limits';
@@ -372,8 +372,11 @@ export class EditorialService {
     if (!a) throw new EditorialKeyError('This folder does not receive the project’s contributions.');
     // Said before anything is made; the key store makes the room itself, as it keeps the new link (issueGrant).
     const now = Date.now();
-    if (a.grants.filter((g) => !EditorialService.spent(g, now)).length >= MAX_GRANTS)
-      throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
+    const reviewer = draft.role === 'editor' ? null : (draft.reviewer ?? null);
+    if (a.grants.filter((g) => !EditorialService.spent(g, now)).length > MAX_GRANTS - (reviewer ? 2 : 1))
+      throw new EditorialKeyError(
+        `This project has as many working links as it can keep (${MAX_GRANTS})${reviewer ? ' for a writer and an Editor' : ''}. Revoke one to make room.`
+      );
     const policy = await this.policyFor(s, draft.role, draft.trust);
     const ref = { grantId: newId(), generation: 1 };
     const payload = await inviteFor(
@@ -390,6 +393,24 @@ export class EditorialService {
       },
       Date.now()
     );
+    if (reviewer) {
+      // The Editor's link first, reviewing exactly the writer's briefs, so the relay knows the reviewer the writer's
+      // grant names by the time it is registered; the writer's submissions are then sealed to it as well.
+      const editorRef = { grantId: newId(), generation: 1 };
+      const editor = await inviteFor(
+        s.state,
+        a,
+        { ...editorRef, role: 'editor', name: reviewer.name, authorId: null, days: draft.days, allowAttachments: false, assignments: [] },
+        Date.now()
+      );
+      editor.reviewing = payload.assignments.map((x) => x.brief);
+      editor.writers = [{ ...ref, name: draft.name.trim().slice(0, 200) }];
+      const named = { ...editorRef, keyId: editor.grant.scope.keyId };
+      const encryptionKey = await grantPublicKey(editor.grantKey);
+      payload.grant.scope.assignments = payload.grant.scope.assignments.map((x) => ({ ...x, reviewers: [{ kind: 'grant', ...named }] }));
+      payload.assignments = payload.assignments.map((x) => ({ ...x, reviewers: [{ ...editorRef, encryptionKey }] }));
+      await this.issueGrant(running, editor, { name: reviewer.name.trim(), policy: NO_TRUST, authorId: null, days: draft.days });
+    }
     await this.issueGrant(running, payload, { name: draft.name.trim(), policy, authorId: draft.authorId, days: draft.days });
     await this.settled(running, ref, (g) => !g.unregistered);
     return ref;

@@ -71,9 +71,18 @@ export const INVITE_DRAFT_SCHEMA = z
       .refine((t) => new Set(t.map(targetKey)).size === t.length, 'The same thing is given twice.'),
     /** A note for the writer, shown with every assignment. */
     instructions: z.string().max(TEXT_MAX),
-    trust: TRUST_INPUT_SCHEMA
+    trust: TRUST_INPUT_SCHEMA,
+    /**
+     * An Editor who reads the writer's work and recommends what to do with it before the owner decides (#4345): a second
+     * link, for them, made with this one and naming them as its reviewer. Not for an Editor's own link.
+     */
+    reviewer: z
+      .strictObject({ name: z.string().trim().min(1).max(LABEL_MAX) })
+      .nullable()
+      .optional()
   })
-  .refine((d) => d.role !== 'contributor' || !d.trust.autoAccept, 'A Contributor’s work is always reviewed.');
+  .refine((d) => d.role !== 'contributor' || !d.trust.autoAccept, 'A Contributor’s work is always reviewed.')
+  .refine((d) => d.role !== 'editor' || !d.reviewer, 'An Editor’s own work is not reviewed by another Editor.');
 export type InviteDraft = z.infer<typeof INVITE_DRAFT_SCHEMA>;
 
 /** A grant at one generation: what every change to it names, so a change made to a link reissued since is refused. */

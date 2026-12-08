@@ -577,6 +577,8 @@ function NewLinkForm({
   const [days, setDays] = useState<InviteWindow>(DEFAULT_INVITE_WINDOW);
   const [photos, setPhotos] = useState(false);
   const [instructions, setInstructions] = useState('');
+  /** An Editor who reviews the writer's work first (#4345): a second link, made with this one. */
+  const [reviewer, setReviewer] = useState('');
   const [autoAccept, setAutoAccept] = useState(false);
   /** The host Auto-deploy was turned on for: on only while it is the host the project publishes to now. */
   const [deployTo, setDeployTo] = useState<string | null>(null);
@@ -649,7 +651,8 @@ function NewLinkForm({
         // A page title typed and not yet added is one of them: it is never lost.
         targets: asked,
         instructions,
-        trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null }
+        trust: { autoAccept: trusted && autoAccept, autoDeploy: trusted && autoAccept && autoDeploy && host ? host.bindingId : null },
+        reviewer: role !== 'editor' && reviewer.trim() ? { name: reviewer.trim() } : null
       })
     );
     setBusy(false);
@@ -720,6 +723,22 @@ function NewLinkForm({
               }}
             />
           </Field>
+          {role !== 'editor' && (
+            <Field
+              label="Reviewed first by an Editor"
+              controlId={`${uid}-reviewer`}
+              hint="Optional. Builder makes a second link for them: they read what this writer sends and recommend what to do, and you decide."
+            >
+              <input
+                id={`${uid}-reviewer`}
+                className="input"
+                value={reviewer}
+                maxLength={200}
+                placeholder="The Editor’s name"
+                onChange={(e) => setReviewer(e.target.value)}
+              />
+            </Field>
+          )}
           <Field label="What they can write" controlId={`${uid}-add`}>
             {chosen.length > 0 && (
               <ul className="contributors-chosen">
