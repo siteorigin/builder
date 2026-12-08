@@ -42,6 +42,7 @@ import { type WebPageHost } from './web-page-tool';
 import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { type FormRoutingGrant } from '@engine/form-routing';
 import { type ChatRecord, type ChatRecorder } from './learning';
+import type { TeacherTarget } from './teacher';
 import type { WebsitePageResult } from '@shared/website-design';
 import { type Recipient } from '@shared/turn-model';
 
@@ -538,6 +539,11 @@ export interface ActiveRun {
    * for. Null while learning mode is off.
    */
   learn: ((record: ChatRecord) => void) | null;
+  /**
+   * Teacher mode (#4919, teacher.ts), as learning mode had it when the run was admitted: the model whose contract an
+   * attempt on a frontier model is held to while it is recorded. Null otherwise.
+   */
+  teacher: TeacherTarget | null;
   /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
   capturing?: boolean;
 }

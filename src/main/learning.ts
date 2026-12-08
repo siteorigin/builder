@@ -3,6 +3,7 @@ import { appendFile, mkdir, open, readFile, readdir, writeFile } from 'node:fs/p
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { redact } from '@agent/types';
 import type { ChatRecorder, ChatRecord } from '@agent/learning';
+import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 import { stableHash } from '@shared/ids';
 
 /**
@@ -11,7 +12,9 @@ import { stableHash } from '@shared/ids';
  *
  * Off unless SITEORIGIN_LEARNING turns it on at launch: no setting, menu item or default does. Files go to a folder
  * outside every project (SITEORIGIN_LEARNING_DIR, or `learning` in the app's user data), so nothing reaches a project,
- * an export, a commit or the live session relay, and nothing is uploaded.
+ * an export, a commit or the live session relay, and nothing is uploaded. An automated launch (a test run) is never
+ * recorded, whatever environment it inherits, unless its own command line asks for teacher mode (#4919,
+ * --learning-teacher) with a folder of its own named.
  *
  * One file per conversation, named with the time it was first recorded and the conversation's ID, so files sort by time
  * and never collide. Every later step of that conversation is appended to it, in this launch or a later one: the folder
@@ -34,11 +37,34 @@ export const LEARNING_ENV = {
   labels: 'SITEORIGIN_LEARNING_LABELS'
 } as const;
 
+/**
+ * The command-line switch that asks for teacher mode (#4919): `--learning-teacher=siteorigin`. A switch rather than an
+ * environment variable, because a launch's command line is its launcher's own: a test run started from a shell that
+ * exports the learning variables inherits them, never the switch.
+ */
+export const TEACHER_SWITCH = '--learning-teacher';
+
+/**
+ * The target the command line names after TEACHER_SWITCH (the last one given), '' for the bare switch, or null without
+ * one. Only among the switches: what follows `--` is named as it is (a folder to open, folder-handoff.ts), never a switch.
+ */
+function teacherAsked(argv: readonly string[]): string | null {
+  let asked: string | null = null;
+  for (const a of argv) {
+    if (a === '--') break;
+    if (a === TEACHER_SWITCH) asked = '';
+    else if (a.startsWith(`${TEACHER_SWITCH}=`)) asked = a.slice(TEACHER_SWITCH.length + 1).trim();
+  }
+  return asked;
+}
+
 export interface LearningConfig {
   dir: string;
   labels: Record<string, string>;
   /** What could not be read in the labels, each said as the log should say it. */
   problems: string[];
+  /** Teacher mode (#4919, @agent/teacher): the model frontier runs are held to the contract of, or null. */
+  teacher: TeacherTarget | null;
 }
 
 const ON = /^(1|true|yes|on)$/i;
@@ -67,17 +93,106 @@ export function parseLearningLabels(raw: string | undefined): { labels: Record<s
   return { labels, problems };
 }
 
-/** Learning mode's settings from the environment, or null when it is off. `defaultDir` is used when no folder is named. */
-export function readLearningConfig(env: Record<string, string | undefined>, defaultDir: string): LearningConfig | null {
-  if (!ON.test(env[LEARNING_ENV.on]?.trim() ?? '')) return null;
+/**
+ * Learning mode's settings at launch, from the environment and the command line (`argv`): null when it is off, and
+ * `refused` (why, as the log should say it) when teacher mode was asked for and cannot be had, which leaves it off
+ * rather than recording chats some other way. `defaultDir` is used when no folder is named.
+ *
+ * An automated launch (`automated`: a test run, launch-mode.ts) is recorded only in teacher mode: a test run inherits
+ * whatever environment it was started from, and SITEORIGIN_LEARNING alone is no request to record it. Teacher mode
+ * (TEACHER_SWITCH on the command line, with SITEORIGIN_LEARNING on) needs a folder named for its recordings, outside
+ * every project and the default folder, in any launch: they are training data, never mixed with ordinary chats.
+ */
+export function readLearningConfig(
+  env: Record<string, string | undefined>,
+  defaultDir: string,
+  launch: {
+    automated?: boolean;
+    argv?: readonly string[];
+    /** Other folders ordinary recordings go to, such as the person's own profile's while a test names another. */
+    ordinary?: readonly string[];
+  } = {}
+): LearningConfig | { refused: string } | null {
+  const on = ON.test(env[LEARNING_ENV.on]?.trim() ?? '');
+  const asked = teacherAsked(launch.argv ?? []);
   const named = env[LEARNING_ENV.dir]?.trim();
+  if (asked === null) return on && !launch.automated ? ordinaryConfig(env, named ? resolve(named) : defaultDir) : null;
+  const off = (why: string) => ({ refused: `${TEACHER_SWITCH}: ${why} Learning mode is off.` });
+  if (!on) return off(`teacher mode records chats only with ${LEARNING_ENV.on}=1 set too.`);
+  if (!isTeacherTarget(asked))
+    return off(
+      `${asked ? `"${asked}" is not a model teacher mode knows` : 'it names no model'}: use ${TEACHER_SWITCH}=${TEACHER_TARGETS.join(' or ')}.`
+    );
+  if (!named) return off(`teacher mode needs ${LEARNING_ENV.dir} to name a folder for its recordings, outside every project.`);
+  const dir = resolve(named);
+  const holder = projectHolding(dir);
+  if (holder) return off(`${dir} is inside the project ${holder}, and teacher recordings must stay outside every project.`);
+  const ordinary = [defaultDir, ...(launch.ordinary ?? [])].find((folder) => holds(folder, dir));
+  if (ordinary)
+    return off(`${dir} is the folder ordinary recordings go to, ${ordinary}, or inside it: name a folder of teacher recordings' own.`);
+  return { ...ordinaryConfig(env, dir), teacher: asked };
+}
+
+/**
+ * Whether `path` is `folder` or inside it (isWithin), ignoring case where the file system usually does (macOS, Windows):
+ * a folder not made yet, named `Learning`, would be the same folder as `learning` once it is.
+ */
+function holds(folder: string, path: string): boolean {
+  const fold = (p: string) => (process.platform === 'linux' ? realPath(p) : realPath(p).toLowerCase());
+  const rel = relative(fold(folder), fold(path));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function ordinaryConfig(env: Record<string, string | undefined>, dir: string): LearningConfig {
   const { labels, problems } = parseLearningLabels(env[LEARNING_ENV.labels]);
-  return { dir: named ? resolve(named) : defaultDir, labels, problems: problems.map((p) => `${LEARNING_ENV.labels}: ${p}`) };
+  return { dir, labels, problems: problems.map((p) => `${LEARNING_ENV.labels}: ${p}`), teacher: null };
+}
+
+/**
+ * Learning mode for this launch (readLearningConfig): its recorder, or null while it is off. `log` is told that it is
+ * on, and where, or why teacher mode was refused, and each problem with the labels; the recorder reports through it
+ * too. An automated launch's caller logs only into the profile it was given.
+ */
+export function openLearning(opts: {
+  env: Record<string, string | undefined>;
+  argv: readonly string[];
+  automated: boolean;
+  defaultDir: string;
+  /** readLearningConfig's `ordinary`. */
+  ordinary?: readonly string[];
+  app: LearningRecorderOptions['app'];
+  log: (level: 'start' | 'warn', message: string) => void;
+}): LearningRecorder | null {
+  const config = readLearningConfig(opts.env, opts.defaultDir, { automated: opts.automated, argv: opts.argv, ordinary: opts.ordinary });
+  if (!config) return null;
+  if ('refused' in config) {
+    opts.log('warn', config.refused);
+    return null;
+  }
+  const recorder = new LearningRecorder({
+    dir: config.dir,
+    labels: config.labels,
+    teacher: config.teacher,
+    app: opts.app,
+    warn: (m) => opts.log('warn', m)
+  });
+  const labels = Object.entries(config.labels).map(([k, v]) => `${k}=${v}`);
+  const teaching = config.teacher
+    ? `, in teacher mode: a frontier model's chats are held to the ${config.teacher} model's tools and limits`
+    : '';
+  opts.log(
+    'start',
+    `Learning mode is on: every AI chat is recorded to ${config.dir}${teaching}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
+  );
+  for (const problem of config.problems) opts.log('warn', problem);
+  return recorder;
 }
 
 export interface LearningRecorderOptions {
   dir: string;
   labels: Record<string, string>;
+  /** Teacher mode (#4919): the model frontier runs are held to the contract of, named in each file's header. */
+  teacher?: TeacherTarget | null;
   app: { name: string; version: string; commit: string | null };
   /** Where a file that cannot be written is reported, once. */
   warn: (message: string) => void;
@@ -156,6 +271,10 @@ export class LearningRecorder implements ChatRecorder {
 
   get dir() {
     return this.opts.dir;
+  }
+
+  get teacher(): TeacherTarget | null {
+    return this.opts.teacher ?? null;
   }
 
   /** Records written or being written: none means nothing would be lost by quitting now. */
@@ -320,6 +439,7 @@ export class LearningRecorder implements ChatRecorder {
         time: time.toISOString(),
         continued: !!existing,
         labels: this.opts.labels,
+        ...(this.opts.teacher ? { teacher: this.opts.teacher } : {}),
         app: { name, version, commit }
       };
       await this.append(file, redact(JSON.stringify(header)));
