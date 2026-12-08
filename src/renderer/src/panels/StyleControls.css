@@ -429,6 +429,15 @@
   .ratio-error {
     margin: 0;
   }
+  /* Five pictures share the control column: no padding of their own, or the last one leaves the tray. */
+  .fit-control .segmented button {
+    min-width: 0;
+    padding: 0;
+  }
+  .fit-control .segmented button svg {
+    width: 18px;
+    height: 18px;
+  }
   .style-source {
     grid-column: 2;
     display: flex;
