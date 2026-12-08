@@ -1,7 +1,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, ResponsiveScope, ResponsiveStyles } from '@shared/types';
 import { CONTAINER_SCOPES, isImageAppearPreset, parseStyleScopeKey } from '@shared/types';
 import { customDisplay, resolveVisibility } from '@shared/styles';
-import { hasBackgroundImage } from '@shared/background-image';
+import { backgroundAssetIds } from '@shared/background-image';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
 
 /**
@@ -19,15 +19,19 @@ export function naturalDisplay(node: GraphNode | undefined): string {
         : 'inline-flex'
       : 'revert';
 }
-/** Whether a design, or a placement in it, sets a background image anywhere. */
+/**
+ * Whether a design, or a placement in it, shows a library picture in its background layers anywhere. Colors and
+ * gradients alone are CSS like any other style: they ask nothing of the library.
+ */
 export function designHasMedia(def: ComponentDefinition): boolean {
   const tree = def.tree;
   if (!tree) return false;
+  const pictures = (rs: ResponsiveStyles | undefined) =>
+    !!rs && Object.values(rs).some((props) => !!props && backgroundAssetIds(props.backgroundImage).length > 0);
   return (
     Object.values(tree.nodes).some(
-      (n) => hasBackgroundImage(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => hasBackgroundImage(o)))
-    ) ||
-    axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => hasBackgroundImage(st))))
+      (n) => pictures(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => pictures(o)))
+    ) || axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => pictures(st))))
   );
 }
 /**

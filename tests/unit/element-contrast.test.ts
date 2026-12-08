@@ -1586,3 +1586,48 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     expect(contrast(s)).toEqual([]);
   });
 });
+
+describe('text over background layers with no picture (#4602)', () => {
+  const codes = (styles: ResponsiveStyles) => contrast(page([el('n_box', styles, ['n_t']), text('n_t')])).map((d) => d.code);
+
+  it('measures colour layers laid over what is beneath, top over bottom', () => {
+    // White words on an opaque white layer can't be read, whatever the box paints beneath it.
+    expect(codes({ base: { color: '#ffffff', backgroundImage: { layers: [{ type: 'color', color: '#ffffff' }] } } as never })).toContain(
+      LOW
+    );
+    expect(codes({ base: { color: '#ffffff', backgroundImage: { layers: [{ type: 'color', color: '#000000' }] } } as never })).toEqual([]);
+    // The top layer is what shows: black over white reads, white over black doesn't.
+    const two = (top: string, bottom: string) =>
+      codes({
+        base: {
+          color: '#ffffff',
+          backgroundImage: {
+            layers: [
+              { type: 'color', color: top },
+              { type: 'color', color: bottom }
+            ]
+          }
+        } as never
+      });
+    expect(two('#000000', '#ffffff')).toEqual([]);
+    expect(two('#ffffff', '#000000')).toContain(LOW);
+    // No layers leaves the box's own background colour to read on.
+    expect(codes({ base: { color: '#ffffff', background: '#ffffff', backgroundImage: { layers: [] } } as never })).toContain(LOW);
+  });
+
+  it('leaves a gradient, a layer cut to another box and letters cut from the background unmeasured', () => {
+    expect(
+      codes({
+        base: { color: '#ffffff', backgroundImage: { layers: [{ type: 'gradient', gradient: 'linear-gradient(#fff, #fff)' }] } } as never
+      })
+    ).not.toContain(LOW);
+    expect(
+      codes({
+        base: { color: '#ffffff', backgroundImage: { layers: [{ type: 'color', color: '#ffffff', clip: 'content-box' }] } } as never
+      })
+    ).not.toContain(LOW);
+    // Black on black, cut to its letters: the page shows black letters on white.
+    const s = page([text('n_t', 'Sail with us', { base: { color: '#000000', background: '#000000', backgroundClip: 'text' } as never })]);
+    expect(contrast(s).map((d) => d.code)).not.toContain(LOW);
+  });
+});

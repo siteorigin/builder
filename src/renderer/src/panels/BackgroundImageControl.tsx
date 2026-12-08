@@ -195,7 +195,7 @@ export function BackgroundImageControl({
   /** What shows when nothing is set here (from All sizes, Default or the design), and where it comes from. */
   under?: StyleValue;
   underFrom?: string;
-  /** Removing the last layer removes the rule: only for the resting rule of all sizes with nothing beneath it. */
+  /** Removing the last layer removes the rule: for a resting rule with nothing beneath it. */
   clears: boolean;
   describedBy?: string;
   scope: StyleScope;
@@ -245,7 +245,13 @@ export function BackgroundImageControl({
   keys.current.length = layers.length;
 
   // A picture being chosen for a layer (by its key) or for a new one ('new'): nothing is saved until one is chosen.
-  const [choosing, setChoosing] = useState<number | 'new' | null>(null);
+  const [choosing, setChoosingState] = useState<number | 'new' | null>(null);
+  // Read when a picker answers, which can be long after the render it was opened from.
+  const choosingNow = useRef(choosing);
+  const setChoosing = (next: number | 'new' | null) => {
+    choosingNow.current = next;
+    setChoosingState(next);
+  };
   // A gradient being dragged in its picker, by layer key: shown on the thumbnails before it is saved.
   const [live, setLive] = useState<{ key: number; css: string } | null>(null);
 
@@ -255,8 +261,18 @@ export function BackgroundImageControl({
   // What a setting changed here reads as: tinted when this value holds it, quiet when it shows through.
   const mark = draft ? ' is-inherited' : ' is-set';
 
+  // Colours picked whose saves are still waiting for the one before them (see ColorPick), by layer: any change made
+  // meanwhile takes them along, so none is written over or lost (as FilterControl does).
+  const picked = useRef(new Map<number, string>());
+
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
-  const save = (next: BackgroundLayer[], restructured = false, expectedRevision?: number) => {
+  const save = (changed: BackgroundLayer[], restructured = false, expectedRevision?: number) => {
+    const next = changed.map((l, i) => {
+      const color = picked.current.get(keys.current[i]);
+      if (color === undefined) return l;
+      return l.type === 'color' ? { ...l, color } : l.type === 'gradient' ? { ...l, gradient: color } : l;
+    });
+    picked.current.clear();
     latest.current = next;
     const stack: BackgroundImageValue | null =
       !next.length && clears
@@ -336,6 +352,8 @@ export function BackgroundImageControl({
   const retype = (key: number, type: LayerType) => {
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
+    // Its own kind chosen again while a picture is being picked for it: the pick is given up.
+    if (layer?.type === type && choosing === key) setChoosing(null);
     if (!layer || layer.type === type) return;
     if (type === 'image') {
       setChoosing(key);
@@ -344,22 +362,31 @@ export function BackgroundImageControl({
     if (choosing === key) setChoosing(null);
     // A colour turned gradient fades from it; a gradient turned colour takes its first colour where it can.
     const from = layer.type === 'color' ? layer.color : layer.type === 'gradient' ? layer.gradient : '';
+    const faded = `linear-gradient(to bottom, ${from}, transparent)`;
     const payload =
       type === 'gradient'
-        ? { gradient: layer.type === 'color' && isScrim(from) ? `linear-gradient(to bottom, ${from}, transparent)` : START_GRADIENT }
+        ? {
+            gradient:
+              layer.type === 'color' && isScrim(from) && !backgroundLayerError({ type: 'gradient', gradient: faded }, isScrim)
+                ? faded
+                : START_GRADIENT
+          }
         : { color: START_COLOR };
     replace(key, switchLayerType(layer, type, payload));
   };
   const chosen = (key: number | 'new', assetId: string | null) => {
+    // A picture that comes back after its choice was given up (Cancel, or the kind chosen again) is not taken.
+    const given = choosingNow.current !== key;
     setChoosing(null);
     if (!assetId) return;
     if (key === 'new') {
+      if (given) return;
       keys.current.push(nextKey.current++);
       return save([...latest.current, { type: 'image', assetId }], true);
     }
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
-    if (!layer) return;
+    if (!layer || (layer.type !== 'image' && given)) return;
     replace(key, layer.type === 'image' ? { ...layer, assetId } : switchLayerType(layer, 'image', { assetId }));
   };
 
@@ -374,31 +401,45 @@ export function BackgroundImageControl({
       return paint ? { backgroundImage: `${overlayLayer(paint)}, linear-gradient(rgb(128 128 128), rgb(128 128 128))` } : undefined;
     }
     const asset = Object.hasOwn(state.assets.assets, l.assetId) ? state.assets.assets[l.assetId] : undefined;
-    if (!asset?.file) return undefined;
+    // Until the preview serves the library, the thumbnail stays the checkerboard.
+    const url = asset?.file ? assetUrl(devUrl, asset.file) : null;
+    if (!url) return undefined;
     // The layers over it, as they paint, so the picture shows as the page draws it.
     const over = layers
       .slice(0, i)
       .flatMap((x, n) => (x.type === 'image' ? [] : [paintOf(x, n)].filter((p): p is string => !!p).map(overlayLayer)));
     return {
-      backgroundImage: [...over, `url("${assetUrl(devUrl, asset.file)}")`].join(', '),
+      backgroundImage: [...over, `url("${url}")`].join(', '),
       backgroundSize: 'cover',
       backgroundPosition: 'center'
     };
   };
 
+  // A picture not chosen yet is given up with Cancel, which goes back to where the choice was started.
+  const cancelChoice = (key: number | 'new') => {
+    setChoosing(null);
+    focus(key === 'new' ? '[data-layer-add]' : `[data-layer="${key}"] [data-type]`);
+  };
   const pictureCard = (key: number | 'new', assetId: string | null, name: string) => (
-    <ImageEditor
-      title={name}
-      plain="featured"
-      picture={{ inherited: null, from: '', none: 'None', back: key === 'new' || assetId === null ? 'Cancel' : 'Remove' }}
-      state={state}
-      value={{ assetId, alt: '' }}
-      onChange={(v) => {
-        if (v.assetId) return chosen(key, v.assetId);
-        if (key === 'new' || choosing === key) return setChoosing(null);
-        remove(key);
-      }}
-    />
+    <>
+      <ImageEditor
+        title={name}
+        plain="featured"
+        picture={{ inherited: null, from: '', none: 'None', back: key === 'new' || assetId === null ? 'Cancel' : 'Remove' }}
+        state={state}
+        value={{ assetId, alt: '' }}
+        onChange={(v) => {
+          if (v.assetId) return chosen(key, v.assetId);
+          if (key === 'new' || choosing === key) return cancelChoice(key);
+          remove(key);
+        }}
+      />
+      {assetId === null && (
+        <button type="button" className="btn btn-sm btn-ghost" data-cancel onClick={() => cancelChoice(key)}>
+          Cancel
+        </button>
+      )}
+    </>
   );
 
   const boxFields = (l: BackgroundLayer, key: number, name: string) => (
@@ -446,6 +487,7 @@ export function BackgroundImageControl({
         <select
           id={`${id}-${key}-fit`}
           className={`select sm grow style-select${mark}`}
+          aria-label={`${name}: fill`}
           value={fill}
           onChange={(e) => change(key, 'image', { size: BACKGROUND_SIZES.find((s) => s === e.target.value) })}
         >
@@ -469,6 +511,7 @@ export function BackgroundImageControl({
         <select
           id={`${id}-${key}-repeat`}
           className={`select sm grow style-select${mark}`}
+          aria-label={`${name}: repeat`}
           value={l.repeat ?? defaultRepeat(l)}
           onChange={(e) => change(key, 'image', { repeat: REPEATS.find((r) => r.value === e.target.value)?.value })}
         >
@@ -482,6 +525,7 @@ export function BackgroundImageControl({
         <select
           id={`${id}-${key}-attach`}
           className={`select sm grow style-select${mark}`}
+          aria-label={`${name}: scrolling`}
           value={l.attachment ?? 'scroll'}
           onChange={(e) => change(key, 'image', { attachment: e.target.value === 'fixed' ? 'fixed' : undefined })}
         >
@@ -496,6 +540,7 @@ export function BackgroundImageControl({
             </span>
             <FocusEditor
               label={`${name} focus`}
+              identity={`layer-${key}`}
               value={draft ? undefined : l.position}
               under={draft ? l.position : undefined}
               scope={scope}
@@ -530,6 +575,7 @@ export function BackgroundImageControl({
         <select
           id={`${id}-${key}-preset`}
           className={`select sm grow style-select${mark}`}
+          aria-label={`${name}: start from`}
           value={preset}
           onChange={(e) => e.target.value && set(e.target.value)}
         >
@@ -560,9 +606,24 @@ export function BackgroundImageControl({
               gradients={l.type === 'gradient'}
               paint={(css) => overlayPaint(css, tokens)}
               onLive={(css) => setLive(css === null ? null : { key, css })}
-              onPick={(next) => set(normalizeColorText(next))}
+              onPreview={(next) => {
+                // Only a paint the layer can hold is ever taken along by another change.
+                const paintText = normalizeColorText(next);
+                const held = l.type === 'gradient' ? { type: 'gradient' as const, gradient: paintText } : { type: 'color' as const, color: paintText };
+                if (!backgroundLayerError(held, isScrim)) picked.current.set(key, paintText);
+                else picked.current.delete(key);
+              }}
+              // False for a pick another change has already taken along, or replaced.
+              onPick={(next) => {
+                const paintText = normalizeColorText(next);
+                if (picked.current.get(key) !== paintText) return false;
+                picked.current.delete(key);
+                return set(paintText);
+              }}
             />
             <ColorTextInput
+              // Another kind starts its field afresh: a draft refused as a gradient is no colour's draft.
+              key={l.type}
               id={`${id}-${key}-text`}
               className={`input sm style-input mono${mark}`}
               errorClassName="style-media-error"

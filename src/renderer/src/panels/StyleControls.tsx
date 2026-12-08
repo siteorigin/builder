@@ -1243,7 +1243,9 @@ export function StyleControls({
               underText={underText}
               under={under}
               underFrom={underFrom}
-              clears={scope === 'base' && !state && under === undefined}
+              // At any size with no layers beneath, the last one removed removes the rule: an empty stack there would
+              // also turn off a gradient the Background row paints for all sizes.
+              clears={!state && under === undefined}
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
               size={edited ?? preview}

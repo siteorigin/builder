@@ -1359,7 +1359,7 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
  * crop to an aspect ratio (and before it Image fit, on a release section's picture part, which its code always crops,
- * so the whole picture can show instead), and Background image on a box whose background it lets authors change,
+ * so the whole picture can show instead), and Background layers on a box whose background it lets authors change,
  * each followed by Parallax on a design's own image or box, which also offers Clip shape (see clipped). An image is an image node of a design, or any part of a
  * release section written in code that offers an aspect ratio: the release
  * crops only pictures that way. A box is an element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree
@@ -2599,7 +2599,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     // A picture is never a colour: a background has a picture of its own.
     if (/url\s*\(/i.test(s))
       return propId === 'background'
-        ? 'Background takes a color or a gradient, not a picture. Add a picture with Background image instead.'
+        ? 'Background takes a color or a gradient, not a picture. Add a picture with Background layers instead.'
         : `${def.label} takes a color, not a picture.`;
     if (!isSafeCssValue(s)) return colorError(s);
   }

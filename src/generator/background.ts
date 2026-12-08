@@ -61,6 +61,26 @@ export const PARALLAX_BG_VARS = { image: '--so-px-image', position: '--so-px-pos
  */
 export const PARALLAX_HIDE_VAR = '--so-px-hide';
 
+/**
+ * Set to `none` on a box whose own background clip cuts it to less than the whole box (#4602): its moving layer paints
+ * nothing, as it would cover the padding or show through clear letters, and the box paints its layers still. Each box
+ * with a moving layer unsets it for itself (PARALLAX_CSS), so a box inside never takes it.
+ */
+export const PARALLAX_OFF_VAR = '--so-px-off';
+
+/**
+ * The declarations an element's own background clip adds to the rule it is in, after the clip's own CSS: the clip every
+ * repaint of its layers cuts to (see paintDecls), and on a box whose picture moves, the layer turned off while the clip
+ * is anything but the whole box.
+ */
+export function clipDecls(value: StyleValue, host: boolean): string[] {
+  const clip = String(value).trim();
+  if (!host) return [`${BG_CLIP_ALL_VAR}: ${clip}`];
+  return clip === DEFAULT_CLIP
+    ? [`${BG_CLIP_ALL_VAR}: ${clip}`, `${PARALLAX_OFF_VAR}: initial`]
+    : [`${BG_CLIP_ALL_VAR}: ${clip}`, `${PARALLAX_OFF_VAR}: none`, `${PARALLAX_HIDE_VAR}: initial`];
+}
+
 /** A colour or gradient layer's variable, by its place in the stack; registered, so it doesn't inherit (see paintPropertiesCss). */
 export const paintVar = (index: number): string => `--so-bg-paint-${index}`;
 const PAINT_VAR_RE = /--so-bg-paint-(\d+):/g;
@@ -92,6 +112,12 @@ function fileUrl(file: unknown): string | null {
 const NO_EXTRAS: ReadonlySet<BackgroundExtra> = new Set();
 /** What an element's background is cut to: its own clip, else each layer's, else the whole box. */
 const CLIP = `var(${BG_CLIP_ALL_VAR}, var(${BG_EXTRA_VARS.clip}, ${DEFAULT_CLIP}))`;
+
+/**
+ * A link's or button's clip painted again after its background shorthand (which resets it): links paint no layers of
+ * their own, so only the element's own clip is replayed, while the project uses one anywhere.
+ */
+export const clipReplayDecls = (): string[] => [`-webkit-background-clip: ${CLIP}`, `background-clip: ${CLIP}`];
 
 /**
  * The longhands that paint the element's layers from their variables, or `own` (what its `background` paints) without
@@ -410,10 +436,11 @@ export function backgroundImageDecls(
 }
 
 /**
- * The layers alone for a phone's or tablet's screen (with the parallax layer's, on a box that has parallax), when a
- * rule for every size names a picture: what that size's own rule sets, so the original is fetched only where a screen
- * needs it. Written even when the size takes the original, so a rule for every size that wins over another's keeps
- * winning at each size. Null for a value that paints no picture.
+ * The layers alone for a phone's or tablet's screen (with the parallax layer's, on a box that has parallax), for a
+ * rule for every size: what that size's own rule sets, so the original of each picture is fetched only where a screen
+ * needs it. Written for every stack, one with no picture and an empty one too, so a rule for every size that wins over
+ * another's keeps winning at each size rather than handing the image list back to the weaker rule's copy. Null for a
+ * value outside the grammar or none of whose layers can be painted.
  */
 export function backgroundImageAt(
   raw: StyleValue,
@@ -423,6 +450,8 @@ export function backgroundImageAt(
   parallax = false
 ): string[] | null {
   const r = resolve(raw, assets);
-  if (!r || !r.layers.some((l) => l.picture)) return null;
+  if (!r) return null;
+  if (!r.layers.length)
+    return [`${BG_VARS.image}: initial`, ...(parallax ? [`${PARALLAX_BG_VARS.image}: none`, `${PARALLAX_BG_VARS.scrim}: none`] : [])];
   return imageDecls(r.layers, span, files, parallax);
 }

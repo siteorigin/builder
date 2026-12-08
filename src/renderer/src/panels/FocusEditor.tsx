@@ -77,6 +77,7 @@ export function stepPercent(text: string, shown: number, delta: number): number 
  */
 export function FocusEditor({
   label,
+  identity,
   value,
   under,
   scope,
@@ -93,6 +94,11 @@ export function FocusEditor({
   onSet
 }: {
   label: string;
+  /**
+   * What the focus belongs to, where its label can change while it stays the same one (a background layer renumbered
+   * as the stack is reordered): a change queued for it still lands. The label otherwise.
+   */
+  identity?: string;
   /** The value set at the size being edited. */
   value: StyleValue | undefined;
   /** The value that shows through when none is set here. */
@@ -178,7 +184,7 @@ export function FocusEditor({
   const newCommits = (t: string) =>
     new FocusCommits(() => (targetRef.current === t ? { point: storedRef.current, revision: revisionRef.current } : null));
   const commits = useRef<FocusCommits | null>(null);
-  const target = `${scope}|${src ?? ''}|${label}`;
+  const target = `${scope}|${src ?? ''}|${identity ?? label}`;
   const targetRef = useRef(target);
   targetRef.current = target;
   commits.current ??= newCommits(target);

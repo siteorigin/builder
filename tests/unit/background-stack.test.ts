@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type {
+  LinkNode,
   AssetRecord,
   BackgroundImageValue,
   BackgroundLayer,
@@ -24,7 +25,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { imageUses } from '@engine/image-uses';
 import { moveImageFocus } from '@pipeline/focus-remap';
-import { backgroundImageDecls, paintPropertyCss } from '@generator/background';
+import { backgroundImageAt, backgroundImageDecls, clipDecls, paintPropertyCss } from '@generator/background';
+import { PARALLAX_CSS } from '@generator/parallax';
+import { designHasMedia } from '@engine/design-styles';
 import { generateSiteCss } from '@generator/index';
 import { pageNodeClass } from '@shared/component-names';
 
@@ -107,6 +110,9 @@ describe('a background stack', () => {
       validateStyleValue('backgroundImage', { layers: [{ type: 'image', assetId: 'a_grain', attachment: 'local' }] } as never)
     ).toMatch(/attachment/);
     expect(validateStyleValue('backgroundImage', { layers: [{ type: 'color', color: 'red', clip: 'text' }] } as never)).toMatch(/clip/);
+    expect(
+      validateStyleValue('backgroundImage', { layers: Array.from({ length: 8 }, () => ({ type: 'color', color: 'red' })) })
+    ).toBeNull();
     expect(validateStyleValue('backgroundImage', { layers: Array.from({ length: 9 }, () => ({ type: 'color', color: 'red' })) })).toMatch(
       /at most 8/
     );
@@ -276,6 +282,8 @@ describe('a background stack', () => {
   it('reads its top layer for the text over it', () => {
     expect(topOverlay({ layers: [STACK[1], STACK[2]] })).toBe('rgba(0, 0, 0, 0.25)');
     expect(topOverlay({ layers: [STACK[2]] })).toBe('');
+    expect(topOverlay({ layers: [STACK[0], STACK[1], STACK[2]] })).toBe('linear-gradient(180deg, transparent, #11224499)');
+    expect(topOverlay({ layers: [{ type: 'color', color: 'red' }, STACK[1], STACK[2]] })).toBe('red');
     expect(topOverlay({ layers: [{ type: 'color', color: 'red', clip: 'content-box' }, STACK[2]] })).toBeNull();
   });
 });
@@ -346,7 +354,7 @@ describe('a stack as a library use', () => {
         { type: 'image', assetId: 'a_grain', position: '20% 20%' },
         { type: 'color', color: 'rgba(0, 0, 0, 0.3)' },
         { type: 'image', assetId: 'a_grain', position: '80% 80%' },
-        { type: 'image', assetId: 'a_dots' }
+        { type: 'image', assetId: 'a_dots', position: '10% 90%' }
       ]
     });
     return s;
@@ -370,7 +378,7 @@ describe('a stack as a library use', () => {
         { type: 'image', assetId: 'a_other', position: '20% 20%' },
         { type: 'color', color: 'rgba(0, 0, 0, 0.3)' },
         { type: 'image', assetId: 'a_other', position: '80% 80%' },
-        { type: 'image', assetId: 'a_dots' }
+        { type: 'image', assetId: 'a_dots', position: '10% 90%' }
       ]
     });
     // The old project is untouched: the replacement wrote a value of its own.
@@ -427,11 +435,86 @@ describe('a stack as a library use', () => {
 
   it('moves the focus of every layer showing a re-cropped picture', () => {
     const s = structuredClone(stacked());
-    // The picture cropped from its left half: every point moves right, as it now sits in the wider half.
-    moveImageFocus(s, 'a_grain', (p) => ({ x: Math.min(100, p.x + 10), y: p.y }));
+    // The picture turned a quarter: each point moves to where that part of it now sits, across and down.
+    moveImageFocus(s, 'a_grain', (p) => ({ x: 100 - p.y, y: p.x }));
     const layers = (home(s).nodes.n_band.styles?.base?.backgroundImage as { layers: BackgroundLayer[] }).layers;
-    expect(layers[0]).toEqual({ type: 'image', assetId: 'a_grain', position: '30% 20%' });
-    expect(layers[2]).toEqual({ type: 'image', assetId: 'a_grain', position: '90% 80%' });
-    expect(layers[3]).toEqual({ type: 'image', assetId: 'a_dots' });
+    expect(layers[0]).toEqual({ type: 'image', assetId: 'a_grain', position: '80% 20%' });
+    expect(layers[2]).toEqual({ type: 'image', assetId: 'a_grain', position: '20% 80%' });
+    // Another picture's focus stays where it was.
+    expect(layers[3]).toEqual({ type: 'image', assetId: 'a_dots', position: '10% 90%' });
+  });
+});
+
+describe('review cases (#4602)', () => {
+  it('counts a picture a content value names, even beside a list of its own called layers', () => {
+    const s = studio();
+    (home(s).nodes.n_band as unknown as Record<string, unknown>).content = { layers: [], cover: { assetId: 'a_dots', alt: 'Dots' } };
+    expect(assetUsages(s).a_dots).toBe(1);
+  });
+
+  it('asks the library of a design only for the pictures its layers show', () => {
+    const design = (stack: BackgroundImageValue) =>
+      ({
+        tree: {
+          rootIds: ['root'],
+          nodes: { root: { id: 'root', kind: 'element', tag: 'div', children: [], styles: { base: { backgroundImage: stack } } } }
+        }
+      }) as unknown as ComponentDefinition;
+    expect(designHasMedia(design({ layers: [{ type: 'gradient', gradient: 'linear-gradient(#000, #fff)' }] }))).toBe(false);
+    expect(designHasMedia(design({ layers: [] }))).toBe(false);
+    expect(designHasMedia(design({ layers: [STACK[1], { type: 'image', assetId: 'a_dots' }] }))).toBe(true);
+  });
+
+  it('gives every stack its phone and tablet copy, so a rule for all sizes that wins keeps winning there', () => {
+    expect(backgroundImageAt({ layers: [STACK[1]] }, ASSETS, 768)).toEqual(['--so-bg-image: var(--so-bg-paint-0)']);
+    expect(backgroundImageAt({ layers: [] }, ASSETS, 768)).toEqual(['--so-bg-image: initial']);
+    expect(backgroundImageAt({ layers: [] }, ASSETS, 768, undefined, true)).toEqual([
+      '--so-bg-image: initial',
+      '--so-px-image: none',
+      '--so-px-scrim: none'
+    ]);
+    const css = generateSiteCss(set(studio(), 'n_band', 'backgroundImage', { layers: [STACK[0], STACK[1]] }));
+    const phone = css.slice(css.indexOf('@media (max-width: 767.98px)'));
+    expect(phone).toContain(`.${pageNodeClass('n_band')} {\n\t\t--so-bg-image: var(--so-bg-paint-0), var(--so-bg-paint-1);`);
+    // Each colour and gradient the stylesheet paints is registered.
+    expect(css).toContain('@property --so-bg-paint-0 {');
+    expect(css).toContain('@property --so-bg-paint-1 {');
+  });
+
+  it('keeps a moving picture still on a box whose own clip cuts it to less than the whole box', () => {
+    let s = studio();
+    s = set(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_grain' }] });
+    s = set(s, 'n_band', 'parallax', 'subtle');
+    const moving = generateSiteCss(s);
+    expect(moving).toContain('background: var(--so-px-off, var(--so-px-image, none))');
+    expect(ruleOf(moving, 'n_band')).not.toContain('--so-px-off: none');
+    const cut = generateSiteCss(set(s, 'n_band', 'backgroundClip', 'content-box'));
+    expect(ruleOf(cut, 'n_band')).toEqual(
+      expect.arrayContaining(['--so-bg-clip-all: content-box', '--so-px-off: none', '--so-px-hide: initial'])
+    );
+    // A box inside with a moving picture of its own turns its layer back on.
+    expect(PARALLAX_CSS).toMatch(/:where\(\.so-px\) \{[^}]*--so-px-off: initial;/);
+    // The whole box again lets it move; anything that isn't a moving box only carries its clip.
+    expect(clipDecls('border-box', true)).toEqual(['--so-bg-clip-all: border-box', '--so-px-off: initial']);
+    expect(clipDecls('text', false)).toEqual(['--so-bg-clip-all: text']);
+  });
+
+  it("paints a link's clip again after its hover background", () => {
+    let s = studio();
+    home(s).nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Sail with us',
+      appearance: 'link'
+    } as LinkNode;
+    home(s).rootIds.push('n_link');
+    s = set(s, 'n_link', 'background', 'linear-gradient(90deg, #f06, #48f)');
+    s = set(s, 'n_link', 'backgroundClip', 'text');
+    s = set(s, 'n_link', 'background', 'linear-gradient(90deg, #48f, #f06)', 'base', 'hover');
+    const css = generateSiteCss(s);
+    expect(ruleOf(css, 'n_link')).toContain('--so-bg-clip-all: text');
+    const hover = css.slice(css.indexOf(`.${pageNodeClass('n_link')}:where(:hover)`));
+    expect(hover.slice(0, hover.indexOf('\n}'))).toMatch(/background: [^;]+;[\s\S]*background-clip: var\(--so-bg-clip-all/);
   });
 });

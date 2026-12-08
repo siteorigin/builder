@@ -194,14 +194,15 @@ export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[
 
 /** The assets a value uses (walkValues): each picture, and each document a link goes to, as often as it is used. */
 function valueUses(root: unknown, out = new Map<string, number>()): Map<string, number> {
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (isBackgroundImageValue(v)) {
-      // Background layers are one use of each picture they show, however many of their layers show it.
+  const walk = (v: unknown, key?: string) => {
+    if (Array.isArray(v)) v.forEach((x) => walk(x));
+    else if (key === 'backgroundImage' && isBackgroundImageValue(v)) {
+      // Background layers are one use of each picture they show, however many of their layers show it. Only a style's
+      // value is a stack: a content value that happens to hold `layers` is walked as any other.
       for (const id of backgroundAssetIds(v)) out.set(id, (out.get(id) ?? 0) + 1);
     } else if (v && typeof v === 'object') {
       countUse(out, v);
-      Object.values(v).forEach(walk);
+      for (const [k, x] of Object.entries(v)) walk(x, k);
     }
   };
   walk(root);

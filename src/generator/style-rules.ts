@@ -60,10 +60,11 @@ import {
   stylePropVar
 } from '@shared/styles';
 import {
-  BG_CLIP_ALL_VAR,
   RANGE_WIDTHS,
   backgroundImageAt,
   backgroundImageDecls,
+  clipDecls,
+  clipReplayDecls,
   offersTypes,
   paintDecls,
   paintPropertiesCss,
@@ -513,6 +514,8 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const styles = resolveVisibility(withColumnSizes(input));
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
+  // A link paints no layers, but its own clip is replayed after its background as a box's is.
+  const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
   // A picture's variables never come from an element around this one.
   if (media)
     rules.base.push(
@@ -546,7 +549,8 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       // The background shorthand resets the layers' longhands: they paint them again, from wherever they are set.
       if (media && k === 'background' && safe.length) target.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
       // A clip of the element's own, for each of those repaints to cut to.
-      if (media && k === 'backgroundClip' && safe.length) target.push(`${BG_CLIP_ALL_VAR}: ${String(props[k]).trim()}`);
+      if ((media || linkClip) && k === 'backgroundClip' && safe.length) target.push(...clipDecls(props[k], opts.frame === 'box'));
+      if (linkClip && k === 'background' && safe.length) target.push(...clipReplayDecls());
       fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
@@ -603,6 +607,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
   const selector = wrap(raw);
   const quiet = wrap(`:where(${raw})`);
   const media = opts.link ? undefined : opts.media;
+  // A link paints no layers, but its own clip is replayed after its background as a box's is.
+  const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
   const mark = (d: string) => (opts.important ? important(d) : d);
   for (const scope of CONTAINER_SCOPES) {
     const props = styles[scope];
@@ -621,7 +627,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       const safe = out.filter(safeDecl);
       decls.push(...safe);
       if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
-      if (media && k === 'backgroundClip' && safe.length) decls.push(`${BG_CLIP_ALL_VAR}: ${String(props[k]).trim()}`);
+      if ((media || linkClip) && k === 'backgroundClip' && safe.length) decls.push(...clipDecls(props[k], opts.frame === 'box'));
+      if (linkClip && k === 'background' && safe.length) decls.push(...clipReplayDecls());
       fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
@@ -716,6 +723,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       // A shift, scale or turn, written apart so it moves the element only for visitors who have not asked for less motion.
       const motion: string[] = [];
       const media = opts.link ? undefined : opts.media;
+      const linkClip = !!opts.link && !!opts.media?.extras.has('clip');
       const selector = wrap(
         group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
       );
@@ -754,7 +762,8 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
         decls.push(...safe);
         if (media && k === 'background' && safe.length && safe.some((d) => d.startsWith('background:')))
           decls.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
-        if (media && k === 'backgroundClip' && safe.length) decls.push(`${BG_CLIP_ALL_VAR}: ${String(props[k]).trim()}`);
+        if ((media || linkClip) && k === 'backgroundClip' && safe.length) decls.push(...clipDecls(props[k], opts.frame === 'box'));
+        if (linkClip && k === 'background' && safe.some((d) => d.startsWith('background:'))) decls.push(...clipReplayDecls());
       }
       const rule = (list: string[]) =>
         `${selector} {\n${lastCopies(list)
@@ -1060,7 +1069,9 @@ function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, str
   return capable
     ? {
         assets: state.assets.assets,
-        extras: derived(state, 'backgroundExtras', projectExtras, { opaque: true }),
+        extras: isTracked(state)
+          ? derived(state, 'backgroundExtras', projectExtras, { opaque: true })
+          : perRun(state, 'backgroundExtras', projectExtras),
         ...(files ? { files } : {})
       }
     : undefined;
@@ -1093,8 +1104,16 @@ function projectExtras(state: ProjectState): ReadonlySet<BackgroundExtra> {
     }
   for (const def of Object.values(state.components))
     for (const [, a] of axesOf(def)) for (const o of Object.values(a.options)) if (plain(o.styles)) Object.values(o.styles).forEach(rules);
+  // The same set for the same uses, so a run's cache sees an unchanged answer as unchanged (it compares sets by identity).
+  const key = [...out].sort().join(' ');
+  const known = EXTRA_SETS.get(key);
+  if (known) return known;
+  EXTRA_SETS.set(key, out);
   return out;
 }
+
+/** Each set of background extras worked out so far, by its members: at most one for each of the eight there can be. */
+const EXTRA_SETS = new Map<string, ReadonlySet<BackgroundExtra>>();
 
 /**
  * The files a design's pictures are drawn from, for its own .svelte file's <style> block: each picture's variable (see
