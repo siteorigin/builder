@@ -151,8 +151,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private closed = false;
-  /** When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. */
-  private readonly started = Date.now();
+  /**
+   * When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. The
+   * clock gives whole milliseconds, rounded down, and a file's stamp finer ones: the next whole one is when it began.
+   */
+  private readonly started = Date.now() + 1;
 
   constructor(
     dir: string,
