@@ -157,14 +157,18 @@ function replaceOne(view: EditorView) {
     effects: EditorView.announce.of(`Replaced the match on line ${state.doc.lineAt(current.from).number}.`),
     userEvent: 'input.replace'
   });
-  // The next match is read from the text as it now stands, so what is selected is always one Find counts. A match of
-  // no width found again at either side of what was put in (`^`, `$`) is the one just replaced.
+  // The next match is read from the text as it now stands, so what is selected is always one Find counts. Not what was
+  // just put in, nor a match of no width found again at either side of it (`^`, `$`).
   const empty = current.from === current.to;
-  const next = matchFrom(view.state, query, end, (m) => empty && m.from === m.to && (m.from === current.from || m.from === end));
+  const next = matchFrom(
+    view.state,
+    query,
+    end,
+    (m) => (m.from < end && m.to > current.from) || (empty && m.from === m.to && (m.from === current.from || m.from === end))
+  );
   if (next) return select(view, next);
-  // No other: the caret goes to a side of the replacement that is not a match, so another press only finds one.
-  const aside = [end, current.from].find((p) => !matchAt(view.state, query, { from: p, to: p })) ?? end;
-  view.dispatch({ selection: { anchor: aside } });
+  // No other: another press only finds one. What was put in for a match of no width is left selected, which is no match.
+  view.dispatch({ selection: empty ? { anchor: current.from, head: end } : { anchor: end } });
 }
 
 function replaceEvery(view: EditorView) {
@@ -243,7 +247,8 @@ export function FindBar({
     const out: Match[] = [];
     for (const m of eachMatch(state, query)) if (out.push(m) > MATCH_CAP) break;
     return out;
-  }, [state.doc, query]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A whole word is judged by the language at the caret, so the caret's place counts too then.
+  }, [state.doc, query, query.wholeWord && state.selection.main.head]); // eslint-disable-line react-hooks/exhaustive-deps
   const { from, to } = state.selection.main;
   const current = matches.findIndex((m) => m.from === from && m.to === to);
   const total = matches.length > MATCH_CAP ? `${MATCH_CAP.toLocaleString('en')}+` : matches.length.toLocaleString('en');

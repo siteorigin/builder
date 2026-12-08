@@ -1462,12 +1462,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(count).toBe('No results');
     await replacement.press('Enter');
     await expect.poll(code).toBe(' foo');
-    for (const [pattern, after] of [
-      ['$', ' foo;'],
-      ['^', '; foo;']
+    for (const [pattern, put, after] of [
+      ['$', ';', ' foo;'],
+      ['^', ';', '; foo;'],
+      ['$', '\\n', '; foo;\n'],
+      ['foo', 'foobar', '; foobar;\n']
     ]) {
       await field.fill(pattern);
-      await replacement.fill(';');
+      await replacement.fill(put);
       // Typing the pattern selected the match: one press replaces it, and the next only finds it again.
       await replacement.press('Enter');
       await expect.poll(code).toBe(after);
