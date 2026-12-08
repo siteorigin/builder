@@ -2184,6 +2184,8 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
   const [env, setEnv] = useState<string | null>(null);
   const [draft, setDraft] = useState(relay ?? '');
   const [problem, setProblem] = useState<string | null>(null);
+  // Typing since the last save: what is saved arriving then must not replace it.
+  const edited = useRef(false);
   useEffect(() => {
     let live = true;
     try {
@@ -2199,25 +2201,32 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
     };
   }, []);
   // What is saved moved (a reset, another window): the field follows it.
-  useEffect(() => setDraft(relay ?? ''), [relay]);
+  useEffect(() => {
+    if (!edited.current) setDraft(relay ?? '');
+  }, [relay]);
+  const store = (value: string | null) => save(value).catch((e: unknown) => setProblem(errorText(e)));
   const apply = async (text: string) => {
     if (!text.trim()) {
       setProblem(null);
       setDraft('');
-      return save(null);
+      edited.current = false;
+      return store(null);
     }
     const check = checkRelayUrl(text);
     if (!check.ok) return setProblem(check.message);
     setProblem(null);
     setDraft(check.url);
-    if (check.url !== relay) await save(check.url).catch((e: unknown) => setProblem(errorText(e)));
+    edited.current = false;
+    if (check.url !== relay) await store(check.url);
   };
   const used = resolveRelayUrl({ env, setting: relay });
   const hint = env
     ? used.ok
       ? `${RELAY_URL_ENV} is set, so sessions you host use ${used.url} whatever is saved here.`
       : `${RELAY_URL_ENV} is set to an address that can’t be used (${used.message}), so sessions can’t start until it is fixed or removed.`
-    : `Sessions you host go through ${relay ?? DEFAULT_RELAY_URL}. A change applies to the next session you start; one already running keeps its relay, and joining uses the relay in the invite link.`;
+    : !used.ok
+      ? `The saved address can’t be used (${used.message}), so sessions can’t start until it is fixed or reset.`
+      : `Sessions you host go through ${relay ?? DEFAULT_RELAY_URL}. A change applies to the next session you start; one already running keeps its relay, and joining uses the relay in the invite link.`;
   return (
     <InlineRow id="settings-live-relay" controlId="settings-live-relay-input" label="Live session relay" hint={hint} error={problem}>
       <form
@@ -2238,6 +2247,7 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
           aria-invalid={problem ? true : undefined}
           value={draft}
           onChange={(e) => {
+            edited.current = true;
             setDraft(e.target.value);
             setProblem(null);
           }}
@@ -2252,7 +2262,8 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
             onClick={() => {
               setProblem(null);
               setDraft('');
-              void save(null);
+              edited.current = false;
+              void store(null);
             }}
           >
             Use default

@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('choosing the live session relay, from Settin
     await mount('https://relay.example.com');
     await field().fill('siteorigin.link/path');
     await field().press('Enter');
-    await expect.poll(() => note().textContent()).toContain('must start with');
+    await expect.poll(() => note().textContent()).toContain('Enter only the relay’s address');
     expect(await page.locator('#settings-live-relay-note.field-error').count()).toBe(1);
     expect(await saves()).toEqual([]);
     await field().fill('ftp://relay.example.com');
@@ -160,6 +160,12 @@ describe.skipIf(!browserInstalled)('choosing the live session relay, from Settin
     await mount('https://relay.example.com', 'http://relay.localhost:8787');
     await expect.poll(() => note().textContent()).toContain('SITEORIGIN_LIVE_RELAY_URL is set');
     expect(await note().textContent()).toContain('http://relay.localhost:8787');
+    expect(await note().textContent()).not.toContain('Sessions you host go through');
+  });
+
+  it('does not call an unusable saved address the one in use', async () => {
+    await mount('https://relay.example.com/path');
+    await expect.poll(() => note().textContent()).toContain('The saved address can’t be used');
     expect(await note().textContent()).not.toContain('Sessions you host go through');
   });
 });
