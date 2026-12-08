@@ -6,8 +6,8 @@
 // carries no development theme fixtures (#2336). It ships with its Electron fuses flipped and its app.asar hash
 // embedded, and starts that way (#3871); the rest drives a copy with Node's inspector allowed, which Playwright attaches
 // through (packaged-app.mjs). A photo imported into the project gets its responsive copies, which only the packaged
-// image library's native code can make: the starter's own copies ship ready-made (#3833), so they alone would not show
-// it loads. It ships the starter's tools installed, with this computer's native bindings, and no npm cache (#3827).
+// image library's native code can make; no sample photo's copies ship ready-made (#5061), so the starter's are made on
+// this computer too. It ships the starter's tools installed, with this computer's native bindings, and no npm cache (#3827).
 // Written for macOS, Windows and Linux. The macOS and Windows release workflows run it against the app they are about
 // to publish, and a failure stops that OS's release (#3877); the local stabilization run takes it on macOS. APP_BIN
 // overrides the executable.
@@ -280,6 +280,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
+  assert.ok(!existsSync(join(resources, 'starter-samples')), 'the app ships no ready-made sample photo copies (#5061)');
   // Every bundled theme that ships (BUNDLED_PACKS, development fixtures left out), in its order: Foundation first, as the default.
   const shippedThemes = BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id);
   assert.deepEqual(
@@ -626,7 +627,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     }
 
     // A photo nobody made copies of before: its copies come from the packaged image library's native code, run in the
-    // media worker. A build missing that code still opens the starter, whose copies ship ready-made.
+    // media worker, as the starter's were.
     const fresh = Buffer.from(
       await win.evaluate(() => {
         const c = document.createElement('canvas');

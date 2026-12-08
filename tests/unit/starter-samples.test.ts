@@ -1,6 +1,7 @@
 /**
- * A theme's sample pictures (#961), Foundation's media here: the first project a build makes imports them, and the
- * projects after it are given the very bytes that import wrote, from an entry the build keeps, only while all of it checks.
+ * A theme's sample pictures (#961), Foundation's media here: the first project a build gives a photo imports it, and the
+ * projects after it are given the very bytes that import wrote, from an entry the build keeps for that photo, only while
+ * all of it checks. Nothing comes ready-made with the app (#5061).
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -48,7 +49,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new InlineMediaWorker() }
 }));
 
-const { importSamples, imageLibrary, sampleKey, seedSamples, bundledSampleBuild } = await import('../../src/main/project/starter-samples');
+const { buildFolder, importSamples, imageLibrary, sampleKey } = await import('../../src/main/project/starter-samples');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { themeSamples } = await import('@catalogue/starters');
 const { getTheme } = await import('@catalogue/index');
@@ -70,7 +71,16 @@ const temp = (name: string) => {
 };
 let cacheDir = '';
 const cache = (build = 'build 1') => ({ dir: cacheDir, build });
-const entries = () => (existsSync(cacheDir) ? readdirSync(cacheDir).filter((n) => n.endsWith('.bin')) : []);
+/** Every entry the cache holds, by path relative to it: one for each photo, in its build's folder. */
+const entries = () =>
+  existsSync(cacheDir)
+    ? readdirSync(cacheDir, { withFileTypes: true }).flatMap((d) =>
+        d.isDirectory() ? readdirSync(join(cacheDir, d.name)).flatMap((n) => (n.endsWith('.bin') ? [join(d.name, n)] : [])) : []
+      )
+    : [];
+/** The entry of one photo, for `build`. */
+const entryOf = (i: number, build = 'build 1') =>
+  join(buildFolder(cache(build)), `${sampleKey(build, [{ asset: ASSETS[i], bytes: readFileSync(SAMPLES[i].path) }])}.bin`);
 
 /** Every file under `dir`, by path relative to it, with its bytes. */
 function files(dir: string): Record<string, string> {
@@ -136,7 +146,7 @@ describe('a theme’s sample pictures', () => {
     expect(files(first)).toEqual(files(reference));
     expect(made.map((s) => stable(s.record))).toEqual(before.map(stable));
     expect(made.map((s) => Object.keys(s.record))).toEqual(before.map((r) => Object.keys(r)));
-    expect(entries()).toHaveLength(1);
+    expect(entries()).toHaveLength(SAMPLES.length);
 
     worker.requests = 0;
     const second = temp('second');
@@ -158,10 +168,9 @@ describe('a theme’s sample pictures', () => {
     }
   }, 180_000);
 
-  it('import every photo afresh from an entry that does not read back as written, or is another layout, and keep a new one', async () => {
+  it('import a photo afresh from an entry that does not read back as written, or is another layout, and keep a new one', async () => {
     await importSamples(temp('fill'), SAMPLES, cache());
-    const [name] = entries();
-    const at = join(cacheDir, name);
+    const at = entryOf(0);
     const { whole, header, body } = readEntry(at);
 
     // One byte of one copy changed.
@@ -207,10 +216,9 @@ describe('a theme’s sample pictures', () => {
     writeEntry(at, other, swapped);
     expect((await encodedFor()).encoded).toBe(true);
 
-    // Another build reads none of it, and its own entry replaces this build's.
-    const sources = SAMPLES.map(({ asset, path }) => ({ asset, bytes: readFileSync(path) }));
+    // Another build reads none of it, and its own entries replace this build's.
     expect((await encodedFor(cache('build 2'))).encoded).toBe(true);
-    expect(entries()).toEqual([`${sampleKey('build 2', sources)}.bin`]);
+    expect(entries().sort()).toEqual(SAMPLES.map((_, i) => relative(cacheDir, entryOf(i, 'build 2'))).sort());
   }, 300_000);
 
   it('are named by the photos, the build, the encoder, the platform and their order', () => {
@@ -231,13 +239,20 @@ describe('a theme’s sample pictures', () => {
     expect(made.every((s) => !s.record.variants?.length)).toBe(true);
     expect(entries()).toEqual([]);
     worker.fail = false;
-    // The worker fails for the photos 1024 pixels wide only: the others' copies are made, but nothing is kept.
+    // The worker fails for the photos 1024 pixels wide only: the others' copies are made and kept, theirs are not.
     worker.failWidth = 1024;
     const some = await importSamples(temp('some'), SAMPLES, cache());
     expect(some.some((s) => s.record.variants?.length)).toBe(true);
     expect(some.some((s) => !s.record.variants?.length)).toBe(true);
-    expect(entries()).toEqual([]);
+    expect(entries().length).toBeGreaterThan(0);
+    expect(entries().length).toBeLessThan(SAMPLES.length);
     worker.failWidth = 0;
+    // The next project encodes only those, and keeps them.
+    worker.requests = 0;
+    await importSamples(temp('rest'), SAMPLES, cache());
+    expect(worker.requests).toBeGreaterThan(0);
+    expect(entries()).toHaveLength(SAMPLES.length);
+    rmSync(cacheDir, { recursive: true, force: true });
     worker.requests = 0;
     const plain = await importSamples(temp('plain'), SAMPLES, null);
     expect(plain).toHaveLength(ASSETS.length);
@@ -252,10 +267,7 @@ describe('a theme’s sample pictures', () => {
     worker.requests = 0;
     const made = await importSamples(temp('fewer'), samplesIn(fewer), cache());
     expect(made.map((s) => s.asset.id)).toEqual(ASSETS.slice(1).map((a) => a.id));
-    expect(worker.requests).toBeGreaterThan(0);
-    // Kept for those eight, and given to the next project made from them.
-    worker.requests = 0;
-    await importSamples(temp('fewer-again'), samplesIn(fewer), cache());
+    // The same photos wherever they are: each is given from its own entry.
     expect(worker.requests).toBe(0);
     // One there that cannot be read is refused by the importer, as it was, never quietly left out.
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
@@ -272,9 +284,8 @@ describe('a theme’s sample pictures', () => {
   it('take something at the entry’s place that is not a file (a FIFO) as no entry, without waiting on it', async () => {
     if (process.platform === 'win32') return;
     await importSamples(temp('fill'), SAMPLES, cache());
-    const [name] = entries();
-    rmSync(join(cacheDir, name));
-    execFileSync('mkfifo', [join(cacheDir, name)]);
+    rmSync(entryOf(0));
+    execFileSync('mkfifo', [entryOf(0)]);
     expect((await encodedFor()).encoded).toBe(true);
   }, 180_000);
 
@@ -286,19 +297,26 @@ describe('a theme’s sample pictures', () => {
     await importSamples(temp('linked'), SAMPLES, cache());
     expect(readdirSync(elsewhere).sort()).toEqual([`${'a'.repeat(64)}.bin`, 'keep.bin']);
     rmSync(cacheDir);
-    // In its own folder, the cache leaves alone what it did not write.
+    // In its own folder, the cache leaves alone what it did not write: a file of someone else's beside the entries, or
+    // in an old build's folder (which then stays, holding only that), and a build's folder that is a link elsewhere.
     await importSamples(temp('own'), SAMPLES, cache('old build'));
+    const old = buildFolder(cache('old build'));
     writeFileSync(join(cacheDir, 'notes.txt'), 'someone’s');
+    writeFileSync(join(old, 'mine.txt'), 'someone’s');
+    // An entry of the cache's earlier layout, kept in the cache folder itself, goes.
+    writeFileSync(join(cacheDir, `${'b'.repeat(64)}.bin`), 'an old entry');
+    const linked = join(cacheDir, 'c'.repeat(16));
+    symlinkSync(elsewhere, linked);
     await importSamples(temp('own2'), SAMPLES, cache('new build'));
-    expect(readdirSync(cacheDir).sort()).toEqual([entries()[0], 'notes.txt'].sort());
+    const current = relative(cacheDir, buildFolder(cache('new build')));
+    expect(readdirSync(cacheDir).sort()).toEqual([current, relative(cacheDir, old), 'c'.repeat(16), 'notes.txt'].sort());
+    expect(readdirSync(old)).toEqual(['mine.txt']);
+    expect(readdirSync(elsewhere).sort()).toEqual([`${'a'.repeat(64)}.bin`, 'keep.bin']);
+    expect(entries().filter((e) => e.startsWith(current))).toHaveLength(SAMPLES.length);
   }, 240_000);
 });
 
-describe('the sample pictures an app is packaged with (#3833)', () => {
-  const BUILD = bundledSampleBuild('1.0.0', 'abc1234567');
-  /** The entries packaging writes, made once for these tests as the packaging script makes them. */
-  let bundledDir = '';
-  const withBundled = (build = BUILD, dir = bundledDir) => ({ ...cache(), bundled: { dir, build } });
+describe('the sample pictures of a theme the app does not come with (#5061)', () => {
   /** What importing each of these photos in turn writes and records, as creation did before any cache. */
   async function referenceFor(samples: typeof SAMPLES) {
     const dir = temp('reference');
@@ -306,87 +324,75 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
     for (const s of samples) records.push((await importAsset(dir, s.path, [])).record);
     return { files: files(dir), records };
   }
-
-  beforeEach(async () => {
-    if (bundledDir && existsSync(bundledDir)) return;
-    bundledDir = realpathSync(mkdtempSync(join(tmpdir(), 'so-samples-bundled-')));
-    expect(await seedSamples(bundledDir, BUILD, SAMPLES)).toEqual({ made: SAMPLES.length, skipped: [] });
-  }, 180_000);
-  afterAll(() => {
-    if (bundledDir) rmSync(bundledDir, { recursive: true, force: true });
-  });
-
-  it('are one entry for each photo, so a first project given any of a theme’s photos copies them and encodes nothing', async () => {
-    expect(readdirSync(bundledDir).filter((n) => n.endsWith('.bin'))).toHaveLength(SAMPLES.length);
-    for (const samples of [SAMPLES, [SAMPLES[4], SAMPLES[1], SAMPLES[7]]]) {
-      const reference = await referenceFor(samples);
-      const project = temp('bundled');
-      worker.requests = 0;
-      const encoding: number[] = [];
-      const made = await importSamples(project, samples, withBundled(), () => encoding.push(1));
-      expect(worker.requests).toBe(0);
-      expect(encoding).toEqual([]);
-      // The same files, byte for byte, and the same records but for each one's own ID and the time it was added.
-      expect(made.map((s) => s.asset.id)).toEqual(samples.map((s) => s.asset.id));
-      expect(files(project)).toEqual(reference.files);
-      expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
-      expect(made.map((s) => Object.keys(s.record))).toEqual(reference.records.map((r) => Object.keys(r)));
-      // Added one after another in catalogue order, as a cold import stamps them.
-      const at = made.map((s) => Date.parse(s.record.createdAt!));
-      expect(at.every((t, i) => i === 0 || t > at[i - 1])).toBe(true);
-      // The app's own cache is neither needed nor written.
-      expect(entries()).toEqual([]);
-    }
-  }, 240_000);
-
-  it('are passed over for another build, or when a photo has none, and the photos are encoded and kept as before', async () => {
+  /** What the worker is asked to import these photos with nothing kept. */
+  async function requestsFor(samples: typeof SAMPLES) {
     worker.requests = 0;
-    await importSamples(temp('other-build'), SAMPLES, withBundled(bundledSampleBuild('1.0.0', 'fedcba9876')));
-    expect(worker.requests).toBeGreaterThan(0);
-    expect(entries()).toHaveLength(1);
-    // The app's own cache still serves the next project after a miss on the packaged entries.
+    await importSamples(temp('cold'), samples, null);
+    return worker.requests;
+  }
+
+  it('are encoded once each, whatever kit takes them: a second project encodes only the photos no project had', async () => {
+    const kit = [SAMPLES[0], SAMPLES[1], SAMPLES[2]];
+    const other = [SAMPLES[2], SAMPLES[1], SAMPLES[3]];
+    await importSamples(temp('first-kit'), kit, cache());
+    expect(entries()).toHaveLength(3);
+    // Another kit of the same theme, sharing two photos: those are copied, and the new one alone is encoded.
+    const reference = await referenceFor(other);
+    const expected = await requestsFor([SAMPLES[3]]);
+    expect(expected).toBeGreaterThan(0);
+    const project = temp('second-kit');
     worker.requests = 0;
-    await importSamples(temp('other-build-2'), SAMPLES, withBundled(bundledSampleBuild('1.0.0', 'fedcba9876')));
+    const encoding: number[] = [];
+    const made = await importSamples(project, other, cache(), () => encoding.push(1));
+    expect(worker.requests).toBe(expected);
+    expect(encoding).toEqual([1]);
+    // The same files, byte for byte, and the same records but for each one's own ID and the time it was added, in
+    // catalogue order, whichever way each was made.
+    expect(made.map((s) => s.asset.id)).toEqual(other.map((s) => s.asset.id));
+    expect(files(project)).toEqual(reference.files);
+    expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
+    expect(made.map((s) => Object.keys(s.record))).toEqual(reference.records.map((r) => Object.keys(r)));
+    const at = made.map((s) => Date.parse(s.record.createdAt!));
+    expect(at.every((t, i) => i === 0 || t > at[i - 1])).toBe(true);
+    expect(entries()).toHaveLength(4);
+    // A third, of any of those photos in any order, encodes nothing.
+    worker.requests = 0;
+    const third = await importSamples(temp('third-kit'), [SAMPLES[3], SAMPLES[0]], cache(), () => encoding.push(1));
     expect(worker.requests).toBe(0);
-
-    // A photo the packaged entries do not have (a theme installed later, or a photo changed): every photo is imported.
-    rmSync(cacheDir, { recursive: true, force: true });
-    const changed = temp('changed');
-    writeFileSync(join(changed, fileOf(2)), Buffer.concat([readFileSync(SAMPLES[2].path), Buffer.from([0])]));
-    const samples = SAMPLES.map((s, i) => (i === 2 ? { ...s, path: join(changed, fileOf(2)) } : s));
-    worker.requests = 0;
-    await importSamples(temp('missing-one'), samples, withBundled());
-    expect(worker.requests).toBeGreaterThan(0);
-    expect(entries()).toHaveLength(1);
-    // The packaged entries are only read.
-    expect(readdirSync(bundledDir).filter((n) => n.endsWith('.bin'))).toHaveLength(SAMPLES.length);
+    expect(encoding).toEqual([1]);
+    expect(third.map((s) => s.asset.id)).toEqual([ASSETS[3].id, ASSETS[0].id]);
   }, 240_000);
 
-  it('are never made from an import missing copies, or for two photos that would be written as the same files', async () => {
-    // The worker fails for the photos 1024 pixels wide only: those photos are named and get no entry, the others do.
-    worker.failWidth = 1024;
-    const some = temp('some-seed');
-    const { made, skipped } = await seedSamples(some, BUILD, SAMPLES);
-    worker.failWidth = 0;
-    expect(skipped.length).toBeGreaterThan(0);
-    expect(made).toBeGreaterThan(0);
-    expect(made + skipped.length).toBe(SAMPLES.length);
-    expect(readdirSync(some).filter((n) => n.endsWith('.bin'))).toHaveLength(made);
-    // A creation given a photo without an entry encodes, and keeps its set in the app's cache as before.
-    worker.requests = 0;
-    await importSamples(temp('partly-bundled'), SAMPLES, withBundled(BUILD, some));
-    expect(worker.requests).toBeGreaterThan(0);
-    expect(entries()).toHaveLength(1);
-
+  it('give one photo listed twice from its entries, writing its files once, and encode nothing', async () => {
     const twice = [SAMPLES[0], { ...SAMPLES[0], asset: { ...SAMPLES[0].asset, id: 'a-twice' } }];
-    await expect(seedSamples(temp('twice-seed'), BUILD, twice)).rejects.toThrow(/would both be written/);
-    // Entries for such photos made apart are never given together: the photos are imported.
-    const apart = temp('apart-seed');
-    await seedSamples(apart, BUILD, [twice[0]]);
-    await seedSamples(apart, BUILD, [twice[1]]);
-    expect(readdirSync(apart).filter((n) => n.endsWith('.bin'))).toHaveLength(2);
+    const reference = await referenceFor(twice);
+    // Each kept apart, as two kits of a theme naming the same photo would keep them.
+    await importSamples(temp('fill-one'), [twice[0]], cache());
+    await importSamples(temp('fill-two'), [twice[1]], cache());
+    expect(entries()).toHaveLength(2);
+    const project = temp('twice');
     worker.requests = 0;
-    await importSamples(temp('apart'), twice, withBundled(BUILD, apart));
-    expect(worker.requests).toBeGreaterThan(0);
-  }, 240_000);
+    const made = await importSamples(project, twice, cache());
+    expect(worker.requests).toBe(0);
+    expect(made.map((s) => s.asset.id)).toEqual([ASSETS[0].id, 'a-twice']);
+    expect(files(project)).toEqual(reference.files);
+    expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
+  }, 120_000);
+
+  it('refuse a photo that is no longer the file its theme was checked with as it loaded', async () => {
+    const changed = temp('changed');
+    copyFileSync(SAMPLES[1].path, join(changed, fileOf(1)));
+    const checked = createHash('sha256').update(readFileSync(SAMPLES[1].path)).digest('hex');
+    const sample = { asset: ASSETS[1], path: join(changed, fileOf(1)), sha256: checked };
+    // As checked, with or without a cache.
+    expect(await importSamples(temp('as-checked'), [sample], null)).toHaveLength(1);
+    writeFileSync(sample.path, Buffer.concat([readFileSync(SAMPLES[1].path), Buffer.from([0])]));
+    for (const c of [cache(), null]) {
+      worker.requests = 0;
+      const project = temp('swapped');
+      await expect(importSamples(project, [sample], c)).rejects.toThrow(/changed after its theme was loaded/);
+      expect(worker.requests).toBe(0);
+    }
+    expect(entries()).toEqual([]);
+  }, 120_000);
 });

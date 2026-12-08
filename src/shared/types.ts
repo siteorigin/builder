@@ -2233,6 +2233,13 @@ export interface AssetRecord {
    * again. Any edit of its suggestion clears it, so words the author wrote, changed or removed meanwhile stay as they are.
    */
   altPending?: true;
+  /**
+   * A first-party theme's sample picture (#5061): the licence its theme dedicated it under (the bundled sample licence,
+   * CC0-1.0), recorded by the app as it adds the picture from a SiteOrigin release. It travels with the record, so an
+   * export's sample-pictures notice covers the picture whatever theme the site uses now, and after the theme that gave it
+   * is updated or removed. A new file for the picture (asset.relink) takes it away; only the app ever sets it.
+   */
+  sampleLicense?: 'CC0-1.0';
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**

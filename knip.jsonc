@@ -9,9 +9,8 @@
     // The project CLI, bundled by path from scripts/sync-cli.ts.
     "src/main/project-cli/entry.ts",
     "scripts/app-icon/*.mjs",
-    "scripts/{build-samples,extract-icons,icon-brands,shot}.{ts,mjs}",
+    "scripts/{extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",
-    "scripts/samples/electron-shim.ts",
     // Benchmark fixtures read or copied by path: the bridge probe a page runs as text, and the sequence fixture's
     // controllers and component, built in a scratch project.
     "scripts/perf/bridge-probe.js",

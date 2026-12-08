@@ -3170,6 +3170,8 @@ export const OPERATION_SCHEMAS = {
       altPending: z.literal(true).optional(),
       font: FONT_FACE.optional(),
       fontSource: FONT_SOURCE.optional(),
+      // Editor only (#5061): a first-party theme's sample picture, under the licence its theme gave it.
+      sampleLicense: z.literal('CC0-1.0').optional(),
       originalName: z.string().max(255).optional(),
       duration: AUDIO_DURATION.optional(),
       animated: z.literal(true).optional()
