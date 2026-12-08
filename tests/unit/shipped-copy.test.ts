@@ -838,7 +838,7 @@ describe('a section as a publication carries it', () => {
     expect(Object.keys(own).length).toBeGreaterThan(1);
     const written = {
       ...form,
-      properties: { ...form.properties, fields: Object.fromEntries(Object.entries(own).reverse()) }
+      properties: { ...form.properties, fields: Object.fromEntries(Object.entries(own).reverse()) as unknown as PropSchema }
     } as ComponentDefinition;
     expect(bundledRendering(written)).toBe(form);
     expect(bundledRendering(reversed(form))).toBe(form);
