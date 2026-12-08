@@ -2181,7 +2181,12 @@ describe('chat metrics', () => {
       102,
       100 - 49
     ]);
-    expect([v('chat.at100.streamTextParsedChars'), v('chat.at100.streamTextBlockRenders')]).toEqual([(200 - 98) * 10, (200 - 98) * 2]);
+    expect([
+      v('chat.at6.streamTextParsedChars'),
+      v('chat.at6.streamTextBlockRenders'),
+      v('chat.at100.streamTextParsedChars'),
+      v('chat.at100.streamTextBlockRenders')
+    ]).toEqual([(20 - 4) * 10, (20 - 4) * 2, (200 - 98) * 10, (200 - 98) * 2]);
     expect(got.metrics['chat.at100.eventBytes']).toEqual({ unit: 'bytes', value: 31_000 });
     expect(got.metrics['chat.at6.eventBytes']).toEqual({ unit: 'bytes', value: 8000 });
     // Every component rendered in each window, and the page's own work over it.
@@ -2206,6 +2211,21 @@ describe('chat metrics', () => {
     ]).toEqual([20, 20, 40, 10, 60, 200]);
     expect(got.metrics['chat.at6.streamLayouts'].unit).toBe('count');
     expect(got.metrics['chat.at6.streamTaskMs'].unit).toBe('ms');
+  });
+
+  it('leave the streamed text’s parsed characters and block renders missing on a build that never counted them (#4306)', () => {
+    const records = both().map((x) =>
+      x.name === 'chat.streamEnd' && x.proc === 'renderer' && x.attrs?.at === 'at6'
+        ? { ...x, c: Object.fromEntries(Object.entries(x.c ?? {}).filter(([k]) => !k.startsWith('chat.text'))) }
+        : x
+    );
+    const got = chat.measure(new Trace(records), facts);
+    expect(got.missing).toEqual([
+      'chat.at6.streamTextParsedChars (the editor never counted chat.textParsedChars)',
+      'chat.at6.streamTextBlockRenders (the editor never counted chat.textBlockRenders)'
+    ]);
+    expect(got.metrics['chat.at6.streamTextParsedChars']).toBeUndefined();
+    expect(got.metrics['chat.at100.streamTextParsedChars'].value).toBe((200 - 98) * 10);
   });
 
   it('leave the page’s work missing when a mark does not carry it, never a false zero', () => {

@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { streamedBlocks, textSpans, type StreamedText, type TextBlock, type TextSpan } from '../../lib/model-text';
 import { perfCount } from '../../lib/perf';
 import { externalLink } from '@shared/links';
@@ -74,7 +74,7 @@ function Inline({ text }: { text: string }) {
  * One block of model text. Blocks a streaming reply has finished keep their object from one read to the next
  * (streamedBlocks), so only the block still coming in renders again.
  */
-const Block = memo(function Block({ block: b }: { block: TextBlock }) {
+const Block = memo(function MdBlock({ block: b }: { block: TextBlock }) {
   perfCount('chat.textBlockRenders');
   switch (b.kind) {
     case 'code': {
@@ -156,15 +156,19 @@ const Block = memo(function Block({ block: b }: { block: TextBlock }) {
  * While a reply streams in, the blocks it has finished are kept and only the text after them is read again.
  */
 export function Md({ text }: { text: string }) {
+  // The last read the screen shows. It is kept only once React commits it, so a render React drops never moves it on.
   const read = useRef<StreamedText | undefined>(undefined);
-  const shown = useMemo(() => {
-    const now = streamedBlocks(text, read.current);
+  const now = useMemo(() => {
+    const next = streamedBlocks(text, read.current);
     // Counted only when the text is read from its start: a streaming reply reads its finished blocks once.
-    if (!now.readFrom) perfCount('chat.textParses');
-    perfCount('chat.textParsedChars', text.length - now.readFrom);
-    read.current = now;
-    return now.blocks;
+    if (!next.readFrom) perfCount('chat.textParses');
+    perfCount('chat.textParsedChars', text.length - next.readFrom);
+    return next;
   }, [text]);
+  useLayoutEffect(() => {
+    read.current = now;
+  }, [now]);
+  const shown = now.blocks;
   const [first] = shown;
   if (shown.length <= 1 && (!first || first.kind === 'p'))
     return (

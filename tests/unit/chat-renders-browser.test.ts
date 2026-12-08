@@ -289,7 +289,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await counted('chat.textParses'),
       await counted('chat.textParsedChars')
     ];
-    const last = 'The last paragraph, still coming in.';
+    const last = 'The last paragraph, still coming in.\n\nAnd one more after it';
     for (let i = 0; i < last.length; i += 6) {
       await stream(last.slice(i, i + 6), at);
       at += Math.min(6, last.length - i);
@@ -297,12 +297,22 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const pieces = Math.ceil(last.length / 6);
     expect(await live()).toContain('Paragraph 11 with bold words');
     expect(await live()).toContain(last);
-    // Each piece draws the paragraph coming in and the one before it, which settles once the line after it is whole: never
-    // the eleven before them.
-    expect((await counted('chat.textBlockRenders')) - blocks).toBe(2 * pieces);
+    // Each piece draws the paragraph coming in and the one before it, which settles once the line after it is whole (one
+    // more as a paragraph settles): never the eleven before them, which would be twelve or more a piece.
+    const drawn = (await counted('chat.textBlockRenders')) - blocks;
+    expect(drawn).toBeGreaterThanOrEqual(2 * pieces);
+    expect(drawn).toBeLessThanOrEqual(2 * pieces + 2);
     // None of the pieces reads the reply from its start, and each reads only those two paragraphs.
     expect((await counted('chat.textParses')) - parses).toBe(0);
     expect((await counted('chat.textParsedChars')) - chars).toBeLessThan(pieces * 120);
+    // Settling moved past the last paragraph once the line after it was whole: one more piece reads only the last one.
+    const charsBefore = await counted('chat.textParsedChars');
+    await stream('.', at);
+    expect((await counted('chat.textParsedChars')) - charsBefore).toBe(
+      'The last paragraph, still coming in.\n\nAnd one more after it.'.length
+    );
+    // The finished reply shows every paragraph, as the whole text reads.
+    expect(await page.locator('[data-message-id="m_live"] .md > p').count()).toBe(14);
   });
 
   it('renders <br> tags in Markdown tables as line breaks without enabling raw HTML (#2849)', async () => {

@@ -170,6 +170,41 @@ describe('streamed model text', () => {
     expect(streamedBlocks('Text\n\nnext\n- b\n', streamedBlocks('Text\n\nnext\nmore\n')).blocks).toEqual(textBlocks('Text\n\nnext\n- b\n'));
   });
 
+  it('never cuts before a line that can join the list before it or make no block, nor before a line still coming in', () => {
+    // A bare ">" makes no block, so the list after it is the list before it carried on.
+    const quote = streamedBlocks('- a\n\n>\n\n- b', streamedBlocks('- a\n\n>\n'));
+    expect(quote.blocks).toEqual([
+      {
+        kind: 'ul',
+        items: [
+          { lines: ['a'], blocks: [] },
+          { lines: ['b'], blocks: [] }
+        ]
+      }
+    ]);
+    // A "-" still coming in is a paragraph so far, and a list item once its words arrive.
+    const item = streamedBlocks('- a\n\n- b', streamedBlocks('- a\n\n-'));
+    expect(item.blocks).toEqual([
+      {
+        kind: 'ul',
+        items: [
+          { lines: ['a'], blocks: [] },
+          { lines: ['b'], blocks: [] }
+        ]
+      }
+    ]);
+  });
+
+  it('settles at the last cut it can, and keeps it when a replaced reply changes only what came after it', () => {
+    expect(streamedBlocks('A\n\nB\n\nC\n').settled).toBe('A\n\nB\n\n'.length);
+    const before = streamedBlocks('A\n\nB\nold');
+    expect(before.settled).toBe('A\n\n'.length);
+    const after = streamedBlocks('A\n\nB\nnew', before);
+    expect(after.readFrom).toBe('A\n\n'.length);
+    expect(after.blocks[0]).toBe(before.blocks[0]);
+    expect(after.blocks).toEqual(textBlocks('A\n\nB\nnew'));
+  });
+
   it('reads the text whole again when it does not carry on from what was settled', () => {
     const read = streamedBlocks('One.\n\nTwo.\n\nThree', streamedBlocks('One.\n\nTwo.\n\nThr'));
     expect(read.settled).toBeGreaterThan(0);

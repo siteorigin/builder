@@ -363,10 +363,12 @@ messages, the composer is empty, and the conversation saved to disk holds its ea
 the answer whole, the same two messages the log shows. Every key typed has its span, and the editor handled every event
 main sent, or the iteration fails. Per conversation (`chat.at6.*`, `chat.at100.*`): `keyMs` (median `chat.keystroke` span:
 one keystroke's update with the React render and commit it sets off), `keystrokes`, and the React commits, message
-renders and text parses while typing (`keyCommits`, `keyMessageRenders`, `keyTextParses`); for the reply, the
+renders and reads of model text from its start while typing (`keyCommits`, `keyMessageRenders`, `keyTextParses`: text
+that did not change is not read again); for the reply, the
 `ai:event` sends and their bytes (`events`, `eventBytes`), `eventsHandled`, `eventMs` (median `chat.aiEvent` span, the
 same for one event) and `eventMsTotal`, `replyMs` (until the editor handled the reply's last event), the commits,
-message renders and text parses while it streamed (`streamCommits`, `streamMessageRenders`, `streamTextParses`), the
+message renders and reads of model text from its start while it streamed (`streamCommits`, `streamMessageRenders`,
+`streamTextParses`: the reply's first pieces, until a block of it settles), the
 characters of it read into blocks and the blocks drawn (`streamTextParsedChars`, `streamTextBlockRenders`), and
 the longest main-process stall. For both windows, typing (`key…`) and the reply's (`stream…`, to the scenario's settle
 after it), every component React rendered (`keyRenders`, `streamRenders`) and the editor page's own work as Chromium
