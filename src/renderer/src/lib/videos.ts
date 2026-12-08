@@ -19,10 +19,17 @@ export function libraryVideos(state: ProjectState): AssetRecord[] {
     .sort((a, b) => videoName(a).localeCompare(videoName(b)) || created(a).localeCompare(created(b)));
 }
 
-/** "MP4 video, 4.2 MB": what kind of file it is and how big, for a list where the name already says which. */
-export function videoFacts(a: AssetRecord): string {
+/** A video's picture, in pixels, as the browser reads it from the file. */
+export interface VideoSize {
+  width: number;
+  height: number;
+}
+
+/** "MP4 video, 1920 × 1080, 4.2 MB": what kind of file it is and how big, for a list where the name already says which. */
+export function videoFacts(a: AssetRecord, size?: VideoSize): string {
   return [
     videoTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
+    size ? `${size.width} × ${size.height}` : '',
     typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
   ]
     .filter(Boolean)
