@@ -537,12 +537,13 @@ describe('agent benchmark', () => {
         expect(seen[id].result.toolCalling, id).toBe('constrained-json');
       }
       // A small site request that asks for a component chooses the component tools itself (#3863), and from its next step
-      // has the tool that builds one whole, beside the page tools.
+      // has the tool that builds one whole, beside the page tools, and in Developer mode the operation that writes one in
+      // code (#4920).
       const [asked, given] = seen['style-component-with-site-tokens'].steps;
       expect(asked).toEqual(expect.arrayContaining(['request_tools', 'upsert_page_with_sections']));
       expect(asked).not.toContain('upsert_managed_component');
-      expect(given).toEqual(expect.arrayContaining(['upsert_managed_component', 'upsert_page_with_sections']));
-      expect(given).not.toContain('apply_operations');
+      expect(asked).not.toContain('apply_operations');
+      expect(given).toEqual(expect.arrayContaining(['upsert_managed_component', 'upsert_page_with_sections', 'apply_operations']));
       // The same design edited everywhere on a cloud model: the general tools, which measure it too.
       expect(seen['repair-component-on-phones'].tools).toEqual(
         expect.arrayContaining(['inspect_component', 'apply_operations', 'read_component'])
