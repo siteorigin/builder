@@ -64,7 +64,7 @@ step('Rise sets the default rise in one edit, which Undo and Redo take back and 
 let applied = (await history()).length;
 await motion.selectOption('rise');
 await holds(box, DEFAULT, 'the container rises by default');
-assert.deepEqual((await history()).slice(applied), ['Set scroll motion on Container on Home'], 'one edit, named for History');
+assert.deepEqual((await history()).slice(applied), ['Set scroll motion for Stack on Home'], 'one edit, named for History');
 await project('edit-undo');
 await holds(box, undefined, 'Undo takes the rise back');
 await project('edit-redo');
