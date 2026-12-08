@@ -240,6 +240,7 @@ import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
 import { createNetlifyAdapter } from './hosting/netlify';
+import { createCloudflareAdapter } from './hosting/cloudflare';
 import { threadModuleScanner } from './hosting/netlify-build';
 import { sweepSpools } from './sources/spool';
 import { EDITORIAL_SPOOL } from './editorial/intake';
@@ -380,10 +381,12 @@ function applyWindowAppearance() {
   if (windowChrome(process.platform).titleBar === 'overlay') win.setTitleBarOverlay(titleBarOverlay(windowScheme()));
 }
 const controller = new Controller(() => win);
-// A full site's server code is read for what it loads on the task threads, never on this event loop (#4287).
+// A full site's server code is read for what it loads on the task threads, never on this event loop (#4287), and so
+// are Cloudflare's asset keys, and a Worker's modules and source maps (#4286).
 controller.hostingProviders = {
   ...controller.hostingProviders,
-  netlify: createNetlifyAdapter({ scanModule: threadModuleScanner(runThreadTask) })
+  netlify: createNetlifyAdapter({ scanModule: threadModuleScanner(runThreadTask) }),
+  cloudflare: createCloudflareAdapter({ threads: runThreadTask })
 };
 /** The editor's Copy, held for the life of the app (#3467). */
 const appClipboard = new AppClipboard();
