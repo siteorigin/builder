@@ -295,18 +295,20 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     const { page, close } = await open(260, false);
     const calls = <T>(path: string) => page.evaluate<T>(`window.calls[${JSON.stringify(path)}] ?? []`);
     const toasts = () => page.evaluate<Array<[string, string]>>('so.toasts()');
-    /** Paste on `selector` what a clipboard holding `files` (types) and `text` gives. */
-    const paste = (selector: string, files: string[], text = '') =>
+    /** Paste with the focus on `selector` what a clipboard holding `files` (types) and `text` gives, aimed at `aim`. */
+    const paste = (selector: string, files: string[], text = '', aim = selector) =>
       page.evaluate(
-        ([selector, files, text]) => {
+        ([selector, files, text, aim]) => {
           const w = globalThis as unknown as {
             document: { querySelector(s: string): { focus(): void; dispatchEvent(e: unknown): boolean } };
             DataTransfer: new () => { items: { add(f: unknown): void }; setData(t: string, v: string): void };
             File: new (b: string[], n: string, o: { type: string }) => unknown;
             ClipboardEvent: new (t: string, o: unknown) => { defaultPrevented: boolean };
           };
-          const target = w.document.querySelector(selector);
-          target.focus();
+          // The body takes no focus: the focus leaves whatever had it.
+          if (selector === 'body') (w.document as unknown as { activeElement: { blur(): void } }).activeElement.blur();
+          else w.document.querySelector(selector).focus();
+          const target = w.document.querySelector(aim);
           const clipboardData = new w.DataTransfer();
           files.forEach((type, i) => clipboardData.items.add(new w.File(['x'], `p${i}`, { type })));
           if (text) clipboardData.setData('text/plain', text);
@@ -314,7 +316,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           target.dispatchEvent(e);
           return e.defaultPrevented;
         },
-        [selector, files, text] as const
+        [selector, files, text, aim] as const
       );
     try {
       await page.evaluate(`Object.assign(window.answers, {
@@ -334,7 +336,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(await calls('project.releasePastedImages')).toEqual([['b1']]);
       expect(await calls('project.downloadImages')).toEqual([]);
       // Addresses pasted on the head: the ones that arrived are imported, and the one that was a page is said.
-      expect(await paste('.asset-head', [], 'https://example.com/a.png\nhttps://example.com/page')).toBe(true);
+      expect(await paste('.asset-head button', [], 'https://example.com/a.png\nhttps://example.com/page')).toBe(true);
       await page.waitForFunction('window.calls["project.releasePastedImages"].length === 2');
       const downloads = await calls<Array<[string, string[]]>>('project.downloadImages');
       expect(downloads.map((c) => c[1])).toEqual([['https://example.com/a.png', 'https://example.com/page']]);
@@ -348,11 +350,17 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(said.map((t) => t[0])).toEqual(['error', 'error']);
       expect(said[0][1]).toMatch(/Only images, and the web addresses of images/);
       expect(said[1][1]).toMatch(/Only images can be pasted into Assets/);
+      // Aimed at text selected elsewhere on the page, a paste is still the library's when the focus is on it.
+      expect(await paste('[data-asset="img-2"]', [], 'https://example.com/c.png', 'body')).toBe(true);
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 3');
+      expect((await imported())[2]).toEqual([['/tmp/d/c.png'], 'image']);
+      // With the focus elsewhere, it is not.
+      expect(await paste('body', [], 'https://example.com/d.png')).toBe(false);
       // A paste in the search field is the field's.
       expect(await paste('input[aria-label="Search images"]', [], 'https://example.com/b.png')).toBe(false);
-      expect((await calls('project.importAssets')) as unknown[]).toHaveLength(2);
+      expect((await calls('project.importAssets')) as unknown[]).toHaveLength(3);
       expect((await calls('project.stagePastedImages')) as unknown[]).toHaveLength(1);
-      expect((await calls('project.downloadImages')) as unknown[]).toHaveLength(1);
+      expect((await calls('project.downloadImages')) as unknown[]).toHaveLength(2);
     } finally {
       await close();
     }

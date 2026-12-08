@@ -28,6 +28,9 @@ export interface AssetsPasteData<F> {
 export type AssetsPaste<F> =
   { kind: 'files'; files: Array<{ file: F; path: string }> } | { kind: 'urls'; urls: string[] } | { kind: 'problem'; message: string };
 
+/** A picture file the importer takes, by its extension. */
+const PICTURE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif)$/i;
+
 const NOTHING = 'There’s no image to paste. Copy an image, or the web address of one, and paste it here.';
 
 export function readAssetsPaste<F extends { type: string; size?: number }>(
@@ -49,8 +52,9 @@ export function readAssetsPaste<F extends { type: string; size?: number }>(
       };
     const found = files.map((file) => ({ file, path: pathOf(file) || '' }));
     // A copied picture is imported where it is; one with no file is written for the importer first. Assets takes only
-    // pictures by paste: a copied document or font is added with its own tab's Add, or dropped.
-    if (found.some((f) => !f.file.type.startsWith('image/')))
+    // pictures by paste: a copied document or font is added with its own tab's Add, or dropped. A copied file the
+    // system gives no picture type (a HEIC, at times) is known by its extension, and the importer checks what it holds.
+    if (found.some((f) => !f.file.type.startsWith('image/') && !(f.path && PICTURE_FILE.test(f.path))))
       return { kind: 'problem', message: 'Only images can be pasted into Assets. Add other files with Add, or drop them here.' };
     if (found.some((f) => !f.path && !STAGED_TYPES.has(f.file.type)))
       return {
@@ -65,7 +69,15 @@ export function readAssetsPaste<F extends { type: string; size?: number }>(
       };
     return { kind: 'files', files: found };
   }
-  const text = data.getData('text/plain').trim();
+  // Some apps give a link only as a URI list, whose lines starting with # are comments.
+  const text =
+    data.getData('text/plain').trim() ||
+    data
+      .getData('text/uri-list')
+      .split(/\r?\n/)
+      .filter((l) => !l.startsWith('#'))
+      .join('\n')
+      .trim();
   if (!text) return { kind: 'problem', message: NOTHING };
   const lines = [
     ...new Set(
@@ -91,9 +103,9 @@ export function readAssetsPaste<F extends { type: string; size?: number }>(
   return { kind: 'urls', urls: lines };
 }
 
-/** A whole http(s) address with no space in it: never a sentence that happens to start with one. */
+/** A whole http(s) address, written out, with no space or bracket in it: never a sentence that starts with one. */
 function isWebAddress(line: string): boolean {
-  if (/\s/.test(line) || !URL.canParse(line)) return false;
+  if (!/^https?:\/\//i.test(line) || /[\s<>"]/.test(line) || !URL.canParse(line)) return false;
   const { protocol } = new URL(line);
   return protocol === 'https:' || protocol === 'http:';
 }
@@ -101,13 +113,17 @@ function isWebAddress(line: string): boolean {
 /** Input types whose paste is not text: a paste there is the panel's. */
 const NOT_TEXT = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
 
+/** As much of an element as editsText reads: the DOM's, without needing its types where none are. */
+type Place = { closest?: (selector: string) => { tagName: string; type?: string } | null } | null;
+
 /**
  * Whether a paste aimed at `el` edits text (the search, a name, a description, alt text, any field in a dialog): left
  * to the browser, never taken for Assets.
  */
-export function editsText(el: EventTarget | null): boolean {
-  if (!el || typeof (el as Element).closest !== 'function') return false;
-  const field = (el as Element).closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+export function editsText(el: unknown): boolean {
+  const at = el as Place;
+  if (typeof at?.closest !== 'function') return false;
+  const field = at.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   if (!field) return false;
-  return field.tagName !== 'INPUT' || !NOT_TEXT.has((field as HTMLInputElement).type);
+  return field.tagName !== 'INPUT' || !NOT_TEXT.has(field.type ?? 'text');
 }

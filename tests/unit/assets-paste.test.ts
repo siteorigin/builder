@@ -11,10 +11,10 @@ interface F {
   path?: string;
   size?: number;
 }
-const clip = (o: { files?: F[]; items?: F[]; text?: string }) => ({
+const clip = (o: { files?: F[]; items?: F[]; text?: string; uris?: string }) => ({
   files: o.files ?? [],
   items: (o.items ?? []).map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })),
-  getData: (format: string) => (format === 'text/plain' ? (o.text ?? '') : '')
+  getData: (format: string) => (format === 'text/plain' ? (o.text ?? '') : format === 'text/uri-list' ? (o.uris ?? '') : '')
 });
 const read = (o: Parameters<typeof clip>[0]) => readAssetsPaste(clip(o), (f: F) => f.path ?? '');
 
@@ -37,6 +37,14 @@ describe('a paste into Assets (#4641)', () => {
     });
   });
 
+  it('knows a copied picture the system gives no type by its extension (#4641)', () => {
+    const heic = { type: '', path: '/Users/a/IMG_1.HEIC' };
+    expect(read({ files: [heic] })).toEqual({ kind: 'files', files: [{ file: heic, path: '/Users/a/IMG_1.HEIC' }] });
+    expect(read({ files: [{ type: '', path: '/Users/a/notes.txt' }] })).toMatchObject({ kind: 'problem' });
+    // With no file, a picture of no known type is no picture.
+    expect(read({ files: [{ type: '' }] })).toMatchObject({ kind: 'problem' });
+  });
+
   it('refuses what has no file and is no picture the importer is given, adding nothing', () => {
     expect(read({ files: [{ type: 'image/tiff' }] })).toEqual({ kind: 'problem', message: expect.stringMatching(/Only PNG, JPEG/) });
     expect(read({ items: [{ type: 'application/octet-stream' }] })).toEqual({
@@ -54,6 +62,8 @@ describe('a paste into Assets (#4641)', () => {
       message: expect.stringMatching(/larger than 64 MB/)
     });
     expect(read({ files: [{ type: 'image/png', size: MAX_PASTE_BYTES + 1, path: '/a/big.png' }] })).toMatchObject({ kind: 'files' });
+    expect(read({ files: [{ type: 'image/png', size: MAX_PASTE_BYTES }] })).toMatchObject({ kind: 'files' });
+    expect(read({ files: [{ type: 'image/avif' }] })).toMatchObject({ kind: 'files' });
     expect(read({})).toEqual({ kind: 'problem', message: expect.stringMatching(/no image to paste/) });
     expect(read({ text: '   \n' })).toMatchObject({ kind: 'problem' });
   });
@@ -82,7 +92,15 @@ describe('a paste into Assets (#4641)', () => {
     });
     for (const text of ['hello', 'example.com/a.png', 'https://example.com/a.png and more', 'https://example.com/a.png\nhello'])
       expect(read({ text })).toEqual({ kind: 'problem', message: expect.stringMatching(/Only images, and the web addresses of images/) });
-    for (const text of ['file:///Users/a/b.png', 'ftp://example.com/a.png', 'javascript:alert(1)'])
+    // Only an address written out in full, with nothing around it.
+    for (const text of ['https:example.com/a.png', 'https://example.com/a.png>', '<https://example.com/a.png>'])
+      expect(read({ text })).toMatchObject({ kind: 'problem' });
+    // A link given only as a URI list, its comments left out.
+    expect(read({ uris: '# copied\r\nhttps://example.com/u.png\r\n' })).toEqual({ kind: 'urls', urls: ['https://example.com/u.png'] });
+    // Counted once each, so twenty-one lines naming twenty addresses are taken.
+    const twenty = Array.from({ length: 20 }, (_, i) => `https://example.com/${i}.png`);
+    expect(read({ text: [...twenty, twenty[0]].join('\n') })).toEqual({ kind: 'urls', urls: twenty });
+    for (const text of ['file:///Users/a/b.png', 'ftp://example.com/a.png', 'javascript:alert(1)', 'ws://example.com/a.png'])
       expect(read({ text })).toEqual({ kind: 'problem', message: expect.stringMatching(/starting with https:\/\/ or http:\/\//) });
   });
 });
@@ -104,6 +122,7 @@ describe('a paste that edits text stays the field’s (#4641)', () => {
     expect(editsText(at('input', { type: 'checkbox' }) as never)).toBe(false);
     expect(editsText(at('button') as never)).toBe(false);
     expect(editsText(at('div', { contenteditable: 'false' }) as never)).toBe(false);
+    expect(editsText(at('select') as never)).toBe(true);
     expect(editsText(null)).toBe(false);
   });
 });

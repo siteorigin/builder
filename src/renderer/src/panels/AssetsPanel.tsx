@@ -1618,6 +1618,16 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   );
   /** This render's addImages, for a paste whose download began renders ago. */
   const addImagesNow = useRef<typeof addImages>(async () => false);
+  /**
+   * This render's paste handler. A paste is taken where the focus is, not where the event is aimed: with text still
+   * selected elsewhere on the page, Chromium aims it at that text, though the focus (and the author) is on Assets.
+   */
+  const pasteNow = useRef<(e: ClipboardEvent) => void>(() => {});
+  useEffect(() => {
+    const on = (e: ClipboardEvent) => pasteNow.current(e);
+    document.addEventListener('paste', on);
+    return () => document.removeEventListener('paste', on);
+  }, []);
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -1812,7 +1822,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * Import through the app's picker (no paths) or dropped files, and say exactly what arrived. HEIC photos, large
    * photos and files that can't be added are shown in the import review first (see reviewImport).
    */
-  const importFiles = async (paths?: string[], only?: AssetRecord['kind']) => {
+  const importFiles = async (paths?: string[], only?: AssetRecord['kind'], pasted = false) => {
+    // A paste still downloading holds every import of the panel's (#4641): it goes on to one of its own.
+    if (pasting.current && !pasted) {
+      toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
+      return { ids: [] as string[], added: [] as string[], failed: false, reviewed: false, chosen: 0 };
+    }
     const before = new Set(Object.keys(getState().snapshot?.state.assets.assets ?? {}));
     setImporting(true);
     try {
@@ -1879,7 +1894,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    */
   const addImages = async (paths?: string[], only?: AssetRecord['kind'], pasted = false): Promise<boolean> => {
     // A paste still downloading holds the panel's import, as one running does (#4641).
-    if (importing || (pasting.current && !pasted)) return false;
+    if (importing || (pasting.current && !pasted)) {
+      if (pasting.current) toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
+      return false;
+    }
     const wasEmpty = assets.length === 0;
     const session = replaceSession.current;
     const run = ++importRun.current;
@@ -1887,7 +1905,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const opening = getState().snapshot?.workspaceKey;
     // The chooser offers pictures, as every kind's Add offers its own kind (and only pictures come in while choosing a
     // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
-    const { ids, added, reviewed, chosen } = await importFiles(paths, only ?? (replacing || !paths ? 'image' : undefined));
+    const { ids, added, reviewed, chosen } = await importFiles(paths, only ?? (replacing || !paths ? 'image' : undefined), pasted);
     if (replacing && replaceSession.current === session) {
       // A file that was already here is a candidate too: the search, series and group make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
@@ -2389,8 +2407,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * is done with it. A paste in a text field (the search, a name, alt text) is the field's, and one in a dialog is the
    * dialog's.
    */
-  const onPaste = (e: React.ClipboardEvent<HTMLElement>) => {
-    if (e.defaultPrevented || !(e.target instanceof Node) || !e.currentTarget.contains(e.target) || editsText(e.target)) return;
+  pasteNow.current = (e: ClipboardEvent) => {
+    // Only with the focus on the library itself (never a hosted source's, a dialog's or a text field's).
+    const at = document.activeElement;
+    if (e.defaultPrevented || !e.clipboardData || !at?.closest('[data-assets-paste]') || editsText(at) || editsText(e.target)) return;
     e.preventDefault();
     const snapNow = getState().snapshot;
     if (!snapNow || getState().leaving) return;
@@ -2428,8 +2448,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           // Each is at most MAX_PASTE_BYTES: readAssetsPaste refused a larger one before its bytes were read.
           const pictures = await Promise.all(
             pathless.map(async ({ file }) => ({ type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) }))
-          );
-          if (!here()) return;
+          ).catch((err: Error) => {
+            if (here()) toast(`The pasted image couldn’t be read: ${err.message}`, 'error');
+            return null;
+          });
+          if (!pictures || !here()) return;
           const r = await api.project
             .stagePastedImages(pictures, 'assets')
             .catch((err: Error) => ({ ok: false as const, message: `The pasted image couldn’t be added: ${err.message}` }));
@@ -2453,6 +2476,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         );
       }
       if (!paths.length) return;
+      // A dialog opened meanwhile (Import from URL, say) keeps its place: no review is shown over it.
+      if (document.querySelector('[role="dialog"]'))
+        return toast('The pasted images were not added because a dialog is open. Paste them again once it is closed.', 'info');
       // The import says from here on what it is doing.
       handedOff = true;
       setAdding(false);
@@ -3912,7 +3938,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const switchable = !remoteShell && browsing && !choosing && !picking;
   const hosted = switchable && shownSource !== PROJECT_SOURCE ? (mediaHosts.connections?.find((c) => c.id === shownSource) ?? null) : null;
   /** What takes a paste: the library's head and body, never a hosted source's. */
-  const pasteProps = hosted ? {} : { 'data-assets-paste': '', onPaste };
+  const pasteProps = hosted ? {} : { 'data-assets-paste': '' };
   const imagesView = (
     <>
       {tools}
