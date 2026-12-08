@@ -33,11 +33,12 @@ type Report = {
   page?: { x: number; y: number };
   target?: { desc: { ctx: string; node: string }; x: number; y: number } | null;
   at?: number;
+  client?: { x: number; y: number };
   gone?: true;
 };
 const stamped = async () => (await page.evaluate(`window.seen.filter((m) => m.type === 'cursor').map((m) => m.payload)`)) as Report[];
-/** The reports, without when each move was made (which the stamp test reads). */
-const reports = async () => (await stamped()).map(({ at: _at, ...r }) => r);
+/** The reports, without when each move was made (which the stamp test reads) or where in the frame's window (#4646). */
+const reports = async () => (await stamped()).map(({ at: _at, client: _client, ...r }) => r);
 const clear = () => page.evaluate(`window.seen.length = 0`);
 const settle = () => new Promise((r) => setTimeout(r, CURSOR_INTERVAL_MS * 3));
 
@@ -92,6 +93,8 @@ describe.skipIf(!browserInstalled)('the author’s pointer the preview reports (
       .toEqual([
         { page: { x: 0.25, y: 0.1 }, target: { desc: expect.objectContaining({ ctx: 'page:home', node: 'one' }), x: 0.25, y: 0.25 } }
       ]);
+    // Where it is in the frame's window too, for the editor to put its own cursor chat beside it (#4646).
+    expect((await stamped()).at(-1)?.client).toEqual({ x: 175, y: 150 });
     // Over no element the editor names: the page's point alone.
     await clear();
     await frame.evaluate(`window.scrollTo(0, 1000)`);

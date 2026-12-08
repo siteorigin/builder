@@ -121,6 +121,12 @@ export const CURSOR_BACKLOG_BYTES = 64 * 1024;
  * far less (live-messages.test.ts), so one this large is refused, without ending the sender's connection.
  */
 export const MAX_CURSOR_BYTES = 8 * 1024;
+/**
+ * Cursor chat (#4646): the most a remark typed beside a pointer may hold (UTF-16 code units, as an input's maxLength
+ * counts them), and how long one sent with Enter stays beside the pointer before it goes, unless another is started.
+ */
+export const MAX_CURSOR_CHAT_CHARS = 160;
+export const CURSOR_CHAT_LINGER_MS = 5_000;
 /** A human-readable message carried by an error or a status, shown to a person. */
 export const MAX_MESSAGE_LENGTH = 500;
 

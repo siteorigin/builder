@@ -46,12 +46,16 @@ export function cursorAt(target, clientX, clientY) {
   return { page, target: x === null || y === null ? null : { desc: at.desc, x, y } };
 }
 
-/** `movedAt`: when the pointer moved, on the clock the editor's own events use, so it can drop a move made before it saw the pointer leave. */
+/**
+ * `movedAt`: when the pointer moved, on the clock the editor's own events use, so it can drop a move made before it saw
+ * the pointer leave. `client` is where it is in the frame's window, for the editor to put this author's own cursor chat
+ * beside it (#4646).
+ */
 function report(target, clientX, clientY, movedAt) {
   const at = cursorAt(target, clientX, clientY);
   if (!at) return;
   sentAt = performance.now();
-  send('cursor', { ...at, at: movedAt });
+  send('cursor', { ...at, at: movedAt, client: { x: clientX, y: clientY } });
 }
 
 function flush() {

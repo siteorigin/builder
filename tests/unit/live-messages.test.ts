@@ -13,11 +13,13 @@ import {
   type Presence
 } from '@shared/live/messages';
 import { toBase64Url } from '@shared/live/crypto';
+import { cleanChatText } from '@shared/live/chat';
 import { canCall } from '@shared/live/roles';
 import {
   GUEST_FRAME_HEADROOM_BYTES,
   LIVE_PROTOCOL_VERSION,
   MAX_CURSOR_BYTES,
+  MAX_CURSOR_CHAT_CHARS,
   MAX_FRAME_BYTES,
   MAX_HOST_GRACE_MS,
   PREVIEW_CHUNK_BYTES,
@@ -84,6 +86,7 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'activity:edit', guestId, target: null },
     { type: 'cursor:update', cursor },
     { type: 'cursor:update', cursor: { previewPath: '/', page: { x: 1, y: 0 }, target: null } },
+    { type: 'cursor:update', cursor: { ...cursor, chat: { text: 'Bigger heading here?', typing: true } } },
     { type: 'cursor:update', cursor: null }
   ],
   'relay-to-host': [
@@ -519,6 +522,48 @@ describe('refused frames', () => {
       code: 'UNKNOWN_TYPE'
     });
     expect(refused('relay-to-host', { type: 'cursor:update', cursor })).toMatchObject({ code: 'UNKNOWN_TYPE' });
+  });
+
+  it('carry a cursor chat remark of at most 160 code units, with no control characters, beside the pointer (#4646)', () => {
+    const say = (chat: unknown) => ({ type: 'cursor:update', cursor: { ...cursor, chat } });
+    for (const chat of [
+      { text: '', typing: true },
+      { text: 'This one?', typing: false },
+      { text: 'é'.repeat(MAX_CURSOR_CHAT_CHARS), typing: true },
+      { text: '👋'.repeat(MAX_CURSOR_CHAT_CHARS / 2), typing: false }
+    ])
+      expect(parseFrame('guest-to-relay', json(say(chat))), chat.text).toMatchObject({ ok: true });
+    expect(
+      parseFrame(
+        'relay-to-host',
+        json({ type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor: say({ text: 'Hi', typing: false }).cursor })
+      )
+    ).toMatchObject({ ok: true });
+    expect(refused('guest-to-relay', say({ text: 'x'.repeat(MAX_CURSOR_CHAT_CHARS + 1), typing: true }))).toMatchObject({
+      code: 'INVALID',
+      path: 'cursor.chat.text'
+    });
+    for (const text of ['two\nlines', 'tab\there', 'bell\u0007', 'del\u007f', 'c1\u0085', 'turned \u202Eabc', 'isolate \u2066x\u2069'])
+      expect(refused('host-to-relay', say({ text, typing: true })), JSON.stringify(text)).toMatchObject({
+        code: 'INVALID',
+        path: 'cursor.chat.text'
+      });
+    expect(refused('guest-to-relay', say({ text: 'Hi' }))).toMatchObject({ code: 'INVALID', path: 'cursor.chat.typing' });
+    expect(refused('guest-to-relay', say({ text: 'Hi', typing: false, at: 1 }))).toMatchObject({ code: 'INVALID' });
+    expect(refused('guest-to-relay', say(null))).toMatchObject({ code: 'INVALID', path: 'cursor.chat' });
+    // The largest remark leaves a cursor far under what the relay passes on.
+    const largest = { ...cursor, chat: { text: '\\'.repeat(MAX_CURSOR_CHAT_CHARS), typing: true } };
+    expect(utf8Length(JSON.stringify(largest))).toBeLessThan(MAX_CURSOR_BYTES / 4);
+  });
+
+  it('clean a cursor chat remark as it is typed: control and direction marks out, cut at 160 code units whole (#4646)', () => {
+    expect(cleanChatText('a\nb\tc\u0000d\u202Ee\u2068f')).toBe('abcdef');
+    expect(cleanChatText('Keep “quotes”, émojis 👋 and spaces  ')).toBe('Keep “quotes”, émojis 👋 and spaces  ');
+    expect(cleanChatText('x'.repeat(200))).toBe('x'.repeat(MAX_CURSOR_CHAT_CHARS));
+    // A character written with two code units that would be cut in half is left out whole.
+    const cut = cleanChatText('x'.repeat(MAX_CURSOR_CHAT_CHARS - 1) + '👋');
+    expect(cut).toBe('x'.repeat(MAX_CURSOR_CHAT_CHARS - 1));
+    expect(cleanChatText('\u0001'.repeat(50) + 'y'.repeat(MAX_CURSOR_CHAT_CHARS))).toBe('y'.repeat(MAX_CURSOR_CHAT_CHARS));
   });
 
   it('never show a guest anyone still waiting', () => {
