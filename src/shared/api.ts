@@ -3788,6 +3788,8 @@ export interface BuilderApi {
     gitRuntime(): Promise<GitRuntimeInfo>;
     /** Whether saved credentials are encrypted with a key the operating system keeps, off until turned on here (#3200). */
     credentialProtection(): Promise<CredentialProtection>;
+    /** The address `SITEORIGIN_LIVE_RELAY_URL` sets for the live session relay, as written, or null when it is unset or blank. It wins over `liveRelayUrl`, so Settings says so. */
+    liveRelayEnv(): Promise<string | null>;
     /** Encrypt every saved credential, or keep them as plain files again: how they are kept after, and why when it did not work. */
     setCredentialProtection(on: boolean): Promise<CredentialProtection & { failed?: string }>;
     openExternal(url: string): Promise<void>;

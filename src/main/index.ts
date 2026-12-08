@@ -170,6 +170,7 @@ import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
+import { RELAY_URL_ENV } from '@shared/live/relay-url';
 import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
@@ -1740,6 +1741,7 @@ function registerIpc() {
   });
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
+  handle('app:liveRelayEnv', () => process.env[RELAY_URL_ENV]?.trim() || null);
   handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
   // On-device dictation (#4535), from Settings › Dictation and, later, the chat's microphone.
   handle('dictation:status', () => dictation().status());
