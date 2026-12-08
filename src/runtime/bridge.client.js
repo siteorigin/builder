@@ -176,6 +176,12 @@ style.textContent =
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
   ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-line] > span:not(#so-editor) { animation: none !important; }' +
   ' html[data-so-editing] [data-appear-state] [data-so-line]:not(#so-editor) { clip-path: none !important; }' +
+  // Edit holds parallax at rest (generator/parallax.ts): a framed picture keeps the crop its author set however the canvas
+  // is scrolled, and a box paints its own background picture again, with no layer standing in for it. A replayed
+  // entrance still plays on the picture.
+  ' html[data-so-editing] .so-px-frame > picture > img:not([data-so-replay]):not(#so-editor) { animation: none !important; }' +
+  ' html[data-so-editing] .so-px-layer:not(#so-editor) { display: none !important; }' +
+  ' html[data-so-editing] .so-px:not(#so-editor) { --so-px-hide: initial !important; }' +
   // An entrance the Inspector replays (startReplay), in Edit and Preview alike: the site's keyframes and timing
   // (generator/appear.ts, at the site's speed and with a lift's direction) under names of the editor's own, only on
   // screens without reduced motion. The fade's backwards fill holds each staggered or waiting item out of sight until its turn.
