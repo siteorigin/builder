@@ -21,7 +21,7 @@ import {
 import { extname, join, posix, relative, sep } from 'node:path';
 import { stampOf, statTrusted } from '@shared/file-stamp';
 import { languageDirection } from '@shared/languages';
-import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
+import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
   PREVIEW_COMPONENT_STYLES,
@@ -367,6 +367,77 @@ type Middleware = (
 type ModuleGraph = { idToModuleMap?: Map<string, object>; invalidateModule(mod: object): void };
 /** Vite's own resolution, from a plugin's resolveId. */
 type Resolve = (id: string, importer?: string, options?: object) => Promise<{ id: string } | null>;
+/** Vite's client as SvelteKit puts it in its own error page in development (kit's static_error_page). */
+const VITE_CLIENT_TAG = '<script type="module" src="/@vite/client"></script>';
+const OVERLAY_WATCH_TAG = `<script>${VITE_OVERLAY_WATCH_JS}</script>`;
+/** What watchErrorPages uses of Node's response. */
+type ErrorPageResponse = {
+  statusCode?: number;
+  getHeader(name: string): unknown;
+  removeHeader(name: string): void;
+  writeHead(...args: unknown[]): unknown;
+  write(...args: unknown[]): unknown;
+  end(...args: unknown[]): unknown;
+  flushHeaders(): unknown;
+};
+
+/**
+ * SvelteKit's own error page, the one it answers with when a page or the site's layout cannot even be loaded (kit's
+ * static_error_page, before the site's server hook runs or after), has no layout to carry the watch for Vite's overlay
+ * that the site's pages do (VITE_OVERLAY_WATCH_JS, #4509), and is made from src/error.html, which the preview cannot
+ * swap for a variant: it is given the watch here, ahead of Vite's client. The status line waits for the body's first
+ * piece, the only one looked at (SvelteKit's page is one), and every other answer goes on exactly as it is written.
+ */
+export function watchErrorPages(req: { method?: string }, res: ErrorPageResponse, next: () => void): void {
+  if (req.method !== 'GET') return next();
+  const { writeHead, write, end, flushHeaders } = res;
+  let head: unknown[] | null = null;
+  let seen = false;
+  /** The status line held back goes out as it was given, and from now on everything passes straight through. */
+  const release = () => {
+    seen = true;
+    if (head) writeHead.apply(res, head);
+    head = null;
+  };
+  const first = (chunk: unknown) => {
+    if (seen) return chunk;
+    // Given to writeHead alone, as SvelteKit gives it, or set on the response and sent with the body.
+    const status = head ? (head.length === 1 ? Number(head[0]) : 0) : (res.statusCode ?? 0);
+    let out = chunk;
+    if (
+      status >= 400 &&
+      chunk instanceof Uint8Array &&
+      String(res.getHeader('content-type') ?? '').startsWith('text/html') &&
+      !res.getHeader('content-encoding')
+    ) {
+      // Looked at and put together as bytes: a character split across this piece and the next stays whole.
+      const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      const at = bytes.indexOf(VITE_CLIENT_TAG);
+      if (at >= 0 && !bytes.includes('__siteoriginBuildError')) {
+        out = Buffer.concat([bytes.subarray(0, at), Buffer.from(OVERLAY_WATCH_TAG), bytes.subarray(at)]);
+        res.removeHeader('content-length');
+      }
+    }
+    release();
+    return out;
+  };
+  // Left in place, never put back: a middleware below that wraps these in turn keeps its own.
+  Object.assign(res, {
+    writeHead: (...args: unknown[]) => {
+      if (seen) writeHead.apply(res, args);
+      else head = args;
+      return res;
+    },
+    write: (chunk: unknown, ...rest: unknown[]) => write.call(res, first(chunk), ...rest),
+    end: (chunk?: unknown, ...rest: unknown[]) => end.call(res, first(chunk), ...rest),
+    flushHeaders: () => {
+      release();
+      return flushHeaders.call(res);
+    }
+  });
+  next();
+}
+
 type PreviewServer = {
   middlewares: { use(fn: Middleware): unknown };
   transformIndexHtml(url: string, html: string): Promise<string>;
@@ -541,6 +612,8 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       };
       /** Modules already dropped: a key is never used again, so they are never looked at twice. */
       const forgotten = new WeakSet<object>();
+      // Ahead of SvelteKit's pages, to see its own error page as it is written (#4509).
+      server.middlewares.use(watchErrorPages as unknown as Middleware);
       // Registered ahead of Vite's own middleware and SvelteKit's pages: the address is never a page of the site.
       server.middlewares.use((req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') {

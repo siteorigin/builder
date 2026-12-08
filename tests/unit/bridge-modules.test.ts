@@ -38,7 +38,8 @@ const STARTUP = [
   'installReplay',
   'installCommands',
   'installPageWatch',
-  'installReporting'
+  'installReporting',
+  'installViteOverlay'
 ];
 
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);

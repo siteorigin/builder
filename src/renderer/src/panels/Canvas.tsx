@@ -246,6 +246,7 @@ import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useEditorDirection } from '../lib/i18n';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { usePreviewLiveness } from './canvas/usePreviewLiveness';
+import { createBuildErrorRecovery, type BuildErrorRecovery, type BuildErrorWhere } from '../lib/build-error-recovery';
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder, takePageShield } from './canvas/reorder';
@@ -1347,6 +1348,9 @@ export function Canvas() {
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
+        // A build error stands on this page: its loads are build recovery's, within its cap (#4509).
+        const target = recovering() ? recoveryTarget() : null;
+        if (target && samePath(route, targetRoute(target))) return;
         frameLoadFailed.current = false;
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
@@ -1356,6 +1360,104 @@ export function Canvas() {
       }
     })();
   };
+  /**
+   * The way back from a build error on the page (#4509, lib/build-error-recovery): Vite's overlay, or an update that
+   * failed to compile. `buildIssue` is the problem shown for it; while it is the canvas's problem, the preview is asked
+   * now and then whether the page can be served, and the page is loaded again (as Try again does) once it can.
+   */
+  const buildIssue = useRef<string | null>(null);
+  /** Where the page with the build error is (lib/build-error-recovery). */
+  const buildWhere = useRef<BuildErrorWhere>('frame');
+  const recoveryHooks = useRef({ probe: async () => false, reload: () => {} });
+  const buildRecovery = useRef<BuildErrorRecovery | null>(null);
+  buildRecovery.current ??= createBuildErrorRecovery({
+    probe: () => recoveryHooks.current.probe(),
+    reload: () => recoveryHooks.current.reload()
+  });
+  /** Whether the problem shown is the build error recovery is for, in a frame recovery can load again. */
+  const recovering = () => {
+    const s = getState();
+    return !!buildIssue.current && s.previewIssue === buildIssue.current && !showsStudio() && !isRemoteShell(s);
+  };
+  /**
+   * The page build recovery asks about and loads again: in Edit, the editor's page; in Preview, the page's own address
+   * when it is known (named by the page, or where the frame's page said it was ready), never the address the frame last
+   * named for an error that may be another page's, nor one other than a page the editor asked for and is opening.
+   */
+  const recoveryTarget = (): string | null => {
+    const s = getState();
+    if (!s.snapshot) return null;
+    // A layout with no entry to show has no route of its own: the page behind it is the frame's.
+    if (s.mode !== 'preview') return shownView(s.snapshot.state, s.pageId, s.templateMode)?.route ?? frameAt.current;
+    const where = buildWhere.current;
+    const at = typeof where === 'object' ? where.address : where === 'frame' && s.frameReady ? frameAt.current : null;
+    const asked = nav.current.request?.path;
+    return at && (!asked || samePath(targetRoute(at), asked)) ? at : null;
+  };
+  /** A target's route as the project spells it: its path, unescaped as the bridge reads one ("/お問い合わせ/"). */
+  const targetRoute = (at: string) => {
+    const path = addressPath(at);
+    try {
+      return decodeURI(path);
+    } catch {
+      return path;
+    }
+  };
+  /** What the last question was about: a page loads again only when it is the one the preview said it can serve. */
+  const recoveryAsked = useRef<string | null>(null);
+  recoveryHooks.current = {
+    probe: async () => {
+      const s = getState();
+      recoveryAsked.current = null;
+      if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
+      const target = recoveryTarget();
+      if (!target) return false;
+      const ready = (await api.project.previewRouteReady(targetRoute(target), s.snapshot.revision).catch(() => false)) === true;
+      if (ready) recoveryAsked.current = target;
+      return ready;
+    },
+    reload: () => {
+      // Try again or Revert is loading the page already.
+      if (!recovering() || retrying || reverting) return;
+      const s = getState();
+      const target = recoveryTarget();
+      if (!target || target !== recoveryAsked.current) return;
+      const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
+      const frame = frameRef.current;
+      // A visitor previewing an address of their own is shown it again, in place: a new frame would open the editor's
+      // page. Without its fragment, so the address is loaded again rather than scrolled to (#4511 keeps the place).
+      if (s.mode === 'preview' && frame && s.runtime.state === 'ready' && !(shown && target === shown)) {
+        reloadingFrame(scrollMemory.current, session);
+        frame.src = s.runtime.url + target.split('#')[0];
+        return;
+      }
+      reloadFrame();
+    }
+  };
+  // The problem shown is no longer the build error (the page works again, another page is shown, another problem took
+  // its place): the asking ends.
+  useEffect(() => {
+    if (frameError !== null && frameError === buildIssue.current) return;
+    buildIssue.current = null;
+    buildRecovery.current!.stop();
+  }, [frameError]);
+  // A change saved (an edit, Undo, a file changed outside the app and taken in) may be the fix: asked about again soon.
+  useEffect(() => buildRecovery.current!.nudge(), [snapshot?.revision]);
+  // So may the window coming back to the front, after the file was fixed in another program.
+  useEffect(() => {
+    const recovery = buildRecovery.current!;
+    const onFocus = () => recovery.nudge();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') recovery.nudge();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      recovery.stop();
+    };
+  }, []);
   useEffect(
     () =>
       api.on('preview:load-failed', ({ url: failedUrl, frame: failedFrame }) => {
@@ -1926,6 +2028,9 @@ export function Canvas() {
     view,
     arrivals,
     assetDrag,
+    buildIssue,
+    buildWhere,
+    buildRecovery,
     errorAt,
     frameApplied,
     frameAt,
@@ -4451,8 +4556,9 @@ export function Canvas() {
       : null;
   const sourceOffered = cause?.definitionId && snapshot?.state.components[cause.definitionId] ? cause.definitionId : null;
   /** What went wrong, under the bar's own words, naming the component it was put down to (#1526). */
+  // A build error is named before the page has said it is ready too (#4509): its overlay may be all that arrived.
   const issueDetail =
-    cause && frameReady && !slowPage
+    cause && (frameReady || cause.message === buildIssue.current) && !slowPage
       ? sourceOffered
         ? `${snapshot!.state.components[sourceOffered].name}: ${cause.message}`
         : cause.message

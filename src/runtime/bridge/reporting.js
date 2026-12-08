@@ -26,7 +26,7 @@ let renderErrorsAt = '';
 /** The most notes reported for one page: a list whose every item throws its own message says enough by then. */
 const RENDER_ERRORS_MAX = 50;
 /** A note an isolated component preview said with its `ready` (see reportRenderErrors). */
-const RENDER_ERRORS_TOLD = 'ready';
+export const RENDER_ERRORS_TOLD = 'ready';
 let renderErrorsReady = false;
 let renderErrorsQueued = false;
 export const errors = [];
@@ -35,17 +35,30 @@ export const errors = [];
  * A page error, with where it came from so the editor can name the component that threw (#738): the stack, the
  * file it was thrown in, and the change the page had been told of when it happened.
  */
+/** Whether the page is being left: set as the browser starts loading another in its place. */
+let leaving = false;
+let stayed = 0;
 export function reportError(message, stack, file, build = false) {
   send('runtimeError', {
-    message,
+    // Bounded, so a build error's whole source in its message never takes the report past what the editor reads.
+    message: String(message).slice(0, 4000),
     ...(typeof stack === 'string' && stack ? { stack: stack.slice(0, 4000) } : {}),
     ...(typeof file === 'string' && file ? { file: file.slice(0, 500) } : {}),
     ...(build ? { build: true } : {}),
+    // Heard as the page is being left for another (#4509): Vite tells every page of the error loading the next one, and
+    // it is the next page's, wherever that is.
+    ...(build && leaving ? { unplaced: true } : {}),
     revision: bridge.revision
   });
 }
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installReporting() {
+  window.addEventListener('beforeunload', () => {
+    leaving = true;
+    // Still here a while on: the load was no page (a download, an empty answer), and this page is the one still shown.
+    clearTimeout(stayed);
+    stayed = setTimeout(() => (leaving = false), 10000);
+  });
   window.addEventListener('error', (e) => {
     errors.push(String(e.message));
     reportError(String(e.message), e.error && e.error.stack, e.filename);
