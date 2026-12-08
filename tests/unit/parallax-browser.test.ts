@@ -412,6 +412,15 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
 
       await mode('edit');
       await resting();
+      // An entrance the Inspector replays still plays on the held picture.
+      const replayed = await frame.evaluate<string>(`(() => {
+        const img = document.querySelector('.so-img-frame img');
+        img.setAttribute('data-so-replay', 'settle');
+        const name = getComputedStyle(img).animationName;
+        img.removeAttribute('data-so-replay');
+        return name;
+      })()`);
+      expect(replayed).toContain('so-replay-settle');
       for (const [name, read, shift] of [
         ['picture', READ_PIC, 0.06],
         ['band', READ_BAND, 0.03]
