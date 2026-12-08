@@ -199,31 +199,53 @@ describe('import boundaries', () => {
     const violations = check([
       {
         path: 'src/renderer/src/App.tsx',
-        content: "import { tree } from '@engine/tree';\nimport type { Kit } from '../../agent/kit';\nimport sql from '@engine/sql?raw';\n"
+        content: [
+          "import { tree } from '@engine/tree';",
+          "import type { Kit } from '../../agent/kit';",
+          "import sql from '@engine/sql?raw';",
+          "import jobUrl from '@engine/job?worker&url';",
+          "const queries = import.meta.glob('../../engine/q-*.ts', { query: '?raw', import: 'default' });",
+          "import { adapt } from '../../../lib/adapter.js';",
+          "import { dir } from '@engine/dir';",
+          ''
+        ].join('\n')
       },
       { path: 'src/engine/tree.ts', content: "import { walk } from './walk';\nexport const tree = walk;\n" },
+      // A cycle back to tree.ts is walked once.
       {
         path: 'src/engine/walk.ts',
-        content: "import { readFileSync } from 'node:fs';\nimport { x } from '../pipeline/x';\nexport const walk = 1;\n"
+        content:
+          "import { readFileSync } from 'node:fs';\nimport { x } from '../pipeline/x';\nimport { tree } from './tree';\nexport const walk = 1;\n"
       },
       { path: 'src/pipeline/x.ts', content: "import type { Win } from '../main/win';\nexport { y } from '../main/y';\n" },
+      // Bundled as a worker: its code runs in the editor.
+      { path: 'src/engine/job.ts', content: "import { parentPort } from 'node:worker_threads';\n" },
+      // A module outside src/ is walked too.
+      { path: 'lib/adapter.ts', content: "import { spawn } from 'node:child_process';\nexport const adapt = 1;\n" },
+      { path: 'src/engine/dir/index.mts', content: "import os from 'node:os';\nexport const dir = 1;\n" },
       // Loaded only as a type or as text: never run in the editor.
       { path: 'src/agent/kit.ts', content: "import { app } from 'electron';\n" },
       { path: 'src/engine/sql.ts', content: "import fs from 'node:fs';\n" },
+      { path: 'src/engine/q-one.ts', content: "import fs from 'node:fs';\n" },
       // Not reached from the editor.
       { path: 'src/engine/server.ts', content: "import fs from 'node:fs';\n" },
       { path: 'src/main/y.ts', content: "import fs from 'node:fs';\nexport const y = 1;\n" }
     ]);
-    expect(edges(violations)).toEqual([
-      ['src/engine/walk.ts', 1, 'src/renderer -> node'],
-      ['src/pipeline/x.ts', 2, 'src/renderer -> src/main']
-    ]);
-    expect(violations[0].message).toBe(
+    expect(edges(violations).sort()).toEqual(
+      [
+        ['src/engine/walk.ts', 1, 'src/renderer -> node'],
+        ['src/pipeline/x.ts', 2, 'src/renderer -> src/main'],
+        ['src/engine/job.ts', 1, 'src/renderer -> node'],
+        ['lib/adapter.ts', 1, 'src/renderer -> node'],
+        ['src/engine/dir/index.mts', 1, 'src/renderer -> node']
+      ].sort()
+    );
+    expect(violations.find((v) => v.file === 'src/engine/walk.ts')?.message).toContain(
       "forbidden import edge src/renderer -> node, reached at run time through src/renderer/src/App.tsx -> src/engine/tree.ts -> src/engine/walk.ts: 'node:fs' is a Node built-in"
     );
   });
 
-  it('reports the files an import.meta.glob matches and the module a worker URL names', () => {
+  it('reports the files an import.meta.glob matches, less those it excludes, and the module a worker starts from', () => {
     const violations = check([
       { path: 'src/main/index.ts', content: 'export {};\n' },
       { path: 'src/renderer/src/index.ts', content: 'export {};\n' },
@@ -231,16 +253,16 @@ describe('import boundaries', () => {
         path: 'src/renderer/src/lib/load.ts',
         content: [
           "const all = import.meta.glob(['../../../*/index.ts', '!../../../main/*'], { eager: true });",
-          "const own = import.meta.glob('../*.ts');",
+          "const deep = import.meta.glob('../../../**/index.ts');",
           "const pages = import.meta.glob('../../../ma?n/*.{tsx,ts}');",
           "const worker = new Worker(new URL('../../../main/job.ts', import.meta.url), { type: 'module' });",
-          "const page = new URL('../../../main/page.html', 'https://example.com/');",
+          "const file = new URL('../../../main/page.ts', import.meta.url);",
           ''
         ].join('\n')
       }
     ]);
     expect(edges(violations)).toEqual([
-      ['src/renderer/src/lib/load.ts', 1, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 2, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main']
     ]);

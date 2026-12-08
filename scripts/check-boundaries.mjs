@@ -32,10 +32,16 @@ import ts from 'typescript';
 import { listFiles, readAliases } from './check-policy.mjs';
 
 const CODE = /\.(?:[cm]?[jt]sx?|svelte)$/;
-/** What a path may name when it leaves out its extension or names a folder. */
-const RESOLVE = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
-/** Imports Vite loads as text or an address rather than as code, so nothing they import runs. */
-const ASSET_QUERY = /[?&](?:raw|url|inline)(?:&|$)/;
+const DECLARATION = /\.d\.[cm]?ts$/;
+/** The extensions a path that leaves its own out may name, also after `/index` for a folder. */
+const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.svelte'];
+/** The TypeScript source a `.js`-style specifier names (TypeScript's and Vite's own rule). */
+const JS_TO_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
+/**
+ * Whether a query has Vite load the module as text or an address rather than as code, so nothing it imports runs. A
+ * worker's address (`?worker&url`) is code all the same: Vite bundles the worker.
+ */
+const loadsNoCode = (query) => /[?&](?:raw|url|inline)(?:&|$)/.test(query) && !/[?&](?:shared)?worker(?:&|$)/.test(query);
 
 /**
  * The layers the rule covers, each with what it may not import. `only`: the one folder repository modules may come
@@ -151,21 +157,30 @@ function repositoryPath(from, bare, aliases) {
  * `[{ kind: 'electron' }]` or `[{ kind: 'package' }]`. A path is the file it resolves to when there is one.
  */
 function classify(from, { specifier, glob }, aliases, files) {
-  // A glob's `?` matches a character; Vite takes its query from the options instead.
-  const bare = glob ? specifier : specifier.replace(/[?#].*$/, '');
-  const path = repositoryPath(from, bare, aliases);
-  if (path !== undefined) {
-    if (glob) {
-      const test = globMatch(path);
-      return [...files].filter((f) => test.test(f)).map((f) => ({ kind: 'path', path: f }));
-    }
-    const stem = path.replace(/\.(?:[cm]?js|jsx)$/, '');
-    const file = RESOLVE.map((e) => path + e).find((f) => files.has(f)) ?? RESOLVE.map((e) => stem + e).find((f) => files.has(f));
-    return [{ kind: 'path', path: file ?? path }];
+  if (glob) {
+    // A glob's `?` matches a character; Vite takes its query from the options instead.
+    const tests = (patterns) =>
+      patterns.map((p) => repositoryPath(from, p, aliases)).flatMap((p) => (p === undefined ? [] : [globMatch(p)]));
+    const include = tests(glob.include);
+    const exclude = tests(glob.exclude);
+    return [...files]
+      .filter((f) => include.some((t) => t.test(f)) && !exclude.some((t) => t.test(f)))
+      .map((f) => ({ kind: 'path', path: f }));
   }
+  const bare = specifier.replace(/[?#].*$/, '');
+  const path = repositoryPath(from, bare, aliases);
+  if (path !== undefined) return [{ kind: 'path', path: resolveFile(path, files) ?? path }];
   if (bare === 'electron' || bare.startsWith('electron/')) return [{ kind: 'electron' }];
   if (isBuiltin(bare)) return [{ kind: 'node' }];
   return [{ kind: 'package' }];
+}
+
+/** The file a repository path names: itself, its TypeScript source, the path with an extension, or a folder's index. */
+function resolveFile(path, files) {
+  if (files.has(path)) return path;
+  const ext = /\.[cm]?jsx?$/.exec(path)?.[0];
+  const sources = (JS_TO_TS[ext] ?? []).map((to) => path.slice(0, -ext.length) + to);
+  return [...sources, ...EXTENSIONS.map((e) => path + e), ...EXTENSIONS.map((e) => `${path}/index${e}`)].find((f) => files.has(f));
 }
 
 /** The script blocks of a Svelte component, as `{ code, offset }`, from Svelte's own parser. */
@@ -177,10 +192,10 @@ function svelteScripts(path, text) {
 }
 
 /**
- * The specifiers a file imports: `[{ specifier, line, typeOnly, glob }]`. Imports and re-exports (types too),
- * `import x = require()`, `import()` as a call or in a type, `require()`, `import.meta.glob` patterns, and the
- * `new URL('…', import.meta.url)` a worker is started from. `typeOnly` marks an import nothing of which is loaded at
- * run time.
+ * The specifiers a file imports: `[{ specifier, line, typeOnly, noCode, glob }]`. Imports and re-exports (types too),
+ * `import x = require()`, `import()` as a call or in a type, `require()`, `import.meta.glob` calls (`glob`: their
+ * `include` and `!`-negated `exclude` patterns), and the `new URL('…', import.meta.url)` a worker is started from.
+ * `typeOnly` marks an import nothing of which is loaded at run time; `noCode` one Vite loads as text or an address.
  */
 export function importsOf(path, text) {
   const chunks = path.endsWith('.svelte') ? svelteScripts(path, text) : [{ code: text, offset: 0 }];
@@ -194,9 +209,9 @@ export function importsOf(path, text) {
           ? ts.ScriptKind.TSX
           : ts.ScriptKind.TS;
     const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
-    const name = (node, typeOnly = false, glob = false) => {
+    const name = (node, typeOnly = false) => {
       if (node && ts.isStringLiteralLike(node))
-        out.push({ specifier: node.text, line: lineAt(text, offset + node.getStart(source)), typeOnly, glob });
+        out.push({ specifier: node.text, line: lineAt(text, offset + node.getStart(source)), typeOnly, noCode: loadsNoCode(node.text) });
     };
     const visit = (node) => {
       if (ts.isImportDeclaration(node)) {
@@ -215,18 +230,41 @@ export function importsOf(path, text) {
         (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
       )
         name(node.arguments[0]);
-      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob') {
-        for (const arg of node.arguments.slice(0, 1))
-          for (const element of ts.isArrayLiteralExpression(arg) ? arg.elements : [arg])
-            if (ts.isStringLiteralLike(element) && !element.text.startsWith('!')) name(element, false, true);
+      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
+        const [first, options] = node.arguments;
+        const patterns = (ts.isArrayLiteralExpression(first) ? first.elements : [first]).filter(ts.isStringLiteralLike).map((e) => e.text);
+        const option = (key) => {
+          const prop =
+            options && ts.isObjectLiteralExpression(options) ? options.properties.find((p) => p.name?.getText(source) === key) : undefined;
+          return prop && ts.isPropertyAssignment(prop) && ts.isStringLiteralLike(prop.initializer) ? prop.initializer.text : undefined;
+        };
+        const query = option('query') ?? (option('as') ? `?${option('as')}` : '');
+        out.push({
+          specifier: patterns.join(', '),
+          line: lineAt(text, offset + first.getStart(source)),
+          typeOnly: false,
+          noCode: loadsNoCode(query.startsWith('?') ? query : `?${query}`),
+          glob: {
+            include: patterns.filter((p) => !p.startsWith('!')),
+            exclude: patterns.filter((p) => p.startsWith('!')).map((p) => p.slice(1))
+          }
+        });
       } else if (
         ts.isNewExpression(node) &&
         ts.isIdentifier(node.expression) &&
-        node.expression.text === 'URL' &&
-        node.arguments?.length === 2 &&
-        node.arguments[1].getText(source) === 'import.meta.url'
-      )
-        name(node.arguments[0]);
+        /^(?:Shared)?Worker$/.test(node.expression.text) &&
+        node.arguments?.length
+      ) {
+        const url = node.arguments[0];
+        if (
+          ts.isNewExpression(url) &&
+          ts.isIdentifier(url.expression) &&
+          url.expression.text === 'URL' &&
+          url.arguments?.length === 2 &&
+          url.arguments[1].getText(source) === 'import.meta.url'
+        )
+          name(url.arguments[0]);
+      }
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -253,27 +291,29 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
   const allowance = new Set(allowed);
   const used = new Set();
 
-  /** Every code file under src/, with what each of its imports names. */
+  /** A listed code file's imports, each with what it names, read once; undefined for anything else. */
   const graph = new Map();
-  for (const path of paths) {
-    if (!path.startsWith('src/') || !CODE.test(path)) continue;
-    let text;
-    try {
-      text = readFileSync(join(root, path), 'utf8');
-    } catch (error) {
-      if (error?.code === 'ENOENT') continue;
-      throw error;
+  const importsFor = (path) => {
+    if (!graph.has(path)) {
+      let imports;
+      if (paths.has(path) && CODE.test(path)) {
+        try {
+          const text = readFileSync(join(root, path), 'utf8');
+          imports = importsOf(path, text).map((entry) => ({ ...entry, targets: classify(path, entry, aliases, paths) }));
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error;
+        }
+      }
+      graph.set(path, imports);
     }
-    graph.set(
-      path,
-      importsOf(path, text).map((entry) => ({ ...entry, targets: classify(path, entry, aliases, paths) }))
-    );
-  }
+    return graph.get(path);
+  };
 
   // The layer's own imports.
-  for (const [path, imports] of graph) {
+  for (const path of paths) {
     const rule = layerOf(path);
-    if (!rule) continue;
+    const imports = rule && importsFor(path);
+    if (!imports) continue;
     for (const { specifier, line, targets } of imports) {
       for (const target of targets) {
         const hit = forbidden(rule, target);
@@ -295,13 +335,13 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
   // What a `reach` layer loads at run time, through any folder: only imports that load code are followed.
   for (const rule of LAYERS.filter((l) => l.reach)) {
     const from = new Map();
-    const queue = [...graph.keys()].filter((p) => within(p, rule.layer) && !p.endsWith('.d.ts'));
+    const queue = [...paths].filter((p) => within(p, rule.layer) && CODE.test(p) && !DECLARATION.test(p));
     for (const p of queue) from.set(p, undefined);
     const reported = new Set();
     for (let i = 0; i < queue.length; i++) {
       const path = queue[i];
-      for (const { specifier, line, typeOnly, targets } of graph.get(path) ?? []) {
-        if (typeOnly || ASSET_QUERY.test(specifier)) continue;
+      for (const { specifier, line, typeOnly, noCode, targets } of importsFor(path) ?? []) {
+        if (typeOnly || noCode) continue;
         for (const target of targets) {
           const hit = forbidden(rule, target);
           if (hit) {
@@ -314,9 +354,9 @@ export function checkBoundaries({ root, files = listFiles(root), aliases = readA
             add(
               path,
               line,
-              `forbidden import edge ${hit.edge}, reached at run time through ${chain.join(' -> ')}: '${specifier}' ${target.kind === 'path' ? `resolves to ${hit.what}` : `is ${hit.what}`}`
+              `forbidden import edge ${hit.edge}, reached at run time through ${chain.join(' -> ')}: '${specifier}' ${target.kind === 'path' ? `resolves to ${hit.what}` : `is ${hit.what}`} (an import whose types alone are used is followed too: write it \`import type\`)`
             );
-          } else if (target.kind === 'path' && graph.has(target.path) && !from.has(target.path)) {
+          } else if (target.kind === 'path' && !DECLARATION.test(target.path) && !from.has(target.path) && importsFor(target.path)) {
             from.set(target.path, path);
             queue.push(target.path);
           }
