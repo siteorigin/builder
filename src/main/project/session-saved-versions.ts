@@ -408,6 +408,8 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
   )
     return shown.info;
   const timing = perf.span('session.versionsInfo', { versions: store.versions.length });
+  // Sizes not measured yet are not added up: nothing would be shown of them.
+  const pending = !store.sizesKnown;
   const info: VersionsInfo = {
     list: [...store.versions].reverse().map((v) => ({
       id: v.id,
@@ -418,12 +420,13 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
       ...(v.pinned ? { pinned: true } : {}),
       ...(v.handover ? { handover: true } : {}),
       pages: Object.keys(v.docs).filter((p) => PAGE_DOC.test(p)).length,
-      bytes: store.exclusiveBytes(v),
+      bytes: pending ? (v.git ? null : 0) : store.exclusiveBytes(v),
       missing: Object.keys(v.media).filter((p) => v.media[p] === null)
     })),
-    bytes: store.totalBytes(),
-    ...(store.historyBytes() ? { historyBytes: store.historyBytes() } : {}),
-    ...(store.problem ? { problem: store.problem } : {})
+    bytes: pending ? 0 : store.totalBytes(),
+    ...(!pending && store.historyBytes() ? { historyBytes: store.historyBytes() } : {}),
+    ...(store.problem ? { problem: store.problem } : {}),
+    ...(pending ? { sizesPending: true as const } : {})
   };
   timing();
   session.versionsShown = { store, versions: store.versions, problem: store.problem, sizes: store.sizesChanged, info };

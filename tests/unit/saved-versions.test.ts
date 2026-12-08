@@ -577,6 +577,8 @@ describe('saved versions', () => {
     // The new name is on disk, not only in this session.
     await s.close();
     const again = await reopen(dir);
+    // Its size once measured, as the opening does once the editor has the project (#4398).
+    await again.measureVersionSizes();
     expect(again.versionsInfo().list[0]).toEqual(after);
   });
 
@@ -1406,6 +1408,7 @@ describe('saved versions in Git (#1153)', () => {
     await ok(s.deleteVersion(second.id!));
     await s.close();
     const again = await reopen(dir);
+    await again.measureVersionSizes();
     expect(again.versionsInfo()).toMatchObject({ list: [], historyBytes: expect.any(Number) });
     expect(again.versionsInfo().bytes).toBe(again.versionsInfo().historyBytes);
   });

@@ -348,7 +348,7 @@ export function SavedVersionsPanel({
       subjectKind: 'version',
       subjectNote: inHistory
         ? 'Its snapshot stays in the project’s version history'
-        : version.bytes
+        : version.bytes && !getState().snapshot?.versions?.sizesPending
           ? `Frees up to ${formatBytes(version.bytes)}`
           : undefined,
       details: [
@@ -441,7 +441,9 @@ export function SavedVersionsPanel({
           side="top"
         >
           <span className="history-foot-note">
-            {plural(list.length, 'saved version uses', 'saved versions use')} {formatBytes(info?.bytes ?? 0)}
+            {info?.sizesPending
+              ? `Measuring what ${plural(list.length, 'saved version uses', 'saved versions use')}…`
+              : `${plural(list.length, 'saved version uses', 'saved versions use')} ${formatBytes(info?.bytes ?? 0)}`}
           </span>
         </Tooltip>
       ) : (

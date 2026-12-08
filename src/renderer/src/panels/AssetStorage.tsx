@@ -20,7 +20,11 @@ export function useProjectStorage(): { info: StorageInfo | null; refresh: () => 
     return `${e.length}:${e[0]?.id ?? ''}:${e.at(-1)?.id ?? ''}:${e.filter((x) => x.applied).length}`;
   });
   // Saving or deleting a version changes what versions take without touching the documents.
-  const versions = useStore((s) => `${s.snapshot?.versions?.list.length ?? 0}:${s.snapshot?.versions?.bytes ?? 0}`);
+  // So does their measurement once the project has opened (#4398).
+  const versions = useStore(
+    (s) =>
+      `${s.snapshot?.versions?.list.length ?? 0}:${s.snapshot?.versions?.bytes ?? 0}:${s.snapshot?.versions?.historyBytes ?? 0}:${!!s.snapshot?.versions?.sizesPending}`
+  );
   // What else can change the figures or whether space can be freed: the AI, conflicts, the lock, files found missing.
   const busy = useStore(
     (s) =>

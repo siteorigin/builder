@@ -625,6 +625,11 @@ export interface VersionsInfo {
   historyBytes?: number;
   /** Why versions can't be saved or deleted (their list could not be read), if so. */
   problem?: string;
+  /**
+   * What the versions take is still being measured (#4398), a moment after the project opens: until then `bytes`,
+   * `historyBytes` and each version's own `bytes` (but for null, a version in Git) say nothing.
+   */
+  sizesPending?: true;
 }
 
 /**

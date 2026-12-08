@@ -2675,7 +2675,16 @@ export class ProjectLifecycle {
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
     void this.firstAssetCheck(session);
+    // Nor is what the saved versions take on disk (#4398): the list shows their sizes once they are measured.
+    void this.firstVersionSizes(session, opening);
     return opening;
+  }
+
+  /** The opening's measurement of what its saved versions take, sent to the editor while that opening is still the one open. */
+  private async firstVersionSizes(session: ProjectSession, opening: string): Promise<void> {
+    const current = () => this.context.session === session && this.workspaceKey === opening;
+    const measured = await session.measureVersionSizes();
+    if (measured && current()) this.peers.snapshots.broadcast();
   }
 
   /** The open project's starting version being saved, if one is (see attachShown): whether it was. */
