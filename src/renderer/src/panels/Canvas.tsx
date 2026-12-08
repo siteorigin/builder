@@ -692,13 +692,7 @@ export function Canvas() {
     clip: EdgeView | null;
   } | null>(null);
   /** The drag onto the page that is running (see startCanvasDrop); `source`: the selection a move drags. */
-  const insertDrag = useRef<{
-    end: (commit: boolean) => void;
-    remeasure: () => void;
-    lost: () => void;
-    revive: () => void;
-    source?: string;
-  } | null>(null);
+  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; lost: () => void; source?: string } | null>(null);
   /** What the page measured the selected and hovered boxes for, so an Add button is drawn only on the box of what it
    *  belongs to, never on one measured for the selection before. */
   const rectsFor = useRef<{ selected: BridgeDesc | null; hovered: BridgeDesc | null }>({ selected: null, hovered: null });
@@ -3558,7 +3552,8 @@ export function Canvas() {
       const wrap = wrapRef.current?.getBoundingClientRect();
       const view = canvasRef.current?.querySelector('.canvas-scroll')?.getBoundingClientRect();
       const inBox = (b: DOMRect | undefined) => !!b && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom;
-      const over = !pageGone && inBox(wrap) && inBox(view);
+      const onPage = inBox(wrap) && inBox(view);
+      const over = !pageGone && onPage;
       aim = { at: null, refused: null, over };
       let line: Rect | null = null;
       let outline: Rect | null = null;
@@ -3570,6 +3565,10 @@ export function Canvas() {
         // Only an insert drag has a tree (see `tree` above), and its place is an InsertAt.
         aim = { at: inTree.at as A | null, refused: inTree.refused, over: false, tree: true };
         label = inTree.label;
+      } else if (pageGone && onPage) {
+        // The page no longer answers for this drag: refused there, and said where it can go instead.
+        label = `The page isn’t answering, so ${d.name} can’t go there now. Drop it in Layers instead.`;
+        aim = { at: null, refused: label, over: false };
       }
       if (over && lists && wrap) {
         // The page's scale as it is drawn now (the panels beside the canvas can change it mid-drag).
@@ -3831,19 +3830,13 @@ export function Canvas() {
         measure();
         show();
       },
-      // The page loaded again in a frame of its own (it stopped answering, say): its boxes went with the old frame. A drag
-      // from Insert aimed into Layers' tree goes on there, and the page takes it again once the new frame is ready (see
-      // `revive`); any other drag ends.
+      // The page loaded again in a frame of its own (it stopped answering, say): its boxes, and the measures asked of
+      // it, went with the old frame. A drag from Insert aimed into Layers' tree goes on there, the page refusing it
+      // (see `pageGone`); any other drag ends.
       lost: () => {
         if (!tree || released || !aim.tree) return end(false);
         pageGone = true;
         clearTimeout(timer);
-        show();
-      },
-      revive: () => {
-        if (!pageGone || done) return;
-        pageGone = false;
-        measure();
         show();
       }
     };
@@ -3861,9 +3854,6 @@ export function Canvas() {
   useEffect(() => () => insertDrag.current?.end(false), []);
   useEffect(() => insertDrag.current?.end(false), [view?.key, mode, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => insertDrag.current?.lost(), [session]);
-  useEffect(() => {
-    if (frameReady) insertDrag.current?.revive();
-  }, [frameReady]);
   // A move ends with the selection it drags: another one meanwhile (in Layers, say) is not what it would move.
   const selectedKey = selection ? refKey(selection) : '';
   useEffect(() => {
