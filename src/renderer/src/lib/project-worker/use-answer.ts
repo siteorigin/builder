@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { packsGeneration } from '@catalogue/index';
 import type { ProjectState } from '@shared/types';
-import { getState } from '../../store';
+import { getState, useStore } from '../../store';
 import { ProjectQueryError } from './bridge';
 import { projectWorker } from './index';
 import type { ProjectQuery } from './protocol';
@@ -23,15 +23,29 @@ export function askedOfNow(): AskedOf | null {
   return s?.workspaceKey ? { state: s.state, revision: s.revision, workspaceKey: s.workspaceKey, packs: packsGeneration() } : null;
 }
 
-/** Whether `a` and `b` are the same project, as an answer reads it. */
-export const sameProject = (a: Omit<AskedOf, 'packs'> | null | undefined, b: Omit<AskedOf, 'packs'> | null | undefined): boolean =>
-  !!a && !!b && a.state === b.state && a.revision === b.revision && a.workspaceKey === b.workspaceKey;
+/** Whether `a` and `b` are the same project with the same themes, as an answer reads it. */
+export const sameProject = (a: AskedOf | null | undefined, b: AskedOf | null | undefined): boolean =>
+  !!a && !!b && a.state === b.state && a.revision === b.revision && a.workspaceKey === b.workspaceKey && a.packs === b.packs;
 
 /** Whether the editor still holds the project `of` names, its themes included. */
-export const stillHeld = (of: AskedOf | null | undefined): boolean => {
-  const now = askedOfNow();
-  return !!of && sameProject(of, now) && of.packs === now!.packs;
-};
+export const stillHeld = (of: AskedOf | null | undefined): boolean => sameProject(of, askedOfNow());
+
+/**
+ * The project a render shows, as its answers are checked against: a surface renders again when the project or the
+ * themes change (main.tsx replaces the store's `packs` each time it loads a catalogue).
+ */
+export function useShownProject(): AskedOf | null {
+  const snap = useStore((s) => s.snapshot);
+  const loaded = useStore((s) => s.packs);
+  const state = snap?.state;
+  const revision = snap?.revision;
+  const workspaceKey = snap?.workspaceKey;
+  return useMemo(
+    () => (state && workspaceKey && revision !== undefined ? { state, revision, workspaceKey, packs: packsGeneration() } : null),
+    // `loaded` stands for the catalogue: packsGeneration is read once it changes.
+    [state, revision, workspaceKey, loaded]
+  );
+}
 
 /** An answer, or why there is none, for the question `key` named, of the project `of`. */
 export type ProjectAnswer<Input, Output> = { key: string; input: Input; of: AskedOf } & (
@@ -50,7 +64,7 @@ export function useProjectAnswer<Input, Output>(
   query: ProjectQuery<Input, Output>,
   input: Input | null,
   key: string,
-  shown: Omit<AskedOf, 'packs'> | null
+  shown: AskedOf | null
 ): [ProjectAnswer<Input, Output> | null, () => void] {
   const [answer, setAnswer] = useState<ProjectAnswer<Input, Output> | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -68,8 +82,8 @@ export function useProjectAnswer<Input, Output>(
     projectWorker.ask(query, asked, { signal: control.signal }).then(
       (value) => {
         if (control.signal.aborted) return;
-        // The editor moved on as the answer came: the render that brings it asks again, and a change of themes alone here.
-        if (!stillHeld(of)) return void (sameProject(of, askedOfNow()) && setAttempt((n) => n + 1));
+        // The editor moved on as the answer came: the render that brings the change asks again.
+        if (!stillHeld(of)) return;
         setAnswer({ key, input: asked, of, value });
       },
       (e: unknown) => {
@@ -82,6 +96,6 @@ export function useProjectAnswer<Input, Output>(
     );
     return () => control.abort();
     // `shown`'s parts, not the object a render makes of them.
-  }, [query, asking, key, shown?.state, shown?.revision, shown?.workspaceKey, attempt]);
+  }, [query, asking, key, shown?.state, shown?.revision, shown?.workspaceKey, shown?.packs, attempt]);
   return [answer, () => setAttempt((n) => n + 1)];
 }

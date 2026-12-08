@@ -25,6 +25,8 @@ const ENTRY = [
   `import { FindReplaceModal } from ${renderer('panels/FindReplace')};`,
   `import { useStore } from ${renderer('store')};`,
   'window.__store = useStore;',
+  `import { listThemes, registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'window.__catalogue = { listThemes, registerPacks };',
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', revision: 1, state: window.project.state }, modal: { kind: 'find' } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: 'Acme' })));"
 ].join('\n');
@@ -125,7 +127,7 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     await page.getByRole('dialog').waitFor();
   };
   const replaceButton = () => page.getByRole('dialog').locator('.btn-primary');
-  const applied = () => page.evaluate(() => (window as unknown as { __applied: Array<{ batch: unknown }> }).__applied);
+  const applied = () => page.evaluate(() => (globalThis as unknown as { __applied: Array<{ batch: unknown }> }).__applied);
   const row = (text: string) => page.locator('li.find-match', { hasText: text });
 
   it('lists the matches of the words as typed, never those of a search typed over', async () => {
@@ -148,13 +150,14 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     await expect.poll(() => replaceButton().isEnabled()).toBe(true);
     // The paragraph changes, and Replace is pressed in the same turn, before the dialog has heard.
     await page.evaluate(() => {
-      const w = window as unknown as {
+      const w = globalThis as unknown as {
         project: { changed: unknown };
         __store: { getState(): { snapshot: object }; setState(patch: object): void };
+        document: { querySelector(selector: string): { click(): void } };
       };
       const { snapshot } = w.__store.getState();
       w.__store.setState({ snapshot: { ...snapshot, revision: 2, state: w.project.changed } });
-      document.querySelector<HTMLButtonElement>('.modal .btn-primary')!.click();
+      w.document.querySelector('.modal .btn-primary').click();
     });
     // Nothing went: the review was of Fridays.
     await expect.poll(() => row('fires on Saturdays').count()).toBe(1);
@@ -172,5 +175,28 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     const sent = JSON.stringify(batch.operations);
     expect(sent).toContain('Birch fires on Saturdays.');
     expect(sent).not.toContain('Fridays');
+  });
+
+  it('reviews again once the editor loads other themes, and Replace then sends that review', async () => {
+    await open(site());
+    await page.getByRole('button', { name: 'Replace…' }).click();
+    await page.getByLabel('Replace with').fill('Birch');
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+    // The catalogue is loaded again (a theme installed, say), as main.tsx loads it, and Replace is pressed in the same turn.
+    await page.evaluate(() => {
+      const w = globalThis as unknown as {
+        __catalogue: { listThemes(): unknown[]; registerPacks(packs: unknown[]): void };
+        __store: { getState(): { packs: object }; setState(patch: object): void };
+        document: { querySelector(selector: string): { click(): void } };
+      };
+      w.__catalogue.registerPacks(w.__catalogue.listThemes());
+      w.__store.setState({ packs: { ...w.__store.getState().packs } });
+      w.document.querySelector('.modal .btn-primary').click();
+    });
+    expect(await applied()).toEqual([]);
+    // Reviewed again with those themes, Replace goes.
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+    await replaceButton().click();
+    await expect.poll(async () => (await applied()).length).toBe(1);
   });
 });

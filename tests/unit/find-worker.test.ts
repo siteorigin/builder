@@ -157,9 +157,11 @@ describe('Find and replace’s review in the project worker (#4299)', () => {
     const local = planReplace(s, chosen, 'Birch');
     expect(local.error).toBeUndefined();
     expect(review).toEqual({ plan: local, refused: [], remainderOk: false, guestRefusal: null });
-    // A guest's batch the host would refuse is said, as the editor said it.
-    const asViewer = w.ask(reviewReplace, { chosen, replacement: 'Birch', role: 'editor', grant: null });
-    expect(asViewer.guestRefusal).toBe(guestBatchProblem(s, local, 'editor', null));
+    // A copy editor's batch the host would refuse (it changes the site's name, the host's) is said, as the editor said it.
+    const grant = { props: copyEditableProps(s), paused: false };
+    const asCopyEditor = w.ask(reviewReplace, { chosen, replacement: 'Birch', role: 'copy-editor', grant });
+    expect(asCopyEditor.guestRefusal).toBeTruthy();
+    expect(asCopyEditor.guestRefusal).toBe(guestBatchProblem(s, local, 'copy-editor', grant));
   });
 
   it('names the links a removal is refused for, and whether the rest goes through without them', () => {

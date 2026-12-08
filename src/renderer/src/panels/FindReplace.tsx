@@ -47,7 +47,7 @@ import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
 import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
 import { reviewReplace } from '../lib/project-worker/queries/plan-replace';
-import { sameProject, stillHeld, useProjectAnswer } from '../lib/project-worker/use-answer';
+import { sameProject, stillHeld, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import './FindReplace.css';
 
 /** The reveal waiting for the inspector, so a newer one replaces it. */
@@ -512,7 +512,7 @@ const SCOPE =
   'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, and search titles and descriptions are searched too.';
 
 /** A search as the dialog keys it: what it finds, and how. */
-const searchKey = (f: SiteFind) => `${f.sample ? `sample:${f.sample}\u0000` : ''}${f.query}\u0000${f.matchCase}\u0000${f.wholeWord}`;
+const searchKey = (f: SiteFind) => JSON.stringify([f.sample, f.query, f.matchCase, f.wholeWord]);
 
 const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
@@ -572,10 +572,7 @@ export function FindReplaceModal({
   const errorId = useId();
   const state = snap?.state;
   // The project this render shows: every answer of the project worker is taken only for it.
-  const shown = useMemo(
-    () => (state && snap?.workspaceKey ? { state, revision: snap.revision, workspaceKey: snap.workspaceKey } : null),
-    [state, snap?.revision, snap?.workspaceKey]
-  );
+  const shown = useShownProject();
   // The search as typed right now. The site is searched away from the editor's thread (#4299): the list shows the last
   // search answered, under "Searching…", until this one's matches come.
   const asked: SiteFind = {
@@ -588,7 +585,7 @@ export function FindReplaceModal({
   };
   // Blank words find nothing, without asking.
   const blank = !asked.sample && !query.trim();
-  const findKey = `${searchKey(asked)}\u0001${role ?? ''}\u0001${grant ? JSON.stringify(grant) : ''}`;
+  const findKey = JSON.stringify([searchKey(asked), asked.role, grant]);
   const [findAnswer, retryFind] = useProjectAnswer(findSiteContent, blank ? null : asked, findKey, shown);
   // Another opening's matches are never shown, and a blank search shows none.
   const answered = !blank && findAnswer && findAnswer.of.workspaceKey === shown?.workspaceKey ? findAnswer : null;
@@ -656,8 +653,8 @@ export function FindReplaceModal({
   // The review is dry-run by the project worker on the project the matches were found in, as this render shows it
   // (#4299); Replace applies exactly that, or nothing. With it come the links the project refuses to empty, each tried
   // alone, whether the rest would go through without them, and a guest's batch the host would refuse.
-  const choice = chosen.map((m) => m.id).join('\u0001');
-  const reviewKey = settled && preview && chosen.length ? `${findKey}\u0002${choice}\u0002${replacement}` : null;
+  const choiceKey = JSON.stringify([findKey, chosen.map((m) => m.id)]);
+  const reviewKey = settled && preview && chosen.length ? JSON.stringify([choiceKey, replacement]) : null;
   const [reviewAnswer, retryReview] = useProjectAnswer(
     reviewReplace,
     reviewKey ? { chosen, replacement, role: role ?? null, grant } : null,
@@ -672,7 +669,7 @@ export function FindReplaceModal({
   const reviewFailed = review?.failed ?? null;
   // While the next replacement is dry-run, the one before it of the same choice stays on show, so the preview does not
   // blink at each letter typed. It is never the one made.
-  const sameChoice = (key: string) => key.slice(0, key.lastIndexOf('\u0002'));
+  const sameChoice = (key: string) => (JSON.parse(key) as [string, string])[0];
   const held =
     !review &&
     reviewKey &&
@@ -986,18 +983,20 @@ export function FindReplaceModal({
       list?.querySelector<HTMLElement>('.find-empty button:not(:disabled)')
     )?.focus();
   };
-  // Enter pressed while the search is still settling is honoured once the results it asked for are there.
-  const enterWaiting = useRef(false);
+  // Enter pressed while the search is still settling is honoured once the results it asked for are there, and only
+  // those: words typed after it wait for an Enter of their own.
+  const enterWaiting = useRef<string | null>(null);
   useEffect(() => {
-    if (!settled || !enterWaiting.current) return;
-    enterWaiting.current = false;
-    if (document.activeElement === findRef.current) requestAnimationFrame(toResults);
-  }, [settled, matches]);
+    if (!settled || enterWaiting.current === null) return;
+    const waited = enterWaiting.current === liveSearch;
+    enterWaiting.current = null;
+    if (waited && document.activeElement === findRef.current) requestAnimationFrame(toResults);
+  }, [settled, matches, liveSearch]);
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
     if (replacing) return replaceRef.current?.focus();
-    if (!settled) enterWaiting.current = true;
+    if (!settled) enterWaiting.current = liveSearch;
     else toResults();
   };
   const onReplaceKey = (e: KeyboardEvent<HTMLInputElement>) => {
