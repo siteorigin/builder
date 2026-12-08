@@ -53,11 +53,18 @@ export interface OptionSelectSearch {
 
 const folded = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** The options whose name or value holds the query, ignoring case and accents; every option for an empty query. */
+/**
+ * The options whose name or value holds the query, ignoring case and accents; every option for an empty query. In a list
+ * without groups, an option whose value or name is the query comes first, then those whose name starts with it, so Enter
+ * takes the one meant ("fr" is French, not the "fr" in South Africa).
+ */
 export function matchingOptions<T extends string>(options: Array<OptionSelectOption<T>>, query: string): Array<OptionSelectOption<T>> {
   const q = folded(query.trim());
   if (!q) return options;
-  return options.filter((o) => folded(o.label).includes(q) || folded(o.value).includes(q));
+  const found = options.filter((o) => folded(o.label).includes(q) || folded(o.value).includes(q));
+  if (found.some((o) => o.group)) return found;
+  const rank = (o: OptionSelectOption<T>) => (folded(o.value) === q || folded(o.label) === q ? 0 : folded(o.label).startsWith(q) ? 1 : 2);
+  return found.sort((a, b) => rank(a) - rank(b));
 }
 
 export function OptionSelect<T extends string>({
@@ -120,7 +127,8 @@ export function OptionSelect<T extends string>({
     setOpenState(o);
     onOpenChange?.(o);
   };
-  const show = (at = chosen) => {
+  // With a search, the list opens whole: the last query's places say nothing about where the choice is in it.
+  const show = (at = search ? -1 : chosen) => {
     if (disabled || !all.length) return;
     keyed.current = false;
     if (search) setQuery('');
@@ -233,7 +241,7 @@ export function OptionSelect<T extends string>({
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') show();
       else if (e.key === 'Home') (show(0), (keyed.current = true));
-      else if (e.key === 'End') (show(last), (keyed.current = true));
+      else if (e.key === 'End') (show(search ? all.length - 1 : last), (keyed.current = true));
       else if (printable && search) {
         // A search typed is not a choice: only the arrow keys make one that Tab takes.
         show();

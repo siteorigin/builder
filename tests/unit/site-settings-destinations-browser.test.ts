@@ -231,7 +231,11 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect.poll(async () => (await picker.textContent())?.trim()).toMatch(/Singapore/);
     await page.getByRole('button', { name: 'Enter a code' }).click();
     const field = page.locator('input#site-language');
-    await expect.poll(() => field.evaluate((e) => e === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate('document.activeElement?.matches("input#site-language")')).toBe(true);
+    // A code that is not on the list saves as typed.
+    await field.fill('en-HK');
+    await field.press('Tab');
+    await expect.poll(saved).toEqual(['es', 'en-HK']);
     await field.fill('Englisch');
     await field.press('Tab');
     await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/Type a language/);
@@ -239,7 +243,47 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.getByRole('button', { name: 'Choose from the list' }).click();
     await expect.poll(() => page.locator('button#site-language').count()).toBe(1);
     expect(await page.getByRole('alert').count()).toBe(0);
-    expect(await saved()).toEqual(['es']);
+    expect(await saved()).toEqual(['es', 'en-HK']);
+  });
+
+  it('opens the searched list again at the saved language, and takes an exact code first (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const picker = page.locator('#site-language');
+    const search = page.getByRole('combobox', { name: 'Search languages' });
+    await picker.click();
+    // "fr" is also inside "South Africa", which is listed before French.
+    await search.fill('fr');
+    await page.keyboard.press('Enter');
+    await expect.poll(saved).toEqual(['fr']);
+    await patchSite({ language: 'fr' });
+    // Open again with nothing typed: Enter keeps French.
+    await picker.click();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => search.isVisible()).toBe(false);
+    expect(await saved()).toEqual(['fr']);
+  });
+
+  it('says why a language a translation has can’t be the site’s, and saves nothing (#4943)', async () => {
+    const state = blank();
+    const home = state.pages[state.site.pageOrder[0]];
+    await page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${JSON.stringify(
+        {
+          [home.id]: { ...home, translationGroup: 'g1' },
+          'page-fr': { ...home, id: 'page-fr', route: '/fr/', language: 'fr', translationGroup: 'g1' }
+        }
+      ).slice(1, -1)} }, site: { ...s.snapshot.state.site, pageOrder: ${JSON.stringify([home.id, 'page-fr'])} } } } }))`
+    );
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    await page.locator('#site-language').click();
+    await page.getByRole('combobox', { name: 'Search languages' }).fill('french');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/Pages without a language of their own/);
+    expect(await saved()).toEqual([]);
+    // The site now has two languages, so the fold stands open.
+    await expect.poll(() => page.locator('#site-language-switcher').isVisible()).toBe(true);
   });
 
   it('shows a saved value that is no language code in the field, with what is wrong and the list once it is corrected', async () => {

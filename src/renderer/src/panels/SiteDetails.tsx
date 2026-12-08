@@ -21,7 +21,7 @@ import { useCropWarning, useFaviconWarning } from './SharingPreview';
 import { LanguageSuggestions, suggestionLabel } from './LanguageSuggestions';
 import { directionHint, LANGUAGE_SUGGESTIONS, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
-import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { directionIn, isLanguageCode, languageKey, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
@@ -705,10 +705,16 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
       </>
     );
 
-  const code = saved as string;
+  const current = saved as string;
   const options = LANGUAGE_SUGGESTIONS.map((l) => ({ value: l.code, label: suggestionLabel(l), status: l.code }));
-  if (!options.some((o) => o.value === code)) options.unshift({ value: code, label: namedLanguage(code) ?? code, status: code });
-  const problem = (refused && refused.over === code ? siteLanguageProblem(state, refused.code) : null) ?? siteLanguageProblem(state, code);
+  // A code saved in other capitals ("EN") is the listed language, not a second one.
+  let code = options.find((o) => languageKey(o.value) === languageKey(current))?.value;
+  if (!code) {
+    code = current;
+    options.unshift({ value: code, label: namedLanguage(code) ?? code, status: code });
+  }
+  const problem =
+    (refused && refused.over === current ? siteLanguageProblem(state, refused.code) : null) ?? siteLanguageProblem(state, current);
   return (
     <Field
       controlId="site-language"
@@ -731,10 +737,12 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
         options={options}
         search={{ label: 'Search languages', placeholder: 'Search languages', empty: 'No language matches. Use Enter a code instead.' }}
         tabChooses={false}
+        // Looking again drops what was said about the last choice: choosing the saved language says nothing back.
+        onOpenChange={(open) => open && setRefused(null)}
         onChange={(next) => {
           // Checked against the project as it is now: it may have changed while the list was open.
           const now = useStore.getState().snapshot?.state ?? state;
-          if (siteLanguageProblem(now, next)) return setRefused({ code: next, over: code });
+          if (siteLanguageProblem(now, next)) return setRefused({ code: next, over: current });
           setRefused(null);
           onChange(next);
         }}
@@ -762,7 +770,7 @@ function MultipleLanguages({ state, onPatch }: { state: ProjectState; onPatch: (
     <Disclosure className="ss-languages" summary="Multiple languages" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <p className="field-hint">
         {several
-          ? 'Visitors can change language from links in the header menu, from a bar above the header, or from both.'
+          ? 'Offer visitors the other languages as links in the header menu, as a bar above the header, or both.'
           : 'The site is in one language, so neither of these shows yet. Add another with Translations in Page settings.'}
       </p>
       <SwitchRow
@@ -784,7 +792,7 @@ function MultipleLanguages({ state, onPatch }: { state: ProjectState; onPatch: (
             ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).'
             : 'A bar above the header on pages that have translations'
         }
-        info="Each language is listed by its own name."
+        info="A bar above the header, listing each language by its own name."
       />
     </Disclosure>
   );
