@@ -57,10 +57,11 @@ export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Check
       return one(checkCrawlerPath(path.endsWith('/') ? path : `${path}/`));
     }
     case 'exact': {
-      // The site's pages all end in "/": "/about" means the page /about/, where "/report.pdf" is a file.
+      // The site's pages all end in "/": "/about" means the page /about/. Anything but a plain word last ("/report.pdf",
+      // "/search/?q=red", an escape) is kept as it was typed.
       const path = rooted(words);
-      const last = path.slice(path.lastIndexOf('/') + 1);
-      return one(checkCrawlerPath(`${last && !last.includes('.') ? `${path}/` : path}$`));
+      const last = text.slice(text.lastIndexOf('/') + 1);
+      return one(checkCrawlerPath(`${/^[\p{L}\p{N}_~-]+$/u.test(last) ? `${path}/` : path}$`));
     }
     case 'starts':
       return one(checkCrawlerPath(rooted(words)));
@@ -147,10 +148,14 @@ export function crawlerPathMatchesRoutes(
       if (patterns.some((p) => crawlerPathMatches(p, address))) matched.push(r);
       continue;
     }
-    // A stand-in for a store's catalogue is reached by a rule closing its folder or more, or one inside the folder,
-    // since the pages there are only known to the store.
+    // A stand-in for a store's catalogue, whose pages only the store knows, is reached by a rule closing its folder or
+    // more, or one that would close some address inside the folder: tried on the address the rule itself spells there.
     const folder = r.route.slice(0, at + 1);
-    if (patterns.some((p) => crawlerPathMatches(p, address) || (p.startsWith(folder) && p.length > folder.length))) catalogue.push(r.title);
+    const inside = (p: string) =>
+      [p, `${folder}${p.replace(/^\/\*\/?/, '')}`]
+        .map((c) => c.replace(/\*/g, '').replace(/\$$/, ''))
+        .some((c) => c.startsWith(folder) && c.length > folder.length && crawlerPathMatches(p, c));
+    if (patterns.some((p) => crawlerPathMatches(p, address) || inside(p))) catalogue.push(r.title);
   }
   return { matched, noindex: matched.filter((r) => r.noindex), catalogue };
 }

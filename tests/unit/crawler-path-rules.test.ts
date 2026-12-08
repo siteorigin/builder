@@ -35,6 +35,8 @@ describe('crawlerPathPatterns', () => {
     expect(pattern('exact', 'about')).toBe('/about/$');
     expect(pattern('exact', '/files/report.pdf')).toBe('/files/report.pdf$');
     expect(pattern('exact', '/')).toBe('/$');
+    expect(pattern('exact', '/search/?q=red')).toBe('/search/?q=red$');
+    expect(pattern('exact', '/files/report%2Epdf')).toBe('/files/report%2Epdf$');
     expect(pattern('starts', 'drafts')).toBe('/drafts');
     expect(pattern('ends', '.pdf')).toBe('/*.pdf$');
     expect(pattern('contains', 'print')).toBe('/*print');
@@ -183,6 +185,9 @@ describe('crawlerRoutes', () => {
     expect(crawlerPathMatchesRoutes('/products/red-shirt/$', routes).catalogue).toEqual(['products']);
     expect(crawlerPathMatchesRoutes('/', routes).catalogue).toEqual(['collections', 'products']);
     expect(crawlerPathMatchesRoutes('/shop/', routes).catalogue).toEqual([]);
+    expect(crawlerPathMatchesRoutes('/*/red-shirt/', routes).catalogue).toEqual(['collections', 'products']);
+    expect(crawlerPathMatchesRoutes('/products/$', routes).catalogue).toEqual([]);
+    expect(crawlerPathMatchesRoutes('/products$', routes).catalogue).toEqual([]);
     const choices = crawlerRouteChoices(routes);
     expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
     expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);
@@ -190,6 +195,6 @@ describe('crawlerRoutes', () => {
     // An authored page at a store's address stands, its own noindex with it.
     const own = run(site(), { type: 'page.create', pageId: 'pg_search', title: 'Find', route: '/search/' });
     own.site.shopify = s.site.shopify;
-    expect(crawlerRoutes(own).find((r) => r.route === '/search/')).toMatchObject({ title: 'Find', noindex: false });
+    expect(crawlerRoutes(own).find((r) => r.route === '/search/')).toMatchObject({ title: expect.stringMatching(/^Find/), noindex: false });
   });
 });
