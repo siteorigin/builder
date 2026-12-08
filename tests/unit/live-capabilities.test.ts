@@ -527,6 +527,14 @@ describe('checking a batch', () => {
     });
   });
 
+  it('keeps a page’s version in another language to the host (#4164)', () => {
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'page.duplicate', pageId: 'pg_about', translation: { language: 'es', route: '/es/about/' } }]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') } });
+  });
+
   it('lets a collaborator add a page, but not make it a draft', () => {
     expect(
       checkEditBatch('collaborator', {

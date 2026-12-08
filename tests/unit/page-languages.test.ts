@@ -32,6 +32,7 @@ import { newPageAddressProblem, setLanguageKeys, translationAddress, translation
 import { pageLanguageWarning, projectReadme, settleServerHook } from '../../src/main/export';
 import { ownServerHook } from '../../src/main/project/server-hook';
 import { ProjectSession } from '../../src/main/project/session';
+import { executeTool, toolDefinitions, type ToolHost } from '@agent/tools';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -550,6 +551,31 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     expect(newPageAddressProblem(blog, '/blog/')).toMatch(/is the address of/);
     expect(() => translate(blog, about, { language: 'es', route: '/blog/' })).toThrow(/is the address of/);
     expect(s).toEqual(before);
+  });
+
+  it('is the editor’s alone: the assistant is never offered it, and is refused it', async () => {
+    const tool = toolDefinitions().find((t) => t.name === 'apply_operations');
+    expect(JSON.stringify(tool)).toContain('page.duplicate');
+    expect(JSON.stringify(tool)).not.toContain('translationAddress');
+    const state = fresh();
+    const applied = { yes: false };
+    const host = {
+      state: () => state,
+      revision: () => 0,
+      apply: async () => ((applied.yes = true), { ok: true, revision: 1 })
+    } as unknown as ToolHost;
+    const pageId = byTitle(state, 'About').id;
+    const r = await executeTool(
+      'apply_operations',
+      JSON.stringify({ expectedRevision: 0, operations: [{ type: 'page.duplicate', pageId, translation: { language: 'es' } }] }),
+      host,
+      'c1'
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('does not take a translation') } }
+    });
+    expect(applied.yes).toBe(false);
   });
 
   it('is one step to undo', async () => {
