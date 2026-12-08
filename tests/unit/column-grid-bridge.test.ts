@@ -134,8 +134,8 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     await restyle(':root{--so-grid-columns:6;--so-grid-gutter:40px}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 6, gutter: 40 });
     // The gutter alone changed, the count as it was: said all the same.
-    await restyle(':root{--so-grid-gutter:16px}');
-    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 12, gutter: 16 });
+    await restyle(':root{--so-grid-columns:6;--so-grid-gutter:16px}');
+    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 6, gutter: 16 });
     // A count with a unit or an expression is no count, whatever it works out to.
     await restyle(':root{--so-grid-columns:12 / 2}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: null, gutter: 24 });
