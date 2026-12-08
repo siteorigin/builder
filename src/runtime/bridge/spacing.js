@@ -166,7 +166,7 @@ let tried = null;
 /** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
  *  however it ends (played again from script, a transition has a new one). */
 const awaited = new WeakSet();
-const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, ratioShrinks: false, shapeBy: null };
+const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, shapeBy: null };
 
 /** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
 const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
@@ -388,20 +388,16 @@ function shiftsOf(el, desc) {
     const ratio = () => {
       const [ex, ey] = cs.boxSizing === 'content-box' ? [inside('Left', 'Right'), inside('Top', 'Bottom')] : [0, 0];
       const [w, h] = [r0.width - ex, r0.height - ey];
-      if (!(w > 2) || !(h > 1)) return { rise: null, shrinks: false };
+      if (!(w > 2) || !(h > 1)) return null;
       const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
-      const shrink = shorter ? shaped(Math.max(shorter, 1 - h)) : undefined;
-      // Whether it showed shorter just as asked: what a box holds keeps it as tall as that, whatever its shape says.
-      return { rise: both(shrink, shaped(TRY)), shrinks: !!shrink?.exact };
+      return both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
     };
-    const ratioTry = ratio();
     return keep({
       width: across('width'),
       maxWidth: across('max-width'),
       height: down('height'),
       minHeight: down('min-height'),
-      ratio: ratioTry.rise,
-      ratioShrinks: ratioTry.shrinks,
+      ratio: ratio(),
       shapeBy: shapeBy()
     });
   } finally {
@@ -569,6 +565,22 @@ function gridCell(el, s, box, parent, ps) {
  * bounded number of its own children are read, in the pass that has just measured it. Nothing inside a box whose
  * contents the page skips (content-visibility: hidden) is read, since reading it would lay it out.
  */
+/**
+ * The height (of its border box) its content keeps a box at whatever shape it is given: 0 for a picture or a box that
+ * scrolls, which an aspect ratio sizes all the way down; otherwise as far down as what it holds reaches, with its
+ * bottom padding and border (more than that where its content is centred or stretched, which only lets a drag shorten
+ * it less).
+ */
+function ratioLeastOf(el, s, box) {
+  if (REPLACED.has(el.tagName) || !/^(visible|clip)$/.test(s.overflowY)) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const r = range.getBoundingClientRect();
+  const edge = pxOf(s.paddingBottom) + pxOf(s.borderBottomWidth);
+  const reach = r.width || r.height ? r.bottom - box.y : el.clientTop + pxOf(s.paddingTop);
+  return Math.max(0, Math.round((reach + edge) * 100) / 100);
+}
+
 export function layoutReport(el, desc = null) {
   const s = getComputedStyle(el);
   const box = rectOf(el);
@@ -638,7 +650,9 @@ export function layoutReport(el, desc = null) {
     riseMin: rise(shifts.minHeight),
     // And as an aspect ratio of its own does, its width kept.
     riseRatio: rise(shifts.ratio),
-    ratioShrinks: !!shifts.ratioShrinks,
+    // How short a shape of its own could make it: what it holds keeps a box that is not a picture or a scroller at
+    // least as tall as that (an aspect ratio's automatic minimum), which its min height does not say.
+    ratioLeast: shifts.ratio === null || shifts.ratio === undefined ? 0 : ratioLeastOf(el, s, box),
     // What keeps its shape as its width changes: `width` alone, a `ratio` written with it, or null for neither.
     shapeBy: shifts.shapeBy,
     autoHeight: autoHeight(el),

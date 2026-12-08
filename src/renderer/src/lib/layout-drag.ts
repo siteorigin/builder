@@ -585,7 +585,7 @@ export function planSizeHeight(
   // Min height alone, #4900): its min height grows it past that height, and never makes it shorter.
   const grows =
     fixed &&
-    !writable(target, scope, shown, 'height') &&
+    !target.offered.includes('height') &&
     writable(target, scope, shown, 'minHeight') &&
     size.riseMin !== null &&
     target.offered.includes('minHeight');
@@ -843,10 +843,11 @@ export function planRatio(
   const w = layout.box.width - (size.content ? p.left + p.right + b.left + b.right : 0);
   const h = layout.box.height - (size.content ? p.top + p.bottom + b.top + b.bottom : 0);
   if (!(w > 0) || !(h > 0)) return null;
-  // Shorter only where the page found a shape of its own shows it shorter: what a box holds keeps it at least as tall
-  // as that (a ratio's automatic minimum), which its min height does not say. A limit the page works out from something
-  // else holds it where it is; with nowhere to go either way, there is no handle.
-  const least = size.ratioShrinks ? (size.minHeight ?? h) : h;
+  // Shorter only as far as its min height and what it holds let it be (an aspect ratio's automatic minimum, which its
+  // min height does not say). A limit the page works out from something else holds it where it is; with nowhere to go
+  // either way, there is no handle.
+  const held = size.ratioLeast - (size.content ? p.bottom + b.bottom + p.top + b.top : 0);
+  const least = Math.min(h, Math.max(size.minHeight ?? h, held));
   const most = size.unknownMaxHeight ? h : (size.maxHeight ?? Infinity);
   if (least >= h - 0.5 && most <= h + 0.5) return null;
   return {

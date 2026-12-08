@@ -144,8 +144,8 @@ export interface FrameLayout {
     rise: SizeRise | null;
     riseMin: SizeRise | null;
     riseRatio: SizeRise | null;
-    /** Whether a shape of its own showed it shorter too: what it holds can keep it as tall as it is. */
-    ratioShrinks: boolean;
+    /** How short (its border box) what it holds keeps it whatever its shape: 0 for a picture or a scroller. */
+    ratioLeast: number;
     autoHeight: boolean;
     minHeight: number | null;
     maxHeight: number | null;
@@ -247,6 +247,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
     z &&
     [z.anchor, z.anchorMax].every((a) => a === null || ANCHORS.includes(a)) &&
     [z.rise, z.riseMin, z.riseRatio].every((a) => a === null || RISES.includes(a)) &&
+    size(z.ratioLeast) &&
     (z.minHeight === null || size(z.minHeight)) &&
     (z.maxHeight === null || size(z.maxHeight)) &&
     (z.shapeBy === null || z.shapeBy === 'width' || z.shapeBy === 'ratio')
@@ -257,7 +258,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
           rise: z.rise as SizeRise | null,
           riseMin: z.riseMin as SizeRise | null,
           riseRatio: z.riseRatio as SizeRise | null,
-          ratioShrinks: z.ratioShrinks === true,
+          ratioLeast: z.ratioLeast as number,
           autoHeight: z.autoHeight === true,
           minHeight: z.minHeight as number | null,
           maxHeight: z.maxHeight as number | null,

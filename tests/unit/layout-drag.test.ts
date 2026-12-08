@@ -591,7 +591,7 @@ describe('size handles: a box’s width and height by its edges, an image’s by
         anchorMax: size.anchorMax !== undefined ? size.anchorMax : size.anchor !== undefined ? size.anchor : 'left',
         riseMin: size.riseMin !== undefined ? size.riseMin : size.rise !== undefined ? size.rise : 'top',
         riseRatio: size.riseRatio !== undefined ? size.riseRatio : null,
-        ratioShrinks: size.ratioShrinks ?? false
+        ratioLeast: size.ratioLeast ?? 0
       },
       ...over
     });
@@ -758,8 +758,10 @@ describe('size handles: a box’s width and height by its edges, an image’s by
       floor: 200
     });
     expect(planSizeHeight(s, element(['minHeight']), 'base', 'desktop', sized({}, { autoHeight: false, riseMin: null }), EDGES)).toBeNull();
-    // With its height offered too, its height.
+    // With its height offered too, its height, and none where that height cannot be written here: never its min height
+    // in its place.
     expect(planSizeHeight(s, element(BOX), 'base', 'desktop', fixedBox, EDGES)).toMatchObject({ property: 'height', floor: null });
+    expect(planSizeHeight(s, element(BOX, { desktop: { height: '200px' } }), 'base', 'desktop', fixedBox, EDGES)).toBeNull();
     const tall = element(BOX, { base: { height: '300px' } });
     expect(
       planSizeHeight(s, tall, 'base', 'desktop', sized({}, { rise: 'middle', riseMin: null, autoHeight: false }), EDGES)
@@ -1216,15 +1218,14 @@ describe('size handles: a box’s width and height by its edges, an image’s by
     expect(sizeKind(s, media)).toBe('image');
     expect(sizeKind(s, container)).toBe('other');
     // A part of a section designed in the editor is offered what its design offers it, as before.
-    const { s: withIt, n } = withSection();
+    const { s: withIt, n } = withSection(undefined, designedSection);
     expect(handlesTarget(withIt, partRef(withIt, n, 'container'))).toEqual(spacingTarget(withIt, partRef(withIt, n, 'container')));
-    expect(handlesTarget(withIt, partRef(withIt, n, 'container'))?.offered).toContain('paddingBlock');
   });
 
   it('sets a picture’s shape by its bottom edge where it declares Aspect ratio and no height (#4900)', () => {
     const s = fresh();
     const media = handlesTarget(s, partRef(s, placed(s, 'hero.split'), 'media'))!;
-    const shaped = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top', ratioShrinks: true });
+    const shaped = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top' });
     expect(planRatio(media, 'base', 'desktop', shaped, EDGES)).toEqual({
       property: 'aspectRatio',
       label: 'Aspect ratio',
@@ -1238,21 +1239,25 @@ describe('size handles: a box’s width and height by its edges, an image’s by
         media,
         'base',
         'desktop',
-        sized(
-          { box: { x: 0, y: 0, width: 400, height: 300 } },
-          { riseRatio: 'middle', ratioShrinks: true, minHeight: 100, maxHeight: 500 }
-        ),
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'middle', minHeight: 100, maxHeight: 500 }),
         EDGES
       )
     ).toMatchObject({ factor: 2, tall: { least: 100, most: 500 } });
-    // Where a shape of its own did not show it shorter (what it holds keeps it as tall), it only grows; where limits the
-    // page works out from something else hold it both ways, it has no handle.
-    const held = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top', ratioShrinks: false });
-    expect(planRatio(media, 'base', 'desktop', held, EDGES)).toMatchObject({ tall: { least: 300, most: Infinity } });
-    const stuck = sized(
-      { box: { x: 0, y: 0, width: 400, height: 300 } },
-      { riseRatio: 'top', ratioShrinks: false, unknownMaxHeight: true }
-    );
+    // What it holds keeps it as tall as that, below its min height too; holding all of it, it only grows; where limits
+    // the page works out from something else hold it both ways, it has no handle.
+    const holds = (ratioLeast: number, minHeight: number | null = 0) =>
+      planRatio(
+        media,
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top', ratioLeast, minHeight }),
+        EDGES
+      );
+    expect(holds(150)).toMatchObject({ tall: { least: 150, most: Infinity } });
+    expect(holds(150, 200)).toMatchObject({ tall: { least: 200 } });
+    expect(holds(320)).toMatchObject({ tall: { least: 300 } });
+    expect(holds(0, null)).toMatchObject({ tall: { least: 300 } });
+    const stuck = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top', ratioLeast: 300, unknownMaxHeight: true });
     expect(planRatio(media, 'base', 'desktop', stuck, EDGES)).toBeNull();
     // Its content box, where an aspect ratio sizes that.
     const pad = { top: 10, right: 20, bottom: 10, left: 20 };
@@ -1261,10 +1266,10 @@ describe('size handles: a box’s width and height by its edges, an image’s by
         media,
         'base',
         'desktop',
-        sized({ box: { x: 0, y: 0, width: 440, height: 320 } }, { riseRatio: 'top', ratioShrinks: true, content: true }),
+        sized({ box: { x: 0, y: 0, width: 440, height: 320 } }, { riseRatio: 'top', ratioLeast: 170, content: true }),
         { padding: pad, border: NONE }
       )
-    ).toMatchObject({ start: { w: 400, h: 300 } });
+    ).toMatchObject({ start: { w: 400, h: 300 }, tall: { least: 150 } });
     // Where a shape of its own does not move its bottom, or it offers none, there is no handle.
     expect(planRatio(media, 'base', 'desktop', sized({}, { riseRatio: null }), EDGES)).toBeNull();
     expect(planRatio(element(['height']), 'base', 'desktop', shaped, EDGES)).toBeNull();
@@ -1823,7 +1828,7 @@ describe('layoutOf: the selected box’s layout from the page', () => {
       rise: 'top',
       riseMin: 'middle',
       riseRatio: 'top',
-      ratioShrinks: true,
+      ratioLeast: 0,
       autoHeight: true,
       minHeight: 120,
       maxHeight: 400,
@@ -1847,10 +1852,12 @@ describe('layoutOf: the selected box’s layout from the page', () => {
     expect(layoutOf({ ...report, size: { ...size, anchorMax: 'top' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, riseMin: 'left' } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, riseRatio: 'left' } })?.size).toBeNull();
-    expect(layoutOf({ ...report, size: { ...size, riseRatio: 'middle', ratioShrinks: 'yes' } })?.size).toMatchObject({
+    expect(layoutOf({ ...report, size: { ...size, riseRatio: 'middle', ratioLeast: 150 } })?.size).toMatchObject({
       riseRatio: 'middle',
-      ratioShrinks: false
+      ratioLeast: 150
     });
+    expect(layoutOf({ ...report, size: { ...size, ratioLeast: -1 } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, ratioLeast: undefined } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, riseRatio: null } })?.size).toMatchObject({ riseRatio: null });
     expect(layoutOf({ ...report, size: { ...size, maxHeight: -1 } })?.size).toBeNull();
     expect(layoutOf({ ...report, size: { ...size, shapeBy: 'height' } })?.size).toBeNull();

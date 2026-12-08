@@ -24,6 +24,7 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero" data-so-code="true">
   <section><div id="copy" class="so-part--copy">Copy</div><img id="media" class="so-part--media" alt="" src="${PIC}">
   <img id="inline" data-so-part="inline" alt="" src="${PIC}" style="width:120px">
+  <div id="panel" class="so-part--panel" style="width:400px;aspect-ratio:2/1;padding-bottom:10px;box-sizing:border-box"><div style="height:150px"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -94,7 +95,17 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(spacingOf(report)?.desc).toEqual(hero('media'));
     // A picture 300px wide, 225px tall: its own shape moves its bottom, its top holds.
     expect(report.layout.box).toMatchObject({ width: 300, height: 225 });
-    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top', ratioShrinks: true });
+    // A picture: no content holds it, so a shape of its own sizes it all the way down.
+    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top', ratioLeast: 0 });
+    // Told nothing of its size again, it is not measured.
+    await send('track', { selected: hero('media'), hovered: null });
+    expect((await lastReply('rects')).spacing).toBeNull();
+    // A box shaped by a ratio of its own, holding 150px of content: never shorter than that (and its bottom padding).
+    await send('track', { selected: hero('panel'), hovered: null, sizePart: true });
+    expect((await lastReply('rects')).spacing.layout).toMatchObject({
+      box: { width: 400, height: 200 },
+      size: { riseRatio: 'top', ratioLeast: 160 }
+    });
     // Another part, with nothing said of its size: not measured, though the last one was.
     await send('track', { selected: hero('copy'), hovered: null });
     expect((await lastReply('rects')).spacing).toBeNull();
