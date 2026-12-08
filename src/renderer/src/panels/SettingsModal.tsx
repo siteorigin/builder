@@ -34,6 +34,7 @@ import type {
   ProviderTestResult
 } from '@shared/api';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
+import { checkRelayUrl, DEFAULT_RELAY_URL, RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import {
   keyKnownBroken,
@@ -2010,6 +2011,7 @@ export function SettingsModal() {
                       />
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
+                    <LiveRelayRow relay={settings.liveRelayUrl} save={(liveRelayUrl) => update({ liveRelayUrl })} />
                   </div>
                   <div className="settings-aside">
                     <History aria-hidden="true" />
@@ -2173,6 +2175,94 @@ const KEY_STORES: Record<string, { label: string; hint: string }> = {
  * Whether the credentials saved on this computer are encrypted with a key the operating system keeps (#3200). Off until
  * the author turns it on. Asked only while shown, as GitStatus is, and the switch moves once the files are rewritten.
  */
+/**
+ * The relay sessions this app hosts go through (#4211): the production one unless another address is saved here, or
+ * `SITEORIGIN_LIVE_RELAY_URL` is set, which wins. An address the relay check refuses is said beside the field and not
+ * saved. A change applies to the next session started; a guest always uses the relay in the invite link.
+ */
+function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: string | null) => Promise<void> }) {
+  const [env, setEnv] = useState<string | null>(null);
+  const [draft, setDraft] = useState(relay ?? '');
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    try {
+      Promise.resolve(api.app.liveRelayEnv()).then(
+        (v) => live && setEnv(typeof v === 'string' && v.trim() ? v.trim() : null),
+        () => undefined
+      );
+    } catch {
+      // No way to read the environment: the setting is all there is to show.
+    }
+    return () => {
+      live = false;
+    };
+  }, []);
+  // What is saved moved (a reset, another window): the field follows it.
+  useEffect(() => setDraft(relay ?? ''), [relay]);
+  const apply = async (text: string) => {
+    if (!text.trim()) {
+      setProblem(null);
+      setDraft('');
+      return save(null);
+    }
+    const check = checkRelayUrl(text);
+    if (!check.ok) return setProblem(check.message);
+    setProblem(null);
+    setDraft(check.url);
+    if (check.url !== relay) await save(check.url).catch((e: unknown) => setProblem(errorText(e)));
+  };
+  const used = resolveRelayUrl({ env, setting: relay });
+  const hint = env
+    ? used.ok
+      ? `${RELAY_URL_ENV} is set, so sessions you host use ${used.url} whatever is saved here.`
+      : `${RELAY_URL_ENV} is set to an address that can’t be used (${used.message}), so sessions can’t start until it is fixed or removed.`
+    : `Sessions you host go through ${relay ?? DEFAULT_RELAY_URL}. A change applies to the next session you start; one already running keeps its relay, and joining uses the relay in the invite link.`;
+  return (
+    <InlineRow id="settings-live-relay" controlId="settings-live-relay-input" label="Live session relay" hint={hint} error={problem}>
+      <form
+        className="settings-code-editor"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void apply(draft);
+        }}
+      >
+        <input
+          id="settings-live-relay-input"
+          className="input mono"
+          type="text"
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={DEFAULT_RELAY_URL}
+          aria-describedby="settings-live-relay-note"
+          aria-invalid={problem ? true : undefined}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setProblem(null);
+          }}
+        />
+        <button type="submit" className="btn btn-sm" disabled={draft.trim() === (relay ?? '')}>
+          Save
+        </button>
+        {(relay || draft) && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => {
+              setProblem(null);
+              setDraft('');
+              void save(null);
+            }}
+          >
+            Use default
+          </button>
+        )}
+      </form>
+    </InlineRow>
+  );
+}
+
 function CredentialProtectionRow() {
   const [now, setNow] = useState<(CredentialProtection & { failed?: string }) | null>(null);
   const [changing, setChanging] = useState<boolean | null>(null);

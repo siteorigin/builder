@@ -419,6 +419,7 @@ export const IPC = {
   'app:editorLocale': ch('app.editorLocale'),
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),
+  'app:liveRelayEnv': ch('app.liveRelayEnv'),
   'app:setCredentialProtection': ch('app.setCredentialProtection', bool),
   'dictation:status': ch('dictation.status'),
   'dictation:download': ch('dictation.download', dictationTier),
