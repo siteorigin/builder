@@ -167,7 +167,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
 
   it('offers Rise on a top-level container and on one inside it, and sets the default rise in one edit', async () => {
     for (const id of [box, nested]) {
-      await show(s, id);
+      await show(s, id, at(s, 7));
       await reset();
       expect(await motion().inputValue()).toBe('');
       expect(await optionsOf(motion())).toEqual([
@@ -177,6 +177,8 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       await expect.poll(() => number('Distance (px)').count()).toBe(0);
       await motion().selectOption('rise');
       await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: id, motion: RISE }]]);
+      // Planned on the project as shown: a rise set elsewhere meanwhile refuses it rather than being replaced.
+      expect(await page.evaluate('window.calls[0][0].expectedRevision')).toBe(7);
     }
   });
 
@@ -189,6 +191,8 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
   const step = (m: unknown) => [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: m }];
 
   const editable = (name: string) => number(name).isEditable();
+  /** The window's project at `revision`, as the store holds it. */
+  const at = (state: ProjectState, revision: number) => ({ snapshot: { workspaceKey: 'w', state, revision } });
 
   it('shows the saved rise, and waits for each number’s save to land before the next builds on it', async () => {
     await show(tuned, box);
@@ -209,8 +213,13 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await answer();
     await page.waitForTimeout(100);
     expect(await editable('Start (%)')).toBe(false);
+    // A fresh copy of the project as it was before the save is not the project with it.
+    await show(structuredClone(tuned), box, at(tuned, 1));
+    await page.waitForTimeout(100);
+    expect(await editable('Start (%)')).toBe(false);
     // The project shows the new distance, and a change made elsewhere to Start: End builds on both.
-    await show(withMotion(s, { ...TUNED, distance: 40, start: 25 }), box);
+    const later = withMotion(s, { ...TUNED, distance: 40, start: 25 });
+    await show(later, box, at(later, 2));
     await expect.poll(() => editable('End (%)')).toBe(true);
     await number('End (%)').fill('60');
     await number('End (%)').press('Enter');

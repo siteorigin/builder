@@ -2840,6 +2840,13 @@ interface DraftOptions {
   kept?: KeptDraftRef;
 }
 
+/**
+ * The project as the author saw it when they began typing the edit being committed (see commitDraft), or null outside
+ * one: what a control that writes a whole value from one typed part builds the rest of that value on, so it writes
+ * exactly what the typed guard checks.
+ */
+export const typedBase = (): ProjectSnapshot | null => draft?.base ?? null;
+
 /** Whether the typed edit being committed is a tentative one (see DraftOptions.tentative): its refusal is no refusal. */
 export const tentativeCommit = () => !!draft?.tentative;
 

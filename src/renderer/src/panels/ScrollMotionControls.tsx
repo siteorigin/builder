@@ -8,14 +8,14 @@ import {
   SCROLL_MOTION_PRESETS,
   isScrollMotion,
   pageContainerReached,
+  scrollMotionProblem,
   type ScrollMotion,
   type ScrollMotionPreset
 } from '@shared/scroll-motion';
-import { applyOps, applyWith, getState, useStore, type PendingEdit } from '../store';
+import { applyOps, commitOps, getState, typedBase, useStore, type PendingEdit } from '../store';
 import { DraftInput, Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
-import { fieldKey } from '@shared/held';
-import { APPEAR_LABELS } from './EntranceControls';
+import { APPEAR_LABELS, useRiseHeld } from './EntranceControls';
 
 /** Each scroll motion as the editor names it. */
 export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = { rise: 'Rise' };
@@ -54,42 +54,50 @@ function readWhole(text: string, unit: string): number | null {
 /** A save of this control on its way: until it is refused, or lands and the project shows it, the control waits. */
 interface Flight {
   nodeId: string;
-  /** The rise as saved when the edit was sent. */
-  from: unknown;
-  /** Once answered: the project this window held then. A newer one shows the save, or something after it. */
-  answeredIn?: unknown;
+  /** Once saved: the project's revision with it. Until this window shows that revision, its rise is not the newest. */
+  revision?: number;
+}
+
+/** The rise `nodeId` of `owner` has in `state`, when it is one the editor can read. */
+function riseIn(state: ProjectState, owner: OwnerRef, nodeId: string): ScrollMotion | undefined {
+  const tree = treeFor(state, owner);
+  const n = tree?.nodes && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+  return n?.kind === 'element' && isScrollMotion(n.scrollMotion) ? n.scrollMotion : undefined;
 }
 
 /**
  * How one of a page's containers moves with the page's scroll (#5054): Rise, or none, and a rise's distance and the
- * part of its entry it rises over. Each change is one edit, built on the rise as saved: while one is on its way the
- * control waits for it, and while one is held for the author (made while the AI ran, or over a change made elsewhere)
- * it waits for that to be saved or put aside, so no edit is ever built on a rise the project no longer has. A
- * container takes an entrance or scroll motion, never both, so while it has an entrance of its own Rise is off and
- * says why, with the entrance a click away from clearing. Anywhere scroll motion can't play (a container in a list, a
- * slot or a design) shows nothing, unless a value was left there, which can only be removed.
+ * part of its entry it rises over. Each change is one edit of the whole rise: a number builds on the rise as the
+ * author saw it when they began typing, the same one the store's guard checks, so a rise changed elsewhere meanwhile
+ * is held for them rather than written over. While a save is on its way the control waits until this window shows the
+ * project with it, and while an edit is held for the author it waits for that to be saved or put aside. A container
+ * takes an entrance or scroll motion, never both, so while it has an entrance of its own Rise is off and says why, with
+ * the entrance a click away from clearing. Anywhere scroll motion can't play (a container in a list, a slot or a design)
+ * shows nothing, unless a value was left there, which can only be removed.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
   const [flight, setFlight] = useState<Flight | null>(null);
   // The three fields write one value, so the store takes them as one control: a save from one is no change made
   // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
   const [oneValue] = useState(() => ({}));
-  const op = (motion: ScrollMotion | null) =>
-    ({ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }) as const;
-  const key = owner.kind === 'page' ? fieldKey([op(null)]) : '';
-  const held = useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
+  const held = useRiseHeld(owner, node.id);
+  const shown = useStore((s) => s.snapshot?.revision ?? 0);
   if (owner.kind !== 'page') return null;
-  const waiting =
-    !!flight &&
-    flight.nodeId === node.id &&
-    (flight.answeredIn === undefined || (flight.answeredIn === state && node.scrollMotion === flight.from));
+  const page = { kind: 'page' as const, id: owner.id };
+  const waiting = !!flight && flight.nodeId === node.id && (flight.revision === undefined || shown < flight.revision);
 
   // Declared before anything returns: the Remove of a rise left where it can't play sends through it too.
-  function send(motion: ScrollMotion | null, edit?: PendingEdit) {
-    const mine: Flight = { nodeId: node.id, from: node.scrollMotion };
+  function send(motion: ScrollMotion | null, edit?: PendingEdit, expectedRevision?: number) {
+    const mine: Flight = { nodeId: node.id };
     setFlight(mine);
-    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).then(
-      (r) => setFlight((f) => (f !== mine ? f : r ? { ...mine, answeredIn: getState().snapshot?.state } : null)),
+    const ops = [...(edit?.operations ?? []), { type: 'node.setScrollMotion' as const, owner: page, nodeId: node.id, motion }];
+    void commitOps(
+      ops,
+      named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id),
+      undefined,
+      edit?.expectedRevision ?? expectedRevision
+    ).then(
+      (r) => setFlight((f) => (f !== mine ? f : r?.ok ? { ...mine, revision: r.revision } : null)),
       () => setFlight((f) => (f === mine ? null : f))
     );
   }
@@ -102,7 +110,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         label="Scroll motion"
         hint="Kept, but it doesn’t play here: only a container reached from the page’s top level through other containers moves with the scroll, never one inside a list, a slot or a section’s content."
         action={
-          <button type="button" className="link-btn" disabled={waiting} onClick={() => send(null)}>
+          <button type="button" className="link-btn" disabled={waiting || held} onClick={() => send(null)}>
             Remove
           </button>
         }
@@ -116,9 +124,13 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
   const still = waiting || held;
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
-    if (!saved || still) return false;
-    const next = { ...saved, ...patch };
-    if (next.distance === saved.distance && next.start === saved.start && next.end === saved.end) return;
+    // The rise the typed guard checks: as the author saw it when they began typing.
+    const typed = typedBase();
+    const from = typed ? riseIn(typed.state, owner, node.id) : saved;
+    if (!from || still) return false;
+    const next = { ...from, ...patch };
+    if (next.distance === from.distance && next.start === from.start && next.end === from.end) return;
+    if (scrollMotionProblem(next)) return false;
     send(next, edit);
   };
   const clearEntrance = () =>
@@ -159,7 +171,8 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
           onChange={(e) => {
             const v = e.target.value;
             if (!v) send(null);
-            else if (!saved) send({ ...DEFAULT_SCROLL_MOTION, preset: v as ScrollMotionPreset });
+            // Planned on the project as shown: a rise set elsewhere that this window hasn't shown yet is never replaced.
+            else if (!saved) send({ ...DEFAULT_SCROLL_MOTION, preset: v as ScrollMotionPreset }, undefined, getState().snapshot?.revision);
           }}
         >
           <option value="">None</option>

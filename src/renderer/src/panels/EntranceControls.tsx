@@ -31,6 +31,7 @@ import { inheritedEntrance, resolveEntrance, type EntranceResolution, type Entra
 import { wordsCapable } from '@engine/schema';
 import { treeFor } from '@shared/model';
 import { activeScrollMotion } from '@shared/scroll-motion';
+import { fieldKey } from '@shared/held';
 import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -42,6 +43,13 @@ import { replayEntrance } from '../lib/entrance-replay';
 function named(what: string, owner: OwnerRef, nodeId: string): string {
   const st = getState().snapshot?.state;
   return st ? forLabel(st, what, refTo(owner, nodeId)) : what;
+}
+
+/** Whether an edit of the rise of `nodeId` is held for the author to save or put aside (an edit made while the AI ran). */
+export function useRiseHeld(owner: OwnerRef, nodeId: string): boolean {
+  const key =
+    owner.kind === 'page' ? fieldKey([{ type: 'node.setScrollMotion', owner: { kind: 'page', id: owner.id }, nodeId, motion: null }]) : '';
+  return useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
 }
 
 /** Each entrance as the editor names it. */
@@ -282,6 +290,8 @@ export function EntranceField({
       )
     );
   const reduced = useCanvasReduced();
+  // An edit of its rise held for the author: removing the rise waits for that to be saved or put aside.
+  const riseHeld = useRiseHeld(owner, node.id);
   if (node.kind === 'text') {
     return (
       <>
@@ -327,6 +337,7 @@ export function EntranceField({
             <button
               type="button"
               className="link-btn"
+              disabled={riseHeld}
               onClick={() =>
                 void applyOps(
                   [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion: null }],
