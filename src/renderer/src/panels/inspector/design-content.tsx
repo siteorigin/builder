@@ -40,8 +40,8 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
     !tag &&
     !tagBinding &&
     node.kind !== 'divider' &&
-    !carouselOffered(node) &&
-    !(node.kind === 'element' && node.tag === 'details')
+    !(node.kind === 'element' && node.tag === 'details') &&
+    !carouselOffered(node)
   )
     return null;
   const kind = elementKind(node).name;

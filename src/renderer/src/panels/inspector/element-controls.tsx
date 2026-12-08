@@ -60,16 +60,12 @@ async function addFrom(
   if (!snap || !(await insertHere(spec, name, 'element', at, snap)) || owner.kind !== 'component') return;
   const now = getState();
   const sel = now.selection;
-  if (
-    now.definitionMode?.definitionId !== owner.id ||
-    sel?.nodeId !== from.id ||
-    sel.owner.kind !== 'component' ||
-    sel.owner.id !== owner.id
-  )
-    return;
+  // Still selected: in Component Studio, or through the placement it is edited everywhere from (an instance path).
+  const studio = now.definitionMode?.definitionId === owner.id && sel?.owner.kind === 'component' && sel.owner.id === owner.id;
+  if (!sel || sel.nodeId !== from.id || (!studio && !sel.instancePath.length)) return;
   const tree = now.snapshot ? treeFor(now.snapshot.state, owner) : undefined;
   const id = tree ? made(tree) : undefined;
-  if (id) setState({ selection: { owner, instancePath: [], nodeId: id } });
+  if (id) setState({ selection: { ...sel, nodeId: id } });
 }
 
 /**
@@ -101,8 +97,9 @@ export function AddSlideButton({ state, owner, node }: { state: ProjectState; ow
 
 /**
  * Adds a new, empty expandable section just after this one (#4233), in the same container or slot, so several can
- * stand one after another as an accordion. Not for one repeated from a list, nor at the top of a page (whose top level
- * holds sections) or of a design (which has one top-level element); at the top of a collection's layout, beside it.
+ * stand one after another as an accordion, or in a design's slot fallback. Not for one repeated from a list, nor at the
+ * top of a page (whose top level holds sections) or of a design (which has one top-level element); at the top of a
+ * collection's layout, beside it.
  */
 export function AddExpandableButton({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
   const tree = treeFor(state, owner);
@@ -111,7 +108,7 @@ export function AddExpandableButton({ state, owner, node }: { state: ProjectStat
   if (!at) return null;
   const parent = at.parentId && Object.hasOwn(tree.nodes, at.parentId) ? tree.nodes[at.parentId] : undefined;
   const top = at.parentId === null && (owner.kind === 'template' || owner.kind === 'archive');
-  if (!top && parent?.kind !== 'element' && parent?.kind !== 'instance') return null;
+  if (!top && parent?.kind !== 'element' && parent?.kind !== 'instance' && parent?.kind !== 'slot') return null;
   const place: InsertAt = { owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), index: at.index + 1 };
   const add = () =>
     void addFrom({ primitive: 'expandable' }, 'expandable section', owner, node, place, (t) => {

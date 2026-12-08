@@ -205,12 +205,16 @@ describe('an expandable section', () => {
     const { s } = insertTile(start, owner, 'expandable', 'n_details01');
     const summary = (nodes(s).n_details01 as ElementNode).children[0];
     for (const primitive of ['carousel', 'expandable'] as const) {
-      const after = applyOperations(s, [{ type: 'node.insert', owner, parentId: summary, primitive }]).state;
+      const after = applyOperations(s, [{ type: 'node.insert', newNodeId: 'n_inside01', owner, parentId: summary, primitive }]).state;
+      // Reported on what was put there: the list itself, or the disclosure itself.
+      const flagged = validateState(after).filter((d) => d.severity === 'error' && d.message.includes('expandable section’s title'));
       expect(
-        validateState(after).some((d) => d.severity === 'error' && d.message.includes('expandable section’s title')),
+        flagged.some((d) => d.nodeId === 'n_inside01'),
         primitive
       ).toBe(true);
     }
+    // The title's own words and icon are what it holds: nothing to report.
+    expect(validateState(s).filter((d) => d.message.includes('expandable section’s title'))).toEqual([]);
   });
 
   it('starts with the title it is inserted with, or its own for a blank one', () => {
