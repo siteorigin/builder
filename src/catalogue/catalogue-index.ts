@@ -189,7 +189,7 @@ export function reviewedCode(
  */
 export function expiryProblem(index: Pick<CatalogueIndex, 'expiresAt'>, now: Date): string | null {
   if (now.getTime() < Date.parse(index.expiresAt)) return null;
-  return `The theme catalogue is out of date: it expired at ${index.expiresAt.slice(0, 16).replace('T', ' ')} UTC. Themes can be browsed and installed from it again once a current one is fetched.`;
+  return `The theme catalogue is out of date: it expired at ${index.expiresAt.slice(0, 16).replace('T', ' ')} UTC. Themes can be browsed and installed again once a current catalogue is fetched.`;
 }
 
 /** What this app reads, which a release must have been built for. */
