@@ -638,9 +638,8 @@ describe.skipIf(!browserInstalled)(
       expect(await facts(ids[0])).toEqual(['96 × 72', '2 KB', 'PNG']);
       // Its spoken name is the image's name, as in the grid, and its facts are its description.
       expect(await first.getAttribute('aria-label')).toBe(state.assets.assets[ids[0]].name);
-      expect(await first.evaluate((b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent)).toBe(
-        '96 × 72, 2 KB, PNG'
-      );
+      const described = await first.getAttribute('aria-describedby');
+      expect(await page.locator(`[id="${described}"]`).textContent()).toBe('96 × 72, 2 KB, PNG');
       // Only the rows in and near the view are in the page, each the same height.
       const heights = await rowHeights();
       expect(Object.keys(heights).length).toBeLessThan(IMAGES);

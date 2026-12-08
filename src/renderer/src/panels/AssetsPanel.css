@@ -379,6 +379,7 @@
   .asset-row-name {
     display: flex;
     min-width: 0;
+    overflow: hidden;
     height: 18px;
     font-size: 12px;
     line-height: 18px;
@@ -391,14 +392,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Kept whole while the head has any room to give; past that (a damage chip in the narrowest sidebar) it is cut too. */
-  .asset-row-head {
-    flex-shrink: 1000;
-  }
+  /* Never shrunk: the head gives way first, and past that the name's line clips at its edge. */
   .asset-row-tail {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
   }
   /* One line, reserved whatever the record holds: facts that do not fit wrap out of sight whole, never cut in a word. */
   .asset-row-facts {
