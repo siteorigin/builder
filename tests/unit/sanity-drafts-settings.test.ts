@@ -18,7 +18,18 @@ import { createSecretStore } from '../../src/main/sources/secrets';
 import { readSecretNames } from '../../src/main/sources/sync';
 import { draftRequestOf } from '../../src/main/sources/draft-editing';
 import { sourceDraft, sourceForm, sourceOfCollection, kindChange } from '../../src/renderer/src/lib/sources';
-import { draftStatus, formValue, saveValues } from '../../src/renderer/src/lib/sanity-drafts';
+import {
+  asideOf,
+  asideWords,
+  changedKeys,
+  leftAside,
+  draftStatus,
+  formText,
+  formValue,
+  putBackValue,
+  saveValues,
+  sameLayout
+} from '../../src/renderer/src/lib/sanity-drafts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -280,6 +291,23 @@ describe('the details edited', () => {
     });
   });
 
+  it('include the text, when it is Portable Text read straight from the document, as formatted text', () => {
+    const text = sanityDraftFields(editing({}, { mapping: { body: 'body' } }), collection());
+    expect(text.fields).toContainEqual({ key: 'body', label: 'Text', kind: 'richtext', path: 'body', required: false });
+    const said = sanityDraftFields(editing({}, { mapping: { body: 'content', bodyFormat: 'portabletext' } }), collection());
+    // Said to be Portable Text, a text can be started in a document that has none.
+    expect(said.fields).toContainEqual({ key: 'body', label: 'Text', kind: 'richtext', path: 'content', required: false, startable: true });
+    const html = sanityDraftFields(editing({}, { mapping: { body: 'body', bodyFormat: 'html' } }), collection());
+    expect(html.fields.some((f) => f.key === 'body')).toBe(false);
+    expect(html.skipped).toContainEqual({ label: 'Text', why: 'Its kind of value is edited in Sanity Studio.' });
+    const made = sanityDraftFields(
+      editing({ groq: '*[_type == "post"]{ _id, title, "body": pt::text(body) }' }, { mapping: { body: 'body' } }),
+      collection()
+    );
+    expect(made.fields.some((f) => f.key === 'body')).toBe(false);
+    expect(made.skipped.map((x) => x.label)).toContain('Text');
+  });
+
   it('are none when the query’s records may not be its documents (an _id it makes up)', () => {
     const r = sanityDraftFields(editing({ groq: '*[_type == "post"]{ "_id": other._ref, title }' }), collection());
     expect(r.fields).toEqual([]);
@@ -304,6 +332,22 @@ describe('what the editor may ask', () => {
     expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { title: { $secret: 'x' } } })).toBeNull();
     expect(draftRequestOf({ kind: 'revision', id: 'post-1', variant: 'both', revision: 'r1' })).toBeNull();
     expect(draftRequestOf({ kind: 'delete', id: 'post-1' })).toBeNull();
+    // A document's text, only as Portable Text's words hold it and within its bounds.
+    const text = { runs: [[{ type: 'p', spans: [{ text: 'Words' }] }], []], kept: [{ key: 'img', label: 'Picture' }] };
+    expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { body: text } })).toEqual({
+      kind: 'save',
+      id: 'post-1',
+      base,
+      values: { body: text }
+    });
+    for (const bad of [
+      { runs: [[]], kept: [{ key: 'img', label: 'Picture' }] },
+      { runs: [[{ type: 'table', rows: [[[{ text: 'x' }]]] }]], kept: [] },
+      { runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'page', target: 'home' } }] }]], kept: [] },
+      { runs: [Array.from({ length: 2001 }, () => ({ type: 'p', spans: [{ text: 'x' }] }))], kept: [] },
+      { runs: [[]], kept: [], extra: true }
+    ])
+      expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { body: bad } })).toBeNull();
   });
 });
 
@@ -392,6 +436,94 @@ describe('the settings form', () => {
       ]
     });
     expect(saveValues([...fields], { ...was, title: 'B' }, was, ['title'])).toEqual({ values: {} });
+  });
+
+  it('holds a document’s text as a box a run, and sends it as Portable Text’s words with the blocks kept between them', () => {
+    const field = { key: 'body', label: 'Text', kind: 'richtext', path: 'body', required: false } as const;
+    const kept = [{ key: 'img', label: 'Picture: A heron' }];
+    const held = formValue(field, {
+      runs: [[{ type: 'p', spans: [{ text: 'Before', strong: true }] }], [{ type: 'ul', items: [[{ text: 'One' }]] }]],
+      kept
+    });
+    expect(held).toEqual({ runs: ['**Before**', '- One'], kept });
+    expect(formValue(field, null)).toEqual({ runs: [''], kept: [] });
+    expect(formText(held)).toBe('Before\n\n[Picture: A heron]\n\nOne');
+    const edited = { runs: ['**Before**, and [more](https://example.com)', '- One\n- Two'], kept };
+    expect(changedKeys([field], { body: edited }, { body: held })).toEqual(['body']);
+    expect(
+      changedKeys(
+        [field],
+        { body: { ...(held as { runs: string[]; kept: typeof kept }), runs: [...(held as { runs: string[] }).runs] } },
+        { body: held }
+      )
+    ).toEqual([]);
+    expect(saveValues([field], { body: edited }, { body: held }, [])).toEqual({
+      values: {
+        body: {
+          runs: [
+            [
+              {
+                type: 'p',
+                spans: [
+                  { text: 'Before', strong: true },
+                  { text: ', and ' },
+                  { text: 'more', link: { type: 'url', target: 'https://example.com' } }
+                ]
+              }
+            ],
+            [{ type: 'ul', items: [[{ text: 'One' }], [{ text: 'Two' }]] }]
+          ],
+          kept
+        }
+      }
+    });
+    // A table far too long to show is said to be a table, not a failure.
+    expect(saveValues([field], { body: { runs: ['| a |\n'.repeat(150_000), ''], kept } }, { body: held }, [])).toEqual({
+      errors: [{ key: 'body', message: expect.stringContaining('no tables') }]
+    });
+    // What Portable Text’s words cannot hold is said before anything is sent.
+    expect(saveValues([field], { body: { runs: ['| a | b |\n| --- | --- |\n| 1 | 2 |', ''], kept } }, { body: held }, [])).toEqual({
+      errors: [{ key: 'body', message: expect.stringContaining('no tables') }]
+    });
+    // Set-aside words go back only into the same blocks kept, in the same places.
+    expect(sameLayout(edited, held as never)).toBe(true);
+    expect(sameLayout(edited, { runs: ['', '', ''], kept: [...kept, { key: 'code', label: 'Code' }] })).toBe(false);
+    expect(sameLayout(edited, { runs: ['', ''], kept: [{ key: 'other', label: 'Picture' }] })).toBe(false);
+    expect(sameLayout(edited, { runs: ['', ''], kept: [{ key: 'img', label: 'Picture: Another caption' }] })).toBe(true);
+    // A change to the second box alone is a change.
+    expect(changedKeys([field], { body: { runs: ['**Before**', '- One\n- Two'], kept } }, { body: held })).toEqual(['body']);
+    const two = [
+      { key: 'a', label: 'Picture' },
+      { key: 'b', label: 'Picture' }
+    ];
+    expect(sameLayout({ runs: ['', '', ''], kept: two }, { runs: ['', '', ''], kept: [two[1], two[0]] })).toBe(false);
+  });
+
+  it('sets aside only the boxes of a text the author changed, and puts back only those', () => {
+    const kept = [{ key: 'img', label: 'Picture' }];
+    const was = { runs: ['Before', 'After'], kept };
+    const mine = { runs: ['Before, mine', 'After'], kept };
+    const aside = asideOf(mine, was);
+    expect(aside).toEqual({ runs: ['Before, mine', null], kept });
+    // Sanity changed the other box meanwhile: it stays as Sanity holds it now.
+    const now = { runs: ['Before', 'After, theirs'], kept };
+    expect(putBackValue(aside, now)).toEqual({ runs: ['Before, mine', 'After, theirs'], kept });
+    // Set aside again later, the boxes changed before still go back with the ones changed since.
+    const later = asideOf({ runs: ['Before', 'After, theirs, mine'], kept }, now, aside);
+    expect(later).toEqual({ runs: ['Before, mine', 'After, theirs, mine'], kept });
+    // Its kept blocks changed: it cannot go back, and its words are there to copy.
+    const moved = { runs: ['Before', '', 'After'], kept: [...kept, { key: 'code', label: 'Code' }] };
+    expect(putBackValue(aside, moved)).toBeNull();
+    expect(asideWords(aside)).toBe('Before, mine');
+    // Set aside again once the kept blocks changed: the words set aside before stay, to copy.
+    const again = asideOf({ runs: ['Before', '', 'After, again'], kept: moved.kept }, moved, aside);
+    expect(again).toEqual({ runs: [null, null, 'After, again'], kept: moved.kept, earlier: 'Before, mine' });
+    expect(putBackValue(again, moved)).toEqual({ runs: ['Before', '', 'After, again'], kept: moved.kept });
+    expect(leftAside(again)).toEqual({ runs: [null, null, null], kept: moved.kept, earlier: 'Before, mine' });
+    expect(asideWords(again)).toBe('Before, mine\n\nAfter, again');
+    expect(leftAside(aside)).toBeNull();
+    expect(asideOf('A title', 'Old title')).toBe('A title');
+    expect(putBackValue('A title', 'Theirs')).toBe('A title');
   });
 
   it('says a document never published is not published, and one with changes has them', () => {

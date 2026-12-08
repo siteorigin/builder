@@ -3,7 +3,7 @@
  * over IPC), and the author's words for each way an action fails. Nothing a server said is ever in them.
  */
 import type { DraftRevisions, DraftValue, SanityDraftRequest } from '@shared/sanity-drafts';
-import { isRevision, isSanityDocumentId, MAX_DRAFT_FIELDS } from '@shared/sanity-drafts';
+import { draftRichTextProblem, isDraftRichText, isRevision, isSanityDocumentId, MAX_DRAFT_FIELDS } from '@shared/sanity-drafts';
 import type { DraftRunError } from './client';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -15,8 +15,13 @@ const isRevisions = (v: unknown): v is DraftRevisions =>
   (v.draft === null || isRevision(v.draft)) &&
   (v.published !== null || v.draft !== null);
 
+/** A detail's value as a Save sends it: a document's text only within its bounds, holding what Portable Text's words hold. */
 const isValue = (v: unknown): v is DraftValue =>
-  v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 5000);
+  v === null ||
+  typeof v === 'boolean' ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  (typeof v === 'string' && v.length <= 5000) ||
+  (isDraftRichText(v) && draftRichTextProblem(v) === null);
 
 /** `v` as a draft request, when it is exactly one (its kind's keys and nothing else), or null. */
 export function draftRequestOf(v: unknown): SanityDraftRequest | null {

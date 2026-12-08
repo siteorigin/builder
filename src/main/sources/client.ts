@@ -26,6 +26,7 @@ import {
   type WorkerRequest
 } from './protocol';
 import {
+  draftRichTextProblem,
   isRevision,
   isSanityDocumentId,
   MAX_DETAIL_TEXT,
@@ -181,7 +182,9 @@ function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails
         ? typeof x === 'number' && Number.isFinite(x)
         : f?.kind === 'boolean'
           ? typeof x === 'boolean'
-          : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
+          : f?.kind === 'richtext'
+            ? draftRichTextProblem(x) === null
+            : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
     if (!fits) return null;
     out[k] = x as DraftDetails[string];
   }
@@ -443,8 +446,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
             else fail('invalid');
           } else if (r.ok === false && typeof r.code === 'string' && DRAFT_FAILURES.has(r.code)) {
             if (r.code === 'incomplete') {
-              // Only Publish is refused detail by detail.
-              const errors = request.action.kind === 'publish' ? checkedErrors(r.errors, request.fields) : null;
+              // Only Publish, and a Save of a document's text, is refused detail by detail.
+              const errors =
+                request.action.kind === 'publish' || request.action.kind === 'save' ? checkedErrors(r.errors, request.fields) : null;
               if (errors) fail('incomplete', errors);
               else fail('invalid');
             } else fail(r.code as DraftFailure);

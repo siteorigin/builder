@@ -5,13 +5,16 @@
  * with the revisions the author was shown as its guards, so a change made meanwhile in Sanity Studio is refused and
  * shown rather than overwritten.
  *
- * Only a document's plain details are edited here: the ones its collection reads by the source's mapping, at a path
- * the source's query is shown to take straight from the document (groqProvenance), holding text, a number, true or
- * false, a calendar day or one of an option's values. Its text (Portable Text) and pictures are edited in Sanity Studio.
+ * Only a document's details are edited here: the ones its collection reads by the source's mapping, at a path the
+ * source's query is shown to take straight from the document (groqProvenance), holding text, a number, true or false, a
+ * calendar day, one of an option's values, or its text (Portable Text, #4652): the words, headings, quotes and lists of
+ * it, with every block of another kind (a picture, code, one of the author's own) kept as it is, where it is. Its
+ * pictures are edited in Sanity Studio.
  */
-import type { CollectionDoc, SourceDoc } from './types';
+import type { CollectionDoc, LinkValue, RichBlock, RichSpan, RichText, SourceDoc } from './types';
 import { effectiveMapping } from './sources';
 import { isCalendarDate } from './dates';
+import { cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
 
 // ---------------------------------------------------------------------------
 // Which of a document's paths the source's query reads as they are
@@ -252,8 +255,11 @@ export function documentPathOf(provenance: GroqProvenance | null, path: string):
 // The details an author edits
 // ---------------------------------------------------------------------------
 
-/** How a detail is edited: a line of text, a paragraph, an address's slug, a number, true or false, a day, or an option. */
-export type DraftFieldKind = 'text' | 'paragraph' | 'slug' | 'number' | 'boolean' | 'date' | 'enum';
+/**
+ * How a detail is edited: a line of text, a paragraph, an address's slug, a number, true or false, a day, an option, or
+ * a document's text (Portable Text) as formatted text.
+ */
+export type DraftFieldKind = 'text' | 'paragraph' | 'slug' | 'number' | 'boolean' | 'date' | 'enum' | 'richtext';
 
 /** A detail of a document the author edits from Builder, by the entry detail its collection reads it as. */
 export interface DraftField {
@@ -271,6 +277,11 @@ export interface DraftField {
   min?: number;
   max?: number;
   maxLength?: number;
+  /**
+   * A document's text: whether one may be started where a document has none (or an empty one), as only a source that
+   * says its text is Portable Text says what the field holds. Without it, a text is edited only where one is there.
+   */
+  startable?: boolean;
 }
 
 /** A detail the collection reads that is not edited here, and why. */
@@ -332,7 +343,7 @@ export function sanityDraftFields(
     kind: DraftFieldKind,
     read: string | undefined,
     required: boolean,
-    more: Pick<DraftField, 'options' | 'min' | 'max' | 'maxLength'> = {}
+    more: Pick<DraftField, 'options' | 'min' | 'max' | 'maxLength' | 'startable'> = {}
   ) => {
     if (read === undefined) {
       if (required) unchecked.push(label);
@@ -392,11 +403,13 @@ export function sanityDraftFields(
       maxLength: f.type === 'string' && kind !== 'date' ? f.maxLength : undefined
     });
   }
-  for (const [key, label] of [
-    ['body', 'Text'],
-    ['featuredImageUrl', 'Featured image']
-  ] as const)
-    if (mapping[key] !== undefined) skipped.push({ label, why: 'Edited in Sanity Studio.' });
+  // Its text, when it is Portable Text: text the source reads as HTML, Markdown or plain words is another kind of value.
+  if (mapping.body !== undefined) {
+    if (mapping.bodyFormat === undefined || mapping.bodyFormat === 'portabletext')
+      add('body', 'Text', 'richtext', mapping.body, false, mapping.bodyFormat === 'portabletext' ? { startable: true } : {});
+    else skipped.push({ label: 'Text', why: 'Its kind of value is edited in Sanity Studio.' });
+  }
+  if (mapping.featuredImageUrl !== undefined) skipped.push({ label: 'Featured image', why: 'Edited in Sanity Studio.' });
   return { fields, skipped, traced: true, unchecked };
 }
 
@@ -426,8 +439,178 @@ export function isSanityDocumentId(id: unknown): id is string {
 /** A published document's draft's ID. */
 export const draftIdOf = (id: string) => `${DRAFTS}${id}`;
 
-/** A detail's value: text, a number, true or false, or null for none. */
-export type DraftValue = string | number | boolean | null;
+/** A detail's value: text, a number, true or false, a document's text (DraftRichText), or null for none. */
+export type DraftValue = string | number | boolean | DraftRichText | null;
+
+// ---------------------------------------------------------------------------
+// A document's text (Portable Text)
+// ---------------------------------------------------------------------------
+
+/**
+ * A block of a document's text that is not edited here, kept as it is and where it is: a picture, code, a block of the
+ * author's own kind, or words holding something inline that is not words. `key` is the block's own `_key`.
+ */
+export interface KeptBlock {
+  key: string;
+  /** What the author is shown in its place: its kind, and a picture's description or a block's first words. */
+  label: string;
+}
+
+/**
+ * A document's text as it is edited here: its runs of words (paragraphs, headings, quotes and lists), each one before,
+ * between or after the blocks kept as they are. There is always one run more than there are kept blocks.
+ */
+export interface DraftRichText {
+  runs: RichText[];
+  kept: KeptBlock[];
+}
+
+/** The most blocks a document's text holds for it to be edited here: one with more is edited in Sanity Studio. */
+export const MAX_PT_BLOCKS = 2000;
+/** The most nodes it holds (each block, each run of its words, each annotation's definition). */
+export const MAX_PT_NODES = 50_000;
+/** The most characters of words it holds. */
+export const MAX_PT_TEXT = 1_000_000;
+/** The deepest a list goes in Portable Text (`level`): MAX_LIST_DEPTH lists inside an item, as an entry's text holds them. */
+export const MAX_PT_LEVEL = MAX_LIST_DEPTH + 1;
+/** The longest `_key` a kept block is named by, and the longest label it is shown with. */
+const MAX_KEPT_KEY = 128;
+const MAX_KEPT_LABEL = 200;
+
+export const isDraftRichText = (v: unknown): v is DraftRichText =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray((v as DraftRichText).runs) && Array.isArray((v as DraftRichText).kept);
+
+/** The kinds of link a document's text keeps: a web address, an email address or a phone number. */
+const isTextLink = (l: LinkValue | null | undefined): l is LinkValue =>
+  !!l &&
+  typeof l === 'object' &&
+  (l.type === 'url' || l.type === 'email' || l.type === 'tel') &&
+  typeof l.target === 'string' &&
+  l.target.length <= MAX_LINK_TEXT &&
+  Object.keys(l).every((k) => k === 'type' || k === 'target');
+
+/** The longest a link's address is, in a document's text. */
+const MAX_LINK_TEXT = 8192;
+/** What a span of an edited run holds: its words, bold, italic, code and its link, nothing else. */
+const SPAN_KEYS = new Set(['text', 'strong', 'em', 'code', 'link']);
+const isFlag = (v: unknown) => v === undefined || typeof v === 'boolean';
+
+/** Why one block of an edited run is not one Portable Text's words hold, or null. */
+function blockProblem(b: RichBlock): string | null {
+  switch (b.type) {
+    case 'p':
+    case 'h2':
+    case 'h3':
+    case 'h4':
+    case 'blockquote':
+    case 'ul':
+    case 'ol':
+      return null;
+    case 'check':
+      return 'Sanity’s text has no checklists: use a bulleted list.';
+    case 'pre':
+      return 'Add blocks of code in Sanity Studio: the text here holds words, headings, quotes and lists.';
+    case 'image':
+      return 'Add pictures in Sanity Studio: the text here holds words, headings, quotes and lists.';
+    case 'table':
+      return 'Sanity’s text has no tables: the text here holds words, headings, quotes and lists.';
+    case 'hr':
+      return 'Sanity’s text has no rules: the text here holds words, headings, quotes and lists.';
+  }
+}
+
+/**
+ * Why `value` is not a document's text this can write, or null: its shape, what each run holds, and how much. Every
+ * part is checked before anything is read deeply, so a damaged or enormous value is refused without being walked.
+ */
+export function draftRichTextProblem(value: unknown): string | null {
+  const damaged = 'The text could not be read. Close the document and open it again.';
+  if (!isDraftRichText(value)) return damaged;
+  const { runs, kept } = value;
+  if (Object.keys(value).length !== 2 || runs.length !== kept.length + 1 || kept.length > MAX_PT_BLOCKS) return damaged;
+  for (const k of kept)
+    if (
+      !k ||
+      typeof k !== 'object' ||
+      typeof k.key !== 'string' ||
+      k.key.length > MAX_KEPT_KEY ||
+      typeof k.label !== 'string' ||
+      k.label.length > MAX_KEPT_LABEL
+    )
+      return damaged;
+  const tooLong = 'The text is too long to save here: edit it in Sanity Studio.';
+  let blocks = kept.length;
+  let nodes = kept.length;
+  let chars = 0;
+  for (const run of runs) {
+    if (!Array.isArray(run)) return damaged;
+    blocks += run.length;
+    if (blocks > MAX_PT_BLOCKS) return tooLong;
+    for (const b of run) {
+      if (!isRichBlock(b)) return damaged;
+      const problem = blockProblem(b);
+      if (problem) return problem;
+      const lines: unknown[] = b.type === 'ul' || b.type === 'ol' ? b.items : [(b as { spans: unknown }).spans];
+      if (b.type === 'ul' || b.type === 'ol') {
+        blocks += lines.length - 1;
+        if (blocks > MAX_PT_BLOCKS) return tooLong;
+        const depth = (b as { depth?: unknown }).depth;
+        if (depth !== undefined && !(typeof depth === 'number' && Number.isInteger(depth) && depth >= 0 && depth <= MAX_LIST_DEPTH))
+          return damaged;
+      }
+      for (const spans of lines) {
+        if (!Array.isArray(spans)) return damaged;
+        nodes += 1 + spans.length;
+        if (nodes > MAX_PT_NODES) return tooLong;
+        for (const s of spans as RichSpan[]) {
+          if (!s || typeof s !== 'object' || typeof s.text !== 'string') return damaged;
+          if (Object.keys(s).some((k) => !SPAN_KEYS.has(k)) || !isFlag(s.strong) || !isFlag(s.em) || !isFlag(s.code)) return damaged;
+          chars += s.text.length + (typeof s.link?.target === 'string' ? s.link.target.length : 0);
+          if (chars > MAX_PT_TEXT) return tooLong;
+          if (s.link !== undefined && !isTextLink(s.link))
+            return 'A link in Sanity’s text goes to a web address, an email address or a phone number.';
+        }
+        // One with no words (as an entry's text keeps them) is no block Portable Text holds, and the items inside it
+        // would move up a level.
+        if ((b.type === 'ul' || b.type === 'ol') && !cleanSpans(spans as RichSpan[]).length)
+          return 'A list item has no words: write some, or take it out.';
+      }
+    }
+  }
+  return null;
+}
+
+/** A run of a document's text as its box shows it: the text form an entry's text is written in. */
+export const draftTextForm = (run: RichText): string => richTextToMarkdown(run, {});
+
+/**
+ * A box's text read back as a run of a document's text: the text form's paragraphs, headings, quotes, lists and marks,
+ * with links to a web address, an email address or a phone number (any other is left as it is written). What Portable
+ * Text's words cannot hold (a table, a picture) is read too, for draftRichTextProblem to name.
+ */
+export function draftTextOf(text: string): RichText {
+  const rich = parseRichText(text, {
+    markdown: true,
+    articles: true,
+    link: (target) => {
+      const l = linkFromTarget(target, {});
+      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel') && l.target.length <= MAX_LINK_TEXT
+        ? { type: l.type, target: l.target }
+        : null;
+    }
+  });
+  // Where a link goes only: Portable Text's link holds an address, so a new tab, a rel or a count is not written, nor
+  // kept here; words then linked alike are one span. The blocks are as the parser left them.
+  const bare = (spans: RichSpan[]) =>
+    cleanSpans(spans.map((s) => (s.link ? { ...s, link: { type: s.link.type, target: s.link.target } } : s)));
+  return rich.map((b) =>
+    b.type === 'ul' || b.type === 'ol' || b.type === 'check'
+      ? { ...b, items: b.items.map(bare) }
+      : b.type !== 'pre' && 'spans' in b && Array.isArray(b.spans)
+        ? { ...b, spans: bare(b.spans) }
+        : b
+  );
+}
 
 /** A Sanity revision ID, as Sanity writes one. */
 export const isRevision = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
@@ -459,11 +642,17 @@ export function draftValueProblem(field: DraftField, value: DraftValue): string 
       return typeof value === 'string' && isCalendarDate(value) ? null : 'It is not a day, written YYYY-MM-DD.';
     case 'enum':
       return typeof value === 'string' && (field.options ?? []).includes(value) ? null : 'It is not one of its options.';
+    case 'richtext':
+      return draftRichTextProblem(value);
   }
 }
 
-/** Whether a detail holds nothing: none, or blank text. */
-const blank = (v: DraftValue | undefined) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
+/** Whether a detail holds nothing: none, blank text, or a document's text with no words and no blocks kept. */
+const blank = (v: DraftValue | undefined) =>
+  v === null ||
+  v === undefined ||
+  (typeof v === 'string' && !v.trim()) ||
+  (isDraftRichText(v) && !v.kept.length && v.runs.every((r) => Array.isArray(r) && !r.length));
 
 /**
  * Why a draft holding `values` (by detail key) cannot be published, by detail: a detail its collection needs left
@@ -537,7 +726,10 @@ export interface DraftDocument {
   /** The details of each version that has them, by key: a version that is not there has none. */
   published: DraftDetails | null;
   draft: DraftDetails | null;
-  /** Details this document holds in a shape this cannot edit (a list where text is expected), by key: shown, not edited. */
+  /**
+   * Details the version an edit is made to (the draft, or without one the published document) holds in a shape this
+   * cannot edit (a list where text is expected), by key: shown, not edited.
+   */
   locked: string[];
 }
 

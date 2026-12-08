@@ -24,12 +24,15 @@ import {
   type DraftListRow,
   type DraftRevisions,
   type DraftValue,
+  type DraftRichText,
   isDocumentPath,
-  draftValueProblem
+  draftValueProblem,
+  draftRichTextProblem
 } from '@shared/sanity-drafts';
 import { AdapterError, type AdapterEnv } from './registry';
 import { MAX_RECORDS, type DraftReply, type DraftRequest } from './protocol';
 import { createTransport, type Fetch, type Transport } from './transport';
+import { readPortableText, TextRefused, writePortableText } from './portable-text';
 
 /** The API version every request is made at: one whose perspectives, document reads and actions are those used here. */
 export const SANITY_DRAFT_API = 'v2025-02-19';
@@ -61,7 +64,7 @@ export type DraftPayload =
 
 /**
  * Why a draft action failed: the sync's own reasons, `conflict` (a guard moved: read the document again), `missing`
- * (no such document, or none its token may read), `incomplete` (Publish refused, by detail), and `unknown` (a change was
+ * (no such document, or none its token may read), `incomplete` (Publish refused, or a document's text Save could not write as it was written, by detail), and `unknown` (a change was
  * sent and no answer came: it may have been made).
  */
 export type DraftFailure = 'auth' | 'network' | 'invalid' | 'too-large' | 'failed' | 'conflict' | 'missing' | 'incomplete' | 'unknown';
@@ -189,6 +192,9 @@ function detailValue(field: DraftField, v: unknown): DraftValue | undefined {
       return typeof v === 'boolean' ? v : undefined;
     case 'date':
       return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
+    case 'richtext':
+      // Portable Text within its bounds, its words read and every other block kept; anything else is shown, not edited.
+      return readPortableText(v) ?? undefined;
     default:
       return typeof v === 'string' && v.length <= MAX_DETAIL_TEXT ? v : undefined;
   }
@@ -200,8 +206,13 @@ function detailsOf(doc: Record<string, unknown>, fields: readonly DraftField[]):
   const locked: string[] = [];
   for (const f of fields) {
     const found = at(doc, f.path);
-    if (found === 'absent') continue;
-    if (found === 'blocked') {
+    // A text is started here only where the source says its text is Portable Text: nothing else says what the field holds.
+    const unknown = (v: unknown) => f.kind === 'richtext' && !f.startable && (v === null || (Array.isArray(v) && !v.length));
+    if (found === 'absent') {
+      if (unknown(null)) locked.push(f.key);
+      continue;
+    }
+    if (found === 'blocked' || unknown(found.value)) {
       locked.push(f.key);
       continue;
     }
@@ -221,7 +232,8 @@ function shown(ctx: DraftContext, id: string, pair: Awaited<ReturnType<typeof re
     revisions: { published: (pair.published?._rev as string | undefined) ?? null, draft: (pair.draft?._rev as string | undefined) ?? null },
     published: published?.details ?? null,
     draft: draft?.details ?? null,
-    locked: [...new Set([...(published?.locked ?? []), ...(draft?.locked ?? [])])]
+    // What an edit is made to: a detail the other version holds in another shape does not stop it.
+    locked: (draft ?? published)?.locked ?? []
   };
 }
 
@@ -245,24 +257,8 @@ export function detailsPatch(
   const now = detailsOf(doc, fields);
   const set: Record<string, unknown> = {};
   const unset: string[] = [];
-  for (const [key, given] of Object.entries(values)) {
-    const f = fields.find((x) => x.key === key);
-    if (!f) throw new DraftError('invalid');
-    // Blank text is no text: the detail is cleared, as an empty box in Sanity Studio leaves it.
-    const value = typeof given === 'string' && !given.trim() ? null : typeof given === 'string' && f.kind === 'slug' ? given.trim() : given;
-    if (value !== null && draftValueProblem(f, value)) throw new DraftError('invalid');
-    const was = Object.hasOwn(now.details, key) ? now.details[key] : null;
-    if (now.locked.includes(key)) {
-      // Shown, never edited: a value other than none for it is refused.
-      if (value !== null) throw new DraftError('invalid');
-      continue;
-    }
-    if (value === was) continue;
-    if (value === null) {
-      unset.push(f.path);
-      continue;
-    }
-    // The first step of the path the document lacks is set whole, with what is under it.
+  /** `value` set at `f`'s path: the first step of the path the document lacks is set whole, with what is under it. */
+  const setAt = (f: DraftField, value: unknown) => {
     const steps = f.path.split('.');
     let k = 0;
     let v: unknown = doc;
@@ -272,7 +268,7 @@ export function detailsPatch(
     }
     if (k === steps.length - 1) {
       set[f.path] = value;
-      continue;
+      return;
     }
     const key0 = steps.slice(0, k + 1).join('.');
     let made: unknown = value;
@@ -287,6 +283,46 @@ export function detailsPatch(
         ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((x) => [x, merge(a[x], b[x])]))
         : (b ?? a);
     set[key0] = Object.hasOwn(set, key0) ? merge(set[key0], made) : made;
+  };
+  for (const [key, given] of Object.entries(values)) {
+    const f = fields.find((x) => x.key === key);
+    if (!f) throw new DraftError('invalid');
+    if (f.kind === 'richtext') {
+      // Shown, never edited, while it holds what is not edited here.
+      if (now.locked.includes(key)) throw new DraftError('invalid');
+      if (given === null || draftRichTextProblem(given)) throw new DraftError('invalid');
+      const found = at(doc, f.path);
+      const orig = found === 'absent' ? undefined : (found as { value: unknown }).value;
+      // Written against the text as it is now, the blocks it does not edit kept as they are.
+      let written: ReturnType<typeof writePortableText>;
+      try {
+        written = writePortableText(orig, given as DraftRichText);
+      } catch (e) {
+        // Said beside the text, as Publish says what it needs: the author's words stay in the form to change.
+        if (e instanceof TextRefused) throw new DraftError('incomplete', [{ key, message: e.message }]);
+        throw e;
+      }
+      if (!written) throw new DraftError('invalid');
+      if (orig === undefined ? !written.length : JSON.stringify(written) === JSON.stringify(orig)) continue;
+      if (!written.length) unset.push(f.path);
+      else setAt(f, written);
+      continue;
+    }
+    // Blank text is no text: the detail is cleared, as an empty box in Sanity Studio leaves it.
+    const value = typeof given === 'string' && !given.trim() ? null : typeof given === 'string' && f.kind === 'slug' ? given.trim() : given;
+    if (value !== null && draftValueProblem(f, value)) throw new DraftError('invalid');
+    const was = Object.hasOwn(now.details, key) ? now.details[key] : null;
+    if (now.locked.includes(key)) {
+      // Shown, never edited: a value other than none for it is refused.
+      if (value !== null) throw new DraftError('invalid');
+      continue;
+    }
+    if (value === was) continue;
+    if (value === null) {
+      unset.push(f.path);
+      continue;
+    }
+    setAt(f, value);
   }
   if (!Object.keys(set).length && !unset.length) return null;
   return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };

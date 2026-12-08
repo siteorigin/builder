@@ -71,6 +71,35 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A document's text (#4652): a box for each run of its words, each block kept as it is shown between them. */
+  .sdr-runs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sdr-run {
+    resize: vertical;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .sdr-kept {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    padding: 6px 10px;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    background: var(--panel-2);
+    font-size: 12px;
+    min-width: 0;
+  }
+  .sdr-kept-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .sdr-form {
     margin: 0;
     padding: 0;
@@ -130,5 +159,6 @@
   .sdr-revision dd {
     margin: 0;
     overflow-wrap: anywhere;
+    white-space: pre-line;
   }
 }

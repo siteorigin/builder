@@ -5864,9 +5864,10 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A collection synced from a Sanity source saved to edit its drafts, with an editing token of its own',
     routes: ['item:Posts:Sanity drafts…', 'item:Posts:Edit Sanity draft…'],
     outcome:
-      'The dialog lists the source’s documents and edits the details traced to each document as its Sanity draft, guarded by revisions; Publish, Discard and Unpublish are confirmed, a document changed in Sanity meanwhile is read again with the author’s edits set aside, History restores an earlier version into the draft, and the collection syncs after Publish and Unpublish',
+      'The dialog lists the source’s documents and edits the details traced to each document as its Sanity draft, guarded by revisions, its Portable Text included, written back with every picture, code block, custom block and annotation it does not edit kept; Publish, Discard and Unpublish are confirmed, a document changed in Sanity meanwhile is read again with the author’s edits set aside, History restores an earlier version into the draft, and the collection syncs after Publish and Unpublish',
     scenario: 'unit fixtures · a stand-in Sanity API · a scripted sync worker',
     proof: [
+      { test: 'tests/unit/sanity-portable-text.test.ts', kind: 'unit' },
       { test: 'tests/unit/sanity-drafts-worker.test.ts', kind: 'unit' },
       { test: 'tests/unit/sanity-drafts-controller.test.ts', kind: 'unit' },
       { test: 'tests/unit/sanity-drafts-settings.test.ts', kind: 'unit' }
