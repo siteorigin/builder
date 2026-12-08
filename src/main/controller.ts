@@ -2104,8 +2104,8 @@ export class Controller {
     return this.git.gitRemoteDisconnect();
   }
 
-  gitRemoteCheck(bindingId: unknown): Promise<GitRemoteCheckResult> {
-    return this.git.gitRemoteCheck(bindingId);
+  gitRemoteCheck(bindingId: unknown, options?: unknown): Promise<GitRemoteCheckResult> {
+    return this.git.gitRemoteCheck(bindingId, options);
   }
 
   gitRemotePublish(request: unknown): Promise<GitRemotePublishResult> {

@@ -4450,8 +4450,12 @@ export interface BuilderApi {
     gitRemoteConnect(request: GitRemoteConnectRequest): Promise<GitRemoteResult>;
     /** Disconnect the open project from its Git repository, forgetting the credential kept for it. */
     gitRemoteDisconnect(): Promise<GitRemoteResult>;
-    /** Ask the host what the branch of connection `bindingId` holds against this project's publications. Sends and writes nothing. */
-    gitRemoteCheck(bindingId: string): Promise<GitRemoteCheckResult>;
+    /**
+     * Ask the host what the branch of connection `bindingId` holds against this project's publications. Sends and writes
+     * nothing. `background`: a refresh while Git Publish is open (#4622), which gives way to any publication asked for
+     * after it (`cancelled`) and gives up after 30 seconds (`timeout`).
+     */
+    gitRemoteCheck(bindingId: string, options?: { background?: boolean }): Promise<GitRemoteCheckResult>;
     /**
      * Prepare the website's publication and push it to the branch of the connection the author was shown, fast-forward
      * only: a branch holding history of its own is left as it is (`diverged`), unless the author chose to publish over

@@ -3208,7 +3208,7 @@ export function ExportModal() {
                         ? (shown, onConnected) => (
                             <GitPublish
                               key={`git-${workspaceKey}`}
-                              shown={shown}
+                              shown={shown && tab === 'publish'}
                               onConnected={onConnected}
                               workspaceKey={workspaceKey}
                               readOnly={readOnly}

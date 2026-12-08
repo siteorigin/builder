@@ -3589,6 +3589,12 @@
   .git-publish-said-detail {
     color: var(--text-2);
   }
+  .git-publish-poll-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
   .git-publish-ok {
     width: 13px;
     height: 13px;
