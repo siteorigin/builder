@@ -80,7 +80,7 @@ function find(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   const said = new Set<string>();
   for (const { owner, tree, label } of websiteTrees(live)) {
-    for (const placed of codePlacements(live, tree, owner)) {
+    for (const placed of codePlacements(live, tree)) {
       for (const def of rendered(placed.def)) {
         if (def.owner !== 'project') continue;
         const counts = { video: 0, link: 0 };

@@ -72,6 +72,7 @@ describe('markupReport: what a visitor is shown, and what the browser reads', ()
     [`{#snippet row()}${link}{/snippet}{@render row()}`, ['link:https://example.org']],
     [`<script>import List from './List.svelte';</script><List>{#snippet row()}${link}{/snippet}</List>`, ['link:https://example.org']],
     [`<svelte:boundary><p>x</p>{#snippet failed()}${link}{/snippet}</svelte:boundary>`, ['link:https://example.org']],
+    [`<svelte:boundary><p>x</p>{#snippet helper()}${link}{/snippet}</svelte:boundary>`, []],
     [`<div hidden>${link}</div>`, []],
     [`<div inert>${link}</div>`, []],
     ['<a href="https://example.org" target="_blank" rel="noopenerx">x</a>', ['link:https://example.org']],
@@ -215,7 +216,7 @@ describe('Project health on what code components render', () => {
     expect(markup(s).map((d) => d.codeLocation?.definitionId)).toEqual([clip]);
   });
 
-  it('finds a component placed in a collection loop that has entries', async () => {
+  it('finds a component placed in a collection loop, whatever its rows hold', async () => {
     const s = await make();
     const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
     await apply(s, {
@@ -232,8 +233,6 @@ describe('Project health on what code components render', () => {
     const parentId = box.results![0].nodeId as string;
     const loop = await apply(s, { type: 'node.insert', owner, parentId, primitive: 'repeat', query: { collectionId: 'team' } });
     await apply(s, { type: 'node.insert', owner, parentId: loop.results![0].nodeId as string, definitionId: id });
-    expect(markup(s)).toEqual([]);
-    await apply(s, { type: 'entry.create', collectionId: 'team', title: 'Ana', draft: false });
     expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE']);
     // Hidden at every size, the loop's link is no link a visitor can follow; its video plays all the same.
     await apply(s, {
@@ -246,7 +245,7 @@ describe('Project health on what code components render', () => {
     expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE']);
   });
 
-  it('says nothing of a layout’s loop that no page of the layout fills', async () => {
+  it('says a collection layout’s once, however many entry pages show it', async () => {
     const s = await make();
     const id = await component(s, 'Clip', '<video autoplay muted src="/a.mp4"></video>\n');
     await apply(s, {
@@ -259,20 +258,9 @@ describe('Project health on what code components render', () => {
       fields: {}
     });
     await apply(s, { type: 'entry.create', collectionId: 'work', title: 'Mill', draft: false });
-    const owner = { kind: 'template' as const, id: 'work' };
-    const box = await apply(s, { type: 'node.insert', owner, parentId: null, primitive: 'container' });
-    const parentId = box.results![0].nodeId as string;
-    // The other entries of the collection: with only one, its page lists none.
-    const loop = await apply(s, {
-      type: 'node.insert',
-      owner,
-      parentId,
-      primitive: 'repeat',
-      query: { collectionId: 'work', excludeCurrent: true }
-    });
-    await apply(s, { type: 'node.insert', owner, parentId: loop.results![0].nodeId as string, definitionId: id });
-    expect(markup(s)).toEqual([]);
     await apply(s, { type: 'entry.create', collectionId: 'work', title: 'Dock', draft: false });
+    const owner = { kind: 'template' as const, id: 'work' };
+    await apply(s, { type: 'node.insert', owner, parentId: null, definitionId: id });
     expect(markup(s).map((d) => [d.code, d.owner])).toEqual([['VIDEO_AUTOPLAY_UNSAFE', owner]]);
   });
 
