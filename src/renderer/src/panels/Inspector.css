@@ -788,6 +788,12 @@
   .insp-fill {
     align-self: flex-start;
   }
+  /* The parts a code part's own code shows inside it, each a way to select it (#4934). */
+  .insp-part-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   /* A page's Translations: adding a version in another language, and linking one that exists (#4164). */
   .insp-translation-actions {
     display: flex;
