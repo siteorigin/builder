@@ -16,9 +16,9 @@ import {
   PinOff,
   Trash2
 } from 'lucide-react';
-import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@shared/api';
+import type { RestoreVersionItemResult, RestoreVersionResult, SavedVersionInfo, VersionRestoreItem, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
-import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
+import { api, confirmDialog, getState, setState, toast, undoAction, useStore, withdrawConfirm } from '../store';
 import { Facts, Spinner } from '../components/ui';
 import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
@@ -111,6 +111,12 @@ export function SavedVersionsPanel({
   const [reviewSaid, setReviewSaid] = useState('');
   // A review brought up to date in place that could not be: said, with a way to try again, and Restore waits.
   const [refreshFailed, setRefreshFailed] = useState<string | null>(null);
+  // The one item of the review being put back on its own (#4619), by its path: its row shows it working.
+  const [restoringItem, setRestoringItem] = useState<string | null>(null);
+  // Held the moment a restore starts, so a second click before the render that disables the buttons restores nothing.
+  const restoringNow = useRef(false);
+  // The question asked before replacing a file, taken back unanswered once its review has gone.
+  const replacing = useRef<string | null>(null);
   const lock = historyLock(snap, 'versions', runStatus);
   const readOnly = snap?.readOnly?.reason ?? null;
   // Saving and restoring wait for the AI; renaming and deleting a version change only the versions, as deleting always has.
@@ -260,6 +266,86 @@ export function SavedVersionsPanel({
       done.entryId ? undoAction({ entryId: done.entryId, revision: done.revision ?? 0, workspaceKey: key }) : undefined
     );
   };
+
+  /**
+   * Put back one page, entry or media file of the version on its own (#4619), leaving the rest of the site as it is.
+   * A file there now is replaced only once the author agrees. The review stays open and is worked out again after.
+   */
+  const restoreItem = async (item: VersionRestoreItem) => {
+    const key = getState().snapshot?.workspaceKey;
+    if (!key || !open?.review || busy || blocked || restoringNow.current) return;
+    const { version, review: seen } = open;
+    const ask = asked.current;
+    restoringNow.current = true;
+    try {
+      let replace = false;
+      if (item.kind === 'media' && item.current !== null) {
+        const question = `restore-item:${version.id}:${item.path}`;
+        replacing.current = question;
+        const yes = await confirmDialog({
+          title: 'Replace this file?',
+          body: `The file in the project folder now is different from the one in “${version.name}”.`,
+          subject: item.path,
+          details: [
+            { kind: 'keep', text: 'The file there now is saved first as a version of its own, so you can restore it from there.' },
+            { kind: 'note', text: 'Undo doesn’t bring back a replaced file.' }
+          ],
+          confirmLabel: 'Replace file',
+          tone: 'caution',
+          icon: 'replace',
+          key: question
+        });
+        if (replacing.current === question) replacing.current = null;
+        // Gone on to another review, or another project, meanwhile: nothing is restored.
+        if (!yes || getState().snapshot?.workspaceKey !== key || ask !== asked.current) return;
+        replace = true;
+      }
+      setBusy(true);
+      setRestoringItem(item.path);
+      setError(null);
+      const problem = await settled();
+      if (getState().snapshot?.workspaceKey !== key) return;
+      const r: RestoreVersionItemResult = problem
+        ? { ok: false, message: problem }
+        : await api.project
+            .restoreVersionItem(version.id, seen.revision, { path: item.path, current: item.current, ...(replace ? { replace } : {}) }, key)
+            .catch((err: Error) => ({ ok: false, message: err.message }));
+      if (getState().snapshot?.workspaceKey !== key) return;
+      // The item changed since the review (a field still being typed in landed, say): show what restoring does now.
+      if (r.stale) return void review(version, r.message ?? null);
+      if (!r.ok) return setError(r.message ?? 'That could not be restored.');
+      if (r.unchanged) toast(`“${item.title}” already matches “${version.name}”.`, 'info');
+      else if (item.kind === 'media')
+        toast(
+          `Restored ${item.title} from “${version.name}”.${r.backup ? ' The file it replaced is kept in Saved versions.' : ''}`,
+          'success'
+        );
+      else
+        toast(
+          `Restored “${item.title}” from “${version.name}”.`,
+          'success',
+          r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision ?? 0, workspaceKey: key }) : undefined
+        );
+      // The documents' new revision brings the review up to date by itself; a file put back changes none of them.
+      if (!r.entryId && ask === asked.current) void review(version, null, true);
+      // The row's button was disabled while restoring, which drops focus: the review's heading takes it.
+      requestAnimationFrame(() => (!document.activeElement || document.activeElement === document.body) && heading.current?.focus());
+    } finally {
+      restoringNow.current = false;
+      setRestoringItem(null);
+      setBusy(false);
+    }
+  };
+  // A question about replacing a file is taken back once its review is no longer shown.
+  useEffect(() => {
+    if (replacing.current && !open) withdrawConfirm(replacing.current);
+  }, [open]);
+  useEffect(
+    () => () => {
+      if (replacing.current) withdrawConfirm(replacing.current);
+    },
+    []
+  );
 
   /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). Back where the person was: its tooltip has nothing new to say. */
   const focusRow = (id: string, which: 'rename' | 'restore' | 'pin' | 'view') =>
@@ -558,6 +644,16 @@ export function SavedVersionsPanel({
                 </p>
               )}
               {diffs}
+              {r.restorable.length > 0 && (
+                <VersionItems
+                  items={r.restorable}
+                  versionName={open.version.name}
+                  restoring={restoringItem}
+                  held={!!blocked || busy || stale}
+                  contentMode={contentMode}
+                  onRestore={(item) => void restoreItem(item)}
+                />
+              )}
             </>
           )}
         </div>
@@ -800,5 +896,74 @@ export function SavedVersionsPanel({
         </>
       )}
     </>
+  );
+}
+
+/** What a review item is now, as its row's badge says it: gone from the site since the version, or different. */
+function itemStatus(item: VersionRestoreItem): string {
+  if (item.status === 'changed') return 'Changed';
+  return item.kind === 'media' ? 'Missing' : 'Deleted';
+}
+
+/** Where a review item is, in words: a page at its address, an entry in its collection, a file in its folder. */
+function itemPlace(item: VersionRestoreItem): string {
+  if (item.kind === 'page') return `Page at ${item.detail}`;
+  if (item.kind === 'entry') return `Entry in ${item.detail}`;
+  return item.detail ? `File in ${item.detail}` : 'File';
+}
+
+/**
+ * The pages, entries and media files a saved version's review can put back one at a time (#4619), each with its own
+ * Restore beside Restore this version: everything else stays as it is now. A row whose item can't go back on its own,
+ * or whose design Content mode protects, says why and offers nothing.
+ */
+function VersionItems({
+  items,
+  versionName,
+  restoring,
+  held,
+  contentMode,
+  onRestore
+}: {
+  items: VersionRestoreItem[];
+  versionName: string;
+  restoring: string | null;
+  held: boolean;
+  contentMode: boolean;
+  onRestore: (item: VersionRestoreItem) => void;
+}) {
+  return (
+    <section className="version-items" aria-labelledby="version-items-heading" data-testid="version-items">
+      <h4 id="version-items-heading">Restore one at a time</h4>
+      <p className="muted">Puts back just that one from “{versionName}”, and leaves the rest of your site as it is.</p>
+      <ul>
+        {items.map((item) => {
+          const why = item.problem ?? (contentMode && item.design ? `Part of the site’s design. ${CONTENT_MODE_UNLOCK}` : null);
+          const name = item.kind === 'media' ? `file ${item.title}` : `${item.kind} “${item.title}”`;
+          return (
+            <li key={item.path} data-item={item.path}>
+              <div className="version-item-text">
+                <span className="version-item-name">
+                  <span className={`badge${item.status === 'back' ? ' amber' : ''}`}>{itemStatus(item)}</span>
+                  <span className="version-item-title">{item.title}</span>
+                </span>
+                <span className="version-item-place muted">{itemPlace(item)}</span>
+                {why && <span className="version-item-why muted">{why}</span>}
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                data-testid="restore-item"
+                aria-label={`Restore ${name}`}
+                disabled={held || !!why}
+                onClick={() => onRestore(item)}
+              >
+                {restoring === item.path ? <Spinner decorative /> : <ArchiveRestore />} Restore
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

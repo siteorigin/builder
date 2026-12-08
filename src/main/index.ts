@@ -2474,6 +2474,23 @@ function registerIpc() {
         )
       : { ok: false, message: 'That saved version is no longer there.' };
   });
+  handle('project:restoreVersionItem', (id: unknown, revision: unknown, target: unknown, key: unknown) => {
+    const t = target as { path?: unknown; current?: unknown; replace?: unknown } | null;
+    return typeof id === 'string' &&
+      Number.isSafeInteger(revision) &&
+      t &&
+      typeof t.path === 'string' &&
+      (t.current === null || (typeof t.current === 'string' && /^[a-f0-9]{64}$/.test(t.current))) &&
+      (t.replace === undefined || typeof t.replace === 'boolean') &&
+      typeof key === 'string'
+      ? controller.restoreVersionItem(
+          id,
+          revision as number,
+          { path: t.path, current: t.current, ...(t.replace ? { replace: true } : {}) },
+          key
+        )
+      : { ok: false, message: 'That saved version is no longer there.' };
+  });
   handle('project:renameVersion', (id: unknown, name: unknown, key: unknown) =>
     typeof id === 'string' && typeof name === 'string' && typeof key === 'string'
       ? controller.renameVersion(id, name, key)

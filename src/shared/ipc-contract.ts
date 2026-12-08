@@ -655,6 +655,13 @@ export const IPC = {
   'project:cancelVersionDiffs': ch('project.cancelVersionDiffs', str),
   'project:prepareSavedVersionPage': ch('project.prepareSavedVersionPage', str, nullable(str), str),
   'project:restoreVersion': ch('project.restoreVersion', str, num, obj, str),
+  'project:restoreVersionItem': ch(
+    'project.restoreVersionItem',
+    str,
+    int,
+    shape({ path: str, current: nullable(str), replace: opt(bool) }),
+    str
+  ),
   'project:renameVersion': ch('project.renameVersion', str, str, str),
   'project:pinVersion': ch('project.pinVersion', str, bool, str),
   'project:deleteVersion': ch('project.deleteVersion', str, str),

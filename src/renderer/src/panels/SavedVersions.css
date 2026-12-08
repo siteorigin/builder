@@ -51,6 +51,63 @@
     border-radius: var(--r-md);
     background: var(--panel-2);
   }
+  /* The items of a review that go back one at a time (#4619): what each is and where, then its own Restore. */
+  .version-review .version-items {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .version-items h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .version-items p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .version-items ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .version-items li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px 8px 12px;
+  }
+  .version-items li + li {
+    border-top: 1px solid var(--border);
+  }
+  .version-items li > .btn {
+    flex: none;
+  }
+  .version-item-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .version-item-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .version-item-title {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .version-item-place,
+  .version-item-why {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
   .version-loading {
     display: flex;
     align-items: center;
