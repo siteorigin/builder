@@ -30,7 +30,7 @@ import { clearVariants, settleVariants } from './bridge/variant-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
-import { installViteOverlay, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
+import { installViteOverlay, overlayAtReady, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
 installNavigation();
@@ -244,6 +244,7 @@ if (parentWin === window && previewAtStart) {
 if (!reloadMissingPage()) {
   // With the port the editor asks on whether the page is still there (bridge/liveness).
   const liveness = livenessPort();
+  const buildError = overlayAtReady();
   send(
     'ready',
     {
@@ -256,7 +257,9 @@ if (!reloadMissingPage()) {
       status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? null,
       // Whether a code placement shows its note (#1526): the page is there, though it answered an error for it.
       ...(bridge.renderBroken ? { broken: true } : {}),
-      ...(previewAtStart ? { preview: previewAtStart } : {})
+      ...(previewAtStart ? { preview: previewAtStart } : {}),
+      // Vite's overlay already over the page (#4509): the page arrived, but broken by a build error.
+      ...(buildError ? { buildError } : {})
     },
     liveness ? [liveness] : []
   );

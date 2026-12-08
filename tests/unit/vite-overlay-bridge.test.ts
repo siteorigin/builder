@@ -90,17 +90,23 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     await browser?.close();
   });
 
-  it('reports an overlay drawn before the bridge ran as the page’s build error, with its message and file', async () => {
+  it('tells an overlay drawn before the bridge ran with the page’s ready, naming the file without its line, and not again', async () => {
     const o = await open(BROKEN_AT_LOAD);
-    await expect
-      .poll(() => errors(o), { timeout: 5000 })
-      .toEqual([
-        {
-          message: '[plugin:vite-plugin-svelte] Unexpected token',
-          file: '/src/lib/siteorigin/custom/Hero.svelte:4:2',
-          build: true
-        }
-      ]);
+    const ready = (await o.messages()).find((m) => m.type === 'ready')!;
+    expect(ready.payload.buildError).toEqual({
+      message: '[plugin:vite-plugin-svelte] Unexpected token',
+      file: '/src/lib/siteorigin/custom/Hero.svelte',
+      stack: 'at compile'
+    });
+    await settle(o);
+    expect(await errors(o)).toEqual([]);
+    await o.page.close();
+  });
+
+  it('says nothing of a build error in the ready of a page without an overlay', async () => {
+    const o = await open(PAGE());
+    const ready = (await o.messages()).find((m) => m.type === 'ready')!;
+    expect(ready.payload.buildError).toBeUndefined();
     await o.page.close();
   });
 
@@ -127,12 +133,18 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
       );
     await settle(o);
     expect(await errors(o)).toEqual([{ message: 'Transform failed', file: '/src/c.svelte', build: true }]);
+    // An error Vite told but drew no overlay for (its overlay turned off) keeps no later overlay from being reported.
+    await o.frame().evaluate(`window.__clearOverlay(); window.__fire('vite:error', { err: { message: 'Not drawn' } })`);
+    await o.page.waitForTimeout(50);
+    await o.frame().evaluate(`window.__drawOverlay({ message: 'Drawn later', file: '/src/e.svelte' })`);
+    await expect
+      .poll(() => errors(o).then((e) => e.map((x) => x.message)), { timeout: 5000 })
+      .toEqual(['Transform failed', 'Not drawn', 'Drawn later']);
     await o.page.close();
   });
 
   it('says the overlay is gone only once an update is applied without one, not when it is closed by hand', async () => {
     const o = await open(BROKEN_AT_LOAD);
-    await expect.poll(() => errors(o).then((e) => e.length), { timeout: 5000 }).toBe(1);
     // Closed by hand (Escape, as Vite's own close() does): the error is still there.
     await o.frame().evaluate(`document.querySelector('vite-error-overlay').close()`);
     await settle(o);

@@ -22,7 +22,18 @@ import {
   type OverlayState,
   type Rect
 } from '../../store';
-import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '@shared/bridge';
+import {
+  PROTOCOL,
+  acceptMessage,
+  documentOf as navigationDocument,
+  frameShowsOrigin,
+  inPage,
+  staleFor,
+  viewAfter,
+  type BridgeMessage,
+  type FrameView
+} from '@shared/bridge';
+import type { BuildErrorRecovery } from '../../lib/build-error-recovery';
 import {
   bindDescOf,
   chainOf,
@@ -136,6 +147,9 @@ export interface BridgeContext {
   // The canvas's refs, read and written in place by the handler.
   arrivals: RefObject<number>;
   assetDrag: RefObject<{ end: (commit: boolean) => void; remeasure: () => void } | null>;
+  /** The build error the canvas is recovering from (#4509), as the problem it shows, and its recovery. */
+  buildIssue: RefObject<string | null>;
+  buildRecovery: RefObject<BuildErrorRecovery | null>;
   errorAt: RefObject<number | null>;
   frameApplied: RefObject<number | null>;
   frameAt: RefObject<string | null>;
@@ -261,6 +275,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       scrollMemory,
       arrivals,
       assetDrag,
+      buildIssue,
+      buildRecovery,
       errorAt,
       frameApplied,
       frameAt,
@@ -498,6 +514,17 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (s.mode === 'preview' && !nav.current.request) recoverySeq.current++;
           // Scheduled once the frame's page is known, which the baseline belongs to.
           if (!elsewhere) notePageWorking();
+          // Vite's overlay was already over the page as it arrived (#4509): it is here, but broken by a build error, which
+          // the canvas recovers from as from one raised later.
+          const buildError = p.buildError as { message?: unknown; file?: unknown; stack?: unknown } | undefined;
+          if (!studio && buildError && typeof buildError.message === 'string') {
+            const message = buildError.message.slice(0, 400);
+            const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+            noteIssue(message, [text(buildError.file), text(buildError.stack), message], shownRevision.current);
+            setFrameError(message);
+            buildIssue.current = message;
+            buildRecovery.current!.start();
+          }
           // Each document starts at 100%: told the canvas zoom before it is asked to show anything, so the room it keeps
           // under the site's header is at the editor's size from the first scroll (#4173). Canvas tells it of a change.
           post('chromeScale', { scale: currentZoom() });
@@ -1226,7 +1253,25 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           setRetrying(false);
           // A page waiting for a save's update that failed to build will not show it: picks work again, on the page as
           // it is. Any other error on the page (a script of the site's own) says nothing about the update.
-          if (p.build === true) gate.current!.failed();
+          if (p.build === true) {
+            gate.current!.failed();
+            // The page is loaded again once the preview can serve it (#4509). A component preview has its own way back.
+            if (!showsStudio()) {
+              buildIssue.current = message;
+              buildRecovery.current!.start();
+            }
+          }
+          break;
+        }
+        case 'overlayCleared': {
+          // An update cleared Vite's overlay from the page (#4509): the build error it showed is mended, without a change
+          // of the editor's to say so (a file fixed outside the app). Only this document's, and only that error.
+          const view = frameView.current!.view;
+          if (!view || navigationDocument(m.navigationId) !== navigationDocument(view.navigationId)) break;
+          if (timedOut.current || !buildIssue.current || getState().previewIssue !== buildIssue.current) break;
+          setFrameError(null);
+          errorAt.current = null;
+          notePageWorking();
           break;
         }
         case 'revisionApplied': {

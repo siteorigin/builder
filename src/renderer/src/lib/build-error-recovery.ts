@@ -40,7 +40,11 @@ export interface RecoveryHooks {
 export type RecoveryState = 'idle' | 'polling' | 'paused';
 
 export interface BuildErrorRecovery {
-  /** A build error was reported: asking starts, unless it is already under way (or paused) for an error still standing. */
+  /**
+   * A build error was reported: asking starts, unless it is already under way (or paused) for an error still standing.
+   * An error within a minute of a load made for the last one is that error back (the page loaded again, said it was
+   * ready, then broke the same way): its asking goes on where it was, so it still pauses two minutes from its start.
+   */
   start: () => void;
   /** The page works again, or another took its place: the asking ends. The loads made still count against the cap. */
   stop: () => void;
@@ -66,6 +70,8 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
   let run = 0;
   /** When each load was made, within the window. */
   let reloads: number[] = [];
+  /** When the last load was made. */
+  let lastReload = -Infinity;
 
   const clear = () => {
     if (timer !== null) clock.clearTimeout(timer);
@@ -78,12 +84,15 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
       void ask();
     }, ms);
   };
-  const begin = () => {
+  const begin = (fresh: boolean) => {
     state = 'polling';
     run++;
-    since = clock.now();
-    delay = RECOVERY_FIRST_MS;
-    schedule(RECOVERY_FIRST_MS);
+    if (fresh) {
+      since = clock.now();
+      delay = RECOVERY_FIRST_MS;
+    }
+    // Past its two minutes, an error back after a load pauses at once, at the first question.
+    schedule(fresh ? RECOVERY_FIRST_MS : delay);
   };
   async function ask() {
     if (state !== 'polling') return;
@@ -107,6 +116,7 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
     // As many loads as a minute allows: the next is asked about once the oldest is a minute old.
     if (reloads.length >= RECOVERY_RELOADS) return schedule(Math.max(wait, reloads[0] + RECOVERY_RELOAD_WINDOW_MS - now));
     reloads.push(now);
+    lastReload = now;
     hooks.reload();
     // Still asking, in case the page loaded again never says how it went: a page that works stops this first.
     if (state === 'polling' && asked === run) schedule(Math.max(wait, RECOVERY_RELOAD_GRACE_MS));
@@ -114,7 +124,7 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
   return {
     start() {
       if (state !== 'idle') return;
-      begin();
+      begin(clock.now() - lastReload >= RECOVERY_RELOAD_WINDOW_MS);
     },
     stop() {
       state = 'idle';
@@ -123,7 +133,7 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
     },
     nudge() {
       if (state === 'idle') return;
-      begin();
+      begin(true);
     },
     get state() {
       return state;

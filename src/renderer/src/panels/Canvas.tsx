@@ -246,6 +246,7 @@ import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useEditorDirection } from '../lib/i18n';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { usePreviewLiveness } from './canvas/usePreviewLiveness';
+import { createBuildErrorRecovery, type BuildErrorRecovery } from '../lib/build-error-recovery';
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder, takePageShield } from './canvas/reorder';
@@ -1356,6 +1357,62 @@ export function Canvas() {
       }
     })();
   };
+  /**
+   * The way back from a build error on the page (#4509, lib/build-error-recovery): Vite's overlay, or an update that
+   * failed to compile. `buildIssue` is the problem shown for it; while it is the canvas's problem, the preview is asked
+   * now and then whether the page can be served, and the page is loaded again (as Try again does) once it can.
+   */
+  const buildIssue = useRef<string | null>(null);
+  const recoveryHooks = useRef({ probe: async () => false, reload: () => {} });
+  const buildRecovery = useRef<BuildErrorRecovery | null>(null);
+  buildRecovery.current ??= createBuildErrorRecovery({
+    probe: () => recoveryHooks.current.probe(),
+    reload: () => recoveryHooks.current.reload()
+  });
+  /** Whether the problem shown is the build error recovery is for, in a frame recovery can load again. */
+  const recovering = () => {
+    const s = getState();
+    return !!buildIssue.current && s.previewIssue === buildIssue.current && !showsStudio() && !isRemoteShell(s);
+  };
+  recoveryHooks.current = {
+    probe: async () => {
+      const s = getState();
+      if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
+      // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
+      const route = frameAt.current ?? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
+      if (!route) return false;
+      return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
+    },
+    reload: () => {
+      // Try again or Revert is loading the page already.
+      if (!recovering() || retrying || reverting) return;
+      reloadFrame();
+    }
+  };
+  // The problem shown is no longer the build error (the page works again, another page is shown, another problem took
+  // its place): the asking ends.
+  useEffect(() => {
+    if (frameError !== null && frameError === buildIssue.current) return;
+    buildIssue.current = null;
+    buildRecovery.current!.stop();
+  }, [frameError]);
+  // A change saved (an edit, Undo, a file changed outside the app and taken in) may be the fix: asked about again soon.
+  useEffect(() => buildRecovery.current!.nudge(), [snapshot?.revision]);
+  // So may the window coming back to the front, after the file was fixed in another program.
+  useEffect(() => {
+    const recovery = buildRecovery.current!;
+    const onFocus = () => recovery.nudge();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') recovery.nudge();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      recovery.stop();
+    };
+  }, []);
   useEffect(
     () =>
       api.on('preview:load-failed', ({ url: failedUrl, frame: failedFrame }) => {
@@ -1926,6 +1983,8 @@ export function Canvas() {
     view,
     arrivals,
     assetDrag,
+    buildIssue,
+    buildRecovery,
     errorAt,
     frameApplied,
     frameAt,

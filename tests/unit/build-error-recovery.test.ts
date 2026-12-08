@@ -129,6 +129,45 @@ describe('recovering the canvas from a build error (#4509)', () => {
     for (let i = 3; i < t.reloads.length; i++) expect(t.reloads[i] - t.reloads[i - 3]).toBeGreaterThanOrEqual(RECOVERY_RELOAD_WINDOW_MS);
   });
 
+  it('takes an error back soon after a load for the last one as the same error, which still pauses two minutes from its start', async () => {
+    const c = fakeClock();
+    const reloads: number[] = [];
+    // The page is always served, and each load comes back broken: it says it is ready (the error clears), and three
+    // seconds later the overlay is back.
+    const r = createBuildErrorRecovery(
+      {
+        probe: async () => true,
+        reload: () => {
+          reloads.push(c.now());
+          r.stop();
+          c.clock.setTimeout(() => r.start(), 3000);
+        }
+      },
+      c.clock
+    );
+    r.start();
+    await c.advance(RECOVERY_PAUSE_AFTER_MS + RECOVERY_RELOAD_WINDOW_MS + RECOVERY_MAX_MS);
+    expect(r.state).toBe('paused');
+    expect(reloads.at(-1)).toBeLessThan(RECOVERY_PAUSE_AFTER_MS);
+    for (let i = 3; i < reloads.length; i++) expect(reloads[i] - reloads[i - 3]).toBeGreaterThanOrEqual(RECOVERY_RELOAD_WINDOW_MS);
+    // A change saved starts it again from the start.
+    r.nudge();
+    expect(r.state).toBe('polling');
+  });
+
+  it('starts afresh for an error long after the last load', async () => {
+    const t = setup((n) => n === 1);
+    t.r.start();
+    await t.advance(RECOVERY_FIRST_MS);
+    expect(t.reloads).toEqual([1000]);
+    t.r.stop();
+    await t.advance(RECOVERY_RELOAD_WINDOW_MS);
+    const at = t.now();
+    t.r.start();
+    await t.advance(RECOVERY_FIRST_MS);
+    expect(t.asks.at(-1)).toBe(at + RECOVERY_FIRST_MS);
+  });
+
   it('starting again while asking changes nothing, and an answer to a question asked before a stop is not acted on', async () => {
     let answer: (v: boolean) => void = () => undefined;
     const t = setup(() => new Promise<boolean>((resolve) => (answer = resolve)));
