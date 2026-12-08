@@ -111,7 +111,7 @@ Builder includes an optional flat-file CMS. A site that doesn't need it stays si
 - **Posts.** Categories, tags, archives and an RSS feed, with drafts and a writing view of their own.
 - **Collections.** Structured content like classes, team members or projects, each with its own fields and an optional page per entry. Visitors can search, filter and sort them, with no server.
 - **Loops and queries.** Any section can repeat over a collection, with filters, sorting and limits, all resolved to plain Svelte when the site builds.
-- **Outside data.** Pull content from WordPress, Contentful, Sanity, Strapi, a GraphQL endpoint or your own REST API. Tokens stay in your user folder, never in the project.
+- **Outside data.** Pull content from WordPress, Contentful, Sanity, Strapi, a GraphQL endpoint, your own REST API, a shared Google Sheet or a CSV file on the web. Tokens stay in your user folder, never in the project.
 - **Shopify.** Connect a store for product and collection pages, shop sections and a cart, with checkout through Shopify.
 
 <p align="center">
@@ -170,16 +170,16 @@ Click **Share**, start a live session and send the invite link. It's made for wa
 
 ### Also included
 
-| Area | What you get |
-| :--- | :--- |
-| **Forms** | Contact and signup forms through five form services, including Netlify Forms, with Cloudflare Turnstile against spam. No server needed. |
-| **Motion** | Entrances, headings revealed word by word, gentle parallax and cross-fades between pages, all respecting reduced motion. |
-| **Images and fonts** | AVIF and WebP copies on import, crop and rotate, replace everywhere, a font library, and your own fonts converted to WOFF2. |
-| **Languages** | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`. |
-| **Analytics** | Twelve services, from Plausible and Fathom to Google Analytics and Matomo, with an optional consent banner. |
-| **Site settings** | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
-| **Client review** | Chosen pages captured at desktop and phone widths into one HTML file a client can open without Builder. |
-| **Everyday tools** | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI. |
+| Area                 | What you get                                                                                                                             |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| **Forms**            | Contact and signup forms through five form services, including Netlify Forms, with Cloudflare Turnstile against spam. No server needed.  |
+| **Motion**           | Entrances, headings revealed word by word, gentle parallax and cross-fades between pages, all respecting reduced motion.                 |
+| **Images and fonts** | AVIF and WebP copies on import, crop and rotate, replace everywhere, a font library, and your own fonts converted to WOFF2.              |
+| **Languages**        | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`.                              |
+| **Analytics**        | Twelve services, from Plausible and Fathom to Google Analytics and Matomo, with an optional consent banner.                              |
+| **Site settings**    | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
+| **Client review**    | Chosen pages captured at desktop and phone widths into one HTML file a client can open without Builder.                                  |
+| **Everyday tools**   | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI.          |
 
 ## Your site, your code
 
@@ -235,14 +235,14 @@ flowchart LR
 
 Builder is built in the open, and contributions are welcome. The app is Electron, React and TypeScript, and the sites it makes are SvelteKit 3 and Svelte 5. The [contributor guide](CONTRIBUTING.md) covers setup, the checks every change needs and the house rules.
 
-| Folder | What's in it |
-| :--- | :--- |
-| [`src/main/`](src/main/) | The Electron main process: projects, preview, publishing, imports |
-| [`src/renderer/`](src/renderer/) | The editor's interface, in React |
-| [`src/engine/`](src/engine/), [`src/generator/`](src/generator/) | Edit operations and validation; JSON to Svelte |
-| [`src/agent/`](src/agent/) | The AI assistant's tools and providers |
-| [`relay/`](relay/) | The live session relay, a Cloudflare Worker |
-| [`tests/`](tests/) | Unit tests (Vitest) and end-to-end scripts that drive the built app |
+| Folder                                                           | What's in it                                                        |
+| :--------------------------------------------------------------- | :------------------------------------------------------------------ |
+| [`src/main/`](src/main/)                                         | The Electron main process: projects, preview, publishing, imports   |
+| [`src/renderer/`](src/renderer/)                                 | The editor's interface, in React                                    |
+| [`src/engine/`](src/engine/), [`src/generator/`](src/generator/) | Edit operations and validation; JSON to Svelte                      |
+| [`src/agent/`](src/agent/)                                       | The AI assistant's tools and providers                              |
+| [`relay/`](relay/)                                               | The live session relay, a Cloudflare Worker                         |
+| [`tests/`](tests/)                                               | Unit tests (Vitest) and end-to-end scripts that drive the built app |
 
 After the setup in [Try it](#try-it):
 
