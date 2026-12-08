@@ -19,12 +19,10 @@ describe('typecheck script', () => {
     expect(args[args.indexOf('--tsBuildInfoFile') + 1]).toBe(buildInfoPath('relay/tsconfig.json'));
   });
 
-  it('runs a plain full check, with no cache file, when fresh', () => {
-    const args: string[] = tscArgs('relay/tsconfig.json', { fresh: true });
-    expect(args).not.toContain('--tsBuildInfoFile');
-    // composite projects would otherwise still write a .tsbuildinfo beside their tsconfig
-    expect(args.slice(args.indexOf('--incremental'), args.indexOf('--incremental') + 2)).toEqual(['--incremental', 'false']);
-    expect(args.slice(args.indexOf('--composite'), args.indexOf('--composite') + 2)).toEqual(['--composite', 'false']);
+  it('can send the cache to a throwaway location for a fresh check', () => {
+    const args: string[] = tscArgs('relay/tsconfig.json', '/scratch/x.tsbuildinfo');
+    expect(args[args.indexOf('--tsBuildInfoFile') + 1]).toBe('/scratch/x.tsbuildinfo');
+    expect(args).not.toContain('false');
   });
 
   it('keys the cache on the configs, lockfile and compiler so a resolution change starts clean', () => {

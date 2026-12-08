@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,18 +48,17 @@ export function buildInfoPath(project) {
 }
 
 /**
- * The tsc arguments for one project: incremental with its own cache, or a plain full check when fresh. `composite`
- * switches incremental builds on by itself (into a file beside the tsconfig), so a fresh check turns both off.
+ * The tsc arguments for one project, writing its cache to `buildInfo`. A fresh check passes a throwaway location
+ * instead of `buildInfoPath`: `composite` projects (which also report TS6307) always write a cache, so the file has
+ * to go somewhere that is deleted afterwards, never into the checkout.
  */
-export function tscArgs(project, { fresh = false } = {}) {
-  const args = ['--max-old-space-size=8192', compiler, '--noEmit', '-p', project];
-  if (fresh) args.push('--incremental', 'false', '--composite', 'false');
-  else args.push('--incremental', '--tsBuildInfoFile', buildInfoPath(project));
-  return args;
+export function tscArgs(project, buildInfo = buildInfoPath(project)) {
+  return ['--max-old-space-size=8192', compiler, '--noEmit', '-p', project, '--incremental', '--tsBuildInfoFile', buildInfo];
 }
 
 function main() {
   const fresh = process.argv.includes('--fresh');
+  const scratch = fresh ? mkdtempSync(join(tmpdir(), 'typecheck-')) : '';
   if (fresh) rmSync(cacheRoot, { recursive: true, force: true });
   else {
     // Caches from an older key are stale for good.
@@ -69,11 +69,18 @@ function main() {
     mkdirSync(cacheDir, { recursive: true });
   }
   for (const project of projects) {
-    const result = spawnSync(process.execPath, tscArgs(project, { fresh }), { stdio: 'inherit', cwd: root });
+    const result = spawnSync(process.execPath, tscArgs(project, fresh ? join(scratch, `${basename(buildInfoPath(project))}`) : undefined), {
+      stdio: 'inherit',
+      cwd: root
+    });
     if (result.error) throw result.error;
     // tsc exits 1 or 2 for the same diagnostics, depending on whether it could write a cache file.
-    if (result.status !== 0) process.exit(1);
+    if (result.status !== 0) {
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+      process.exit(1);
+    }
   }
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
 }
 
 // A symlinked path (macOS /var vs /private/var) must still count as running this file.
