@@ -65,6 +65,13 @@ const deps = vi.hoisted(() => ({
   discard: null as null | (() => Promise<void>),
   atInstall: null as null | { manifest: boolean; lock: boolean },
   onStage: null as null | (() => void),
+  /** Whether the New project form is setting the starter's tools up now (#4393), and the package files each creation asked about. */
+  seeding: false,
+  seedAsked: [] as Array<Record<string, string>>,
+  /** The hold the last New project form's check of the website tools was given. */
+  seedHold: null as AbortSignal | null,
+  /** Whether that hold had been let go each time a creation asked after the copy (seedUnderWay). */
+  seedHoldGone: [] as boolean[],
   // The site's document as each preview server found it when it started.
   startedWith: [] as string[]
 }));
@@ -86,6 +93,12 @@ vi.mock('../../src/main/runtime/manager', async () => {
     dependenciesReady: async (dir: string) => deps.ready ?? deps.installed.has(dir),
     prepareDependencies,
     previewOutputReady: async () => {},
+    seedUnderWay: (files: Record<string, string>) => (
+      deps.seedAsked.push(files),
+      deps.seedHoldGone.push(!!deps.seedHold?.aborted),
+      deps.seeding
+    ),
+    starterTools: async (_dir: string, seed?: AbortSignal) => ((deps.seedHold = seed ?? null), 'local'),
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
       const staged = { dir, held: readdirSync(dir).sort(), discarded: false, files };
       deps.staged.push(staged);
@@ -147,6 +160,10 @@ afterEach(async () => {
   deps.discard = null;
   deps.atInstall = null;
   deps.onStage = null;
+  deps.seeding = false;
+  deps.seedAsked = [];
+  deps.seedHold = null;
+  deps.seedHoldGone = [];
   deps.startedWith = [];
   settings.recentsFail = false;
   settings.atTrust = null;
@@ -158,7 +175,12 @@ afterEach(async () => {
 function setup() {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-retry-')));
   dirs.push(parent);
-  const hooks = { cancelAt: null as Step | null, sent: [] as Array<{ channel: string; payload: unknown }> };
+  const hooks = {
+    cancelAt: null as Step | null,
+    sent: [] as Array<{ channel: string; payload: unknown }>,
+    /** Told each step of the creation as it begins. */
+    onStep: null as ((step: string) => void) | null
+  };
   const view = editorView();
   let c!: InstanceType<typeof Controller>;
   const win = {
@@ -167,6 +189,7 @@ function setup() {
       send: (channel: string, p: { step: string }) => {
         hooks.sent.push({ channel, payload: view(channel, p) });
         if (channel !== 'create:progress') return;
+        hooks.onStep?.(p.step);
         if (p.step === hooks.cancelAt) {
           hooks.cancelAt = null;
           c.cancelCreate();
@@ -189,7 +212,7 @@ const theirLock = JSON.stringify({
   started: new Date().toISOString()
 });
 
-const opts = (parent: string) => ({ name: 'Meadow Studio', parentDir: parent, starter: 'business' as const, sampleImages: true });
+const opts = (parent: string, name = 'Meadow Studio') => ({ name, parentDir: parent, starter: 'business' as const, sampleImages: true });
 
 /** Press Cancel while the project's files are written, or once it holds its lock, the last point before the switch. */
 function cancelAt(c: InstanceType<typeof Controller>, hooks: { cancelAt: Step | null }, step: 'files' | 'lock') {
@@ -294,6 +317,74 @@ describe('New project after Cancel', () => {
     // In the project once its documents are written and it holds its lock.
     expect(deps.atInstall).toEqual({ manifest: true, lock: true });
     expect(existsSync(join(parent, 'meadow-studio', 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('waits on the tools the New project form is setting up from the start, before its documents, photos or none (#4393)', async () => {
+    for (const sampleImages of [true, false]) {
+      const { c, parent } = setup();
+      deps.seeding = true;
+      deps.staged = [];
+      deps.seedAsked = [];
+      expect(await c.create({ ...opts(parent), sampleImages })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+      await vi.waitFor(() => expect(deps.starts).toBeGreaterThan(0), { timeout: 5000 });
+      // Asked about the package files it wrote, and waiting on that setup before anything else of the project is written.
+      const [asked] = deps.seedAsked;
+      expect(JSON.parse(asked['package.json']).name).toBe(JSON.parse(deps.staged[0].files['package.json']).name);
+      expect(deps.staged).toHaveLength(1);
+      expect(deps.staged[0].held).not.toContain('siteorigin.project.json');
+      expect(deps.staged[0].held).not.toContain('static');
+      expect(deps.staged[0].discarded).toBe(false);
+      await c.close();
+      deps.starts = 0;
+    }
+  });
+
+  it('holds what the New project form set going until it closes, or until a Create pressed before then has looked for it', async () => {
+    const { c, parent, hooks } = setup();
+    expect(await c.websiteTools('form-1')).toBe('local');
+    const first = deps.seedHold!;
+    // A form opened in its place takes the hold over; a late release from the one before changes nothing.
+    expect(await c.websiteTools('form-2')).toBe('local');
+    expect(first.aborted).toBe(true);
+    const second = deps.seedHold!;
+    c.releaseWebsiteTools('form-1');
+    expect(second.aborted).toBe(false);
+    // The form closes just after Create is pressed: the hold lasts until the creation has joined the copy, and goes
+    // as soon as it has, well before the creation ends (the editor opening).
+    deps.seeding = true;
+    let goneAtOpening: boolean | null = null;
+    hooks.onStep = (step) => {
+      if (step === 'preview') goneAtOpening = second.aborted;
+    };
+    const joining = c.create(opts(parent, 'joined'));
+    c.releaseWebsiteTools('form-2');
+    expect(second.aborted).toBe(false);
+    expect((await joining).ok).toBe(true);
+    expect(deps.seedHoldGone).toEqual([false]);
+    expect(goneAtOpening).toBe(true);
+    hooks.onStep = null;
+    // The window goes just after Create is pressed, and the Create is cancelled before it looked: the hold goes with
+    // the cancel, not once the creation has ended.
+    deps.seeding = false;
+    expect(await c.websiteTools('form-3')).toBe('local');
+    const third = deps.seedHold!;
+    let creatingAtGone: boolean | null = null;
+    third.addEventListener('abort', () => (creatingAtGone = c.isCreating));
+    hooks.cancelAt = 'files';
+    const cancelled = c.create(opts(parent, 'cancelled'));
+    c.releaseWebsiteTools();
+    expect(third.aborted).toBe(false);
+    expect(await cancelled).toEqual({ ok: false, message: 'Canceled.' });
+    await vi.waitFor(() => expect(third.aborted).toBe(true));
+    expect(creatingAtGone).toBe(true);
+    // It went on as far as asking after the copy before it heard the cancel, and found it let go by then.
+    expect(deps.seedHoldGone).toEqual([false, true]);
+    // With nothing being made, a form closing lets go at once; with no form asking, nothing is held.
+    expect(await c.websiteTools('form-4')).toBe('local');
+    c.releaseWebsiteTools('form-4');
+    expect(deps.seedHold!.aborted).toBe(true);
+    expect(await c.websiteTools()).toBe('local');
+    expect(deps.seedHold).toBeNull();
   });
 
   it('installs from the package files it wrote, made from its own template, whatever the folder held after the copy', async () => {

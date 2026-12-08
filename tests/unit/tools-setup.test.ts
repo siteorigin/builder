@@ -172,15 +172,19 @@ const {
   WARMER_LIMITS,
   copyServed,
   dependenciesReady,
+  endToolsSeeds,
   prepareDependencies,
   prepareSharedTools,
+  resumeToolsSeeds,
   retireStoreTools,
+  seedUnderWay,
   setToolsCheck,
   setToolsStore,
   stageDependencies,
   starterTools,
   stopWarmers,
   sweepToolsStore,
+  toolsSeeding,
   unmarkTools
 } = await import('../../src/main/runtime/manager');
 const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
@@ -1536,6 +1540,201 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     expect((await listPackages(after, readFileSync(join(after, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(
       nextVite
     );
+  });
+
+  describe('set up while New project is open (#4393)', () => {
+    const staging = () => (existsSync(join(store(), 'staging')) ? readdirSync(join(store(), 'staging')) : []);
+    /** Until `check` passes: the real copy of the shipped tools takes seconds on a busy machine. */
+    const until = (check: () => void) => vi.waitFor(check, { timeout: 15_000 });
+    /** The real copy of the shipped tools, held at its third file until released. */
+    const holdCopy = () => {
+      let release: () => void = () => undefined;
+      const copying = new Promise<void>((resolve) => (release = resolve));
+      let began: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => (began = resolve));
+      let filtered = 0;
+      cp.mockImplementationOnce(async (from, to, opts) =>
+        realCp(from, to, {
+          ...opts,
+          filter: async (src, dest) => {
+            if (++filtered === 3) {
+              began();
+              await copying;
+            }
+            return opts!.filter!(src, dest);
+          }
+        })
+      );
+      return { started, release: () => release() };
+    };
+    /** A copy of the shipped tools that fails part way, as a full disk fails it. */
+    const failedCopy = async (_from: unknown, to: unknown) => {
+      mkdirSync(join(String(to), 'vite'), { recursive: true });
+      writeFileSync(join(String(to), 'vite', 'part.js'), 'part');
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    };
+    // Nothing of a seed runs on into the next test, nor into the folder removed after this one.
+    afterEach(async () => {
+      await endToolsSeeds(5000);
+      resumeToolsSeeds();
+    });
+
+    it('answers at once while it copies the shipped tools, and a Create pressed meanwhile joins that copy', async () => {
+      const copy = holdCopy();
+      const hold = new AbortController();
+      // Answered while the copy is still held: the form never waits for it.
+      expect(await starterTools(starter, hold.signal)).toBe('local');
+      await copy.started;
+      expect(entries()).toEqual([]);
+      expect(toolsSeeding()).toBe(true);
+      const dir = made('harbour-cafe');
+      expect(seedUnderWay(read(dir))).toBe(true);
+      const staged = stageDependencies(dir, read(dir));
+      // The form closes as the editor opens: the copy goes on for the Create waiting on it.
+      hold.abort();
+      expect(seedUnderWay(read(dir))).toBe(true);
+      const lines: string[] = [];
+      const adopting = staged.adopt((l) => lines.push(l), owner);
+      copy.release();
+      await adopting;
+      expect(copies()).toBe(1);
+      expect(npm.runs).toEqual([]);
+      expect(checks).toEqual([]);
+      expect(lines).toContain('Set up the website tools shipped with the app. Nothing was downloaded.');
+      expect(await dependenciesReady(dir)).toBe(true);
+      expect(entries()).toHaveLength(1);
+      expect(note(join(store(), 'entries', entries()[0]))).toMatchObject({ shipped: true });
+      // Its native modules loaded once, as the entry went in place, only on macOS.
+      expect(npm.warmers.length).toBe(process.platform === 'darwin' ? 1 : 0);
+      expect(toolsSeeding()).toBe(false);
+      expect(staging()).toEqual([]);
+    });
+
+    it('leaves a Create after it has finished nothing to copy or load, its commands linked as npm links them', async () => {
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      await until(() => expect(entries()).toHaveLength(1));
+      await until(() => expect(toolsSeeding()).toBe(false));
+      const entry = join(store(), 'entries', entries()[0]);
+      const bin = readdirSync(join(entry, 'node_modules', '.bin'));
+      for (const c of commands) expect(bin).toContain(process.platform === 'win32' ? `${c.name}.cmd` : c.name);
+      expect(npm.warmers.length).toBe(process.platform === 'darwin' ? 1 : 0);
+      const dir = made('harbour-cafe');
+      expect(seedUnderWay(read(dir))).toBe(false);
+      await stageDependencies(dir, read(dir)).adopt(() => undefined, owner);
+      expect(copies()).toBe(1);
+      expect(npm.runs).toEqual([]);
+      expect(npm.warmers.length).toBe(process.platform === 'darwin' ? 1 : 0);
+      expect(await dependenciesReady(dir)).toBe(true);
+      expect(toolsLocation(dir).root).toBe(entry);
+      // Opened again: the entry is there, and nothing is copied.
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      expect(toolsSeeding()).toBe(false);
+      expect(copies()).toBe(1);
+    });
+
+    it('stops a copy no Create joined as the form closes, removes what it staged, and starts anew next time', async () => {
+      const copy = holdCopy();
+      const hold = new AbortController();
+      expect(await starterTools(starter, hold.signal)).toBe('local');
+      await copy.started;
+      hold.abort();
+      copy.release();
+      await until(() => expect(toolsSeeding()).toBe(false));
+      expect(staging()).toEqual([]);
+      expect(entries()).toEqual([]);
+      expect(npm.runs).toEqual([]);
+      expect(npm.warmers).toEqual([]);
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      await until(() => expect(entries()).toHaveLength(1));
+      expect(copies()).toBe(2);
+      expect(npm.runs).toEqual([]);
+    });
+
+    it('never falls back to npm ahead of Create, whether the shipped tools are missing, not whole here, or fail to copy', async () => {
+      // A development build ships none.
+      env.packaged = false;
+      launch();
+      expect(await starterTools(starter, new AbortController().signal)).toBe('download');
+      // A universal Mac app's carry no record of their install.
+      env.packaged = true;
+      rmSync(join(shippedTree(), 'node_modules', '.package-lock.json'));
+      launch();
+      expect(await starterTools(starter, new AbortController().signal)).toBe('download');
+      expect(toolsSeeding()).toBe(false);
+      expect(copies()).toBe(0);
+      // Whole, but the copy fails: the seed stops there, and leaves nothing.
+      ship();
+      launch();
+      checks.splice(0);
+      cp.mockImplementationOnce(failedCopy);
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      await until(() => expect(toolsSeeding()).toBe(false));
+      expect(copies()).toBe(1);
+      expect(staging()).toEqual([]);
+      expect(entries()).toEqual([]);
+      expect(npm.runs).toEqual([]);
+      expect(checks).toEqual([]);
+      // Not tried again ahead of Create, which sets the tools up as it always has: from the shipped tools here.
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      expect(toolsSeeding()).toBe(false);
+      expect(copies()).toBe(1);
+      const dir = made('harbour-cafe');
+      await prepareDependencies(dir, () => undefined);
+      expect(copies()).toBe(2);
+      expect(npm.runs).toEqual([]);
+      expect(await dependenciesReady(dir)).toBe(true);
+    });
+
+    it('sets a Create that joined a copy that failed up as before, with npm once its own copy fails too', async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let began: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => (began = resolve));
+      cp.mockImplementationOnce(async (from, to) => {
+        began();
+        await gate;
+        return failedCopy(from, to);
+      }).mockImplementationOnce(failedCopy);
+      const hold = new AbortController();
+      expect(await starterTools(starter, hold.signal)).toBe('local');
+      await started;
+      const dir = made('harbour-cafe');
+      const staged = stageDependencies(dir, read(dir));
+      hold.abort();
+      // Joined: the form's going left the copy to the Create.
+      expect(seedUnderWay(read(dir))).toBe(true);
+      const adopting = staged.adopt(() => undefined, owner);
+      release();
+      await adopting;
+      // The seed's copy, then the Create's own, then npm, for the Create alone.
+      expect(copies()).toBe(2);
+      expect(npm.runs).toHaveLength(1);
+      expect(await dependenciesReady(dir)).toBe(true);
+      expect(note(join(store(), 'entries', entries()[0])).shipped).toBeUndefined();
+      expect(staging()).toEqual([]);
+    });
+
+    it('stops a copy under way as the app quits with no project open, removes what it staged, and starts none after', async () => {
+      const copy = holdCopy();
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      await copy.started;
+      const ending = endToolsSeeds(5000);
+      copy.release();
+      await ending;
+      expect(toolsSeeding()).toBe(false);
+      expect(staging()).toEqual([]);
+      expect(entries()).toEqual([]);
+      expect(npm.runs).toEqual([]);
+      expect(npm.warmers).toEqual([]);
+      // None starts while the app quits; a quit that did not go ahead after all lets them start again.
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      expect(toolsSeeding()).toBe(false);
+      expect(copies()).toBe(1);
+      resumeToolsSeeds();
+      expect(await starterTools(starter, new AbortController().signal)).toBe('local');
+      await until(() => expect(entries()).toHaveLength(1));
+      expect(copies()).toBe(2);
+    });
   });
 });
 

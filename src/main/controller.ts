@@ -871,8 +871,12 @@ export class Controller {
     return this.lifecycle.cancelCreate();
   }
 
-  websiteTools(): Promise<WebsiteTools> {
-    return this.lifecycle.websiteTools();
+  websiteTools(hold?: string): Promise<WebsiteTools> {
+    return this.lifecycle.websiteTools(hold);
+  }
+
+  releaseWebsiteTools(hold?: string): void {
+    return this.lifecycle.releaseWebsiteTools(hold);
   }
 
   open(

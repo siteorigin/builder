@@ -444,7 +444,8 @@ export const IPC = {
   'projects:create': ch('projects.create', createProject),
   'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str)),
   'projects:cancelCreate': ch('projects.cancelCreate'),
-  'projects:websiteTools': ch('projects.websiteTools'),
+  'projects:websiteTools': ch('projects.websiteTools', opt(str)),
+  'projects:releaseWebsiteTools': ch('projects.releaseWebsiteTools', str),
   'projects:open': ch(
     'projects.open',
     opt(str),

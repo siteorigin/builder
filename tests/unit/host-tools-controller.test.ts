@@ -99,6 +99,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
     },
     previewOutputReady: async () => {},
     stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
+    seedUnderWay: () => false,
     starterTools: async () => 'local',
     buildProject: async () => ({ ok: true, logs: [], exited: true }),
     npmModule: (name: string) => createRequire(join(process.cwd(), 'node_modules', 'npm', 'package.json'))(name),

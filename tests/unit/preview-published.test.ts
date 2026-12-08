@@ -32,6 +32,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
   prepareDependencies: async () => undefined,
   previewOutputReady: async () => {},
   stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
+  seedUnderWay: () => false,
   buildProject: async () => ({ ok: true, logs: [] }),
   DevServer: class {
     status: { state: string; url?: string } = { state: 'idle' };

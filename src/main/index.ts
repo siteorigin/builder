@@ -174,7 +174,16 @@ import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } fro
 import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED } from './image-describer';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
-import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
+import {
+  endToolsSeeds,
+  resumeToolsSeeds,
+  setSlowStartLog,
+  setToolsCheck,
+  setToolsStore,
+  stopWarmers,
+  sweepToolsStore,
+  toolsSeeding
+} from './runtime/manager';
 import { STORE_FOLDER } from './runtime/tools-store';
 import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
@@ -610,6 +619,12 @@ const PREVIEW_CONTROL_MS = 10000;
 /** When the shared store of website tools (#3826) is first swept after launch, and how often after that. */
 const TOOLS_SWEEP_DELAY_MS = 60_000;
 const TOOLS_SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long a quit waits for the website tools being set up while New project was open to stop and remove what they
+ * staged (#4393): a disk that stopped answering never keeps the app from quitting, and the next launch's sweep clears
+ * whatever is left.
+ */
+const TOOLS_SEED_QUIT_MS = 5_000;
 /** The editor's answer as set_preview takes it: one of the two shapes it has, or an error. */
 function previewControlAnswer(r: unknown): PreviewControlResult {
   const o = (r ?? null) as Record<string, unknown> | null;
@@ -1736,7 +1751,8 @@ function registerIpc() {
   handle('projects:create', (opts) => controller.create(opts));
   handle('projects:checkCreateDestination', (name, parentDir, source) => controller.checkCreateDestination(name, parentDir, source));
   handle('projects:cancelCreate', () => controller.cancelCreate());
-  handle('projects:websiteTools', () => controller.websiteTools());
+  handle('projects:websiteTools', (hold) => controller.websiteTools(hold));
+  handle('projects:releaseWebsiteTools', (hold) => controller.releaseWebsiteTools(hold));
   // The missing recent entry a chosen project may take over (#217): a folder path, or nothing.
   const replacing = (opts: unknown) => {
     const r = (opts as { replaces?: unknown } | null | undefined)?.replaces;
@@ -3614,6 +3630,8 @@ async function createWindow() {
     controller.dropBackupPasswords();
     // A dictation it started ends, and the microphone is no longer granted (#4535).
     dictationService?.release();
+    // So does the New project form's hold on the website tools set up while it was open (#4393).
+    controller.releaseWebsiteTools();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -3677,6 +3695,8 @@ async function createWindow() {
   self.webContents.on('did-navigate', () => {
     // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
     dictationService?.release();
+    // And its New project form, which never closed as such (#4393): the website tools set up for it stop.
+    controller.releaseWebsiteTools();
     // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.
     const page = self.webContents.getURL();
     const editorPage = isEditorUrl(page);
@@ -3706,6 +3726,8 @@ async function createWindow() {
     recoveryScreen = null;
     // A dictation the closed editor started ends with it (#4535).
     dictationService?.release();
+    // So does the New project form's hold on the website tools set up while it was open (#4393).
+    controller.releaseWebsiteTools();
     // Nobody is left to release the images it pasted or was downloading.
     pastedImages.releaseAll();
     if (win === self) win = null;
@@ -4174,6 +4196,7 @@ function updateInstallFailed() {
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
+  resumeToolsSeeds();
   // A quit asked for while the install held it (Quit, the last window closed, a signal) waited for the install to end
   // the app; that failed, so it goes ahead now.
   if (quitHeld) {
@@ -4637,18 +4660,23 @@ app.on('before-quit', (e) => {
       !controller.isDuplicating &&
       !controller.isWarm)
   ) {
-    // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
-    if (quitState === 'idle' && writesLeft()) {
+    // Learning mode's last records are written first (a project closed just before may have left some), and saved
+    // credentials; the website tools set up while New project was open stop, and remove what they staged (#4393).
+    if (quitState === 'idle' && (writesLeft() || toolsSeeding())) {
       e.preventDefault();
       quitState = 'closing';
-      void drainWrites().finally(() => {
+      // No project is begun meanwhile: the quit that follows would not wait for it.
+      controller.quitting = true;
+      void Promise.all([drainWrites(), endToolsSeeds(TOOLS_SEED_QUIT_MS)]).finally(() => {
         quitState = 'done';
         app.quit();
       });
       return;
     }
-    // Nothing to ask: the app quits now, and a crash meanwhile is not asked about.
+    // Nothing to ask: the app quits now, and a crash meanwhile is not asked about. No website tools are set up ahead
+    // of Create from here on (a New project form's check still under way would start some).
     quitAccepted = true;
+    void endToolsSeeds(0);
     // Restart to Install Update…: with the project closed and every write made, the installer takes the quit over. It
     // quits the app itself, and that quit passes here.
     if (updates?.takeInstall()) {
@@ -4700,8 +4728,9 @@ app.on('before-quit', (e) => {
       controller.remote.dispose();
       await controller.close();
     } finally {
-      // Even when the close failed: what the project's last request left is written before the app goes.
-      await drainWrites();
+      // Even when the close failed: what the project's last request left is written before the app goes, and the
+      // website tools set up while New project was open stop and remove what they staged (#4393).
+      await Promise.all([drainWrites(), endToolsSeeds(TOOLS_SEED_QUIT_MS)]);
       quitState = 'done';
       app.quit();
     }

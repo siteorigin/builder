@@ -3648,8 +3648,14 @@ export interface BuilderApi {
       source?: string
     ): Promise<{ about: 'name' | 'location'; message: string } | null>;
     cancelCreate(): Promise<void>;
-    /** Whether creating a project downloads website tools, checked the way setup checks it. */
-    websiteTools(): Promise<WebsiteTools>;
+    /**
+     * Whether creating a project downloads website tools, checked the way setup checks it. `hold`: an id of the New
+     * project form's own, which holds the starter's tools being set up ahead of Create from the ones shipped with the
+     * app, until releaseWebsiteTools (#4393).
+     */
+    websiteTools(hold?: string): Promise<WebsiteTools>;
+    /** The New project form `hold` has closed: the tools set up for it stop, unless a Create waits on them. */
+    releaseWebsiteTools(hold: string): Promise<void>;
     /**
      * Open a project folder or project ZIP file; with no path the author chooses one (`folder`: a folder, on Windows and
      * Linux). `replaces` is a missing recent entry's folder: once the chosen project opens, the entry is dropped if it
