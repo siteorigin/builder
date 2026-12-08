@@ -26,6 +26,7 @@ import {
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
 import { unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import { canCall, readsProject } from '../../src/shared/live/roles';
+import { sendsRemark } from '../../src/shared/live/chat';
 import {
   MAX_ADMISSION_BODY_BYTES,
   PREVIEW_TICKET_TTL_MS,
@@ -111,9 +112,11 @@ type Ending = keyof typeof ENDINGS;
 const backedUp = (ws: WebSocket) => ws.bufferedAmount > MAX_QUEUED_BYTES;
 /**
  * Whether a socket takes a pointer: a position only while little is queued (CURSOR_BACKLOG_BYTES), so positions never
- * crowd out an edit's answer or a roster; a pointer leaving whenever it takes a guest's traffic at all.
+ * crowd out an edit's answer or a roster; a pointer leaving, or one carrying a remark just sent (#4646, said only
+ * once), whenever it takes a guest's traffic at all.
  */
-const takesCursor = (ws: WebSocket, cursor: unknown) => (cursor ? ws.bufferedAmount <= CURSOR_BACKLOG_BYTES : !backedUp(ws));
+const takesCursor = (ws: WebSocket, cursor: unknown) =>
+  cursor && !sendsRemark(cursor) ? ws.bufferedAmount <= CURSOR_BACKLOG_BYTES : !backedUp(ws);
 /** Whether a pointer's position is larger than the relay passes on (MAX_CURSOR_BYTES). */
 const oversizedCursor = (cursor: unknown) => cursor !== null && utf8Length(JSON.stringify(cursor)) > MAX_CURSOR_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');

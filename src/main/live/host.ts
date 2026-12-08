@@ -35,7 +35,7 @@ import {
 } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch, type LiveHistoryStep } from '@shared/live/capabilities';
 import { readsProject } from '@shared/live/roles';
-import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, type HeldCursor } from '@shared/live/chat';
+import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, sendsRemark, type HeldCursor } from '@shared/live/chat';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
@@ -2740,8 +2740,9 @@ export class LiveHostManager {
     const run = this.matching(value);
     const conn = run?.conn;
     if (!run || run.phase !== 'active' || conn?.stage !== 'host') return false;
-    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is.
-    if (cursor !== null && conn.socket.bufferedAmount > CURSOR_BACKLOG_BYTES) return false;
+    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is, and so is a remark
+    // just sent (#4646), which is said only once.
+    if (cursor !== null && !sendsRemark(cursor) && conn.socket.bufferedAmount > CURSOR_BACKLOG_BYTES) return false;
     // Nor one larger than the relay passes on (anything not a pointer at all is refused as the frame is checked).
     if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
     // Checked as the relay will read it on the way out: nothing it would refuse is sent.

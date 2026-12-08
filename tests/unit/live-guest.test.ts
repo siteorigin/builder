@@ -1820,16 +1820,20 @@ describe('pointers (#4645)', () => {
     const g = guest({ chatTypingMs: 120, chatLingerMs: 200 });
     await inRoom(g);
     g.socket().receive({ type: 'room:roster', participants: [me, tom()] });
-    const typing = { ...cursor, chat: { text: 'Look', typing: true } };
-    const sent = { ...cursor, chat: { text: 'Look here', typing: false } };
+    const typing = { ...cursor, chat: { text: 'Look', typing: true, id: 4 } };
+    const sent = { ...cursor, chat: { text: 'Look here', typing: false, id: 7 } };
     g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor: typing });
     g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: sent });
     await until(() => shown(g).hostCursor !== null && Object.keys(shown(g).cursors).length === 1, 'both remarks');
     expect(shown(g)).toMatchObject({ hostCursor: typing, cursors: { 'g-2': sent } });
-    // The draft whose sender went quiet goes first, the sent remark after its own time; both pointers stay.
+    // The draft whose sender went quiet goes first, the sent remark after its own time, however often it is said
+    // again meanwhile; both pointers stay.
+    const heardAt = performance.now();
     await until(() => !(shown(g).hostCursor as typeof typing).chat, 'the draft to go');
     expect(shown(g).cursors).toEqual({ 'g-2': sent });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: sent });
     await until(() => !(shown(g).cursors['g-2'] as typeof sent).chat, 'the sent remark to go');
+    expect(performance.now() - heardAt).toBeLessThan(200 + 100);
     expect(shown(g)).toMatchObject({ hostCursor: cursor, cursors: { 'g-2': cursor } });
   });
 

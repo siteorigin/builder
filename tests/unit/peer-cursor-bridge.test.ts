@@ -221,33 +221,50 @@ describe.skipIf(!browserInstalled)('the author’s pointer the preview reports (
       window.pageSlashes = 0;
       window.addEventListener('keydown', (e) => { if (e.key === '/') window.pageSlashes++; });
       const last = document.getElementById('last');
-      last.insertAdjacentHTML('beforeend', '<input id="field"><div id="note" contenteditable="true">Note</div><div role="menu"><button id="item">Item</button></div>');
+      last.insertAdjacentHTML('beforeend', '<input id="field"><div id="note" contenteditable="true">Note</div><div role="menu"><button id="item">Item</button></div><dialog open><button id="ask">Ask</button></dialog><x-search id="search"></x-search>');
+      // A web component whose field sits in a closed shadow root: the document never sees what has focus in it.
+      const root = document.getElementById('search').attachShadow({ mode: 'closed' });
+      root.innerHTML = '<input>';
+      window.searchField = root.querySelector('input');
       document.body.tabIndex = -1;
     })()`);
     const chatKeys = async () => (await page.evaluate(`window.seen.filter((m) => m.type === 'chatKey').length`)) as number;
     const pageSlashes = async () => (await frame.evaluate(`window.pageSlashes`)) as number;
-    const slashOn = async (selector: string) => {
+    const press = async (focus: string) => {
       await page.evaluate(`window.seen.length = 0`);
-      await frame.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await frame.evaluate(focus);
       await page.keyboard.press('/');
       await settle();
     };
+    const slashOn = (selector: string) => press(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     await post('mode', { mode: 'edit' });
     await track(true);
+    await settle();
+    // Before the pointer has been on the page, there is nowhere to say it: the page keeps its key.
+    await slashOn('body');
+    expect(await chatKeys()).toBe(0);
+    expect(await pageSlashes()).toBe(1);
+    await page.mouse.move(120, 140);
     await settle();
     // Away from any field: the page never hears it, and the editor is told.
     await slashOn('body');
     expect(await chatKeys()).toBe(1);
-    expect(await pageSlashes()).toBe(0);
+    expect(await pageSlashes()).toBe(1);
     // Held down: told once.
     await page.evaluate(`window.seen.length = 0`);
     await page.keyboard.down('/');
-    await frame.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', repeat: true, bubbles: true }))`);
+    await page.keyboard.down('/');
     await page.keyboard.up('/');
     await settle();
     expect(await chatKeys()).toBe(1);
-    // A field, an editable region and a menu of the page's keep it.
-    const heard = await pageSlashes();
+    expect(await pageSlashes()).toBe(1);
+    // One the page's own script makes is the page's.
+    await page.evaluate(`window.seen.length = 0`);
+    await frame.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
+    await settle();
+    expect(await chatKeys()).toBe(0);
+    expect(await pageSlashes()).toBe(2);
+    // A field, an editable region, a menu, a dialog and a closed web component of the page's keep it.
     await slashOn('#field');
     expect(await chatKeys()).toBe(0);
     expect(await frame.evaluate(`document.getElementById('field').value`)).toBe('/');
@@ -255,18 +272,24 @@ describe.skipIf(!browserInstalled)('the author’s pointer the preview reports (
     expect(await chatKeys()).toBe(0);
     await slashOn('#item');
     expect(await chatKeys()).toBe(0);
-    expect(await pageSlashes()).toBe(heard + 3);
+    await slashOn('#ask');
+    expect(await chatKeys()).toBe(0);
+    await press('window.searchField.focus()');
+    expect(await chatKeys()).toBe(0);
+    expect(await frame.evaluate(`window.searchField.value`)).toBe('/');
+    expect(await pageSlashes()).toBe(7);
     // Not while the editor shares no pointer, nor in Preview, where the page is the visitor's.
     await track(false);
     await settle();
     await slashOn('body');
     expect(await chatKeys()).toBe(0);
     await track(true);
+    await page.mouse.move(130, 150);
     await post('mode', { mode: 'preview' });
     await settle();
     await slashOn('body');
     expect(await chatKeys()).toBe(0);
-    expect(await pageSlashes()).toBe(heard + 5);
+    expect(await pageSlashes()).toBe(9);
     await track(false);
   });
 });

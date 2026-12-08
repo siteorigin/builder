@@ -188,7 +188,7 @@ function sendChat(): void {
   if (sendTimer) clearTimeout(sendTimer);
   sendTimer = null;
   if (!chat) return;
-  if (!send({ ...chat.anchor, chat: { text: chat.text, typing: chat.phase === 'typing' } })) closeChat();
+  if (!send({ ...chat.anchor, chat: { text: chat.text, typing: chat.phase === 'typing', id: chat.seq } })) closeChat();
 }
 
 /**
@@ -263,17 +263,23 @@ function closeChat(): void {
  * process can vouch for, and the page's word that it was pressed away from any field, menu or dialog of its own.
  */
 const SLASH_PAIR_MS = 500;
-let slashAt = { key: -Infinity, page: -Infinity };
+const NO_HALF = { at: -Infinity, ok: false };
+let slashAt = { key: NO_HALF, page: NO_HALF };
 
 /**
- * One half of a `/` pressed while the canvas's page has focus: `key`, the real key press the main process passed on, or
- * `page`, the page's word that it took the press for the editor. A remark opens only once both have come, in either
- * order, so neither a page's script nor a field on the page (which keeps its own slash) can open one alone.
+ * One half of a `/` pressed while the canvas's page has focus: `key`, the real key press the main process passed on
+ * (`ok` when the editor could take it then: Edit, no menu or dialog open, no text being typed on the page), or `page`,
+ * the page's word that it took the press for the editor. A remark opens only once both halves of one press have come,
+ * in either order, and both say yes: neither a page's script nor a field on the page (which keeps its own slash) can
+ * open one alone, and a press the editor could not take uses up the page's half it came with.
  */
-export function slashOnPage(half: 'key' | 'page'): void {
-  const now = performance.now();
-  slashAt = { ...slashAt, [half]: now };
-  if (now - slashAt[half === 'key' ? 'page' : 'key'] > SLASH_PAIR_MS) return;
-  slashAt = { key: -Infinity, page: -Infinity };
-  openCursorChat();
+export function slashOnPage(half: 'key' | 'page', ok = true): void {
+  const now = { at: performance.now(), ok };
+  const other = slashAt[half === 'key' ? 'page' : 'key'];
+  if (now.at - other.at > SLASH_PAIR_MS) {
+    slashAt = { ...slashAt, [half]: now };
+    return;
+  }
+  slashAt = { key: NO_HALF, page: NO_HALF };
+  if (ok && other.ok) openCursorChat();
 }

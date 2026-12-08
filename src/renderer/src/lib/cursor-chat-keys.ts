@@ -9,9 +9,10 @@ const KEEPS_SLASH =
  * editable region, a menu, a dialog or a list of the editor's (whatever kind of input: a checkbox's `/` is no command
  * either), mid-composition, or a key a control already used.
  */
-export function cursorChatKeyFree(e: { target: EventTarget | null; defaultPrevented: boolean; isComposing: boolean }): boolean {
+export function cursorChatKeyFree(e: { target: unknown; defaultPrevented: boolean; isComposing: boolean }): boolean {
   if (e.defaultPrevented || e.isComposing) return false;
-  const t = e.target as (Element & { isContentEditable?: boolean }) | null;
+  // The window or the document itself (no `closest`) is in nothing that keeps a slash.
+  const t = e.target as { closest?: (selector: string) => unknown; isContentEditable?: boolean } | null;
   if (!t || typeof t.closest !== 'function') return true;
   return !t.isContentEditable && !t.closest(KEEPS_SLASH);
 }

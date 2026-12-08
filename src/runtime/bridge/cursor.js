@@ -77,6 +77,9 @@ function moved(target, clientX, clientY, at) {
   if (!timer) timer = setTimeout(flush, Math.max(0, wait));
 }
 
+/** Whether the pointer is on the page, as last reported: where cursor chat (#4646) opens beside it. */
+export const pointerOnPage = () => bridge.cursorOn && lastClient !== null;
+
 /** Nothing more to report: a move waiting its turn is dropped with it. */
 export function stopCursor() {
   if (timer) clearTimeout(timer);

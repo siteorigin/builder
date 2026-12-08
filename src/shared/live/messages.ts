@@ -502,7 +502,9 @@ export const CURSOR_SCHEMA = z
           .string()
           .max(MAX_CURSOR_CHAT_CHARS)
           .refine((t) => cleanChatText(t) === t, 'A remark carries no control characters.'),
-        typing: z.boolean()
+        typing: z.boolean(),
+        // Which of its sender's remarks this is: a remark sent with the same words as the last is still another.
+        id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
       })
       .strict()
       .optional()

@@ -14,7 +14,7 @@ import type {
 } from '@shared/api';
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
-import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, type HeldCursor } from '@shared/live/chat';
+import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, sendsRemark, type HeldCursor } from '@shared/live/chat';
 import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import {
@@ -1659,8 +1659,9 @@ export class LiveGuestManager {
   cursor(joinId: unknown, cursor: unknown): boolean {
     const join = this.current;
     if (!join || join.joinId !== joinId || join.ended || join.phase !== 'admitted' || join.role !== 'collaborator') return false;
-    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is.
-    if (cursor !== null && (join.socket?.bufferedAmount ?? 0) > CURSOR_BACKLOG_BYTES) return false;
+    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is, and so is a remark
+    // just sent (#4646), which is said only once.
+    if (cursor !== null && !sendsRemark(cursor) && (join.socket?.bufferedAmount ?? 0) > CURSOR_BACKLOG_BYTES) return false;
     // Nor one larger than the relay passes on (anything not a pointer at all is refused as the frame is checked).
     if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
     // Checked as the relay will read it: nothing it would refuse is sent.

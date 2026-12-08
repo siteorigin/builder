@@ -5,7 +5,14 @@ import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } fro
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { KEEPALIVE_PONG } from '../../src/shared/live/keepalive';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
-import { LIVE_PROTOCOL_VERSION, MAX_CURSOR_BYTES, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import {
+  CURSOR_BACKLOG_BYTES,
+  LIVE_PROTOCOL_VERSION,
+  MAX_CURSOR_BYTES,
+  MAX_FRAME_BYTES,
+  MAX_SNAPSHOT_BYTES,
+  type GuestRole
+} from '../../src/shared/live/limits';
 import { protocolErrorMessage, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import type { Cursor, FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
@@ -2718,7 +2725,7 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
   it('shows a cursor chat remark with its pointer, and takes it off by itself when the clear never comes (#4646)', async () => {
     const h = editor({ timings: { chatTypingMs: 150, chatLingerMs: 250 } });
     const { socket } = await letIn(h);
-    const typing = { ...cursor, chat: { text: 'Bigger hea', typing: true } };
+    const typing = { ...cursor, chat: { text: 'Bigger hea', typing: true, id: 1 } };
     socket.receive(moved(typing));
     await until(() => last(h).cursors.g1?.chat, 'the remark');
     expect(last(h).cursors).toEqual({ g1: typing });
@@ -2726,35 +2733,62 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
     await new Promise((r) => setTimeout(r, 100));
     socket.receive(moved(typing));
     await new Promise((r) => setTimeout(r, 100));
-    expect(last(h).cursors.g1?.chat).toEqual({ text: 'Bigger hea', typing: true });
+    expect(last(h).cursors.g1?.chat).toEqual({ text: 'Bigger hea', typing: true, id: 1 });
     // Its sender went quiet (the sent remark lost on the way): the pointer stays, without the remark.
     await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the remark to go');
     expect(last(h).cursors).toEqual({ g1: cursor });
     // A sent remark shows for its time from when it was first heard sent, however often it is said again.
-    const sent = { ...cursor, chat: { text: 'Bigger heading here?', typing: false } };
+    const sent = { ...cursor, chat: { text: 'Here?', typing: false, id: 1 } };
     socket.receive(moved(sent));
     const at = performance.now();
     await new Promise((r) => setTimeout(r, 150));
     socket.receive(moved(sent));
     await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the sent remark to go');
     expect(performance.now() - at).toBeLessThan(250 + 140);
-    expect(last(h).cursors).toEqual({ g1: cursor });
-    // A pointer sent without one takes it off at once.
-    socket.receive(moved(typing));
-    await until(() => last(h).cursors.g1?.chat, 'the next remark');
-    socket.receive(moved(cursor));
-    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the cleared remark');
+    // Another remark in the same words is news of its own, with a time of its own.
+    socket.receive(moved(sent));
+    await until(() => last(h).cursors.g1?.chat, 'the remark heard again');
+    await new Promise((r) => setTimeout(r, 150));
+    const again = { ...sent, chat: { ...sent.chat, id: 2 } };
+    socket.receive(moved(again));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(last(h).cursors.g1?.chat).toEqual(again.chat);
+    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the second remark to go');
   });
 
-  it('sends the host’s own cursor chat remark with its pointer (#4646)', async () => {
+  it('takes a remark off at once when its pointer comes without one (#4646)', async () => {
+    const h = editor({ timings: { chatTypingMs: 60_000, chatLingerMs: 60_000 } });
+    const { socket } = await letIn(h);
+    socket.receive(moved({ ...cursor, chat: { text: 'Bigger hea', typing: true, id: 3 } }));
+    await until(() => last(h).cursors.g1?.chat, 'the remark');
+    socket.receive(moved(cursor));
+    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the cleared remark', 500);
+    expect(last(h).cursors).toEqual({ g1: cursor });
+  });
+
+  it('sends the host’s own cursor chat remark with its pointer, a sent one past a backlog (#4646)', async () => {
     const h = editor();
     const { socket, run } = await letIn(h);
     socket.sent.length = 0;
-    const said = { ...cursor, chat: { text: 'Here?', typing: false } };
+    const typing = { ...cursor, chat: { text: 'Here', typing: true, id: 1 } };
+    const said = { ...cursor, chat: { text: 'Here?', typing: false, id: 1 } };
+    expect(h.manager.setCursor(run, typing)).toBe(true);
     expect(h.manager.setCursor(run, said)).toBe(true);
-    // One the relay would refuse (a line break) is never sent.
-    expect(h.manager.setCursor(run, { ...cursor, chat: { text: 'two\nlines', typing: true } })).toBe(false);
-    expect(socket.sent.filter((f) => f.type === 'cursor:update')).toEqual([{ type: 'cursor:update', cursor: said }]);
+    // One the relay would refuse (a line break, no ID) is never sent.
+    expect(h.manager.setCursor(run, { ...cursor, chat: { text: 'two\nlines', typing: true, id: 1 } })).toBe(false);
+    expect(h.manager.setCursor(run, { ...cursor, chat: { text: 'Here', typing: true } })).toBe(false);
+    // Behind a backlog a remark being typed waits for the next to say it, as a position does; one just sent, said only
+    // once, still goes.
+    socket.bufferedAmount = CURSOR_BACKLOG_BYTES + 1;
+    expect(h.manager.setCursor(run, typing)).toBe(false);
+    expect(h.manager.setCursor(run, cursor)).toBe(false);
+    expect(h.manager.setCursor(run, said)).toBe(true);
+    socket.bufferedAmount = 0;
+    expect(socket.sent.filter((f) => f.type === 'cursor:update')).toEqual([
+      { type: 'cursor:update', cursor: typing },
+      { type: 'cursor:update', cursor: said },
+      { type: 'cursor:update', cursor: said }
+    ]);
   });
 
   it('stops showing a pointer when its guest is made a viewer, removed, or its connection drops', async () => {

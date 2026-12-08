@@ -389,9 +389,12 @@ describe('cursor chat’s key (#4646)', () => {
       'input',
       'textarea',
       'select',
+      '[contenteditable]:not([contenteditable="false"])',
       'dialog',
       '[role="dialog"]',
+      '[role="alertdialog"]',
       '[role="menu"]',
+      '[role="menubar"]',
       '[role="listbox"]',
       '[role="combobox"]'
     ])

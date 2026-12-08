@@ -402,7 +402,7 @@ export function App() {
         // text being typed there.
         // Cursor chat's `/` (#4646), pressed on the page: half of what opens a remark, the page's word the other half.
         if (isCursorChatKey(k)) {
-          if (forwardedCursorChatRuns(historyContext())) editor?.slashOnPage('key');
+          editor?.slashOnPage('key', forwardedCursorChatRuns(historyContext()));
           return;
         }
         const canvasCommand = canvasCommandKey(k, api.platform === 'darwin');

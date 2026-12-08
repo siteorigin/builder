@@ -3,9 +3,10 @@ import { CURSOR_CHAT_LINGER_MS, CURSOR_CHAT_TYPING_MS, MAX_CURSOR_CHAT_CHARS } f
 
 /**
  * What cursor chat (#4646) never carries: control characters (line breaks and tabs among them, since a remark is one
- * line), and the marks that turn the direction of the text around it, which could make a remark read as something else.
+ * line), and the marks that set or turn the direction of the text around them, which could make a remark read as
+ * something else.
  */
-const UNCARRIED = /[\p{Cc}‪-‮⁦-⁩]/gu;
+const UNCARRIED = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 /** Half of a character written with two code units, with its other half missing. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -42,19 +43,26 @@ export const CHAT_HOLD_TIMES = { chatTypingMs: CURSOR_CHAT_TYPING_MS, chatLinger
 
 /**
  * A pointer just heard, held from `now` for `cursorMs`. Its remark while being typed is held for `chatTypingMs` from
- * each time it is heard; once sent, for `chatLingerMs` from when it was first heard sent, however often it is heard
- * again.
+ * each time it is heard; once sent, for `chatLingerMs` from when that remark (its `id` and text) was first heard sent,
+ * however often it is heard again.
  */
 export function holdCursor(was: HeldCursor | undefined, cursor: Cursor, now: number, times: HoldTimes): HeldCursor {
   const chat = cursor.chat;
   const before = was?.cursor.chat;
   const chatUntil = !chat
     ? Infinity
-    : !chat.typing && before && !before.typing && before.text === chat.text
+    : !chat.typing && before && !before.typing && before.id === chat.id && before.text === chat.text
       ? was.chatUntil
       : now + (chat.typing ? times.chatTypingMs : times.chatLingerMs);
   return { cursor, until: now + times.cursorMs, chatUntil };
 }
+
+/**
+ * Whether a pointer carries a remark just sent (#4646): sent past the backlog a position waits behind
+ * (CURSOR_BACKLOG_BYTES), since it is said once, where a position or a remark being typed is said again.
+ */
+export const sendsRemark = (cursor: unknown): boolean =>
+  !!cursor && typeof cursor === 'object' && (cursor as { chat?: { typing?: unknown } }).chat?.typing === false;
 
 /** When a held pointer next changes by itself: its remark's time up, or its own. */
 export const heldDue = (held: HeldCursor): number => Math.min(held.until, held.chatUntil);

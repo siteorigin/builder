@@ -258,6 +258,8 @@ const CURSOR_TAG_H = 20;
  */
 const CHAT_MAX = 240;
 const CHAT_H = 76;
+/** How long the keyboard waits to go back from a remark ended with a key held down. */
+const GIVE_BACK_MS = 5_000;
 
 type CursorsProps = { boxes: Record<string, Rect>; toBox: (r: Rect) => Box; width: number; height: number };
 
@@ -288,14 +290,24 @@ export function LivePeerCursors(props: CursorsProps) {
  */
 export function useRemarkSaid(cursors: CursorMark[]): string {
   const heard = useRef(new Map<string, string>());
-  const [said, setSaid] = useState('');
+  const [said, setSaid] = useState({ text: '', n: 0 });
   useEffect(() => {
-    const now = new Map(cursors.flatMap((c) => (c.chat && !c.chat.typing ? [[c.peer, c.chat.text] as const] : [])));
-    const fresh = cursors.find((c) => now.has(c.peer) && heard.current.get(c.peer) !== now.get(c.peer));
-    heard.current = now;
-    if (fresh?.chat) setSaid(`${fresh.who} says: ${fresh.chat.text}`);
+    const fresh = freshRemark(heard.current, cursors);
+    heard.current = fresh.heard;
+    if (fresh.said) setSaid((was) => ({ text: fresh.said!, n: was.n + 1 }));
   }, [cursors]);
-  return said;
+  // The same words said again are still news: a space that comes and goes makes them a change the reader announces.
+  return said.text && said.n % 2 ? `${said.text}\u00a0` : said.text;
+}
+
+/**
+ * The remark to say of the others' pointers now (#4646), given those already said (`heard`, by peer: the remark's ID
+ * and words): the first sent one not said yet, or null. Returns what has been said once it is.
+ */
+export function freshRemark(heard: Map<string, string>, cursors: CursorMark[]): { said: string | null; heard: Map<string, string> } {
+  const now = new Map(cursors.flatMap((c) => (c.chat && !c.chat.typing ? [[c.peer, `${c.chat.id}:${c.chat.text}`] as const] : [])));
+  const fresh = cursors.find((c) => now.has(c.peer) && heard.get(c.peer) !== now.get(c.peer));
+  return { said: fresh?.chat ? `${fresh.who} says: ${fresh.chat.text}` : null, heard: now };
 }
 
 /**
@@ -430,6 +442,8 @@ export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
     before.current = document.activeElement;
     input.current.focus();
   }, [seq, typing]);
+  // Gone with the page it is on: the frame replaced (the page reloaded under it), or the canvas let go.
+  useEffect(() => () => closeCursorChat(), []);
   if (!chat) return null;
   const key = ownChatKey(chat);
   let at: { left: number; top: number } | null = null;
@@ -439,14 +453,31 @@ export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
     at = toBox({ x: p.x, y: p.y, width: 0, height: 0 });
   } else if (chat.client) at = toBox({ x: chat.client.x, y: chat.client.y, width: 0, height: 0 });
   if (!at) return null;
-  const giveBack = () => {
+  // The keyboard goes back once the key that ended it is let go: held down, its repeats reach the page (or the editor
+  // through it) no more, where Escape would let go of the selection too.
+  const giveBack = (key: string) => {
     const el = before.current;
     before.current = null;
-    if (el instanceof HTMLElement && el.isConnected && el !== document.body) el.focus();
+    if (!(el instanceof HTMLElement) || el === document.body) return;
+    // Not over a remark opened since, nor long after: a key let go elsewhere (another window) never comes back here.
+    const stop = () => {
+      window.removeEventListener('keyup', up, true);
+      clearTimeout(timer);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== key) return;
+      stop();
+      if (el.isConnected && cursorChat()?.phase !== 'typing') el.focus();
+    };
+    const timer = setTimeout(stop, GIVE_BACK_MS);
+    window.addEventListener('keyup', up, true);
   };
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const x = clamp(at.left, 0, width);
-  const top = clamp(clamp(at.top, 0, height) + 14, 4, Math.max(4, height - 4 - 30));
+  // Under the spot, or over it where a remark of a few lines would run past the foot of what shows.
+  const below = clamp(at.top, 0, height) + 14;
+  const place =
+    below + CHAT_H > height ? { bottom: clamp(height - clamp(at.top, 0, height) + 6, 4, Math.max(4, height - 30)) } : { top: below };
   const roomRight = width - 4 - (x + 10);
   const side =
     roomRight >= CHAT_MAX || roomRight >= x - 14 ? { left: Math.max(4, x + 10) } : { right: clamp(width - x + 10, 4, width - 4) };
@@ -455,7 +486,7 @@ export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
     // A press on it is the field's, never the canvas's around it (a click there selects or lets go).
     <div
       className="ov-own-chat"
-      style={{ ...side, top, maxWidth }}
+      style={{ ...side, ...place, maxWidth }}
       data-testid="own-cursor-chat"
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
@@ -483,7 +514,7 @@ export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
             // Ended before the keyboard goes back, so the field losing it never takes the remark away as well.
             if (e.key === 'Enter') sendCursorChat();
             else closeCursorChat();
-            giveBack();
+            giveBack(e.key);
           }}
           onBlur={() => {
             if (cursorChat()?.phase === 'typing') closeCursorChat();

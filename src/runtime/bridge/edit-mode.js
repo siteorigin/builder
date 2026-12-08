@@ -10,6 +10,7 @@ import { declineHidden } from './hidden-reveal.js';
 import { occurrence, revealOpened } from './reveal.js';
 import { answersOf } from './forms.js';
 import { commitEdit, textAt } from './inline-text.js';
+import { pointerOnPage } from './cursor.js';
 import { ownUi } from './chrome.js';
 
 /** The double-clicks so far: each is named by its count, so the edit the editor starts knows which it answers. */
@@ -24,7 +25,10 @@ const SLASH_ROLES = new Set(['dialog', 'alertdialog', 'menu', 'menubar', 'listbo
  * in a shadow root included, whose key reaches the document from its host).
  */
 function keepsSlash(e) {
-  for (const el of e.composedPath()) {
+  const path = e.composedPath();
+  // A custom element's own closed shadow root hides what has focus inside it (a field, say): its `/` is its own.
+  if (path[0] instanceof Element && path[0].localName.includes('-')) return true;
+  for (const el of path) {
     if (!(el instanceof Element)) continue;
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
     if (el instanceof HTMLElement && el.isContentEditable) return true;
@@ -290,10 +294,11 @@ export function installEditMode() {
         (e.target instanceof HTMLElement && e.target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
       if (bridge.mode !== 'edit') return;
-      // Cursor chat's `/` (#4646): while the editor shares the pointer, a press away from the page's own fields, menus and
-      // dialogs is the editor's. The page never acts on it, and the editor is told, which with the real key press it
-      // hears from the main process opens a remark beside the pointer. Held down, it is told once.
-      if (bridge.cursorOn && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !keepsSlash(e)) {
+      // Cursor chat's `/` (#4646): while the editor shares the pointer and it is on the page, a real press away from the
+      // page's own fields, menus and dialogs is the editor's. The page never acts on it, and the editor is told, which
+      // with the real key press it hears from the main process opens a remark beside the pointer. Held down, it is told
+      // once. One the page's own script made is left to the page.
+      if (e.isTrusted && pointerOnPage() && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !keepsSlash(e)) {
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) send('chatKey', {});

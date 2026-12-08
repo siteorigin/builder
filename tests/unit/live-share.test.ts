@@ -1087,7 +1087,10 @@ describe('the others on the canvas (#768)', () => {
       page: { x: 0.5, y: 0.125 },
       target: ref ? { ref, x, y } : null
     });
-    const said = (cursor: object, text: string, typing: boolean) => ({ ...cursor, chat: { text, typing } });
+    const said = (cursor: object, text: string, typing: boolean, id: unknown = expect.any(Number)) => ({
+      ...cursor,
+      chat: { text, typing, id }
+    });
     /** The host in a session on the home page, its pointer on the heading there. */
     function hostOnHome() {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
@@ -1103,7 +1106,8 @@ describe('the others on the canvas (#768)', () => {
       const here = hostOnHome();
       expect(sender.openCursorChat()).toBe(true);
       expect(sender.cursorChat()).toMatchObject({ phase: 'typing', text: '', anchor: here, client: { x: 40, y: 60 } });
-      expect(calls.cursors).toEqual([said(here, '', true)]);
+      // Each frame names the remark it belongs to.
+      expect(calls.cursors).toEqual([said(here, '', true, sender.cursorChat().seq)]);
       // The pointer moves on (to the remark's field, say): the others still see it where the remark was opened.
       const there = cursorOn('/', heading(homeId), 0.9, 0.1);
       sender.shareCursor(there, Date.now() + 60_000, { x: 200, y: 60 });
@@ -1132,9 +1136,10 @@ describe('the others on the canvas (#768)', () => {
       expect(calls.cursors.at(-1)).toEqual(said(here, 'Bigger heading here?', false));
       expect(sender.cursorChat()).toMatchObject({ phase: 'sent', text: 'Bigger heading here?' });
       // Neither typing nor its refresh go on once it is sent.
+      const once = calls.cursors.length;
       sender.typeCursorChat('more');
       vi.advanceTimersByTime(CURSOR_CHAT_LINGER_MS - 1);
-      expect(calls.cursors.at(-1)).toEqual(said(here, 'Bigger heading here?', false));
+      expect(calls.cursors).toHaveLength(once);
       vi.advanceTimersByTime(1);
       expect(sender.cursorChat()).toBeNull();
       expect(calls.cursors.at(-1)).toEqual(there);
@@ -1146,10 +1151,13 @@ describe('the others on the canvas (#768)', () => {
 
     it('ends at Escape, on Enter with nothing typed, and opens anew during the last one’s moment', () => {
       const here = hostOnHome();
+      const timers = vi.getTimerCount();
       sender.openCursorChat();
       sender.typeCursorChat('Never mind');
       sender.closeCursorChat();
       expect(sender.cursorChat()).toBeNull();
+      // Nothing of it left to run.
+      expect(vi.getTimerCount()).toBe(timers);
       // The keystroke waiting for its turn is never sent after it: the pointer is shown without it.
       vi.advanceTimersByTime(CURSOR_INTERVAL_MS * 2);
       expect(calls.cursors.at(-1)).toEqual(here);
@@ -1165,10 +1173,15 @@ describe('the others on the canvas (#768)', () => {
       vi.advanceTimersByTime(CURSOR_INTERVAL_MS);
       sender.sendCursorChat();
       const first = sender.cursorChat().seq;
+      expect(calls.cursors.at(-1)).toEqual(said(here, 'One', false, first));
       vi.advanceTimersByTime(1000);
       expect(sender.openCursorChat()).toBe(true);
       expect(sender.cursorChat()).toMatchObject({ phase: 'typing', text: '' });
       expect(sender.cursorChat().seq).toBeGreaterThan(first);
+      // The same words again are another remark, named apart from the first.
+      sender.typeCursorChat('One');
+      vi.advanceTimersByTime(CURSOR_INTERVAL_MS);
+      expect(calls.cursors.at(-1)).toEqual(said(here, 'One', true, sender.cursorChat().seq));
       vi.advanceTimersByTime(CURSOR_CHAT_LINGER_MS);
       expect(sender.cursorChat()).toMatchObject({ phase: 'typing' });
       sender.closeCursorChat();
@@ -1176,15 +1189,22 @@ describe('the others on the canvas (#768)', () => {
 
     it('stays where it was opened when the pointer leaves the canvas, and takes the pointer off with it when it ends', () => {
       const here = hostOnHome();
+      // Off the editor's window (it saw the pointer leave the canvas).
       sender.openCursorChat();
       sender.cursorLeft(Date.now());
-      sender.cursorOffPage();
       expect(calls.cursors).toEqual([said(here, '', true)]);
       expect(sender.cursorChat()).not.toBeNull();
       sender.closeCursorChat();
       expect(calls.cursors.at(-1)).toBeNull();
       // With the pointer off the canvas, `/` opens nothing.
       expect(sender.openCursorChat()).toBe(false);
+      // Off the page (the page said so).
+      sender.shareCursor(here, Date.now() + 60_000, { x: 40, y: 60 });
+      sender.openCursorChat();
+      sender.cursorOffPage();
+      expect(sender.cursorChat()).not.toBeNull();
+      sender.closeCursorChat();
+      expect(calls.cursors.at(-1)).toBeNull();
     });
 
     it('ends when the canvas goes to another page, leaves Edit, or the session ends, and never opens outside one', () => {
@@ -1196,8 +1216,12 @@ describe('the others on the canvas (#768)', () => {
       store.setState({ pageId: homeId } as never);
       sender.shareCursor(cursorOn('/'), Date.now() + 60_000, { x: 1, y: 1 });
       sender.openCursorChat();
+      const open = calls.cursors.length;
       store.setState({ mode: 'preview' } as never);
       expect(sender.cursorChat()).toBeNull();
+      // The others are told it ended.
+      expect(calls.cursors.length).toBeGreaterThan(open);
+      expect(calls.cursors.at(-1)).not.toHaveProperty('chat');
       expect(sender.openCursorChat()).toBe(false);
       store.setState({ mode: 'edit' } as never);
       expect(sender.openCursorChat()).toBe(true);
@@ -1230,6 +1254,21 @@ describe('the others on the canvas (#768)', () => {
       sender.slashOnPage('key');
       expect(sender.cursorChat()).not.toBeNull();
       sender.closeCursorChat();
+      // Halves of one press come a moment apart.
+      vi.advanceTimersByTime(600);
+      sender.slashOnPage('page');
+      vi.advanceTimersByTime(400);
+      sender.slashOnPage('key');
+      expect(sender.cursorChat()).not.toBeNull();
+      sender.closeCursorChat();
+      // A press the editor could not take then (a menu open over the canvas, say) uses up the page's half: a later
+      // press, with no word from the page, opens nothing.
+      vi.advanceTimersByTime(600);
+      sender.slashOnPage('page');
+      sender.slashOnPage('key', false);
+      expect(sender.cursorChat()).toBeNull();
+      sender.slashOnPage('key');
+      expect(sender.cursorChat()).toBeNull();
     });
 
     it('shows another’s remark beside their pointer, those saying something first, and says each sent one once', () => {
@@ -1259,10 +1298,23 @@ describe('the others on the canvas (#768)', () => {
       expect(html).toContain('data-testid="peer-cursor-chat"');
       expect(html).toContain('<span class="ov-cursor-text">Bigger hea</span><span class="ov-cursor-dots">');
       // Sent: no dots. Near the foot of what shows: over the name instead of under it.
-      const sent = { ...mark, chat: { text: 'Bigger heading?', typing: false } };
+      const sent = { ...mark, chat: { text: 'Bigger heading?', typing: false, id: 1 } };
       const foot = draw([sent], { [mark.key]: { x: 100, y: 340, width: 100, height: 40 } });
       expect(foot).not.toContain('ov-cursor-dots');
       expect(foot).toMatch(/class="ov-cursor-chat" data-testid="peer-cursor-chat" dir="auto" style="left:[0-9.]+px;bottom:/);
+      // Said once each: a remark heard again is not news; another in the same words is.
+      let heard = new Map<string, string>();
+      const say = (cursors: unknown[]) => {
+        const fresh = canvas.freshRemark(heard, cursors as never);
+        heard = fresh.heard;
+        return fresh.said;
+      };
+      expect(say([mark])).toBeNull();
+      expect(say([sent])).toBe('G9 says: Bigger heading?');
+      expect(say([sent])).toBeNull();
+      expect(say([mark])).toBeNull();
+      expect(say([{ ...sent, chat: { ...sent.chat, id: 2 } }])).toBe('G9 says: Bigger heading?');
+      expect(say([{ ...sent, chat: { ...sent.chat, id: 2 } }])).toBeNull();
     });
 
     it('draws this app’s own remark as a field of the contract’s length where `/` was pressed', () => {
@@ -1293,6 +1345,10 @@ describe('the others on the canvas (#768)', () => {
       expect(draw({ [key]: { x: 100, y: 100, width: 200, height: 40 } })).toContain(
         '<span class="ov-own-chat-sent" dir="auto">Here</span>'
       );
+      // A long one near the foot of what shows grows upward; near the right edge, it sits to the spot's left.
+      sender.typeCursorChat('x');
+      const corner = draw({ [key]: { x: 560, y: 380, width: 40, height: 20 } });
+      expect(corner).toMatch(/style="right:[0-9.]+px;bottom:[0-9.]+px/);
       sender.closeCursorChat();
       expect(draw({})).toBe('');
     });
