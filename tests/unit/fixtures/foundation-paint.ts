@@ -45,7 +45,7 @@ export const FOUNDATION_PAINT: Readonly<Record<string, PaintNode>> = {
       tag: 'div',
       classes: ['hero__inner'],
       part: 'container',
-      children: [{ tag: 'div', classes: ['hero__content'], children: [eyebrow('hero__eyebrow', 'eyebrow'), { ...heading('hero__heading', 'text.h1'), tag: 'h1' }, lead('hero__lead', 'lead')] }]
+      children: [{ tag: 'div', classes: ['hero__content'], children: [eyebrow('hero__eyebrow', 'eyebrow'), { ...heading('hero__heading', 'text.h1'), tag: 'h1' }, lead('hero__lead', 'lead')], part: 'content' }]
     }
   ]),
   'features.grid': band('features', { muted: true, inverse: true }, [

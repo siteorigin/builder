@@ -10589,7 +10589,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
       expect.arrayContaining(['container', 'media', 'action', 'secondaryAction'])
     );
     expect(JSON.stringify(env.adapter.requests[0].items)).toContain(
-      'those of the parts inside it (action, actions, eyebrow, heading, lead, media, secondaryAction)'
+      'those of the parts inside it (action, actions, content, eyebrow, figure, heading, lead, media, secondaryAction)'
     );
   });
 

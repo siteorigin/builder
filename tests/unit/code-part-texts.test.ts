@@ -662,7 +662,9 @@ describe('a selected container part of a code component (#2739)', () => {
     expect((await codePartTexts(hero))!.container.parts).toEqual([
       'action',
       'actions',
+      'content',
       'eyebrow',
+      'figure',
       'heading',
       'lead',
       'media',
