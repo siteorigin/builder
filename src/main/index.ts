@@ -2169,6 +2169,9 @@ function registerIpc() {
   handle('project:fontFile', (assetId: unknown, opening: unknown) =>
     typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null
   );
+  handle('project:fontTypography', (family: unknown, opening: unknown) =>
+    typeof family === 'string' && family.length <= 200 && typeof opening === 'string' ? controller.fontTypography(family, opening) : null
+  );
   // The font library (#1916): the editor names a family; the main process alone decides which files and hosts that means.
   const libraryRef = (r: unknown): LibraryFontRef | null => {
     const ref = r && typeof r === 'object' ? (r as { source?: unknown; id?: unknown }) : null;

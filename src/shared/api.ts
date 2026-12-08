@@ -130,6 +130,7 @@ import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
+import type { FamilyTypography } from './font-features';
 import type { Recipient, TurnModel } from './turn-model';
 import type { ServiceCheck } from './siteorigin-ai';
 import type { EarlierSummary } from './earlier-summary';
@@ -4001,6 +4002,12 @@ export interface BuilderApi {
      * (`opening`), the theme has no such font, or its file can't be read.
      */
     themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null>;
+    /**
+     * What a font family's files offer (#4527): each face's OpenType features and variable axes, the project's own
+     * files and the theme's. Null when the family has no files the site loads (a system font), or the project in
+     * `opening` has closed.
+     */
+    fontTypography(family: string, opening: string): Promise<FamilyTypography | null>;
     /**
      * Add a family from the font library (#1916) to the project in `opening`: one the app ships, or a variable family
      * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with

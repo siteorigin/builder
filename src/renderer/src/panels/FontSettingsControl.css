@@ -1,0 +1,85 @@
+@layer components {
+  /* OpenType features and variable axes (#4527), in Site styles and Style. */
+  .font-settings {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .font-settings .field-hint {
+    margin: 0;
+  }
+  .font-settings-group {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .font-settings-group > legend {
+    padding: 0;
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .font-settings-feature {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+    min-width: 0;
+  }
+  .font-settings-feature > input {
+    margin: 0;
+    flex: none;
+  }
+  .font-settings-axis {
+    display: grid;
+    gap: 2px;
+  }
+  .font-settings-axis-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .font-settings-axis-head > label {
+    color: var(--text);
+  }
+  .font-settings-axis-value {
+    margin-inline-start: auto;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .font-settings-range {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .font-settings-saved-list {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .font-settings-saved {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .font-settings-saved-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .font-settings-saved > .icon-btn {
+    margin-inline-start: auto;
+  }
+}

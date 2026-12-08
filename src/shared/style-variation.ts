@@ -15,7 +15,7 @@ export function recordedVariation(tokens: Pick<TokensDoc, 'variation'>): TokensD
 }
 
 /** The keys a text style's value has (TextStyleValue). */
-const TEXT_KEYS = new Set(['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform']);
+const TEXT_KEYS = new Set(['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform', 'features', 'variations']);
 
 /** A style value as the site's styles hold one: a literal, a `{ token }` link, or a text style's metrics. */
 function isValue(v: unknown): boolean {

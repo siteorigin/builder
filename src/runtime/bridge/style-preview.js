@@ -31,6 +31,8 @@ const STYLE_PREVIEW_PROPS = new Set([
   'font-style',
   'letter-spacing',
   'text-transform',
+  'font-feature-settings',
+  'font-variation-settings',
   'text-align',
   'display',
   'flex-direction',

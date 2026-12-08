@@ -6,6 +6,7 @@ import {
   cmapLookup,
   fontCoverage,
   fontInfo,
+  fontTypography,
   heifBrands,
   heifHasAlpha,
   heifHasImageData,
@@ -819,5 +820,106 @@ describe('animated PNG detection', () => {
     expect(isAnimatedPng(Buffer.concat([sig, chunk('IHDR', 13)]).subarray(0, 25))).toBe(false);
     expect(isAnimatedPng(Buffer.concat([sig, u32(0xfffffff0), Buffer.from('tEXt', 'ascii')]))).toBe(false);
     expect(isAnimatedPng(sig)).toBe(false);
+  });
+});
+
+describe("a font's OpenType features and variable axes (#4527)", () => {
+  const file = (pkg: string, name: string) => readFileSync(join(__dirname, '../../node_modules/@fontsource-variable', pkg, 'files', name));
+  /** A GSUB or GPOS table whose feature list names these tags. */
+  function layout(tags: string[]): Buffer {
+    const list = Buffer.concat([u16(tags.length), ...tags.map((t) => Buffer.concat([Buffer.from(t, 'latin1'), u16(0)]))]);
+    return Buffer.concat([u16(1), u16(0), u16(0), u16(10), u16(0), list]);
+  }
+  /** An fvar table with these axes, the hidden ones flagged. */
+  function fvar(axes: Array<[string, number, number, number, boolean?, number?]>): Buffer {
+    const t = Buffer.alloc(16 + axes.length * 20);
+    t.writeUInt16BE(1, 0);
+    t.writeUInt16BE(16, 4);
+    t.writeUInt16BE(axes.length, 8);
+    t.writeUInt16BE(20, 10);
+    axes.forEach(([tag, min, def, max, hidden, nameId], k) => {
+      const a = 16 + k * 20;
+      t.write(tag, a, 'latin1');
+      t.writeInt32BE(Math.round(min * 65536), a + 4);
+      t.writeInt32BE(Math.round(def * 65536), a + 8);
+      t.writeInt32BE(Math.round(max * 65536), a + 12);
+      t.writeUInt16BE(hidden ? 1 : 0, a + 16);
+      t.writeUInt16BE(nameId ?? 0, a + 18);
+    });
+    return t;
+  }
+
+  it('reads the features a real variable font lists and its axes, custom ones included', async () => {
+    const inter = await fontTypography(file('inter', 'inter-latin-opsz-normal.woff2'));
+    expect(inter?.features).toEqual(expect.arrayContaining(['tnum', 'frac', 'calt']));
+    expect(inter?.axes).toEqual([
+      { tag: 'opsz', min: 14, max: 32, default: 14, name: 'Optical size' },
+      { tag: 'wght', min: 100, max: 900, default: 400, name: 'Weight' }
+    ]);
+    const fraunces = await fontTypography(file('fraunces', 'fraunces-latin-full-normal.woff2'));
+    expect(fraunces?.axes.map((a) => a.tag)).toEqual(['opsz', 'wght', 'SOFT', 'WONK']);
+    expect(fraunces?.axes.find((a) => a.tag === 'SOFT')).toMatchObject({ min: 0, max: 100, default: 0, name: 'Softness' });
+  });
+
+  it('reads both layout tables of a WOFF and a WOFF2 font, once each tag', async () => {
+    const tables = { name: nameTable('Brand', { 300: 'Grade' }), GSUB: layout(['smcp', 'liga', 'ss01']), GPOS: layout(['kern', 'liga']) };
+    const axes = fvar([
+      ['GRAD', -200, 0, 150, false, 300],
+      ['wdth', 75, 100, 125]
+    ]);
+    const expected = {
+      features: ['kern', 'liga', 'smcp', 'ss01'],
+      axes: [
+        { tag: 'GRAD', min: -200, max: 150, default: 0, name: 'Grade' },
+        { tag: 'wdth', min: 75, max: 125, default: 100 }
+      ]
+    };
+    expect(await fontTypography(woff([...Object.entries(tables), ['fvar', axes]]))).toEqual(expected);
+    // Table indexes from the WOFF2 known-tag list: name 5, GPOS 27, GSUB 28, fvar 47.
+    expect(
+      await fontTypography(
+        woff2([
+          [5, tables.name],
+          [27, tables.GPOS],
+          [28, tables.GSUB],
+          [47, axes]
+        ])
+      )
+    ).toEqual(expected);
+  });
+
+  it('leaves out hidden and fixed axes and tags that could not be written in CSS, and is empty for a static font', async () => {
+    const axes = fvar([
+      ['HIDE', 0, 0, 10, true],
+      ['FLAT', 5, 5, 5],
+      ['ba"d', 0, 0, 1],
+      ['opsz', 8, 12, 72]
+    ]);
+    expect(
+      await fontTypography(
+        woff([
+          ['name', nameTable('X')],
+          ['GSUB', layout(['ss02', 'x\u0000yz'])],
+          ['fvar', axes]
+        ])
+      )
+    ).toEqual({
+      features: ['ss02'],
+      axes: [{ tag: 'opsz', min: 8, max: 72, default: 12 }]
+    });
+    expect(await fontTypography(woff([['name', nameTable('X')]]))).toEqual({ features: [], axes: [] });
+  });
+
+  it('is null, never a throw, for a file it cannot read, and skips a cut layout table', async () => {
+    expect(await fontTypography(Buffer.from('not a font'))).toBeNull();
+    const cut = layout(['smcp', 'tnum']).subarray(0, 20);
+    expect(
+      await fontTypography(
+        woff([
+          ['name', nameTable('X')],
+          ['GSUB', cut]
+        ])
+      )
+    ).toEqual({ features: ['smcp'], axes: [] });
   });
 });

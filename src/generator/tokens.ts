@@ -3,6 +3,7 @@ import type { ProjectState, TextStyleValue, TokenDef, TokenValue } from '@shared
 import {
   isSafeCssValue,
   linkOf,
+  TEXT_VAR_SUFFIXES,
   followedText,
   textLinkLeadsToText,
   textMetrics,
@@ -11,6 +12,7 @@ import {
   validateStyleValue
 } from '@shared/styles';
 import { getTheme } from '@catalogue/index';
+import { normalSettings } from '@shared/font-features';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { fontDisplayFor, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue } from '@shared/color-scheme';
@@ -82,6 +84,9 @@ function packFontFaceCss(state: ProjectState): string {
   });
   return `/* Fonts from the ${inComment(getTheme(state.site.themeId).name)} theme. Licences: ../fonts/NOTICE.txt */\n${rules.join('\n')}\n\n`;
 }
+
+/** The text style a site's body text is set in. */
+const BODY_TEXT = 'text.body';
 
 /** The range of a face that covers basic Latin, the space among it: a page showing the family loads that file whatever its language. */
 const BASIC_LATIN_RANGE = /(^|,)\s*U\+0000-00FF\s*(,|$)/i;
@@ -230,8 +235,7 @@ export function tokenDeclarations(state: ProjectState): {
     }
     if (link) {
       // Text styles are read metric by metric, so one that follows another follows each metric.
-      for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'])
-        push(`${name}-${k}`, `var(${tokenVar(link)}-${k})`);
+      for (const k of TEXT_VAR_SUFFIXES) push(`${name}-${k}`, `var(${tokenVar(link)}-${k})`);
     } else if (t.group === 'text' && value && typeof value === 'object') {
       // A stray `token` beside the metrics (written by an older version) is ignored: the metrics are the style.
       const ts = value as TextStyleValue;
@@ -241,6 +245,9 @@ export function tokenDeclarations(state: ProjectState): {
       push(`${name}-weight`, `${ts.weight}`);
       push(`${name}-tracking`, `${ts.tracking}`);
       push(`${name}-transform`, `${ts.transform ?? 'none'}`);
+      // Only settings in their one spelling (#4527); anything else is the font's own defaults.
+      push(`${name}-features`, normalSettings(String(ts.features ?? ''), 'features') ?? 'normal');
+      push(`${name}-variations`, normalSettings(String(ts.variations ?? ''), 'variations') ?? 'normal');
     } else {
       push(name, tokenCssValue(t.value));
     }
@@ -262,6 +269,14 @@ export function generateTokensCss(state: ProjectState): string {
   // A site with a dark palette says which palette each rule paints, so the browser's own controls and scrollbars match.
   if (mode !== 'single') lines.push('\tcolor-scheme: light;');
   lines.push('}', '');
+  // Body text's OpenType features and variable axes (#4527) reach all the text that inherits them: a theme's own rules
+  // read the body style metric by metric, and older ones know nothing of these two. Written only when Body has any.
+  const body = textMetrics(effectiveTokens(state), BODY_TEXT);
+  const settings = [
+    body?.features && `\tfont-feature-settings: var(${tokenVar(BODY_TEXT)}-features);`,
+    body?.variations && `\tfont-variation-settings: var(${tokenVar(BODY_TEXT)}-variations);`
+  ].filter(Boolean);
+  if (settings.length) lines.push('body {', ...(settings as string[]), '}', '');
   // Values come from validated documents, but a hand-edited document must still not break out of :root (safeDecl).
   const css = lines.join('\n');
   return dark ? css + darkPaletteCss(mode as 'system' | 'toggle', dark) : css;

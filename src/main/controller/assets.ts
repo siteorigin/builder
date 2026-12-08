@@ -48,7 +48,12 @@ import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { heicDecoder, type PhotoDecoder } from '../project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../project/asset-files';
 import { safeJoin } from '../project/fsutil';
-import { fontCoverage } from '../project/media';
+import { fontCoverage, fontTypography } from '../project/media';
+import type { FaceTypography, FamilyTypography, FontTypography } from '@shared/font-features';
+import { familyKey, installedFonts } from '@catalogue/fonts';
+import { getTheme } from '@catalogue/index';
+import { readPackFile } from '../packs/files';
+import { createHash } from 'node:crypto';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
 import { libraryFamily } from '@catalogue/font-library';
 import { themeFontSampleFace } from '@catalogue/fonts';
@@ -69,6 +74,29 @@ class AssetChanged extends Error {}
 const asItWas = (now: AssetRecord, was: AssetRecord) =>
   now.file === was.file && now.hash === was.hash && sameEdit(now.edit, was.edit) && now.edit?.source.hash === was.edit?.source.hash;
 
+/**
+ * A project font file's bytes: only a file really inside the project, wherever a link in its path leads, and no larger
+ * than a font is read at. Null when it can't be read.
+ */
+async function readProjectFont(dir: string, a: AssetRecord): Promise<Buffer | null> {
+  try {
+    const [root, path] = await Promise.all([fs.realpath(dir), fs.realpath(join(dir, a.file))]);
+    const rel = relative(root, path);
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+    // Opened without waiting, so a pipe at the path can never hold the read up; it is no file and is refused.
+    const fh = await fs.open(path, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+    try {
+      const st = await fh.stat();
+      if (!st.isFile() || st.size > MAX_FONT_FILE) return null;
+      return await fh.readFile();
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 const sameFontSource = (a: FontSource | undefined, b: FontSource) =>
   !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
 
@@ -80,6 +108,26 @@ const MAX_FONT_FILE = 32 * 1024 * 1024;
  * time is one change, so the library is written and the editor sent the project once rather than once a picture.
  */
 const COPIES_FILL_MS = 5000;
+
+/** What font files offer (#4527), by their bytes' SHA-256: the same file is unpacked once however often it is asked about. */
+const typographyCache = new Map<string, Promise<FontTypography | null>>();
+const TYPOGRAPHY_CACHE_MAX = 256;
+function typographyOf(bytes: Buffer): Promise<FontTypography | null> {
+  const key = createHash('sha256').update(bytes).digest('hex');
+  let hit = typographyCache.get(key);
+  if (hit) {
+    // Most recently used last, so the oldest is the one let go.
+    typographyCache.delete(key);
+    typographyCache.set(key, hit);
+    return hit;
+  }
+  hit = fontTypography(bytes);
+  typographyCache.set(key, hit);
+  // A file that could not be read is asked about afresh next time.
+  void hit.then((r) => r ?? typographyCache.delete(key));
+  if (typographyCache.size > TYPOGRAPHY_CACHE_MAX) typographyCache.delete(typographyCache.keys().next().value!);
+  return hit;
+}
 
 /** Each kind of library file, as "it is not …" names it. */
 const KIND_NOUN: Record<AssetRecord['kind'], string> = {
@@ -655,24 +703,38 @@ export class AssetCoordinator {
     if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
     const a = s.state.assets.assets[assetId];
     if (!a || a.id !== assetId || !isValidFontAsset(a)) return null;
-    try {
-      // Only a file really inside the project, wherever a link in its path leads, and no larger than it was checked.
-      const [root, path] = await Promise.all([fs.realpath(s.dir), fs.realpath(join(s.dir, a.file))]);
-      const rel = relative(root, path);
-      if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-      // Opened without waiting, so a pipe at the path can never hold the read up; it is no file and is refused.
-      const fh = await fs.open(path, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
-      try {
-        const st = await fh.stat();
-        if (!st.isFile() || st.size > MAX_FONT_FILE) return null;
-        const bytes = await fh.readFile();
-        return { bytes, coverage: await fontCoverage(bytes) };
-      } finally {
-        await fh.close();
-      }
-    } catch {
-      return null;
+    const bytes = await readProjectFont(s.dir, a);
+    return bytes && { bytes, coverage: await fontCoverage(bytes) };
+  }
+
+  /**
+   * What a font family's files offer (#4527): each face's OpenType features and variable axes, for the project's own
+   * files of the family and the theme's. Null when the project has moved on (`opening`), or the family has no files
+   * the site loads (a system font), so nothing can be said about it.
+   */
+  async fontTypography(family: string, opening: string): Promise<FamilyTypography | null> {
+    const s = this.context.session;
+    if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
+    const key = familyKey(family);
+    if (!key) return null;
+    const faces: FaceTypography[] = [];
+    const face = (f: { style: 'normal' | 'italic'; weight: string; unicodeRange?: string }, typography: FontTypography | null) =>
+      faces.push({ style: f.style, weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}), typography });
+    for (const a of Object.values(s.state.assets.assets)) {
+      if (!isValidFontAsset(a) || familyKey(a.font!.family) !== key) continue;
+      const bytes = await readProjectFont(s.dir, a);
+      face({ ...a.font!, unicodeRange: a.fontSource?.unicodeRange }, bytes && (await typographyOf(bytes)));
     }
+    const theme = getTheme(s.state.site.themeId);
+    for (const f of installedFonts(s.state)) {
+      if (familyKey(f.family) !== key && familyKey(f.name) !== key) continue;
+      for (const pf of f.faces) {
+        const bytes = await readPackFile(theme.id, pf.file).catch(() => null);
+        face(pf, bytes && (await typographyOf(bytes)));
+      }
+    }
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey) return null;
+    return faces.length ? { faces } : null;
   }
 
   /**
