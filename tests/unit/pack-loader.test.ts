@@ -27,6 +27,10 @@ import { FOUNDATION_PAINT } from './fixtures/foundation-paint';
 import { defFile } from '@shared/component-paths';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, restorePacks } from './fixtures/packs';
+import type { EditOperation } from '@shared/ops';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { STATIC_PAGE_JS, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 
 const dirs: string[] = [];
@@ -2183,6 +2187,81 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     } finally {
       untrust();
     }
+  });
+
+  it('serves a page as plain HTML by the checks a signed installed release records, never by an unsigned one’s (#4980)', async () => {
+    const LANDING = 'pg_landing';
+    const page = { kind: 'page' as const, id: LANDING };
+    // A landing page of Foundation's sections, without the header, asking to be served as plain HTML.
+    const s = applyOperations(createStarterState('business', 'Plain Studio', false), [
+      { type: 'page.create', pageId: LANDING, title: 'Landing', route: '/landing/' },
+      { type: 'node.insert', owner: page, componentId: 'hero.centered', index: 0 } as EditOperation,
+      { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true }
+    ]).state;
+    const module = staticPageModule(s.pages[LANDING]);
+    // Another theme shipping Foundation's code as it is, and recording Foundation's checks of it as its own.
+    const foundation = findTheme('foundation')!;
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const mine = tmp();
+    const dir = await release(mine, studio('signal', true));
+    edit(dir, (m) => void (m.staticHtml = structuredClone(foundation.staticHtml)));
+    const load = async () => {
+      const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }, user(mine)]);
+      expect(refused).toEqual([]);
+      return packs.find((p) => p.pack.id === 'signal')!.pack;
+    };
+    // Unsigned, it loads (its code is the app's own) with its record, which nothing takes: only it is loaded, so
+    // nothing else records Foundation's code, and the page keeps its scripts.
+    const unsigned = await load();
+    expect(unsigned.signed).toBeUndefined();
+    expect(unsigned.staticHtml).toEqual(foundation.staticHtml);
+    registerPacks([unsigned]);
+    expect(staticHtmlVerdict(s, LANDING)).toMatchObject({ static: false, blocker: 'code' });
+    expect(generateProject(s).get(module)).not.toBe(STATIC_PAGE_JS);
+    // Signed by a key the app trusts, the same record serves the page as plain HTML.
+    sign(dir);
+    const untrust = trusted();
+    try {
+      const signed = await load();
+      expect(signed.signed).toBe(true);
+      registerPacks([signed]);
+      expect(staticHtmlVerdict(s, LANDING)).toEqual({ static: true });
+      expect(generateProject(s).get(module)).toBe(STATIC_PAGE_JS);
+    } finally {
+      untrust();
+    }
+  });
+
+  it('refuses a release whose plain-HTML record names code it does not ship, signed or not (#4980)', async () => {
+    const foundation = findTheme('foundation')!;
+    const bundled = tmp();
+    shipped(bundled, 'foundation');
+    const reason = async (change: (m: PackManifest) => void) => {
+      const mine = tmp();
+      const dir = await release(mine, studio('signal', true));
+      edit(dir, (m) => {
+        m.staticHtml = structuredClone(foundation.staticHtml);
+        change(m);
+      });
+      sign(dir);
+      const untrust = trusted();
+      try {
+        return (await loadPacks([{ dir: bundled, source: 'bundled' }, user(mine)])).refused.map((r) => r.reason);
+      } finally {
+        untrust();
+      }
+    };
+    expect(await reason(() => undefined)).toEqual([]);
+    expect(await reason((m) => void (m.staticHtml!['hero.split'] = m.staticHtml!['hero.centered']))).toEqual([
+      'The pack records a plain-HTML check of hero.split for code other than the code it ships.'
+    ]);
+    expect(await reason((m) => void (m.staticHtml!['hero.missing'] = m.staticHtml!['hero.centered']))).toEqual([
+      'The pack records a plain-HTML check of hero.missing, which is not one of its code components.'
+    ]);
+    expect(await reason((m) => void (m.staticHtml!['hero.split'] = { ...m.staticHtml!['hero.split'], check: 'maybe' as never }))).toEqual([
+      expect.stringMatching(/staticHtml/)
+    ]);
   });
 
   it('installs a .sopack into the themes folder, replacing an older release in one step, and refuses one that does not load', async () => {

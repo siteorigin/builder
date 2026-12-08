@@ -434,7 +434,7 @@ export async function refreshReleases(
       if (missing.length) throw new Error(`The ${r.id} release has no thumbnail for ${missing.join(', ')}.`);
       // The release records exactly the checks declared for it, of the code it ships.
       const { record, problems } = await staticHtmlRecord(s.pack, r.staticHtml);
-      problems.push(...staticHtmlDifferences(`the staged ${r.id} release`, s.pack.staticHtml ?? {}, record));
+      problems.push(...staticHtmlDifferences(`${r.dir}/${STAGING}/${r.id}`, s.pack.staticHtml ?? {}, record));
       if (problems.length) throw new Error(problems.join(' '));
     }
     // Each loads alone; they must also load together, as the app loads them, before any is put in place.
