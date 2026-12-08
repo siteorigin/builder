@@ -5,6 +5,7 @@ import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
 import { standInReport } from '../../lib/stand-ins';
+import { settleScrollMotionJump } from '../../lib/scroll-motion-preview';
 import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
@@ -717,6 +718,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (at) setJourney(observe(journeyRef.current, at, getState().mode === 'preview'));
           break;
         }
+        case 'scrollMotionPreviewResult':
+          // What the page shows at the point of the rise the Inspector jumped to (#5056), for the jump still on its way.
+          settleScrollMotionJump(p);
+          break;
         case 'motion':
           // Whether the canvas shows reduced motion: the Inspector's Replay says why it is off.
           if (typeof p.reduce === 'boolean' && p.reduce !== getState().canvasReducedMotion) setState({ canvasReducedMotion: p.reduce });

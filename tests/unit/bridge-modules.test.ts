@@ -36,6 +36,7 @@ const STARTUP = [
   'installToolbar',
   'installForcedStates',
   'installReplay',
+  'installScrollMotionPreview',
   'installCommands',
   'installPageWatch',
   'installFileDrag',

@@ -224,7 +224,7 @@ const BOTH_HINT =
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
 
 /** Whether the canvas shows reduced motion: the author's Reduced motion preview (#3491), or what its page last said. */
-const useCanvasReduced = () => useStore((s) => s.previewReducedMotion || s.canvasReducedMotion);
+export const useCanvasReduced = () => useStore((s) => s.previewReducedMotion || s.canvasReducedMotion);
 
 /** The section's or container's entrance Replay can play, as the Inspector resolves it, or none. */
 function replayable(state: ProjectState | undefined, owner: OwnerRef, nodeId: string): EntranceResolution | undefined {

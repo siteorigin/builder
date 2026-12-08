@@ -15,7 +15,14 @@ import {
 import { applyOps, commitOps, getState, typedBase, useStore, type PendingEdit } from '../store';
 import { DraftInput, Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
-import { APPEAR_LABELS, useRiseHeld } from './EntranceControls';
+import { APPEAR_LABELS, useCanvasReduced, useRiseHeld } from './EntranceControls';
+import {
+  SCROLL_MOTION_POINTS,
+  previewScrollMotion,
+  useScrollMotionJump,
+  type ScrollMotionJump,
+  type ScrollMotionPoint
+} from '../lib/scroll-motion-preview';
 
 /** Each scroll motion as the editor names it. */
 export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = { rise: 'Rise' };
@@ -225,9 +232,77 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             }
             onCommit={(end, edit) => change({ end }, edit)}
           />
+          <RiseJumps owner={page} nodeId={node.id} rise={saved} still={still} />
         </>
       )}
     </div>
+  );
+}
+
+const POINT_LABELS: Record<ScrollMotionPoint, string> = { start: 'Start', midpoint: 'Midpoint', end: 'End' };
+const POINT_WORDS: Record<ScrollMotionPoint, string> = { start: 'start', midpoint: 'midpoint', end: 'end' };
+const JUMPS_HINT = 'Scrolls the page in Preview to where its rise starts, is halfway, or ends, to see it there.';
+const JUMPS_REDUCED = 'Off while the canvas shows reduced motion, where the rise holds still.';
+
+/** Where the rise sits once the page has scrolled to a point of it, in words. */
+function sits(jump: ScrollMotionJump, distance: number): string {
+  const below = Math.round(distance * (1 - (jump.risen ?? 0)));
+  return below <= 0 ? 'it sits in its place' : `it sits ${below} px below its place`;
+}
+
+/** What the page showed at the point of the rise the author jumped to, or nothing while it hasn't answered. */
+function jumpSaid(jump: ScrollMotionJump, distance: number): string | null {
+  const at = POINT_WORDS[jump.point];
+  switch (jump.status) {
+    case 'reached':
+      return `At its ${at}, ${sits(jump, distance)}.`;
+    case 'clamped':
+      return `The page can’t scroll far enough to show its ${at}. As near as it gets, ${sits(jump, distance)}.`;
+    case 'focus':
+      return 'It holds still while part of it has the keyboard focus in the canvas. Click elsewhere on the page, then try again.';
+    case 'reduced':
+      return 'It holds still while the canvas shows reduced motion.';
+    case 'unavailable':
+      return 'Its rise isn’t showing in the canvas, so there’s nowhere to scroll to.';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Start, Midpoint and End of a saved rise (#5056): each scrolls the page in Preview, entering it with the container
+ * still selected, to that point of its rise, and says what shows there. Off, saying why, while the canvas shows
+ * reduced motion, and while an edit of the rise is on its way or held. Off buttons keep the keyboard's focus.
+ */
+function RiseJumps({ owner, nodeId, rise, still }: { owner: OwnerRef; nodeId: string; rise: ScrollMotion; still: boolean }) {
+  const reduced = useCanvasReduced();
+  const jump = useScrollMotionJump();
+  const selected = useStore((s) => s.selection);
+  const ours =
+    !!jump && !!selected && selected.owner.id === owner.id && selected.nodeId === nodeId && !selected.instancePath.length;
+  const said = ours && jump ? jumpSaid(jump, rise.distance) : null;
+  const off = reduced || still;
+  return (
+    <Field label="Preview at" hint={reduced ? JUMPS_REDUCED : (said ?? JUMPS_HINT)}>
+      <div className="insp-rise-jumps" role="group" aria-label="Preview the rise at">
+        {SCROLL_MOTION_POINTS.map((point) => (
+          <button
+            key={point}
+            type="button"
+            className="btn btn-sm"
+            aria-disabled={off || undefined}
+            onClick={() => {
+              if (!off) previewScrollMotion(owner, nodeId, point);
+            }}
+          >
+            {POINT_LABELS[point]}
+          </button>
+        ))}
+        <span className="sr-only" role="status">
+          {said ?? ''}
+        </span>
+      </div>
+    </Field>
   );
 }
 
