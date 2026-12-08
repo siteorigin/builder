@@ -293,7 +293,7 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await field.fill('');
     await field.press('Enter');
     await shows(['Guest Writer', 'Kim Bay']);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Rename Guest Writer');
+    await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Rename Guest Writer');
   });
 
   it('credits new posts in the collection to one of the byline’s authors, and to no one again', async () => {
@@ -318,6 +318,60 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await expect.poll(() => so((s) => s.defaultAuthor())).toBe(SAM);
     await use.click();
     await expect.poll(() => so((s) => s.defaultAuthor())).toBeNull();
+    // Chosen elsewhere before this window hears of it: turning it on is refused rather than chosen over that.
+    await elsewhere([{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: ANA }], 400);
+    await use.click();
+    await expect
+      .poll(() => page.locator('.post-byline .field-error').innerText())
+      .toBe('The author for new posts changed meanwhile. Check it and try again.');
+    expect(await so((s) => s.defaultAuthor())).toBe(ANA);
+  });
+
+  it('clears only the byline as it was shown, and moves a credit found where it is now', async () => {
+    await mount();
+    for (const name of ['Guest Writer', 'Kim Bay', 'Pat Doe']) {
+      await byline().fill(name);
+      await byline().press('Enter');
+    }
+    await shows(['Guest Writer', 'Kim Bay', 'Pat Doe']);
+    await byline().blur();
+    // Reordered elsewhere: Pat Doe now leads, so moving Pat later puts them second.
+    await elsewhere(
+      [
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          authors: [{ credit: 'Pat Doe' }, { credit: 'Guest Writer' }, { credit: 'Kim Bay' }]
+        }
+      ],
+      300
+    );
+    await button('Move Pat Doe earlier').click();
+    await expect.poll(() => credits()).toEqual([{ credit: 'Pat Doe' }, { credit: 'Guest Writer' }, { credit: 'Kim Bay' }]);
+    await expect.poll(() => page.locator('.post-byline .field-error').innerText()).not.toBe('');
+    await shows(['Pat Doe', 'Guest Writer', 'Kim Bay']);
+    await button('Move Pat Doe later').click();
+    await shows(['Guest Writer', 'Pat Doe', 'Kim Bay']);
+    // A name added elsewhere before Clear is heard of is never cleared with the rest.
+    await elsewhere(
+      [
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          authors: [{ credit: 'Guest Writer' }, { credit: 'Pat Doe' }, { credit: 'Kim Bay' }, { credit: 'Lee Fox' }]
+        }
+      ],
+      300
+    );
+    await page.getByRole('button', { name: 'Clear byline' }).click();
+    await expect
+      .poll(() => page.locator('.post-byline .field-error').innerText())
+      .toBe('The byline changed meanwhile. Check it and try again.');
+    expect(await credits()).toHaveLength(4);
+    await page.getByRole('button', { name: 'Clear byline' }).click();
+    await expect.poll(() => credits()).toBeNull();
   });
 
   it('adds and edits authors in the Authors dialog', async () => {

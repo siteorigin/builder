@@ -60,6 +60,7 @@ export function AuthorsManager({ onClose }: { onClose: () => void }) {
       <AuthorForm
         key={view.authorId ?? 'new'}
         state={state}
+        revision={snap.revision}
         author={view.authorId ? authors[view.authorId] : null}
         readOnly={readOnly}
         onBack={back}
@@ -163,7 +164,14 @@ const linesOf = (text: string) =>
     .filter(Boolean);
 
 /** The profile addresses as they are stored: each as checkProfileUrl writes it, once. */
-const profilesOf = (text: string) => [...new Set(linesOf(text).map((l) => checkProfileUrl(l, 'A profile address').value || l))];
+const profilesOf = (text: string) => [
+  ...new Set(
+    linesOf(text).map((l) => {
+      const url = checkProfileUrl(l, 'A profile address');
+      return url.ok && url.value ? url.value : l;
+    })
+  )
+];
 
 /** A field's value as the form compares it: trimmed text, the profile list as stored, or the retired state. */
 const compared = (d: AuthorDraft, k: keyof AuthorDraft): string =>
@@ -204,6 +212,7 @@ function draftProblem(state: ProjectState, d: AuthorDraft, id: string | null): {
 
 function AuthorForm({
   state,
+  revision,
   author,
   readOnly,
   onBack,
@@ -211,6 +220,8 @@ function AuthorForm({
   onRemove
 }: {
   state: ProjectState;
+  /** The revision `state` is: the form's check against the author's details holds only for it. */
+  revision: number;
   author: AuthorProfile | null;
   readOnly: boolean;
   onBack: () => void;
@@ -269,7 +280,9 @@ function AuthorForm({
       for (const d of authorUses(state, author.id).defaults)
         ops.push({ type: 'collection.update', collectionId: d.collectionId, defaultAuthorId: null } as EditOperation);
     setBusy(true);
-    const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`);
+    // Sent at the revision the check above was made at: a change saved meanwhile that this window has not heard of yet
+    // is refused, never written over.
+    const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`, revision);
     setBusy(false);
     if (why) setProblem({ field: 'save', message: why });
     else onBack();
@@ -352,7 +365,10 @@ function AuthorForm({
                   void save(
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
                     `Change ${author.name}’s portrait`
-                  ).then((why) => why && setProblem({ field: 'save', message: why }))
+                  ).then((why) => {
+                    // The same picture again is checked, not written: nothing to say.
+                    if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
+                  })
                 }
               />
             ) : (
