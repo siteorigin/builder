@@ -16,6 +16,7 @@ describe('a catalogue cover in a picker', () => {
       state: 'offline',
       reason: 'Offline.'
     });
+    expect(catalogueImageShown({ ...ready, image: { state: 'failed', reason: 'No.' } }, A, 0)).toEqual({ state: 'failed', reason: 'No.' });
   });
 
   it('is loading, and drops the old URL, from the render that retries', () => {
@@ -28,6 +29,6 @@ describe('a catalogue cover in a picker', () => {
   });
 
   it('says there is no picture when none is listed', () => {
-    expect(catalogueImageShown(ready, null, 0)).toMatchObject({ state: 'failed' });
+    expect(catalogueImageShown(ready, null, 0)).toEqual({ state: 'failed', reason: 'The theme catalog lists no picture for this.' });
   });
 });
