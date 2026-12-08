@@ -4,6 +4,7 @@ import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { cleanGroupName, groupKey, groupNameProblem, GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from '@shared/asset-groups';
+import { isBackgroundImageValue, replaceBackgroundAsset } from '@shared/background-image';
 import { carryFontDisplay, projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
@@ -216,12 +217,12 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
       continue;
     }
     // A picture behind an element's content describes nothing: only the image changes, never a description, and
-    // its size, focus and scrim stay as they are.
+    // each layer's size, focus, repeat and the layers around it stay as they are.
     if (u.background && u.value) {
-      // A value of its own at that rule: another rule holding the same object (a copy made by detaching) keeps its picture.
-      const next = { ...(u.value as unknown as Record<string, unknown>), assetId: op.withAssetId };
-      if (u.holder) u.holder.backgroundImage = next;
-      else u.value.assetId = op.withAssetId;
+      // A value of its own at that rule, from the rule as it is now: another rule holding the same object (a copy
+      // made by detaching) keeps its picture.
+      const now = u.holder?.backgroundImage ?? u.value;
+      if (u.holder && isBackgroundImageValue(now)) u.holder.backgroundImage = replaceBackgroundAsset(now, op.assetId, op.withAssetId);
       continue;
     }
     if (!u.value) {

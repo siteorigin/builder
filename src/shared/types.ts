@@ -82,21 +82,40 @@ export function parseStyleScopeKey(key: string): { scope: StyleScope; state?: St
  * 70%), mixed with transparent, for a see-through surface that still follows the token.
  */
 export type StyleTokenRef = { token: string; alpha?: number };
+/** The box a background layer is placed in (its origin) or cut to (its clip). */
+export type BackgroundBox = 'border-box' | 'padding-box' | 'content-box';
+export type BackgroundRepeat = 'repeat' | 'repeat-x' | 'repeat-y' | 'no-repeat';
 /**
- * A library image painted behind an element's content (a hero's photograph): how it fills the box (`cover`, the
- * default, or `contain`), the point that stays in view when it is cropped ("X% Y%", centred by default) and an
- * optional scrim, a colour (which may follow a site colour by its variable) or one gradient painted over it so text on
- * top stays readable. Only the `backgroundImage`
- * style property holds one (see shared/background-image.ts); it never names a token.
+ * A library image as a background layer (a hero's photograph): how it fills the box (`cover`, the default, `contain`,
+ * or `tile`, its own size or `tileSize` pixels wide), the point that stays in view when it is cropped ("X% Y%", centred
+ * by default), how it repeats (by default a tile repeats and a picture sized to the box doesn't) and whether it stays put
+ * as the page scrolls (`fixed`).
  */
-export type BackgroundImageValue = {
+export type BackgroundImageLayer = {
+  type: 'image';
   assetId: string;
   size?: 'cover' | 'contain' | 'tile';
   tileSize?: number;
   position?: string;
-  scrim?: string;
-  token?: never;
+  repeat?: BackgroundRepeat;
+  attachment?: 'scroll' | 'fixed';
+  origin?: BackgroundBox;
+  clip?: BackgroundBox;
 };
+/**
+ * One layer of a background stack: a library image, one gradient, or a flat colour (an overlay keeping text on a
+ * picture readable). A gradient's or colour's text may follow a site colour by its variable. Each layer may be placed in
+ * (`origin`) and cut to (`clip`) the border, padding or content box.
+ */
+export type BackgroundLayer =
+  | BackgroundImageLayer
+  | { type: 'gradient'; gradient: string; origin?: BackgroundBox; clip?: BackgroundBox }
+  | { type: 'color'; color: string; origin?: BackgroundBox; clip?: BackgroundBox };
+/**
+ * The `backgroundImage` style value: an element's background layers, the top one first, over its `background` colour
+ * (see shared/background-image.ts). An empty list turns off the layers set elsewhere. It never names a token.
+ */
+export type BackgroundImageValue = { layers: BackgroundLayer[]; token?: never };
 /**
  * A rule in a managed design that follows one of its component's site style properties (`type: "token"`): each
  * placement's chosen token paints it. Only an element of the design's own tree holds one, in its own or an option's
@@ -114,7 +133,7 @@ export type FilterLayer =
 /** The `filter` style value: its layers in the order they apply (see shared/filters.ts). Only `filter` holds one. */
 export type FilterValue = { layers: FilterLayer[]; token?: never };
 /**
- * A literal style value, a reference to a site token, a background image (`backgroundImage` only), a filter list
+ * A literal style value, a reference to a site token, background layers (`backgroundImage` only), a filter list
  * (`filter` only), or (in a managed design) a component's site style property.
  */
 export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | StylePropRef;

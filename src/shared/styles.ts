@@ -1,7 +1,7 @@
 import { isFocusValue } from './focus';
 import { normalSettings } from './font-features';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
-import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
+import { backgroundImageError, backgroundLonghands, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
@@ -734,11 +734,26 @@ export const STYLE_PROPS: StylePropDef[] = [
   },
   {
     id: 'backgroundImage',
-    label: 'Background image',
+    label: 'Background layers',
     group: 'appearance',
     kind: 'media',
     description:
-      'A picture from the library behind the content: filling the box, cropped around its focus, shown whole, or repeated as a tile. A scrim (a color or gradient over the picture) keeps text on top readable. The background color shows wherever the picture does not reach.'
+      'Pictures from the library, gradients and colors behind the content, the top layer first. A picture fills the box (cropped around its focus), shows whole, or keeps its own size, repeating across, down, both ways or not at all, and can stay put as the page scrolls. A color or gradient over a picture keeps text on top readable. The background color shows wherever no layer reaches.'
+  },
+  {
+    id: 'backgroundClip',
+    label: 'Background clip',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Where the background color and layers are drawn: the whole box, inside the border, the content alone, or only inside the letters of the text, for a gradient headline. Text shows its background through the letters, so give it one.',
+    options: [
+      { value: 'border-box', label: 'Whole box' },
+      { value: 'padding-box', label: 'Inside the border' },
+      { value: 'content-box', label: 'Content only' },
+      { value: 'text', label: 'Text' }
+    ]
   },
   { id: 'border', label: 'Border', group: 'appearance', kind: 'border', tokenGroup: 'border' },
   edge('borderBlockStart', 'Border top', 'appearance', 'border', 'border', '1px solid #ddd'),
@@ -1175,12 +1190,13 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
   const effects = ['filter', 'mixBlendMode', ...outline, 'cursor', 'pointerEvents'];
   // A shape masks a picture or a box; text, links and icons have no box worth masking.
   const clip = ['clipPath'];
-  const appearance = ['color', 'background', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
+  const appearance = ['color', 'background', 'backgroundClip', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // A box that holds content can show a picture behind it.
   const boxAppearance = [
     'color',
     'background',
     'backgroundImage',
+    'backgroundClip',
     ...borders,
     ...RADII,
     'shadow',
@@ -1367,7 +1383,12 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const cropped = image
     ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition')
     : fitted;
-  const pictured = node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
+  const layered = node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
+  // A design's own box or text can cut its background to its letters, for a gradient headline (#4602).
+  const pictured =
+    node?.kind === 'element' || node?.kind === 'text'
+      ? after(layered, layered.includes('backgroundImage') ? 'backgroundImage' : 'background', 'backgroundClip')
+      : layered;
   // Parallax on a design's own cropped image or picture-backed box, which its markup frames (generator/parallax.ts);
   // code draws its own markup, and offers it only where its manifest lists it, for a part its code frames when told
   // to (`so_px`, see the generator's codeFrameKind).
@@ -2717,6 +2738,7 @@ const CHECKED_AT_OUTPUT = new Set([
   'backdropBlur',
   'underlineReveal',
   'mixBlendMode',
+  'backgroundClip',
   'outlineStyle',
   'outlineWidth',
   'outlineOffset',
@@ -2970,6 +2992,14 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     }
     case 'mixBlendMode':
       return [`mix-blend-mode: ${v}`];
+    case 'backgroundClip':
+      // Safari and older Chromium read text clipping only from the prefixed property. Letters clipped to the
+      // background show it only once their own fill is clear; any other clip gives them their colour back.
+      return [
+        `-webkit-background-clip: ${v}`,
+        `background-clip: ${v}`,
+        `-webkit-text-fill-color: ${v === 'text' ? 'transparent' : 'currentcolor'}`
+      ];
     case 'outlineStyle':
       return [`outline-style: ${v}`];
     case 'outlineWidth':
@@ -3470,8 +3500,7 @@ const SHORTHANDS: Record<string, string[]> = {
 /** The CSS properties one style property's declarations set (custom properties left out). */
 export function cssNames(prop: string, value: StyleValue): string[] {
   // A background image paints through these, written by the generator alone.
-  if (prop === 'backgroundImage')
-    return isBackgroundImageValue(value) ? ['background-image', 'background-size', 'background-position', 'background-repeat'] : [];
+  if (prop === 'backgroundImage') return isBackgroundImageValue(value) ? backgroundLonghands(value) : [];
   const decls =
     prop === 'customCss'
       ? typeof value === 'string'
@@ -3516,8 +3545,8 @@ function covers(short: string, long: string): boolean {
  * A background colour and a background image never undo each other: wherever an element can carry a picture, its
  * background shorthand paints the picture's longhands again from the picture's variables (generator/background.ts).
  */
-const paintedApart = (a: string, b: string) =>
-  (a === 'background' && b === 'backgroundImage') || (a === 'backgroundImage' && b === 'background');
+const PAINTED = new Set(['background', 'backgroundImage', 'backgroundClip']);
+const paintedApart = (a: string, b: string) => a !== b && PAINTED.has(a) && PAINTED.has(b);
 
 /** A column start and a column span both write the start line, composed so that neither undoes the other. */
 const placedApart = (a: string, b: string) => (a === 'columnStart' && b === 'columnSpan') || (a === 'columnSpan' && b === 'columnStart');

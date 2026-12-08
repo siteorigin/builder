@@ -25,7 +25,15 @@ import {
   type PropSchema
 } from '@shared/types';
 import { BACKGROUND_IMAGE, FILTER_VALUE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
-import { TILE_SIZE } from '@shared/background-image';
+import {
+  BACKGROUND_ATTACHMENTS,
+  BACKGROUND_BOXES,
+  BACKGROUND_REPEATS,
+  BACKGROUND_SIZES,
+  LAYER_TYPES,
+  MAX_BACKGROUND_LAYERS,
+  TILE_SIZE
+} from '@shared/background-image';
 import {
   CONTAINER_SCOPE_HELP,
   STATE_STYLE_WORDS,
@@ -119,7 +127,7 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, the top layer first: an image layer names a library image\'s "assetId"; put a color or gradient layer over a picture whenever text sits on top. backgroundClip "text" with a gradient background makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
   styleOptionWords('transition', ', ') +
   '), transitionDuration milliseconds such as 200 and transitionEasing ' +
   styleOptionWords('transitionEasing') +
@@ -148,7 +156,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_table:
     'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
     styleOptionWords('transition', ', ') +
     '), transitionDuration ms, transitionEasing ' +
     styleOptionWords('transitionEasing') +
@@ -317,39 +325,11 @@ export const STYLE_VALUE: JsonSchema = {
     {
       type: 'object',
       properties: {
-        assetId: { type: 'string', description: 'backgroundImage only: the ID of a library image (search_assets finds one).' },
-        size: {
-          type: 'string',
-          enum: ['cover', 'contain', 'tile'],
-          description:
-            'cover (the default) fills the box and crops; contain shows the whole picture; tile repeats it, for a pattern or grain.'
-        },
-        tileSize: {
-          type: 'integer',
-          minimum: TILE_SIZE.min,
-          maximum: TILE_SIZE.max,
-          description: 'tile only: the width of one tile in CSS pixels. Without it the picture keeps its own size.'
-        },
-        position: {
-          type: 'string',
-          description: 'The focus kept in view when cropped: "X% Y%" across and down, such as "50% 30%". Defaults to the center.'
-        },
-        scrim: {
-          type: 'string',
-          description:
-            'A color such as "rgba(0, 0, 0, 0.55)" or one linear-gradient() painted over the picture, so text on top stays readable.'
-        }
-      },
-      required: ['assetId'],
-      additionalProperties: false
-    },
-    {
-      type: 'object',
-      properties: {
         layers: {
           type: 'array',
-          maxItems: MAX_FILTER_LAYERS,
-          description: 'filter only. amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color.',
+          maxItems: Math.max(MAX_FILTER_LAYERS, MAX_BACKGROUND_LAYERS),
+          description:
+            'filter: each {kind, amount}; amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color. backgroundImage: the top layer first, each {type} with its fields.',
           items: {
             type: 'object',
             properties: {
@@ -358,10 +338,33 @@ export const STYLE_VALUE: JsonSchema = {
               x: { type: 'string' },
               y: { type: 'string' },
               blur: { type: 'string' },
-              color: { type: 'string' },
-              hidden: { type: 'boolean' }
+              hidden: { type: 'boolean' },
+              type: { type: 'string', enum: [...LAYER_TYPES], description: 'backgroundImage: image, gradient or color.' },
+              assetId: { type: 'string', description: 'image: the ID of a library image (search_assets finds one).' },
+              gradient: { type: 'string', description: 'gradient: one linear-gradient() or radial-gradient().' },
+              color: { type: 'string', description: "A color, or a site color's var(--so-color-...)." },
+              size: {
+                type: 'string',
+                enum: [...BACKGROUND_SIZES],
+                description:
+                  'image: cover (the default) fills the box and crops; contain shows it whole; tile keeps its own size, for a pattern.'
+              },
+              tileSize: {
+                type: 'integer',
+                minimum: TILE_SIZE.min,
+                maximum: TILE_SIZE.max,
+                description: "image, tile only: one tile's width in CSS pixels."
+              },
+              position: { type: 'string', description: 'image: the focus kept in view when cropped, "X% Y%", such as "50% 30%".' },
+              repeat: {
+                type: 'string',
+                enum: [...BACKGROUND_REPEATS],
+                description: "image: a tile repeats and any other doesn't unless set."
+              },
+              attachment: { type: 'string', enum: [...BACKGROUND_ATTACHMENTS], description: 'image: fixed stays put as the page scrolls.' },
+              origin: { type: 'string', enum: [...BACKGROUND_BOXES] },
+              clip: { type: 'string', enum: [...BACKGROUND_BOXES] }
             },
-            required: ['kind'],
             additionalProperties: false
           }
         }
@@ -372,7 +375,7 @@ export const STYLE_VALUE: JsonSchema = {
     { type: 'null' }
   ],
   description:
-    'A value, a token reference, a background image (backgroundImage only), a filter list (filter only), or null to remove the override.'
+    'A value, a token reference, background layers (backgroundImage only), a filter list (filter only), or null to remove the override.'
 };
 
 type ListSchema = Extract<PropSchema, { type: 'list' }>;

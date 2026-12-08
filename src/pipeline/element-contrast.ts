@@ -42,6 +42,7 @@ import { placementStart } from './detach';
 import { paintStyles, type PaintNode } from '@shared/section-paint';
 import { bundledPaint } from '@engine/shipped-copy';
 import { paintsPicture } from '@generator/background';
+import { isBackgroundImageValue, topOverlay } from '@shared/background-image';
 import { scrimColor } from '@shared/scrim-color';
 import { photoVariants } from '@generator/photo-tone';
 import { displayName } from '@engine/tree';
@@ -817,12 +818,10 @@ function treeContrast(
         if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;
-          const scrim =
-            typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string'
-              ? (image as { scrim: string }).scrim.trim()
-              : '';
+          // The top layer is what the text reads against first: a picture bare, or a colour or gradient over it.
+          const scrim = isBackgroundImageValue(image) ? topOverlay(image) : null;
           const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens) : null;
-          if (!scrim) [next.ground, next.picture] = [null, 'bare'];
+          if (scrim === '') [next.ground, next.picture] = [null, 'bare'];
           else if (!solid) [next.ground, next.picture] = [null, 'gradient'];
           else {
             // The picture may be any colour where the text sits: an overlay over it is between its own colour over

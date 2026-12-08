@@ -11,7 +11,7 @@ import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
 import { collectionDiagnostics } from '@engine/collections';
 import { sourceDiagnostics } from '@engine/sources';
-import { isPictureAsset } from '@shared/background-image';
+import { backgroundAssetIds, backgroundPaints, isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
 import { isVideoValue } from '@shared/video';
 import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
@@ -2860,6 +2860,7 @@ const GRAMMAR_PROPS = new Set([
   'gridTemplateAreas',
   'gridArea',
   'mixBlendMode',
+  'backgroundClip',
   'outlineStyle',
   'outlineWidth',
   'outlineOffset',
@@ -2942,12 +2943,7 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
         if (Object.hasOwn(STYLE_PROP_MAP, prop) && STYLE_PROP_MAP[prop].kind === 'media') {
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           const shape = validateStyleValue(prop, v as StyleValue);
-          const asset = shape
-            ? undefined
-            : Object.hasOwn(state.assets.assets, (v as BackgroundImageValue).assetId)
-              ? state.assets.assets[(v as BackgroundImageValue).assetId]
-              : undefined;
-          if (shape)
+          if (shape) {
             out.push({
               severity: 'error',
               code: 'STYLE_VALUE_INVALID',
@@ -2956,33 +2952,38 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
               nodeId,
               site
             });
-          else if (!asset)
-            out.push({
-              severity: 'error',
-              code: 'ASSET_MISSING',
-              message: `${label}: a background image references a missing asset. Nothing is written for it until another picture is chosen.`,
-              owner,
-              nodeId,
-              site
-            });
-          else if (!isPictureAsset(asset))
-            out.push({
-              severity: 'error',
-              code: 'ASSET_NOT_IMAGE',
-              message: `${label}: a background image shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`,
-              owner,
-              nodeId,
-              site
-            });
-          else {
-            // An overlay naming a colour the site doesn't have paints nothing: the picture shows bare.
-            const scrim = (v as BackgroundImageValue).scrim;
-            const missing = typeof scrim === 'string' ? missingScrimColor(state, scrim) : undefined;
+            continue;
+          }
+          // Each picture the layers name: one the library no longer has, or that is no picture, is left out.
+          for (const assetId of backgroundAssetIds(v)) {
+            const asset = Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+            if (!asset)
+              out.push({
+                severity: 'error',
+                code: 'ASSET_MISSING',
+                message: `${label}: a background layer references a missing asset. That layer is left out until another picture is chosen.`,
+                owner,
+                nodeId,
+                site
+              });
+            else if (!isPictureAsset(asset))
+              out.push({
+                severity: 'error',
+                code: 'ASSET_NOT_IMAGE',
+                message: `${label}: a background layer shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`,
+                owner,
+                nodeId,
+                site
+              });
+          }
+          // A color or gradient naming a colour the site doesn't have paints nothing: what is beneath shows bare.
+          for (const paint of backgroundPaints(v)) {
+            const missing = missingScrimColor(state, paint);
             if (missing)
               out.push({
                 severity: 'warning',
                 code: 'STYLE_VALUE_INVALID',
-                message: `${label}: a background image's overlay names ${missing}, which is not one of the site's colors, so the picture shows without its overlay until it is changed.`,
+                message: `${label}: a background layer names ${missing}, which is not one of the site's colors, so that layer is clear until it is changed.`,
                 owner,
                 nodeId,
                 site

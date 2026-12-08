@@ -40,7 +40,7 @@ import {
 } from '@shared/styles';
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
-import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
+import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
 import { canonicalClipPath } from '@shared/clip-path';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
@@ -453,13 +453,17 @@ function prepare(
   const err = validateStyleValue(property, v);
   if (err) return { error: err };
   // A picture from another project, or one removed since it was copied, is not here to show.
-  if (isBackgroundImageValue(v)) {
-    const asset = Object.hasOwn(state.assets.assets, v.assetId) ? state.assets.assets[v.assetId] : undefined;
-    if (!isPictureAsset(asset)) return { error: 'The copied background image is not in this project’s library.' };
-    // Its overlay may follow a site colour by its variable: only one this project has.
+  if (property === 'backgroundImage' && isBackgroundImageValue(v)) {
+    for (const id of backgroundAssetIds(v)) {
+      const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+      if (!isPictureAsset(asset)) return { error: 'A copied background picture is not in this project’s library.' };
+    }
+    // A color or gradient layer may follow a site colour by its variable: only one this project has.
     const colors = scrimColorVars(state);
-    const missing = typeof v.scrim === 'string' ? scrimVars(v.scrim).find((name) => !colors.has(name)) : undefined;
-    if (missing) return { error: `Its overlay follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
+    const missing = backgroundPaints(v)
+      .flatMap(scrimVars)
+      .find((name) => !colors.has(name));
+    if (missing) return { error: `A background layer follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
   }
   const token = tokenRef(property, v);
   if (token && !known.tokens.has(token)) return { error: removed(token) };

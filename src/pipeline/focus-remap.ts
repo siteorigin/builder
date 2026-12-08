@@ -28,6 +28,7 @@ import { connectedListItems } from '@generator/collection-loops';
 import { effectiveItem } from '@shared/page-teasers';
 import { allTrees } from '@engine/tree';
 import { imageUses } from '@engine/image-uses';
+import { isBackgroundImageValue } from '@shared/background-image';
 
 /** Moves a focal point stored for the picture as it was to the same place in the picture as it is now. */
 export type FocusMove = (p: FocalPoint) => FocalPoint;
@@ -153,11 +154,19 @@ function movePlacement(state: ProjectState, n: InstanceNode, assetId: string, mo
 export function moveImageFocus(state: ProjectState, assetId: string, move: FocusMove): void {
   for (const u of imageUses(state, assetId)) {
     if (!u.background || !u.holder) continue;
-    const value = u.value as unknown as BackgroundImageValue;
-    const next = movedFocus(value.position, move);
-    if (next === undefined) continue;
-    // Kept even at the centre, so showing the picture as it was moves it back.
-    u.holder.backgroundImage = { ...value, position: next } satisfies BackgroundImageValue;
+    // The rule's value as it is now, each layer showing the picture moved; a copy, so a rule sharing the object keeps its own.
+    const value = u.holder.backgroundImage;
+    if (!isBackgroundImageValue(value)) continue;
+    let moved = false;
+    const layers = value.layers.map((l) => {
+      if (l.type !== 'image' || l.assetId !== assetId) return l;
+      const next = movedFocus(l.position, move);
+      if (next === undefined) return l;
+      moved = true;
+      // Kept even at the centre, so showing the picture as it was moves it back.
+      return { ...l, position: next };
+    });
+    if (moved) u.holder.backgroundImage = { layers } satisfies BackgroundImageValue;
   }
   for (const t of allTrees(state)) {
     const def = t.owner.kind === 'component' && Object.hasOwn(state.components, t.owner.id) ? state.components[t.owner.id] : undefined;

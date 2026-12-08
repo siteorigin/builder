@@ -25,6 +25,7 @@ import { relativeLuminance } from '@shared/contrast';
 import { hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { paintsPicture } from './background';
+import { isBackgroundImageValue, topOverlay } from '@shared/background-image';
 
 /** The photo sections (CODE_PHOTO_SECTIONS in shared/styles.ts) whose words are all their own: no slot for content. */
 const OWN_WORDS: readonly string[] = ['hero.centered'];
@@ -134,11 +135,11 @@ function heroCode(
   );
 }
 
-/** Whether a background image value shows a picture under an overlay that darkens it. */
+/** Whether background layers show a picture under a top layer that darkens it. */
 function darkened(v: StyleValue | undefined, assets: Record<string, AssetRecord>): boolean {
-  if (!v || typeof v !== 'object' || !paintsPicture(v, assets)) return false;
-  const scrim = (v as { scrim?: unknown }).scrim;
-  return typeof scrim === 'string' && darkensPicture(scrim);
+  if (!isBackgroundImageValue(v) || !paintsPicture(v, assets)) return false;
+  const scrim = topOverlay(v);
+  return !!scrim && darkensPicture(scrim);
 }
 
 /**

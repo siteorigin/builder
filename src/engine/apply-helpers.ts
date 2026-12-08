@@ -1,4 +1,5 @@
 /** Helpers the operation handlers share: targets, asset usage and route allocation. A leaf: it imports no other apply-* module but the types. */
+import { backgroundAssetIds } from '@shared/background-image';
 import {
   type ProjectState,
   type OwnerRef,
@@ -139,8 +140,8 @@ export function walkValues(state: ProjectState, fn: (v: unknown) => void) {
   };
   for (const t of allTrees(state)) walk(t.tree.nodes);
   for (const d of Object.values(state.components)) walk(d.properties);
-  // A design's variant options style its elements, a background image among them.
-  for (const v of variantBackgrounds(state)) fn(v.value);
+  // A design's variant options style its elements, background layers among them.
+  for (const v of variantBackgrounds(state)) walk(v.value);
   for (const p of Object.values(state.pages)) walk(p.seo);
   for (const c of Object.values(state.collections ?? {})) for (const v of collectionAssetValues(c)) walk(v.value);
 }
@@ -242,7 +243,8 @@ function componentUses(state: ProjectState): Map<string, number> {
     // Each library SVG a property starts with as an icon (#2112).
     definitionIconTokens(state, d, (id) => out.set(id, (out.get(id) ?? 0) + 1));
   }
-  for (const v of variantBackgrounds(state)) countUse(out, v.value);
+  // Each picture the layers show, once: the stack has no picture of its own.
+  for (const v of variantBackgrounds(state)) for (const id of backgroundAssetIds(v.value)) out.set(id, (out.get(id) ?? 0) + 1);
   return out;
 }
 
