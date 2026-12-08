@@ -268,7 +268,7 @@ const namingDocsText = (state: ProjectState) =>
  * entry's image, the site's logo), and the fonts whose files the website in `dir` ships (styles name a font by its
  * family, never its record); a picture only a draft showed, or one deleted and kept for undo, leaves no name,
  * description or file name behind. A record whose original ships says what the website has of it: a photo cleaned of
- * its location is another file, of another size.
+ * its location is another file, of another size. The author's groups of images (#4223) are left out.
  */
 export async function libraryAsShipped(dir: string, state: ProjectState): Promise<ProjectState> {
   const text = namingDocsText(state);
@@ -281,8 +281,9 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
   const assets: ProjectState['assets']['assets'] = {};
   for (const [id, record] of Object.entries(state.assets.assets)) {
     // A cropped picture's source (#1932) is no file of the website's: the publication has the picture its uses show.
-    const { edit, ...rest } = record;
-    const a = edit ? rest : record;
+    // The author's groups (#4223) only sort the library in Assets, and never go out either.
+    const { edit, groups, ...rest } = record;
+    const a = edit || groups ? rest : record;
     const shipped = await readShipped(a.file);
     // An SVG shown as an icon (#2112) is named as `asset:<id>`.
     if (!text.includes(JSON.stringify(id)) && !namesSvgIcon(text, id) && !(a.kind === 'font' && shipped)) continue;

@@ -3,6 +3,7 @@ import type { AssetRecord, ProjectState, AltReview } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
+import { cleanGroupName, groupKey, groupNameProblem, GROUP_NAME_LIMIT } from '@shared/asset-groups';
 import { carryFontDisplay, projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
@@ -92,6 +93,7 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
     if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
     a.fontSource = clone(op.fontSource);
   }
+  if (op.groups !== undefined) setGroups(a, op.groups);
   if (op.font !== undefined) {
     if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
     const from = a.font?.family;
@@ -110,6 +112,20 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
     }
   }
   return {};
+}
+
+/** An image's groups (#4223), each a name of its own, kept as cleaned; none leaves no list behind. */
+function setGroups(a: AssetRecord, groups: string[]) {
+  if (a.kind !== 'image' && groups.length) fail(`"${a.name}" is not an image: only images are put in groups.`);
+  const kept: string[] = [];
+  for (const g of groups) {
+    const problem = groupNameProblem(g);
+    if (problem) fail(`${problem.replace(/\.$/, '')} ("${oneLine(g).slice(0, GROUP_NAME_LIMIT + 10)}").`);
+    if (kept.some((k) => groupKey(k) === groupKey(g))) fail(`"${a.name}" is in the group "${cleanGroupName(g)}" only once.`);
+    kept.push(cleanGroupName(g));
+  }
+  if (kept.length) a.groups = kept;
+  else delete a.groups;
 }
 
 export function assetRemove(state: ProjectState, op: Op<'asset.remove'>, ctx: ApplyContext): OpResult {

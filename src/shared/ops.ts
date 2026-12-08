@@ -26,6 +26,7 @@ import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { MAX_COMPONENT_SOURCE } from './code-workspace';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from './asset-groups';
 import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
@@ -3043,7 +3044,14 @@ export const OPERATION_SCHEMAS = {
     altSuggestionUnchecked: z.boolean().optional(),
     font: FONT_FACE.optional(),
     // Editor only: the font library's record of where a font file it already holds came from (#1916).
-    fontSource: FONT_SOURCE.optional()
+    fontSource: FONT_SOURCE.optional(),
+    groups: z
+      .array(z.string().max(GROUP_NAME_LIMIT * 4))
+      .max(GROUPS_PER_IMAGE)
+      .optional()
+      .describe(
+        `For an image: every group of the author's it is in, by name (at most ${GROUP_NAME_LIMIT} characters each), replacing its list; [] takes it out of every group. Groups only sort the library in Assets and never reach the website. Read an image's groups with search_assets and keep the ones it should stay in.`
+      )
   }),
   'asset.remove': z.object({
     type: z.literal('asset.remove'),

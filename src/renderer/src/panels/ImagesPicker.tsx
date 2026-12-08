@@ -8,8 +8,9 @@ import { Tooltip } from '../components/Tooltip';
 import { AssetImage } from '../components/AssetImage';
 import { WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { fitFor } from '../components/AssetPicture';
-import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
+import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
+import { inGroup } from '@shared/asset-groups';
 import { isImeComposing } from '../lib/ime';
 import {
   joinPicks,
@@ -125,6 +126,9 @@ export function ImagesPicker({
   );
   const labels = useMemo(() => assetLabels(images), [images]);
   const series = useAssetSeries(images, snapshot?.workspaceKey);
+  // The author's group shown (#4223), beside the series.
+  const group = useAssetGroup(images, snapshot?.workspaceKey);
+  const within = narrowedTo(group, series);
   const samples = sampleRows(schema, items);
   const [chosenRaw, setChosen] = useState<string[]>([]);
   // An image removed from Assets meanwhile drops out of the choice, and Add asks for the smaller choice to be confirmed.
@@ -178,11 +182,12 @@ export function ImagesPicker({
   // The ID a same-named image shows is searchable too.
   const shown = images.filter(
     (a) =>
+      (!group.key || inGroup(a, group.key)) &&
       (!series.key || inSeries(a, series.key)) &&
       (!needle || `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
   );
   // As this draw has them, for an import that finishes later: the author may have changed any of them meanwhile.
-  const filtered = !!(q || series.key);
+  const filtered = !!(q || series.key || group.key);
   const latest = useRef({ raw: chosenRaw, room, filtered });
   latest.current = { raw: chosenRaw, room, filtered };
   const full = chosen.length >= room;
@@ -269,12 +274,13 @@ export function ImagesPicker({
       );
       const joined = next.length - live.length;
       if (joined) setSaid(`${joined} ${joined === 1 ? 'image' : 'images'} imported and chosen.`);
-      // A search or series chosen before would hide what just arrived. Clearing it draws the grid again, so focus on
+      // A search, series or group chosen before would hide what just arrived. Clearing it draws the grid again, so focus on
       // one of its images goes to Import… first: it stays, and a key pressed there adds nothing to the gallery.
       if (latest.current.filtered && root.current?.querySelector('.insp-pick-grid')?.contains(document.activeElement))
         root.current.querySelector<HTMLElement>('.insp-pick-import')?.focus({ preventScroll: true });
       setQ('');
       series.choose('');
+      group.choose('');
     } finally {
       importRun.current = false;
       if (alive.current) setImporting(false);
@@ -427,12 +433,21 @@ export function ImagesPicker({
       )}
       {images.length > 0 && (
         <>
-          {/* Kept while a series is chosen, so it can always be cleared. */}
-          {(images.length > 6 || !!series.key) && <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />}
+          {/* Kept while a series or group is chosen, so it can always be cleared; the author's groups show however few images there are. */}
+          {(images.length > 6 || !!series.key || group.list.length > 0) && (
+            <AssetOrderControls
+              series={series.list}
+              value={series.key}
+              onSeries={series.choose}
+              groups={group.list}
+              group={group.key}
+              onGroup={group.choose}
+            />
+          )}
           {shown.length > 0 ? (
             // Drawn afresh for each search, series and order, so the first image shown is the grid's tab stop again.
             <WindowedGrid
-              key={JSON.stringify([needle, series.key, assetSort])}
+              key={JSON.stringify([needle, series.key, group.key, assetSort])}
               api={gridApi}
               className="insp-pick-grid"
               role="listbox"
@@ -521,7 +536,7 @@ export function ImagesPicker({
             />
           ) : (
             <div className="insp-pick-nomatch">
-              <p className="faint insp-note">{`No images ${series.key ? `in ${series.label} ` : ''}match “${q.trim()}”.`}</p>
+              <p className="faint insp-note">{`No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.`}</p>
               {needle && (
                 <button
                   className="btn btn-sm"
@@ -535,9 +550,9 @@ export function ImagesPicker({
               )}
             </div>
           )}
-          <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
-            {needle || series.key
-              ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${images.length} ${images.length === 1 ? 'image' : 'images'}`
+          <p className={(needle || within.short) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
+            {needle || within.short
+              ? `${within.short ? `${shown.length}${needle ? ' match' : ''} in ${within.long}, out of` : `${shown.length} of`} ${images.length} ${images.length === 1 ? 'image' : 'images'}`
               : ''}
           </p>
           {samples.length > 0 && (

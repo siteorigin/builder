@@ -242,6 +242,63 @@
     color: var(--text);
     font-weight: 400;
   }
+  /* The author's groups (#4223): a name to type or choose, then Add or Remove, laid out on the order's grid (label, then
+     the field the row's width); in an image's details and under the images selected alike. */
+  .asset-group-form {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .asset-group-form .input {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .asset-group-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .asset-group-problem {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--red);
+  }
+  .asset-group-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .asset-group-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 0 2px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .asset-group-chip > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .asset-group-none {
+    margin: 0 0 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
   /* Two to four filters share the row: All, Unused, Missing when files are, Unchecked when AI's alt text is (#4263). */
   .asset-tools .segmented.full button {
     flex: 1 1 0;

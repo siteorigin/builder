@@ -2141,6 +2141,11 @@ export interface AssetRecord {
    * be changed or undone without working from a copy of a copy. Absent for a picture as it was added.
    */
   edit?: AssetEdit;
+  /**
+   * For an image: the author's own groups it is in (#4223), such as a listing, a project or an event, by name, each
+   * once however it is spelled. The editor's only: groups never reach the website (shared/asset-groups.ts).
+   */
+  groups?: string[];
   createdAt: string;
 }
 
