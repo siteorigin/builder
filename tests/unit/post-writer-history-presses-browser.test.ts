@@ -49,9 +49,12 @@ const ENTRY = [
   // Main's side of an edit: checked against the revision it was planned for, applied, the project sent on, then
   // answered. While `held`, it waits for the test first.
   'window.edits = 0;',
+  // Each text the writer sends to be saved, in order: its step's words, bold ones in braces.
+  'window.sent = [];',
   'window.held = false;',
   'window.edit = async (batch) => {',
   '  window.edits++;',
+  "  for (const o of batch.operations) window.sent.push((o.body ?? []).map((b) => (b.spans ?? []).map((x) => (x.strong ? '{' + x.text + '}' : x.text)).join('')).join('|'));",
   '  if (window.held) await new Promise((r) => (window.releaseEdit = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  const s = useStore.getState().snapshot;',
@@ -68,6 +71,7 @@ const ENTRY = [
   '  storePress: (action) => projectHistory(action),',
   '  undos: () => window.undos.length,',
   '  edits: () => window.edits,',
+  '  sent: () => window.sent,',
   '  hold: (on) => (window.held = on),',
   '  release: () => window.releaseEdit(),',
   // A control changed somewhere else in the editor (the editor's input listener).
@@ -200,6 +204,14 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     // The writer's own save of that typing is no change made after the press.
     await expect.poll(undos, { timeout: 3_000 }).toBe(1);
     expect(await so('body')).toBe('The first post. More.');
+  });
+
+  it('saves Markdown as typed, then formatted as a step of its own for Undo to take back (#4204)', async () => {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' **bold**');
+    await expect.poll(async () => (await so<string[]>('sent')).slice(-2)).toEqual(['The first post. **bold**', 'The first post. {bold}']);
   });
 
   it('drops the Undo pressed in the writer when a change starts elsewhere while its typing is saved', async () => {

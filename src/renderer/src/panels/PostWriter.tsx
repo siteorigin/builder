@@ -67,6 +67,7 @@ import {
 } from '@shared/richtext';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
+import { withScheme } from '../lib/article-links';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
 import { newId } from '@shared/ids';
@@ -163,6 +164,8 @@ import {
   quoteEnter,
   marksAtCaret,
   toggleItalic,
+  toggleBold,
+  inlineShortcut,
   figureElement,
   fillFigure,
   indentItem,
@@ -739,6 +742,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const saveAllRef = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   /** The latest `command`, for the editor's own input listener. */
   const commandRef = useRef<(run: () => void) => void>(() => {});
+  /** A formatting command is running: what it types is not read as Markdown (Paste and Match Style keeps its marks). */
+  const commanding = useRef(false);
   /** The latest `start`, for the Content panel opening the post it has just made (see setOpenWriter). */
   const startRef = useRef<(typed: string) => boolean>(() => false);
   /** Why the stored text cannot be edited here, if it cannot. */
@@ -1275,13 +1280,27 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el.contains(document.getSelection()?.anchorNode ?? null)) el.focus();
     // The typing before it is saved with the command's own step, in one save (#2222).
     draft.checkpoint(false, false);
+    commanding.current = true;
     try {
       run();
     } finally {
+      commanding.current = false;
       draft.checkpoint(true);
     }
   };
   commandRef.current = command;
+  /**
+   * The text changed under the author's hands. A character that completes Markdown within a line (`**bold**`, a link)
+   * formats it, as a step of its own after the typing, so one Undo brings the characters back.
+   */
+  const onTyped = (e: InputEvent) => {
+    draft.input();
+    const el = root.current;
+    if (!el || commanding.current || draft.isComposing) return;
+    const shortcut = inlineShortcut(el, e, getState().snapshot?.state ?? state);
+    if (shortcut) command(() => void shortcut());
+  };
+  const boldCommand = () => void (root.current && toggleBold(root.current));
   /** Italic, by the marks on the words: a quote's own slant neither presses it nor keeps it from making words italic. */
   const italicCommand = () => void (root.current && toggleItalic(root.current));
   /**
@@ -1492,14 +1511,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         : '';
     else {
       const t = d.url.trim();
-      const link: LinkValue | null = linkFromTarget(
-        /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t,
-        state.pages,
-        false,
-        undefined,
-        {},
-        linkRoutes(state)
-      );
+      const link: LinkValue | null = linkFromTarget(withScheme(t), state.pages, false, undefined, {}, linkRoutes(state));
       if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor')
         dest = t
           ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.'
@@ -1921,7 +1933,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       void history(k === 'y' || e.shiftKey ? 'redo' : 'undo', e.repeat);
       return;
     }
-    if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));
+    if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(boldCommand));
     if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(italicCommand));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
     if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), codeCommand());
@@ -2757,7 +2769,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       keys: '⌘B',
       icon: <Bold />,
       on: pressed.bold,
-      run: () => command(() => document.execCommand('bold')),
+      run: () => command(boldCommand),
       gap: true
     },
     {
@@ -3371,7 +3383,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     aria-label={structured ? undefined : `${noun} text`}
                     aria-labelledby={structured ? `${groupId}-text` : undefined}
                     spellCheck
-                    onInput={perfOn ? () => perfWork('post.keystroke', () => draft.input()) : () => draft.input()}
+                    onInput={(e) => {
+                      const input = e.nativeEvent as InputEvent;
+                      if (perfOn) perfWork('post.keystroke', () => onTyped(input));
+                      else onTyped(input);
+                    }}
                     onCompositionStart={() => draft.compositionStart()}
                     onCompositionEnd={() => draft.compositionEnd()}
                     // Coming back to the text starts an undo step of its own; leaving it saves.

@@ -1,13 +1,15 @@
 /**
  * The Posts writer's Markdown shortcuts (#895), typed with a real keyboard in a real browser: `## `, `### `, `#### `,
  * `> `, `- `, `* `, `+ `, `1. ` and `[ ] ` at the start of a paragraph make it a heading, a quote or a list, as the
- * writer's own input listener (PostWriter) runs them; anywhere else the space is only a space.
+ * writer's own input listener (PostWriter) runs them; anywhere else the space is only a space. And Markdown within a
+ * line (#4204): `**bold**`, `*italic*`, `_italic_` and `[text](address)`, formatted as their last character is typed.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { RichSpan, RichText } from '../../src/shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 
@@ -15,18 +17,35 @@ let browser: Browser;
 let page: Page;
 let script = '';
 
+const state = {
+  pages: { about: { id: 'about', route: '/about/' } },
+  collections: {
+    posts: {
+      settings: { id: 'posts', name: 'Posts', route: '/posts/' },
+      entries: { en_soil: { id: 'en_soil', slug: 'soil', title: 'Soil', status: 'published', values: {} } }
+    }
+  },
+  assets: { assets: {} },
+  site: { pageOrder: ['about'] }
+};
+
 /** The writer's text, shown fresh as `html`, with the caret at its end. */
 async function writer(html = '<p><br></p>') {
-  await page.setContent(`<!doctype html><div id="body" contenteditable="true">${html}</div><script>${script}</script>
+  await page.setContent(`<!doctype html><style>h2, h3, h4, th, strong { font-weight: 700 } blockquote, em { font-style: italic }</style><div id="body" contenteditable="true">${html}</div><script>${script}</script>
 <script>
 {
   const el = document.getElementById('body');
+  window.state = ${JSON.stringify(state)};
   document.execCommand('defaultParagraphSeparator', false, 'p');
-  // As PostWriter's listener: a space that ends a marker runs the shortcut in place of being typed.
+  // As PostWriter's listeners: a space that ends a marker runs the shortcut in place of being typed, and so does a
+  // closing backtick; words typed where a mark was left go after it; Markdown within a line is read once typed.
   el.addEventListener('beforeinput', (e) => {
-    const shortcut = postDom.spaceShortcut(el, e);
+    const typing = postDom.codeTyping(el, e);
+    if (typing) return void (e.preventDefault(), typing());
+    const shortcut = postDom.backtickShortcut(el, e) ?? postDom.spaceShortcut(el, e);
     if (shortcut) (e.preventDefault(), shortcut());
   });
+  el.addEventListener('input', (e) => postDom.inlineShortcut(el, e, window.state)?.());
   el.focus();
   const r = document.createRange();
   r.selectNodeContents(el.lastElementChild);
@@ -39,7 +58,7 @@ async function writer(html = '<p><br></p>') {
 }
 const html = () => page.evaluate<string>(`document.getElementById('body').innerHTML`);
 
-describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () => {
+const setUp = () => {
   beforeAll(async () => {
     const out = (await build({
       configFile: false,
@@ -62,6 +81,10 @@ describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () =
   afterAll(async () => {
     await browser?.close();
   });
+};
+
+describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () => {
+  setUp();
   beforeEach(async () => {
     await writer();
   });
@@ -145,5 +168,162 @@ describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () =
     );
     await page.keyboard.type(' ');
     expect((await html()).replace(/&nbsp;/g, ' ')).toBe('<p>## </p>');
+  });
+});
+
+describe.skipIf(!browserInstalled)('Markdown within a line in the post writer', () => {
+  setUp();
+  beforeEach(async () => {
+    await writer();
+  });
+
+  const read = () => page.evaluate<RichText>(`postDom.readArticle(document.getElementById('body'), window.state)`);
+  const type = (words: string) => page.keyboard.type(words);
+  const call = <T>(code: string) => page.evaluate<T>(`postDom.${code}(document.getElementById('body'))`);
+  const p = (...spans: RichSpan[]) => ({ type: 'p' as const, spans });
+
+  it.each([
+    ['**two words**', { strong: true }],
+    ['*two words*', { em: true }],
+    ['_two words_', { em: true }]
+  ])('formats %s and goes on after it', async (typed, mark) => {
+    await type(`Say ${typed} now`);
+    expect(await read()).toEqual([p({ text: 'Say ' }, { text: 'two words', ...mark }, { text: ' now' })]);
+  });
+
+  it('makes a link of [text](address), and goes on outside it', async () => {
+    await type('Read [our guide](https://example.com/a_(b)) first');
+    expect(await read()).toEqual([
+      p({ text: 'Read ' }, { text: 'our guide', link: { type: 'url', target: 'https://example.com/a_(b)' } }, { text: ' first' })
+    ]);
+  });
+
+  it('reads a typed address as a pasted one: a domain, a page, a post and a section', async () => {
+    await type('[a](example.com) [b](/about/) [c](/posts/soil/) [d](#prices) end');
+    const [block] = (await read()) as Array<{ spans: RichSpan[] }>;
+    expect(block.spans.filter((s) => s.link).map((s) => [s.text, s.link])).toEqual([
+      ['a', { type: 'url', target: 'https://example.com' }],
+      ['b', { type: 'page', target: 'about' }],
+      ['c', { type: 'entry', target: 'en_soil' }],
+      ['d', { type: 'anchor', target: 'prices' }]
+    ]);
+  });
+
+  it('formats in front of words already there, keeping them plain', async () => {
+    await writer('<p> tail</p>');
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body p').firstChild, 0)`);
+    await type('**new** and');
+    expect(await read()).toEqual([p({ text: 'new', strong: true }, { text: ' and tail' })]);
+  });
+
+  it('takes code and italic between the markers with the words', async () => {
+    await type('**run `npm ci` now** then **_both_** end');
+    expect(await read()).toEqual([
+      p(
+        { text: 'run ', strong: true },
+        { text: 'npm ci', strong: true, code: true },
+        { text: ' now', strong: true },
+        { text: ' then ' },
+        { text: 'both', strong: true, em: true },
+        { text: ' end' }
+      )
+    ]);
+  });
+
+  it('formats in a list item and a table cell', async () => {
+    await type('- **one** two');
+    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'one', strong: true }, { text: ' two' }]] }]);
+    await writer('<table><tbody><tr><td><br></td></tr></tbody></table><p><br></p>');
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body td'), 0)`);
+    await type('*one* two');
+    expect(await page.evaluate(`document.querySelector('#body td').innerHTML`)).toMatch(/^<em>one<\/em>(&nbsp;| )two(<br>)?$/);
+  });
+
+  it.each([
+    ['## **Big** news', 'h2', [{ text: 'Big', strong: true }, { text: ' news' }]],
+    ['> *So* it goes', 'blockquote', [{ text: 'So', em: true }, { text: ' it goes' }]]
+  ])('goes on plain after a mark its block draws anyway (%s)', async (typed, tag, spans) => {
+    await type(typed);
+    expect(await read()).toEqual([{ type: tag, spans }]);
+    // No style of its own is left on the words typed after it.
+    expect(await page.evaluate(`document.querySelector('#body [style]')`)).toBeNull();
+  });
+
+  it('turns the mark back on, or the other one, with Bold and Italic just after it in a heading', async () => {
+    await type('## **Big**');
+    expect(await call('marksAtCaret')).toEqual({ bold: false, italic: false });
+    expect(await call('toggleItalic')).toBe(true);
+    expect(await call('marksAtCaret')).toEqual({ bold: false, italic: true });
+    await type('x');
+    expect(await read()).toEqual([
+      {
+        type: 'h2',
+        spans: [
+          { text: 'Big', strong: true },
+          { text: 'x', em: true }
+        ]
+      }
+    ]);
+    await writer();
+    await type('## **Big**');
+    expect(await call('toggleBold')).toBe(true);
+    await type('ger');
+    expect(await read()).toEqual([{ type: 'h2', spans: [{ text: 'Bigger', strong: true }] }]);
+  });
+
+  it('starts code outside the mark just left', async () => {
+    await type('## **Big**');
+    expect(await call('toggleCode')).toBe(true);
+    await type('x');
+    expect(await read()).toEqual([
+      {
+        type: 'h2',
+        spans: [
+          { text: 'Big', strong: true },
+          { text: 'x', code: true }
+        ]
+      }
+    ]);
+  });
+
+  it('lets an IME composition after it stay outside, and never reads one being composed', async () => {
+    const cdp = await page.context().newCDPSession(page);
+    await type('**words**');
+    await cdp.send('Input.imeSetComposition', { text: '*a*', selectionStart: 3, selectionEnd: 3 });
+    expect(await page.evaluate(`document.getElementById('body').textContent`)).toBe('words*a*');
+    await cdp.send('Input.insertText', { text: '*a*' });
+    expect(await read()).toEqual([p({ text: 'words', strong: true }, { text: '*a*' })]);
+    await cdp.detach();
+  });
+
+  it.each([
+    '2 * 3 * 4',
+    'a \\*b* c',
+    'x ** ** y',
+    '__ and **** stay',
+    '[a](javascript:alert(1))',
+    '[a](nowhere)',
+    '[a](https://?)',
+    '![a](https://example.com)'
+  ])('leaves %s as typed', async (typed) => {
+    await type(typed);
+    expect(await read()).toEqual([p({ text: typed })]);
+  });
+
+  it('changes nothing in code or in a block of code', async () => {
+    await writer('<p><code>x</code></p>');
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 1)`);
+    await type(' **a** [b](example.com)');
+    expect(await read()).toEqual([p({ text: 'x **a** [b](example.com)', code: true })]);
+    await writer('<pre>x</pre>');
+    await type(' **a**');
+    expect(await html()).toBe('<pre>x **a**</pre>');
+  });
+
+  it('never makes a link inside a link', async () => {
+    await writer('<p><a href="https://example.com">here</a> now</p>');
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body a').firstChild, 2)`);
+    await type('[a](example.org)');
+    expect(await page.evaluate(`document.querySelectorAll('#body a').length`)).toBe(1);
   });
 });
