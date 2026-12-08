@@ -4103,9 +4103,15 @@ export interface BuilderApi {
     /**
      * Record that the author keeps AI turn `entryId`'s changes `items` (#4549), when asked to review them, or with null
      * every one of them not undone, in one write: on the turn's History step, with no change to the project and nothing
-     * to undo.
+     * to undo. `history` is History as the card showed it (as revertAiTurn's): refused once it has moved since, so
+     * nothing the card showed as undone is kept.
      */
-    keepAiTurnChanges(entryId: string, items: string[] | null, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
+    keepAiTurnChanges(
+      entryId: string,
+      items: string[] | null,
+      workspaceKey: string,
+      history?: string
+    ): Promise<{ ok: boolean; message?: string }>;
     /** Redo the next History step. `expected` as for undo. Undefined when no project is open. */
     redo(expected?: HistoryExpectation): Promise<ApplyResult | undefined>;
     /**

@@ -546,8 +546,18 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await list.getByRole('button', { name: 'Keep Banner' }).count()).toBe(1);
     expect(await list.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
     expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
+    // One change keeps its own key; Keep all keeps whatever is not undone, in one write, as History stands on the card.
+    await list.getByRole('button', { name: 'Keep Banner' }).click();
+    await expect
+      .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
+      .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w', expect.any(String)]]);
     await list.getByRole('button', { name: 'Keep all' }).click();
-    await expect.poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")')).toEqual([['h_live', null, 'w']]);
+    await expect
+      .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
+      .toEqual([
+        ['h_live', ['siteorigin/components/cmp_banner.json'], 'w', expect.any(String)],
+        ['h_live', null, 'w', expect.any(String)]
+      ]);
     await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
     await list.getByText('Kept', { exact: true }).waitFor();
     expect(await list.getByRole('button', { name: /^Keep/ }).count()).toBe(0);

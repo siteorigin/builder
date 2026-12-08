@@ -82,17 +82,43 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
 }
 
 /**
- * The first of the project's own endpoint files that names one of `names` (a component file's own name, as
- * `/Receipt.svelte`), the way codeNeeds reads a code component's source for what it imports: so a component one of them
- * may import for its server is not taken away from under it (#4549). Null when none does; a file that cannot be read
- * is passed over.
+ * The first of the project's own endpoint files that may import one of `names` (a component file's own name, as
+ * `/Receipt.svelte`), so a component one of them may import for its server is not taken away from under it (#4549):
+ * one whose text names the file, the way codeNeeds reads a code component's source, or an import alias of the
+ * project's package.json that leads to it, and one that cannot be read, which might. `moved` holds the text endpoint
+ * files will have once a History step moves them (null for one it takes away), read in place of what is there now.
+ * Null when none may.
  */
-export async function endpointNaming(dir: string, names: readonly string[]): Promise<{ file: string; name: string } | null> {
+export async function endpointNaming(
+  dir: string,
+  names: readonly string[],
+  moved: ReadonlyMap<string, string | null> = new Map()
+): Promise<{ file: string; name: string } | null> {
   if (!names.length) return null;
+  // An alias written whole (`"#receipt": "./src/lib/…/Receipt.svelte"`); one ending in `*` keeps the file's own name.
+  const aliases: Array<[string, string]> = [];
+  const pkg = await fs
+    .readFile(join(dir, 'package.json'), 'utf8')
+    .then((t) => JSON.parse(t) as { imports?: unknown })
+    .catch(() => null);
+  if (pkg?.imports && typeof pkg.imports === 'object') {
+    const targets = (v: unknown): string[] =>
+      typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
+    for (const [key, v] of Object.entries(pkg.imports))
+      for (const name of names) if (targets(v).some((t) => t.endsWith(name))) aliases.push([key, name]);
+  }
   const { files } = await endpointFiles(dir, { all: true });
-  for (const file of files) {
-    const text = await readEndpointText(dir, file).catch(() => null);
-    const name = text === null ? undefined : names.find((n) => text.includes(n));
+  for (const file of new Set([...files, ...moved.keys()])) {
+    let text: string | null;
+    if (moved.has(file)) text = moved.get(file)!;
+    else
+      try {
+        text = await readEndpointText(dir, file);
+      } catch {
+        return { file, name: names[0] };
+      }
+    if (text === null) continue;
+    const name = names.find((n) => text.includes(n)) ?? aliases.find(([key]) => text.includes(`${key}'`) || text.includes(`${key}"`))?.[1];
     if (name) return { file, name };
   }
   return null;

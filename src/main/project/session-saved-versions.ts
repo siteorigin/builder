@@ -2718,6 +2718,26 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       revision: session.revision,
       error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${unnamed}`, recoverable: false }
     };
+  // Nor one that takes away a component an API endpoint left in place may import for its server (#4549): one made
+  // since, by hand or in a later turn.
+  const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
+  if (taken.length) {
+    const fileName = (id: string) => `/${defFile(session.state.components[id]).split('/').pop()}`;
+    const moved = new Map(fileMoves.filter((f) => isApiEndpointFile(f.path)).map((f) => [f.path, f.text]));
+    const named = await endpointNaming(session.dir, taken.map(fileName), moved);
+    if (named) {
+      const id = taken.find((g) => fileName(g) === named.name)!;
+      return {
+        ok: false,
+        revision: session.revision,
+        error: {
+          code: 'CONFLICT',
+          message: `Cannot ${direction} ${what}: the API endpoint ${named.file} may import “${session.state.components[id].name}”, which it takes away.`,
+          recoverable: false
+        }
+      };
+    }
+  }
   const pin = themePinProblem(next);
   if (pin)
     return {
@@ -3234,17 +3254,21 @@ export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Prom
  * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them, or with null
  * every one of them not undone (Keep all, however many a turn made), in one write: on the step, in History's file, with
  * no change to the project and no step of its own. Refused, recording nothing, while a request holds the project, for a
- * change that is not one of the step's, or one already undone.
+ * change that is not one of the step's, or one already undone, and once History has moved from `history` (historyKey),
+ * as the card showed it.
  */
 export function keepAiItems(
   session: SavedVersionsHost,
   entryId: string,
-  asked: readonly string[] | null
+  asked: readonly string[] | null,
+  history?: string
 ): Promise<{ ok: boolean; message?: string }> {
   return session.serialize(async () => {
     if (session.activeRun) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     if (session.readOnly) return { ok: false, message: session.readOnly.reason };
     const h = session.history;
+    if (history !== undefined && history !== historyKey(h))
+      return { ok: false, message: 'History changed. Look at the turn again, then keep it.' };
     const at = h.entries.findIndex((e) => e.id === entryId);
     const entry = h.entries[at];
     if (!entry || entry.source !== 'ai' || !entry.runId) return { ok: false, message: 'That change is no longer in History.' };
@@ -3730,7 +3754,7 @@ export async function aiTurnReview(
     const named = await endpointNaming(session.dir, taken.map(fileName));
     if (named) {
       const id = taken.find((g) => fileName(g) === named.name)!;
-      return problem(`the API endpoint ${named.file} imports “${session.state.components[id].name}”, which this turn added.`);
+      return problem(`the API endpoint ${named.file} may import “${session.state.components[id].name}”, which this turn added.`);
     }
   }
   // Code the turn changed comes back as it was, and must still build with the components there are now: one it

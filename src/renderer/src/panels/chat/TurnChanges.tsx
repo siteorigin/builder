@@ -174,7 +174,13 @@ export function TurnChanges({
     if (busy || !items.length) return;
     setBusy(true);
     try {
-      const r = await api.project.keepAiTurnChanges(entryId, all ? null : items.map((i) => i.key), workspaceKey);
+      const snap = getState().snapshot;
+      const r = await api.project.keepAiTurnChanges(
+        entryId,
+        all ? null : items.map((i) => i.key),
+        workspaceKey,
+        snap ? reviewedAt(snap).history : undefined
+      );
       if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
       setSaid(items.length === 1 ? `Kept: ${items[0].name}.` : 'The turn’s changes were kept.');
       if (items.length === 1) toggles.current.get(items[0].key)?.focus();

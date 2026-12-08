@@ -4,7 +4,7 @@
  * since is refused rather than overwritten, and so is one another change of the same turn needs.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -264,7 +264,13 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     const all = rows.filter((k) => k !== pagePath(aboutId(s))).sort();
     expect(all).toEqual([pagePath(FAQ), pagePath(homeId(s))].sort());
     const steps = s.historyInfo().entries.length;
-    expect(await s.keepAiItems(entryId, null)).toEqual({ ok: true });
+    // Not once History has moved from what the card showed: a change it showed as undone may be back.
+    expect(await s.keepAiItems(entryId, null, 'as it was')).toEqual({
+      ok: false,
+      message: 'History changed. Look at the turn again, then keep it.'
+    });
+    expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual([pagePath(FAQ)]);
+    expect(await s.keepAiItems(entryId, null, reviewed(s).history)).toEqual({ ok: true });
     expect(s.historyInfo().entries.find((e) => e.id === entryId)?.kept).toEqual(all);
     expect(s.historyInfo().entries.length).toBe(steps);
     await s.close();
@@ -519,14 +525,50 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     for (const keys of [[receipt.key], undefined])
       expect(await s.revertAiEntry(entryId, reviewed(s), keys)).toMatchObject({
         ok: false,
-        error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} imports “Receipt”`) }
+        error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
       });
     expect(s.state.components[receiptDef.id]).toBeDefined();
     // Its other change still goes back on its own.
     await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
+    // Nor through an import alias of the project's that leads to it.
+    const pkgPath = join(dir, 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { imports?: Record<string, unknown> };
+    writeFileSync(pkgPath, JSON.stringify({ ...pkg, imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}` } }));
+    writeFileSync(join(dir, api), `import Receipt from '#receipt';\nexport const GET = () => new Response(String(Receipt));\n`);
+    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
+    });
     // Once nothing names it, it goes too.
     rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
     await ok(s.revertAiEntry(entryId, reviewed(s), [receipt.key]));
+    expect(s.state.components[receiptDef.id]).toBeUndefined();
+  });
+
+  it('keeps a component an API endpoint made by hand imports when its turn is undone from History', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun(RUN)).toBeNull();
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Receipt', source: '<p>receipt</p>\n' }] },
+        { label: 'AI', source: 'ai', runId: RUN, history: false }
+      )
+    );
+    expect(await s.completeRun('AI: Add a receipt')).toBe(true);
+    const receiptDef = Object.values(s.state.components).find((d) => d.name === 'Receipt')!;
+    // Written in the endpoints editor, outside History: the turn is still the newest step, which Undo takes.
+    mkdirSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
+    writeFileSync(
+      join(dir, 'src/routes/api/receipt/+server.ts'),
+      `import Receipt from '#lib/siteorigin/custom/${receiptDef.sourcePath!.split('/').at(-1)}';\nexport const GET = () => new Response(String(Receipt));\n`
+    );
+    expect(await s.undo()).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining('src/routes/api/receipt/+server.ts may import “Receipt”') }
+    });
+    expect(s.state.components[receiptDef.id]).toBeDefined();
+    rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
+    await ok(s.undo());
     expect(s.state.components[receiptDef.id]).toBeUndefined();
   });
 });
