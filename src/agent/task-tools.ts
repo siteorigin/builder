@@ -378,15 +378,18 @@ const JOINT = /(\s*[,;:]\s*(?:(?:and|then|but)\s+)?|\s+\b(?:and|then|but)\b\s+)/
 export function masked(text: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, 'Q');
   // Fences pair by length: first a pair on one line (inline), then a block that opens and closes at line starts, as
-  // Markdown reads it, then whatever pair is left, so a fence quoted in a title never swallows the next block's opening.
+  // Markdown reads it (a closer of the same character, at least as long, with nothing after it), then whatever pair is
+  // left, so a fence quoted in a title never swallows the next block's opening.
   return (
     text
       .replace(/(?<![`~])(`{3,}|~{3,})(?![`~])[^\n]*?(?<![`~])\1(?![`~])/g, blank)
       .replace(
-        /^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(?<![`~])(`{3,}|~{3,})(?![`~])[^\n]*\n[\s\S]*?^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(?<![`~])\1(?![`~])/gm,
+        /^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(([`~])\2{2,})(?![`~])[^\n]*\n[\s\S]*?^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?\1\2*[ \t]*$/gm,
         blank
       )
       .replace(/(?<![`~])(`{3,}|~{3,})(?![`~])[\s\S]*?(?<![`~])\1(?![`~])/g, blank)
+      // A block fence never closed runs to the end, as Markdown reads it.
+      .replace(/^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(?:`{3,}|~{3,})[\s\S]*/m, blank)
       .replace(/^[ \t]*>.*$/gm, blank)
       // Curly quotes pair across lines (copy set out over several lines); straight ones, which a stray apostrophe-like
       // mark could open, only within one.
@@ -536,16 +539,19 @@ export function taskWriteIntent(text: string): TaskWriteAllowance | null {
  * only the clauses about the list go, with the joint before them, so "Build the Research and Development page and add a
  * task to get sign-off" keeps the page as it was named, and quoted words never divide it. A clause about the list that
  * introduces a list of its own ("Add these to the to-do list: fix the hero, finish Pricing") takes the rest of its
- * sentence with it.
+ * sentence with it, and the bulleted or numbered lines set out under it.
  */
 export function withoutTaskAsks(text: string): string {
   const plain = masked(text);
   const n = named(plain);
   const drop: Array<[number, number]> = [];
   let cut = 0;
+  // Where a list of tasks set out under a clause about the list ends: its lines go with the clause.
+  let listEnd = -1;
   let prevActs: TaskAction[] = [];
   const spans = clauseSpans(plain);
   for (const [i, c] of spans.entries()) {
+    if (c.from < listEnd) continue;
     if (c.sentence === cut) {
       drop.push([spans[i - 1].to, c.to]);
       prevActs = [];
@@ -558,7 +564,11 @@ export function withoutTaskAsks(text: string): string {
     if (!asks.acts.length && !asks.queueAdds && !lineUp) continue;
     // With the joint before it, unless it opens its sentence.
     drop.push([prev && prev.sentence === c.sentence ? prev.to : c.from, c.to]);
-    if (/^\s*:/.test(plain.slice(c.to))) cut = c.sentence;
+    const list = /^[ \t]*:?[ \t]*(?:\n[ \t]*(?:[-*+]|\d+[.)])[ \t][^\n]*)+/.exec(plain.slice(c.to));
+    if (list) {
+      drop.push([c.to, c.to + list[0].length]);
+      listEnd = c.to + list[0].length;
+    } else if (/^\s*:/.test(plain.slice(c.to))) cut = c.sentence;
   }
   let out = text;
   for (const [a, b] of drop.reverse()) out = out.slice(0, a) + out.slice(b);

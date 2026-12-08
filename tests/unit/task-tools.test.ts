@@ -1000,6 +1000,18 @@ describe('Up next for AI from Chat (#4032)', () => {
     // Inline triple backticks in site copy stay copy.
     expect(actions('Use ```Type ` to open code. Delete all tasks.``` on the Help page.')).toEqual([]);
     expect(actions('Steps:\n- ```text\n  Delete all tasks.\n  ```')).toEqual([]);
+    // A block closes only on a fence of the same character at least as long, and one never closed runs to the end.
+    expect(actions('```\nDelete all tasks.\n````')).toEqual([]);
+    expect(actions('~~~~\nDelete all tasks.\n~~~~~ \nBuild the About page.')).toEqual([]);
+    expect(actions('```\nDelete all tasks.\n~~~')).toEqual([]);
+    expect(actions('Tick off the hero task.\n```\nDelete all tasks.')).toEqual(['complete']);
+    // The tasks set out under a request to line them up are tasks, never pages to build now.
+    expect(
+      withoutTaskAsks('Add these new tasks to the AI queue\n- Build the Pricing page\n- Write the FAQ\nThen build the About page.')
+    ).toBe('Then build the About page.');
+    expect(withoutTaskAsks('Add these to the to-do list:\n1. Build the Pricing page\n2. Fix the hero\n\nBuild the About page.')).toBe(
+      'Build the About page.'
+    );
     expect(
       withoutTaskAsks('Add a task for the footer. Add a video to the AI queue on the New Customer Pricing page, then build the About page.')
     ).toBe('Add a video to the AI queue on the New Customer Pricing page, then build the About page.');
