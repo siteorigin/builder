@@ -1215,7 +1215,7 @@ export class ProjectSession extends EventEmitter {
     path: string,
     choice: ConflictChoice,
     opts: ConvertOptions = {}
-  ): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string; changed?: true }> {
     return canonicalConflicts.resolveConflict(this.host, path, choice, opts);
   }
   private convertEditedLocked(conflict: Conflict, opts: ConvertOptions): Promise<{ ok: boolean; message?: string; definitionId?: string }> {

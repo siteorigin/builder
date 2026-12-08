@@ -477,41 +477,51 @@ export function HealthModal() {
   const close = () => setState({ modal: null });
   /**
    * Settle a conflict. The dialog is held from the moment a choice is pressed, through `check` (the compared versions
-   * read again, giving what a conversion expects to find), so no other choice can start meanwhile. A conversion's
-   * refusal is the row's to show, beside its choice (`onRefused`); Keep's and Restore's are said as before.
+   * read again, giving what a conversion or a merge expects to find, and a merge's file), so no other choice can start
+   * meanwhile. A conversion's or a merge's refusal is the row's to show, beside its choice (`onRefused`, told whether
+   * the file changed since it was compared); Keep's and Restore's are said as before.
    */
   const resolve = async (
     path: string,
     choice: ConflictChoice,
-    check?: () => Promise<false | { expect?: string }>,
-    onRefused?: (message: string) => void,
+    check?: () => Promise<false | { expect?: string; content?: string }>,
+    onRefused?: (message: string, changed?: boolean) => void,
     diskDeleted = false
   ) => {
     if (busy) return;
     setBusy(path);
     try {
-      const checked: false | { expect?: string } = check ? await check() : {};
+      const checked: false | { expect?: string; content?: string } = check ? await check() : {};
       if (!checked) return;
       settling.current = { path, before: snap.conflicts.map((c) => c.path) };
       settledAt.current = { rows: 'conflict:', at: snap.conflicts.findIndex((c) => c.path === path) };
       const subject = conflictSubject(st, path);
       const held = snap.conflicts.find((c) => c.path === path);
       const deleted = held ? deletedCodeOf(st, held) : null;
-      // A conversion or a removal names the opening it was chosen in; a conversion, the bytes it was compared as.
+      // A conversion, a merge or a removal names the opening it was chosen in; a conversion and a merge, the bytes they
+      // were compared as, and a merge its file.
       const r = await api.project.resolveConflict(
         path,
         choice,
         choice === 'convert'
           ? { opening: snap.workspaceKey, ...(checked.expect ? { expect: checked.expect } : {}) }
-          : choice === 'remove'
-            ? { opening: snap.workspaceKey }
-            : undefined
+          : choice === 'merge'
+            ? { opening: snap.workspaceKey, expect: checked.expect, content: checked.content }
+            : choice === 'remove'
+              ? { opening: snap.workspaceKey }
+              : undefined
       );
       if (!r.ok) {
         settling.current = null;
         settledAt.current = null;
-        const message = r.message ?? (choice === 'convert' ? 'The file could not be converted.' : undefined);
-        if (message && choice === 'convert' && onRefused) onRefused(message);
+        const message =
+          r.message ??
+          (choice === 'convert'
+            ? 'The file could not be converted.'
+            : choice === 'merge'
+              ? 'The merged version could not be used.'
+              : undefined);
+        if (message && (choice === 'convert' || choice === 'merge') && onRefused) onRefused(message, r.changed);
         else if (message) toast(message, 'error');
       } else if (choice === 'convert')
         setStatus(
@@ -530,6 +540,8 @@ export function HealthModal() {
           }
         });
       else if (deleted && choice === 'restore') setStatus(`${subject} is back, with the code SiteOrigin Builder last loaded.`);
+      else if (choice === 'merge')
+        setStatus(`${subject} now uses the merged version.${keptAs(r.saved ?? [])}`, { saved: r.saved?.length ? path : null });
       else
         setStatus(
           `${subject} ${
@@ -545,6 +557,7 @@ export function HealthModal() {
       settling.current = null;
       settledAt.current = null;
       if (choice === 'convert' && onRefused) onRefused(`The file could not be converted: ${(e as Error).message}`);
+      else if (choice === 'merge' && onRefused) onRefused(`The merged version could not be used: ${(e as Error).message}`);
       else toast(`The conflict could not be resolved: ${(e as Error).message}`, 'error');
     } finally {
       setBusy(null);

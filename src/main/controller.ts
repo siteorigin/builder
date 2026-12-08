@@ -1008,8 +1008,8 @@ export class Controller {
   resolveConflict(
     path: string,
     choice: ConflictChoice,
-    opts?: { expect?: unknown; opening?: unknown }
-  ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }> {
+    opts?: { expect?: unknown; opening?: unknown; content?: unknown }
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][]; changed?: true }> {
     return this.lifecycle.resolveConflict(path, choice, opts);
   }
 

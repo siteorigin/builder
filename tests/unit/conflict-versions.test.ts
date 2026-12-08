@@ -8,6 +8,9 @@ import {
   diffCaption,
   fixLines,
   lineDiff,
+  mergeDiff,
+  mergedText,
+  mergeHunkLines,
   sameVersions,
   savedCopyDay,
   savedCopyLabel,
@@ -170,5 +173,95 @@ describe('showing what a fix changes (#4118)', () => {
     expect(approximate).toBe(true);
     expect(lines.length + more).toBe(2 * 2003);
     expect(fixLines('a\nb', 'a\nc').approximate).toBe(false);
+  });
+});
+
+describe('merging a conflict difference by difference (#4624)', () => {
+  const text = (t: string) => ({ state: 'text' as const, text: t });
+  const merge = (a: string, b: string) => mergeDiff('canonical', { builder: text(a), disk: text(b) })!;
+  const builderText = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n';
+  const diskText = 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n';
+
+  it('splits the two versions into the differences a merge chooses between', () => {
+    const d = merge(builderText, diskText);
+    expect(d.hunks).toHaveLength(2);
+    expect(mergeHunkLines(d)).toEqual([
+      { builder: ['two'], disk: ['TWO'] },
+      { builder: [], disk: ['eight'] }
+    ]);
+  });
+
+  it('makes the file from each difference’s pick, Builder’s lines before the disk’s for both', () => {
+    const d = merge(builderText, diskText);
+    expect(mergedText(d, ['builder', 'builder'])).toBe(builderText);
+    expect(mergedText(d, ['disk', 'disk'])).toBe(diskText);
+    expect(mergedText(d, ['builder', 'disk'])).toBe('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
+    expect(mergedText(d, ['both', 'builder'])).toBe('one\ntwo\nTWO\nthree\nfour\nfive\nsix\nseven\n');
+    expect(mergedText(d, ['disk', 'both'])).toBe(diskText);
+    // A difference without a pick takes SiteOrigin Builder's lines.
+    expect(mergedText(d, [])).toBe(builderText);
+  });
+
+  it('merges a deletion, an insertion and empty text', () => {
+    const d = merge('a\nb\nc\n', 'a\nc\nd\n');
+    expect(mergeHunkLines(d)).toEqual([
+      { builder: ['b'], disk: [] },
+      { builder: [], disk: ['d'] }
+    ]);
+    expect(mergedText(d, ['disk', 'disk'])).toBe('a\nc\nd\n');
+    expect(mergedText(d, ['builder', 'disk'])).toBe('a\nb\nc\nd\n');
+    expect(mergedText(d, ['disk', 'builder'])).toBe('a\nc\n');
+    const empty = merge('', 'new\n');
+    expect(mergedText(empty, ['builder'])).toBe('');
+    expect(mergedText(empty, ['both'])).toBe('new\n');
+    // Blank lines are lines like any other.
+    expect(mergedText(merge('a\n\nb\n', 'a\nb\n'), ['builder'])).toBe('a\n\nb\n');
+  });
+
+  it('keeps a last line without a newline from running into the next', () => {
+    expect(mergedText(merge('a\n', 'b'), ['both'])).toBe('a\nb');
+    expect(mergedText(merge('b', 'a\n'), ['both'])).toBe('b\na\n');
+    // A line chosen brings its own ending, the last one too.
+    const d = merge('x\ny\n', 'x\nz');
+    expect(mergeHunkLines(d)).toEqual([{ builder: ['y'], disk: ['z'] }]);
+    expect(mergedText(d, ['builder'])).toBe('x\ny\n');
+    expect(mergedText(d, ['disk'])).toBe('x\nz');
+    expect(mergedText(d, ['both'])).toBe('x\ny\nz');
+    // Differing only in whether the last line ends in a newline: nothing to choose line by line, so it is settled whole.
+    expect(mergeDiff('canonical', { builder: text('x\ny\n'), disk: text('x\ny') })).toBeNull();
+  });
+
+  it('matches CRLF lines with LF lines by their text, keeping each line’s own ending', () => {
+    const a = 'a\nb\nc\nd\n';
+    const b = 'a\r\nB\r\nc\r\nd\r\n';
+    const d = merge(a, b);
+    expect(mergeHunkLines(d)).toEqual([{ builder: ['b'], disk: ['B'] }]);
+    // Every difference from one side is that version exactly.
+    expect(mergedText(d, ['builder'])).toBe(a);
+    expect(mergedText(d, ['disk'])).toBe(b);
+    // Mixed, the shared lines are the disk's.
+    expect(mergedText(d, ['both'])).toBe('a\r\nb\nB\r\nc\r\nd\r\n');
+    const crlf = merge('a\r\nb\r\nc', 'a\r\nB\r\nc');
+    expect(mergedText(crlf, ['both'])).toBe('a\r\nb\r\nB\r\nc');
+  });
+
+  it('leaves to the whole-file choices what can’t be merged by difference', () => {
+    const builder = text(builderText);
+    expect(mergeDiff('generated', { builder, disk: text(diskText) })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: { state: 'missing' } })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: { state: 'binary' } })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: { state: 'too-large' } })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: { state: 'unreadable' } })).toBeNull();
+    expect(mergeDiff('canonical', { builder: { state: 'missing' }, disk: text(diskText) })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: undefined })).toBeNull();
+    // Text holding a NUL byte is not merged line by line.
+    expect(mergeDiff('canonical', { builder: text('a\u0000\n'), disk: text('b\n') })).toBeNull();
+    expect(mergeDiff('canonical', { builder: text('a\n'), disk: text('b\u0000\n') })).toBeNull();
+    // The same text, or the same lines with other endings: nothing to choose between line by line.
+    expect(mergeDiff('canonical', { builder, disk: text(builderText) })).toBeNull();
+    expect(mergeDiff('canonical', { builder, disk: text(builderText.replace(/\n/g, '\r\n')) })).toBeNull();
+    // Too long to match line by line: only the whole files can be chosen.
+    const long = (tag: string) => Array.from({ length: 3000 }, (_, i) => `${tag}${i}`).join('\n');
+    expect(mergeDiff('canonical', { builder: text(long('a')), disk: text(long('b')) })).toBeNull();
   });
 });

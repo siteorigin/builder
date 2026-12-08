@@ -12,6 +12,9 @@ import {
   fieldsCaption,
   hunkRows,
   hunkStarts,
+  mergeDiff,
+  mergedText,
+  mergeHunkLines,
   pairCaption,
   pairDiff,
   sameVersions,
@@ -21,6 +24,8 @@ import {
   type AlignedRow,
   type ConflictVersions,
   type FieldChange,
+  type MergeDiff,
+  type MergePick,
   type ShownPart
 } from '../../lib/conflict-versions';
 import { DisclosureMark, Spinner } from '../../components/ui';
@@ -484,8 +489,101 @@ const RUNNING: Record<ConflictChoice, string> = {
   keep: 'Keeping the file on disk…',
   restore: 'Putting back SiteOrigin Builder’s version…',
   convert: 'Converting…',
-  remove: 'Removing…'
+  remove: 'Removing…',
+  merge: 'Using the merged version…'
 };
+
+/** No difference picked yet: each takes SiteOrigin Builder's lines. One list, so the merged file is made once for it. */
+const NO_PICKS: MergePick[] = [];
+
+/** What each pick of a merge's difference is called, in the order offered. */
+const MERGE_PICKS: Array<{ pick: MergePick; label: string }> = [
+  { pick: 'builder', label: 'SiteOrigin Builder’s' },
+  { pick: 'disk', label: 'The file on disk’s' },
+  { pick: 'both', label: 'Both' }
+];
+
+/** One side's lines of a merge's difference, or what stands for them where that side has none there. */
+function MergeSide({ label, lines }: { label: string; lines: string[] }) {
+  return (
+    <figure className="version-pane">
+      <figcaption>{label}</figcaption>
+      {lines.length ? (
+        <pre className="code-view" tabIndex={0} aria-label={label}>
+          {lines.map((line, i) => (
+            <span key={i} className="version-line changed" style={{ '--indent': `${indentOf(line)}ch` } as CSSProperties}>
+              {line || ' '}
+            </span>
+          ))}
+        </pre>
+      ) : (
+        <p className="version-missing">No lines here.</p>
+      )}
+    </figure>
+  );
+}
+
+/**
+ * The two versions merged difference by difference (#4624): each difference with SiteOrigin Builder's lines and the
+ * file on disk's side by side, and a choice of either or both; under them the merged file as it will be, compared with
+ * the file on disk, made again on every pick. `name`: the radio groups' name.
+ */
+function MergeEditor({
+  merge,
+  picks,
+  onPick,
+  merged,
+  disk,
+  held,
+  name
+}: {
+  merge: MergeDiff;
+  picks: readonly MergePick[];
+  onPick: (k: number, pick: MergePick) => void;
+  merged: string;
+  disk: FileContent | undefined;
+  /** A choice is being made: the picks are held until it is done. */
+  held: boolean;
+  name: string;
+}) {
+  const hunks = useMemo(() => mergeHunkLines(merge), [merge]);
+  return (
+    <div className="conflict-merge-body">
+      <ol className="merge-hunks">
+        {hunks.map((h, k) => (
+          <li key={k}>
+            <fieldset className="merge-hunk">
+              <legend>
+                Difference {k + 1} of {hunks.length}
+              </legend>
+              <div className="merge-sides">
+                <MergeSide label="SiteOrigin Builder’s version" lines={h.builder} />
+                <MergeSide label="The file on disk" lines={h.disk} />
+              </div>
+              <div className="merge-picks">
+                <span className="merge-picks-label">Use</span>
+                {MERGE_PICKS.map(({ pick, label }) => (
+                  <label key={pick}>
+                    <input
+                      type="radio"
+                      name={`${name}-${k}`}
+                      value={pick}
+                      checked={(picks[k] ?? 'builder') === pick}
+                      aria-disabled={held || undefined}
+                      onChange={() => onPick(k, pick)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </li>
+        ))}
+      </ol>
+      <VersionText label="The merged version" version={{ state: 'text', text: merged }} against={disk} versus="the file on disk" />
+    </div>
+  );
+}
 const RUNNING_DELETED = 'Keeping the file deleted…';
 
 /** A code component whose file was deleted outside the app, still in the project (#1540), with how many placements it has. */
@@ -523,11 +621,15 @@ export function ConflictRow({
   codeEnabled: boolean;
   /** The band's line saying the version not used is kept: every choice is described by it too. */
   recoveryNote: string;
-  /** `diskDeleted`: the file on disk was found deleted (from the start, or on comparing), so keeping it keeps it deleted. */
+  /**
+   * `diskDeleted`: the file on disk was found deleted (from the start, or on comparing), so keeping it keeps it deleted.
+   * `check` gives what a conversion or a merge expects to find on disk, and a merge's file; `onRefused` is told a
+   * refusal of the choices that show their own (`changed`: the file on disk is no longer the one compared).
+   */
   onResolve: (
     choice: ConflictChoice,
-    check?: () => Promise<false | { expect?: string }>,
-    onRefused?: (message: string) => void,
+    check?: () => Promise<false | { expect?: string; content?: string }>,
+    onRefused?: (message: string, changed?: boolean) => void,
     diskDeleted?: boolean
   ) => void;
 }) {
@@ -540,6 +642,8 @@ export function ConflictRow({
   const ids = useId();
   // Why the edited file did not become a code component, said beside that choice until another is made.
   const [refused, setRefused] = useState<string | null>(null);
+  // Why the merged version was not used, said under the merge until another choice is made.
+  const [mergeRefused, setMergeRefused] = useState<string | null>(null);
   const compareRef = useRef<HTMLButtonElement>(null);
   // The versions were shown but couldn't be read again before a choice: say so here, and choose nothing.
   const [recheck, setRecheck] = useState(false);
@@ -568,6 +672,8 @@ export function ConflictRow({
     if (!versions) return void load();
     ++asked.current;
     setRecheck(false);
+    // A merge's refusal was of the versions hidden now: it goes with them.
+    setMergeRefused(null);
     setVersions(null);
   };
   // Choices wait for versions still loading. With the versions shown, a choice is made against them: they are read
@@ -576,11 +682,28 @@ export function ConflictRow({
   const choose = (choice: ConflictChoice) => {
     if (held) return;
     setRefused(null);
-    setPending(choice);
-    const onRefused = choice === 'convert' ? setRefused : undefined;
+    setMergeRefused(null);
     const shown = versions;
+    // A merge is made of the versions shown, as picked when it is chosen.
+    const content = choice === 'merge' ? merged : null;
+    if (choice === 'merge' && (content === null || !shown)) return;
+    setPending(choice);
+    const onRefused =
+      choice === 'convert'
+        ? setRefused
+        : choice === 'merge'
+          ? (message: string, changed?: boolean) => {
+              setMergeRefused(message);
+              // Saved again since it was compared: the versions are read again, to merge afresh. The merge goes while
+              // they are read, so focus carries on from the row's Compare control.
+              if (changed) {
+                compareRef.current?.focus();
+                void load();
+              }
+            }
+          : undefined;
     if (!shown) return onResolve(choice, undefined, onRefused, diskDeleted);
-    const check = async (): Promise<false | { expect?: string }> => {
+    const check = async (): Promise<false | { expect?: string; content?: string }> => {
       const ask = ++asked.current;
       const opening = getState().snapshot?.workspaceKey;
       const r = await api.project.compareConflict(c.path).catch(() => null);
@@ -596,13 +719,22 @@ export function ConflictRow({
         return false;
       }
       setRecheck(false);
-      // A conversion takes exactly the file compared: read again just before, any other bytes there are refused.
+      // A conversion or a merge takes exactly the file compared: read again just before, any other bytes there are refused.
+      if (choice === 'merge' && shown.disk?.state === 'text' && content !== null)
+        return { expect: await textDigest(shown.disk.text), content };
       return choice === 'convert' && shown.disk?.state === 'text' ? { expect: await textDigest(shown.disk.text) } : {};
     };
     onResolve(choice, check, onRefused, diskDeleted);
   };
   const shown = versions && versions !== 'loading' ? versions : null;
   const panes = shown ? conflictPanes(kind, shown) : [];
+  // The two versions merged difference by difference (#4624), when both are text that can be matched line by line;
+  // anything else is settled whole. Each difference starts as SiteOrigin Builder's.
+  const merge = useMemo(() => (shown && !c.deletedCode ? mergeDiff(kind, shown) : null), [shown, kind, c.deletedCode]);
+  // The picks belong to the differences they were made for: versions read again start afresh, in the same render.
+  const [draft, setDraft] = useState<{ merge: MergeDiff | null; picks: MergePick[] }>({ merge: null, picks: [] });
+  const picks = draft.merge === merge ? draft.picks : NO_PICKS;
+  const merged = useMemo(() => (merge ? mergedText(merge, picks) : null), [merge, picks]);
   // SiteOrigin Builder's version and the file on disk, compared once: both panes mark the same differences, and the
   // bar above them counts and steps through them for both.
   const pair = usePair(shown?.builder, shown?.disk);
@@ -838,6 +970,41 @@ export function ConflictRow({
                   )
                 )}
               </div>
+              {merge && merged !== null && (
+                <div className="versions conflict-merge">
+                  <Disclosure label="Merge the two, difference by difference">
+                    <MergeEditor
+                      merge={merge}
+                      picks={picks}
+                      onPick={(k, pick) => {
+                        if (held) return;
+                        setMergeRefused(null);
+                        const next = [...picks];
+                        next[k] = pick;
+                        setDraft({ merge, picks: next });
+                      }}
+                      merged={merged}
+                      disk={shown?.disk}
+                      held={held}
+                      name={`${ids}-merge`}
+                    />
+                    <div className="health-choice merge-choice">
+                      {button('merge', 'Use the merged version')}
+                      <span id={`${ids}-merge`}>
+                        Writes the merged version to the file. The file on disk and SiteOrigin Builder’s version are kept under Saved
+                        copies.
+                      </span>
+                    </div>
+                  </Disclosure>
+                </div>
+              )}
+              {/* Under the merge, not in its fold: a merge refused because the file changed is said while the versions
+                  are read again, and after. */}
+              {mergeRefused && (
+                <p className="health-hint health-refused merge-refused" role="alert">
+                  {mergeRefused}
+                </p>
+              )}
               {attempted}
             </>
           )}

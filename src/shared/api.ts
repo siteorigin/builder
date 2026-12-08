@@ -934,8 +934,12 @@ export type FileText =
   | { state: 'too-large'; size?: number }
   | { state: 'unreadable' };
 
-/** How a file conflict is settled: the file on disk kept, Builder's version restored, or a design's file made code. */
-export type ConflictChoice = 'keep' | 'restore' | 'convert' | 'remove';
+/**
+ * How a file conflict is settled: the file on disk kept, Builder's version restored, a design's file made code, a
+ * deleted code component's component removed, or (a project document) the two versions merged difference by
+ * difference (#4624).
+ */
+export type ConflictChoice = 'keep' | 'restore' | 'convert' | 'remove' | 'merge';
 
 /**
  * A live session's copy editor's way into the host's project (#1318): the project stays read-only to it but for the
@@ -4874,14 +4878,16 @@ export interface BuilderApi {
     restoreGenerated(path: string): Promise<void>;
     /**
      * Settle a file conflict. `convert` (a design's own file, `conflicts[].convert`) makes the edited file a code
-     * component in the design's place; `expect` is the SHA-256 of the file's bytes as the author compared them, and
-     * `opening` the snapshot's `workspaceKey` it was chosen in. `saved`: the sides settling it kept under Saved copies.
+     * component in the design's place; `merge` (a project document) writes `content`, the two versions merged difference
+     * by difference (#4624). `expect` is the SHA-256 of the file's bytes as the author compared them (needed by `merge`),
+     * and `opening` the snapshot's `workspaceKey` it was chosen in (needed by `merge`). `saved`: the sides settling it
+     * kept under Saved copies; `changed`: refused because the file on disk is no longer the one compared.
      */
     resolveConflict(
       path: string,
       choice: ConflictChoice,
-      opts?: { expect?: string; opening?: string }
-    ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }>;
+      opts?: { expect?: string; opening?: string; content?: string }
+    ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][]; changed?: true }>;
     /**
      * The versions of a file in conflict, to compare before choosing: SiteOrigin Builder's and the one on disk, and
      * for a conflict an AI request's rollback left (`aiRun`), the version that request tried to save.

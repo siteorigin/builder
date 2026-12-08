@@ -33,6 +33,7 @@ import {
   landingDir,
   type Looked,
   readIfExists,
+  RenameConflict,
   removeDurable,
   removeEmptyDirs,
   safeJoin,
@@ -100,12 +101,23 @@ const STOPPED_PART_WAY =
 const STOPPED_UNSAVED =
   'A file was changed outside SiteOrigin Builder while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
 
-/** How a design's edited file is converted: `expect` is the hash of the bytes the author compared, when they did. */
+/**
+ * How a design's edited file is converted, or a merge (#4624) written: `expect` is the hash of the bytes on disk the
+ * author compared, when they did (a merge always has it).
+ */
 export interface ConvertOptions {
   expect?: string;
   /** Developer mode, as every way of making code asks it: false refuses. */
   codeAllowed?: boolean;
+  /** A merge's file: SiteOrigin Builder's version and the file on disk, merged difference by difference. */
+  content?: string;
 }
+
+/**
+ * The most a merge's file may hold, in UTF-8 bytes: both versions it is made from whole, as compareConflict shows them,
+ * and the line ending put between Builder's last line and the disk's first when Both takes the two.
+ */
+export const MERGE_LIMIT = 2 * TEXT_LIMIT + 2;
 
 /** Said when the file in conflict is no longer the version the author compared and chose against. */
 const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions. Look again, then choose.';
@@ -424,14 +436,16 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
 
 /**
  * Settle one conflict. "restore" puts Builder's version back (the external file is copied to the recovery
- * folder first); "keep" accepts the external file, but only when the project is still valid with it.
+ * folder first); "keep" accepts the external file, but only when the project is still valid with it; "merge" (#4624)
+ * writes the two merged difference by difference in its place, checked as "keep" checks the external file, and only
+ * while the file on disk is still the one compared (`changed` when it is not).
  */
 export function resolveConflict(
   session: ConflictsHost,
   path: string,
   choice: ConflictChoice,
   opts: ConvertOptions = {}
-): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
+): Promise<{ ok: boolean; message?: string; definitionId?: string; changed?: true }> {
   // A code component's source put back, or a design's file converted, reaches the preview with the files generated
   // from it, as one update.
   return session.serialize(() =>
@@ -455,6 +469,11 @@ export function resolveConflict(
       if (choice === 'keep' && session.codeOwnerOf(path) && (await absent(safeJoin(session.dir, path))))
         return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
       if (conflict.kind === 'generated') {
+        if (choice === 'merge')
+          return {
+            ok: false,
+            message: 'A generated file can’t be merged. Restore it, then make your edits in the page or a code component.'
+          };
         if (choice !== 'restore')
           return { ok: false, message: 'A generated file can only be restored. Move your edits into the page or a code component.' };
         await session.restoreGeneratedLocked(path);
@@ -491,8 +510,47 @@ export function resolveConflict(
         session.landing?.add(path);
         session.releaseConflict(path);
       } else {
+        const merging = choice === 'merge';
+        // What a merge writes, and the bytes on disk it was compared against, checked before anything is read.
+        let compared: { bytes: Buffer; stamp: string } | null = null;
+        if (merging) {
+          const content = opts.content;
+          if (typeof content !== 'string' || Buffer.byteLength(content) > MERGE_LIMIT || content.includes('\0'))
+            return { ok: false, message: 'Choose which version of each difference to keep.' };
+          const abs = safeJoin(session.dir, path);
+          // A link would write the file it leads to, another of the project's perhaps, never checked as this one.
+          if (
+            await fs.lstat(abs).then(
+              (st) => st.isSymbolicLink(),
+              () => false
+            )
+          )
+            return { ok: false, message: `${path} is a link to another file, so it can’t be merged. Use one version whole.` };
+          const disk = await readFileAt(abs);
+          if (disk === 'missing')
+            return {
+              ok: false,
+              message: `${path} is no longer on disk, so there is nothing to merge with. Compare the versions again, then choose.`,
+              changed: true
+            };
+          // Saved while it was being read: it is no longer the file compared.
+          if (disk === 'changed') return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+          if (disk === 'failed')
+            return {
+              ok: false,
+              message: `${path} could not be read, so it was not replaced. Check that it is a file you can open, then try again.`
+            };
+          if (opts.expect === undefined || sha(disk.bytes) !== opts.expect)
+            return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+          // Only text is merged difference by difference, as Compare offers it: anything else is settled whole.
+          if (builder === null || textOf(builder).state !== 'text' || builder.includes('\0') || textOf(disk.bytes).state !== 'text')
+            return { ok: false, message: `${path} can’t be merged difference by difference. Use one version whole.` };
+          compared = disk;
+        }
+        const which = merging ? 'merged version' : 'external version';
         const overlay = new Map(session.pending);
-        overlay.delete(path);
+        if (merging) overlay.set(path, opts.content!);
+        else overlay.delete(path);
         let next: ProjectState;
         let raw: Map<string, string>;
         try {
@@ -501,11 +559,16 @@ export function resolveConflict(
           raw = read.raw;
           session.noteCloudCopies(read.cloudCopies);
         } catch (e) {
-          return { ok: false, message: `The external version of ${path} could not be read, so it was not kept: ${(e as Error).message}` };
+          return {
+            ok: false,
+            message: `The ${which} of ${path} could not be read, so it was not ${merging ? 'used' : 'kept'}: ${(e as Error).message}`
+          };
         }
         // Deleted while it was being kept: there is nothing to keep (#1540).
-        if (session.codeOwnerOf(path) && !raw.has(path))
+        if (!merging && session.codeOwnerOf(path) && !raw.has(path))
           return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
+        // A merge is only of a file the project reads as one of its own: one it would pass over settles nothing.
+        if (merging && !raw.has(path)) return { ok: false, message: `The merged version of ${path} is not a file the project can use.` };
         // Another code component's file deleted meanwhile is held, not taken as empty code (#1540).
         if (await session.holdDeletedCode(next, raw)) {
           await session.saveConflicts();
@@ -515,26 +578,47 @@ export function resolveConflict(
         if (errors.length)
           return {
             ok: false,
-            message: `Keeping the external version of ${path} would leave the site inconsistent: ${errors
+            message: `${merging ? 'Using the merged version' : 'Keeping the external version'} of ${path} would leave the site inconsistent: ${errors
               .slice(0, 3)
               .map((d) => d.message)
-              .join(' ')} Restore SiteOrigin Builder's version instead, or fix the file.`
+              .join(
+                ' '
+              )} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Builder's version instead, or fix the file."}`
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
+        // A merge's own file is checked whatever it holds: the same code can have problems now (a package taken out).
         const edited = Object.values(next.components).filter(
-          (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
+          (def) => def.kind === 'code' && (def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path))
         );
         const checks = inOrder(edited, (def) => checkSvelteSource(def.source ?? '', { packages }));
         for (const [i, def] of edited.entries()) {
           const bad = (await checks[i]()).filter((p) => p.severity === 'error');
           if (bad.length)
-            return { ok: false, message: `The external code for "${def.name}" has problems, so it was not kept: ${bad[0].message}` };
+            return {
+              ok: false,
+              message: `The ${merging ? 'merged' : 'external'} code for "${def.name}" has problems, so it was not ${merging ? 'used' : 'kept'}: ${bad[0].message}`
+            };
         }
         const pin = themePinProblem(next);
-        if (pin) return { ok: false, message: `The external version of ${path} was not kept: ${pin}` };
+        if (pin) return { ok: false, message: `The ${which} of ${path} was not ${merging ? 'used' : 'kept'}: ${pin}` };
         await session.saveAttempt(path);
+        // Both versions a merge replaces are kept byte for byte, and listed under Saved copies, before it is written.
+        if (compared) await session.saveCopy(path, 'canonical', 'external', compared.bytes);
         if (builder !== null) await session.saveCopy(path, 'canonical', 'builder', builder);
+        if (compared) {
+          // Written only over the file compared: one saved again meanwhile (while the copies were kept, say) stays.
+          const abs = safeJoin(session.dir, path);
+          const still = async () => (await handleStamp(abs)) === compared.stamp;
+          const written = await atomicWrite(abs, opts.content!, { beforeReplace: still, retryCheck: still, within: session.dir }).catch(
+            (e: unknown) => {
+              if (e instanceof RenameConflict) return false;
+              throw e;
+            }
+          );
+          if (!written) return { ok: false, message: CHANGED_SINCE_COMPARED, changed: true };
+          session.landing?.add(path);
+        }
         // Frozen as it will be once it is the project, so its documents' texts are kept from here.
         const nextDocs = stateToDocs(frozen(next));
         changed = await session.diffDocs(session.docs, nextDocs);
@@ -547,7 +631,11 @@ export function resolveConflict(
       // Kept, the external version is a state installed from disk; put back, SiteOrigin Builder's is the one it had.
       const changedFiles = choice === 'restore' ? await session.publishGenerated(false) : await session.publishInstalled();
       session.revision++;
-      if (Object.keys(changed).length) await session.recordHistory(changed, { label: 'Keep external change', source: 'system' });
+      if (Object.keys(changed).length)
+        await session.recordHistory(changed, {
+          label: choice === 'merge' ? 'Merge external change' : 'Keep external change',
+          source: 'system'
+        });
       await session.saveLocalState();
       // Kept, the external version brought every edited code with it (code with errors refuses the choice): nothing waits.
       if (choice !== 'restore') session.setRefusedSources(new Map(), { quiet: true });

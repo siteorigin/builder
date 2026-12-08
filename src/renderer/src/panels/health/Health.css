@@ -820,6 +820,68 @@
   :is(.health-choice.view-only, .versions.attempted, .health-below > .versions) .code-view {
     background: var(--panel-2);
   }
+  /* Two versions merged difference by difference (#4624), under the whole-file choices: each difference with both sides
+     beside each other and the picks under them, then the merged file and the choice that uses it. */
+  .versions.conflict-merge {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 9px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .conflict-merge-body {
+    display: grid;
+    gap: 10px;
+  }
+  .merge-hunks {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .merge-hunk {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  .merge-hunk legend {
+    padding-inline: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .merge-sides {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .merge-picks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .merge-picks-label {
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .merge-picks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .merge-choice {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
   /* What an AI request tried to save, to look at only: framed like the other version with no choice of its own. */
   .versions.attempted {
     grid-template-columns: minmax(0, 1fr);
