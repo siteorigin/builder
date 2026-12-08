@@ -69,7 +69,10 @@ export function OptionSelect<T extends string>({
   testId,
   onOpenChange,
   search,
-  listClassName
+  listClassName,
+  onActive,
+  tabChooses = true,
+  id: buttonId
 }: {
   value: T;
   options: Array<OptionSelectOption<T>>;
@@ -82,6 +85,15 @@ export function OptionSelect<T extends string>({
   /** The list opened or closed. */ onOpenChange?: (open: boolean) => void;
   /** A field that narrows a long list as the author types. */ search?: OptionSelectSearch;
   /** A class for the open list, which is in the body, out of reach of the select's own. */ listClassName?: string;
+  /**
+   * The option the pointer or the keys are on while the list is open, null once it closes: to show what it would do
+   * before it is chosen (a component's design options, lib/variant-preview).
+   */
+  onActive?: (v: T | null) => void;
+  /** Tab chooses the option the keys moved to. Off where only a click or Enter chooses (Tab, like Escape, changes nothing). */
+  tabChooses?: boolean;
+  /** The button's ID, for a label that names it. */
+  id?: string;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -254,7 +266,7 @@ export function OptionSelect<T extends string>({
       setOpen(false);
     } else if (e.key === 'Tab') {
       // An option the keys moved to is chosen as focus moves on; one the pointer only passed over is not.
-      if (keyed.current) choose(active);
+      if (keyed.current && tabChooses) choose(active);
       setOpen(false);
       return;
     } else if (printable) {
@@ -266,6 +278,13 @@ export function OptionSelect<T extends string>({
 
   // The highlighted option, kept on the list when it changes under it (a value saved meanwhile narrows it).
   const shownActive = Math.min(active, Math.max(0, options.length - 1));
+  // The option the pointer or keys are on, told as it changes (and null as the list closes).
+  const pointed = open ? (options[shownActive]?.value ?? null) : null;
+  const told = useRef(onActive);
+  told.current = onActive;
+  useEffect(() => {
+    told.current?.(pointed);
+  }, [pointed]);
   // The search field's keys: those that move and choose, as on the button; the rest type.
   const fieldKeys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
@@ -281,7 +300,7 @@ export function OptionSelect<T extends string>({
       close();
     } else if (e.key === 'Tab') {
       // Focus goes back to the button before the browser moves it, so Tab and Shift+Tab go on from the select.
-      if (keyed.current) choose(shownActive);
+      if (keyed.current && tabChooses) choose(shownActive);
       close();
       return;
     } else return;
@@ -365,6 +384,7 @@ export function OptionSelect<T extends string>({
     >
       <button
         ref={button}
+        id={buttonId}
         type="button"
         role="combobox"
         className="option-select-button"

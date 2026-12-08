@@ -1402,7 +1402,9 @@ export function Field({
           // field's name, and a click on the action would also reach the field.
           <div className="field-head">
             {controlId ? (
-              <label htmlFor={controlId}>{label}</label>
+              <label htmlFor={controlId} id={`${controlId}-label`}>
+                {label}
+              </label>
             ) : (
               // Grouped, it names the group; with no control at all (a note in its place), it is a heading only.
               <div className="field-label" id={grouped ? `${id}-label` : undefined}>
@@ -1423,7 +1425,7 @@ export function Field({
             {extra}
           </div>
         ) : (
-          <label htmlFor={controlId}>
+          <label htmlFor={controlId} id={`${controlId}-label`}>
             <span className="grow">{label}</span>
             {extra}
           </label>

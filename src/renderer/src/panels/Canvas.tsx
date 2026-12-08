@@ -103,6 +103,7 @@ import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { earlyDesc, setStandInSink } from '../lib/stand-ins';
+import { replayHolds, setVariantPreviewSink } from '../lib/variant-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import {
@@ -2544,6 +2545,29 @@ export function Canvas() {
     });
     return () => setStandInSink(null);
   });
+  // An option of a component's design pointed at or chosen in the Inspector, shown on the page before its save
+  // (lib/variant-preview, #4595): on the canvas in Edit, never in Preview or Component Studio. Every copy of each element
+  // that carries the option's axis, wherever it is found on the page shown.
+  useEffect(() => {
+    setVariantPreviewSink({
+      show: (id, seq, show, hold) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
+        const descs = show.refs.flatMap((r) => descFor(r) ?? []);
+        if (!descs.length) return false;
+        sendStyle({ variant: true, id, seq, prefix: show.prefix, cls: show.cls, descs, hold }, 'variantPreview');
+        return true;
+      },
+      handoff: (id, seq, revision) => sendStyle({ variant: true, id, seq, handoff: revision }, 'variantPreview'),
+      clear: (id, seq) => sendStyle({ variant: true, id, seq, clear: true }, 'variantPreview')
+    });
+    return () => setVariantPreviewSink(null);
+  });
+  // A new frame is told the options chosen whose saves it has yet to show once it can take them (its page told them as
+  // its port opened, before the canvas took it as ready).
+  useEffect(() => {
+    if (ready) replayHolds(getState().snapshot);
+  }, [ready]);
   useEffect(
     () => () => {
       stylePort.current?.close();
@@ -2552,7 +2576,10 @@ export function Canvas() {
     []
   );
   /** A style or token preview's message, on the frame's own port when it has one (see openFramePort). */
-  function sendStyle(payload: Record<string, unknown>, type: 'stylePreview' | 'tokenPreview' | 'standIn' = 'stylePreview') {
+  function sendStyle(
+    payload: Record<string, unknown>,
+    type: 'stylePreview' | 'tokenPreview' | 'standIn' | 'variantPreview' = 'stylePreview'
+  ) {
     // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
     const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
     if (stylePort.current) stylePort.current.postMessage(stamped);
