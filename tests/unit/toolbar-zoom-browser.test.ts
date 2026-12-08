@@ -445,7 +445,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.evaluate('document.activeElement?.closest("[data-testid=column-grid-popover]") !== null')).toBe(true);
     // It hangs under the toolbar.
     const barBox = (await bar.boundingBox())!;
-    expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 2);
+    // Read once its opening animation has settled.
+    await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 2);
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Column count' });
     expect(await counts.getByRole('radio', { name: 'Site default' }).getAttribute('aria-checked')).toBe('true');
@@ -572,7 +573,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const popover = page.getByRole('dialog', { name: 'Column grid' });
     await expect.poll(() => popover.isVisible()).toBe(true);
     const zoomBox = (await zoom.boundingBox())!;
-    expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
+    await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);
     // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
