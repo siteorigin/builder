@@ -1107,7 +1107,7 @@ function RefusedThemes({
             <p className="ss-packs-fix">
               {dev
                 ? `Fix and rebuild ${one ? 'the release' : 'each release'} in its development folder, then reload development themes in App settings › Themes.`
-                : `Reinstall a fresh copy of ${one ? 'the theme' : 'each theme'} from wherever it came from, then restart SiteOrigin Builder.`}
+                : `Reinstall a fresh copy of ${one ? 'the theme' : 'each theme'} from wherever it came from.`}
             </p>
             <ul>
               {refused.map((r) => (
@@ -1126,6 +1126,73 @@ function RefusedThemes({
         </Disclosure>
       </div>
     </div>
+  );
+}
+
+/**
+ * A theme card's note for a project open read-only because of its theme: not installed (on a fresh install, nothing
+ * is: #5060), couldn't be loaded, or not the copy the site was made with. What it means and what to do, in the owner's
+ * words; the exact reason stays one click away, for support.
+ */
+function BlockedTheme({
+  st,
+  name,
+  missing,
+  ownRefusal,
+  pin,
+  pinFix,
+  packsDir
+}: {
+  st: ProjectState;
+  name: string;
+  missing: boolean;
+  ownRefusal: PackRefusal | undefined;
+  pin: string | null;
+  pinFix: string;
+  packsDir: string;
+}) {
+  const lock = st.themeLock?.theme?.id === st.site.themeId ? st.themeLock.theme : undefined;
+  return (
+    <>
+      <div className="ss-theme-text">
+        <div className="ss-eyebrow">Theme</div>
+        <div className="ss-theme-name">
+          <strong>{name}</strong>
+          {lock && <span className="ss-theme-version">{lock.version}</span>}
+          <span className="ss-theme-chip">{!missing ? 'Can’t be used' : ownRefusal ? 'Couldn’t load' : 'Not installed'}</span>
+        </div>
+      </div>
+      <div className="scope-note danger" role="note">
+        <TriangleAlert />
+        <div className="ss-theme-blocked">
+          <span>
+            {missing ? (
+              <>
+                <strong>This site’s theme {ownRefusal ? 'couldn’t be loaded' : 'isn’t installed'}</strong>, so the site is open read-only
+                and can’t be previewed.{' '}
+                {ownRefusal?.dev
+                  ? 'Rebuild its development release, then reload development themes in App settings › Themes and open the project again.'
+                  : `${ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then open the project again.`}
+              </>
+            ) : (
+              <>
+                <strong>This site’s theme can’t be used here</strong>, so the site is open read-only. {pinFix}
+              </>
+            )}
+          </span>
+          {packsDir && (
+            <span className="ss-theme-folder">
+              Installed themes go in <FolderPath path={packsDir} />
+            </span>
+          )}
+          {(ownRefusal || !missing) && (
+            <Disclosure className="ss-packs-fold" summary={ownRefusal ? 'Why it couldn’t be loaded' : 'Why it can’t be used'}>
+              <span className="ss-theme-reason ss-packs-detail">{ownRefusal ? ownRefusal.reason : pin}</span>
+            </Disclosure>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1247,12 +1314,12 @@ function ThemeCard({
       : lock?.digest && theme.source === 'dev'
         ? 'A development release of the theme is loaded in place of the installed copy the site was made with. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the site.'
         : lock?.digest && theme.source !== 'user'
-          ? 'A theme that comes with SiteOrigin Builder now has the same name as the theme this site was made with. Open the site in the version of SiteOrigin Builder it was made with and switch it to another theme there.'
+          ? 'A different release of a theme with the same name as this site’s is loaded here. Open the site in the version of SiteOrigin Builder it was made with and switch it to another theme there.'
           : lock && (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
             ? 'The site’s record of its theme version is damaged: restore siteorigin/theme-lock.json from the copy the site was made with.'
             : lock && comparePackVersions(theme.version, lock.version) < 0
-              ? `The site was made with version ${lock.version} of this theme, and the installed copy is the older ${theme.version}. Install ${lock.version} or a newer version, then restart SiteOrigin Builder.`
-              : 'The installed copy isn’t the one the site was made with: reinstall that copy, then restart SiteOrigin Builder.';
+              ? `The site was made with version ${lock.version} of this theme, and the installed copy is the older ${theme.version}. Install ${lock.version} or a newer version, then open the project again.`
+              : 'The installed copy isn’t the one the site was made with: reinstall that copy, then open the project again.';
   const kept = changedCount
     ? `Your content and the ${plural(changedCount, 'style', 'styles')} you changed are kept.`
     : 'Your content and any style changes are kept.';
@@ -1279,47 +1346,15 @@ function ThemeCard({
   return (
     <div className="ss-theme" data-missing={missing ? '' : undefined}>
       {blocked ? (
-        <>
-          <div className="ss-theme-text">
-            <div className="ss-eyebrow">Theme</div>
-            <div className="ss-theme-name">
-              <strong>{missing ? st.site.themeId : theme.name}</strong>
-              {lock && <span className="ss-theme-version">{lock.version}</span>}
-              <span className="ss-theme-chip">{!missing ? 'Can’t be used' : ownRefusal ? 'Couldn’t load' : 'Not installed'}</span>
-            </div>
-          </div>
-          {/* What it means and what to do, in the owner's words; the exact reason stays one click away, for support. */}
-          <div className="scope-note danger" role="note">
-            <TriangleAlert />
-            <div className="ss-theme-blocked">
-              <span>
-                {missing ? (
-                  <>
-                    <strong>This site’s theme {ownRefusal ? 'couldn’t be loaded' : 'isn’t installed'}</strong>, so the site is open
-                    read-only and can’t be previewed.{' '}
-                    {ownRefusal?.dev
-                      ? 'Rebuild its development release, then reload development themes in App settings › Themes and open the project again.'
-                      : `${ownRefusal ? 'Reinstall a fresh copy of it' : 'Install it'}, then restart SiteOrigin Builder. A theme that came with the app comes back when you reinstall the app.`}
-                  </>
-                ) : (
-                  <>
-                    <strong>This site’s theme can’t be used here</strong>, so the site is open read-only. {pinFix}
-                  </>
-                )}
-              </span>
-              {packsDir && (
-                <span className="ss-theme-folder">
-                  Installed themes go in <FolderPath path={packsDir} />
-                </span>
-              )}
-              {(ownRefusal || !missing) && (
-                <Disclosure className="ss-packs-fold" summary={ownRefusal ? 'Why it couldn’t be loaded' : 'Why it can’t be used'}>
-                  <span className="ss-theme-reason ss-packs-detail">{ownRefusal ? ownRefusal.reason : pin}</span>
-                </Disclosure>
-              )}
-            </div>
-          </div>
-        </>
+        <BlockedTheme
+          st={st}
+          name={missing ? st.site.themeId : theme.name}
+          missing={missing}
+          ownRefusal={ownRefusal}
+          pin={pin}
+          pinFix={pinFix}
+          packsDir={packsDir}
+        />
       ) : (
         <div className="ss-theme-id">
           <LookSwatch look={look} />
@@ -1865,7 +1900,47 @@ function ThemeChooser({
 
 const NO_USES = new Map<string, TokenUsePlaces>();
 
+/**
+ * Site styles. With no theme installed at all (#5060) there are no styles to show or edit: the project is open
+ * read-only for want of its theme, and the panel says so. An install brings the whole panel back, as a removal of the
+ * last theme takes it away.
+ */
 export function SiteStyles() {
+  const snap = useStore((s) => s.snapshot);
+  useStore((s) => s.packs);
+  return snap && !listThemes().length ? <NoThemeSiteStyles st={snap.state} /> : <ThemedSiteStyles />;
+}
+
+/** Site styles with no theme to read them from: the theme card's note, and any theme that couldn't be loaded. */
+function NoThemeSiteStyles({ st }: { st: ProjectState }) {
+  const refusedPacks = useStore((s) => s.packs.refused);
+  const packsDir = useStore((s) => s.packs.userDir);
+  const ownRefusal = refusedPacks.find((r) => (r.packId ?? r.dir.split(/[\\/]/).pop()) === st.site.themeId);
+  const otherRefused = refusedPacks.filter((r) => r !== ownRefusal);
+  return (
+    <div className="side-panel-view ss-frame">
+      <div className="panel-body ss ss-pane">
+        <div className="ss-intro">
+          <div className="ss-theme" data-missing="">
+            <BlockedTheme
+              st={st}
+              name={st.site.themeId}
+              missing
+              ownRefusal={ownRefusal}
+              pin={themePinProblem(st)}
+              pinFix=""
+              packsDir={packsDir}
+            />
+            <RefusedThemes refused={otherRefused.filter((r) => !r.dev)} missing packsDir={packsDir} />
+            <RefusedThemes refused={otherRefused.filter((r) => r.dev)} missing dev />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ThemedSiteStyles() {
   const snap = useStore((s) => s.snapshot);
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);

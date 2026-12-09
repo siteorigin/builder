@@ -5,12 +5,13 @@ import './styles/index.css';
 import { App, abandonLeaves } from './App';
 import { registerPacks } from '@catalogue/index';
 import { api, getState, setState } from './store';
+import { followCatalogue } from './lib/follow-catalogue';
 import { followAppearance } from './lib/appearance';
 import { editorI18n, followEditorLocale } from './lib/i18n';
 import { followMainLocale } from '@shared/i18n/follow';
 import { followDictationFailures } from './lib/dictation/failures';
 import { RenderFailure } from './components/RenderFailure';
-import { CatalogueFailed, NoThemes } from './components/StartupFailure';
+import { CatalogueFailed } from './components/StartupFailure';
 import { WindowChrome } from './components/WindowMenuButton';
 import { TooltipProvider } from './components/Tooltip';
 import { markWindowChrome } from './lib/window-chrome';
@@ -53,34 +54,33 @@ createRoot(chrome).render(<WindowChrome />);
 // before anything reads it: a project opens only once the packs are verified, and the editor waits for it (App.tsx).
 // Anything else that fails while rendering (a notice, a dialog host) still leaves a way back. Drawn once the editor's
 // language is ready, and before anything drawn in its place.
-const painted = localeReady.then(() =>
-  root.render(
-    <RenderFailure onFailure={abandonLeaves}>
-      {/* One tooltip delay and handoff for the whole app (#2961). */}
-      <TooltipProvider>
-        <App />
-      </TooltipProvider>
-    </RenderFailure>
-  )
+const app = () => (
+  <RenderFailure onFailure={abandonLeaves}>
+    {/* One tooltip delay and handoff for the whole app (#2961). */}
+    <TooltipProvider>
+      <App />
+    </TooltipProvider>
+  </RenderFailure>
 );
-api.app
-  .catalogue()
-  .then((catalogue) => {
-    // Without any theme there is nothing to make or open a site with: say why, rather than fail part way in.
-    if (!catalogue.packs.length) {
-      void painted.then(() => root.render(<NoThemes refused={catalogue.refused} userDir={catalogue.userDir} />));
-      return;
+const painted = localeReady.then(() => root.render(app()));
+/** Whether the screen says the catalogue could not be read: a catalogue that arrives after all puts the app back. */
+let failedShown = false;
+// Every catalogue the main process has, the first asked for and each one after (lib/follow-catalogue.ts): registered
+// before any surface reads it, an empty one too (#5060), which Welcome, App settings and New project run with.
+followCatalogue(
+  { current: () => api.app.catalogue(), changed: (cb) => api.on('packs:changed', cb) },
+  (c) => {
+    const first = !getState().packs.ready;
+    registerPacks(c.packs);
+    setState({ packs: { ready: true, refused: c.refused, userDir: c.userDir, devDirs: c.devDirs } });
+    if (first) perfMark('launch.catalogueReceived');
+    if (failedShown) {
+      failedShown = false;
+      void painted.then(() => root.render(app()));
     }
-    registerPacks(catalogue.packs);
-    setState({ packs: { ready: true, refused: catalogue.refused, userDir: catalogue.userDir, devDirs: catalogue.devDirs } });
-    // A theme installed or removed, or the development themes reloaded (My themes): the catalogue every lookup reads is replaced.
-    api.on('packs:changed', (c) => {
-      if (!c?.packs?.length) return;
-      registerPacks(c.packs);
-      setState({ packs: { ready: true, refused: c.refused, userDir: c.userDir, devDirs: c.devDirs } });
-    });
-    perfMark('launch.catalogueReceived');
-  })
-  .catch((e: Error) => {
-    void painted.then(() => root.render(<CatalogueFailed message={e.message} />));
-  });
+  },
+  (e) => {
+    failedShown = true;
+    void painted.then(() => root.render(<CatalogueFailed message={e instanceof Error ? e.message : String(e)} />));
+  }
+);

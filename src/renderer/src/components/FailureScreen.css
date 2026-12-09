@@ -124,38 +124,6 @@
     gap: 8px;
   }
 
-  /* The themes that could not be loaded (StartupFailure.tsx): each one named, with why, and where it is. */
-  .failure-themes {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-  }
-  .failure-themes li {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 9px 12px;
-    min-width: 0;
-  }
-  .failure-themes li + li {
-    border-top: 1px solid var(--border);
-  }
-  .failure-theme-name {
-    font-weight: 600;
-    color: var(--text);
-    font-size: 13px;
-  }
-  .failure-theme-reason {
-    font-size: 13px;
-    color: var(--text-2);
-    overflow-wrap: anywhere;
-    user-select: text;
-  }
   /* A way back that did not work, said where the person is looking, with what they need to do it by hand. */
   .failure-note {
     margin-top: 14px;

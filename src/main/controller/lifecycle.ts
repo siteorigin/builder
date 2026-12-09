@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme, packsGeneration, themePinProblem } from '@catalogue/index';
+import { findTheme, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
 import { downloadablePin } from '../packs/missing-theme';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -1312,6 +1312,13 @@ export class ProjectLifecycle {
       return {
         ok: false,
         message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`
+      };
+    // Asked for the default theme on a fresh install, which has none (#5060): there is nothing to make the project with.
+    if (opts.themeId === undefined && !listThemes().some((t) => !t.devOnly))
+      return {
+        ok: false,
+        message:
+          'No theme is installed, and a project is made with one. Download a theme in New project, or install a theme file, then try again.'
       };
     const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
     // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. Asked for in

@@ -92,16 +92,13 @@ describe.skipIf(!browserInstalled)('the editor document in a browser', () => {
   });
 
   it('lets a startup error longer than the window scroll to its last reason, inside the window', async () => {
-    // The no-themes screen as StartupFailure.tsx renders it: one card naming each theme that failed, with why.
-    const reasons = Array.from(
-      { length: 80 },
-      (_, i) => `<li><span class="failure-theme-name">Theme ${i}</span><span class="failure-theme-reason">It could not be read.</span></li>`
-    ).join('');
+    // A failure screen as FailureScreen.tsx renders it, its card holding more lines than the window.
+    const reasons = Array.from({ length: 80 }, (_, i) => `<li>Reason ${i}: it could not be read.</li>`).join('');
     await page.setContent(
-      `<!doctype html><html><head><style>${css}</style></head><body><div id="root"><main class="fatal failure"><div class="failure-card"><div class="failure-body"><h1>No themes</h1><ul class="failure-themes">${reasons}</ul></div></div></main></div></body></html>`
+      `<!doctype html><html><head><style>${css}</style></head><body><div id="root"><main class="fatal failure"><div class="failure-card"><div class="failure-body"><h1>Failed</h1><ul class="failure-reasons">${reasons}</ul></div></div></main></div></body></html>`
     );
     const r = (await page.evaluate(`(() => {
-      const last = document.querySelector('.failure-themes li:last-child');
+      const last = document.querySelector('.failure-reasons li:last-child');
       last.scrollIntoView({ block: 'end' });
       return { scrollHeight: document.documentElement.scrollHeight, innerHeight, docTop: document.scrollingElement.scrollTop, bottom: last.getBoundingClientRect().bottom };
     })()`)) as { scrollHeight: number; innerHeight: number; docTop: number; bottom: number };

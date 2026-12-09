@@ -201,6 +201,12 @@ export const INTERACTIONS: Interaction[] = [
         step: 'the dialog again: name, starter and folder chosen through its controls, and the project created'
       },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'a project is created from Welcome in a folder chosen in the native chooser' },
+      { test: 'tests/e2e/no-themes.mjs', kind: 'e2e', step: 'New project says a theme is needed, and installs the first one from a file' },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'App settings shows the first theme at once, and removing the last brings New project’s offer back'
+      },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'open New project, fill its name and read it back' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'create a project' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'Welcome: Export and Close Project are unavailable, New Project opens its dialog' },
@@ -2559,6 +2565,11 @@ export const INTERACTIONS: Interaction[] = [
         step: 'Site styles offers the installed pack, lists the refused one, and switching copies the new font in'
       },
       { test: 'tests/e2e/theme-packs.mjs', kind: 'e2e', step: 'the preview loads the new font from the project' },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'a project made with the theme opens read-only once the last theme is removed, and to edit once it is back'
+      },
       { test: 'tests/unit/pack-loader.test.ts', kind: 'unit' }
     ]
   },

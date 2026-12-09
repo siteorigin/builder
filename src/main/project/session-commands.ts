@@ -15,7 +15,7 @@ import type { MissingAssetFiles } from '@shared/api';
 import { assetUsages as assetUsagesOf, captureClipboard, type Clipboard } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { frozen } from '@engine/draft';
-import { packsGeneration } from '@catalogue/index';
+import { getTheme, NO_THEME, packsGeneration, themePinProblem } from '@catalogue/index';
 import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';
 import {
@@ -359,12 +359,28 @@ export function keepSamples(session: CommandsHost, kept: readonly string[] | und
 }
 
 /**
+ * What Project health and the assistant are told in place of the project's checks while they wait: with no theme
+ * installed at all (a fresh install, #5060) every check that reads the theme (site styles, fonts, colours, contrast)
+ * would be made against none, so none is made, and this says why, as the command line's doctor does, rather than
+ * passing the project as sound. Once its theme is installed and the project opened again, it is checked as ever.
+ * Undefined when a theme is registered.
+ */
+function checksWait(session: CommandsHost): Diagnostic | undefined {
+  const { themeId } = session.state.site;
+  if (getTheme(themeId) !== NO_THEME) return undefined;
+  const why = themePinProblem(session.state) ?? `The theme "${themeId}" is not installed.`;
+  return { severity: 'error', code: 'THEME_UNAVAILABLE', message: `${why} The project is checked once its theme is installed.` };
+}
+
+/**
  * Document problems, without the sample content the author kept as it is. File conflicts are reported separately
  * (`conflicts`), with their actions, never twice.
  */
 export function diagnostics(session: CommandsHost): Diagnostic[] {
   try {
     const missing = session.missingCode();
+    const waiting = checksWait(session);
+    if (waiting) return [...missing, waiting];
     const problems = session.documentDiagnostics(session.state);
     return missing.length ? [...missing, ...problems] : problems;
   } catch (e) {
@@ -394,6 +410,8 @@ export function adviceReady(session: CommandsHost): AdviceValidation | undefined
 export function diagnosticsWith(session: CommandsHost, advice: AdviceValidation): Diagnostic[] {
   try {
     const missing = session.missingCode();
+    const waiting = checksWait(session);
+    if (waiting) return [...missing, waiting];
     const problems = withoutKeptSamples(
       problemsWith(session, session.state, advice),
       session.keptSamples.kept,

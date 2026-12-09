@@ -42,9 +42,31 @@ export function defaultTheme(): ThemePack {
   return theme;
 }
 
-/** The pack with this ID, or the default theme when it is not installed here. */
+/**
+ * What a project whose theme is not installed is read with when no theme is installed at all (#5060): a fresh install
+ * has none. It brings nothing (no styles, components or content) and is never listed, offered or found by ID. Such a
+ * project only ever opens read-only (themePinProblem), so nothing is made or saved from it: the editor's panels can
+ * still show the project, as they do with the default theme standing in when other themes are installed.
+ */
+export const NO_THEME: ThemePack = Object.freeze({
+  id: '',
+  name: 'No theme',
+  version: '0.0.0',
+  license: '',
+  description: '',
+  tokens: [],
+  baseCss: '',
+  fonts: [],
+  components: [],
+  aiProfile: { guidance: [] }
+});
+
+/**
+ * The pack with this ID, or the default theme when it is not installed here: the empty NO_THEME when no theme is
+ * installed at all. Making a project asks for defaultTheme(), which never stands in with NO_THEME.
+ */
 export function getTheme(id: string): ThemePack {
-  return byId.get(id) ?? defaultTheme();
+  return byId.get(id) ?? registry.find((p) => !p.devOnly) ?? registry[0] ?? NO_THEME;
 }
 
 export function listThemes(): ThemePack[] {
@@ -99,34 +121,34 @@ export function themePinProblem(state: {
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
   const pack = findTheme(id);
   if (!pack)
-    return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not installed. Install it (a built-in theme comes back by reinstalling SiteOrigin Builder) and restart SiteOrigin Builder to edit the project.`;
+    return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not installed. Install it, then open the project again to edit it.`;
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
     return `This project uses the installed theme "${id}", but its theme lock does not record which copy. Switch to the theme again in a version of the project that records it, or restore siteorigin/theme-lock.json.`;
   // A development release (#3781) loaded under the ID of the installed theme a project was made with is not that copy.
   if (lock?.digest && pack.source === 'dev')
     return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
-  // A project made with an installed pack whose ID a theme that ships with the app now has: the built-in theme is
+  // A project made with an installed pack whose ID a release this copy was built with now has: that release is
   // another design under the same name, so it never stands in for the installed one, unless it is that very release
   // (#4981): a checkout's committed release of a SiteOrigin theme is byte for byte the signed release published from it.
   if (lock?.digest && pack.source !== 'user' && pack.digest !== lock.digest)
-    return `This project uses an installed theme "${id}" ${lock.version}, but SiteOrigin Builder now has a built-in theme with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
+    return `This project uses an installed theme "${id}" ${lock.version}, but this copy of SiteOrigin Builder has its own release with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
     return `This project uses the theme "${id}", but its theme lock records "${lock.version}", which is not a release version. Restore siteorigin/theme-lock.json from the copy the site was made with to edit it here.`;
   const order = comparePackVersions(pack.version, lock.version);
   if (order === 0 && pack.digest !== lock.digest)
-    return `This project uses the theme "${id}" ${lock.version}, but the installed pack with that version is a different copy. Reinstall the copy the site was made with, or a newer version, and restart SiteOrigin Builder to edit it.`;
+    return `This project uses the theme "${id}" ${lock.version}, but the installed pack with that version is a different copy. Reinstall the copy the site was made with, or a newer version, then open the project again to edit it.`;
   // An earlier release would restyle the site with an older design than the one it was made with (#1493).
   if (order < 0)
-    return `This project needs "${id}" ${lock.version} or newer, but the installed copy is ${pack.version}, an older release. Install ${lock.version} or a newer release and restart SiteOrigin Builder to edit it.`;
+    return `This project needs "${id}" ${lock.version} or newer, but the installed copy is ${pack.version}, an older release. Install ${lock.version} or a newer release, then open the project again to edit it.`;
   return null;
 }
 
 /**
  * The installed theme someone needs before they can edit this project in SiteOrigin Builder (#1477): its name, ID
- * and the release the project's theme lock records. Null for a theme that ships with the app, which every copy of
- * SiteOrigin Builder has.
+ * and the release the project's theme lock records. Null for a release this copy was built with, or a development
+ * release, which no installed release stands in for.
  */
 export function installedThemeRequirement(state: {
   site: { themeId: string };
@@ -143,7 +165,7 @@ export function installedThemeRequirement(state: {
 
 /** What the author is told about the installed theme an editable export needs, once it is exported. */
 export function installedThemeNote(theme: { id: string; name: string; version: string }): string {
-  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version} or a newer release, and restart SiteOrigin Builder, or the project opens read-only: send them a copy of the theme pack with it.`;
+  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version} or a newer release, or the project opens read-only: send them a copy of the theme pack with it.`;
 }
 
 export function catalogueComponent(themeId: string, componentId: string): ComponentDefinition | undefined {

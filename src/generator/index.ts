@@ -9,7 +9,7 @@
 import type { ProjectState } from '@shared/types';
 import { tellsPageChanges } from '@shared/integrations';
 import { GENERATOR_VERSION } from '@shared/types';
-import { getTheme } from '@catalogue/index';
+import { getTheme, NO_THEME } from '@catalogue/index';
 import {
   ACTION_SVELTE,
   DRAFTS_JS,
@@ -472,6 +472,10 @@ export function generateLibrary(state: ProjectState, opts: GenerateOptions = {})
  * is the same bytes either way.
  */
 export function generateProject(state: ProjectState, opts: GenerateOptions = {}, cache?: GenerationCache): FileMap {
+  // With no theme installed at all (#5060) a project is only ever read, with the empty stand-in: a site generated from
+  // it would lose every style, so nothing is ever written from it.
+  if (getTheme(state.site.themeId) === NO_THEME)
+    throw new Error(`The theme "${state.site.themeId}" is not installed, so the website can't be generated from the project.`);
   const site = websiteState(state);
   // One day for the whole run, so every file lists dated entries alike (#4227), even when it runs past midnight.
   const day = opts.today ?? todayDate();

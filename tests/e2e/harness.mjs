@@ -51,13 +51,14 @@ export function withTimeout(promise, ms, what) {
 
 /** The environment `launch` gives the app: its own settings folder and Documents folder inside the run's
  *  scratch folder (so the New project dialog's default location never reaches the developer's Documents),
- *  and no AI provider keys, development theme folders (#3781) or theme catalogue (#4985), unless `env` says otherwise. The Documents folder is not overridable: no script may write outside its scratch folder. */
+ *  and no AI provider keys, development theme folders (#3781), theme catalogue (#4985) or empty theme registry (#5060), unless `env` says otherwise. The Documents folder is not overridable: no script may write outside its scratch folder. */
 export function launchEnv(WORK, env = {}, base = process.env) {
   const {
     SITEORIGIN_DEV_PACKS: _devPacks,
     SITEORIGIN_ALLOW_DEV_PACKS: _allowDevPacks,
     SITEORIGIN_CATALOGUE_URL: _catalogueUrl,
     SITEORIGIN_CATALOGUE_FIXTURE: _catalogueFixture,
+    SITEORIGIN_SKIP_BUNDLED_PACKS: _skipBundled,
     ...inherited
   } = base;
   return {

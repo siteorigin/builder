@@ -1397,6 +1397,9 @@ function NewProjectForm({
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
   const { themes: offered, retry } = useProjectThemes();
   const packs = useStore((s) => s.packs);
+  // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
+  const noneInstalled = useMemo(() => !listThemes().some((t) => !t.devOnly), [packs]);
   // A starting point an installed theme cannot make is left out: each is made once, as Create would make it, by the
   // engine that comes with the editor's code (loading while the gallery shows), so Welcome's launch never evaluates it.
   // Worked out once for each set of installed themes, so opening New project again doesn't make them all again.
@@ -1950,6 +1953,7 @@ function NewProjectForm({
             onRetry={retry}
             onInstallFile={() => void installFromFile()}
             installing={installing}
+            noneInstalled={noneInstalled}
             onOpen={openDesign}
             onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
             onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}

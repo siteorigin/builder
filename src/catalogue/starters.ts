@@ -4,7 +4,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
 import { fillSiteName } from '@shared/site-name';
 import { sha256Hex } from '@shared/sha256';
-import { defaultTheme, findTheme, getTheme, themeLockEntry } from './index';
+import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry } from './index';
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
@@ -64,6 +64,8 @@ function markStarterPages(s: ProjectState): void {
 function emptyState(name: string, themeId?: string): ProjectState {
   // The theme the site records is the one it is made with, even when the one asked for is not installed here.
   const theme = themeId === undefined ? defaultTheme() : getTheme(themeId);
+  // No theme is installed at all (#5060): a site is never made with the empty stand-in, nor records it in its lock.
+  if (theme === NO_THEME) throw new Error('No theme is installed, and a site is made with one.');
   return {
     manifest: {
       schemaVersion: SCHEMA_VERSION,

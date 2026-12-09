@@ -501,7 +501,7 @@ describe('exporting a project with a draft', () => {
       const c = await open(dir);
       expect(c.snapshot()!.state.themeLock.theme).toMatchObject({ id: 'foundation-alt', version: '1.2.0' });
       const note =
-        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0 or a newer release, and restart SiteOrigin Builder, or the project opens read-only: send them a copy of the theme pack with it.';
+        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0 or a newer release, or the project opens read-only: send them a copy of the theme pack with it.';
       const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
       expect(r.ok).toBe(true);
       expect(r.warnings).toContain(note);

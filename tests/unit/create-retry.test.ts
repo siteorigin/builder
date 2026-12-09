@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
 import { SECOND_THEME_ID, registerSecondTheme } from './second-theme';
 import { restorePacks } from './fixtures/packs';
+import { listThemes, registerPacks } from '@catalogue/index';
 import { partOf } from './controller-parts';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
@@ -1188,6 +1189,26 @@ describe('the theme a new project starts with (#390)', () => {
       message: expect.stringMatching(/development fixture/)
     });
     expect(readdirSync(other)).toEqual([]);
+  });
+});
+
+describe('New project with no theme installed (#5060)', () => {
+  it('makes nothing, and says a theme is needed, whether the default or a named theme is asked for', async () => {
+    const { c, parent } = setup();
+    // A fresh install: only the development fixture, which starts no project, or nothing at all.
+    for (const packs of [listThemes().filter((t) => t.devOnly), []]) {
+      registerPacks(packs);
+      try {
+        expect(await c.create(opts(parent))).toEqual({ ok: false, message: expect.stringMatching(/^No theme is installed/) });
+        expect(await c.create({ ...opts(parent), themeId: 'foundation' })).toEqual({
+          ok: false,
+          message: 'The theme "foundation" is not installed. Choose another theme.'
+        });
+        expect(readdirSync(parent)).toEqual([]);
+      } finally {
+        await restorePacks();
+      }
+    }
   });
 });
 

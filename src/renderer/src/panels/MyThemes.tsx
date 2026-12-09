@@ -1,9 +1,9 @@
 /**
  * Settings → Themes: the themes installed in this copy of SiteOrigin Builder (from the theme catalog, a .sopack file, a
- * development folder named at launch, or the releases committed to its repository), with what each brings and where it
- * came from, and the themes the theme catalog offers (#4989), searched and filtered here as a person types and
- * installed with their progress shown. Installing from a file, removing themes and reloading development themes are
- * here too.
+ * development folder named at launch, or the releases committed to its repository), none at all on a fresh install
+ * (#5060), with what each brings and where it came from, and the themes the theme catalog offers (#4989), searched and
+ * filtered here as a person types and installed with their progress shown. Installing from a file, removing themes and
+ * reloading development themes are here too.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, RefreshCw, Search, Wrench, X } from 'lucide-react';
@@ -115,8 +115,8 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
 }
 
 /**
- * The development theme folders this launch named (#3781): where they are, that their releases stand in for the themes
- * that ship, a way to load them again after a rebuild, and the releases there that couldn’t be loaded.
+ * The development theme folders this launch named (#3781): where they are, that their releases stand in for the
+ * app’s own releases with their IDs (never for a theme installed here), a way to load them again after a rebuild, and the releases there that couldn’t be loaded.
  */
 function DevThemes({ dirs }: { dirs: string[] }) {
   const refused = useStore((s) => s.packs.refused).filter((r) => r.dev);
@@ -150,7 +150,8 @@ function DevThemes({ dirs }: { dirs: string[] }) {
             </span>
           ))}
           , as SITEORIGIN_DEV_PACKS named when SiteOrigin Builder started. Their releases may bring code of their own, and one with the ID
-          of a repository release takes its place in projects you make or edit now. After you rebuild a release, reload them here.
+          of a repository release takes its place in projects you make or edit now. A theme installed here keeps its place. After you
+          rebuild a release, reload them here.
         </span>
       </div>
       {refused.length > 0 && (
@@ -559,6 +560,12 @@ export function MyThemes() {
               <ThemeRow key={t.id} theme={t} inUse={t.id === openTheme} onRemove={t.source === 'user' ? () => void remove(t) : undefined} />
             ))}
           </ul>
+          {themes.length === 0 && (
+            <p className="settings-row field-hint my-themes-none">
+              No themes are installed yet. A project is made with a theme: download one the theme catalog offers, or install one from a
+              theme file.
+            </p>
+          )}
           <div className="settings-row settings-row-inline">
             <div className="settings-row-text">
               <div className="settings-row-label" id="my-themes-install-label">

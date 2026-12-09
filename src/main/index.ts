@@ -482,6 +482,9 @@ async function registerThemes(): Promise<void> {
 async function afterThemesRegistered(): Promise<void> {
   // An installed theme with a development release's ID takes its place: the open project is made from it again.
   if (devThemes().length) await controller.themesReloaded();
+  // A project open read-only is checked by the themes there are now (#5060): its checks wait while none is installed,
+  // and the editor is told so when the last one goes, or that they can run once one is back.
+  else if (controller.session?.readOnly) controller.broadcast();
 }
 
 /**
@@ -648,15 +651,25 @@ function devThemes(): string[] {
   devThemeDirs = devPackDirs(process.env, { automated, installedDir: join(app.getPath('userData'), 'packs') });
   if (devThemeDirs.length)
     console.warn(
-      `Development themes are loaded from ${devThemeDirs.join(', ')}: their releases may bring code of their own, and stand in for the themes that ship with SiteOrigin Builder.`
+      `Development themes are loaded from ${devThemeDirs.join(', ')}: their releases may bring code of their own, and stand in for the app’s own releases with their IDs.`
     );
   return devThemeDirs;
+}
+
+/**
+ * Whether this launch leaves out the releases the app was built with (#5060): a test asks for it with
+ * SITEORIGIN_SKIP_BUNDLED_PACKS=1 to start as a fresh install does, with no theme. Only an automated launch honours it,
+ * so a development checkout run by hand always loads the committed releases.
+ */
+function skipBundledPacks(): boolean {
+  return automated && process.env.SITEORIGIN_SKIP_BUNDLED_PACKS === '1';
 }
 
 /** Where this launch reads themes from: the app's own, the development folders it names, and the person's installed ones. */
 function themeRoots() {
   const userData = app.getPath('userData');
-  return packRoots(resourcesDir(), userData, withoutInstalled(devThemes(), join(userData, 'packs')));
+  const roots = packRoots(resourcesDir(), userData, withoutInstalled(devThemes(), join(userData, 'packs')));
+  return skipBundledPacks() ? roots.filter((r) => r.source !== 'bundled') : roots;
 }
 
 /**

@@ -94,19 +94,8 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
   ];
   const { packs, refused, shipped: code, committed: own } = resolvePacks(found);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
-  // A development release of the app's own theme stands in for it for the launch that named its folder, and a release
-  // of it SiteOrigin signed stands in for it once installed.
-  const builtInMissing = !packs.some(
-    (p) =>
-      (p.pack.source === 'bundled' ||
-        ((p.pack.source === 'dev' || (p.pack.source === 'user' && p.pack.firstParty)) && BUNDLED_PACK_IDS.includes(p.pack.id))) &&
-      !p.pack.devOnly
-  );
-  if (builtInMissing) refused.unshift({ dir: roots[0]?.dir ?? '', reason: 'Missing from this installation of SiteOrigin Builder.' });
+  // No theme is needed to run the app (#5060): a fresh install has none, so a theme that is not there is never damage.
   for (const r of refused) console.warn(`Theme pack refused (${r.dir}): ${r.reason}`);
-  // A development checkout has Foundation committed, checked by a script; a person reinstalls instead (StartupFailure.tsx says so).
-  if (builtInMissing)
-    console.warn('Run "npm run build:packs -- --committed" to check the committed Foundation release against resources/packs.lock.json.');
   return {
     catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs },
     packs,

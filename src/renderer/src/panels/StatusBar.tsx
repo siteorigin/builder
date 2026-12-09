@@ -336,7 +336,7 @@ export function StatusBar() {
           <span className="status-sep" aria-hidden="true" />
           <Tooltip
             side="top"
-            state={`Development themes are read from ${devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID. Open App settings › Themes to reload them.`}
+            state={`Development themes are read from ${devThemeDirs.join(', ')}. A release there takes the place of the app’s own release with its ID, never of a theme installed in Settings. Open App settings › Themes to reload them.`}
           >
             <button className="dev-themes" onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
               <Wrench aria-hidden="true" />
