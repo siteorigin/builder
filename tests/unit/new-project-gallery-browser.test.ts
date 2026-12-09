@@ -106,6 +106,7 @@ function entry(
       {
         version: '1.0.0',
         digest: 'd'.repeat(64),
+        size: 1,
         publishedAt: '2026-11-01T00:00:00.000Z',
         offers: {
           defaultKit: kits[0].id,
