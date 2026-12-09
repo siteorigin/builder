@@ -18,6 +18,7 @@ import {
   installedThemeRequirement,
   listThemes,
   registerPacks,
+  releasesKeyOf,
   themeLockEntry,
   themePinProblem
 } from '@catalogue/index';
@@ -303,6 +304,15 @@ describe('starting a project on a theme', () => {
     }
     // Without a choice, a project starts on the default theme.
     expect(createStarterState('blank', 'Plain', false).site.themeId).toBe('foundation');
+  });
+
+  it('names the releases a starter was checked under by ID, version, digest and load order (#5142)', () => {
+    const a = { ...getTheme('foundation'), digest: 'aaa' };
+    const b = { ...getTheme('foundation'), id: 'second', version: '2.0.0', digest: 'bbb' };
+    expect(releasesKeyOf([a, b])).toBe(`foundation@${a.version}#aaa\nsecond@2.0.0#bbb`);
+    // The engine takes the first fitting layout in load order, so the same releases in another order are another set.
+    expect(releasesKeyOf([b, a])).not.toBe(releasesKeyOf([a, b]));
+    expect(releasesKeyOf([{ ...a, digest: 'rebuilt' }, b])).not.toBe(releasesKeyOf([a, b]));
   });
 
   it('says before anything is made when a theme cannot make a starter', () => {

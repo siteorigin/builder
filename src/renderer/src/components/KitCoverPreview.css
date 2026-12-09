@@ -112,6 +112,16 @@
     height: auto;
     max-width: 100%;
   }
+  /* A long page title wraps inside its button rather than pushing a narrow preview sideways. */
+  .segmented.kit-pages button {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 22px;
+    padding-block: 2px;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
   .kit-inspect-bar > .kit-variation {
     flex-wrap: wrap;
   }
@@ -130,6 +140,7 @@
     margin: 0;
   }
   .kit-screen figcaption {
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--text-3);
   }

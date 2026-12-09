@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CircleAlert,
@@ -20,6 +20,7 @@ import type {
   ProgressEvent,
   ProjectTrustSummary,
   SiteDiscovery,
+  StarterRefusal,
   TrustRequest,
   Unpacking,
   WebsiteTools,
@@ -29,13 +30,9 @@ import type {
 import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
-import type { SiteType } from '@catalogue/content';
-import { findTheme, getTheme, listThemes } from '@catalogue/index';
-import { startersFor, starterTakesSamples, type StarterId } from '@catalogue/starter-options';
+import { findTheme, releasesKey } from '@catalogue/index';
+import { starterTakesSamples, type StarterId } from '@catalogue/starter-options';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
-import { showcaseHome, showcasePages } from '@catalogue/showcase';
-import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
-import { installedKitCovers } from '@catalogue/kit-covers';
 import { isImeComposing } from '../lib/ime';
 import type { RedesignRequest } from '../lib/redesign';
 import { endEditingHold, settleEdits } from '../lib/leave';
@@ -44,37 +41,15 @@ import { api, errorText, getState, memoryRelease, setState, toast, useStore } fr
 import { damagedReply, reopenRepaired } from '../lib/damaged-project';
 import { savedAt } from '../lib/versions';
 import { loadEditor } from '../lib/editor-module';
-import { usePackPreview, usePreviewExtent } from './PackPreview';
-import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
-import { siteLookVars } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { DisclosureMark } from './Disclosure';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { importOnceOpen } from '../lib/wordpress-start-pending';
 import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
-import { useProjectThemes } from '../lib/project-themes';
 import { formatBytes } from '../lib/storage';
-import {
-  blankTheme,
-  chosenDesignTheme,
-  designKey,
-  designThemes,
-  filterGallery,
-  galleryDesigns,
-  gallerySiteTypes,
-  type Design,
-  type DesignTheme
-} from '../lib/design-gallery';
-import {
-  DesignGallery,
-  DesignPicture,
-  DesignPreview,
-  DesignSummary,
-  DownloadBlocked,
-  type ChosenDesign,
-  type DesignPick,
-  type DrawStarter
-} from './NewProjectGallery';
+import { designKey, type Design, type DesignTheme } from '../lib/design-gallery';
+import { DesignGallery, DesignPicture, DesignPreview, DesignSummary, DownloadBlocked, scrollingAncestor } from './DesignGallery';
+import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import './ProjectDialogs.css';
 
 /*
@@ -139,258 +114,6 @@ export function PathReadout({ path, pending, id, className = '' }: { path: strin
         ) : null}
       </span>
     </div>
-  );
-}
-
-// ---------- Starting points ----------
-
-type PageSketch = { name: string; sections: Array<SheetSection & { whole?: boolean }> };
-
-/** A starter's pages on this theme: a kit's pages and sections, or the showcase's kinds of component (catalogue/showcase.ts). */
-function starterPages(starter: StarterId, themeId: string): PageSketch[] {
-  if (starter === 'blank') return [{ name: 'Home', sections: [] }];
-  if (starter !== 'showcase') {
-    const theme = getTheme(themeId);
-    const kit = theme.siteKits?.find((k) => k.id === starter);
-    return kit ? kitSheetPages(theme, kit) : [{ name: 'Home', sections: [] }];
-  }
-  const kinds = showcasePages(themeId);
-  return [
-    { name: 'Home', sections: showcaseHome(themeId).map((componentId) => ({ componentId })) },
-    ...kinds.map((k) => ({
-      name: k.title,
-      sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ componentId: c.componentId }))
-    }))
-  ];
-}
-
-/**
- * The site's own colours and type, from the theme it starts with, so the sketch around the thumbnails matches them.
- * The fonts are the theme's stacks: the editor does not load a pack's font files, so each falls back to a face of
- * its own kind (a serif display stays a serif), which keeps a theme's character even on a blank page.
- */
-function siteLook(themeId: string, variationId?: string): CSSProperties {
-  const theme = getTheme(themeId);
-  return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined) as CSSProperties;
-}
-
-/**
- * One section's thumbnail, cropped to where its content ends, as the Insert panel shows it: in the style variation the
- * sheet is drawn in when the theme drew the section in it (#4053), so the page and its sections share one look.
- */
-function SectionShot({
-  themeId,
-  section,
-  variation,
-  whole,
-  onReady
-}: {
-  themeId: string;
-  section: SheetSection;
-  variation?: string;
-  whole?: boolean;
-  onReady: (ready: boolean) => void;
-}) {
-  const file = sheetPreviewFile(getTheme(themeId).previews?.[section.componentId], section, variation);
-  const url = usePackPreview(file ? themeId : undefined, file);
-  // Cropped where its content ends, unless that content is drawn too close to the page colour to be told from it.
-  const measured = usePreviewExtent(file && !whole ? themeId : undefined, file, url);
-  const extent = whole ? 1 : measured;
-  const ready = !file || !!url;
-  useEffect(() => onReady(ready), [ready, onReady]);
-  // A thumbnail taken away while it loads (the sheets of another theme, another kit's pages) is no longer waited for.
-  const report = useRef(onReady);
-  useEffect(() => {
-    report.current = onReady;
-  });
-  useEffect(() => () => report.current(true), []);
-  // Another style's thumbnail is fetched when the style changes: the one shown until then stays while it comes, so
-  // the sheet keeps its height rather than closing up and opening again.
-  const [held, setHeld] = useState<{ url: string; extent: number } | null>(null);
-  useEffect(() => {
-    if (url) setHeld({ url, extent });
-  }, [url, extent]);
-  const shown = url ? { url, extent } : file ? held : null;
-  if (!shown || shown.extent <= 0) return null;
-  return (
-    <div className="sheet-shot" style={{ aspectRatio: `320 / ${Math.max(24, Math.round(200 * shown.extent))}` }}>
-      <img src={shown.url} alt="" draggable={false} />
-    </div>
-  );
-}
-
-/**
- * A page of the site: its header (with the name being typed, as the site's own header has it) and its sections. `at`
- * is its place among the starter's pages, which tells two pages of one title apart.
- */
-function PageSheet({
-  themeId,
-  variation,
-  at,
-  page,
-  nav,
-  siteName,
-  className,
-  onReady
-}: {
-  themeId: string;
-  variation?: string;
-  at: number;
-  page: PageSketch;
-  nav: string[];
-  siteName: string;
-  className: string;
-  onReady: (key: string, ready: boolean) => void;
-}) {
-  return (
-    <div className={`sheet ${className}`}>
-      <div className="sheet-head">
-        <b className="ellipsis">{siteName}</b>
-        <span className="sheet-nav">
-          {nav.map((p, k) => (
-            <span key={`${k}:${p}`} className={p === page.name ? 'here' : undefined}>
-              {p}
-            </span>
-          ))}
-        </span>
-      </div>
-      {page.sections.length ? (
-        <div className="sheet-page">
-          {page.sections.map((s, i) => (
-            <SectionShot
-              key={`${i}:${s.componentId}`}
-              themeId={themeId}
-              section={s}
-              variation={variation}
-              whole={s.whole}
-              onReady={(r) => onReady(`${at}:${i}:${s.componentId}`, r)}
-            />
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="sheet-empty">
-            <span>Your first section</span>
-          </div>
-          <div className="sheet-foot">
-            <span className="ellipsis">
-              © {new Date().getFullYear()} {siteName}
-            </span>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-/**
- * What a starter makes, drawn as its pages in the site's own colours: Home as a tall sheet built from the theme's
- * real section thumbnails in the order the starter builds it, and each other page beside it, showing its top. A
- * blank site is its one empty page, at the same scale.
- */
-function StarterArt({
-  starter,
-  siteName,
-  themeId,
-  variation
-}: {
-  starter: StarterId;
-  siteName: string;
-  themeId: string;
-  variation?: string;
-}) {
-  // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
-  const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
-  const keys = () => pages.flatMap((p, at) => p.sections.map((s, i) => `${at}:${i}:${s.componentId}`));
-  const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
-  const onReady = useRef((key: string, ready: boolean) =>
-    setWaiting((w) => {
-      if (ready === !w.has(key)) return w;
-      const next = new Set(w);
-      if (ready) next.delete(key);
-      else next.add(key);
-      return next;
-    })
-  ).current;
-  const [home, ...rest] = pages;
-  const name = siteName.trim() || 'Your site';
-  const nav = pages.map((p) => p.name);
-  return (
-    <div
-      className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`}
-      aria-hidden="true"
-      data-loading={waiting.size ? '' : undefined}
-      data-theme={themeId}
-      style={siteLook(themeId, variation)}
-    >
-      <PageSheet
-        key={themeId}
-        themeId={themeId}
-        variation={variation}
-        at={0}
-        page={home}
-        nav={nav}
-        siteName={name}
-        className="home"
-        onReady={onReady}
-      />
-      {rest.length > 0 && (
-        <div className="sheet-side">
-          {rest.map((p, k) => (
-            <PageSheet
-              key={`${themeId}:${k + 1}`}
-              themeId={themeId}
-              variation={variation}
-              at={k + 1}
-              page={p}
-              nav={[p.name]}
-              siteName={name}
-              className="side"
-              onReady={onReady}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * A kit starter's covers in style `variation` (none: the kit's own) from the theme's installed release (#4990, #5133);
- * none for the blank site, the showcase or a kit without.
- */
-function starterCovers(themeId: string, starter: StarterId, variation: string | undefined) {
-  const theme = findTheme(themeId);
-  const kit = starter === 'blank' || starter === 'showcase' ? undefined : theme?.siteKits?.find((k) => k.id === starter);
-  return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit, variation) } : null;
-}
-
-/**
- * What a starter makes, as New project pictures it: a site kit by its release's cover of Home in the style it will be
- * made in (#4990, #5133), that style named beside it; the blank site, the showcase and a kit its release drew no covers
- * of in that style by StarterArt.
- */
-function StarterPicture({
-  starter,
-  siteName,
-  themeId,
-  variation
-}: {
-  starter: StarterId;
-  siteName: string;
-  themeId: string;
-  variation?: string;
-}) {
-  const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
-  const covers = starterCovers(themeId, starter, variation);
-  if (!covers || !hasCovers(covers.pages)) return art;
-  return (
-    <KitCoverCard
-      className="starter-art cover"
-      pages={covers.pages}
-      variation={installedVariation(covers.theme, variation)}
-      fallback={art}
-    />
   );
 }
 
@@ -1344,8 +1067,6 @@ export function NewProjectModal({
   design?: ChosenDesign;
 }) {
   const ready = useStore((s) => s.packs.ready);
-  // The editor's code loads while the form is filled in, so the new project shows as soon as it is made.
-  useEffect(() => void loadEditor().catch(() => undefined), []);
   if (ready)
     return <NewProjectForm onClose={onClose} onBack={onBack} redesign={redesign} wordpress={wordpress} website={website} design={design} />;
   return (
@@ -1357,17 +1078,21 @@ export function NewProjectModal({
   );
 }
 
+/** What the gallery says when the design chosen went without a reason of its own (its theme removed, or out of reach). */
+const LOST_DESIGN = 'The design you chose is no longer available. Choose another.';
+
+/**
+ * The starting points main refused as one was being made (#5142), each with the releases it was checked under, kept
+ * while the window is open: New project opened again leaves them out too, while those releases are installed.
+ */
+let starterRefusals: ReadonlyArray<StarterRefusal & { starter: StarterId }> = [];
+
 /** The New project dialog's title when it starts from a WordPress site (#3698), or a website's folder (#4562). */
 const NEW_FROM_WORDPRESS = 'New project from WordPress';
 const NEW_FROM_WEBSITE = 'New project from a website';
 
 /** How long typing pauses before New project checks where the project would go (#4562). */
 const DESTINATION_CHECK_MS = 250;
-
-/** An installed theme's starting point, drawn as New project draws it, for the gallery (NewProjectGallery.tsx). */
-const drawStarter: DrawStarter = (themeId, starter, variation) => (
-  <StarterPicture starter={starter} siteName="" themeId={themeId} variation={variation} />
-);
 
 /**
  * Where setup has got to: the theme downloaded and installed first when it isn't installed yet (its progress, null until
@@ -1382,9 +1107,6 @@ function installDetail(p: ThemeInstallProgress | null): string | undefined {
   if (p.phase === 'installing') return 'Checking and installing the theme.';
   return p.total > 0 ? `${formatBytes(p.received)} of ${formatBytes(p.total)}` : formatBytes(p.received);
 }
-
-/** The starting points the engine refuses, by theme, for the installed themes they were worked out for. */
-let refusedStarters: { packs: unknown; map: Map<string, Set<StarterId>> } | null = null;
 
 /**
  * New project in two steps (#4988): Choose a design, a gallery of every site kit of the installed themes and of those
@@ -1415,90 +1137,50 @@ function NewProjectForm({
   // What the project starts from, which is only read: the project is never made inside it.
   const source = wordpress?.path ?? website?.path;
   const [parent, setParent] = useState('');
-  // Development fixtures are offered only when the app is not packaged; until that is known, none is.
-  const [dev, setDev] = useState(false);
-  useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
-  const { themes: offered, checking: catalogueChecking, retry, revoked } = useProjectThemes();
+  // The gallery's themes, controls and the design opened, as any host of the gallery holds them (#5142). A redesign's
+  // point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
+  // The starting points the engine refused as one was being made (#5142), each with the releases it was checked under:
+  // left out of the gallery while those are what is installed. Any change to them (a rebuild of the same version too)
+  // has it asked afresh, since a starting point can draw on another theme's layouts.
   const packs = useStore((s) => s.packs);
-  // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
-  const noneInstalled = useMemo(() => !listThemes().some((t) => !t.devOnly), [packs]);
-  // A starting point an installed theme cannot make is left out: each is made once, as Create would make it, by the
-  // engine that comes with the editor's code (loading while the gallery shows), so Welcome's launch never evaluates it.
-  // Worked out once for each set of installed themes, so opening New project again doesn't make them all again.
-  const [refused, setRefused] = useState<Map<string, Set<StarterId>> | null>(() =>
-    refusedStarters?.packs === packs ? refusedStarters.map : null
-  );
-  useEffect(() => {
-    if (refusedStarters?.packs === packs) return setRefused(refusedStarters.map);
-    let current = true;
-    void loadEditor()
-      .then(({ starterProblem }) => {
-        const map = new Map<string, Set<StarterId>>();
-        for (const t of listThemes())
-          if (!t.devOnly) map.set(t.id, new Set(startersFor(t.id).flatMap((s) => (starterProblem(s.id, t.id) ? [s.id] : []))));
-        refusedStarters = { packs, map };
-        if (current) setRefused(map);
-      })
-      // Without the editor's code nothing is known to be refused, of any installed theme: a design chosen before the
-      // dialog opened stops waiting.
-      .catch(() => current && setRefused(new Map(listThemes().flatMap((t) => (t.devOnly ? [] : [[t.id, new Set<StarterId>()] as const])))));
-    return () => {
-      current = false;
-    };
-  }, [packs]);
-  // A redesign's point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
-  const themes = useMemo(() => {
-    if (!offered) return [];
-    const all = designThemes(offered.choices, { refused: refused ?? undefined, last: redesign ? openTheme : undefined });
-    const chosen = redesign ? all.find((t) => t.id === redesign.themeId) : undefined;
-    return chosen ? [chosen, ...all.filter((t) => t !== chosen)] : all;
-  }, [offered, refused, redesign, openTheme]);
-  const designs = useMemo(() => galleryDesigns(themes), [themes]);
-  const types = useMemo(() => gallerySiteTypes(designs), [designs]);
-  const [query, setQuery] = useState('');
-  const [chosenType, setType] = useState<SiteType | null>(null);
-  // A kind of site no design is for any more (the catalogue went out of reach) shows them all again.
-  const type = chosenType && types.includes(chosenType) ? chosenType : null;
-  const found = useMemo(() => filterGallery(designs, { type, query }), [designs, type, query]);
-
-  // The step on show, and the starting point opened or chosen: kept by its theme and ID, so it follows the theme as the
-  // themes are loaded again (one the catalogue offered, installed meanwhile, is the same design).
+  const [refusals, setRefusals] = useState(() => starterRefusals);
+  const refused = useMemo(() => {
+    const map = new Map<string, Set<StarterId>>();
+    const now = releasesKey();
+    for (const r of refusals) if (r.releases === now) map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
+    return map;
+  }, [refusals, packs]); // eslint-disable-line react-hooks/exhaustive-deps -- read again whenever the installed themes change
+  const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });
+  const {
+    notice,
+    checking,
+    canDownload,
+    retry,
+    loaded,
+    themes,
+    found,
+    picked,
+    setPicked,
+    pickedNow,
+    arrival,
+    endArrival,
+    unsure,
+    pickedTheme,
+    pickedKit,
+    starterOk,
+    variation,
+    chosenVariation,
+    setVariation
+  } = gallery;
+  // The step on show. Back in the gallery from a design, the card it was opened from, where it was. A design chosen
+  // before the dialog opened (#5141) opens on naming the site.
   const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
-  const [picked, setPicked] = useState<DesignPick | null>(design ? { themeId: design.themeId, starter: design.starter } : null);
-  // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown,
-  // and its Back leaves the dialog for where it was chosen.
-  const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
-  const starterOk = (t: DesignTheme | null, starter: StarterId) =>
-    !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
-  const shownDesign = useMemo(
-    () => (arrival && offered ? chosenDesignTheme(offered.choices, arrival, refused ?? undefined, revoked) : null),
-    [arrival, offered, refused, revoked]
-  );
-  // Whether it can't be told yet if that design is still offered: until the themes are read; for an installed theme,
-  // until the kits the engine refuses of it are known (for the themes installed now, which may be newer than the
-  // answer on hand); for one to download that the catalogue as last verified doesn't offer, kit and all, until its check
-  // answers.
-  // One a saved copy offers is shown at once, its download held until a check finds the catalogue (#5137).
-  const unsure =
-    !!arrival &&
-    (!offered ||
-      (offered.choices.some((c) => c.kind === 'installed' && c.theme.id === arrival.themeId)
-        ? !refused?.has(arrival.themeId)
-        : !starterOk(shownDesign, arrival.starter) && catalogueChecking));
-  const arrived = unsure ? null : shownDesign;
-  const pickedNow = arrival ? arrived : picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
-  const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
   // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
   // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
   const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
-  const downloadBlocked = download && !offered?.canDownload;
-  const [lost, setLost] = useState(false);
-  // The design's style variation; the kit's own until one is chosen.
-  const [variation, setVariation] = useState(design?.variation ?? '');
-  const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
-  const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
+  const downloadBlocked = download && !canDownload;
+  // Why the design chosen went, said in the gallery it went back to; null while there is nothing to say.
+  const [lost, setLost] = useState<string | null>(null);
   const starter: StarterId = picked?.starter ?? 'blank';
   const takesSamples = starter === 'showcase' ? !!pickedTheme && starterTakesSamples('showcase', pickedTheme.id) : !!pickedKit?.samples;
   const [images, setImages] = useState(true);
@@ -1509,7 +1191,6 @@ function NewProjectForm({
   const [tools, setTools] = useState<WebsiteTools | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
-  const [installing, setInstalling] = useState(false);
   const [fetching, setFetching] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -1560,21 +1241,21 @@ function NewProjectForm({
   // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
   // saying so, with the name and folder kept.
   useEffect(() => {
-    if (!picked || view === 'gallery' || stage || !offered || unsure) return;
+    if (!picked || view === 'gallery' || stage || !loaded || unsure) return;
     if (pickedTheme) return;
-    setArrival(null);
+    endArrival();
     setView('gallery');
-    setLost(true);
-  }, [picked, pickedTheme, view, stage, offered, unsure]);
+    setLost((why) => why ?? LOST_DESIGN);
+  }, [picked, pickedTheme, view, stage, loaded, unsure]); // eslint-disable-line react-hooks/exhaustive-deps -- endArrival is a state setter
   // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
   // nowhere, goes to where the step starts, never to an action a held key would press.
   useEffect(() => {
-    if (!retried.current || catalogueChecking) return;
+    if (!retried.current || checking) return;
     retried.current = false;
     const at = document.activeElement;
     if (downloadBlocked || (at && at !== document.body)) return;
     (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
-  }, [downloadBlocked, catalogueChecking, view]);
+  }, [downloadBlocked, checking, view]);
   // A design chosen before the dialog opened waits, on its own step, for the themes to say whether it is still offered.
   const waiting = !!arrival && !pickedTheme;
   const shownStep = waiting ? 'waiting' : view;
@@ -1595,7 +1276,7 @@ function NewProjectForm({
   // card the preview was opened from, where it was.
   useLayoutEffect(() => {
     if (stage) return;
-    const body = formRef.current?.closest<HTMLElement>('.modal-body');
+    const body = scrollingAncestor(formRef.current);
     if (view === 'gallery') {
       const back = returnTo.current;
       returnTo.current = null;
@@ -1609,13 +1290,18 @@ function NewProjectForm({
     if (body) body.scrollTop = 0;
     (view === 'preview' ? headingRef : nameRef).current?.focus();
   }, [shownStep, stage]); // eslint-disable-line react-hooks/exhaustive-deps -- shownStep follows view
+  // The editor's code loads once a design is chosen and named, so the new project shows as soon as it is made; browsing
+  // the gallery never loads it (#5142).
+  useEffect(() => {
+    if (view === 'name') void loadEditor().catch(() => undefined);
+  }, [view]);
   // Back on the form with a problem: the fields it talks about are in view, and focus is on what fixes it: Choose…
   // when only another folder answers it (as Duplicate project does), the name otherwise.
   useEffect(() => {
     if (!problem) return;
     if (problem.about === 'location' || problem.about === 'name') setOptionsOpen(true);
     if (view !== 'name') return;
-    nameRef.current?.closest('.modal-body')?.scrollTo({ top: 0 });
+    scrollingAncestor(nameRef.current)?.scrollTo({ top: 0 });
     requestAnimationFrame(() => (problem.about === 'location' ? chooseRef : nameRef).current?.focus());
   }, [problem]); // eslint-disable-line react-hooks/exhaustive-deps
   // The folder main makes, worked out the same way, so the one shown is the one created.
@@ -1678,8 +1364,8 @@ function NewProjectForm({
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
   // A design that can't be downloaded now is said as it comes, on the step it came on.
   const blockedSaid =
-    downloadBlocked && pickedTheme && offered && view !== 'gallery'
-      ? downloadBlockedText(pickedTheme.name, offered.notice.kind !== 'online' && offered.notice.canRetry)
+    downloadBlocked && pickedTheme && notice && view !== 'gallery'
+      ? downloadBlockedText(pickedTheme.name, notice.kind !== 'online' && notice.canRetry)
       : '';
   const announce =
     !stage || !inProgress
@@ -1698,11 +1384,11 @@ function NewProjectForm({
   );
 
   const openDesign = (d: Design) => {
-    const body = formRef.current?.closest<HTMLElement>('.modal-body');
+    const body = scrollingAncestor(formRef.current);
     returnTo.current = { key: d.key, scroll: body?.scrollTop ?? 0 };
     if (picked?.themeId !== d.theme.id) setVariation('');
     setPicked({ themeId: d.theme.id, starter: d.kit.id });
-    setLost(false);
+    setLost(null);
     setView('preview');
   };
   const openStarter = (theme: DesignTheme | null, starter: 'blank' | 'showcase') => {
@@ -1710,7 +1396,7 @@ function NewProjectForm({
     returnTo.current = null;
     if (picked?.themeId !== theme.id) setVariation('');
     setPicked({ themeId: theme.id, starter });
-    setLost(false);
+    setLost(null);
     setView('preview');
   };
   const backToGallery = () => {
@@ -1720,22 +1406,11 @@ function NewProjectForm({
       if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
     }
     // From here the design is one picked in the gallery, of the release it offers.
-    setArrival(null);
+    endArrival();
     setView('gallery');
   };
   // Back from naming the site: to where a design chosen before the dialog opened was chosen, else to the gallery.
   const back = arrival ? (onBack ?? onClose) : backToGallery;
-  const installFromFile = async () => {
-    setInstalling(true);
-    try {
-      const r = await api.app.installTheme();
-      if (!r.ok && !('canceled' in r && r.canceled)) toast(r.message, 'error');
-    } catch (e) {
-      toast(`The theme could not be installed: ${errorText(e)}`, 'error');
-    } finally {
-      if (live.current) setInstalling(false);
-    }
-  };
 
   const create = async () => {
     if (attempt.current) return;
@@ -1748,6 +1423,7 @@ function NewProjectForm({
     }
     if (!canCreate || !pickedNow || !picked) return;
     const theme = pickedNow;
+    const made = picked.starter;
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     attempt.current = id;
     setProblem(null);
@@ -1837,6 +1513,19 @@ function NewProjectForm({
     if (r.step === 'project' && r.message === undefined) return onClose();
     // Anything else is explained here, with the form as it was, to fix and try again. A theme installed on the way stays.
     const kept = r.step === 'project' && r.installed ? ` The ${r.installed.name} theme stays installed.` : '';
+    // A starting point the engine can't make on its theme (#5142), checked as it was about to be made and never while
+    // browsing: back to the gallery, which leaves it out from then on and says why. The name and folder stay.
+    if (r.step === 'project' && r.starterRefused && r.message) {
+      const by = r.starterRefused;
+      starterRefusals = [...starterRefusals, { ...by, starter: made }];
+      setRefusals(starterRefusals);
+      setLost(r.message + kept);
+      setStage(null);
+      setFetching(null);
+      endArrival();
+      setView('gallery');
+      return;
+    }
     const told: Problem =
       r.step === 'theme'
         ? r.canceled
@@ -1897,7 +1586,7 @@ function NewProjectForm({
               theme={pickedTheme}
               starter={starter}
               variation={chosenVariation || pickedKit?.variation || undefined}
-              draw={(themeId, s, v) => <StarterPicture starter={s} siteName={name} themeId={themeId} variation={v} />}
+              siteName={name}
               open
             />
           ) : null}
@@ -1960,10 +1649,10 @@ function NewProjectForm({
   }
 
   const blockedNote =
-    downloadBlocked && pickedTheme && offered ? (
+    downloadBlocked && pickedTheme && notice ? (
       <DownloadBlocked
         theme={pickedTheme.name}
-        notice={offered.notice}
+        notice={notice}
         onRetry={() => {
           retried.current = true;
           retry();
@@ -2018,8 +1707,7 @@ function NewProjectForm({
     );
 
   if (view === 'gallery' || !pickedTheme || !picked) {
-    const blankFrom = blankTheme(themes, redesign ? openTheme : undefined);
-    const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
+    const { blankFrom, showcaseFrom } = gallery;
     return (
       <Modal
         title={title}
@@ -2038,26 +1726,25 @@ function NewProjectForm({
           {lost && (
             <div className="scope-note info" role="status">
               <Info aria-hidden="true" />
-              <span>The design you chose is no longer available. Choose another.</span>
+              <span>{lost}</span>
             </div>
           )}
           <DesignGallery
-            designs={designs}
+            designs={gallery.designs}
             found={found}
-            types={types}
-            type={type}
-            onType={setType}
-            query={query}
-            onQuery={setQuery}
-            notice={offered?.notice ?? null}
-            onRetry={retry}
-            onInstallFile={() => void installFromFile()}
-            installing={installing}
-            noneInstalled={noneInstalled}
+            types={gallery.types}
+            type={gallery.type}
+            onType={gallery.setType}
+            query={gallery.query}
+            onQuery={gallery.setQuery}
+            notice={notice}
+            onRetry={gallery.retry}
+            onInstallFile={() => void gallery.installFromFile()}
+            installing={gallery.installing}
+            noneInstalled={gallery.noneInstalled}
             onOpen={openDesign}
             onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
             onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
-            draw={drawStarter}
             searchRef={searchRef}
           />
         </div>
@@ -2106,7 +1793,6 @@ function NewProjectForm({
               setVariation('');
               setPicked({ themeId, starter: generic });
             }}
-            draw={drawStarter}
             headingRef={headingRef}
             blocked={blockedNote}
           />
@@ -2176,13 +1862,7 @@ function NewProjectForm({
       {status}
       {startsFrom}
       <div className="new-project-form" data-step="name" ref={formRef}>
-        <DesignSummary
-          theme={pickedTheme}
-          starter={picked.starter}
-          variation={chosenVariation}
-          draw={drawStarter}
-          onChange={backToGallery}
-        />
+        <DesignSummary theme={pickedTheme} starter={picked.starter} variation={chosenVariation} onChange={backToGallery} />
         <div className="np-naming">
           <Field label="Project name" controlId="new-project-name" hint="Saved on this computer. You can change it at any time.">
             <input

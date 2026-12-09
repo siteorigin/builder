@@ -14,7 +14,7 @@ import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import type { PackageSpot, PackageUsage, SavedVersionPage, SiteDiscovery, WebsiteStart, WordPressStart } from '@shared/api';
+import type { PackageSpot, PackageUsage, SavedVersionPage, SiteDiscovery, StarterRefusal, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
+import { findTheme, listThemes, packsGeneration, releasesKey, themePinProblem } from '@catalogue/index';
 import { downloadablePin } from '../packs/missing-theme';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -887,8 +887,27 @@ async function insideSource(dir: string, source: string): Promise<string | null>
 /** The new project's folder was found taken: told as written, never mistaken for another failure by its wording. */
 class FolderTakenError extends Error {}
 
-/** A new project's theme or starting point that is no longer there once the themes are held (#4991): said as it is. */
-class StarterGoneError extends Error {}
+/**
+ * A new project's theme or starting point that is no longer there once the themes are held (#4991): said as it is.
+ * `refusedBy`: the theme that can't make it, under the releases held, when the theme itself is still there (#5142).
+ */
+class StarterGoneError extends Error {
+  constructor(
+    message: string,
+    readonly refusedBy: StarterRefusal | null
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * A starting point's refusal by the theme it was checked against (the theme asked for, or the default as
+ * `starterProblem` takes it), under the releases installed now. Null when there is no such theme.
+ */
+function checkedRelease(themeId: string | undefined): StarterRefusal | null {
+  const theme = themeId === undefined ? (listThemes().find((t) => !t.devOnly) ?? listThemes()[0]) : findTheme(themeId);
+  return theme ? { themeId: theme.id, releases: releasesKey() } : null;
+}
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
 const TOOLS_FAILED =
@@ -1337,7 +1356,13 @@ export class ProjectLifecycle {
         message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`
       };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
-    if (themeProblem) return { ok: false, message: themeProblem };
+    // A starting point an installed theme can't make is marked with the release that refused it, so New project leaves
+    // it out of its gallery while that release is installed (#5142); a theme that isn't installed is not the starting
+    // point's doing.
+    if (themeProblem) {
+      const refusedBy = checkedRelease(opts.themeId);
+      return { ok: false, message: themeProblem, ...(refusedBy ? { starterRefused: refusedBy } : {}) };
+    }
     // The themes the check above read: changed by the time they are held (below), they are checked again.
     const checkedThemes = packsGeneration();
     const { folder, fallback } = projectFolder(name);
@@ -1467,7 +1492,7 @@ export class ProjectLifecycle {
       // in for by the default theme.
       if (packsGeneration() !== checkedThemes) {
         const gone = starterProblem(opts.starter, opts.themeId);
-        if (gone) throw new StarterGoneError(gone);
+        if (gone) throw new StarterGoneError(gone, checkedRelease(opts.themeId));
       }
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
@@ -1713,7 +1738,10 @@ export class ProjectLifecycle {
         message: msg === 'Canceled' ? 'Project creation was canceled.' : 'The project could not be created.',
         detail: msg
       });
-      return msg ? { ok: false, message: msg } : { ok: false };
+      // A release that replaced the theme meanwhile and can't make this starting point refuses it as the first check
+      // would have, named as it was when held (#5142); a theme removed meanwhile is not the starting point's doing.
+      const refusedBy = e instanceof StarterGoneError ? e.refusedBy : null;
+      return msg ? { ok: false, message: msg, ...(refusedBy ? { starterRefused: refusedBy } : {}) } : { ok: false };
     }
   }
 

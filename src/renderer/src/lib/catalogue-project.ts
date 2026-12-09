@@ -21,7 +21,7 @@ import type {
   ThemeInstallProgress,
   ThemeInstallResult
 } from '@catalogue/theme-catalogue';
-import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
+import type { CreateProjectOptions, ProgressEvent, StarterRefusal } from '@shared/api';
 
 /** A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install. */
 export type ProjectThemeChoice =
@@ -155,12 +155,13 @@ export interface InstalledTheme {
  *   release can make (`choice`), or it was canceled before it went in place;
  * - `step: 'project'`: the theme is there (`installed` when this flow installed it, which stays), and the project was
  *   refused, failed or was canceled, as projects.create answered: `message` is its own (none: the author chose to keep
- *   editing the project open). Canceled, nothing of the project is left.
+ *   editing the project open), and `starterRefused` marks a starting point the engine can't make on the theme (#5142).
+ *   Canceled, nothing of the project is left.
  */
 export type CatalogueProjectResult =
   | { ok: true; workspaceKey?: string; installed: InstalledTheme | null }
   | { ok: false; step: 'theme'; canceled?: true; reason?: ThemeInstallFailure | 'choice'; message: string }
-  | { ok: false; step: 'project'; canceled?: true; message?: string; installed: InstalledTheme | null };
+  | { ok: false; step: 'project'; canceled?: true; message?: string; starterRefused?: StarterRefusal; installed: InstalledTheme | null };
 
 /** What the flow needs of the API. */
 export interface CatalogueProjectApi {
@@ -175,7 +176,7 @@ export interface CatalogueProjectApi {
     cancelCatalogueThemeInstall(requestId: string): Promise<void>;
   };
   projects: {
-    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string; starterRefused?: StarterRefusal }>;
     cancelCreate(attempt?: string): Promise<void>;
   };
   on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
@@ -343,7 +344,10 @@ export function createFromCatalogue(
           attempt: id
         });
       }
-    ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
+    ).catch((e: unknown): Awaited<ReturnType<typeof api.projects.create>> => ({
+      ok: false,
+      message: `The project could not be created: ${errorText(e)}`
+    }));
     if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
     // Canceled is what the creation answers when it was: a refusal of its own, or Keep editing, stays what it was even
     // when a Cancel was asked for meanwhile.
@@ -352,6 +356,7 @@ export function createFromCatalogue(
       step: 'project',
       ...(r.message !== undefined && CANCELED_ANSWER.test(r.message) ? { canceled: true as const } : {}),
       ...(r.message !== undefined ? { message: r.message } : {}),
+      ...(r.starterRefused ? { starterRefused: r.starterRefused } : {}),
       installed
     };
   };

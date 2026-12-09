@@ -1,0 +1,387 @@
+/**
+ * The design gallery and its preview outside New project (#5142), in a real browser with their own styles only: held
+ * by useDesignGallery in a full-window pane with no dialog around them, the cards fill each row at any width with
+ * pictures that grow with them, the preview puts what a design includes beside its pictures or, when narrow, under
+ * them, and nothing of it asks for the editor's code.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getTheme } from '@catalogue/index';
+import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://design-gallery.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/**
+ * A full-window host of the gallery, as a view of its own would be: the gallery, and a design's preview in its place
+ * once a card (or the blank site) is opened, with Back to the gallery.
+ */
+const ENTRY = [
+  "import { createElement as h, useRef, useState } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  `import { DesignGallery, DesignPreview, scrollingAncestor } from ${renderer('components/DesignGallery')};`,
+  `import { useDesignGallery } from ${renderer('lib/design-gallery-state')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'registerPacks(window.__packs);',
+  "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
+  'window.__scrollingAncestor = scrollingAncestor;',
+  'function Host() {',
+  '  const g = useDesignGallery();',
+  '  const searchRef = useRef(null);',
+  '  const headingRef = useRef(null);',
+  '  const [open, setOpen] = useState(false);',
+  '  if (open && g.pickedTheme && g.picked) {',
+  '    const theme = g.pickedTheme;',
+  '    const starter = g.picked.starter;',
+  "    return h('main', { className: 'host' },",
+  "      h('button', { type: 'button', className: 'btn', onClick: () => setOpen(false) }, 'Back to designs'),",
+  '      h(DesignPreview, {',
+  '        theme, starter, variation: g.chosenVariation, onVariation: g.setVariation,',
+  '        onStarter: (s) => g.choose(theme.id, s),',
+  "        starterThemes: starter === 'blank' ? g.themes.filter((t) => t.blank) : [],",
+  '        onTheme: (id) => g.choose(id, starter), headingRef',
+  '      }));',
+  '  }',
+  "  return h('main', { className: 'host' }, h(DesignGallery, {",
+  '    designs: g.designs, found: g.found, types: g.types, type: g.type, onType: g.setType, query: g.query, onQuery: g.setQuery,',
+  '    notice: g.notice, onRetry: g.retry, onInstallFile: () => void g.installFromFile(), installing: g.installing,',
+  '    noneInstalled: g.noneInstalled, searchRef,',
+  '    onOpen: (d) => { g.choose(d.theme.id, d.kit.id); setOpen(true); },',
+  "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined",
+  '  }));',
+  '}',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
+].join('\n');
+
+/** The preload bridge: what the gallery asks for, answered from `window.__*`; anything else answers nothing. */
+const BRIDGE = `
+  window.__calls = [];
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  const answer = (path, args) => {
+    switch (path) {
+      case 'app.info': return { dev: false };
+      case 'app.themeCatalogue': return window.__view;
+      case 'app.checkThemeCatalogue': return window.__view;
+      case 'app.packPreview': return picture(args[1]);
+      case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+      default: return null;
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') return () => {};
+      window.__calls.push([path, ...args]);
+      return Promise.resolve(answer(path, args));
+    }
+  });
+  window.builder = any('');
+`;
+
+/** The gallery's own styles and the app's base, without New project's dialog styles: none of them is needed. */
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/KitCoverPreview.css',
+  'src/renderer/src/components/StarterPicture.css',
+  'src/renderer/src/components/DesignGallery.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
+const HOST_CSS =
+  'html, body, #root { height: 100%; margin: 0; } .host { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px; }';
+
+const HASH = (n: number) => n.toString(16).padStart(64, '0');
+
+const HARBOR: ThemeCatalogueEntry = {
+  id: 'harbor',
+  name: 'Harbor',
+  description: 'The Harbor theme.',
+  author: 'SiteOrigin',
+  license: 'GPL-3.0-or-later',
+  tags: [],
+  installed: { state: 'not-installed' },
+  releases: [
+    {
+      version: '1.0.0',
+      digest: 'd'.repeat(64),
+      size: 1,
+      publishedAt: '2026-11-01T00:00:00.000Z',
+      offers: {
+        defaultKit: 'cafe',
+        fonts: [],
+        styleVariations: [{ id: 'night', name: 'Night', swatches: ['#101010', '#fafafa'] }],
+        siteKits: [
+          { id: 'cafe', name: 'Café', types: ['hospitality'] as const, tags: ['coffee', 'bakery'] },
+          { id: 'gallery', name: 'Gallery', types: ['portfolio'] as const, tags: [] }
+        ].map((k) => ({
+          id: k.id,
+          name: k.name,
+          description: `${k.name}, on Harbor.`,
+          siteTypes: [...k.types],
+          tags: k.tags,
+          // A page title with nowhere to break, which a narrow preview must still fit.
+          pages: [
+            { key: 'home', title: 'Home' },
+            { key: 'menu', title: 'Menu' },
+            { key: 'events', title: 'Privatediningandeventsenquiriesforgroupsoftwelveormore' }
+          ],
+          home: 'home',
+          samplePictures: true
+        })),
+        covers: (['home', 'menu', 'events'] as const).flatMap((page, p) =>
+          (['desktop', 'phone'] as const).map((viewport, v) => ({
+            kit: 'cafe',
+            page,
+            viewport,
+            width: viewport === 'desktop' ? 1440 : 390,
+            height: viewport === 'desktop' ? 900 : 844,
+            alt: `Café ${page} on a ${viewport}`,
+            url: `https://example.test/harbor/${page}-${viewport}.webp`,
+            sha256: HASH(10 + p * 2 + v + 1),
+            size: 1
+          }))
+        )
+      }
+    }
+  ]
+};
+
+const VIEW = {
+  state: 'fresh',
+  checkedAt: '2026-12-01T00:00:00.000Z',
+  index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
+  themes: [HARBOR],
+  revoked: [],
+  canCheck: false
+} as unknown as ThemeCatalogueView;
+
+/** Every module id the bundle asked for, so the test can tell whether the editor's code was ever reached. */
+const resolved: string[] = [];
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'design-gallery',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them). The editor's code is not stubbed: the gallery must not need it.
+        resolveId: (id, importer) => {
+          resolved.push(id);
+          return id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null;
+        },
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The design gallery did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('The design gallery outside New project (#5142)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+  const foundation = getTheme('foundation');
+  const kitNames = foundation.siteKits!.map((k) => k.name);
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  async function open(width: number, height = 800) {
+    context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const setup = `window.__view = ${json(VIEW)};`;
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}\n${HOST_CSS}</style><body><div id="root"></div><script>${setup}${BRIDGE}window.__packs = ${json([foundation])};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await expect.poll(cards).toHaveLength(kitNames.length + 2);
+  }
+
+  // Page code goes in as strings: this file is type-checked without the DOM lib.
+  const cards = () => page.locator('.design-card strong').allInnerTexts();
+  type Layout = {
+    dialogs: number;
+    sideways: boolean;
+    pane: number;
+    grid: number;
+    columns: number;
+    rowEnd: number;
+    cards: Array<{ inner: number; art: number }>;
+    scroller: boolean;
+  };
+  const layout = () =>
+    page.evaluate<Layout>(`(() => {
+      const host = document.querySelector('.host');
+      const grid = document.querySelector('.design-grid');
+      const all = [...grid.querySelectorAll('.design-card')];
+      const top = Math.round(all[0].getBoundingClientRect().top);
+      const row = all.filter((c) => Math.round(c.getBoundingClientRect().top) === top);
+      const pad = parseFloat(getComputedStyle(host).paddingLeft) + parseFloat(getComputedStyle(host).paddingRight);
+      return {
+        dialogs: document.querySelectorAll('.modal, .modal-body, [role="dialog"]').length,
+        sideways: host.scrollWidth > host.clientWidth || document.documentElement.scrollWidth > window.innerWidth,
+        pane: host.clientWidth - pad,
+        grid: grid.getBoundingClientRect().width,
+        columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        rowEnd: row.at(-1).getBoundingClientRect().right - grid.getBoundingClientRect().right,
+        cards: all.map((c) => ({ inner: c.clientWidth, art: c.firstElementChild.getBoundingClientRect().height })),
+        scroller: window.__scrollingAncestor(grid) === host
+      };
+    })()`);
+
+  it('fills a full window’s rows with cards whose pictures grow with them, with no dialog and no editor', async () => {
+    await open(1280);
+    const l = await layout();
+    expect(l.dialogs).toBe(0);
+    expect(l.sideways).toBe(false);
+    // The grid takes the pane's width, and a full row reaches its far edge.
+    expect(Math.abs(l.grid - l.pane)).toBeLessThanOrEqual(1);
+    expect(l.columns).toBeGreaterThanOrEqual(5);
+    expect(Math.abs(l.rowEnd)).toBeLessThanOrEqual(1);
+    // Wider than New project's cards, so taller pictures, in the cards' proportion.
+    for (const c of l.cards) {
+      expect(c.inner).toBeGreaterThan(220);
+      expect(c.art).toBeGreaterThan(150);
+      expect(Math.abs(c.art - c.inner * 0.683)).toBeLessThanOrEqual(1);
+    }
+    // What scrolls the gallery is the pane it sits in, found without a dialog.
+    expect(l.scroller).toBe(true);
+    // Placed straight in the page, the page scrolls it, through a body handed on to the page or not.
+    const scrollers = await page.evaluate<string[]>(`(() => {
+      const host = document.querySelector('.host');
+      const grid = document.querySelector('.design-grid');
+      const root = document.documentElement;
+      const name = (el) => (el === document.body ? 'body' : el === document.scrollingElement ? 'page' : el === host ? 'host' : '?');
+      const seen = [];
+      host.style.overflow = 'visible';
+      document.body.style.overflow = 'auto';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowX = 'clip';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowX = '';
+      root.style.overflowY = 'clip';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowY = '';
+      document.body.style.overflow = '';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      host.style.overflow = '';
+      return seen;
+    })()`);
+    expect(scrollers).toEqual(['page', 'body', 'body', 'page']);
+    // The editor's code was never part of it.
+    expect(resolved.filter((id) => /editor-module|editor-entry/.test(id))).toEqual([]);
+  });
+
+  it('gives a narrow window one card a row, as wide as the pane, without a sideways scroll', async () => {
+    await open(380);
+    const l = await layout();
+    expect(l.sideways).toBe(false);
+    expect(l.columns).toBe(1);
+    expect(Math.abs(l.grid - l.pane)).toBeLessThanOrEqual(1);
+    for (const c of l.cards) expect(Math.abs(c.art - Math.max(150, c.inner * 0.683))).toBeLessThanOrEqual(1);
+    // A pane narrower than a card's least width: the card narrows with it rather than running past it.
+    await page.evaluate(`document.querySelector('.host').style.width = '200px'`);
+    const tight = await layout();
+    expect(tight.pane).toBeLessThan(200);
+    expect(tight.grid).toBeLessThanOrEqual(tight.pane + 1);
+    expect(Math.abs(tight.rowEnd)).toBeLessThanOrEqual(1);
+    for (const c of tight.cards) expect(c.inner).toBeLessThanOrEqual(tight.pane);
+  });
+
+  it('searches and filters, and previews a design beside or, when narrow, above what it includes', async () => {
+    await open(1280);
+    const search = page.getByRole('searchbox', { name: 'Search designs' });
+    await search.fill('bakery');
+    await expect.poll(cards).toEqual(['Café']);
+    await search.fill('');
+    await page.getByRole('group', { name: 'Kind of site' }).getByRole('button', { name: 'Portfolio and creative work' }).click();
+    const portfolios = foundation.siteKits!.filter((k) => k.siteTypes?.includes('portfolio')).map((k) => k.name);
+    await expect.poll(async () => (await cards()).sort()).toEqual([...portfolios, 'Gallery'].sort());
+    // Searched within the kind of site: the theme's name finds its portfolio kit and not its café.
+    await search.fill('harbor');
+    await expect.poll(cards).toEqual(['Gallery']);
+    await search.fill('');
+    await page.getByRole('group', { name: 'Kind of site' }).getByRole('button', { name: 'All designs' }).click();
+    await page.locator('.design-grid').getByRole('button', { name: 'Café', exact: true }).click();
+    await page.getByRole('heading', { name: 'Café' }).waitFor();
+    const sides = () =>
+      page.evaluate<{ beside: boolean; below: boolean; sideways: boolean }>(`(() => {
+        const shots = document.querySelector('.np-preview-shots').getBoundingClientRect();
+        const side = document.querySelector('.np-preview-side').getBoundingClientRect();
+        const host = document.querySelector('.host');
+        return { beside: side.left >= shots.right, below: side.top >= shots.bottom, sideways: host.scrollWidth > host.clientWidth };
+      })()`);
+    expect(await sides()).toEqual({ beside: true, below: false, sideways: false });
+    // The preview answers the room its host gives it, not the window's: a narrow pane in a wide window stacks it.
+    await page.evaluate(`document.querySelector('.host').style.width = '380px'`);
+    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
+    // The long page title wraps in its button and in its captions.
+    await page
+      .getByRole('group', { name: 'Café pages' })
+      .getByRole('button', { name: 'Privatediningandeventsenquiriesforgroupsoftwelveormore' })
+      .click();
+    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
+    await page.evaluate(`document.querySelector('.host').style.width = ''`);
+    await page.setViewportSize({ width: 380, height: 800 });
+    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
+    // In a host that lays its children out in a row, the preview still takes the room beside them.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(`document.querySelector('.host').style.display = 'flex'`);
+    const row = await page.evaluate<{ preview: number; host: number }>(
+      `({ preview: document.querySelector('.np-preview').getBoundingClientRect().width, host: document.querySelector('.host').clientWidth })`
+    );
+    expect(row.preview).toBeGreaterThan(row.host / 2);
+    await page.evaluate(`document.querySelector('.host').style.display = ''`);
+    // A drawn starter's picture follows the room the preview gives it, never shorter than New project's 300px.
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Start from a blank site' }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    const art = await page.evaluate<{ width: number; height: number }>(`(() => {
+      const shots = document.querySelector('.np-preview-shots');
+      return { width: shots.clientWidth, height: shots.firstElementChild.getBoundingClientRect().height };
+    })()`);
+    expect(art.height).toBeGreaterThan(300);
+    expect(Math.abs(art.height - art.width * 0.44)).toBeLessThanOrEqual(1);
+    // Browsing asked nothing of the editor or of setup.
+    const asked = await page.evaluate<string[]>(`window.__calls.map((c) => c[0])`);
+    expect(asked.filter((p) => /^projects\./.test(p))).toEqual([]);
+  });
+});

@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
 import { SECOND_THEME_ID, registerSecondTheme } from './second-theme';
 import { restorePacks } from './fixtures/packs';
-import { listThemes, registerPacks } from '@catalogue/index';
+import { listThemes, registerPacks, releasesKey } from '@catalogue/index';
 import { partOf } from './controller-parts';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
@@ -1174,6 +1174,36 @@ describe('the theme a new project starts with (#390)', () => {
         message: `The theme "${SECOND_THEME_ID}" is not installed. Choose another theme.`
       });
       expect(readdirSync(removedFrom)).toEqual([]);
+    } finally {
+      await restorePacks();
+    }
+
+    // Replaced after the checks by a release that no longer makes the kit (#5142): refused as the starting point's own,
+    // named with the releases held, so New project leaves it out while those are installed, and nothing is made.
+    const replacedIn = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-theme-')));
+    dirs.push(replacedIn);
+    const checkedUnder = releasesKey();
+    let heldUnder = '';
+    vi.spyOn(themeHolds, 'hold').mockImplementationOnce(async () => {
+      registerPacks(
+        listThemes().map((t) =>
+          t.id === 'foundation'
+            ? { ...t, version: '99.0.0-no-business', digest: 'no-business', siteKits: t.siteKits?.filter((k) => k.id !== 'business') }
+            : t
+        )
+      );
+      heldUnder = releasesKey();
+      return hold();
+    });
+    try {
+      expect(await c.create({ ...opts(replacedIn), themeId: 'foundation' })).toEqual({
+        ok: false,
+        message: expect.stringMatching(/no starting point "business"/),
+        starterRefused: { themeId: 'foundation', releases: heldUnder }
+      });
+      expect(heldUnder).toContain('foundation@99.0.0-no-business#no-business');
+      expect(heldUnder).not.toBe(checkedUnder);
+      expect(readdirSync(replacedIn)).toEqual([]);
     } finally {
       await restorePacks();
     }
