@@ -31,11 +31,10 @@ const ENTRY = [
   // The themes this app has loaded, as `packs:changed` registers them, and the join's host naming its releases.
   '  themes: (packs, refused = []) => flushSync(() => { registerPacks(packs); useStore.setState({ packs: { ready: true, refused, userDir: "", devDirs: [] } }); }),',
   // Each release named vouches for a section of its theme.
-  '  join: (joinId, releases, hash = "h") => flushSync(() => { const ids = Object.keys(releases); noteHostReleases(joinId, { releases, shipped: Object.fromEntries(ids.map((id) => [id + ".hero", hash])), state: { components: Object.fromEntries(ids.map((id) => [id + ".hero", { provenance: { pack: id } }])) } }); }),',
+  '  join: (joinId, releases) => flushSync(() => { const ids = Object.keys(releases); noteHostReleases(joinId, { releases, shipped: Object.fromEntries(ids.map((id) => [id + ".hero", "h"])), state: { components: Object.fromEntries(ids.map((id) => [id + ".hero", { provenance: { pack: id } }])) } }); }),',
   // Made a viewer (lib/remote-session.ts unread), and the join ended (end).
-  // Too large to name them (smallerSnapshots), it still vouches for the sections.
-  // `added`: sections the host vouches for that it did not as it last named its releases.
-  '  trimmed: (joinId, ids, hash = "h", added = []) => flushSync(() => noteHostReleases(joinId, { shipped: Object.fromEntries([...ids.map((id) => [id + ".hero", hash]), ...added.map((s) => [s, "n"])]), state: { components: Object.fromEntries([...ids.map((id) => [id + ".hero", { provenance: { pack: id } }]), ...added.map((s) => [s, { provenance: { pack: s.split(".")[0] } }])]) } })),',
+  // Too large to carry the hashes (smallerSnapshots), it vouches for nothing, and names no release.
+  '  trimmed: (joinId) => flushSync(() => noteHostReleases(joinId, { state: { components: { "studio.hero": { provenance: { pack: "studio" } } } } })),',
   '  unread: (joinId) => flushSync(() => noteHostReleases(joinId, null)),',
   '  end: () => flushSync(() => forgetHostReleases()),',
   '  read: () => { const s = useStore.getState(); return { hostThemes: s.hostThemes, install: s.hostThemeInstall, toasts: s.toasts.map((t) => ({ text: t.text, kind: t.kind })) }; },',
@@ -385,21 +384,14 @@ describe.skipIf(!browserInstalled)('the host’s theme offered to a live session
     await expect.poll(() => win('cancels')).toEqual([first.requestId]);
     await expect.poll(() => so('read')).toMatchObject({ install: null, toasts: [] });
     await expect.poll(title).toBe('Install Studio 1.3.0?');
-    // A snapshot too large to name the releases changes nothing: the host still vouches for the sections.
+    // The project sent again as it was changes nothing.
     await page.getByRole('button', { name: 'Install' }).click();
-    await so('trimmed', 'j1', ['studio']);
+    await so('join', 'j1', { studio: { ...STUDIO, version: '1.3.0', digest: 'c'.repeat(64) } });
     await page.waitForTimeout(50);
     expect(await win('cancels')).toEqual([first.requestId]);
     expect(await title()).toBe('Install Studio 1.3.0?');
-    // Nor does a section of the theme added since, or a full snapshot naming the same release after the sections changed.
-    await so('trimmed', 'j1', ['studio'], 'h', ['studio.split']);
-    await so('join', 'j1', { studio: { ...STUDIO, version: '1.3.0', digest: 'c'.repeat(64) } }, 'h3');
-    await so('trimmed', 'j1', ['studio'], 'h3');
-    await page.waitForTimeout(50);
-    expect(await win('cancels')).toEqual([first.requestId]);
-    expect(await title()).toBe('Install Studio 1.3.0?');
-    // Trimmed after the host's sections of the theme changed, the release named before may no longer be theirs: it goes.
-    await so('trimmed', 'j1', ['studio'], 'h2');
+    // Too large to carry the hashes, the snapshot vouches for none of the theme's sections: the offer, and its install, go.
+    await so('trimmed', 'j1');
     await expect.poll(() => win<string[]>('cancels').then((c) => c.length)).toBe(2);
     await expect.poll(() => card().count()).toBe(0);
     // Made a viewer, the release is no longer the guest's to get: the install goes.

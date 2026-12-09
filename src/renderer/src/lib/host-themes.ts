@@ -50,33 +50,13 @@ const sameReleases = (a: Readonly<Record<string, LiveThemeRelease>>, b: Readonly
 export function noteHostReleases(joinId: string, live: LiveProjectSnapshot | null): void {
   const was = getState().hostThemes;
   const kept = was?.joinId === joinId ? was : null;
-  let named = live;
-  if (live?.shipped && !live.releases && kept) {
-    // A snapshot too large to name the releases still vouches for the sections (smallerSnapshots): a release named last
-    // stands while a section of its theme vouched for then is still as it was, and none of them changed, so an offer,
-    // and its install, outlast it. A theme whose sections changed may come from another release now; a section added
-    // since says nothing either way.
-    const before = namedWith?.joinId === joinId ? namedWith.shipped : {};
-    const same = new Set<string>();
-    const changed = new Set<string>();
-    for (const [id, hash] of Object.entries(live.shipped)) {
-      const pack = live.state.components[id]?.provenance?.pack;
-      if (pack && Object.hasOwn(before, id)) (before[id] === hash ? same : changed).add(pack);
-    }
-    const stands = ([id]: [string, LiveThemeRelease]) => same.has(id) && !changed.has(id);
-    named = { ...live, releases: Object.fromEntries(Object.entries(kept.releases).filter(stands)) };
-  } else namedWith = live ? { joinId, shipped: live.shipped ?? {} } : null;
-  const releases = named ? vouchedReleases(named) : {};
+  const releases = live ? vouchedReleases(live) : {};
   if (kept && sameReleases(kept.releases, releases)) return;
   setState({ hostThemes: { joinId, releases, declined: kept?.declined ?? [], problems: kept?.problems ?? {} } });
 }
 
-/** The hashes the host vouched for as it last named its releases, for a snapshot too large to name them (noteHostReleases). */
-let namedWith: { joinId: string; shipped: Readonly<Record<string, string>> } | null = null;
-
 /** The join ended: nothing of its host's themes is offered, and an install of one under way is canceled. */
 export function forgetHostReleases(): void {
-  namedWith = null;
   if (getState().hostThemes) setState({ hostThemes: null });
 }
 

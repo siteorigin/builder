@@ -141,10 +141,9 @@ describe('the host names the releases it vouches for (#4995)', () => {
     const studio = await installed(studioRelease());
     const sent = await withCatalogue([...committed(), studio], () => sentOf(hostProject()));
     expect(Object.keys(sent.releases ?? {}).sort()).toEqual(['foundation', 'studio']);
-    // Without the findings, then without the releases (a guest that has them keeps the sections' code), then both.
+    // Without the findings, then without the hashes and the releases together: never one without the other.
     const fields = (s: LiveProjectSnapshot) => ['diagnostics', 'releases', 'shipped'].filter((k) => k in s);
-    expect(smallerSnapshots(sent).map(fields)).toEqual([['releases', 'shipped'], ['shipped'], []]);
-    expect(smallerSnapshots(sent)[1].shipped).toEqual(sent.shipped);
+    expect(smallerSnapshots(sent).map(fields)).toEqual([['releases', 'shipped'], []]);
     // A host with nothing to vouch for names nothing.
     const plain = liveSnapshot(
       {

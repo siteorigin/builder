@@ -282,17 +282,14 @@ export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSn
 
 /**
  * Smaller snapshots to send in turn when the whole one would not fit, even in parts: without the findings, then without
- * the releases the host names (#4995), then without the sections the host vouches for too (#2184), which leaves a copy
+ * the sections the host vouches for too (#2184) and the releases it names for them (#4995), which leaves a copy
  * editor's words in them to the host alone, but the documents shared.
  */
 export function smallerSnapshots(snapshot: LiveProjectSnapshot): LiveProjectSnapshot[] {
   const out: LiveProjectSnapshot[] = [];
   if (snapshot.diagnostics) out.push(withoutDiagnostics(snapshot));
-  // The releases first (#4995): a guest that has them keeps the sections' code, though one without is not told.
-  if (snapshot.releases && snapshot.shipped) {
-    const { releases: _releases, ...rest } = withoutDiagnostics(snapshot);
-    out.push(rest);
-  }
+  // The releases (#4995) go with the hashes they name the releases of, never alone: a guest is offered exactly what the
+  // snapshot it reads vouches for.
   if (snapshot.shipped || snapshot.releases) {
     const { shipped: _shipped, releases: _releases, ...rest } = withoutDiagnostics(snapshot);
     out.push(rest);
