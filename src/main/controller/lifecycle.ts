@@ -459,6 +459,8 @@ const PREVIEW_UNAVAILABLE = 'This project has no preview here.';
 interface Reopening {
   session: ProjectSession;
   opening: string;
+  /** Close Project's count when it began: one asked since wins. */
+  closesAsked: number;
 }
 /** A reopening for a theme just installed (reopenForTheme) whose opening is no longer the one open. */
 const REOPEN_OVERTAKEN = 'That project is no longer open read-only for want of its theme.';
@@ -1041,6 +1043,8 @@ export class ProjectLifecycle {
 
   /** Counts projects closed, so a replacement prepared meanwhile can tell that the project it replaces has gone. */
   private closings = 0;
+  /** Close Project asked, counted from the moment it is asked, before what is being typed is settled. */
+  private closesAsked = 0;
 
   localDirty = false;
 
@@ -2396,12 +2400,18 @@ export class ProjectLifecycle {
       return { ok: false, message: REOPEN_OVERTAKEN };
     const problem = themePinProblem(s.state);
     if (problem) return { ok: false, message: problem };
-    return this.openTrusted(s.dir, { reopens: { session: s, opening } });
+    return this.openTrusted(s.dir, { reopens: { session: s, opening, closesAsked: this.closesAsked } });
   }
 
   /** Whether the opening a reopening is for is no longer the one open: another took its place, or a close or quit began. */
   private overtaken(reopens: Reopening): boolean {
-    return this.context.session !== reopens.session || this.workspaceKey !== reopens.opening || !!this.closing || this.context.quitting;
+    return (
+      this.context.session !== reopens.session ||
+      this.workspaceKey !== reopens.opening ||
+      this.closesAsked !== reopens.closesAsked ||
+      !!this.closing ||
+      this.context.quitting
+    );
   }
 
   /**
@@ -5671,10 +5681,13 @@ export class ProjectLifecycle {
     committing?: () => void,
     reopening = false
   ): Promise<{ ok: boolean; message?: string }> {
+    // A reopening (reopenForTheme) left the slot empty with its own close: anything in it now opened since, and stays,
+    // never asked to be left.
+    const taken = () => reopening && (!!this.context.session || this.context.remote.active);
+    if (taken()) return { ok: false, message: REOPEN_OVERTAKEN };
     if (!(await this.mayLeave())) return { ok: false };
     if (signal?.aborted) return { ok: false, message: friendlyError('Canceled') };
-    // A reopening (reopenForTheme) left the slot empty with its own close: anything in it now opened since, and stays.
-    if (reopening && (this.context.session || this.context.remote.active)) return { ok: false, message: REOPEN_OVERTAKEN };
+    if (taken()) return { ok: false, message: REOPEN_OVERTAKEN };
     // An ordinary close already under way when this switch began is joined below; one since then, or quitting, wins.
     if (this.context.quitting || this.closings !== since) return { ok: false };
     // One handover at a time: from the close until the replacement is attached, no other switch may close anything.
@@ -5772,6 +5785,8 @@ export class ProjectLifecycle {
 
   /** Close the project when the author asks to (Close Project, a new project): pending edits are saved first. */
   async closeProject(): Promise<{ ok: boolean }> {
+    // Asked before leaving is settled: a reopening waiting on the same settling sees it (reopenForTheme).
+    this.closesAsked++;
     if (!(await this.mayLeave())) return { ok: false };
     await this.close();
     return { ok: true };

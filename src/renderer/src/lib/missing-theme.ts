@@ -37,10 +37,11 @@ export interface MissingThemeDeps {
 
 export interface MissingTheme {
   /**
-   * Ask about `opening` of the project in `folder` (once: asking again about the same opening does nothing). A download
-   * under way for the same folder, begun in an earlier opening of it, carries on into this one and reopens it.
+   * Ask about `opening` of the project `project` names (its folder and the release its theme lock pins), once: asking
+   * again about the same opening does nothing. A download under way for that project, begun in an earlier opening of
+   * it, carries on into this one and reopens it; one for another pin of the same folder does not.
    */
-  ensure(opening: string, folder: string): void;
+  ensure(opening: string, project: string): void;
   /** Ask again, checking the catalogue first when this launch has not reached it (Check again). */
   recheck(): void;
   download(): void;
@@ -56,10 +57,10 @@ const busy = (v: MissingThemeView) => v.phase === 'downloading' || v.phase === '
 
 export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
   let opening: string | null = null;
-  /** The folder of the project `opening` names. */
+  /** The project `opening` names. */
   let folder: string | null = null;
-  /** The download under way, the folder of the project it is for, and where it has got to, until it ends. */
-  let downloading: { folder: string; view: MissingThemeView } | null = null;
+  /** The downloads under way, by the project each is for, with where each has got to, until it ends. */
+  const downloads = new Map<string, { view: MissingThemeView }>();
   let view: MissingThemeView | null = null;
   /** Names the latest question, so an earlier reply that lands after it is dropped. */
   let asked = 0;
@@ -102,8 +103,10 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
       if (next === opening) return;
       opening = next;
       folder = at;
-      // The same project opened again while its theme downloads: what is shown is that download.
-      if (downloading?.folder === at) return set(downloading.view);
+      // The same project opened again while its theme downloads: what is shown is that download (a new object, so a
+      // view that was showing another opening redraws).
+      const carried = downloads.get(at);
+      if (carried) return set({ ...carried.view });
       // The catalogue checked or the themes changed: a quiet look at what it offers now, never a check of the catalogue
       // (that would answer with another change, and loop while it fails).
       listening ??= deps.onThemesChanged(() => {
@@ -120,11 +123,9 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
       if (opening === null || at === null || view?.phase !== 'answer' || view.answer.state !== 'offer') return;
       const offer = view.answer;
       const requestId = deps.newRequestId();
-      const mine: { folder: string; view: MissingThemeView } = {
-        folder: at,
-        view: { phase: 'downloading', offer, received: 0, total: offer.size, requestId }
-      };
-      downloading = mine;
+      if (downloads.has(at)) return;
+      const mine: { view: MissingThemeView } = { view: { phase: 'downloading', offer, received: 0, total: offer.size, requestId } };
+      downloads.set(at, mine);
       // For the project it was asked for, in whichever opening of it is open now.
       const here = () => folder === at && opening !== null;
       const show = (next: MissingThemeView) => {
@@ -143,7 +144,7 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
         .catch((e: unknown): ThemeInstallResult => ({ ok: false, reason: 'failed', message: (e as Error)?.message || String(e) }))
         .then(async (r) => {
           stop();
-          if (downloading === mine) downloading = null;
+          if (downloads.get(at) === mine) downloads.delete(at);
           if (!here()) return;
           if (r.ok) return reopenAt(opening!);
           // Canceled: what the catalogue offers now, which may have changed while it downloaded.

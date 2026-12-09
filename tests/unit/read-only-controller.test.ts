@@ -580,17 +580,21 @@ describe('a project whose theme is missing here (#4993)', () => {
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     const opening = c.snapshot()!.workspaceKey;
     await restorePacks();
-    // The editor saves what is being typed before the project is left: the author closes it meanwhile.
+    // The editor saves what is being typed before the project is left, once for every request to leave it waiting then:
+    // Close Project, asked meanwhile, waits on the same settling and is answered after the reopening.
     let leave!: (ok: boolean) => void;
-    c.beforeLeave = () => new Promise<boolean>((resolve) => (leave = resolve));
+    const settling = new Promise<boolean>((resolve) => (leave = resolve));
+    let asked = 0;
+    c.beforeLeave = () => (asked++, settling);
     const reopening = c.reopenForTheme(opening);
-    await until(() => !!leave, 'the save before leaving');
-    c.beforeLeave = null;
-    const closing = c.close();
+    await until(() => asked === 1, 'the save before leaving');
+    const closing = c.closeProject();
+    await until(() => asked === 2, 'Close Project waiting on the same save');
     leave(true);
     expect(await reopening).toMatchObject({ ok: false, message: expect.stringMatching(/no longer open read-only/) });
-    await closing;
+    expect(await closing).toEqual({ ok: true });
     expect(c.session).toBeNull();
+    c.beforeLeave = null;
   });
 
   it('keeps today’s read-only opening for a theme an install would not repair', async () => {

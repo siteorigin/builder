@@ -86,11 +86,13 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     h.m.download();
     h.m.cancel();
     expect(h.deps.cancel).toHaveBeenCalledWith('req-1');
+    const newer = { ...offer, version: '1.1.0', digest: 'b'.repeat(64), instead: 'SiteOrigin withdrew Aurora 1.0.0: Broken.' };
+    (h.deps.offer as ReturnType<typeof vi.fn>).mockResolvedValueOnce(newer);
     h.install.resolve({ ok: false, canceled: true, message: 'Canceled.' });
     await settle();
     // What the catalogue offers now, never the offer as it was: an index accepted meanwhile may have withdrawn it.
     expect(h.deps.offer).toHaveBeenLastCalledWith('opening-1', false);
-    expect(h.m.get()).toEqual({ phase: 'answer', answer: offer });
+    expect(h.m.get()).toEqual({ phase: 'answer', answer: newer });
     expect(h.reopened).toEqual([]);
 
     const failed = harness();
@@ -144,14 +146,47 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     h.m.download();
     h.m.ensure('opening-2', '/b');
     await settle();
+    // Its progress while another project is open is kept for when it is back.
+    h.tell({ received: 1200 });
+    const before = h.m.get();
     h.m.ensure('opening-3', '/a');
     expect(h.deps.offer).toHaveBeenCalledTimes(2);
-    expect(h.m.get()).toMatchObject({ phase: 'downloading' });
+    expect(h.m.get()).toMatchObject({ phase: 'downloading', received: 1200 });
+    // A new object, so a view still showing the other opening redraws.
+    expect(h.m.get()).not.toBe(before);
     h.tell({ received: 1500 });
     expect(h.m.get()).toMatchObject({ phase: 'downloading', received: 1500 });
     h.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });
     await settle();
     expect(h.reopened).toEqual(['opening-3']);
+  });
+
+  it('keeps each project’s download apart, and never carries one into another pin of the same folder', async () => {
+    let n = 0;
+    const installs: Array<{ request: ThemeInstallRequest; done: ReturnType<typeof deferred<ThemeInstallResult>> }> = [];
+    const h = harness({
+      newRequestId: () => `req-${++n}`,
+      install: (request) => {
+        const done = deferred<ThemeInstallResult>();
+        installs.push({ request, done });
+        return done.promise;
+      }
+    });
+    h.m.ensure('opening-1', '/a');
+    await settle();
+    h.m.download();
+    h.m.ensure('opening-2', '/b');
+    await settle();
+    h.m.download();
+    expect(installs.map((i) => i.request.requestId)).toEqual(['req-1', 'req-2']);
+    // Back to the first project: its own download, which it can cancel, and no second one.
+    h.m.ensure('opening-3', '/a');
+    expect(h.m.get()).toMatchObject({ phase: 'downloading', requestId: 'req-1' });
+    h.m.cancel();
+    expect(h.deps.cancel).toHaveBeenCalledWith('req-1');
+    // The same folder with another pin (its theme lock changed while it was closed) is asked about afresh.
+    h.m.ensure('opening-4', '/b-other-pin');
+    expect(h.m.get()).toEqual({ phase: 'checking' });
   });
 
   it('keeps a download as it is while one is under way: no second question, check or refresh', async () => {

@@ -51,10 +51,14 @@ export function useMissingThemeOffer(
   const opening = useStore((s) =>
     s.snapshot?.readOnly?.missingTheme && !isRemoteOpening(s.snapshot.workspaceKey) ? s.snapshot.workspaceKey : null
   );
-  const folder = useStore((s) => s.snapshot?.dir ?? null);
+  // The project, as a download carries on into a later opening of it: its folder and the release it pins.
+  const project = useStore((s) => {
+    const pin = s.snapshot?.state.themeLock?.theme;
+    return s.snapshot ? `${s.snapshot.dir}\u0000${pin?.id ?? ''}\u0000${pin?.version ?? ''}\u0000${pin?.digest ?? ''}` : null;
+  });
   useEffect(() => {
-    if (opening && folder) missingTheme.ensure(opening, folder);
-  }, [opening, folder]);
+    if (opening && project) missingTheme.ensure(opening, project);
+  }, [opening, project]);
   const view = useSyncExternalStore(missingTheme.subscribe, missingTheme.get);
   if (!opening) return null;
   const shown = missingTheme.opening() === opening ? view : null;
