@@ -185,7 +185,7 @@ const cover = z.strictObject({
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000)
 });
-/** A whole page (#5139): within the limits the picture fetcher reads, so the index never lists one it won't fetch. */
+/** A whole page (#5139): within the limits the picture fetcher reads, so the index never lists one too heavy to fetch. */
 const render = z.strictObject({
   ...picture,
   size: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes),

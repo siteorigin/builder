@@ -542,6 +542,10 @@ describe('discovery details (#5139)', () => {
       { theme: 'borealis', kit: 'business' }
     ];
     const seen = seenAfter(i);
+    // A pair, not a kit name: Borealis has no Studio of its own to feature.
+    expect(() => signCatalogueIndex({ ...i, featured: [{ theme: 'borealis', kit: 'studio' }] }, keys.privateKey, KEY_ID)).toThrow(
+      /featured\.0\.kit: features the kit "studio", which no release of borealis offers/
+    );
     const offered = offeredReleases(i, APP, NOW);
     expect(offered.ok && offered.themes[0].releases.flatMap((r) => r.offers.siteKits.map((k) => k.id))).toEqual(['business']);
     // SiteOrigin reorders them: a new index, its releases as they were.
