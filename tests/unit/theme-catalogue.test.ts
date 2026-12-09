@@ -373,6 +373,8 @@ describe('checking the catalogue', () => {
       index: null,
       reason: expect.stringMatching(/could not be checked.*could not be reached/)
     });
+    // A first check that failed has answered too: nothing more is to come of it.
+    expect((await offline.service.view()).unanswered).toBeUndefined();
   });
 
   it('keeps an expired index for its revocations, and offers nothing from it', async () => {
