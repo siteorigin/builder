@@ -360,7 +360,7 @@ describe('cancelling and closing (#5169)', () => {
 
     expect(await env.orch.stopRun(b.runId)).toEqual({ stopped: true, status: 'cancelled' });
     expect(env.statuses(b.runId)).toEqual(['queued', 'cancelled']);
-    expect(env.turn(b.runId).result).toMatchObject({ status: 'cancelled', summary: 'Cancelled before it started.' });
+    expect(env.turn(b.runId).result).toMatchObject({ status: 'cancelled', summary: 'Canceled before it started.' });
     expect(env.position(c.runId)).toBe(1);
     expect(env.opened).toHaveLength(1);
     // Saved with its cancelled turn, and nothing new to read there: the author cancelled it.

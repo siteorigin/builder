@@ -1364,7 +1364,7 @@ export class Orchestrator extends ConversationStore {
    * cancelled there and then, as it has nothing to undo.
    */
   private halt(run: ActiveRun) {
-    if (!run.dispatched) return this.cancelWaiting(run, 'Cancelled before it started.');
+    if (!run.dispatched) return this.cancelWaiting(run, 'Canceled before it started.');
     if (run.status !== 'stopping') run.learn?.({ type: 'stop' });
     this.setStatus(run, 'stopping');
     run.steerable = false;

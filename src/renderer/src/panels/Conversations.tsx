@@ -17,7 +17,7 @@ import {
   SearchX,
   Trash2
 } from 'lucide-react';
-import type { Conversation, ConversationSummary } from '@shared/api';
+import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
 import {
   addSection,
@@ -91,6 +91,8 @@ interface Drop {
   before: string | null;
 }
 
+/** No request going: one object, so the store's selector returns the same value each time it is asked. */
+const NO_RUNS: Record<string, RunState> = {};
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The first request as a confirmation quotes it: enough to tell two threads with the same title apart. */
@@ -159,7 +161,7 @@ export function ConversationsModal({
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
   const runStatus = useStore((s) => s.runStatus);
   // Every request in the project, going or waiting its turn (#5169): each row shows its own thread's.
-  const runs = useStore((s) => s.aiRuns);
+  const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   // Renaming and deleting wait for every request, one still waiting its turn too: each saves its thread when it ends.
   const running = !!runStatus || Object.keys(runs).length > 0;
   const ai = runStatus === 'awaiting-input' ? 'the AI is waiting for your answer.' : 'the AI is working.';
@@ -482,7 +484,7 @@ export function ConversationsModal({
     if (yes !== true || !stillOpen()) return;
     // A hold that came while the question was open stops it here: the manager's note, back in view, says why.
     const held = getState();
-    if (held.snapshot?.readOnly || held.runStatus || Object.keys(held.aiRuns).length) return;
+    if (held.snapshot?.readOnly || held.runStatus || Object.keys(held.aiRuns ?? {}).length) return;
     setBusy({ id: c.id, what: 'delete' });
     setError(null);
     const r = await api.ai.deleteConversation(c.id, opening).then(

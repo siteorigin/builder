@@ -299,7 +299,7 @@ const threadRunsKey = (runs: Record<string, RunState>) =>
 /** Some request is admitted, going or waiting its turn: clearing the history waits for every one. */
 const aiAdmitted = () => {
   const s = getState();
-  return !!s.runStatus || Object.keys(s.aiRuns).length > 0;
+  return !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0;
 };
 
 export function Chat() {
@@ -318,10 +318,11 @@ export function Chat() {
   // says so to a screen reader as it changes, as it does for the request holding the app.
   const asksElsewhere = useStore(
     (s) =>
-      Object.values(s.aiRuns).find((r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id)
-        ?.runId ?? null
+      Object.values(s.aiRuns ?? {}).find(
+        (r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id
+      )?.runId ?? null
   );
-  const asksRun = useStore((s) => (asksElsewhere ? s.aiRuns[asksElsewhere] : undefined));
+  const asksRun = useStore((s) => (asksElsewhere ? s.aiRuns?.[asksElsewhere] : undefined));
   const anyRunStatus = asksRun?.status ?? appRunStatus;
   // Capturing a client review edition, as the request that strip stops is.
   const appCapturing = useStore((s) => s.runCapturing);
@@ -640,7 +641,7 @@ export function Chat() {
   const queuedHere = runStatus === 'queued';
   const queuedAt = useStore((s) => shownRun(s)?.position);
   /** Some request is admitted anywhere, going or waiting: compacting and clearing the history wait for every one. */
-  const anyRun = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns).length > 0);
+  const anyRun = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0);
   /**
    * Another thread is read, or a new one started, while a request goes on in its own (#1125); never while Clear history
    * is under way, whose fresh conversation is the one open after it.
@@ -3440,7 +3441,7 @@ export function Chat() {
   }, [managing, snap.workspaceKey]);
   // The history menu labels the running conversation as it was when opened, so it closes when that changes.
   const historyRun = useRef<string | null>(null);
-  const runKey = useStore((s) => threadRunsKey(s.aiRuns));
+  const runKey = useStore((s) => threadRunsKey(s.aiRuns ?? {}));
   useEffect(() => {
     if (historyRun.current !== null && historyRun.current !== runKey) {
       historyRun.current = null;
@@ -3504,7 +3505,7 @@ export function Chat() {
     const shownGroups = listed
       ? arrange(list, listed.organization, {}, new Set(Object.keys(getState().chatUnread))).filter((g) => g.rows.length)
       : [];
-    historyRun.current = threadRunsKey(getState().aiRuns);
+    historyRun.current = threadRunsKey(getState().aiRuns ?? {});
     menu.openAt(
       el,
       [
@@ -3541,7 +3542,7 @@ export function Chat() {
           ...g.rows.map(({ c, pinned, unread }) => {
             // A request at work says so first, then whether it has something new or is pinned, then when it was last
             // active, in words.
-            const thread = Object.values(getState().aiRuns).find((r) => r.conversationId === c.id);
+            const thread = Object.values(getState().aiRuns ?? {}).find((r) => r.conversationId === c.id);
             const run = thread ? runLabel(c.id, thread) : null;
             const notes = [run, unread && c.id !== conversation?.id && 'Unread', pinned && 'Pinned'].filter(Boolean);
             return {
@@ -3726,7 +3727,7 @@ export function Chat() {
       return clearRefusal({
         ...composerNow.current,
         loaded: !!shown,
-        running: !!s.runStatus || Object.keys(s.aiRuns).length > 0,
+        running: !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0,
         waiting: !!waitingQuestion(shown, shownRun(s)?.runId ?? null, shownRun(s)?.status ?? null),
         messages: shown?.messages.length ?? 0
       });
