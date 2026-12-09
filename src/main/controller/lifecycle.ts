@@ -1344,7 +1344,9 @@ export class ProjectLifecycle {
     // A theme only the catalogue has is installed first (#4991), once the destination is known to be good and the open
     // project may be left. One installed already, at any version, is used as it is: nothing is downloaded.
     const fromCatalogue =
-      opts.install && opts.themeId !== undefined && !findTheme(opts.themeId) ? { theme: opts.themeId, ...opts.install } : null;
+      opts.install && opts.themeId !== undefined && !findTheme(opts.themeId)
+        ? { theme: opts.themeId, version: opts.install.version, digest: opts.install.digest }
+        : null;
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made. Checked at once for an installed
     // theme, and for one from the catalogue once it is installed.
@@ -1354,15 +1356,21 @@ export class ProjectLifecycle {
       const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
       if (app.isPackaged && starterOption?.devOnly)
         return `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`;
-      return starterProblem(opts.starter, opts.themeId);
+      const problem = starterProblem(opts.starter, opts.themeId);
+      if (problem) return problem;
+      // A style the release has not got would be left out without a word: one installed meanwhile may be another release.
+      const pack = opts.themeId === undefined ? undefined : findTheme(opts.themeId);
+      if (pack && typeof opts.variation === 'string' && !pack.styleVariations?.some((v) => v.id === opts.variation))
+        return `The ${pack.name} theme has no style "${opts.variation}". Choose another.`;
+      return null;
     };
     const early = fromCatalogue ? null : themeProblem();
     if (early) return { ok: false, message: early };
     // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. One whose
-    // theme is downloaded first reads it again once the theme is in place.
+    // theme is downloaded first is still made from that moment's copy, and only while that project is still the open one.
     const redesigning = opts.redesign ? this.context.session : null;
     if (opts.redesign && !redesigning) return { ok: false, message: 'Open the project to redesign first.' };
-    let redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;
+    const redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;
     const { folder, fallback } = projectFolder(name);
     let dir = join(opts.parentDir, folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
@@ -1385,6 +1393,8 @@ export class ProjectLifecycle {
     if (!(await this.mayLeave())) return { ok: false };
     // Cancelled before anything happened: the open project stays open.
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
+    // The closes counted from here: a project opened or closed while the theme downloads is not this attempt's to replace.
+    const since = this.closings;
     if (fromCatalogue) {
       const install = this.context.installCatalogueTheme;
       if (!install) return { ok: false, message: 'Themes can’t be downloaded here. Choose an installed theme.' };
@@ -1406,12 +1416,15 @@ export class ProjectLifecycle {
       if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
       const problem = themeProblem();
       if (problem) return { ok: false, message: problem };
-      if (redesigning) {
-        // The project to redesign is the one open when Create was pressed, as it is now.
-        if (this.context.session !== redesigning)
-          return { ok: false, message: 'The project to redesign was closed while its new theme was downloaded, so nothing was made.' };
-        redesignFrom = { state: structuredClone(redesigning.state), dir: redesigning.dir };
-      }
+      // A project closed meanwhile, or one closing now, wins over this attempt, as at the switch (makeWay): said now,
+      // before anything is written. A redesign is made only from the project open when Create was pressed.
+      if (this.closings !== since || (redesigning && this.context.session !== redesigning))
+        return {
+          ok: false,
+          message: redesigning
+            ? 'The project to redesign was closed while its new theme was downloaded, so nothing was made.'
+            : `A project was closed while the ${installed.name} theme downloaded, so nothing was made.`
+        };
     }
     // Set only once this attempt has created the folder itself: only then may it remove the folder on failure.
     let createdDir = false;
@@ -1430,7 +1443,6 @@ export class ProjectLifecycle {
     // Set once this attempt starts writing the project's own documents, and once it holds the new project's lock.
     let sessionStarted = false;
     let locked = false;
-    const since = this.closings;
     // Why the switch did not happen, when the new project was ready but the open one stayed (Keep editing, quitting).
     let refused: { message?: string } | null = null;
     // Set when another app took the new project over while it was set up.

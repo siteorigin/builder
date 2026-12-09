@@ -56,7 +56,8 @@ export interface ThemeCatalogueEntry {
 /**
  * The catalogue's state:
  * - `fresh`: the newest index, fetched or confirmed unchanged since the last check;
- * - `stale`: a copy saved earlier, shown because the catalogue could not be checked now (`reason` says why);
+ * - `stale`: a copy saved earlier, shown because the catalogue could not be checked now (`reason` says why), or because
+ *   this launch has not checked it yet (`unchecked`: its first check comes once launch has settled);
  * - `expired`: the newest index the app has is past its expiry, so nothing is offered from it until a current one is
  *   fetched;
  * - `unavailable`: no index to show, or none this launch may fetch, and why.
@@ -64,7 +65,7 @@ export interface ThemeCatalogueEntry {
  */
 export type ThemeCatalogueState =
   | { state: 'fresh'; checkedAt: string }
-  | { state: 'stale'; checkedAt: string; reason: string }
+  | { state: 'stale'; checkedAt: string; reason: string; unchecked?: true }
   | { state: 'expired'; reason: string }
   | { state: 'unavailable'; reason: string };
 
@@ -239,17 +240,17 @@ export const MORE_ONLINE = 'More themes are available online. Only the installed
 /**
  * The themes a picker offers now, and what it says about them (#4991), from the catalogue as the main process last
  * sent it and the themes installed (the editor's loaded packs; development fixtures, which never start a project, are
- * left out). The catalogue counts as reachable only while it is `fresh` and the computer is not known to be offline
- * (`online`): a saved copy (`stale`), an expired one or none means the catalogue's themes are listed, when it lists
- * them, but can't be chosen. A theme installed at any version is the installed one, whatever the catalogue's newest is:
- * creating from it needs no network.
+ * left out). The catalogue counts as reachable while it is `fresh`, or a saved copy this launch has not checked yet,
+ * and the computer is not known to be offline (`online`). A copy whose check failed, an expired one or none means the
+ * catalogue's themes are listed, when it lists them, but can't be chosen. A theme installed at any version is the
+ * installed one, whatever the catalogue's newest is: creating from it needs no network.
  */
 export function themeChoices(
-  view: Pick<ThemeCatalogueView, 'state' | 'themes'> & { reason?: string },
+  view: Pick<ThemeCatalogueView, 'state' | 'themes'> & { reason?: string; unchecked?: true },
   installed: readonly Pick<ThemePack, 'id' | 'name' | 'devOnly'>[],
   opts: { online?: boolean } = {}
 ): ThemeChoices {
-  const reachable = view.state === 'fresh' && opts.online !== false;
+  const reachable = (view.state === 'fresh' || (view.state === 'stale' && !!view.unchecked)) && opts.online !== false;
   const loaded = new Set(installed.map((p) => p.id));
   const own: ThemeChoice[] = installed.filter((p) => !p.devOnly).map((p) => ({ id: p.id, name: p.name, installed: true, available: true }));
   const online: ThemeChoice[] = view.themes.flatMap((entry) => {
@@ -268,10 +269,12 @@ export function themeChoices(
   });
   const reason = view.state === 'fresh' ? undefined : view.reason;
   const why = reason ? { reason } : {};
+  // Whether there may be more online than is installed: the copy lists some, or there is no copy to say.
+  const more = online.length > 0 || view.state === 'unavailable' || view.state === 'expired';
   let notice: ThemeChoiceNotice | null = null;
   if (!own.length && !reachable) notice = { kind: 'needs-download', message: NEEDS_DOWNLOAD, ...why };
   else if (!own.length && !online.length) notice = { kind: 'needs-download', message: NOTHING_TO_DOWNLOAD };
-  else if (!reachable) notice = { kind: 'more-online', message: MORE_ONLINE, ...why };
+  else if (!reachable && more) notice = { kind: 'more-online', message: MORE_ONLINE, ...why };
   return { themes: [...own, ...online], notice };
 }
 

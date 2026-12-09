@@ -195,6 +195,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       state: 'stale',
       checkedAt,
       reason: `This is the copy of the theme catalog saved at ${minute(checkedAt)}. It has not been checked since.`,
+      unchecked: true,
       index: head,
       themes
     };

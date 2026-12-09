@@ -1462,8 +1462,8 @@ export class Controller {
     return this.library.openThemeId();
   }
 
-  whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
-    return this.library.whileProjectQuiet(fn);
+  whileProjectQuiet<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.library.whileProjectQuiet(fn, signal);
   }
 
   themeIdsInUse(): string[] {

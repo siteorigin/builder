@@ -72,7 +72,7 @@ import {
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
-import { installCatalogueRelease, installInTurn, newProjectRelease } from './packs/install-catalogue';
+import { installCatalogueRelease, installInTurn, newProjectRelease, type CatalogueInstallOptions } from './packs/install-catalogue';
 import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
@@ -477,7 +477,8 @@ async function afterThemesRegistered(): Promise<void> {
  * Change the installed themes (`change`, then registering them) with no project opening meanwhile (theme-holds.ts) and
  * no edit of the open project under way (whileProjectQuiet), so the guard sees every theme a project holds and nothing
  * generates from the themes between the change and their registration. The open project follows afterwards, since that
- * takes its own turn.
+ * takes its own turn. `signal` calls the change off while it waits for either, so a Cancel or quitting behind a long
+ * write of the project answers at once.
  */
 async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result: T) => boolean, signal?: AbortSignal): Promise<T> {
   const result = await themeHolds.change(
@@ -486,7 +487,7 @@ async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result
         const r = await change();
         if (changed(r)) await registerThemes();
         return r;
-      }),
+      }, signal),
     signal
   );
   // The change has landed and is registered: the open project failing to follow it does not undo that.
@@ -550,7 +551,7 @@ const offlineFetch: typeof safeFetch = async (url) => ({
  */
 function installCatalogueInTurn(
   want: Pick<ThemeInstallRequest, 'theme' | 'version' | 'digest'>,
-  opts: Parameters<typeof installInTurn>[2]
+  opts: Parameters<typeof installInTurn>[2] & Pick<CatalogueInstallOptions, 'listed'>
 ): Promise<ThemeInstallResult> {
   const { signal, onProgress } = opts;
   return installInTurn(
@@ -564,6 +565,7 @@ function installCatalogueInTurn(
         // The first-party releases' code, also while a development release stands in for its theme (#3781).
         reviewed: shippedPackCode(),
         install: installGuards(signal),
+        listed: opts.listed,
         signal,
         onProgress
       });
@@ -606,6 +608,8 @@ controller.installCatalogueTheme = (want, { signal, onProgress }) =>
   installCatalogueInTurn(want, {
     signal,
     onProgress,
+    // Only a release offered for new projects, up to the moment it goes in place.
+    listed: true,
     before: () => newProjectRelease(want, { installed: findTheme, catalogue: themeCatalogueService() })
   });
 

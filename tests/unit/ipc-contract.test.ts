@@ -262,6 +262,7 @@ describe('the IPC contract', () => {
       expect(refusal('projects:create', [{ ...fromCatalogue, install }])).toMatchObject({ issues: [{ index: 0 }] });
     // Try again, where the catalogue could not be reached, takes nothing.
     expect(checkIpcArgs('app:checkThemeCatalogue', [])).toEqual([]);
+    expect(refusal('app:checkThemeCatalogue', ['now'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:shopifyTest', [{ draft: {} }, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
     const from = { kind: 'product', connectionId: 'c1', id: 'gid://shopify/Product/1', handle: 'mug' };
     for (const path of [[], ['a', 1.5], ['a', -1]])

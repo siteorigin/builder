@@ -313,12 +313,37 @@ export class LibraryCoordinator {
   /**
    * Run `fn` while no edit of the open project is being made (ProjectSession.exclusive), or at once when none is open:
    * a reload of development themes (#3781) looks at the themes the project needs and swaps them in one turn.
+   * `signal`: calls it off while it waits for the project's writes (a theme install canceled, or the app quitting, behind
+   * a long one): it throws `Canceled`, and its turn, when it comes, does nothing. Once `fn` has begun, it finishes.
    */
-  async whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+  async whileProjectQuiet<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     // A project being closed is no longer the open one before its last writes are made: they are waited for first.
     await this.peers.lifecycle.closing?.catch(() => undefined);
+    if (signal?.aborted) throw new Error('Canceled');
     const session = this.context.session;
-    return session ? session.exclusive(fn) : fn();
+    if (!session) return fn();
+    if (!signal) return session.exclusive(fn);
+    let begun = false;
+    let gone = false;
+    return new Promise<T>((resolve, reject) => {
+      const off = () => {
+        if (begun) return;
+        gone = true;
+        reject(new Error('Canceled'));
+      };
+      signal.addEventListener('abort', off, { once: true });
+      session
+        .exclusive(async () => {
+          signal.removeEventListener('abort', off);
+          if (gone) return;
+          begun = true;
+          resolve(await fn());
+        })
+        .catch((e: unknown) => {
+          signal.removeEventListener('abort', off);
+          reject(e);
+        });
+    });
   }
 
   /** The themes the open project needs (ProjectSession.themeIdsInUse): none when no project is open. */

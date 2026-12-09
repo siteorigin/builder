@@ -531,16 +531,26 @@ describe('a new project’s theme from the catalogue (#4991)', () => {
 
   it('waits its turn, then downloads and installs the release, saying it was queued first', async () => {
     const { service } = await catalogueOf(index([offering(signed)]));
-    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
     const themes = tmp();
     const progress: string[] = [];
-    const result = await installInTurn(
-      changes(),
+    const turns = changes();
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    // Another theme change under way, which the install waits for.
+    const ahead = turns(() => gate);
+    const installing = installInTurn(
+      turns,
       () => installCatalogueRelease(want(signed), { catalogue: service, fetch: net.fetch, userDir: themes, reviewed: new Set() }),
       { signal: new AbortController().signal, onProgress: (p) => progress.push(p.phase) }
     );
-    expect(result).toMatchObject({ ok: true, id: 'studio', version: '1.0.0' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(progress).toEqual(['queued']);
+    expect(server.requests).toEqual([]);
+    finish();
+    await ahead;
+    expect(await installing).toMatchObject({ ok: true, id: 'studio', version: '1.0.0' });
+    expect(server.requests).toHaveLength(1);
     expect(readdirSync(themes)).toEqual(['studio']);
   });
 
@@ -571,12 +581,24 @@ describe('a new project’s theme from the catalogue (#4991)', () => {
     expect(server.requests).toEqual([]);
   });
 
-  it('downloads nothing for a theme installed by the time its turn comes, and makes the project from that one', async () => {
+  it('downloads nothing for a theme installed by the time its turn comes, and answers with that one', async () => {
     const { service } = await catalogueOf(index([offering(signed)]));
     const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const turns = changes();
+    let installed: { id: string; name: string; version: string } | undefined;
+    let finish!: () => void;
+    // A file installed ahead of it puts Studio 0.9.0 in place, after the install was asked for.
+    const gate = new Promise<void>(
+      (resolve) =>
+        (finish = () => {
+          installed = { id: 'studio', name: 'Studio', version: '0.9.0' };
+          resolve();
+        })
+    );
+    const ahead = turns(() => gate);
     let installs = 0;
-    const result = await installInTurn(
-      changes(),
+    const result = installInTurn(
+      turns,
       () => (
         installs++,
         installCatalogueRelease(want(signed), { catalogue: service, fetch: net.fetch, userDir: tmp(), reviewed: new Set() })
@@ -584,17 +606,43 @@ describe('a new project’s theme from the catalogue (#4991)', () => {
       {
         signal: new AbortController().signal,
         onProgress: () => undefined,
-        // A file installed ahead of it put Studio 0.9.0 in place.
         before: () =>
           newProjectRelease(
             { ...want(signed), starter: 'portfolio' },
-            { installed: (id) => (id === 'studio' ? { id, name: 'Studio', version: '0.9.0' } : undefined), catalogue: service }
+            { installed: (id) => (id === 'studio' ? installed : undefined), catalogue: service }
           )
       }
     );
-    expect(result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '0.9.0', replaced: null });
+    finish();
+    await ahead;
+    expect(await result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '0.9.0', replaced: null });
     expect(installs).toBe(0);
     expect(server.requests).toEqual([]);
+  });
+
+  it('refuses a release archived while it downloaded, when only a listed one may go in place', async () => {
+    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const archiving = async (listed: boolean) => {
+      const { service, publish } = await catalogueOf(index([offering(signed)]));
+      return install(service, net, want(signed), {
+        listed,
+        install: {
+          whileQuiet: async (swap) => {
+            await publish(index([{ ...offering(signed), status: 'archived' }], { sequence: 6 }));
+            return swap();
+          }
+        }
+      });
+    };
+    const refused = await archiving(true);
+    expect(refused.result).toEqual({
+      ok: false,
+      reason: 'withdrawn',
+      message: 'This release of the theme is no longer offered for new projects. Choose the theme again.'
+    });
+    expect(readdirSync(refused.themes)).toEqual([]);
+    // A project that pins it may still install it.
+    expect((await archiving(false)).result).toMatchObject({ ok: true, version: '1.0.0' });
   });
 
   it('refuses a starter or style the release does not offer, and a release the catalogue can’t install, before downloading', async () => {

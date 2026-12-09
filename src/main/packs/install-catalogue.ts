@@ -39,6 +39,11 @@ export interface CatalogueInstallOptions {
   reviewed: ReadonlySet<string>;
   /** The guards and context the file installer takes, as the caller sets them for every install. */
   install?: Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>;
+  /**
+   * Only a listed release may go in place, as for a new project (#4991): one a newer index archived while it downloaded
+   * is refused at the last check, though a project that pins it could still install it.
+   */
+  listed?: boolean;
   /** Cancels the install, up to the moment the release goes in place. */
   signal?: AbortSignal;
   /** Where the install has got to: the download's bytes, at most every PROGRESS_INTERVAL_MS, then the install. */
@@ -132,7 +137,13 @@ export async function installCatalogueRelease(
       // The newest index verified by now, at this moment: still offered, not withdrawn, not expired.
       recheck: () => {
         const again = catalogue.release(want);
-        return again.ok ? null : { reason: again.code, message: again.reason };
+        if (!again.ok) return { reason: again.code, message: again.reason };
+        if (opts.listed && again.release.status !== 'listed')
+          return {
+            reason: 'withdrawn',
+            message: 'This release of the theme is no longer offered for new projects. Choose the theme again.'
+          };
+        return null;
       }
     });
     if (done.ok) return { ok: true, id: done.id, name: done.name, version: done.version, replaced: done.replaced };

@@ -288,11 +288,13 @@ describe('checking the catalogue', () => {
     const { service, store } = catalogue({ fetch: offline.fetch, store: memoryCatalogueStore(saved) });
     // Before the first check: a copy last confirmed longer ago than a check's interval.
     const before = await service.view();
-    expect(before).toMatchObject({ state: 'stale', index: { sequence: 5 } });
+    expect(before).toMatchObject({ state: 'stale', unchecked: true, index: { sequence: 5 } });
     expect(before.themes.map((t) => t.id)).toEqual(['aurora']);
     await service.check();
     const after = await service.view();
     expect(after).toMatchObject({ state: 'stale', checkedAt: saved.copy!.checkedAt });
+    // Checked now, and not reached: no longer a copy waiting for its first check.
+    expect(after).not.toHaveProperty('unchecked');
     expect(after.state === 'stale' && after.reason).toMatch(/could not be checked.*could not be reached/);
     expect(after.themes.map((t) => t.id)).toEqual(['aurora']);
     expect(store.record).toEqual(saved);
@@ -948,15 +950,33 @@ describe('what a picker may offer to start a project from (#4991)', () => {
     const known = themeChoices(view('fresh'), [FOUNDATION], { online: false });
     expect(known.notice).toEqual({ kind: 'more-online', message: MORE_ONLINE });
     expect(known.themes.find((t) => t.id === 'aurora')).toMatchObject({ available: false });
+    // Nor is more promised when every theme the copy lists is installed already.
+    expect(
+      themeChoices(view('fresh'), [FOUNDATION, { id: 'aurora', name: 'Aurora', devOnly: false }], { online: false }).notice
+    ).toBeNull();
+  });
+
+  it('offers the catalogue’s themes from a saved copy this launch has not checked yet, unless known to be offline', () => {
+    // The first check comes once launch has settled: until then an older copy is no sign of being offline.
+    const reason = 'This is the copy of the theme catalog saved at 09:00. It has not been checked since.';
+    const unchecked = { ...view('stale', aurora(), reason), unchecked: true as const };
+    const choices = themeChoices(unchecked, [FOUNDATION]);
+    expect(choices.notice).toBeNull();
+    expect(choices.themes.find((t) => t.id === 'aurora')).toMatchObject({ available: true, install: offered.install });
+    expect(themeChoices(unchecked, []).notice).toBeNull();
+    const offline = themeChoices(unchecked, [FOUNDATION], { online: false });
+    expect(offline.notice).toEqual({ kind: 'more-online', message: MORE_ONLINE, reason });
+    expect(offline.themes.find((t) => t.id === 'aurora')).toMatchObject({ available: false });
   });
 
   it('with no theme installed and the catalogue unreachable, says a theme has to be downloaded first', () => {
     const reason = 'The theme catalog has not been fetched yet.';
     const none = themeChoices(view('unavailable', [], reason), []);
     expect(none).toEqual({ themes: [], notice: { kind: 'needs-download', message: NEEDS_DOWNLOAD, reason } });
-    // A saved copy lists what could be downloaded, which can't be yet.
-    const saved = themeChoices(view('stale', aurora(), reason), []);
-    expect(saved.notice).toMatchObject({ kind: 'needs-download', message: NEEDS_DOWNLOAD });
+    // A saved copy whose check failed lists what could be downloaded, which can't be yet, and says why.
+    const failed = 'The theme catalog could not be checked. The server could not be reached.';
+    const saved = themeChoices(view('stale', aurora(), failed), []);
+    expect(saved.notice).toEqual({ kind: 'needs-download', message: NEEDS_DOWNLOAD, reason: failed });
     expect(saved.themes).toEqual([expect.objectContaining({ id: 'aurora', available: false })]);
     // Reached, but with nothing this app can install.
     expect(themeChoices(view('fresh', []), []).notice).toEqual({ kind: 'needs-download', message: NOTHING_TO_DOWNLOAD });

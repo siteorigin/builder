@@ -137,7 +137,9 @@ describe('a new project from a catalogue theme (#4991)', () => {
     const { c, parent, sent, asked, opts } = setup();
     expect(findTheme(SECOND_THEME_ID)).toBeUndefined();
     const variation = findTheme('foundation')!.styleVariations?.[0]?.id ?? null;
-    expect(await c.create(opts({ variation }))).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    // A field the request has no use for names no other theme to download.
+    const install = { ...RELEASE, theme: 'foundation' };
+    expect(await c.create(opts({ variation, install }))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     // The release asked for, with the kit and style, which the app checks the release offers before downloading.
     expect(asked).toEqual([{ theme: SECOND_THEME_ID, ...RELEASE, starter: 'business', variation }]);
     const dir = join(parent, 'meadow-studio');
@@ -172,12 +174,14 @@ describe('a new project from a catalogue theme (#4991)', () => {
 
   for (const at of ['placed', 'files'] as const)
     it(`keeps the theme that finished installing, and makes no project, when canceled ${at === 'placed' ? 'as it goes in place' : 'while the project’s files are written'}`, async () => {
-      const { c, parent, hooks, opts } = setup();
+      const { c, parent, hooks, opts, sent } = setup();
       hooks.at = (where) => void (where === at && c.cancelCreate());
       expect(await c.create(opts())).toEqual({ ok: false, message: 'Canceled. The Modern theme stays installed.' });
       expect(readdirSync(parent)).toEqual([]);
       expect(findTheme(SECOND_THEME_ID)).toBeDefined();
       expect(c.session).toBeNull();
+      // Canceled as the theme went in place: the project's own steps never began.
+      if (at === 'placed') expect(sent.every((p) => p.step === 'theme')).toBe(true);
       // Made again, it is not downloaded again: the theme is installed.
       hooks.at = null;
       const again = setup();
@@ -186,6 +190,32 @@ describe('a new project from a catalogue theme (#4991)', () => {
       expect(again.asked.length).toBe(before);
       expect(again.sent.some((p) => p.step === 'theme')).toBe(false);
     });
+
+  it('answers a cancel at once while the theme waits for the open project’s writes, and its turn then does nothing', async () => {
+    const { c, opts } = setup();
+    expect(await c.create(opts({ themeId: 'foundation', install: undefined }))).toMatchObject({ ok: true });
+    const session = c.session!;
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    // A long write of the open project under way, which the swap of the theme waits for.
+    const writing = session.exclusive(() => gate);
+    const abort = new AbortController();
+    let swapped = 0;
+    const waiting = c.whileProjectQuiet(async () => void swapped++, abort.signal);
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // Queued behind the write by now.
+    await tick();
+    abort.abort();
+    await expect(waiting).rejects.toThrow('Canceled');
+    // Not called off, the next one waits its turn behind the same write, then runs; the one called off never does.
+    const next = c.whileProjectQuiet(async () => ++swapped, new AbortController().signal);
+    await tick();
+    expect(swapped).toBe(0);
+    finish();
+    await writing;
+    expect(await next).toBe(1);
+    expect(swapped).toBe(1);
+  });
 
   it('says why a failed download made nothing, and leaves nothing behind', async () => {
     const { c, parent, hooks, opts } = setup();
@@ -237,17 +267,52 @@ describe('a new project from a catalogue theme (#4991)', () => {
     });
     expect(readdirSync(parent)).toEqual([]);
   });
+
+  it('refuses a style the installed release turns out not to have, before writing anything, for an installed theme too', async () => {
+    const { c, parent, opts } = setup();
+    expect(await c.create(opts({ variation: 'no-such-style' }))).toEqual({
+      ok: false,
+      message: 'The Modern theme has no style "no-such-style". Choose another.'
+    });
+    expect(findTheme(SECOND_THEME_ID)).toBeDefined();
+    expect(await c.create(opts({ variation: 'no-such-style', themeId: 'foundation', install: undefined }))).toMatchObject({
+      ok: false,
+      message: /theme has no style "no-such-style"\. Choose another\.$/
+    });
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it('makes nothing when a project was closed while its theme downloaded, and leaves the one opened since open', async () => {
+    const { c, parent, asked, hooks, opts } = setup();
+    expect(await c.create(opts({ themeId: 'foundation', install: undefined }))).toMatchObject({ ok: true });
+    const first = c.session!.dir;
+    // Closed and opened again while the theme downloads, as a window closed and reopened on macOS can.
+    hooks.at = async (where) => {
+      if (where !== 'downloading') return;
+      await c.close();
+      expect(await c.open(first)).toEqual({ ok: true });
+    };
+    expect(await c.create(opts({ name: 'Second Studio' }))).toEqual({
+      ok: false,
+      message: 'A project was closed while the Modern theme downloaded, so nothing was made.'
+    });
+    expect(asked).toHaveLength(1);
+    expect(c.session!.dir).toBe(first);
+    expect(readdirSync(parent)).toEqual(['meadow-studio']);
+    expect(findTheme(SECOND_THEME_ID)).toBeDefined();
+  });
 });
 
 describe('a redesigned copy from a catalogue theme (#4991)', () => {
-  it('installs the theme, then makes the copy from the project open as the theme went in place', async () => {
+  it('installs the theme, then makes the copy from the project as it was when Create was pressed', async () => {
     const { c, parent, asked, hooks, opts } = setup();
     expect(await c.create(opts({ name: 'Meadow Studio', themeId: 'foundation', install: undefined }))).toMatchObject({ ok: true });
     const from = c.session!;
-    // The site's description as it is once the theme is in place, written while it downloaded.
+    const describeSite = (description: string) => (from.state = { ...from.state, site: { ...from.state.site, description } });
+    describeSite('Hand-thrown pottery from the hills.');
+    // A change made while the theme downloads (an AI run the switch would stop and roll back) is not carried over.
     hooks.at = (where) => {
-      if (where === 'downloading')
-        from.state = { ...from.state, site: { ...from.state.site, description: 'Hand-thrown pottery from the hills.' } };
+      if (where === 'downloading') describeSite('Written while the theme downloaded.');
     };
     const r = await c.create(opts({ name: 'Meadow Redesign', redesign: true }));
     expect(r).toEqual({ ok: true, workspaceKey: expect.any(String) });

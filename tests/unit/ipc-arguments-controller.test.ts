@@ -86,6 +86,9 @@ describe('new project requests (#1856)', () => {
       { ...good, themeId: 'studio', install: { version: '1.0.0' } },
       { ...good, themeId: 'studio', install: { version: '1.0', digest: 'a'.repeat(64) } },
       { ...good, themeId: 'studio', install: { version: '1.0.0', digest: 'A'.repeat(64) } },
+      { ...good, themeId: 'studio', install: { version: '1.0.0', digest: 'a'.repeat(63) } },
+      { ...good, themeId: 'studio', install: { version: '1.0.0', digest: 'a'.repeat(65) } },
+      { ...good, themeId: 'studio', install: { version: `1.0.0-${'a'.repeat(60)}`, digest: 'a'.repeat(64) } },
       { ...good, install: { version: '1.0.0', digest: 'a'.repeat(64) } },
       { ...good, themeId: '../studio', install: { version: '1.0.0', digest: 'a'.repeat(64) } }
     ])
