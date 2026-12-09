@@ -99,7 +99,7 @@ describe('themePickerOptions', () => {
   it('lists the catalogue’s themes to download while it is checked or a saved copy, and none from an expired one (#5137)', () => {
     const head = { sequence: 1, issuedAt: '2026-12-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z' };
     const harbor = pack('harbor', { switchFamily: 'foundation' });
-    const base = { index: head, themes: [entry('harbor'), entry('lighthouse')], revoked: [], canCheck: true };
+    const base = { index: head, themes: [entry('harbor'), entry('lighthouse')], revoked: [], featured: [], canCheck: true };
     const rows = (view: Parameters<typeof projectThemeChoices>[0], checking: boolean, loaded = [foundation]) =>
       summary(themePickerOptions({ current: foundation, installed: loaded, choices: projectThemeChoices(view, loaded, checking).choices }));
     const fresh = { ...base, state: 'fresh', checkedAt: '2026-12-09T00:00:00Z' } as const;

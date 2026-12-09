@@ -211,6 +211,7 @@ describe('the themes a picker offers for a new project', () => {
         index: null,
         themes: [],
         revoked: [],
+        featured: [],
         canCheck: true
       };
       const { choices, canDownload, notice } = projectThemeChoices(unreachable, [pack('meadow'), pack('lantern')], checking);
