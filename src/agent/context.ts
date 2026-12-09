@@ -1064,6 +1064,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.kind = 'text';
       base.tag = n.tag;
       base.text = isBinding(n.text) ? n.text : summarizeValue(n.text, state.pages);
+      // Where its words lead as a whole (a linked heading): set or cleared with node.setContent or node.setBinding "link".
+      if (n.link !== undefined) base.link = n.link;
       if (n.appear) base.appear = n.appear;
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (n.styles) base.styles = n.styles;

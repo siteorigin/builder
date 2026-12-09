@@ -224,8 +224,17 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
     const node = tree.nodes[id];
     if (node.kind === 'instance') instance(node);
     else if (node.kind === 'element') card(node);
-    else if (node.kind === 'text') rich(node.text);
-    else if (node.kind === 'link') {
+    else if (node.kind === 'text') {
+      rich(node.text);
+      // Plain words that lead somewhere as a whole (a linked heading) are that link's words.
+      if (!node.rich && node.link !== undefined) {
+        const to = retarget(node.link);
+        if (!to) continue;
+        node.link = to.link;
+        const text = renamed(node.text, to);
+        if (text !== undefined) node.text = text;
+      }
+    } else if (node.kind === 'link') {
       const to = retarget(node.link);
       if (!to) continue;
       node.link = to.link;

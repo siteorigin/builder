@@ -257,6 +257,27 @@ export function PrimitiveInspector({
             </div>
           </>
         )}
+        {/* Plain words can lead somewhere as a whole, inside their own tag: a heading stays a heading (#5040). */}
+        {node.kind === 'text' && !node.rich && (
+          <>
+            <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
+            {!isBinding(node.link) && (
+              <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
+                <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
+                  Link
+                </label>
+                <LinkEditor
+                  value={node.link ?? { type: 'none', target: '' }}
+                  onChange={(v, edit) => content('link', v, edit)}
+                  state={state}
+                  label={kind.name}
+                  kindId={`${node.id}-link-kind`}
+                  words={isBinding(node.text) || Array.isArray(node.text) ? undefined : String(node.text ?? '')}
+                />
+              </div>
+            )}
+          </>
+        )}
         {node.kind === 'image' && !isBinding(node.image) && (
           <div className="field" role="group" aria-label="Image" data-field="image">
             <FieldHome root={`${owner.kind}:${owner.id}:${node.id}:image`} alive={nodeAlive(owner, node.id)}>

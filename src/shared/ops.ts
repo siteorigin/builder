@@ -518,6 +518,11 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       text: bindable(z.union([z.string(), z.array(z.unknown())])),
       rich: z.boolean().optional().describe(`Rich text: paragraphs, lists and links. ${RICH_TEXT_VALUE}`),
       datetime: bindable(z.string()).optional(),
+      link: bindable(link)
+        .optional()
+        .describe(
+          'Plain text only: makes its words one link inside its own tag, so a heading stays a heading (`<h2><a>…</a></h2>`), as an entry title linked to its page.'
+        ),
       appear: z
         .string()
         .optional()

@@ -259,6 +259,8 @@ const DESIGN_NODES = [
       datetime: bindable(z.string())
         .optional()
         .describe('A YYYY-MM-DD date (or YYYY-MM-DDTHH:MM date and time) the text states, rendered as a <time>.'),
+      // Plain text only: its words as one link inside its tag (a linked heading).
+      link: bindable(LINK).optional(),
       appear: TEXT_APPEAR,
       appearDelay: APPEAR_DELAY,
       styles: STYLES,
@@ -951,7 +953,7 @@ type Compiled = { op: Op<'component.upsert'>; place: Op<'node.insert'> | null; i
 
 const BINDABLE: Partial<Record<NodeArgs['kind'], BindField[]>> = {
   element: ['tag', 'link', 'ariaLabel', 'action'],
-  text: ['tag', 'text', 'datetime'],
+  text: ['tag', 'text', 'datetime', 'link'],
   image: ['image', 'fallbackAlt'],
   link: ['link', 'label', 'appearance', 'icon', 'ariaLabel'],
   icon: ['icon', 'ariaLabel']

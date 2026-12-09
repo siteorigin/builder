@@ -27,12 +27,14 @@ export function linkSvelte(instrument = false): string {
 	 * (from your own code) is a real button, and so is a \`so_control\` (one that changes what its component shows),
 	 * whatever it looks like; a button with neither is left out (keeping only its id, so links to it still land).
 	 * Other links without a destination render as their text. With \`card\` (a tag), the link is a
-	 * whole container: an anchor around everything inside it, or that tag when there is nowhere to go. A link to one
+	 * whole container: an anchor around everything inside it, or that tag when there is nowhere to go. With \`inline\`,
+	 * it is the words of a text (a linked heading): a bare anchor inside the text's own tag, so the theme's heading link
+	 * styles reach it, or the words alone when there is nowhere to go. A link to one
 	 * of the site's documents downloads it under its own file name. A link whose clicks the site's analytics count
 	 * (\`event\`: a name, or empty for the link's own words) says so in data-siteorigin-event, which the site's click listener reads.
 	 */
 	import { resolve } from '$app/paths';
-	let { link = null, appearance = '', card = '', so_control = false, class: className = '', children, ...rest } = $props();
+	let { link = null, appearance = '', card = '', inline = false, so_control = false, class: className = '', children, ...rest } = $props();
 	const safe = $derived(typeof link?.href === 'string' && /^(https?:|mailto:|tel:|#|\\/)/i.test(link.href) ? link.href : null);
 	const href = $derived(safe ? (safe.startsWith('/') && !safe.startsWith('//') ? resolve(safe) : safe) : null);
 	// A new tab's security tokens, then what the author said about the site, each once: a link given a new tab by
@@ -59,6 +61,19 @@ export function linkSvelte(instrument = false): string {
 		>
 	{:else}
 		<svelte:element this={card} class={className} {...rest}>{@render children?.()}</svelte:element>
+	{/if}
+{:else if inline}
+	{#if href}
+		<a
+			{href}
+			{download}
+			target={link?.newTab ? '_blank' : undefined}
+			{rel}
+			data-siteorigin-event={event}
+			{...rest}>{@render children?.()}</a
+		>
+	{:else}
+		{@render children?.()}
 	{/if}
 {:else if href}
 	<a

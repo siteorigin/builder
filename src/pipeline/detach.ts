@@ -546,6 +546,12 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
           if (date && isDateFieldValue(date, true)) n.datetime = date;
           else delete n.datetime;
         }
+        if (n.link !== undefined) {
+          const link = value(n.link, at);
+          // Words that went nowhere stay plain words.
+          if (!n.rich && link && typeof link === 'object' && (link as { type?: unknown }).type !== 'none') n.link = link as typeof n.link;
+          else delete n.link;
+        }
         break;
       }
       case 'image': {

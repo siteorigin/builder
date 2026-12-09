@@ -189,13 +189,14 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
   const ids = new Set<string>();
   const bound = (v: unknown, fields: readonly string[]) => isEntryBinding(v) && fields.includes(v.$entry);
   // A card is a link only while the entry it names exists and no other action is set.
+  // So are linked plain words (a heading leading to the entry beside this one): plain words while there is none.
   const linked = (n: GraphNode) =>
     n.kind === 'link' ||
-    (n.kind === 'element' &&
-      (n.action === undefined || n.action === 'link') &&
+    (((n.kind === 'element' && (n.action === undefined || n.action === 'link')) || (n.kind === 'text' && !n.rich)) &&
       !!neighbours[(n.link as { $entry: string }).$entry === 'prevEntry' ? 'prev' : 'next']);
   for (const n of Object.values(nodes))
-    if ((n?.kind === 'link' || n?.kind === 'element') && bound(n.link, ['prevEntry', 'nextEntry']) && linked(n)) ids.add(n.id);
+    if ((n?.kind === 'link' || n?.kind === 'element' || n?.kind === 'text') && bound(n.link, ['prevEntry', 'nextEntry']) && linked(n))
+      ids.add(n.id);
   // Only entry links, directly or in elements of nothing else (a layout's row); `seen` stops a malformed cycle.
   const only = (id: string, seen: Set<string>): boolean => {
     if (ids.has(id)) return true;

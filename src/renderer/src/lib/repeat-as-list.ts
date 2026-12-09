@@ -249,6 +249,14 @@ function itemFields(state: ProjectState, def: ComponentDefinition, nodeId: strin
     seen.add(id);
     const linked = linkedAbove || isCardLink(node);
     for (const c of designContent(def, node)) {
+      // Plain words that lead nowhere have no destination to share or to fill in.
+      if (
+        c.field === 'link' &&
+        node.kind === 'text' &&
+        c.source === 'design' &&
+        (c.value as { type?: unknown } | undefined)?.type === 'none'
+      )
+        continue;
       if (c.source === 'default') shared++;
       if (c.source !== 'design') continue;
       // What items can't hold stays in the design, the same in every item: an icon from before the icon set (or none

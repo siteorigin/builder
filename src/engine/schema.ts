@@ -642,7 +642,7 @@ export function bindingSlots(n: GraphNode): BindingSlot[] {
       out.push(field('tag'), field('link'), field('action'), field('ariaLabel'));
       break;
     case 'text':
-      out.push(field('text'), field('tag'), field('datetime'));
+      out.push(field('text'), field('tag'), field('datetime'), field('link'));
       break;
     case 'image':
       out.push(field('image'), field('fallbackAlt'));
@@ -847,6 +847,8 @@ export function bindingProblem(
   switch (field) {
     case 'datetime':
       return node.kind === 'text' && node.rich ? 'gives rich text a date; only plain text can state one.' : null;
+    case 'link':
+      return node.kind === 'text' && node.rich ? 'gives rich text one destination; rich text links its words span by span.' : null;
     case 'tag': {
       if (node.kind === 'text' && node.rich) return 'binds the tag of rich text, which keeps its own paragraph structure.';
       const allowed = node.kind === 'text' ? TEXT_TAG_SET : ELEMENT_TAG_SET;

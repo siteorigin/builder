@@ -84,6 +84,13 @@ const mergeCards = (a: CardRef[], b: CardRef[]): CardRef[] => {
   return [...a, ...b.filter((c) => !keys.has(cardKey(c)) && keys.add(cardKey(c)))];
 };
 
+/** Whether a plain text's words lead somewhere, or may (a binding): `TextNode.link`. */
+export function textLinked(n: GraphNode & { kind: 'text' }): boolean {
+  const l = n.link;
+  if (l === undefined || l === null || n.rich) return false;
+  return isBinding(l) || ((l as LinkValue).type !== undefined && (l as LinkValue).type !== 'none');
+}
+
 function richHasLink(value: unknown): boolean {
   const spans = (s: RichSpan[]) => s.some((x) => !!x.link);
   return toRichText(value).some((b) => spanRuns(b).some(spans));
@@ -225,6 +232,8 @@ function firstInteractive(
           inner = firstInteractive(pass, def, tree, slotFallback(n), path);
           break;
         case 'text':
+          // Linked plain words are a link of their own (a linked heading), bound or set.
+          if (!n.rich && textLinked(n)) return n.name ? describe(n) : 'linked text';
           // Bound rich text takes whatever its placement writes, links included.
           if (n.rich && (isBinding(n.text) || richHasLink(n.text)))
             return n.name ? describe(n) : isBinding(n.text) ? 'rich text, which can hold links' : 'rich text with links';

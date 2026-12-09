@@ -949,7 +949,18 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
         styles: { base: { textStyle: { token: 'text.small' }, color: { token: 'color.muted' } } }
       })
     );
-  text.push(add({ kind: 'link', name: 'Title', link: { $item: 'entryLink' }, label: { $item: 'title' }, appearance: 'link' }));
+  // A heading whose words link to the entry, as the ready-made card's title is (#5040): readers move from entry to entry
+  // by heading, and the theme's heading link styles reach it.
+  text.push(
+    add({
+      kind: 'text',
+      tag: 'h2',
+      name: 'Title',
+      text: { $item: 'title' },
+      link: { $item: 'entryLink' },
+      styles: { base: { textStyle: { token: 'text.h3' } } }
+    })
+  );
   if (show.date && has('publishedAt'))
     text.push(
       add({

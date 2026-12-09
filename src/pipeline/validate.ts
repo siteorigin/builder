@@ -3331,6 +3331,15 @@ function nodeStructure(
         owner,
         nodeId: n.id
       });
+    // Rich text links its words span by span; only plain text leads somewhere as a whole (`<h2><a>…</a></h2>`).
+    if (n.kind === 'text' && n.rich && (n as { link?: unknown }).link !== undefined)
+      out.push({
+        severity: 'error',
+        code: 'TEXT_LINK_INVALID',
+        message: `${label}: ${nodeLabel(n)} is rich text with one destination for all its words. Rich text links its words span by span; make it plain text, or remove the destination.`,
+        owner,
+        nodeId: n.id
+      });
     // A page or the shared header and footer has no UI state to open a dialog with (a design's are checked with its state).
     if (!def && (n as { overlay?: unknown }).overlay !== undefined)
       out.push({

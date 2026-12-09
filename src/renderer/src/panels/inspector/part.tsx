@@ -106,7 +106,7 @@ export function PartInspector({
     // One object can hold a button's label and its link: it is flagged where the link is.
     else if (kind === 'link') seen.kind = 'link';
   };
-  if (node.kind === 'text') pushB(node.text, 'text');
+  if (node.kind === 'text') (pushB(node.text, 'text'), pushB(node.link, 'link'));
   // A heading's level, when its placement chooses it, sits beside its words: it changes the outline, never the look.
   // A level shared by every item is left to the section when the words are each item's own, so neither says "this one only" wrongly.
   if (node.kind === 'text' && !(isBinding(node.text) && '$item' in node.text && isBinding(node.tag) && '$prop' in node.tag))

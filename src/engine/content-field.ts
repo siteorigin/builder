@@ -36,7 +36,8 @@ export function contentFieldsHolding(state: ProjectState, node: GraphNode | unde
   if (!node) return [];
   if (node.kind === 'image') return within(node.image, holds) ? [{ prop: 'image' }] : [];
   if (node.kind === 'link') return within(node.link, holds) ? [{ prop: 'link' }] : [];
-  if (node.kind === 'text') return within(node.text, holds) ? [{ prop: 'text' }] : [];
+  if (node.kind === 'text')
+    return [...(within(node.text, holds) ? [{ prop: 'text' }] : []), ...(within(node.link, holds) ? [{ prop: 'link' }] : [])];
   if (node.kind !== 'instance') return [];
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   if (!def) return [];
