@@ -64,6 +64,8 @@ const BRIDGE = `
         window.__catalogueAsks.push(args[0]);
         const next = (window.__answers[args[0]] ?? []).shift();
         if (!next) return new Promise(() => {});
+        // Bytes main checked that the browser can't draw.
+        if (next.state === 'broken') return Promise.resolve({ state: 'ready', type: 'image/webp', bytes: new Uint8Array([0, 0, 0, 0]) });
         if (next.state !== 'ready') return Promise.resolve(next);
         return Promise.resolve({ state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode(picture(args[0])) });
       }
@@ -262,5 +264,18 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     );
     // The desktop and phone frames stand the same height, each at its own screen's proportions.
     expect(Math.abs(screens[0] - screens[1])).toBeLessThanOrEqual(2);
+  });
+
+  it('reads a catalogue picture that couldn’t be drawn afresh with Try again, not from the editor’s cache (#5143)', async () => {
+    await open({ [sha('home-desktop')]: [{ state: 'broken' }, { state: 'ready' }] });
+    const desktop = page.locator('#catalogue .kit-screen[data-viewport="desktop"]');
+    await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('failed');
+    expect(await desktop.getByRole('status').innerText()).toContain('The picture couldn’t be drawn.');
+    await desktop.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('ready');
+    await expect
+      .poll(() => page.evaluate<number>('document.querySelector("#catalogue .kit-screen[data-viewport=desktop] img").naturalWidth'))
+      .toBeGreaterThan(0);
+    expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => s === sha('home-desktop'))).toHaveLength(2);
   });
 });

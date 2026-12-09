@@ -93,14 +93,15 @@ function ReleaseCover(props: CoverProps) {
 }
 
 /**
- * A cover from the catalogue. In a card it is asked for only once it is on screen or about to be (#5143), so a gallery
- * of many kits loads as it is scrolled; inspected, it is asked for at once.
+ * A cover from the catalogue. In a card it is drawn and asked for only while it is on screen or about to be (#5143), so
+ * a gallery of many kits loads as it is scrolled and holds only the pictures near the screen; one the editor already
+ * has is drawn as soon as the card mounts, before it is placed. Inspected, it is asked for at once.
  */
 function CatalogueCover(props: CoverProps) {
   const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
   const frame = useRef<HTMLSpanElement>(null);
   const near = useNearView(frame, !!props.card);
-  const { retry, ...cover } = useCatalogueImage(source.sha256, !props.card || near);
+  const { retry, ...cover } = useCatalogueImage(source.sha256, props.card ? near : true);
   return <CoverFrame {...props} cover={cover} retry={retry} frameRef={frame} />;
 }
 

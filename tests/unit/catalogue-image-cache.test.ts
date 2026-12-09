@@ -3,7 +3,7 @@
  * drawn again without asking main, within a size cap that lets go of the one used longest ago; asks go to main a few at
  * a time, and one nobody wants any more is dropped before it is sent.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CatalogueImage } from '@catalogue/theme-catalogue';
 import { createCatalogueImageCache, type CachedCatalogueImage } from '../../src/renderer/src/lib/catalogue-image-cache';
 
@@ -156,5 +156,77 @@ describe('the editor’s catalogue covers', () => {
     await l.answer(sha('b'), picture(1));
     expect(first.got).toHaveLength(1);
     expect(second.got).toHaveLength(1);
+  });
+
+  it('never sends an ask whose picker let go before it went out, even with a turn free', async () => {
+    const l = loader();
+    const cache = createCatalogueImageCache({ load: l.load });
+    const got = collect();
+    cache.ask(sha('a'), got.done)();
+    await flush();
+    expect(l.asked).toEqual([]);
+    // Asked for again, it goes.
+    cache.ask(sha('a'), got.done);
+    await flush();
+    expect(l.asked).toEqual([sha('a')]);
+  });
+
+  it('tells each picker once, even one asking twice with the same callback and letting one go', async () => {
+    const l = loader();
+    const cache = createCatalogueImageCache({ load: l.load });
+    const got = collect();
+    const stop = cache.ask(sha('a'), got.done);
+    cache.ask(sha('a'), got.done);
+    stop();
+    await flush();
+    await l.answer(sha('a'), picture(2));
+    expect(got.got).toHaveLength(1);
+  });
+
+  it('goes on to the next ask when a picker throws or main answers with nothing', async () => {
+    const asked: string[] = [];
+    const cache = createCatalogueImageCache({
+      asks: 1,
+      load: async (sha256) => {
+        asked.push(sha256);
+        return (sha256 === sha('a') ? null : picture(1)) as CatalogueImage;
+      }
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const got = collect();
+      cache.ask(sha('a'), () => {
+        throw new Error('A picker broke.');
+      });
+      cache.ask(sha('a'), got.done);
+      cache.ask(sha('b'), got.done);
+      for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(asked).toEqual([sha('a'), sha('b')]);
+      expect(got.got[0]).toMatchObject({ state: 'failed' });
+      expect(got.got[1]).toMatchObject({ state: 'ready' });
+      expect(logged).toHaveBeenCalledTimes(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('counts the bytes it lets go of, so the cap holds exactly', async () => {
+    const l = loader();
+    const cache = createCatalogueImageCache({ load: l.load, maxBytes: 20 });
+    const got = collect();
+    const give = async (c: string, size: number) => {
+      cache.ask(sha(c), got.done);
+      await flush();
+      await l.answer(sha(c), picture(size));
+    };
+    await give('a', 10);
+    await give('b', 6);
+    cache.forget(sha('a'));
+    // 6 + 14 is exactly the cap: both are kept.
+    await give('c', 14);
+    expect([cache.has(sha('b')), cache.has(sha('c'))]).toEqual([true, true]);
+    // 15 more needs both let go of.
+    await give('d', 15);
+    expect([cache.has(sha('b')), cache.has(sha('c')), cache.has(sha('d'))]).toEqual([false, false, true]);
   });
 });

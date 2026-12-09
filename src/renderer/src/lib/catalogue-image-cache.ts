@@ -11,8 +11,8 @@
  */
 import type { CatalogueImage } from '@catalogue/theme-catalogue';
 
-/** What the editor's kept covers may add up to, as their blobs count it. */
-export const CATALOGUE_COVERS_MAX_BYTES = 48 * 1024 * 1024;
+/** What the editor's kept covers may add up to, as their blobs count it: as much as main keeps on disk. */
+export const CATALOGUE_COVERS_MAX_BYTES = 64 * 1024 * 1024;
 /** Covers asked of main at once; the rest wait here, where they can still be dropped. */
 export const CATALOGUE_COVER_ASKS = 4;
 
@@ -71,11 +71,39 @@ export function createCatalogueImageCache({
     }
   }
 
-  function settle(sha256: string, answer: CachedCatalogueImage) {
-    const p = pending.get(sha256);
-    pending.delete(sha256);
+  function settle(sha256: string, p: Pending, answer: CachedCatalogueImage) {
+    if (pending.get(sha256) === p) pending.delete(sha256);
     if (answer.state === 'ready') keep(sha256, answer.blob);
-    for (const done of p?.waiting ?? []) done(answer);
+    for (const done of p.waiting) {
+      // One picker that throws never keeps the answer from the others.
+      try {
+        done(answer);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  async function send(sha256: string, p: Pending) {
+    let answer: CachedCatalogueImage | null = null;
+    try {
+      await Promise.resolve();
+      // Every picker let go of it before it went out (its card scrolled away at once): it never goes.
+      if (p.waiting.size) {
+        const image = await load(sha256);
+        answer =
+          image.state === 'ready'
+            ? { state: 'ready', blob: new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.type }) }
+            : { state: image.state, reason: image.reason };
+      }
+    } catch (e) {
+      answer = { state: 'failed', reason: (e as Error)?.message || 'The picture could not be read.' };
+    } finally {
+      active--;
+    }
+    if (answer) settle(sha256, p, answer);
+    else if (pending.get(sha256) === p) pending.delete(sha256);
+    pump();
   }
 
   function pump() {
@@ -85,20 +113,7 @@ export function createCatalogueImageCache({
       if (!p || p.sent) continue;
       p.sent = true;
       active++;
-      void Promise.resolve()
-        .then(() => load(sha256))
-        .then(
-          (image): CachedCatalogueImage =>
-            image.state === 'ready'
-              ? { state: 'ready', blob: new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.type }) }
-              : image,
-          (e: unknown): CachedCatalogueImage => ({ state: 'failed', reason: (e as Error)?.message || 'The picture could not be read.' })
-        )
-        .then((answer) => {
-          active--;
-          settle(sha256, answer);
-          pump();
-        });
+      void send(sha256, p);
     }
   }
 
