@@ -653,15 +653,19 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const shas = (names: string[]) => names.map((n) => large.coverOf.get(n) as string);
     /** Two frames, so the observer's reports have reached the cards. */
     const settle = () => page.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))`);
-    /** Every card showing, and every one just below, asked for and those showing drawn; nothing else asked for. */
-    async function loadedAround(): Promise<string[]> {
+    /**
+     * Every card showing, and every one just below, asked for and those showing drawn; nothing else asked for since
+     * the `since`th ask, and no card further away still holding a picture.
+     */
+    async function loadedAround(since = 0): Promise<string[]> {
       const where = await placed();
       expect(where.on.length).toBeGreaterThan(0);
       await expect.poll(drawn).toEqual(expect.arrayContaining(where.on));
       await expect.poll(asked).toEqual(expect.arrayContaining(shas([...where.on, ...where.near])));
       await settle();
-      const now = await asked();
+      const now = (await asked()).slice(since);
       expect(now.filter((s) => shas(where.far).includes(s))).toEqual([]);
+      expect((await drawn()).filter((n) => where.far.includes(n))).toEqual([]);
       return where.on;
     }
 
@@ -677,6 +681,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await loadedAround();
 
       // Scrolled so Kit 80 sits just below the panel's edge: it is asked for before it shows.
+      const atJump = (await asked()).length;
       await page.evaluate(`(() => {
         const body = document.querySelector('.modal-body');
         const card = [...document.querySelectorAll('.design-card')].find((c) => c.querySelector('strong').innerText === 'Kit 80');
@@ -684,11 +689,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       })()`);
       expect((await placed()).near).toContain('Kit 80');
       await expect.poll(asked).toContain(large.coverOf.get('Kit 80'));
-      await loadedAround();
+      await loadedAround(atJump);
 
       // Scrolled to the end: the last cards are asked for as they come into view, each once.
+      const before = (await asked()).length;
       await page.evaluate(`document.querySelector('.modal-body').scrollTop = 1e9`);
-      expect(await loadedAround()).toContain('Kit 150');
+      expect(await loadedAround(before)).toContain('Kit 150');
       const all = await asked();
       expect(new Set(all).size).toBe(all.length);
       expect(all.length).toBeLessThan(150);
