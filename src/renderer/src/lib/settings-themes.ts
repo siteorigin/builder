@@ -47,12 +47,15 @@ export function availableThemes(view: ThemeCatalogueView | null, installed: Read
  *   than the one installed, and only for a theme installed in the person's themes folder (`user`), which is all the
  *   installer replaces. An older or equal release would be a downgrade the installer refuses, and one a project made
  *   with the installed release doesn't accept.
+ * - `checked`: whether the catalogue's releases were read at all (fresh, or a saved copy): an expired or unreachable one
+ *   says nothing of a release to replace a withdrawn one.
  * Null when it says neither. Worked out from the editor's loaded themes, which `packs:changed` replaces the moment an
  * update lands, so the offer goes then, whatever the catalogue last said of the theme.
  */
 export interface InstalledThemeNews {
   revoked: RevokedRelease | null;
   update: AvailableTheme | null;
+  checked: boolean;
 }
 
 export function installedThemeNews(
@@ -61,11 +64,12 @@ export function installedThemeNews(
 ): InstalledThemeNews | null {
   if (!view) return null;
   const revoked = packRevocation(view.revoked, theme);
-  const entry = view.state === 'fresh' || view.state === 'stale' ? view.themes.find((e) => e.id === theme.id) : undefined;
+  const checked = view.state === 'fresh' || view.state === 'stale';
+  const entry = checked ? view.themes.find((e) => e.id === theme.id) : undefined;
   const release = entry?.releases[0];
   const update =
     theme.source === 'user' && entry && release && comparePackVersions(release.version, theme.version) > 0 ? { entry, release } : null;
-  return revoked || update ? { revoked, update } : null;
+  return revoked || update ? { revoked, update, checked } : null;
 }
 
 /** Every tag the themes on offer carry, once each, in alphabetical order: the tag filter's choices. */

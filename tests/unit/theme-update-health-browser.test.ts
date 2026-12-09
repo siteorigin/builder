@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { getTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { themeUpdates, type ThemeUpdates } from '@engine/theme-updates';
+import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 import { restorePacks } from './fixtures/packs';
 
@@ -30,7 +31,7 @@ const ENTRY = [
   // The themes as the editor has them registered, the updated release among them.
   'registerPacks(window.__packs);',
   'const snapshot = { state: window.__project, revision: 1, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], themeUpdates: window.__updates };',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, keptSampleContent: [], heldEdits: [], packs: { ready: true, refused: [], userDir: '', devDirs: [] }, snapshot }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__modal, keptSampleContent: [], heldEdits: [], packs: { ready: true, refused: [], userDir: '', devDirs: [] }, snapshot }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(HealthModal)));"
 ].join('\n');
 
@@ -97,7 +98,7 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
     expect(errors).toEqual([]);
   });
 
-  const open = async (project: ProjectState, packs: ThemePack[], updates: ThemeUpdates) => {
+  const open = async (project: ProjectState, packs: ThemePack[], updates: ThemeUpdates, modal: object = { kind: 'health' }) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -107,7 +108,7 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__packs = ${json(packs)}; window.__updates = ${json(updates)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__packs = ${json(packs)}; window.__updates = ${json(updates)}; window.__modal = ${json(modal)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -117,7 +118,7 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
   /**
    * A business site made with Foundation as committed, and Foundation 9.0.0 installed in its place: the same sections
    * but for `gone`, which it no longer has, and each carrying the new release's version. Its theme updates are worked out
-   * as the main process would, under the new release.
+   * as the main process would, under the new release, and again once Update components (theme.refresh) has run.
    */
   async function updated(gone: string) {
     const project = createStarterState('business', 'Test Studio', false);
@@ -133,7 +134,8 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
     const packs = [newer, ...others];
     registerPacks(packs);
     try {
-      return { project, packs, updates: themeUpdates(project) };
+      const refreshed = applyOperations(project, [{ type: 'theme.refresh' }]).state;
+      return { project, packs, updates: themeUpdates(project), refreshed, after: themeUpdates(refreshed) };
     } finally {
       await restorePacks();
     }
@@ -164,6 +166,26 @@ describe.skipIf(!browserInstalled)('Project health after a theme update (#4997)'
     // Counted with the updates, so the summary leads there.
     expect(await group.locator('h3').innerText()).toContain(String(updates.available.length + 1));
     expect(await group.innerText()).not.toMatch(/[·•|]/);
+  });
+
+  it('lists the sections the update left on their release once it has run, opened at them from the Components tab', async () => {
+    const project = createStarterState('business', 'Test Studio', false);
+    const gone = Object.values(project.components).find(
+      (d) => d.kind === 'code' && d.owner === 'theme' && d.provenance?.pack === 'foundation'
+    )!;
+    const { packs, refreshed, after } = await updated(gone.id);
+    // Update components brought every other section onto 9.0.0: none is due, and the one it couldn't stays listed.
+    expect(after.available).toEqual([]);
+    await open(refreshed, packs, after, { kind: 'health', section: 'updates' });
+    const group = page.locator('[data-group="updates"]');
+    await group.waitFor();
+    expect(await group.locator('h3').innerText()).toContain('1');
+    expect(await group.locator('.health-row', { hasText: 'an update.' }).count()).toBe(0);
+    expect(await group.locator('.health-row', { hasText: 'can’t be updated' }).innerText()).toContain(
+      `${gone.name} comes from another release of its theme than the one installed, and can’t be updated.`
+    );
+    // Opened at the Updates group (the Components tab's link), though it lists no update.
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-group="updates"]'))).toBe(true);
   });
 
   it('says nothing of it for a project whose sections match the release installed', async () => {

@@ -379,8 +379,12 @@ describe('installing a release from the catalogue', () => {
     // Older: the update goes on. Removed while it waited: there is nothing to update, so none is installed in its place.
     expect(updateTurn([studio('0.9.0')], asked)).toBeNull();
     expect(updateTurn([], asked)).toEqual({ gone: true });
-    // A development or the repository's release under the ID is none the installer replaces.
+    // A development or the repository's release under the ID is none the installer replaces, nor is another theme's.
     expect(updateTurn([studio('0.9.0', 'dev')], asked)).toEqual({ gone: true });
+    expect(updateTurn([studio('2.0.0', 'bundled')], asked)).toEqual({ gone: true });
+    expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }], asked)).toEqual({ gone: true });
+    // The person's release is the one read, whatever else is loaded beside it.
+    expect(updateTurn([{ ...studio('2.0.0'), id: 'aurora' }, studio('2.0.0', 'dev'), studio('0.9.0')], asked)).toBeNull();
     // The version asked for or a newer one, installed from a file meanwhile: kept, the same version under another digest
     // included, since a project may pin that one. Versions are ordered as releases are: 1.10.0 is newer than 1.9.0.
     expect(updateTurn([studio('1.0.0')], asked)).toEqual({ keep: studio('1.0.0') });

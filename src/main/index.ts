@@ -484,8 +484,8 @@ async function afterThemesRegistered(): Promise<void> {
   if (devThemes().length) await controller.themesReloaded();
   // The open project's snapshot is sent again, worked out against the themes there are now: a project open read-only is
   // checked by them (#5060), its checks waiting while none is installed, and any project's theme updates are worked out
-  // again (#4997), since a theme whose sections it mixes in may be a newer release now.
-  else if (controller.session) controller.broadcast();
+  // again (#4997), since a theme whose sections it mixes in may be a newer release now. A project closing is sent none.
+  else if (controller.session && !controller.isClosing) controller.broadcast();
 }
 
 /**

@@ -43,6 +43,7 @@ import {
   Eye,
   FileCode2,
   FileText,
+  Info,
   LayoutTemplate,
   Library,
   PanelBottom,
@@ -96,6 +97,7 @@ import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThum
 import { usePackPreview } from '../components/PackPreview';
 import { Tooltip } from '../components/Tooltip';
 import { shortcutLabel } from '../lib/shortcut-keys';
+import { otherReleaseSections } from '../lib/other-release-sections';
 import { DesignSketch } from './InsertPanel';
 import './ComponentsPanel.css';
 
@@ -332,6 +334,9 @@ export function ComponentsPanel() {
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const library = useMemo(() => (st ? componentLibrary(st, { saved, updates }) : []), [st, saved, updates, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Its sections from another release of their theme that the theme update can't bring onto the one installed (#4997):
+  // without copy editing or outlines, which Project health's Updates says, so the way there stays with no update due.
+  const strandedCount = useMemo(() => (st && updates ? otherReleaseSections(st, updates).held.length : 0), [st, updates, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const filters = componentsFilters(dev);
   const kinds = useMemo(() => componentsKinds(library), [library]);
   // Code leaves the filters with Developer mode, and a kind with its last component: its filter then narrows nothing,
@@ -1224,17 +1229,28 @@ export function ComponentsPanel() {
             )}
           </select>
         </div>
-        {/* The theme's updates, wherever the list is scrolled or whatever narrows it: the way to review them. */}
-        {!guest && updateCount > 0 && (
+        {/* The theme's updates, wherever the list is scrolled or whatever narrows it: the way to review them. With none
+            due, the components that lost copy editing to a theme update and can't take its release lead there too. */}
+        {!guest && (updateCount > 0 || strandedCount > 0) && (
           <button
             type="button"
             className="cmp-updates"
             data-cmp-updates
-            aria-label={`${updateCount === 1 ? '1 theme update' : `${updateCount} theme updates`}: review`}
+            aria-label={
+              updateCount > 0
+                ? `${updateCount === 1 ? '1 theme update' : `${updateCount} theme updates`}: review`
+                : `${strandedCount === 1 ? '1 component' : `${strandedCount} components`} without copy editing or outlines: review`
+            }
             onClick={() => setState({ modal: { kind: 'health', section: 'updates' } })}
           >
-            <ArrowUpCircle aria-hidden="true" />
-            <span>{updateCount === 1 ? '1 theme update' : `${updateCount} theme updates`}</span>
+            {updateCount > 0 ? <ArrowUpCircle aria-hidden="true" /> : <Info aria-hidden="true" />}
+            <span>
+              {updateCount > 0
+                ? updateCount === 1
+                  ? '1 theme update'
+                  : `${updateCount} theme updates`
+                : `${strandedCount === 1 ? '1 component' : `${strandedCount} components`} without copy editing`}
+            </span>
             <span className="cmp-updates-go">Review</span>
           </button>
         )}

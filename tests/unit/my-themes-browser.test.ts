@@ -568,9 +568,9 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await page.evaluate('window.__show(false)');
       await page.evaluate('window.__show(true)');
       await installedRow('Aurora').getByRole('alert').waitFor();
-      expect(
-        await installedRow('Aurora').getByRole('button', { name: 'Try again to update Aurora to 2.1.0, a 4.0 MB download' }).count()
-      ).toBe(1);
+      // Offered again once the catalog is read again, with the failure still beside it.
+      await installedRow('Aurora').getByRole('button', { name: 'Try again to update Aurora to 2.1.0, a 4.0 MB download' }).waitFor();
+      expect(await installedRow('Aurora').getByRole('alert').getByText(why).count()).toBe(1);
       await installedRow('Aurora').getByRole('button', { name: 'Dismiss' }).click();
       expect(await installedRow('Aurora').getByRole('alert').count()).toBe(0);
       expect(await updateButton().innerText()).toBe('Update');
@@ -601,7 +601,11 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       } as Partial<ThemeCatalogueView>);
       await open(expired, expired, [foundation, installedAurora()]);
       await installedRow('Aurora').getByText('Withdrawn', { exact: true }).waitFor();
-      expect(await installedRow('Aurora').innerText()).toContain('The theme catalog has no newer release to replace it yet.');
+      // It says nothing of a newer release, since an expired copy isn't read for one.
+      expect(await installedRow('Aurora').innerText()).toContain(
+        'A release to replace it shows here once the theme catalog can be checked again.'
+      );
+      expect(await installedRow('Aurora').innerText()).not.toContain('no newer release');
       expect(await updateButton().count()).toBe(0);
       // Another copy of 2.0.0 is another release, which the revocation doesn't name.
       await context.close();

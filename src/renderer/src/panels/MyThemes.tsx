@@ -126,9 +126,11 @@ function ThemeRow({
             SiteOrigin withdrew {theme.name} {theme.version}. <span className="muted">{news.revoked.reason}</span>{' '}
             {update
               ? `Update to ${update.release.version} to replace it.`
-              : theme.source === 'user'
-                ? 'The theme catalog has no newer release to replace it yet.'
-                : ''}
+              : theme.source !== 'user'
+                ? ''
+                : news.checked
+                  ? 'The theme catalog has no newer release to replace it yet.'
+                  : 'A release to replace it shows here once the theme catalog can be checked again.'}
           </span>
         )}
         {update && (
@@ -395,7 +397,7 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
             ) : (
               <Spinner decorative />
             )}
-            <span>{installProgressText(run.progress, run.canceling)}</span>
+            <span>{installProgressText(run.progress, run.canceling, run.update)}</span>
           </span>
         ) : failed ? (
           <span className="my-theme-failed">
@@ -424,7 +426,7 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
         <button
           type="button"
           className="btn btn-sm"
-          aria-label={`Cancel installing ${entry.name}`}
+          aria-label={`Cancel ${run.update ? 'updating' : 'installing'} ${entry.name}`}
           aria-describedby={statusId}
           disabled={run.canceling}
           onClick={() => void store.cancel(entry.id)}
@@ -469,12 +471,13 @@ function OrphanInstall({ theme }: { theme: string }) {
       <li className="settings-row my-theme-orphan">
         <Spinner decorative />
         <span className="grow" role="status">
-          {run.name} {run.version} is being installed. {installProgressText(run.progress, run.canceling)}
+          {run.update ? `${run.name} is being updated to ${run.version}.` : `${run.name} ${run.version} is being installed.`}{' '}
+          {installProgressText(run.progress, run.canceling, run.update)}
         </span>
         <button
           type="button"
           className="btn btn-sm"
-          aria-label={`Cancel installing ${run.name}`}
+          aria-label={`Cancel ${run.update ? 'updating' : 'installing'} ${run.name}`}
           disabled={run.canceling}
           onClick={() => void store.cancel(theme)}
         >

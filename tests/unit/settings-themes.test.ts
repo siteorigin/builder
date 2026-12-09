@@ -168,6 +168,8 @@ describe('the themes App settings offers from the catalogue', () => {
     expect(installProgressText({ phase: 'downloading', received: 1, total: 8 }, true)).toBe('Canceling…');
     // An update of an installed theme (#4997) says so where an install would.
     expect(installProgressText(null, false, true)).toBe('Waiting to update…');
+    expect(installProgressText({ phase: 'queued', received: 0, total: 0 }, false, true)).toBe('Waiting to update…');
+    expect(installProgressText({ phase: 'installing', received: 8, total: 8 }, true, true)).toBe('Canceling…');
     expect(installProgressText({ phase: 'installing', received: 8, total: 8 }, false, true)).toBe('Updating…');
     expect(installProgressText({ phase: 'downloading', received: 0, total: 0 }, false, true)).toBe('Downloading…');
   });
@@ -232,17 +234,21 @@ describe('what the catalogue says of an installed theme (#4997)', () => {
     const news = installedThemeNews(aurora('1.0.0'), view({ state: 'fresh', revoked: [withdrawn] }));
     expect(news?.revoked).toEqual(withdrawn);
     expect(news?.update?.release.version).toBe('2.0.0');
-    // Revocations never lapse: flagged from an expired copy, which offers nothing in its place.
-    expect(installedThemeNews(aurora('1.0.0'), view({ state: 'expired', themes: [], revoked: [withdrawn] }))).toEqual({
+    expect(news?.checked).toBe(true);
+    // Revocations never lapse: flagged from an expired copy, which offers nothing in its place though it lists a newer
+    // release, and says it wasn't read for one.
+    expect(installedThemeNews(aurora('1.0.0'), view({ state: 'expired', revoked: [withdrawn] }))).toEqual({
       revoked: withdrawn,
-      update: null
+      update: null,
+      checked: false
     });
     // The newest release withdrawn, the catalog offers only an older one: flagged, with no update, which would be a
     // downgrade a project made with it doesn't accept.
     const older = entry('aurora', 'Aurora', '', [], { releases: [THEMES[0].releases[1]] });
     expect(installedThemeNews(aurora('2.0.0'), view({ state: 'fresh', themes: [older], revoked: [revoked('2.0.0')] }))).toEqual({
       revoked: revoked('2.0.0'),
-      update: null
+      update: null,
+      checked: true
     });
     // Another copy of the same version (another digest) is another release, which the revocation doesn't name.
     expect(
@@ -252,7 +258,8 @@ describe('what the catalogue says of an installed theme (#4997)', () => {
     // development release is never revoked.
     expect(installedThemeNews(aurora('1.0.0', { source: 'bundled' }), view({ state: 'fresh', revoked: [withdrawn] }))).toEqual({
       revoked: withdrawn,
-      update: null
+      update: null,
+      checked: true
     });
     expect(installedThemeNews(aurora('1.0.0', { source: 'dev' }), view({ state: 'fresh', revoked: [withdrawn] }))).toBeNull();
   });

@@ -293,9 +293,7 @@ export function HealthModal() {
   // Or at its sample content (from the export dialog's line about it).
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
   // Or at the theme's updates (from the Components tab).
-  const atUpdates = useStore(
-    (s) => s.modal?.kind === 'health' && s.modal.section === 'updates' && !!s.snapshot?.themeUpdates?.available.length
-  );
+  const askedUpdates = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'updates');
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
   // Or the last change to the project's rules made here (#4553), offered back in the same place. Gone once History can't
@@ -448,6 +446,7 @@ export function HealthModal() {
     snap?.conflicts.length ?? 0,
     snap?.cloudCopies?.length ?? 0,
     snap?.themeUpdates?.available.length ?? 0,
+    otherRelease?.held.length ?? 0,
     snap?.savedCopies?.length ?? 0,
     !!snap?.saveFailure,
     runtime.state,
@@ -694,6 +693,8 @@ export function HealthModal() {
   const stranded = otherRelease?.held ?? [];
   const kept = (snap.themeUpdates?.kept ?? []).filter((k) => !stranded.some((h) => h.id === k.id));
   const updatesListed = updates.length + stranded.length;
+  // Opened at them (the Components tab's link) while the group lists any, its sections from another release included.
+  const atUpdates = askedUpdates && updatesListed > 0;
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
   const withTheme = (c: { id: string; name: string }) => {
     const def = projectState?.components[c.id];
