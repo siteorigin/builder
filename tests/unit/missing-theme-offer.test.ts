@@ -93,6 +93,7 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     // What the catalogue offers now, never the offer as it was: an index accepted meanwhile may have withdrawn it.
     expect(h.deps.offer).toHaveBeenLastCalledWith('opening-1', false);
     expect(h.m.get()).toEqual({ phase: 'answer', answer: newer });
+    expect(h.progress.size).toBe(0);
     expect(h.reopened).toEqual([]);
 
     const failed = harness();
@@ -159,6 +160,22 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     h.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });
     await settle();
     expect(h.reopened).toEqual(['opening-3']);
+  });
+
+  it('redraws a download carried straight into the next opening, and asks afresh when the pin changes in one', async () => {
+    const h = harness();
+    h.m.ensure('opening-1', '/a');
+    await settle();
+    h.m.download();
+    const before = h.m.get();
+    h.m.ensure('opening-2', '/a');
+    expect(h.m.get()).toEqual(before);
+    expect(h.m.get()).not.toBe(before);
+    // Its theme lock changed on disk, read again into the same opening: what it needs now is asked about.
+    h.m.ensure('opening-2', '/a-new-pin');
+    expect(h.m.get()).toEqual({ phase: 'checking' });
+    await settle();
+    expect(h.deps.offer).toHaveBeenLastCalledWith('opening-2', true);
   });
 
   it('keeps each project’s download apart, and never carries one into another pin of the same folder', async () => {

@@ -459,8 +459,6 @@ const PREVIEW_UNAVAILABLE = 'This project has no preview here.';
 interface Reopening {
   session: ProjectSession;
   opening: string;
-  /** Close Project's count when it began: one asked since wins. */
-  closesAsked: number;
 }
 /** A reopening for a theme just installed (reopenForTheme) whose opening is no longer the one open. */
 const REOPEN_OVERTAKEN = 'That project is no longer open read-only for want of its theme.';
@@ -1043,7 +1041,7 @@ export class ProjectLifecycle {
 
   /** Counts projects closed, so a replacement prepared meanwhile can tell that the project it replaces has gone. */
   private closings = 0;
-  /** Close Project asked, counted from the moment it is asked, before what is being typed is settled. */
+  /** Close Project asked and still waiting for what is being typed to be settled. */
   private closesAsked = 0;
 
   localDirty = false;
@@ -2178,6 +2176,8 @@ export class ProjectLifecycle {
     if (this.context.session?.dir === dir) {
       // Its manifest is read first, so a damaged one is explained with the project still open.
       const manifest = await readManifestSummary(dir);
+      // A project that took the reopening's place while it was read is never asked to be left.
+      if (opts.reopens && this.overtaken(opts.reopens)) return { ok: false, message: REOPEN_OVERTAKEN };
       if (!manifest.ok)
         return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       if (!(await this.mayLeave())) return { ok: false };
@@ -2400,7 +2400,7 @@ export class ProjectLifecycle {
       return { ok: false, message: REOPEN_OVERTAKEN };
     const problem = themePinProblem(s.state);
     if (problem) return { ok: false, message: problem };
-    return this.openTrusted(s.dir, { reopens: { session: s, opening, closesAsked: this.closesAsked } });
+    return this.openTrusted(s.dir, { reopens: { session: s, opening } });
   }
 
   /** Whether the opening a reopening is for is no longer the one open: another took its place, or a close or quit began. */
@@ -2408,7 +2408,7 @@ export class ProjectLifecycle {
     return (
       this.context.session !== reopens.session ||
       this.workspaceKey !== reopens.opening ||
-      this.closesAsked !== reopens.closesAsked ||
+      this.closesAsked > 0 ||
       !!this.closing ||
       this.context.quitting
     );
@@ -5785,9 +5785,14 @@ export class ProjectLifecycle {
 
   /** Close the project when the author asks to (Close Project, a new project): pending edits are saved first. */
   async closeProject(): Promise<{ ok: boolean }> {
-    // Asked before leaving is settled: a reopening waiting on the same settling sees it (reopenForTheme).
+    // Counted while it waits for leaving to be settled: a reopening waiting on the same settling yields to it
+    // (reopenForTheme), and one canceled holds nothing up after.
     this.closesAsked++;
-    if (!(await this.mayLeave())) return { ok: false };
+    try {
+      if (!(await this.mayLeave())) return { ok: false };
+    } finally {
+      this.closesAsked--;
+    }
     await this.close();
     return { ok: true };
   }

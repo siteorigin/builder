@@ -597,6 +597,31 @@ describe('a project whose theme is missing here (#4993)', () => {
     c.beforeLeave = null;
   });
 
+  it('reopens all the same when a Close Project asked meanwhile was called off', async () => {
+    const dir = await makeProject();
+    withoutItsTheme(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    await restorePacks();
+    // The author asks to close, then keeps editing: the reopening waiting behind a theme change goes on afterwards.
+    let keep!: (ok: boolean) => void;
+    c.beforeLeave = () => new Promise<boolean>((resolve) => (keep = resolve));
+    const closing = c.closeProject();
+    await until(() => !!keep, 'Close Project asking to leave');
+    let finish!: () => void;
+    const change = themeHolds.change(() => new Promise<void>((resolve) => (finish = resolve)));
+    await until(() => !!finish, 'the theme change');
+    const reopening = c.reopenForTheme(opening);
+    keep(false);
+    expect(await closing).toEqual({ ok: false });
+    c.beforeLeave = null;
+    finish();
+    await change;
+    expect(await reopening).toMatchObject({ ok: true });
+    expect(c.session?.readOnly).toBeNull();
+  });
+
   it('keeps today’s read-only opening for a theme an install would not repair', async () => {
     const dir = await makeProject();
     makeThemeUnavailable(dir);

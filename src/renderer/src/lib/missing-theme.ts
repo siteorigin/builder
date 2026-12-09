@@ -38,7 +38,7 @@ export interface MissingThemeDeps {
 export interface MissingTheme {
   /**
    * Ask about `opening` of the project `project` names (its folder and the release its theme lock pins), once: asking
-   * again about the same opening does nothing. A download under way for that project, begun in an earlier opening of
+   * again about the same opening of the same project does nothing. A download under way for that project, begun in an earlier opening of
    * it, carries on into this one and reopens it; one for another pin of the same folder does not.
    */
   ensure(opening: string, project: string): void;
@@ -100,7 +100,8 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
 
   return {
     ensure(next, at) {
-      if (next === opening) return;
+      // The same opening whose pin changed on disk (and was read again) is asked about afresh.
+      if (next === opening && at === folder) return;
       opening = next;
       folder = at;
       // The same project opened again while its theme downloads: what is shown is that download (a new object, so a
