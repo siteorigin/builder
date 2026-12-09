@@ -617,8 +617,18 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // What it includes, the theme's other starting points, and its styles, folded under the stage.
     await details();
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
+    // What comes with it, as separate facts (#5150): its sample pictures and the size of its theme's download.
+    expect(await page.locator('.np-details .np-preview-head .fact').allInnerTexts()).toEqual(['Sample pictures included', '1 byte download']);
+    // The theme's other starting points as small covers, each named by its design alone, the one shown pressed.
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
-    expect(await more.allInnerTexts()).toEqual(['Café', 'Gallery', 'Blank site']);
+    expect(await more.evaluateAll((cards) => cards.map((c) => c.querySelector('.np-more-name')?.textContent))).toEqual([
+      'Café',
+      'Gallery',
+      'Blank site'
+    ]);
+    expect(await more.evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-pressed')))).toEqual(['true', 'false', 'false']);
+    expect(await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(1);
+    expect(await page.locator('.np-more-card .kit-cover-card, .np-more-card .starter-art').count()).toBe(3);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
     const alts = () =>
@@ -629,7 +639,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Night chosen: the pages are drawn in Night (#5133), its covers asked for by their own digests, named Night.
     await style.getByRole('radio', { name: 'Night' }).click();
     expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
-    expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe('Night');
+    expect(await page.locator('.np-details > summary .kit-variation-name').innerText()).toBe('Night');
     await expect.poll(alts).toEqual(['Café home on a desktop in night', 'Café home on a phone in night']);
     expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16), HASH(17), HASH(18)]));
     // Another page chosen stays chosen as the style changes back, in the theme's own style again, drawn from what the
@@ -654,6 +664,27 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
     await expect.poll(focused).toBe('CaféHarbor themeDownload');
+    // A design its release pictured in no style is shown on the stage by a specimen of its style's colours (#5150),
+    // and Café's cover card opens Café's own preview.
+    await card('Gallery').click();
+    await page.getByRole('heading', { name: 'Gallery' }).waitFor();
+    const specimen = page.locator('.np-stage').getByRole('group', { name: 'Harbor default style' });
+    await specimen.waitFor();
+    await details();
+    const night = page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' });
+    await night.click();
+    const nightly = page.locator('.np-stage').getByRole('group', { name: 'Night style' });
+    await nightly.waitFor();
+    expect(await nightly.locator('.np-specimen-colours i').evaluateAll((i) => i.map((s) => (s as HTMLElement).style.background))).toEqual([
+      'rgb(16, 16, 16)',
+      'rgb(250, 250, 250)'
+    ]);
+    // The same specimen in the details, under the styles.
+    expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
+    await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true }).click();
+    await page.getByRole('heading', { name: 'Café' }).waitFor();
+    expect(await page.locator('.np-specimen').count()).toBe(0);
+    await expect.poll(() => page.locator('.kit-stage-pane').count()).toBeGreaterThan(0);
   });
 
   it('redraws an installed design’s pages in the style chosen from its release, offline, and draws it instead in a style without covers (#5133)', async () => {
@@ -694,7 +725,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const fetched = (await calls('app.catalogueImage')).length;
     await style.getByRole('radio', { name: night.name }).click();
     await expect.poll(drawn).toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
-    expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe(night.name);
+    expect(await page.locator('.np-details > summary .kit-variation-name').innerText()).toBe(night.name);
     // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
     expect(await calls('app.catalogueImage')).toHaveLength(fetched);
     // Another page looked at in Night.
