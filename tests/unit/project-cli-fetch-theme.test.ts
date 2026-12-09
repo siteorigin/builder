@@ -366,7 +366,7 @@ describe('siteorigin theme fetch (#5063)', () => {
     expect(newest).toMatchObject({ code: EXIT.OK, env: { result: { status: 'fetched', version: '1.1.0' } } });
     const asked = fetchedFrom(server).length;
     // A catalogue that offers only the pinned release now: the newer one here is kept, nothing downloaded.
-    const older = await catalogue(index([record(v100, '1.0.0')]));
+    const older = await catalogue(index([record(v100, '1.0.0')], { sequence: 6 }));
     const kept = await cli(['theme', 'fetch', '--project', project, '--newest', '--themes-dir', named], userData, older.fetch);
     expect(kept).toMatchObject({ code: EXIT.OK, env: { result: { status: 'installed', version: '1.1.0' } } });
     expect(fetchedFrom(older.server)).toEqual(['/catalogue/index.json']);
@@ -374,7 +374,7 @@ describe('siteorigin theme fetch (#5063)', () => {
     // The pin withdrawn and nothing newer offered.
     const fresh = machine();
     const revoked = [{ theme: 'studio', version: '1.0.0', digest: v100.digest, reason: 'It leaks form entries.' }];
-    const none = await catalogue(index([], { revoked }));
+    const none = await catalogue(index([record(v100, '1.0.0')], { revoked }));
     const withdrawn = await cli(['theme', 'fetch', '--project', fresh.project, '--newest'], fresh.userData, none.fetch);
     expect(withdrawn).toMatchObject({
       code: EXIT.REFUSED,
