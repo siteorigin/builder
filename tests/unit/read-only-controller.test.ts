@@ -362,7 +362,10 @@ describe('a project that cannot be generated or read', () => {
       theme.install();
       // Another app took the project while the theme downloaded.
       lockByAnother(dir);
-      expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/another/i) });
+      expect(await c.reopenWithTheme(opening)).toMatchObject({
+        ok: false,
+        message: expect.stringMatching(/already open in SiteOrigin Builder/)
+      });
       expect(c.session).toBe(was);
       expect(c.missingThemeProject()?.opening).toBe(opening);
     } finally {
