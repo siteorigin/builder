@@ -495,7 +495,11 @@ did.
 The main process fetches the index (#4985, `src/main/packs/theme-catalogue.ts`) from `index.json` in the catalogue's
 folder, through `safeFetch`, and asks again with the ETag of the copy it has, so an unchanged catalogue costs a 304.
 The first check waits 30 seconds after launch, as app updates do, then the catalogue is checked again four hours after
-each check ends. Each index fetched is verified against the history of those accepted before; one that is refused
+each check ends. Between those, a theme published while the app runs reaches it the same day (#5138, `checkIfDue`): a
+launch that opens on Welcome checks at once (Welcome sends `app.welcomeShown()`), and Welcome shown again or the window
+brought back in front checks once the last check that worked is ten minutes old, measured from when it was checked.
+Those checks never run beside one under way, wait twice as long after each failed check in a row (from ten minutes,
+at most the four hours), and the window's focus never brings the launch's first check forward. Each index fetched is verified against the history of those accepted before; one that is refused
 changes nothing. The last index accepted, exactly as fetched, is saved with that history (`seen`) and its ETag in one
 file in `userData`, written in one step. Each catalogue has a file of its own, `theme-catalog-<hash>.json` named from
 its index's address (`catalogueCacheFile`), so a launch pointed at another catalogue never leaves a history behind that
