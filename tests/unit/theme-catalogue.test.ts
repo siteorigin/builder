@@ -1088,7 +1088,8 @@ describe('checks between the schedule’s (#5138)', () => {
   it('counts a check that threw as failed: the copy is no longer called fresh, and the next waits', async () => {
     const { net, server } = await publish(index());
     let broken = false;
-    const fetch: ThemeCatalogueOptions['fetch'] = (url, init) => (broken ? Promise.reject(new Error('Socket gone.')) : net.fetch(url, init));
+    const fetch: ThemeCatalogueOptions['fetch'] = (url, init) =>
+      broken ? Promise.reject(new Error('Socket gone.')) : net.fetch(url, init);
     const { service, clock, logs } = catalogue({ fetch });
     service.start();
     await service.checkIfDue({ early: true });
@@ -1129,7 +1130,10 @@ describe('checks between the schedule’s (#5138)', () => {
     await service.checkIfDue();
     expect(server.requests).toHaveLength(1);
 
-    for (const source of [{ kind: 'off', reason: 'None here.' }, { kind: 'fixture', dir: '/nowhere' }] as const) {
+    for (const source of [
+      { kind: 'off', reason: 'None here.' },
+      { kind: 'fixture', dir: '/nowhere' }
+    ] as const) {
       const net = testNetwork();
       const other = catalogue({ fetch: net.fetch, source, readFixture: () => Promise.reject(new Error('No fixture.')) });
       other.service.start();
