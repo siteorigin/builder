@@ -207,6 +207,16 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'App settings shows the first theme at once, and removing the last brings New project’s offer back'
       },
+      {
+        test: 'tests/e2e/gallery-catalogue.mjs',
+        kind: 'e2e',
+        step: 'a launch that names it offers every theme, with the discovery details the index gives'
+      },
+      {
+        test: 'tests/e2e/gallery-catalogue.mjs',
+        kind: 'e2e',
+        step: 'a cover and a full-length render are served from the fixture’s folder'
+      },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'open New project, fill its name and read it back' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'create a project' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'Welcome: Export and Close Project are unavailable, New Project opens its dialog' },
