@@ -467,7 +467,8 @@ export function reconcileSentPins(conversationId?: string) {
             // A result is how the request ended, whenever it was read.
             if (turn?.result) return endedStatus(turn.result);
             if (!quiet(runId)) return null;
-            const going = read.runs.find((r) => r.runId === runId);
+            // A request whose project closed while it ended (filed in no conversation) is no pin's of this opening.
+            const going = read.runs.find((r) => r.runId === runId && r.conversationId);
             return going ? liveStatus(going.status) : 'interrupted';
           });
         },

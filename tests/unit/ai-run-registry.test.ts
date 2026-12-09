@@ -197,7 +197,7 @@ describe('the run registry (#5167)', () => {
     const env = await setup(
       [
         new ScriptAdapter([[text('Hel'), a1, text('lo'), a2, ...done('Hello')]]),
-        new ScriptAdapter([[text('Wor'), b1, text('ld'), ...done('World')]])
+        new ScriptAdapter([[text('Worl'), b1, text('d'), ...done('World')]])
       ],
       { beside: true }
     );
@@ -218,7 +218,7 @@ describe('the run registry (#5167)', () => {
         .map(({ text, at }) => ({ text, ...(at === undefined ? {} : { at }) }));
     // Each piece follows its own run's text, whatever the other run sent in between.
     expect(pieces(a.runId).slice(0, 2)).toEqual([{ text: 'Hel' }, { text: 'lo', at: 3 }]);
-    expect(pieces(b.runId).slice(0, 2)).toEqual([{ text: 'Wor' }, { text: 'ld', at: 3 }]);
+    expect(pieces(b.runId).slice(0, 2)).toEqual([{ text: 'Worl' }, { text: 'd', at: 4 }]);
     expect(env.turn(a.runId).text).toBe('Hello');
     expect(env.turn(b.runId).text).toBe('World');
   });
@@ -227,30 +227,75 @@ describe('the run registry (#5167)', () => {
     const streaming = new Gate();
     const env = await setup(
       [
-        new ScriptAdapter([asks('Which tone should the site take?')]),
-        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]])
+        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
+        new ScriptAdapter([asks('Which section should I explain?')])
       ],
       { beside: true }
     );
-    const a = await env.start('Change the tone');
-    await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
+    // An edit holds the app; a question beside it waits for an answer.
+    const a = await env.start('Tidy the hero');
+    await until(() => streaming.reached, 'the edit to stream');
     const b = await env.start('What is on this page?', 'ask');
-    await until(() => streaming.reached, 'the second request to stream');
-    const q = env.question(a.runId)!;
+    await until(() => env.status(b.runId) === 'awaiting-input', 'the question to ask');
+    expect(env.orch.runId).toBe(a.runId);
+    const q = env.question(b.runId)!;
 
     expect(await env.orch.stopRun('run_unknown')).toEqual({ stopped: false });
-    expect(await env.orch.stopRun(a.runId)).toEqual({ stopped: true, status: 'cancelled' });
-    // Its question is gone with it; the other request never heard the Stop.
-    expect(env.orch.answer(a.runId, q.id!, 'Warm')).toBe(false);
-    expect(env.statuses(b.runId)).not.toContain('stopping');
-    expect(env.orch.busy).toBe(true);
-    expect(env.orch.editRunId).toBeNull();
-    expect((await env.orch.readConversation(b.conv)).runs).toEqual([expect.objectContaining({ runId: b.runId, status: 'running' })]);
-    expect(await env.orch.stopRun(a.runId)).toEqual({ stopped: false });
+    expect(await env.orch.stopRun(b.runId)).toEqual({ stopped: true, status: 'cancelled' });
+    // Its question is gone with it; the edit never heard the Stop, and still holds the project.
+    expect(env.orch.answer(b.runId, q.id!, 'Hero')).toBe(false);
+    expect(env.statuses(b.runId)).toEqual(['preparing', 'running', 'awaiting-input', 'stopping', 'cancelled']);
+    expect(env.statuses(a.runId)).not.toContain('stopping');
+    expect(env.orch.editRunId).toBe(a.runId);
+    expect((await env.orch.readConversation(b.conv)).runs).toEqual([expect.objectContaining({ runId: a.runId, status: 'running' })]);
+    expect(await env.orch.stopRun(b.runId)).toEqual({ stopped: false });
 
     streaming.release();
-    await until(() => !env.orch.busy, 'the second request to end');
-    expect(env.turn(b.runId)).toMatchObject({ text: 'The page has a hero.', result: { status: 'no-changes' } });
+    await until(() => !env.orch.busy, 'the edit to end');
+    expect(env.turn(a.runId)).toMatchObject({ text: 'The page has a hero.', result: { status: 'no-changes' } });
+    expect(env.status(a.runId)).toBe('no-changes');
+  });
+
+  it('answers the question of a request beside the one holding the app, which goes on unheard', async () => {
+    const streaming = new Gate();
+    const env = await setup(
+      [
+        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
+        new ScriptAdapter([asks('Which section should I explain?'), [text('The hero.'), ...done('The hero.')]])
+      ],
+      { beside: true }
+    );
+    const a = await env.start('Tidy the hero');
+    await until(() => streaming.reached, 'the edit to stream');
+    const b = await env.start('What is on this page?', 'ask');
+    await until(() => env.status(b.runId) === 'awaiting-input', 'the question to ask');
+    const q = env.question(b.runId)!;
+    // The edit holds the app, but the answer is the question's alone.
+    expect(env.orch.runId).toBe(a.runId);
+    expect(env.orch.answer(a.runId, q.id!, 'Hero')).toBe(false);
+    expect(env.orch.answer(b.runId, q.id!, 'Hero')).toBe(true);
+    await until(() => !!env.turn(b.runId)?.result, 'the question to end');
+    expect(env.turn(b.runId).text).toContain('The hero.');
+    expect(env.statuses(a.runId)).toEqual(['preparing', 'running']);
+    expect(env.orch.editRunId).toBe(a.runId);
+    streaming.release();
+    await until(() => !env.orch.busy, 'the edit to end');
+    expect(env.status(a.runId)).toBe('no-changes');
+  });
+
+  it('reads a request still ending after its project closed as filed in no conversation, until it ends', async () => {
+    const streaming = new Gate();
+    const env = await setup([new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]])]);
+    const a = await env.start('What is on this page?', 'ask');
+    await until(() => streaming.reached, 'the request to stream');
+    // The close gave up waiting for it: the next opening reads it as holding the app, in none of its threads.
+    env.orch.reset();
+    const next = (await env.orch.newConversation()).id;
+    expect((await env.orch.readConversation(next)).runs).toEqual([{ runId: a.runId, status: 'running', mode: 'ask', conversationId: '' }]);
+    expect(env.orch.busy).toBe(true);
+    streaming.release();
+    await until(() => !env.orch.busy, 'the request to end');
+    expect((await env.orch.readConversation(next)).runs).toEqual([]);
   });
 
   it('closes every request with the project, waiting for each to end and save its turn', async () => {

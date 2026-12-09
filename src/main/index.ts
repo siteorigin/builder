@@ -1000,12 +1000,19 @@ function controlPreview(settings: PreviewControlSettings, workspaceKey: string, 
  * says which project revision the preview served when the page was loaded for it (`previewRevision`). `targets`: measure
  * only these elements; `focus`: only findings on these elements are listed.
  */
-function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}): Promise<unknown> {
+function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}, live: () => boolean = () => true): Promise<unknown> {
   const requestId = Math.random().toString(36).slice(2);
   // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
   // The deadline covers waiting for a window to be free too, and then for a private copy of the project to catch up.
-  const answer = measureWhenPublished(publishedPreview, (signal, admitted) =>
+  // Measured only while the project it was asked of is still the one open (`live`), once a window is free and the
+  // preview has caught up: a project that closed meanwhile has no page of its loaded.
+  const published = async () => {
+    const r = await publishedPreview();
+    if (!live()) throw new Error(RUN_PROJECT_GONE);
+    return r;
+  };
+  const answer = measureWhenPublished(published, (signal, admitted) =>
     layoutInspector.inspect(
       {
         requestId,
@@ -1529,7 +1536,8 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
         end();
       }
     },
-    inspectLayout: (pageId, width, opts) => (live() ? inspectLayout(pageId, width, opts) : Promise.resolve({ error: RUN_PROJECT_GONE })),
+    inspectLayout: (pageId, width, opts) =>
+      live() ? inspectLayout(pageId, width, opts, live) : Promise.resolve({ error: RUN_PROJECT_GONE }),
     controlPreview: (settings, signal) =>
       live() ? controlPreview(settings, opening, signal) : Promise.resolve({ error: RUN_PROJECT_GONE }),
     fileDiagnostics: () => controller.fileDiagnostics(),
@@ -1561,9 +1569,18 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
           };
         const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
         const server = controller.previewServerUrl();
-        if (!made.ok || !server) {
+        if (!made.ok || !server || signal.aborted || !live()) {
           if (made.ok) void controller.releaseComponentPreview(made.key);
-          return { status: 'unchecked', why: made.ok ? 'The preview is not running.' : made.message };
+          return {
+            status: 'unchecked',
+            why: !made.ok
+              ? made.message
+              : signal.aborted
+                ? 'The check was called off.'
+                : !live()
+                  ? RUN_PROJECT_GONE
+                  : 'The preview is not running.'
+          };
         }
         try {
           return await motionChecker.check(server, made.path, [{ ctx: previewCtx(at.definitionId), node: PREVIEW_NODE_ID }], signal);
@@ -1635,8 +1652,10 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
 
 const orchestrator = new Orchestrator({
   session: () => controller.session,
-  // A request works on the project open as it is admitted, and only while that is still the one open.
-  host: (session) => (controller.session && controller.session === session ? liveRunHost(controller.session) : null),
+  // A request works on the project open as it is admitted, and only while that is still the one open: one closing has
+  // no opening any more (its requests are stopped as it goes), so nothing more is admitted to it.
+  host: (session) =>
+    controller.session && controller.session === session && controller.openingKey ? liveRunHost(controller.session) : null,
   learning: () => learning,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),

@@ -78,9 +78,10 @@ const turn = (runId: string, result?: Partial<NonNullable<ChatMessage['result']>
   runId,
   ...(result ? { result: { summary: '', changes: [], validation: [], canUndo: false, ...result } } : {})
 });
+/** Main's read of the pins' conversation, with another request going beside `run` (#5167: main reads every one). */
 const read = (messages: ChatMessage[], run: RunState | null = null): ConversationState => ({
   conversation: { id: RUN.conversationId, messages } as Conversation,
-  runs: run ? [run] : []
+  runs: [{ runId: 'run_beside', status: 'running', mode: 'ask', conversationId: 'c_beside' }, ...(run ? [run] : [])]
 });
 const until = async (ok: () => boolean, what: string) => {
   for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 5));
@@ -141,7 +142,9 @@ describe('a sent pin’s status', () => {
         'needs-you'
       ],
       // Neither a result nor the request going: it ended with none.
-      [read([turn(RUN.runId)]), 'interrupted']
+      [read([turn(RUN.runId)]), 'interrupted'],
+      // Going still, but from a closing of the project (filed in no conversation): the pins were left by how it was.
+      [read([turn(RUN.runId)], { runId: RUN.runId, status: 'running', mode: 'edit', conversationId: '' }), 'interrupted']
     ];
     for (const [reply, status] of cases) {
       const batch = opened();

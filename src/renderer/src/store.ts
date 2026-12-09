@@ -4827,22 +4827,47 @@ export async function showConversation(
   const mine = { id, missed: false };
   showing = mine;
   const touched = new Set<string>();
+  // Heard until the read is applied: a status arriving at any point before then is newer than the read.
   statusReads.add(touched);
-  const read = await Promise.resolve()
-    .then(() => api.ai.readConversation(id, opening))
-    .catch(() => null)
-    .finally(() => statusReads.delete(touched));
-  if (showing === mine) showing = null;
-  if (!current() || getState().snapshot?.workspaceKey !== opening) return;
-  // The requests still going, in this thread or others: a window reloaded on another thread learns which hold the app,
-  // and where each is answered and stopped (#1125, #5167). A status that arrived while it was read is newer than the
-  // one read (the run may have ended meanwhile), and a request that has ended never comes back.
-  const fresh = read?.conversation.id === id ? read.runs.filter((r) => !touched.has(r.runId) && !endedRuns.includes(r.runId)) : [];
-  const status = fresh.length ? projectRuns({ ...trackedRuns(getState()), ...Object.fromEntries(fresh.map((r) => [r.runId, r])) }) : {};
-  if (fresh.some((r) => r.mode !== 'ask')) aiEpoch++;
-  setState({ conversation: read?.conversation.id === id ? read.conversation : fallback, ...extra(), ...status });
-  if (mine.missed) catchUpConversation(id, opening);
+  try {
+    const read = await Promise.resolve()
+      .then(() => api.ai.readConversation(id, opening))
+      .catch(() => null);
+    if (showing === mine) showing = null;
+    if (!current() || getState().snapshot?.workspaceKey !== opening) return;
+    // The requests still going, in this thread, others or none (their project closed while they ended): a window
+    // reloaded on another thread learns which hold the app, and where each is answered and stopped (#1125, #5167). The
+    // read has every one main has, so one this window shows that it lacks has ended unheard (its end reached no window:
+    // one joined to another computer's session hears none of its own). A status that arrived while it was read is
+    // newer than the read (the run may have ended or started meanwhile), and a request that has ended never comes back.
+    const answered = read?.conversation.id === id ? read : null;
+    let status: Partial<State> = {};
+    if (answered) {
+      const runs = trackedRuns(getState());
+      const fresh = answered.runs.filter((r) => !touched.has(r.runId) && !endedRuns.includes(r.runId));
+      const next = Object.fromEntries([
+        ...Object.entries(runs).filter(([runId]) => touched.has(runId)),
+        ...fresh.map((r) => [r.runId, r] as const)
+      ]);
+      if (fresh.some((r) => r.mode !== 'ask')) aiEpoch++;
+      const same = Object.keys(next).length === Object.keys(runs).length && fresh.every((r) => sameRun(runs[r.runId], r));
+      if (!same) status = projectRuns(next);
+    }
+    setState({ conversation: answered ? answered.conversation : fallback, ...extra(), ...status });
+    if (mine.missed) catchUpConversation(id, opening);
+  } finally {
+    statusReads.delete(touched);
+  }
 }
+
+/** Whether `a` is request `b` as `b` has it: nothing about it to show again. */
+const sameRun = (a: RunState | undefined, b: RunState) =>
+  !!a &&
+  a.status === b.status &&
+  a.mode === b.mode &&
+  a.conversationId === b.conversationId &&
+  !!a.saveable === !!b.saveable &&
+  !!a.capturing === !!b.capturing;
 
 /** Moves between conversations, counted: only the latest one asked for shows its conversation. */
 let navigation = 0;

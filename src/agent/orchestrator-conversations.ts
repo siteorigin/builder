@@ -370,16 +370,20 @@ export abstract class ConversationStore {
     return conv ? { conversation: structuredClone(conv), runs: this.runsGoing() } : null;
   }
 
-  /** The requests still going in this opening, each with the conversation it was filed in, whichever is open. */
+  /**
+   * Every request still going, each with the conversation it was filed in, whichever is open: all there are (#5167), so
+   * the editor keeps no request this leaves out. One whose project closed while it ended is filed in none of this
+   * opening's (`conversationId` ''), and still holds the app until it ends.
+   */
   private runsGoing(): RunState[] {
     // Ended once its turn has a result, whatever the status says until the run is let go.
-    return this.openingRuns()
+    return [...this.runs.values()]
       .filter((run) => !run.message.result)
       .map((run) => ({
         runId: run.id,
         status: run.status,
         mode: run.mode,
-        conversationId: run.transcript.conv.id,
+        conversationId: run.transcript.opening === this.opening ? run.transcript.conv.id : '',
         ...(this.saveable(run) ? { saveable: true } : {}),
         ...(run.capturing ? { capturing: true } : {})
       }));

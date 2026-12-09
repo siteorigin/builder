@@ -2688,9 +2688,10 @@ export interface RunState {
 
 /**
  * A conversation as main has it now, read by its ID without opening it: the live thread while a request is filed in it
- * (its newest turn included, saved or not), otherwise its stored file. `runs`: every request still going in this opening
- * of the project, each with the conversation it was filed in (`conversationId`), so a window reloaded on another thread
- * still knows which hold the app, and where to answer or stop each (#1125).
+ * (its newest turn included, saved or not), otherwise its stored file. `runs`: every request still going, each with the
+ * conversation it was filed in (`conversationId`), so a window reloaded on another thread still knows which hold the
+ * app, and where to answer or stop each (#1125). All main has (#5167): one whose project closed while it ended is filed
+ * in none (`conversationId` ''), and one the editor still shows that is not here has ended.
  */
 export interface ConversationState {
   conversation: Conversation;
