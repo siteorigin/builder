@@ -118,7 +118,9 @@ function CoverFrame({ shot, viewport, decorative, fallback, cover }: CoverProps 
       {cover.state === 'ready' ? (
         <img src={cover.url} alt={decorative ? '' : shot.alt} width={shot.width} height={shot.height} draggable={false} />
       ) : cover.state === 'loading' ? (
-        decorative ? null : <Spinner />
+        decorative ? null : (
+          <Spinner />
+        )
       ) : (
         <span className="kit-cover-note" role={decorative ? undefined : 'status'}>
           <span>
@@ -219,12 +221,7 @@ export function KitCoverInspector({
         {pages.length > 1 && (
           <div className="segmented kit-pages" role="group" aria-label={`${label} pages`}>
             {pages.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                aria-pressed={p.key === page.key}
-                onClick={() => setChosen(p.key)}
-              >
+              <button key={p.key} type="button" aria-pressed={p.key === page.key} onClick={() => setChosen(p.key)}>
                 {p.title}
               </button>
             ))}

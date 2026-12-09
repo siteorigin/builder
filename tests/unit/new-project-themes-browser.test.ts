@@ -453,7 +453,9 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
   });
   /** The file each picture in a starter's card was answered for. */
   const pictured = (id: string) =>
-    page.evaluate<string[]>(`[...document.querySelectorAll('.starter-card[aria-labelledby="starter-${id}-name"] img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`);
+    page.evaluate<string[]>(
+      `[...document.querySelectorAll('.starter-card[aria-labelledby="starter-${id}-name"] img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`
+    );
 
   it('pictures each kit by its release’s cover of Home, kept as another style is chosen and named beside it (#4990)', async () => {
     await open(700, one, 'reduce', true);
@@ -489,7 +491,9 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     const pages = dialog.getByRole('group', { name: `${studio.name} pages` }).getByRole('button');
     expect(await pages.allInnerTexts()).toEqual(studio.pages.map((p) => p.title));
     const shown = () =>
-      page.evaluate<string[]>(`[...document.querySelectorAll('[role="dialog"] .kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`);
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('[role="dialog"] .kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0])`
+      );
     const file = (key: string, viewport: string) => studio.covers!.find((c) => c.page === key && c.viewport === viewport)!.file;
     await expect.poll(shown).toEqual([file('home', 'desktop'), file('home', 'phone')]);
     expect(await dialog.getByRole('img').first().getAttribute('alt')).toBe(studio.covers!.find((c) => c.page === 'home')!.alt);
@@ -498,8 +502,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await expect.poll(shown).toEqual([file(last.key, 'desktop'), file(last.key, 'phone')]);
     await page.keyboard.press('Escape');
     await expect.poll(() => dialog.count()).toBe(0);
-    await expect.poll(() => page.evaluate<string | null>('document.activeElement && document.activeElement.textContent')).toBe(
-      `Preview ${studio.name} pages`
-    );
+    await expect
+      .poll(() => page.evaluate<string | null>('document.activeElement && document.activeElement.textContent'))
+      .toBe(`Preview ${studio.name} pages`);
   });
 });

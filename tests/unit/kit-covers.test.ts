@@ -35,8 +35,18 @@ describe('an installed kit’s covers', () => {
     expect(pages[0]).toEqual({
       key: 'home',
       title: 'Home',
-      desktop: { source: { from: 'release', packId: 'acme', file: 'covers/desktop.shop.home.webp' }, width: 1280, height: 800, alt: 'home on desktop' },
-      phone: { source: { from: 'release', packId: 'acme', file: 'covers/phone.shop.home.webp' }, width: 390, height: 844, alt: 'home on phone' }
+      desktop: {
+        source: { from: 'release', packId: 'acme', file: 'covers/desktop.shop.home.webp' },
+        width: 1280,
+        height: 800,
+        alt: 'home on desktop'
+      },
+      phone: {
+        source: { from: 'release', packId: 'acme', file: 'covers/phone.shop.home.webp' },
+        width: 390,
+        height: 844,
+        alt: 'home on phone'
+      }
     });
     expect(leadCover(pages)?.shot.source).toEqual({ from: 'release', packId: 'acme', file: 'covers/desktop.shop.home.webp' });
   });
@@ -92,16 +102,34 @@ describe('a catalogue kit’s covers', () => {
         ],
         samplePictures: false
       },
-      { id: 'bare', name: 'Bare', description: '', siteTypes: ['other'], tags: [], pages: [{ key: 'home', title: 'Home' }], samplePictures: false }
+      {
+        id: 'bare',
+        name: 'Bare',
+        description: '',
+        siteTypes: ['other'],
+        tags: [],
+        pages: [{ key: 'home', title: 'Home' }],
+        samplePictures: false
+      }
     ],
     // Another kit's cover of a page with the same key is never this kit's.
-    covers: [listed('shop', 'about', 'desktop'), listed('shop', 'home', 'phone'), listed('shop', 'home', 'desktop'), listed('bare', 'products', 'desktop')]
+    covers: [
+      listed('shop', 'about', 'desktop'),
+      listed('shop', 'home', 'phone'),
+      listed('shop', 'home', 'desktop'),
+      listed('bare', 'products', 'desktop')
+    ]
   };
 
   it('lists the kit’s pages in its order, only those with a cover, each by its SHA-256', () => {
     const pages = catalogueKitCovers(offers, 'shop');
     expect(pages.map((p) => [p.key, p.title, p.desktop?.source, p.phone?.source])).toEqual([
-      ['home', 'Home', { from: 'catalogue', sha256: listed('shop', 'home', 'desktop').sha256 }, { from: 'catalogue', sha256: listed('shop', 'home', 'phone').sha256 }],
+      [
+        'home',
+        'Home',
+        { from: 'catalogue', sha256: listed('shop', 'home', 'desktop').sha256 },
+        { from: 'catalogue', sha256: listed('shop', 'home', 'phone').sha256 }
+      ],
       ['about', 'About', { from: 'catalogue', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
     ]);
     expect(leadCover(pages)?.page.key).toBe('home');

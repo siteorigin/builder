@@ -69,7 +69,10 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/components/KitCoverPreview.css']
+const css = [
+  ...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/KitCoverPreview.css'
+]
   .map((p) => readFileSync(resolve(p), 'utf8'))
   .join('\n');
 
@@ -228,7 +231,9 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await phone.getByRole('progressbar').count()).toBe(1);
 
     await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('offline');
-    expect(await desktop.getByRole('status').innerText()).toContain('The theme catalog can’t be reached. The picture shows once you’re online.');
+    expect(await desktop.getByRole('status').innerText()).toContain(
+      'The theme catalog can’t be reached. The picture shows once you’re online.'
+    );
     await desktop.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => desktop.locator('.kit-cover').getAttribute('data-state')).toBe('failed');
     expect(await desktop.getByRole('status').innerText()).toContain('The picture isn’t the one the catalog lists.');

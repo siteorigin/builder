@@ -1992,12 +1992,7 @@ function NewProjectForm({
             )}
             {/* Outside the radio group, so each card stays one control: it previews the kit chosen there. */}
             {inspectable && (
-              <button
-                type="button"
-                className="link-btn np-preview-kit"
-                aria-haspopup="dialog"
-                onClick={() => setInspecting(true)}
-              >
+              <button type="button" className="link-btn np-preview-kit" aria-haspopup="dialog" onClick={() => setInspecting(true)}>
                 Preview {inspectable.kit.name} pages
               </button>
             )}
