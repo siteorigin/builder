@@ -10,8 +10,11 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme, type ThemePack } from '@catalogue/index';
-import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { PACK_FORMAT } from '@catalogue/pack';
+import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://themes-view.test';
@@ -148,6 +151,14 @@ const HARBOR = entry(
 /** A theme of patterns and layouts only: no site kit, so no card. */
 const PLAIN = entry('plain', 'Plain', [], 2);
 
+/** The large signed catalogue (#5139), less its own Harbor, which gives way to the one above. */
+const MANY = (() => {
+  const now = new Date('2026-12-09T12:00:00Z');
+  const app = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+  return catalogueEntries(galleryCatalogue(now).index, app, now, { packs: [], committed: new Set() }).filter((t) => t.id !== 'harbor');
+})();
+const MANY_KITS = MANY.reduce((n, t) => n + t.releases[0].offers.siteKits.length, 0);
+
 const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
   ({
     state: 'fresh',
@@ -269,9 +280,11 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(box).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
     // What was under it can't be reached, by pointer, keyboard or screen reader.
     expect(await page.evaluate<boolean>(`document.getElementById('root').inert`)).toBe(true);
-    await expect.poll(focused).toBe('Search designs');
-    // The installed theme's kits, then the catalogue's.
+    // A grid of a few designs from two themes: nothing to search, so focus starts on the first design.
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
+    await expect.poll(focused).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    // The installed theme's kits, then the catalogue's.
     expect(await cards()).toEqual(expect.arrayContaining([...kitNames, 'Café', 'Gallery']));
     // The themes with no site kit, which make no card: the installed one says so, the other installs from here.
     const plain = page.getByRole('region', { name: 'Themes without site kits' });
@@ -307,16 +320,56 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await page.evaluate('window.__finishInstall()');
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor({ state: 'detached' });
     expect(await plain.getByRole('alert').count()).toBe(0);
-    // A search narrows them as it narrows the designs.
-    await page.getByRole('searchbox', { name: 'Search designs' }).fill('quiet');
-    expect(await rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
-    await page.getByRole('searchbox', { name: 'Search designs' }).fill('');
+    // A theme picked steps them aside too, as a kind of site does: they are no kit of that theme.
+    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
+    await themeFilter.selectOption({ label: 'Harbor' });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    await expect.poll(() => rows.count()).toBe(0);
+    await themeFilter.selectOption({ label: 'All themes' });
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
     // Escape on the gallery closes the view, back to what opened it.
     await page.keyboard.press('Escape');
     await themes().waitFor({ state: 'detached' });
     expect(await isOpen()).toBe(false);
     expect(await page.evaluate<boolean>(`document.getElementById('root').inert`)).toBe(false);
     await expect.poll(focused).toBe('Themes');
+  });
+
+  it('opens on the search over the signed catalogue’s many designs, which narrows the themes without a kit too', async () => {
+    await open({ catalogue: view([HARBOR, PLAIN, ...MANY]) });
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2 + MANY_KITS);
+    await expect.poll(focused).toBe('Search designs');
+    const plain = page.getByRole('region', { name: 'Themes without site kits' });
+    const rows = plain.getByRole('listitem');
+    const search = page.getByRole('searchbox', { name: 'Search designs' });
+    await search.fill('quiet');
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
+    // A font: the installed theme's designs, which bring it, and none of the catalogue's.
+    await search.fill('plus jakarta');
+    await expect.poll(async () => (await cards()).sort()).toEqual([...kitNames].sort());
+    // Escape empties the search first, then closes the view.
+    await page.keyboard.press('Escape');
+    expect(await search.inputValue()).toBe('');
+    expect(await isOpen()).toBe(true);
+    await page.keyboard.press('Escape');
+    await themes().waitFor({ state: 'detached' });
+  });
+
+  it('shows the installed theme’s few designs large, with what each is, and starts on the first', async () => {
+    await open({ installed: [foundation], catalogue: view([]) });
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
+    expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
+    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    await expect.poll(focused).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
+    // Wider than the grid's cards, and each says what it is and that it is installed.
+    const widths = await page.evaluate<number[]>(
+      `[...document.querySelectorAll('.design-card')].map((c) => c.getBoundingClientRect().width)`
+    );
+    for (const w of widths) expect(w).toBeGreaterThan(320);
+    expect(await page.locator('.design-card .design-about').count()).toBe(kitNames.length);
+    expect(await page.locator('.design-card').filter({ hasText: 'Installed' }).count()).toBe(kitNames.length);
   });
 
   it('opens a design’s preview, and Back or Escape returns to its card', async () => {

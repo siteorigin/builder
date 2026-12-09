@@ -109,13 +109,14 @@ function ThemeLine({ theme, id, installed }: { theme: DesignTheme; id?: string; 
 }
 
 /**
- * Where keyboard focus starts in a gallery inside `within`: its search when it offers one, else its first design. Null
- * while it has neither (its designs still loading, or none).
+ * Where keyboard focus starts in a gallery inside `within`: its search when it offers one, else its first design, else
+ * (its designs still loading, or none) the gallery itself, which hands focus on as soon as it has somewhere to start.
  */
 export function galleryStart(within: ParentNode | null | undefined): HTMLElement | null {
   return (
     within?.querySelector<HTMLElement>('.np-gallery .np-search input') ??
     within?.querySelector<HTMLElement>('.np-gallery .design-card') ??
+    within?.querySelector<HTMLElement>('.np-gallery') ??
     null
   );
 }
@@ -307,8 +308,8 @@ export function DesignGallery({
     onType(null);
     onTheme(null);
   };
-  // Focus left with what held it (a search or a card taken away as the designs changed), or never placed while the
-  // designs loaded: it goes where the gallery starts, once it has somewhere to start. Focus anywhere else stays put.
+  // Focus left with what held it (a search or a card taken away as the designs changed), or held by the gallery itself
+  // while its designs loaded: it goes where the gallery starts. Focus anywhere else stays put.
   useEffect(() => {
     const root = rootRef.current;
     const active = root?.ownerDocument.activeElement;
@@ -316,7 +317,7 @@ export function DesignGallery({
     galleryStart(root.parentElement)?.focus({ preventScroll: true });
   }, [controls.search, found]);
   return (
-    <div className="np-gallery" ref={rootRef} data-layout={controls.layout}>
+    <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={-1}>
       {(controls.search || controls.themes || others) && (
         <div className="np-gallery-head">
           {controls.search && (

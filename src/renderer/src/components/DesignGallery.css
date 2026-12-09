@@ -8,6 +8,10 @@
     flex-direction: column;
     gap: 12px;
   }
+  /* It holds focus only while it has nothing to start on yet (galleryStart), and draws no ring for that. */
+  .np-gallery:focus {
+    outline: none;
+  }
   /* The search, and beside it the starting points that are no design. */
   .np-gallery-head {
     display: flex;

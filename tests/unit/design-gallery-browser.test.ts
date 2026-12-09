@@ -9,8 +9,11 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { PACK_FORMAT } from '@catalogue/pack';
+import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://design-gallery.test';
@@ -50,6 +53,7 @@ const ENTRY = [
   '  }',
   "  return h('main', { className: 'host' }, h(DesignGallery, {",
   '    designs: g.designs, found: g.found, types: g.types, type: g.type, onType: g.setType, query: g.query, onQuery: g.setQuery,',
+  '    themes: g.filterThemes, theme: g.theme, onTheme: g.setTheme, controls: g.controls,',
   '    notice: g.notice, onRetry: g.retry, onInstallFile: () => void g.installFromFile(), installing: g.installing,',
   '    noneInstalled: g.noneInstalled, searchRef,',
   '    onOpen: (d) => { g.choose(d.theme.id, d.kit.id); setOpen(true); },',
@@ -161,6 +165,20 @@ const VIEW = {
   canCheck: false
 } as unknown as ThemeCatalogueView;
 
+/**
+ * The large signed catalogue (#5139) beside Harbor: dozens of designs from many themes, which the gallery offers every
+ * control for. Its own Harbor gives way to the one above.
+ */
+const MANY_ENTRIES = (() => {
+  const now = new Date('2026-12-09T12:00:00Z');
+  const app = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+  return catalogueEntries(galleryCatalogue(now).index, app, now, { packs: [], committed: new Set() }).filter((t) => t.id !== 'harbor');
+})();
+const MANY = { ...VIEW, themes: [HARBOR, ...MANY_ENTRIES] } as ThemeCatalogueView;
+const MANY_KITS = 2 + MANY_ENTRIES.reduce((n, t) => n + t.releases[0].offers.siteKits.length, 0);
+/** No catalogue at all: the installed theme's designs alone. */
+const NONE = { ...VIEW, themes: [] } as unknown as ThemeCatalogueView;
+
 /** Every module id the bundle asked for, so the test can tell whether the editor's code was ever reached. */
 const resolved: string[] = [];
 
@@ -217,12 +235,12 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(errors).toEqual([]);
   });
 
-  async function open(width: number, height = 800) {
+  async function open(width: number, height = 800, view: ThemeCatalogueView = VIEW, count = kitNames.length + 2) {
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__view = ${json(VIEW)};`;
+    const setup = `window.__view = ${json(view)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -232,7 +250,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
           })
     );
     await page.goto(`${SITE}/`);
-    await expect.poll(cards).toHaveLength(kitNames.length + 2);
+    await expect.poll(cards).toHaveLength(count);
   }
 
   // Page code goes in as strings: this file is type-checked without the DOM lib.
@@ -326,20 +344,69 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     for (const c of tight.cards) expect(c.inner).toBeLessThanOrEqual(tight.pane);
   });
 
-  it('searches and filters, and previews a design beside or, when narrow, above what it includes', async () => {
-    await open(1280);
+  it('shows a few designs as a showcase, large, with what each is and its styles, and no control with nothing to narrow', async () => {
+    await open(1280, 800, NONE, kitNames.length);
+    expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('showcase');
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
+    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    // Each says what it is and the styles it comes in, and that its theme is installed already.
+    const first = page.locator('.design-card').first();
+    expect(await first.locator('.design-about').innerText()).toBe(foundation.siteKits!.find((k) => k.name === kitNames[0])!.description);
+    expect(await first.locator('.design-styles .kit-swatches').count()).toBeGreaterThan(1);
+    expect(await first.getByText('Installed', { exact: true }).count()).toBe(1);
+    // Larger than a grid's cards, in one row, and no wider than a showcase card is.
+    const box = await page.evaluate<{ widths: number[]; tops: number[] }>(`(() => {
+      const all = [...document.querySelectorAll('.design-card')];
+      return { widths: all.map((c) => c.getBoundingClientRect().width), tops: all.map((c) => Math.round(c.getBoundingClientRect().top)) };
+    })()`);
+    expect(new Set(box.tops).size).toBe(1);
+    for (const w of box.widths) {
+      expect(w).toBeGreaterThan(300);
+      expect(w).toBeLessThanOrEqual(561);
+    }
+    // Focus starts on the first design, there being no search.
+    await expect.poll(() => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`)).toContain('foundation');
+  });
+
+  it('searches the signed catalogue’s many designs by font and style too, narrows them by theme, and previews one', async () => {
+    await open(1280, 800, MANY, kitNames.length + MANY_KITS);
+    expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('grid');
+    // Focus starts in the search.
+    await expect
+      .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
+      .toBe('Search designs');
     const search = page.getByRole('searchbox', { name: 'Search designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
+    // A font the installed theme brings and Harbor doesn't, and a style variation only it has.
+    await search.fill('plus jakarta');
+    await expect.poll(async () => (await cards()).sort()).toEqual([...kitNames].sort());
+    await search.fill('terracotta');
+    await expect.poll(async () => (await cards()).sort()).toEqual([...kitNames].sort());
     await search.fill('');
+    // A theme, then a kind of site within it.
+    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
+    await themeFilter.selectOption({ label: 'Harbor' });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
     await page.getByRole('group', { name: 'Kind of site' }).getByRole('button', { name: 'Portfolio and creative work' }).click();
-    const portfolios = foundation.siteKits!.filter((k) => k.siteTypes?.includes('portfolio')).map((k) => k.name);
-    await expect.poll(async () => (await cards()).sort()).toEqual([...portfolios, 'Gallery'].sort());
-    // Searched within the kind of site: the theme's name finds its portfolio kit and not its café.
-    await search.fill('harbor');
     await expect.poll(cards).toEqual(['Gallery']);
-    await search.fill('');
-    await page.getByRole('group', { name: 'Kind of site' }).getByRole('button', { name: 'All designs' }).click();
+    // Nothing found: Show all designs clears every filter, and focus goes back to the search.
+    await search.fill('nothing like it');
+    await expect.poll(cards).toEqual([]);
+    await page.getByRole('button', { name: 'Show all designs' }).click();
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + MANY_KITS);
+    expect(await themeFilter.inputValue()).toBe('');
+    await expect
+      .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
+      .toBe('Search designs');
+    // Installed and downloaded designs are told apart on their cards.
+    expect(await page.locator('.design-card').filter({ hasText: 'Installed' }).count()).toBe(kitNames.length);
+    expect(await page.locator('.design-card').filter({ hasText: 'Download' }).count()).toBe(MANY_KITS);
+  });
+
+  it('previews a design beside or, when narrow, above what it includes', async () => {
+    await open(1280);
     await page.locator('.design-grid').getByRole('button', { name: 'Café', exact: true }).click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     const sides = () =>

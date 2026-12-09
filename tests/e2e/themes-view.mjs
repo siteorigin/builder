@@ -35,7 +35,7 @@ await eventually(async () =>
 );
 // The installed theme's designs, and the catalogue's, which download their theme when a site is made from them.
 await eventually(async () => assert.ok((await cards.count()) >= 30, 'the catalogue’s designs are listed'), 30000);
-const installedCard = cards.filter({ hasNot: win.locator('.badge') }).first();
+const installedCard = cards.filter({ has: win.locator('.badge', { hasText: 'Installed' }) }).first();
 const catalogueCard = cards.filter({ has: win.locator('.badge', { hasText: 'Download' }) }).first();
 assert.ok((await installedCard.count()) === 1, 'an installed design is listed');
 assert.ok((await catalogueCard.count()) === 1, 'a design from the catalogue is listed');

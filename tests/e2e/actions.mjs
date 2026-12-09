@@ -91,19 +91,20 @@ try {
   const dialog = await eventually(async () => {
     const c = (await snapshot({ scope: 'editor', maxNodes: 20 })).context;
     assert.equal(c.dialog?.name, 'New project');
-    assert.equal(c.focus?.name, 'Search designs', 'the dialog puts the focus in its gallery’s search');
+    // Foundation's three designs, too few to search (#5146): the focus starts on the first.
+    assert.equal(c.focus?.name, 'Business', 'the dialog puts the focus on its gallery’s first design');
     return c.dialog;
   });
   const workspaceBefore = readdirSync(session.paths.workspace).sort();
   await press('Shift+Tab');
   const back = (await snapshot({ scope: 'editor', maxNodes: 5 })).context;
-  assert.notEqual(back.focus?.name, 'Search designs', 'Shift+Tab moved the focus');
+  assert.notEqual(back.focus?.name, 'Business', 'Shift+Tab moved the focus');
   assert.equal(back.dialog?.name, 'New project', 'and it stayed in the dialog');
   await press('Tab');
   assert.equal(
     (await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name,
-    'Search designs',
-    'Tab brought it back to the search'
+    'Business',
+    'Tab brought it back to the first design'
   );
   await press('Escape');
   await eventually(async () => {
