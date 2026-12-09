@@ -320,17 +320,23 @@ export function pinnedRelease(
     app,
     now
   );
-  if (exact.ok) return { ok: true, theme: exact.theme, release: exact.release, instead: null };
-  if (exact.code === 'not-current') return exact;
-  const problem = { code: exact.code, reason: exact.reason };
   const t = index.themes.find((x) => x.id === pin.theme);
+  const name = t?.name ?? `"${pin.theme}"`;
+  if (exact.ok) return { ok: true, theme: exact.theme, release: exact.release, instead: null };
+  if (exact.code === 'not-current') {
+    // Its revocations apply however old the index is: a withdrawn pin is said, though nothing newer is offered from it.
+    const own = pin.digest ? revocationOf(index.revoked, { digest: pin.digest }) : null;
+    return own
+      ? { ok: false, code: 'withdrawn', reason: `SiteOrigin withdrew ${name} ${pin.version}: ${own.reason} ${exact.reason}` }
+      : exact;
+  }
+  const problem = { code: exact.code, reason: exact.reason };
   const newer = (t?.releases ?? [])
     .filter(
       (r) => r.status === 'listed' && runsIn(r, app) && !revocationOf(index.revoked, r) && comparePackVersions(r.version, pin.version) > 0
     )
     .sort((a, b) => comparePackVersions(b.version, a.version))[0];
   if (t && newer) return { ok: true, theme: t, release: newer, instead: problem.reason };
-  const name = t?.name ?? `"${pin.theme}"`;
   // What to do instead, when the catalogue has nothing newer to offer in its place.
   const next: Record<typeof problem.code, string> = {
     withdrawn: `It can't be downloaded, and the theme catalog has no newer release of ${name} for this version of SiteOrigin Builder yet. Check again once SiteOrigin publishes one, or update SiteOrigin Builder.`,

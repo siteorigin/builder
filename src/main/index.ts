@@ -3021,7 +3021,11 @@ function registerIpc() {
     const asked = controller.missingThemePin(opening);
     if (asked.state !== 'pin') return asked;
     const offer = await themeCatalogueService().pinned(asked.pin, { check: check === true });
-    return controller.missingThemePin(opening).state === 'pin' ? offer : controller.missingThemePin(opening);
+    // The opening may have closed, or its pin changed on disk (and been read again), while the catalogue was asked.
+    const now = controller.missingThemePin(opening);
+    if (now.state !== 'pin') return now;
+    const same = (['id', 'version', 'digest', 'installed'] as const).every((k) => now.pin[k] === asked.pin[k]);
+    return same ? offer : themeCatalogueService().pinned(now.pin);
   });
   handle('project:reopenForTheme', (opening: unknown) => controller.reopenForTheme(opening));
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));

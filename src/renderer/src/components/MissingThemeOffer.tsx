@@ -51,9 +51,10 @@ export function useMissingThemeOffer(
   const opening = useStore((s) =>
     s.snapshot?.readOnly?.missingTheme && !isRemoteOpening(s.snapshot.workspaceKey) ? s.snapshot.workspaceKey : null
   );
+  const folder = useStore((s) => s.snapshot?.dir ?? null);
   useEffect(() => {
-    if (opening) missingTheme.ensure(opening);
-  }, [opening]);
+    if (opening && folder) missingTheme.ensure(opening, folder);
+  }, [opening, folder]);
   const view = useSyncExternalStore(missingTheme.subscribe, missingTheme.get);
   if (!opening) return null;
   const shown = missingTheme.opening() === opening ? view : null;

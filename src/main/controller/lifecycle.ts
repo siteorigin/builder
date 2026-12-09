@@ -455,6 +455,11 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
 }
 
 const PREVIEW_UNAVAILABLE = 'This project has no preview here.';
+/** The opening a reopening for a theme just installed is for (reopenForTheme): its session, and the editor's name for it. */
+interface Reopening {
+  session: ProjectSession;
+  opening: string;
+}
 /** A reopening for a theme just installed (reopenForTheme) whose opening is no longer the one open. */
 const REOPEN_OVERTAKEN = 'That project is no longer open read-only for want of its theme.';
 
@@ -2146,12 +2151,13 @@ export class ProjectLifecycle {
    */
   private async openTrusted(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: ProjectSession } = {}
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: Reopening } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const releaseThemes = await themeHolds.hold();
     try {
-      // A reopening of one opening (reopenForTheme) that another took the place of while it waited opens nothing.
-      if (opts.reopens && this.context.session !== opts.reopens) return { ok: false, message: REOPEN_OVERTAKEN };
+      // A reopening of one opening (reopenForTheme) that another took the place of while it waited, or that a close or a
+      // quit ended, opens nothing.
+      if (opts.reopens && this.overtaken(opts.reopens)) return { ok: false, message: REOPEN_OVERTAKEN };
       return await this.openTrustedHeld(dir, opts);
     } finally {
       releaseThemes();
@@ -2160,7 +2166,7 @@ export class ProjectLifecycle {
 
   private async openTrustedHeld(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: ProjectSession }
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; reopens?: Reopening }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again. Asked with the themes held, so
@@ -2171,8 +2177,8 @@ export class ProjectLifecycle {
       if (!manifest.ok)
         return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       if (!(await this.mayLeave())) return { ok: false };
-      // Another opening may have taken its place while what was being typed was saved.
-      if (opts.reopens && this.context.session !== opts.reopens) return { ok: false, message: REOPEN_OVERTAKEN };
+      // Another opening, a close or a quit may have taken its place while what was being typed was saved.
+      if (opts.reopens && this.overtaken(opts.reopens)) return { ok: false, message: REOPEN_OVERTAKEN };
       await this.close();
     }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
@@ -2309,7 +2315,8 @@ export class ProjectLifecycle {
       // And its exports from this computer (#2137), so its first snapshot lists them and says what changed since.
       const kept = await readExportHistory(session.local(EXPORT_HISTORY_FILE));
       if (kept.unread) this.peers.exports.exportHistoryUnread.add(session);
-      const way = await this.makeWay(since).catch((e: Error) => ({
+      // A reopening closed the project itself: a project attached in its place meanwhile stays, and this one is let go.
+      const way = await this.makeWay(since, undefined, undefined, !!opts.reopens).catch((e: Error) => ({
         ok: false,
         message: `The open project could not be closed: ${e.message}`
       }));
@@ -2389,7 +2396,12 @@ export class ProjectLifecycle {
       return { ok: false, message: REOPEN_OVERTAKEN };
     const problem = themePinProblem(s.state);
     if (problem) return { ok: false, message: problem };
-    return this.openTrusted(s.dir, { reopens: s });
+    return this.openTrusted(s.dir, { reopens: { session: s, opening } });
+  }
+
+  /** Whether the opening a reopening is for is no longer the one open: another took its place, or a close or quit began. */
+  private overtaken(reopens: Reopening): boolean {
+    return this.context.session !== reopens.session || this.workspaceKey !== reopens.opening || !!this.closing || this.context.quitting;
   }
 
   /**
@@ -5653,9 +5665,16 @@ export class ProjectLifecycle {
    * then it closes. Not ok, with the open project still open, when the author keeps editing, when its close fails, or
    * when it was closed meanwhile by something else (quitting, say), which the replacement must not undo.
    */
-  private async makeWay(since: number, signal?: AbortSignal, committing?: () => void): Promise<{ ok: boolean; message?: string }> {
+  private async makeWay(
+    since: number,
+    signal?: AbortSignal,
+    committing?: () => void,
+    reopening = false
+  ): Promise<{ ok: boolean; message?: string }> {
     if (!(await this.mayLeave())) return { ok: false };
     if (signal?.aborted) return { ok: false, message: friendlyError('Canceled') };
+    // A reopening (reopenForTheme) left the slot empty with its own close: anything in it now opened since, and stays.
+    if (reopening && (this.context.session || this.context.remote.active)) return { ok: false, message: REOPEN_OVERTAKEN };
     // An ordinary close already under way when this switch began is joined below; one since then, or quitting, wins.
     if (this.context.quitting || this.closings !== since) return { ok: false };
     // One handover at a time: from the close until the replacement is attached, no other switch may close anything.

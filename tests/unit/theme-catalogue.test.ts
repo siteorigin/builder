@@ -742,6 +742,20 @@ describe('a project whose theme is missing here (#4993)', () => {
     expect(await newer.service.pinned(pin, { check: true })).toEqual(
       offer('1.1.0', digestOf('b'), 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.')
     );
+    // Offline, why the pinned one can't be had is still said, and that the newer one can be downloaded once online.
+    const away = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(newer.store.record) });
+    expect(await away.service.pinned(pin, { check: true })).toEqual({
+      state: 'offline',
+      reason:
+        'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions. A newer release can be downloaded from the theme catalog once this computer is online.'
+    });
+    // Saved and since expired, the withdrawal is said all the same.
+    const expired = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(online.store.record) });
+    expired.clock.now = new Date('2026-12-20T00:00:00Z');
+    expect(await expired.service.pinned(pin, { check: true })).toMatchObject({
+      state: 'refused',
+      reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\./)
+    });
   });
 
   it('offers nothing offline, from a saved copy either, and the offer once the catalogue can be reached', async () => {
@@ -758,6 +772,20 @@ describe('a project whose theme is missing here (#4993)', () => {
     const { net } = await publish(index());
     const back = catalogue({ fetch: net.fetch, store: memoryCatalogueStore(saved) });
     expect(await back.service.pinned(pin, { check: true })).toEqual(offer('1.0.0', digestOf('a')));
+  });
+
+  it('checks again when asked to, so a check that worked earlier never hides being offline now', async () => {
+    const { net, server } = await publish(index());
+    let online = true;
+    const unreachable = testNetwork().fetch;
+    const { service } = catalogue({ fetch: (url, opts) => (online ? net.fetch(url, opts) : unreachable(url, opts)) });
+    expect(await service.pinned(pin, { check: true })).toEqual(offer('1.0.0', digestOf('a')));
+    online = false;
+    expect(await service.pinned(pin, { check: true })).toMatchObject({ state: 'offline' });
+    online = true;
+    const asked = server.requests.length;
+    expect(await service.pinned(pin, { check: true })).toEqual(offer('1.0.0', digestOf('a')));
+    expect(server.requests.length).toBe(asked + 1);
   });
 
   it('says why when the catalogue answers but has nothing to offer, and nothing for a launch with no catalogue', async () => {

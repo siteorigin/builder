@@ -573,6 +573,26 @@ describe('a project whose theme is missing here (#4993)', () => {
     expect(c.session).toBeNull();
   });
 
+  it('reopens nothing once Close Project begins while what is being typed is saved', async () => {
+    const dir = await makeProject();
+    withoutItsTheme(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    await restorePacks();
+    // The editor saves what is being typed before the project is left: the author closes it meanwhile.
+    let leave!: (ok: boolean) => void;
+    c.beforeLeave = () => new Promise<boolean>((resolve) => (leave = resolve));
+    const reopening = c.reopenForTheme(opening);
+    await until(() => !!leave, 'the save before leaving');
+    c.beforeLeave = null;
+    const closing = c.close();
+    leave(true);
+    expect(await reopening).toMatchObject({ ok: false, message: expect.stringMatching(/no longer open read-only/) });
+    await closing;
+    expect(c.session).toBeNull();
+  });
+
   it('keeps today’s read-only opening for a theme an install would not repair', async () => {
     const dir = await makeProject();
     makeThemeUnavailable(dir);

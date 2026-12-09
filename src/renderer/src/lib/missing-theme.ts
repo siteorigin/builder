@@ -36,8 +36,11 @@ export interface MissingThemeDeps {
 }
 
 export interface MissingTheme {
-  /** Ask about `opening` (once: asking again about the same opening does nothing). */
-  ensure(opening: string): void;
+  /**
+   * Ask about `opening` of the project in `folder` (once: asking again about the same opening does nothing). A download
+   * under way for the same folder, begun in an earlier opening of it, carries on into this one and reopens it.
+   */
+  ensure(opening: string, folder: string): void;
   /** Ask again, checking the catalogue first when this launch has not reached it (Check again). */
   recheck(): void;
   download(): void;
@@ -53,6 +56,10 @@ const busy = (v: MissingThemeView) => v.phase === 'downloading' || v.phase === '
 
 export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
   let opening: string | null = null;
+  /** The folder of the project `opening` names. */
+  let folder: string | null = null;
+  /** The download under way, the folder of the project it is for, and where it has got to, until it ends. */
+  let downloading: { folder: string; view: MissingThemeView } | null = null;
   let view: MissingThemeView | null = null;
   /** Names the latest question, so an earlier reply that lands after it is dropped. */
   let asked = 0;
@@ -91,9 +98,12 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
   }
 
   return {
-    ensure(next) {
+    ensure(next, at) {
       if (next === opening) return;
       opening = next;
+      folder = at;
+      // The same project opened again while its theme downloads: what is shown is that download.
+      if (downloading?.folder === at) return set(downloading.view);
       // The catalogue checked or the themes changed: a quiet look at what it offers now, never a check of the catalogue
       // (that would answer with another change, and loop while it fails).
       listening ??= deps.onThemesChanged(() => {
@@ -106,24 +116,38 @@ export function createMissingTheme(deps: MissingThemeDeps): MissingTheme {
       ask(true);
     },
     download() {
-      const at = opening;
-      if (at === null || view?.phase !== 'answer' || view.answer.state !== 'offer') return;
+      const at = folder;
+      if (opening === null || at === null || view?.phase !== 'answer' || view.answer.state !== 'offer') return;
       const offer = view.answer;
       const requestId = deps.newRequestId();
-      set({ phase: 'downloading', offer, received: 0, total: offer.size, requestId });
+      const mine: { folder: string; view: MissingThemeView } = {
+        folder: at,
+        view: { phase: 'downloading', offer, received: 0, total: offer.size, requestId }
+      };
+      downloading = mine;
+      // For the project it was asked for, in whichever opening of it is open now.
+      const here = () => folder === at && opening !== null;
+      const show = (next: MissingThemeView) => {
+        mine.view = next;
+        if (here()) set(next);
+      };
+      set(mine.view);
       const stop = deps.onProgress((p) => {
-        if (p.requestId !== requestId || at !== opening) return;
-        if (p.phase === 'installing') set({ phase: 'installing', offer });
-        else set({ phase: 'downloading', offer, received: p.received, total: p.total || offer.size, requestId });
+        if (p.requestId !== requestId) return;
+        if (p.phase === 'installing') show({ phase: 'installing', offer });
+        // Its first word, while it waits its turn, has no size yet: the catalogue's is the one to show.
+        else show({ phase: 'downloading', offer, received: p.received, total: p.total || offer.size, requestId });
       });
       void deps
         .install({ requestId, theme: offer.theme, version: offer.version, digest: offer.digest })
         .catch((e: unknown): ThemeInstallResult => ({ ok: false, reason: 'failed', message: (e as Error)?.message || String(e) }))
         .then(async (r) => {
           stop();
-          if (at !== opening) return;
-          if (r.ok) return reopenAt(at);
-          if ('canceled' in r) return set({ phase: 'answer', answer: offer });
+          if (downloading === mine) downloading = null;
+          if (!here()) return;
+          if (r.ok) return reopenAt(opening!);
+          // Canceled: what the catalogue offers now, which may have changed while it downloaded.
+          if ('canceled' in r) return ask(false);
           set({ phase: 'failed', message: r.message });
         });
     },

@@ -622,6 +622,7 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
   it('falls back to the newest compatible release newer than the pin when the pinned one is gone, and says why', () => {
     const i = index();
     i.themes[0].releases.shift();
+    i.themes[0].releases.unshift(release('1.0.5', digestOf('5')));
     i.themes[0].releases.push(release('1.2.0', digestOf('c'), { status: 'archived' }));
     i.themes[0].releases.push(
       release('2.0.0', digestOf('d'), { compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '2.0.0' } } })
@@ -666,6 +667,12 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
   it('offers nothing from an index that may not be used to install, and says what to do for a theme it does not have', () => {
     const expired = new Date('2026-12-15T00:00:00Z');
     expect(pinnedRelease(index(), pin, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
+    // A withdrawal it records still says why, however old the index.
+    const withdrawn = pinnedRelease(index({ revoked: [{ ...pin, reason: 'It leaks form submissions.' }] }), pin, APP, expired);
+    expect(withdrawn).toMatchObject({ ok: false, code: 'withdrawn' });
+    expect(!withdrawn.ok && withdrawn.reason).toMatch(
+      /^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. The theme catalogue is out of date/
+    );
     // Not even a newer release in place of a missing one.
     expect(pinnedRelease(index(), { ...pin, version: '0.5.0' }, APP, expired)).toMatchObject({ ok: false, code: 'not-current' });
     expect(pinnedRelease(index(), { theme: 'ember', version: '1.0.0' }, APP, NOW)).toMatchObject({

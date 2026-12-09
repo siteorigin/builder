@@ -57,9 +57,9 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 describe('the download offered to a project whose theme is missing (#4993)', () => {
   it('asks once per opening, checking the catalogue, and downloads exactly the release offered, then reopens', async () => {
     const h = harness();
-    h.m.ensure('opening-1');
+    h.m.ensure('opening-1', '/a');
     expect(h.m.get()).toEqual({ phase: 'checking' });
-    h.m.ensure('opening-1');
+    h.m.ensure('opening-1', '/a');
     await settle();
     expect(h.deps.offer).toHaveBeenCalledTimes(1);
     expect(h.deps.offer).toHaveBeenCalledWith('opening-1', true);
@@ -81,18 +81,20 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
 
   it('goes back to the offer when canceled, and says why a download failed', async () => {
     const h = harness();
-    h.m.ensure('opening-1');
+    h.m.ensure('opening-1', '/a');
     await settle();
     h.m.download();
     h.m.cancel();
     expect(h.deps.cancel).toHaveBeenCalledWith('req-1');
     h.install.resolve({ ok: false, canceled: true, message: 'Canceled.' });
     await settle();
+    // What the catalogue offers now, never the offer as it was: an index accepted meanwhile may have withdrawn it.
+    expect(h.deps.offer).toHaveBeenLastCalledWith('opening-1', false);
     expect(h.m.get()).toEqual({ phase: 'answer', answer: offer });
     expect(h.reopened).toEqual([]);
 
     const failed = harness();
-    failed.m.ensure('opening-1');
+    failed.m.ensure('opening-1', '/a');
     await settle();
     failed.m.download();
     failed.install.resolve({ ok: false, reason: 'download', message: 'The theme could not be downloaded.' });
@@ -109,8 +111,8 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     const first = deferred<MissingThemeOffer>();
     const second = deferred<MissingThemeOffer>();
     const h = harness({ offer: vi.fn((opening: string) => (opening === 'opening-1' ? first.promise : second.promise)) });
-    h.m.ensure('opening-1');
-    h.m.ensure('opening-2');
+    h.m.ensure('opening-1', '/a');
+    h.m.ensure('opening-2', '/b');
     second.resolve({ state: 'offline', reason: 'Offline.' });
     await settle();
     first.resolve(offer);
@@ -119,19 +121,59 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
     expect(h.m.get()).toEqual({ phase: 'answer', answer: { state: 'offline', reason: 'Offline.' } });
 
     const d = harness();
-    d.m.ensure('opening-1');
+    d.m.ensure('opening-1', '/a');
     await settle();
     d.m.download();
-    d.m.ensure('opening-2');
+    d.m.ensure('opening-2', '/b');
+    await settle();
+    const shown = d.m.get();
+    expect(shown).toEqual({ phase: 'answer', answer: offer });
+    // The other project's download says nothing here, and never reopens anything.
     d.tell({ received: 1024 });
+    expect(d.m.get()).toBe(shown);
     d.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });
     await settle();
     expect(d.reopened).toEqual([]);
+    expect(d.m.get()).toBe(shown);
+  });
+
+  it('carries a download on into a later opening of the same project, and reopens that one', async () => {
+    const h = harness();
+    h.m.ensure('opening-1', '/a');
+    await settle();
+    h.m.download();
+    h.m.ensure('opening-2', '/b');
+    await settle();
+    h.m.ensure('opening-3', '/a');
+    expect(h.deps.offer).toHaveBeenCalledTimes(2);
+    expect(h.m.get()).toMatchObject({ phase: 'downloading' });
+    h.tell({ received: 1500 });
+    expect(h.m.get()).toMatchObject({ phase: 'downloading', received: 1500 });
+    h.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });
+    await settle();
+    expect(h.reopened).toEqual(['opening-3']);
+  });
+
+  it('keeps a download as it is while one is under way: no second question, check or refresh', async () => {
+    const h = harness();
+    h.m.ensure('opening-1', '/a');
+    await settle();
+    h.m.download();
+    h.tell({ received: 512, total: 0 });
+    // A queued install's first word has no size: the offer's stands.
+    expect(h.m.get()).toMatchObject({ phase: 'downloading', received: 512, total: 2048 });
+    h.m.recheck();
+    for (const cb of h.changed) cb();
+    h.m.download();
+    await settle();
+    expect(h.deps.offer).toHaveBeenCalledTimes(1);
+    expect(h.installs).toHaveLength(1);
+    expect(h.m.get()).toMatchObject({ phase: 'downloading', received: 512 });
   });
 
   it('refreshes quietly when the catalogue or the themes change, never checking the catalogue again', async () => {
     const h = harness();
-    h.m.ensure('opening-1');
+    h.m.ensure('opening-1', '/a');
     await settle();
     (h.deps.offer as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ state: 'installed' });
     for (const cb of h.changed) cb();
@@ -147,7 +189,7 @@ describe('the download offered to a project whose theme is missing (#4993)', () 
   it('says why a reopening failed, and shows a damaged project as any opening does', async () => {
     const damaged = { dir: '/p', message: 'Damaged.' } as never;
     const h = harness({ reopen: async () => ({ ok: false, message: 'It could not be reopened.', damaged }) });
-    h.m.ensure('opening-1');
+    h.m.ensure('opening-1', '/a');
     await settle();
     h.m.download();
     h.install.resolve({ ok: true, id: 'aurora', name: 'Aurora', version: '1.0.0', replaced: null });

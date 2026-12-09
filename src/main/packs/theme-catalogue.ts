@@ -85,9 +85,9 @@ export interface ThemeCatalogue {
   check(): Promise<void>;
   /**
    * What the catalogue offers a project whose theme is missing here, for its pin (#4993; pinnedRelease): the release to
-   * download, or why there is none. With `check`, a launch that has not checked the catalogue successfully yet checks
-   * it first (or joins the check under way), so a copy saved while online is not offered while offline. A withdrawal
-   * the copy it has records is said even then.
+   * download, or why there is none. With `check`, the catalogue is checked first (or the check under way joined), so a
+   * copy saved while online is not offered once this computer is offline, and a newer index is offered from at once. A
+   * withdrawal the copy it has records is said even then.
    */
   pinned(
     pin: { id: string; version: string; digest: string; installed: string | null },
@@ -429,14 +429,21 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     check,
     async pinned(pin, opts = {}) {
       await load();
-      if (opts.check && source.kind === 'remote' && !lastCheck?.ok) await check();
+      if (opts.check && source.kind === 'remote') await check();
       if (unavailable) return { state: 'unavailable', reason: source.kind === 'off' ? null : unavailable };
       const want = { theme: pin.id, version: pin.version, digest: pin.digest };
       const found = shown ? pinnedRelease(shown.verified.index, want, app, now()) : null;
       // The copy it has withdrew the pinned release, with nothing newer in its place: that holds offline, or once expired.
       if (found && !found.ok && found.code === 'withdrawn') return { state: 'refused', reason: found.reason };
       if (lastCheck && !lastCheck.ok && lastCheck.offline)
-        return { state: 'offline', reason: 'It can be downloaded from the theme catalog once this computer is online.' };
+        return {
+          state: 'offline',
+          // Why the pinned release itself can't be had, when the copy it has says, which no network changes.
+          reason:
+            found?.ok && found.instead
+              ? `${found.instead} A newer release can be downloaded from the theme catalog once this computer is online.`
+              : 'It can be downloaded from the theme catalog once this computer is online.'
+        };
       if (!found) return { state: 'unavailable', reason: missing() };
       if (!found.ok) return { state: 'refused', reason: found.reason };
       const { theme, release } = found;
