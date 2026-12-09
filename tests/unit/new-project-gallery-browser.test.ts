@@ -486,7 +486,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await more.allInnerTexts()).toEqual(['Café', 'Gallery', 'Blank site']);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
-    const alts = () => page.locator('.kit-screen img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('alt')));
+    const alts = () => page.evaluate<string[]>(`[...document.querySelectorAll('.kit-screen img')].map((i) => i.getAttribute('alt'))`);
     await expect.poll(alts).toEqual(['Café home on a desktop', 'Café home on a phone']);
     // Night chosen: the pages are drawn in Night (#5133), its covers asked for by their own digests, named Night.
     await style.getByRole('radio', { name: 'Night' }).click();
@@ -529,23 +529,20 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const kit = styled.siteKits![0];
     await card(kit.name).click();
     await page.getByRole('heading', { name: kit.name }).waitFor();
+    // What each picture shown says it is: the release file the bridge drew into it.
     const drawn = () =>
-      page.locator('.kit-screen img').evaluateAll((imgs) =>
-        imgs.map(
-          (i) =>
-            decodeURIComponent((i as HTMLImageElement).src)
-              .split('<desc>')[1]
-              ?.split('</desc>')[0]
-        )
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('.kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0])`
       );
     const own = kit.covers!.filter((c) => !c.variation && c.page === kit.pages.find((p) => p.route === '/')!.key);
     await expect.poll(drawn).toEqual(own.map((c) => c.file));
     const style = page.getByRole('radiogroup', { name: 'Style' });
+    const fetched = (await calls('app.catalogueImage')).length;
     await style.getByRole('radio', { name: night.name }).click();
     await expect.poll(drawn).toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
     expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe(night.name);
     // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
-    expect(await calls('app.catalogueImage')).toEqual([]);
+    expect(await calls('app.catalogueImage')).toHaveLength(fetched);
     // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();

@@ -232,7 +232,8 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
 
   /** Opens the page, with each catalogue picture answered in turn by `answers` (none: it never answers). */
   async function open(answers: Record<string, unknown[]>) {
-    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    // Tall enough to show every preview at once: the editor's styles let no page scroll.
+    context = await browser.newContext({ viewport: { width: 1200, height: 2000 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
