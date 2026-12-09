@@ -467,6 +467,13 @@ const shortcutKeys = (k: string) => shortcutLabel(k, api.platform);
 /** From a seam's top to below the 44px row of heads and bars beside it (a panel's head, a view's bar) and its rule. */
 const HEAD_ROW_CLEARANCE = 48;
 
+/** How far down a seam's tooltip starts. The post writer's bar can end lower (a Back row over it, or two rows): measured. */
+function underHeads(seam: HTMLElement): number {
+  const bar = document.querySelector('.post-writer-holder:not([hidden]) .post-bar');
+  const under = bar ? Math.ceil(bar.getBoundingClientRect().bottom - seam.getBoundingClientRect().top) + 3 : 0;
+  return Math.max(HEAD_ROW_CLEARANCE, under);
+}
+
 /** Each splitter's name, the panel it sizes (its aria-controls), and its grip's name. */
 const SPLIT: Record<SeamSide, { label: string; panel: string; hide: string; grip: string }> = {
   left: { label: 'Resize sidebar', panel: 'editor-sidebar', hide: 'Hide sidebar', grip: 'Sidebar width' },
@@ -700,7 +707,7 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
         side={atLeft ? 'right' : 'left'}
         align="start"
         offset={18}
-        alignOffset={HEAD_ROW_CLEARANCE}
+        alignOffset={underHeads}
         state={
           collapsed
             ? 'Hidden. Press Enter to show it.'

@@ -407,6 +407,35 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     expect(await inPage<boolean>(`return document.querySelector('.workspace').classList.contains('focus-writing');`)).toBe(false);
   });
 
+  it('keeps a seam’s tooltip under the writer’s bar where a Back row lowers it (#4950)', async () => {
+    await open();
+    await set({ aiOpen: false });
+    await inPage<void>(`
+      const s = window.__store.getState();
+      window.__set({ contentReturn: { opening: 'w1', view: { kind: 'page', pageId: s.pageId }, section: { owner: { kind: 'page', id: s.pageId }, instancePath: [], nodeId: 'n' } } });`);
+    await page!.locator('.post-writer-holder .post-back').waitFor();
+    // Focus given by a script in a page nothing has been pressed in counts as the keyboard's.
+    await page!.locator('.seam.right .resizer').focus();
+    const bar = (await page!.locator('.post-writer-holder .post-bar').boundingBox())!;
+    const tip = page!.locator('.tip');
+    await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+
+  it('follows the writer’s bar down as a resize from the seam wraps it under an open tooltip (#4950)', async () => {
+    // One row as it opens (the writer is 760px wide); the right panel at its widest leaves the writer under 620px, where the bar wraps.
+    await open(1400);
+    await set({ aiOpen: false, dockOpen: true });
+    const bar = page!.locator('.post-writer-holder .post-bar');
+    const oneRow = (await bar.boundingBox())!.height;
+    await page!.locator('.seam.right .resizer').focus();
+    const tip = page!.locator('.tip');
+    await tip.waitFor();
+    await page!.keyboard.press('End');
+    await expect.poll(async () => (await bar.boundingBox())!.height).toBeGreaterThan(oneRow);
+    const box = (await bar.boundingBox())!;
+    await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(box.y + box.height);
+  });
+
   it('is not offered in a record’s form', async () => {
     await open();
     await set({ post: { collectionId: 'team', entryId: 'en_ana' } });

@@ -267,8 +267,8 @@ export function Tooltip({
   align?: Align;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
-  /** Along that side, from where `align` puts it: past a bar beside the control that the bubble must not cover. */
-  alignOffset?: number;
+  /** Asked as it opens, and as it is drawn again: how far along that side from where `align` puts it, past a bar beside the control. */
+  alignOffset?: (control: HTMLElement) => number;
   /** Asked as it would open: true keeps it shut. */
   skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
@@ -327,7 +327,7 @@ function Shown({
   side: Side;
   align: Align;
   offset: number;
-  alignOffset?: number;
+  alignOffset?: (control: HTMLElement) => number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
   clipped: boolean | string;
@@ -350,6 +350,7 @@ function Shown({
   const [cut, setCut] = useState(false);
   /** With a selector: the words cut short as it opened, said whole in the label's place. */
   const [cutText, setCutText] = useState('');
+  const [along, setAlong] = useState(0);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
   // Radix types its trigger as a button; the control can be any element that takes focus.
@@ -423,6 +424,11 @@ function Shown({
     if (shownNow && empty) setShown(false);
   }, [shownNow, empty]);
 
+  // Asked again at each draw while it is up: what it keeps clear of can move under it (a panel resized from the keyboard).
+  useEffect(() => {
+    if (shownNow && alignOffset && trigger.current) setAlong(alignOffset(trigger.current));
+  });
+
   const change = (next: boolean) => {
     const byFocus = focusing.current;
     focusing.current = false;
@@ -436,6 +442,7 @@ function Shown({
       if (clipped && !isCut && !state && !keys) return;
       setCut(isCut);
       setCutText(el ? cutWords(el) : '');
+      setAlong((el && alignOffset?.(el)) || 0);
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || popupOpen(el)) return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
@@ -530,7 +537,7 @@ function Shown({
           side={side}
           align={align}
           sideOffset={offset}
-          alignOffset={alignOffset}
+          alignOffset={along}
           collisionPadding={8}
           aria-hidden
           // The bubble stands in a portal but React still bubbles to the control's owner: a press on it is not one on a row.
