@@ -32,9 +32,10 @@ export function scrollingAncestor(el: Element | null | undefined): HTMLElement |
   if (!el) return null;
   const doc = el.ownerDocument;
   const root = doc.documentElement;
-  // The root's overflow is the page's, and so is the body's while the root's is visible (it is handed on to the page):
-  // the page scrolls by the document's scrolling element. A body with overflow of its own scrolls itself.
-  const bodyIsPage = getComputedStyle(root).overflowY === 'visible';
+  // The root's overflow is the page's, and so is the body's while the root's is visible on both axes (it is handed on
+  // to the page): the page scrolls by the document's scrolling element. Otherwise a body with overflow scrolls itself.
+  const rootStyle = getComputedStyle(root);
+  const bodyIsPage = rootStyle.overflowX === 'visible' && rootStyle.overflowY === 'visible';
   for (let box = el.parentElement; box && box !== root; box = box.parentElement) {
     if (box === doc.body && bodyIsPage) continue;
     if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
@@ -346,7 +347,7 @@ export function DesignGallery({
           </button>
         </div>
       ) : notice && notice.kind !== 'no-theme' ? (
-        <p className="np-empty">No site kits are available yet. Start from a blank site instead.</p>
+        <p className="np-empty">No site kits are available yet.{onBlank && ' Start from a blank site instead.'}</p>
       ) : null}
     </div>
   );

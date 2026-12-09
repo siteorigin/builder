@@ -284,6 +284,25 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     }
     // What scrolls the gallery is the pane it sits in, found without a dialog.
     expect(l.scroller).toBe(true);
+    // Placed straight in the page, the page scrolls it, through a body handed on to the page or not.
+    const scrollers = await page.evaluate<string[]>(`(() => {
+      const host = document.querySelector('.host');
+      const grid = document.querySelector('.design-grid');
+      const root = document.documentElement;
+      const name = (el) => (el === document.body ? 'body' : el === document.scrollingElement ? 'page' : el === host ? 'host' : '?');
+      const seen = [];
+      host.style.overflow = 'visible';
+      document.body.style.overflow = 'auto';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowX = 'clip';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      root.style.overflowX = '';
+      document.body.style.overflow = '';
+      seen.push(name(window.__scrollingAncestor(grid)));
+      host.style.overflow = '';
+      return seen;
+    })()`);
+    expect(scrollers).toEqual(['page', 'body', 'page']);
     // The editor's code was never part of it.
     expect(resolved.filter((id) => /editor-module|editor-entry/.test(id))).toEqual([]);
   });
