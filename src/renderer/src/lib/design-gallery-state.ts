@@ -12,7 +12,17 @@ import type { SiteType } from '@catalogue/content';
 import { listThemes } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { api, errorText, toast, useStore } from '../store';
-import { blankTheme, chosenDesignTheme, designThemes, filterGallery, galleryDesigns, gallerySiteTypes, type DesignTheme } from './design-gallery';
+import {
+  blankTheme,
+  chosenDesignTheme,
+  designThemes,
+  filterGallery,
+  galleryControls,
+  galleryDesigns,
+  galleryFilterTypes,
+  galleryThemes,
+  type DesignTheme
+} from './design-gallery';
 import { useProjectThemes } from './project-themes';
 
 /** What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
@@ -72,12 +82,20 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
     return chosen ? [chosen, ...all.filter((t) => t !== chosen)] : all;
   }, [offered, first, last, refused]);
   const designs = useMemo(() => galleryDesigns(themes), [themes]);
-  const types = useMemo(() => gallerySiteTypes(designs), [designs]);
-  const [query, setQuery] = useState('');
+  // The kinds of site that narrow the designs: the gallery's filters.
+  const types = useMemo(() => galleryFilterTypes(designs), [designs]);
+  const filterThemes = useMemo(() => galleryThemes(designs), [designs]);
+  // How the designs are laid out, and which controls have something to narrow (#5146).
+  const controls = useMemo(() => galleryControls(designs), [designs]);
+  const [typed, setQuery] = useState('');
   const [chosenType, setType] = useState<SiteType | null>(null);
-  // A kind of site no design is for any more (the catalogue went out of reach) shows them all again.
-  const type = chosenType && types.includes(chosenType) ? chosenType : null;
-  const found = useMemo(() => filterGallery(designs, { type, query }), [designs, type, query]);
+  const [chosenTheme, setTheme] = useState<string | null>(null);
+  // A control the gallery doesn't show narrows nothing, and a kind of site or a theme no design has any more (the
+  // catalogue went out of reach) shows them all again.
+  const query = controls.search ? typed : '';
+  const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
+  const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
+  const found = useMemo(() => filterGallery(designs, { type, theme, query }), [designs, type, theme, query]);
   const notice = offered?.notice ?? null;
 
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
@@ -152,10 +170,16 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
     themes,
     designs,
     types,
+    /** The themes the designs come from: the theme filter's choices. */
+    filterThemes,
+    controls,
     query,
     setQuery,
     type,
     setType,
+    /** The theme the designs are narrowed to, by its ID. */
+    theme,
+    setTheme,
     found,
     picked,
     setPicked,

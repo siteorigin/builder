@@ -197,10 +197,18 @@ export function galleryDesigns(themes: readonly DesignTheme[]): Design[] {
   return themes.flatMap((theme) => theme.kits.map((kit) => ({ key: designKey(theme.id, kit.id), theme, kit })));
 }
 
-/** The kinds of site the designs are for, in the shared list's order: the gallery's filters. */
+/** The kinds of site the designs are for, in the shared list's order. */
 export function gallerySiteTypes(designs: readonly Design[]): SiteType[] {
   const present = new Set(designs.flatMap((d) => d.kit.siteTypes));
   return SITE_TYPES.filter((t) => present.has(t));
+}
+
+/**
+ * The kinds of site the gallery filters by: those some designs are for and others aren't, in the shared list's order.
+ * One every design is for would narrow nothing.
+ */
+export function galleryFilterTypes(designs: readonly Design[]): SiteType[] {
+  return gallerySiteTypes(designs).filter((t) => designs.some((d) => !d.kit.siteTypes.includes(t)));
 }
 
 /** The themes the designs come from, in the gallery's order, each once: the gallery's theme filter. */
@@ -242,13 +250,14 @@ export const GALLERY_SHOWCASE_MAX = 4;
 /** How many designs there are before a search is offered: fewer are read faster than a search is typed. */
 export const GALLERY_SEARCH_MIN = 9;
 /** How many themes the designs come from before they can be narrowed to one. */
-export const GALLERY_THEME_FILTER_MIN = 3;
+export const GALLERY_THEME_FILTER_MIN = 2;
 
 /**
  * How the gallery lays its designs out, and which of its controls have something to narrow (#5146), from the designs
  * alone, so a catalogue that grows needs no change per theme:
  * - `layout`: a `showcase` of a few large designs, up to GALLERY_SHOWCASE_MAX, else a `grid` of cards;
- * - `types`: the kinds of site to filter by, once there is a grid and some kind is for some designs and not others;
+ * - `types`: the kinds of site to filter by, once there is a grid and some kind is for some designs and not others
+ *   (galleryFilterTypes);
  * - `search`: once there are GALLERY_SEARCH_MIN designs;
  * - `themes`: the theme to narrow to, once there is a grid of designs from GALLERY_THEME_FILTER_MIN themes or more.
  * A showcase has no control at all: it has nothing to narrow.
@@ -262,10 +271,9 @@ export interface GalleryControls {
 
 export function galleryControls(designs: readonly Design[]): GalleryControls {
   if (designs.length <= GALLERY_SHOWCASE_MAX) return { layout: 'showcase', types: false, search: false, themes: false };
-  const narrows = gallerySiteTypes(designs).some((t) => designs.some((d) => !d.kit.siteTypes.includes(t)));
   return {
     layout: 'grid',
-    types: narrows,
+    types: galleryFilterTypes(designs).length > 0,
     search: designs.length >= GALLERY_SEARCH_MIN,
     themes: galleryThemes(designs).length >= GALLERY_THEME_FILTER_MIN
   };

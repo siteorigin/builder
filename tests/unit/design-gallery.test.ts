@@ -20,6 +20,7 @@ import {
   GALLERY_THEME_FILTER_MIN,
   galleryControls,
   galleryDesigns,
+  galleryFilterTypes,
   gallerySiteTypes,
   galleryThemes,
   type Design
@@ -256,13 +257,19 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
   });
 
   it('moves to a grid past the showcase, and offers each control once it has something to do', () => {
-    // One more than a showcase, from two themes: a grid, filtered by kind of site, with nothing to search or pick a theme of.
+    // One more than a showcase, from two themes: a grid, filtered by kind of site and theme, with nothing to search.
     const five = galleryDesigns(designThemes([installed, available]));
     expect(five.length).toBe(GALLERY_SHOWCASE_MAX + 1);
-    expect(galleryControls(five)).toEqual({ layout: 'grid', types: true, search: false, themes: false });
-    // Kinds of site that are each for every design narrow nothing.
+    expect(galleryControls(five)).toEqual({ layout: 'grid', types: true, search: false, themes: true });
+    // A kind of site every design is for narrows nothing, and isn't offered; one that is for some of them alone is.
     const alike = many.slice(0, GALLERY_SHOWCASE_MAX + 1).map((d) => ({ ...d, kit: { ...d.kit, siteTypes: ['business' as const] } }));
+    expect(galleryFilterTypes(alike)).toEqual([]);
     expect(galleryControls(alike).types).toBe(false);
+    const one = alike.map((d, i) => (i ? d : { ...d, kit: { ...d.kit, siteTypes: ['business' as const, 'shop' as const] } }));
+    expect(galleryFilterTypes(one)).toEqual(['shop']);
+    expect(galleryControls(one).types).toBe(true);
+    // Another theme's designs alone don't make a theme filter.
+    expect(galleryControls(foundationDesigns.concat(foundationDesigns, foundationDesigns)).themes).toBe(false);
     // A search from GALLERY_SEARCH_MIN designs, a theme filter from GALLERY_THEME_FILTER_MIN themes.
     expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN - 1)).search).toBe(false);
     expect(galleryControls(many.slice(0, GALLERY_SEARCH_MIN)).search).toBe(true);
@@ -290,7 +297,11 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     // The fixture's odd themes bring Fraunces as well as Inter; Foundation brings both among its own.
     const fraunces = filterGallery(many, { query: 'fraunces' });
     expect(new Set(fraunces.map((d) => d.theme.id))).toEqual(
-      new Set(galleryThemes(many).filter((t) => t.fonts.includes('Fraunces')).map((t) => t.id))
+      new Set(
+        galleryThemes(many)
+          .filter((t) => t.fonts.includes('Fraunces'))
+          .map((t) => t.id)
+      )
     );
     expect(fraunces.some((d) => d.theme.id === 'foundation')).toBe(true);
     expect(fraunces.some((d) => d.theme.id === 'harbor')).toBe(false);

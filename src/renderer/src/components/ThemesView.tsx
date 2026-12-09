@@ -25,7 +25,7 @@ import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state
 import { installProgressText } from '../lib/settings-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
 import { formatBytes } from '../lib/storage';
-import { DesignGallery, DesignPreview, DownloadBlocked } from './DesignGallery';
+import { DesignGallery, DesignPreview, DownloadBlocked, galleryStart } from './DesignGallery';
 import { NewProjectModal } from './ProjectDialogs';
 import { Tooltip } from './Tooltip';
 import { claimDialogFocus, Spinner, useDialogFocus } from './ui';
@@ -112,8 +112,8 @@ function ThemesView({ onClose }: { onClose: () => void }) {
     setLost(LOST_DESIGN);
   }, [view, loaded, pickedTheme, starting]);
 
-  // Each step starts where its work is: the gallery's search, or the design's name. Back in the gallery, the card the
-  // preview was opened from, where it was.
+  // Each step starts where its work is: the gallery's search (its first design when it offers none), or the design's
+  // name. Back in the gallery, the card the preview was opened from, where it was.
   useLayoutEffect(() => {
     if (!ready) return;
     const body = bodyRef.current;
@@ -122,7 +122,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
       returnTo.current = null;
       if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
       const card = back ? body?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
-      (card ?? searchRef.current)?.focus({ preventScroll: !!card && back?.scroll !== null });
+      (card ?? galleryStart(body))?.focus({ preventScroll: !!card && back?.scroll !== null });
       if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
       return;
     }
@@ -157,7 +157,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
     });
   };
 
-  // Themes with no kit follow the search, and step aside under a kind of site, which is about kits; one with an install
+  // Themes with no kit follow the search, and step aside under a kind of site or a theme, which are about kits; one with an install
   // under way, or one that failed, stays in sight whatever they say, so its Cancel or its reason stays in reach.
   const installs = useSyncExternalStore(catalogueInstalls().subscribe, catalogueInstalls().get);
   const query = gallery.query.trim().toLowerCase();
@@ -167,7 +167,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
       (t) =>
         installs.running.has(t.id) ||
         installs.failed.has(t.id) ||
-        (!gallery.type && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)))
+        (!gallery.type && !gallery.theme && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)))
     );
 
   let body;
@@ -228,6 +228,10 @@ function ThemesView({ onClose }: { onClose: () => void }) {
           types={gallery.types}
           type={gallery.type}
           onType={gallery.setType}
+          themes={gallery.filterThemes}
+          theme={gallery.theme}
+          onTheme={gallery.setTheme}
+          controls={gallery.controls}
           query={gallery.query}
           onQuery={gallery.setQuery}
           notice={notice}
