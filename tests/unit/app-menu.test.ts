@@ -319,7 +319,9 @@ describe('the application menu (#810)', () => {
       expect(ids.indexOf('browse-themes'), p).toBe(ids.indexOf('new-project') + 1);
       click(find({ projectOpen: true }));
       expect(a.command).toHaveBeenCalledWith('browse-themes');
-      expect(find({ projectOpen: true, remoteActive: true })?.enabled, p).toBe(false);
+      // Not in another computer's live session, with its project shown or as a viewer with none.
+      for (const projectOpen of [true, false])
+        expect(find({ projectOpen, remoteActive: true })?.enabled, `${p} ${projectOpen}`).toBe(false);
       expect(find({ projectOpen: false, dialogOpen: true })?.enabled, p).toBe(false);
     }
   });

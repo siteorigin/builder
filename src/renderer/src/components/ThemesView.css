@@ -128,6 +128,12 @@
     gap: 6px;
     color: var(--text-2);
   }
+  .themes-kitless-failed {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .themes-kitless-row > .btn,
   .themes-kitless-row > .badge {
     flex: none;

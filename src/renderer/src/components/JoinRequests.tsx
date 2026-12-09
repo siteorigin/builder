@@ -245,7 +245,8 @@ export function JoinRequests() {
     if (getState().shareOpen) return;
     const reachable = (el: HTMLElement | null | undefined): el is HTMLElement =>
       !!el && el.isConnected && el.offsetParent !== null && !el.closest('[inert]') && !el.matches(':disabled');
-    const dialog = [...document.querySelectorAll<HTMLElement>('.modal')].at(-1);
+    // A dialog of the shared shell, or a view of its own over the window (the Themes view, #5145).
+    const dialog = [...document.querySelectorAll<HTMLElement>('.modal, .themes-view')].at(-1);
     // The first of them that really takes focus.
     for (const el of [
       cameFrom.current,

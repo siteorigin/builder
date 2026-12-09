@@ -34,9 +34,8 @@ import './ThemesView.css';
 /** What the gallery says when the design being looked at went (its theme removed, or the catalogue out of reach). */
 const LOST_DESIGN = 'The design you were looking at is no longer available.';
 
-/** Whether a theme has no site kit at all, as its release lists them: it makes no card of the gallery. */
-const kitless = (t: DesignTheme) =>
-  t.choice.kind === 'installed' ? !t.choice.theme.siteKits?.length : !t.choice.release.offers.siteKits.length;
+/** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
+const kitless = (t: DesignTheme) => t.kits.length === 0;
 
 /** The Themes view while the store says it is open. */
 export function ThemesHost() {
@@ -133,6 +132,16 @@ function ThemesView({ onClose }: { onClose: () => void }) {
 
   // A theme to download that can't be now (#5137): the design stays on show and says so, with Try again.
   const downloadBlocked = !!pickedTheme?.download && !findTheme(pickedTheme.id) && !canDownload;
+  // Try again pressed in a preview: once the check that found the catalogue has taken the note and its button away,
+  // focus, left nowhere, goes to the design's heading.
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || checking) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (downloadBlocked || (at && at !== document.body)) return;
+    headingRef.current?.focus();
+  }, [downloadBlocked, checking]);
   // The preview on show: the design opened, while it is still offered.
   const shown = view === 'preview' && pickedTheme && picked ? { theme: pickedTheme, picked } : null;
 
@@ -148,10 +157,18 @@ function ThemesView({ onClose }: { onClose: () => void }) {
     });
   };
 
+  // Themes with no kit follow the search, and step aside under a kind of site, which is about kits; one with an install
+  // under way, or one that failed, stays in sight whatever they say, so its Cancel or its reason stays in reach.
+  const installs = useSyncExternalStore(catalogueInstalls().subscribe, catalogueInstalls().get);
   const query = gallery.query.trim().toLowerCase();
   const plain = themes
     .filter(kitless)
-    .filter((t) => !gallery.type && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)));
+    .filter(
+      (t) =>
+        installs.running.has(t.id) ||
+        installs.failed.has(t.id) ||
+        (!gallery.type && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)))
+    );
 
   let body;
   if (!ready)
@@ -179,7 +196,18 @@ function ThemesView({ onClose }: { onClose: () => void }) {
           setPicked({ themeId, starter: generic });
         }}
         headingRef={headingRef}
-        blocked={downloadBlocked && notice ? <DownloadBlocked theme={shown.theme.name} notice={notice} onRetry={retry} /> : undefined}
+        blocked={
+          downloadBlocked && notice ? (
+            <DownloadBlocked
+              theme={shown.theme.name}
+              notice={notice}
+              onRetry={() => {
+                retried.current = true;
+                retry();
+              }}
+            />
+          ) : undefined
+        }
       />
     );
   } else
@@ -271,6 +299,11 @@ function ThemesView({ onClose }: { onClose: () => void }) {
             setStarting(null);
             onClose();
           }}
+          // The open project kept, to finish what is being edited: both make way for it.
+          onKeepEditing={() => {
+            setStarting(null);
+            onClose();
+          }}
         />
       )}
     </div>,
@@ -308,6 +341,11 @@ function KitlessRow({ theme }: { theme: DesignTheme }) {
   const failed = now.failed.get(theme.id);
   const statusId = `${useId()}-status`;
   const choice = theme.choice;
+  const installed = choice.kind === 'installed';
+  // An install's failure has nothing left to say once the theme is installed (from a file, say), as in Settings.
+  useEffect(() => {
+    if (installed && failed && !failed.update) store.dismiss(theme.id);
+  }, [installed, failed, store, theme.id]);
   return (
     <li className="themes-kitless-row" data-theme={theme.id}>
       <span className="themes-kitless-text">
@@ -318,9 +356,14 @@ function KitlessRow({ theme }: { theme: DesignTheme }) {
             <Spinner decorative />
             <span>{installProgressText(run.progress, run.canceling, run.update)}</span>
           </span>
-        ) : failed ? (
-          <span className="field-error" id={statusId} role="alert">
-            {failed.message}
+        ) : failed && !(installed && !failed.update) ? (
+          <span className="themes-kitless-failed">
+            <span className="field-error" id={statusId} role="alert">
+              {failed.message}
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => store.dismiss(theme.id)}>
+              Dismiss
+            </button>
           </span>
         ) : null}
       </span>

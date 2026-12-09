@@ -50,7 +50,10 @@ const BRIDGE = `
       case 'app.installCatalogueTheme': {
         const r = args[0];
         emit('packs:installProgress', { requestId: r.requestId, theme: r.theme, version: r.version, phase: 'downloading', received: 512, total: 2048 });
-        return new Promise((done) => { window.__finishInstall = () => done({ ok: true, id: r.theme, name: r.name, version: r.version, replaced: null }); });
+        return new Promise((done) => {
+          window.__finishInstall = () => done({ ok: true, id: r.theme, name: r.name, version: r.version, replaced: null });
+          window.__failInstall = (message) => done({ ok: false, reason: 'failed', message });
+        });
       }
       case 'projects.create': return new Promise((done) => { window.__finishCreate = (r) => done(r || { ok: true, workspaceKey: '/w#1' }); });
       default: return null;
@@ -280,11 +283,27 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const installs = await calls('app.installCatalogueTheme');
     expect(installs).toHaveLength(1);
     expect(installs[0][1]).toMatchObject({ theme: 'plain', version: '1.2.0', digest: HASH(2) });
-    // Its progress and Cancel, while it runs.
+    await expect.poll(() => plain.getByRole('status').count()).toBe(1);
+    // Its progress and Cancel, while it runs, whatever the filters say: a kind of site leaves out the other theme.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
-    expect(await plain.getByRole('status').innerText()).not.toBe('');
+    await expect.poll(() => plain.getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
+    const kinds = page.getByRole('group', { name: 'Kind of site' });
+    await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
+    expect(await plain.getByRole('button', { name: 'Cancel installing Plain' }).count()).toBe(1);
+    // Its failure stays in sight too, until it is dismissed.
+    await page.evaluate(`window.__failInstall('Plain could not be installed: the download stopped.')`);
+    await expect.poll(() => plain.getByRole('alert').innerText()).toBe('Plain could not be installed: the download stopped.');
+    await plain.getByRole('button', { name: 'Dismiss' }).click();
+    await expect.poll(() => rows.count()).toBe(0);
+    await kinds.getByRole('button', { name: 'All designs' }).click();
+    await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
+    // Tried again, and installed.
+    await plain.getByRole('button', { name: 'Install Plain 1.2.0, a 2 KB download' }).click();
+    await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
     await page.evaluate('window.__finishInstall()');
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor({ state: 'detached' });
+    expect(await plain.getByRole('alert').count()).toBe(0);
     // A search narrows them as it narrows the designs.
     await page.getByRole('searchbox', { name: 'Search designs' }).fill('quiet');
     expect(await rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
@@ -362,8 +381,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const note = themes().locator('[data-notice="no-theme"]');
     await note.waitFor();
     expect(await note.innerText()).toContain('A theme has to be downloaded before you can make a site.');
-    expect(await note.getByRole('button', { name: 'Try again' }).count()).toBe(1);
-    expect(await note.getByRole('button', { name: 'Install theme from file…' }).count()).toBe(1);
+    // Each of its ways on does what it says.
+    const checks = (await calls('app.checkThemeCatalogue')).length;
+    await note.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBeGreaterThan(checks);
+    await note.getByRole('button', { name: 'Install theme from file…' }).click();
+    await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
     expect(await cards()).toEqual([]);
   });
 

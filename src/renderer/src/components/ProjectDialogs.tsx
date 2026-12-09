@@ -1050,11 +1050,13 @@ function problemOf(message: string): Problem {
  * on; its site's name is suggested for the project. `website`: from a plain website's folder (#4562), the same way.
  * `design`: a design chosen elsewhere (#5141), which opens on naming the site; its Back is `onBack`, back to where the
  * design was chosen, and closes the dialog without one. `onCreated` is called in place of `onClose` once the project is
- * made, for a host that goes with the dialog then (the Themes view, #5145).
+ * made, for a host that goes with the dialog then (the Themes view, #5145), and `onKeepEditing` in its place when the
+ author chose to keep editing the open project rather than leave it, so the project is in reach again.
  */
 export function NewProjectModal({
   onClose,
   onCreated,
+  onKeepEditing,
   onBack,
   redesign,
   wordpress,
@@ -1063,6 +1065,7 @@ export function NewProjectModal({
 }: {
   onClose: () => void;
   onCreated?: () => void;
+  onKeepEditing?: () => void;
   onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
@@ -1075,6 +1078,7 @@ export function NewProjectModal({
       <NewProjectForm
         onClose={onClose}
         onCreated={onCreated}
+        onKeepEditing={onKeepEditing}
         onBack={onBack}
         redesign={redesign}
         wordpress={wordpress}
@@ -1124,6 +1128,7 @@ function installDetail(p: ThemeInstallProgress | null): string | undefined {
 function NewProjectForm({
   onClose,
   onCreated,
+  onKeepEditing,
   onBack,
   redesign,
   wordpress,
@@ -1132,6 +1137,7 @@ function NewProjectForm({
 }: {
   onClose: () => void;
   onCreated?: () => void;
+  onKeepEditing?: () => void;
   onBack?: () => void;
   redesign?: RedesignRequest;
   wordpress?: WordPressStart;
@@ -1513,7 +1519,7 @@ function NewProjectForm({
     // The project behind the dialog, if any, is still open and takes input again.
     endEditingHold();
     // The author chose to keep editing it: the dialog makes way.
-    if (r.step === 'project' && r.message === undefined) return onClose();
+    if (r.step === 'project' && r.message === undefined) return (onKeepEditing ?? onClose)();
     // Anything else is explained here, with the form as it was, to fix and try again. A theme installed on the way stays.
     const kept = r.step === 'project' && r.installed ? ` The ${r.installed.name} theme stays installed.` : '';
     // A starting point the engine can't make on its theme (#5142), checked as it was about to be made and never while
