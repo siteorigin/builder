@@ -70,7 +70,9 @@ describe('the bundled pack declaration', () => {
       }))
     );
     // The lock pins exactly the declared packs.
-    expect(Object.keys(readLock(ROOT).packs).sort()).toEqual([...BUNDLED_PACK_IDS].sort());
+    expect(Object.keys((JSON.parse(readFileSync(join(ROOT, LOCK_FILE), 'utf8')) as { packs: object }).packs).sort()).toEqual(
+      [...BUNDLED_PACK_IDS].sort()
+    );
   });
 });
 
@@ -253,9 +255,11 @@ describe('a third bundled pack', () => {
         {
           ...theme,
           version: '9.0.0',
-          components: theme.components.map((c) =>
-            c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c
-          )
+          components: theme.components
+            .map((c) => (c.provenance ? { ...c, provenance: { ...c.provenance, packVersion: '9.0.0' } } : c))
+            .map((c) =>
+              c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c
+            )
         },
         dir,
         declared
