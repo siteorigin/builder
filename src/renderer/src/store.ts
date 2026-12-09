@@ -44,6 +44,7 @@ import type {
 } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { HostThemeInstall, HostThemes } from './lib/host-themes';
+import type { DesignPick } from './lib/design-gallery-state';
 import { NO_COMMENT_PINS, type CommentPinsState } from '@shared/comment-pins';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
@@ -984,6 +985,8 @@ export interface State {
   themesOpen: boolean;
   /** What the Themes view returns focus to when it closes, when what opened it went as it opened (Settings, #5148). */
   themesOpener: HTMLElement | null;
+  /** The design the Themes view opens on, its preview, when it was opened from one (Welcome's showcase, #5151). */
+  themesDesign: DesignPick | null;
   /** The newest notice there was when a draft last began: no "saved" notice up to it is kept on screen. */
   savedRetired: number;
   /** Definition editing mode: the project-owned definition being edited, and in Component Studio how it is shown. */
@@ -1362,6 +1365,7 @@ const live = create<State>((set) => ({
   joinOpen: false,
   themesOpen: false,
   themesOpener: null,
+  themesDesign: null,
   savedRetired: 0,
   definitionMode: null,
   templateMode: null,

@@ -101,6 +101,11 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
    * that names no catalogue, and for one that reads only a test's fixture, so a picker offers no Try again that can't work.
    */
   canCheck: boolean;
+  /**
+   * Whether this launch's first check of the catalogue is still to answer, where one can be made (#5151): a surface that
+   * shows the catalogue's designs (Welcome's showcase) waits for it rather than saying there are none while it runs.
+   */
+  unanswered?: boolean;
 };
 
 /**

@@ -1,0 +1,349 @@
+/**
+ * Welcome leads with the theme showcase (#5151), in a real browser with its real styles, on a fresh install (no theme
+ * installed): with no projects it opens on the catalogue's designs in their Featured order under New project, keeping
+ * their places while the catalogue is read or its first check runs, and shows the app's own sketch only once there is
+ * nothing to show; a design opens its preview in the Themes view, Escape goes back to the gallery and then to the design
+ * on Welcome. With a short list of projects a row of designs follows them, never holding them up; with a long one, none.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '@shared/types';
+import type { RecentProject } from '@shared/api';
+import { PACK_FORMAT } from '@catalogue/pack';
+import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { galleryCatalogue } from './fixtures/gallery-catalogue';
+// Imported only so a change to these reaches this test through the import graph (test:changed); the page reads the
+// stylesheets from disk below.
+import '../../src/renderer/src/Welcome.css?raw';
+import '../../src/renderer/src/components/WelcomeDesigns.tsx?raw';
+import '../../src/renderer/src/lib/new-designs.ts?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://welcome-showcase.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** Welcome and the Themes view's host, on a fresh install: the themes have been read, and there are none. */
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  `import { Welcome } from ${renderer('Welcome')};`,
+  `import { ThemesHost } from ${renderer('components/ThemesView')};`,
+  `import { useStore } from ${renderer('store')};`,
+  "useStore.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });",
+  "createRoot(document.getElementById('root')).render(h('div', { className: 'app-root' }, h(Welcome), h(ThemesHost)));"
+].join('\n');
+
+/**
+ * The preload: the recent projects are `window.__recents`; the catalogue's first read waits for `window.__answer(view)`,
+ * and a later view is sent with `window.__emit`. Anything else answers nothing.
+ */
+const BRIDGE = `
+  window.__listeners = {};
+  let answer;
+  const read = new Promise((done) => { answer = done; });
+  window.__answer = (v) => { window.__view = v; answer(v); };
+  window.__emit = (v) => { window.__view = v; (window.__listeners['theme-catalog:changed'] || []).slice().forEach((cb) => cb(v)); };
+  const reply = (path, args) => {
+    switch (path) {
+      case 'projects.recents': return window.__recents;
+      case 'app.info': return { dev: false };
+      case 'app.themeCatalogue': return read;
+      case 'app.checkThemeCatalogue': return read.then(() => window.__view);
+      case 'app.catalogueImage':
+        return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + args[0] + '</desc></svg>') };
+      default: return null;
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') {
+        const [channel, cb] = args;
+        (window.__listeners[channel] ||= []).push(cb);
+        return () => { window.__listeners[channel] = window.__listeners[channel].filter((x) => x !== cb); };
+      }
+      return Promise.resolve(reply(path, args));
+    }
+  });
+  window.builder = any('');
+`;
+
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/Welcome.css',
+  'src/renderer/src/components/StarterPicture.css',
+  'src/renderer/src/components/DesignGallery.css',
+  'src/renderer/src/components/ProjectDialogs.css',
+  'src/renderer/src/components/KitCoverPreview.css',
+  'src/renderer/src/components/ThemesView.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
+
+const NOW = new Date();
+const CATALOGUE = galleryCatalogue(NOW).index;
+const THEMES: ThemeCatalogueEntry[] = catalogueEntries(
+  CATALOGUE,
+  { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION },
+  NOW,
+  { packs: [], committed: new Set() }
+);
+const key = (theme: string, kit: string) => `${theme}\n${kit}`;
+/** The catalogue's featured designs that its newest releases offer, in its order: what a showcase leads with. */
+const OFFERED = new Set(THEMES.flatMap((t) => t.releases[0].offers.siteKits.map((k) => key(t.id, k.id))));
+const FEATURED = (CATALOGUE.featured ?? []).map((f) => key(f.theme, f.kit)).filter((k) => OFFERED.has(k));
+
+const view = (state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
+  ({
+    state: 'fresh',
+    checkedAt: NOW.toISOString(),
+    index: { sequence: CATALOGUE.sequence, issuedAt: CATALOGUE.issuedAt, expiresAt: CATALOGUE.expiresAt },
+    themes: THEMES,
+    revoked: [],
+    featured: CATALOGUE.featured ?? [],
+    canCheck: true,
+    ...state
+  }) as ThemeCatalogueView;
+const NOTHING = (state: Partial<ThemeCatalogueView> = {}) =>
+  view({ state: 'unavailable', reason: 'The theme catalog has not been fetched yet.', index: null, themes: [], featured: [], ...state });
+
+/** Today's catalogue: one theme, with its three kits. */
+const ONE_THEME = (() => {
+  const t = THEMES.find((x) => x.releases[0].offers.siteKits.length >= 3)!;
+  const release = { ...t.releases[0], offers: { ...t.releases[0].offers, siteKits: t.releases[0].offers.siteKits.slice(0, 3) } };
+  return { ...t, releases: [release] } as ThemeCatalogueEntry;
+})();
+
+const project = (n: number): RecentProject => ({
+  dir: `/Users/test/Sites/site-${n}`,
+  name: `Site ${n}`,
+  openedAt: new Date(NOW.getTime() - n * 3600_000).toISOString()
+});
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'welcome-showcase',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives.
+        resolveId: (id, importer) =>
+          id === '\0entry' || id === '\0editor'
+            ? id
+            : /\/editor-module$/.test(id)
+              ? '\0editor'
+              : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
+                ? '\0empty'
+                : null,
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0empty'
+              ? ''
+              : id === '\0editor'
+                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                : null
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Welcome did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  async function open(recents: RecentProject[]): Promise<{ page: Page; errors: string[]; close: () => Promise<void> }> {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>html,body,#root,.app-root{height:100%;margin:0}</style><style>${css}</style><body><div id="root"></div><script>window.__recents = ${json(recents)};${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    return { page, errors, close: () => context.close() };
+  }
+  const cardKeys = (page: Page) =>
+    page.evaluate<Array<string | null>>(`[...document.querySelectorAll('.welcome-design')].map((el) => el.getAttribute('data-design'))`);
+  const answer = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__answer(${json(v)})`);
+  const emit = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__emit(${json(v)})`);
+
+  it('opens a first run on the catalogue’s designs in their Featured order, filling in under New project', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      const hero = page.locator('.welcome-hero');
+      await hero.waitFor();
+      // The catalogue not read yet: New project is there and has focus, and the designs' places are kept.
+      await expect.poll(() => page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
+      expect(await hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
+      expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
+      await answer(page, view());
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      expect(await hero.locator('.welcome-design-place').count()).toBe(0);
+      expect(await hero.getByRole('heading', { name: 'Start from a design' }).count()).toBe(1);
+      // Their arrival leaves focus where it was.
+      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('looks complete with one theme and its three kits', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, view({ themes: [ONE_THEME], featured: [] }));
+      await expect.poll(() => page.locator('.welcome-design').count()).toBe(3);
+      const boxes = await page.evaluate<number[]>(
+        `[...document.querySelectorAll('.welcome-design')].map((el) => el.getBoundingClientRect().top)`
+      );
+      expect(new Set(boxes.map(Math.round)).size, 'the three designs are one row').toBe(1);
+      // A row of three, with no empty column beside them, however wide the window.
+      const columns = `getComputedStyle(document.querySelector('.welcome-design-grid')).gridTemplateColumns.split(' ').length`;
+      expect(await page.evaluate(columns)).toBe(3);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await expect.poll(() => page.evaluate(columns)).toBe(3);
+    } finally {
+      await close();
+    }
+  });
+
+  it('waits for the first check of a fresh install, and shows the sketch only once there is nothing to show', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, NOTHING({ unanswered: true }));
+      const hero = page.locator('.welcome-hero');
+      await expect.poll(() => hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
+      expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
+      // The check failed: offline, with no saved catalogue.
+      await emit(page, NOTHING({ reason: 'The theme catalog could not be checked.' }));
+      await hero.locator('svg.sketch-pic').waitFor();
+      expect(await hero.locator('.welcome-designs').count()).toBe(0);
+      expect(await hero.locator('.first-steps').count()).toBe(1);
+      // A later check that finds it brings the designs.
+      await emit(page, view());
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('gives focus to the rail’s Themes when what opened the view went while it was open', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, NOTHING({ unanswered: true }));
+      await page.locator('.welcome-hero').getByRole('button', { name: 'See all designs' }).click();
+      const themes = page.getByRole('dialog', { name: 'Themes' });
+      await themes.waitFor();
+      // The first check fails while the view is open: the showcase, and the button that opened it, give way to the sketch.
+      await emit(page, NOTHING({ reason: 'The theme catalog could not be checked.' }));
+      await page.locator('.welcome-hero svg.sketch-pic').waitFor();
+      await page.keyboard.press('Escape');
+      await themes.waitFor({ state: 'detached' });
+      await expect
+        .poll(() => page.evaluate(`document.activeElement?.closest('.welcome-side') ? document.activeElement.textContent : null`))
+        .toMatch(/^Themes/);
+    } finally {
+      await close();
+    }
+  });
+
+  it('shows the sketch at once in a launch with no catalogue to check', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, NOTHING({ canCheck: false }));
+      await page.locator('.welcome-hero svg.sketch-pic').waitFor();
+      expect(await page.locator('.welcome-designs').count()).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('opens a design’s preview in the Themes view, and Escape goes back to the gallery, then to the design', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      await answer(page, view());
+      const card = page.locator('.welcome-design').nth(1);
+      await card.waitFor();
+      const name = await card.locator('strong').innerText();
+      await card.click();
+      const themes = page.getByRole('dialog', { name: 'Themes' });
+      await themes.getByRole('heading', { name, level: 3 }).waitFor();
+      expect(await page.locator('.themes-view').getAttribute('data-step')).toBe('preview');
+      await expect.poll(() => page.evaluate(`document.activeElement?.tagName`)).toBe('H3');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('.themes-view').getAttribute('data-step')).toBe('gallery');
+      // Back in the gallery, on the design's own card.
+      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('data-design')`)).toBe(FEATURED[1]);
+      await page.keyboard.press('Escape');
+      await themes.waitFor({ state: 'detached' });
+      await expect
+        .poll(() => page.evaluate(`document.activeElement?.closest('.welcome-design')?.getAttribute('data-design') ?? null`))
+        .toBe(FEATURED[1]);
+      // The rail's Themes opens on the gallery, not the design looked at before.
+      await page.locator('.welcome-side').getByRole('button', { name: 'Themes', exact: true }).click();
+      await expect.poll(() => page.locator('.themes-view').getAttribute('data-step')).toBe('gallery');
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('lists a short list of projects before the catalogue answers, and a row of designs under them once it does', async () => {
+    // Three projects, the most a short list has.
+    const { page, close } = await open([1, 2, 3].map(project));
+    try {
+      await page.locator('.recent-card').first().waitFor();
+      expect(await page.locator('.welcome-designs').count()).toBe(0);
+      await answer(page, view());
+      const row = page.locator('.recent-designs');
+      await row.getByRole('heading', { name: 'Designs to explore' }).waitFor();
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+    } finally {
+      await close();
+    }
+  });
+
+  it('shows no row of designs under a long list of projects', async () => {
+    // Four projects, the fewest a long list has.
+    const { page, close } = await open([1, 2, 3, 4].map(project));
+    try {
+      await page.locator('.recent-card').first().waitFor();
+      await answer(page, view());
+      // The rail's Themes entry is the way in, marked while there are New designs not seen yet.
+      await page.locator('.welcome-side .welcome-new').waitFor();
+      expect(await page.locator('.welcome-designs').count()).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+});

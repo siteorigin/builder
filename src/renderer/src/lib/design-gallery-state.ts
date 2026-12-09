@@ -45,6 +45,11 @@ export interface ChosenDesign extends DesignPick {
 export interface DesignGalleryOptions {
   /** A design chosen elsewhere (#5141): held, with its own release, until the gallery is shown (`endArrival`). */
   design?: ChosenDesign;
+  /**
+   * A design to open, as if it had been opened from the gallery (Welcome's showcase, #5151): the gallery's own, which a
+   * change of starting point or theme in its preview replaces as it would any other.
+   */
+  opened?: DesignPick;
   /** A theme put first (the one a redesign was asked for, #4992). */
   first?: string;
   /** A theme put last, and not the one a blank site is made from while another can (the open site's own, for a redesign). */
@@ -56,7 +61,7 @@ export interface DesignGalleryOptions {
   refused?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-export function useDesignGallery({ first, last, refused, design }: DesignGalleryOptions = {}) {
+export function useDesignGallery({ first, last, refused, design, opened }: DesignGalleryOptions = {}) {
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
   useEffect(() => {
@@ -113,7 +118,9 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
 
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
   // again (one the catalogue offered, installed meanwhile, is the same design).
-  const [picked, setPicked] = useState<DesignPick | null>(design ? { themeId: design.themeId, starter: design.starter } : null);
+  const [picked, setPicked] = useState<DesignPick | null>(
+    design ? { themeId: design.themeId, starter: design.starter } : opened ? { themeId: opened.themeId, starter: opened.starter } : null
+  );
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
   const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
   const starterOk = (t: DesignTheme | null, starter: StarterId) =>

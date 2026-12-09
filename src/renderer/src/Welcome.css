@@ -1487,4 +1487,90 @@
     font-size: 15px;
     color: var(--text);
   }
+
+  /* ---------- Designs to start from (#5151) ---------- */
+  /* First run with the catalogue's designs: the promise and the one action above them, the designs as wide as the panel. */
+  .welcome-hero.has-showcase {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .welcome-hero.has-showcase .hero-pitch {
+    max-width: 56ch;
+  }
+  .welcome-designs {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .welcome-hero .welcome-designs {
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+  /* Under a short list of projects, set apart from them as a group of its own. */
+  .recent-designs {
+    margin-top: 32px;
+  }
+  .welcome-designs-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+  .welcome-main .welcome-designs-head h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .recent-designs .welcome-designs-head h3 {
+    padding-inline-start: 16px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* Three a row at most, so today's three designs fill one and six fill two at any width; fewer once a third of the
+     row is narrower than a card can be. One or two designs keep a card's width rather than stretching across it. */
+  .welcome-design-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, (100% - 32px) / 3)), 1fr));
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .welcome-design-grid > li {
+    display: flex;
+    min-width: 0;
+  }
+  .welcome-design:disabled {
+    cursor: default;
+  }
+  /* Where a design is still to come: a card of the same size, quietly pulsing. */
+  .welcome-design-place {
+    flex-direction: column;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background: var(--raised);
+    overflow: hidden;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .welcome-design-place > .starter-art {
+    height: 150px;
+  }
+  .welcome-design-line {
+    display: block;
+    width: 60%;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--panel-2);
+  }
+  .welcome-design-line.short {
+    width: 40%;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .welcome-design-place {
+      animation: none;
+    }
+  }
 }

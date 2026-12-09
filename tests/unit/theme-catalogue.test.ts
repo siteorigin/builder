@@ -197,10 +197,12 @@ describe('checking the catalogue', () => {
   it('fetches a fresh index, verifies it, saves it with its history and offers its themes', async () => {
     const { net, server } = await publish(index());
     const { service, store, views } = catalogue({ fetch: net.fetch });
+    expect((await service.view()).unanswered).toBe(true);
     await service.check();
     const view = await service.view();
-    // A launch that names a catalogue can check it again: a picker's Try again (#4991).
+    // A launch that names a catalogue can check it again: a picker's Try again (#4991). Its first check has answered.
     expect(view).toMatchObject({ state: 'fresh', checkedAt: NOW.toISOString(), index: { sequence: 5 }, canCheck: true });
+    expect(view.unanswered).toBeUndefined();
     expect(view.themes).toHaveLength(1);
     const [aurora] = view.themes;
     expect(aurora).toMatchObject({ id: 'aurora', name: 'Aurora', license: 'GPL-3.0-or-later', installed: { state: 'not-installed' } });
@@ -349,10 +351,16 @@ describe('checking the catalogue', () => {
     const { net, published } = await publish(index());
     published.file = signCatalogueIndex(index(), other.privateKey, 'someone-else');
     const { service, store } = catalogue({ fetch: net.fetch });
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: 'The theme catalog has not been fetched yet.' });
+    // Until the first check answers, a surface showing the designs is told one is to come (#5151).
+    expect(await service.view()).toMatchObject({
+      state: 'unavailable',
+      reason: 'The theme catalog has not been fetched yet.',
+      unanswered: true
+    });
     await service.check();
     const view = await service.view();
     expect(view).toMatchObject({ state: 'unavailable', index: null, themes: [] });
+    expect(view.unanswered).toBeUndefined();
     expect(view.state === 'unavailable' && view.reason).toMatch(/"someone-else", which this version of SiteOrigin Builder does not trust/);
     expect(store.record).toBeNull();
     published.status = 503;
@@ -365,6 +373,8 @@ describe('checking the catalogue', () => {
       index: null,
       reason: expect.stringMatching(/could not be checked.*could not be reached/)
     });
+    // A first check that failed has answered too: nothing more is to come of it.
+    expect((await offline.service.view()).unanswered).toBeUndefined();
   });
 
   it('keeps an expired index for its revocations, and offers nothing from it', async () => {

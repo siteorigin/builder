@@ -234,7 +234,12 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
 
   /** Whether a check can fetch anything: only a launch that names a catalogue to fetch (a fixture is read once). */
   const canCheck = source.kind === 'remote';
-  const compute = (at: Date): ThemeCatalogueView => ({ ...shownAt(at), canCheck });
+  // Until this launch's first check has answered, a surface waiting on it is told so (#5151).
+  const compute = (at: Date): ThemeCatalogueView => ({
+    ...shownAt(at),
+    canCheck,
+    ...(canCheck && lastCheck === null ? { unanswered: true } : {})
+  });
 
   function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked' | 'featured'> {
     const none = missing();
