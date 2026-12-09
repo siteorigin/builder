@@ -432,15 +432,16 @@ revocations of the newest index it has verified, the app applies them to:
 
 - **Catalogue installs.** A revoked release is never offered or installed, listed or archived (`offeredReleases`,
   `catalogueRelease`), and the install checks again just before the release is put in place
-  (`src/main/packs/install-catalogue.ts`). A project missing a withdrawn release it pins is offered the newest release
-  its pin accepts instead (`releaseForPin`).
+  (`src/main/packs/install-catalogue.ts`). A project that opens read-only because the release it pins is missing, and
+  withdrawn, can be offered a newer release its pin accepts from a current catalogue instead (`releaseForPin`,
+  `src/main/packs/missing-theme.ts`), when there is one.
 - **Copies already installed.** Settings → Themes marks an installed or committed copy of a revoked release as withdrawn
-  (`packRevocation`, `installedThemeNews` in `src/renderer/src/lib/settings-themes.ts`), and offers SiteOrigin's newer
-  release for one in the themes folder when the catalogue has one. The copy still loads, and a project that pins it
-  still opens with it: the loader doesn't read revocations.
+  (`packRevocation`, `installedThemeNews` in `src/renderer/src/lib/settings-themes.ts`), and for SiteOrigin's own
+  release in the themes folder offers the newer one a current catalogue lists for this app, when there is one. The copy
+  still loads, and a project that pins it still opens with it: the loader doesn't read revocations.
 - **`.sopack` files installed by hand.** The file install doesn't read revocations either: a theme file of a revoked
-  release installs, and Settings then marks it as withdrawn like any installed copy. An unsigned release with another
-  digest is another release, and data only as before.
+  release installs, subject to the file install's usual checks, and Settings then marks it as withdrawn like any
+  installed copy. An unsigned release with another digest is another release, and data only as before.
 - **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and the
   loader still counts a revoked first-party release's code among it. `reviewedCode` works out the reviewed code without
   the revoked releases, but nothing calls it yet.

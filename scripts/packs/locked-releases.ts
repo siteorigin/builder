@@ -35,7 +35,7 @@ import { PACK_SIGNATURE, checkPackSignature } from '../../src/main/packs/signing
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
 import { packTokenProblems } from '../../src/main/packs/build';
 
-/** The folders the committed releases live in: shipped themes, which packaging copies whole, and development fixtures, which never ship. */
+/** The folders the committed releases live in: published themes and development fixtures, for a checkout alone (packaging copies neither). */
 export const RELEASE_FOLDERS = ['resources/packs', 'resources/packs-dev'] as const;
 
 /**
