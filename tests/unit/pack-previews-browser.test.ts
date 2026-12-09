@@ -31,6 +31,7 @@ import {
 } from '../../scripts/packs/previews';
 import { CAPTURE_VIEWPORTS, COVER_VIEWPORTS, captureFile, coverFile, type KitCapture } from '@catalogue/content';
 import { CATALOGUE_IMAGE_MAX_BYTES } from '../../src/main/packs/catalogue-images';
+import type { ThemePack } from '@catalogue/pack';
 import { restorePacks } from './fixtures/packs';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -259,12 +260,14 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
 });
 
 describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
-  /** Foundation with only its Business kit, as a build that has not drawn its covers holds it. */
+  /** Foundation's Night style alone, so each page is drawn in the theme's own style and one other (#5133), and few are drawn. */
+  const nightOnly = (pack: ThemePack) => pack.styleVariations!.filter((v) => v.id === 'night');
+  /** Foundation with only its Business kit and its Night style, as a build that has not drawn its covers holds it. */
   const business = () => {
     const { pack, files, media } = foundation();
     const { covers: _drawn, ...kit } = pack.siteKits!.find((k) => k.id === 'business')!;
     void _drawn;
-    return { pack: { ...pack, siteKits: [kit] }, kit, files, media };
+    return { pack: { ...pack, styleVariations: nightOnly(pack), siteKits: [kit] }, kit, files, media };
   };
   const emptyCache = () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-pack-covers-test-'));
@@ -272,12 +275,25 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     return dir;
   };
 
-  it('draw the first screen of each kit page at desktop width and on a phone, within their weight, the same bytes every time', async () => {
+  it('draw the first screen of each kit page at desktop width and on a phone, in each style, within their weight, the same bytes every time', async () => {
     const { pack, kit, files, media } = business();
     const cache = emptyCache();
     const drawn = await renderCovers(pack, files, cache, { require: true, media });
     const covers = drawn.siteKits![0].covers!;
-    expect(covers.map((c) => `${c.page} ${c.viewport}`)).toEqual(kit.pages.flatMap((p) => [`${p.key} desktop`, `${p.key} phone`]));
+    // In the kit's own style, then again in Night (#5133).
+    expect(covers.map((c) => `${c.variation ?? 'own'} ${c.page} ${c.viewport}`)).toEqual(
+      ['own', 'night'].flatMap((style) => kit.pages.flatMap((p) => [`${style} ${p.key} desktop`, `${style} ${p.key} phone`]))
+    );
+    for (const c of covers) expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport, c.variation));
+    expect(covers.find((c) => c.variation === 'night')!.alt).toBe(
+      `Foundation: the Home page of its Business site kit in its Night style, at desktop width.`
+    );
+    // Night's pages are drawn in Night: its dark ground, where the theme's own is light.
+    const lightness = async (c: (typeof covers)[number]) => (await sharp(drawn.bytes.get(c.file)!).stats()).channels[0].mean;
+    for (const viewport of ['desktop', 'phone'] as const) {
+      const home = (style?: string) => covers.find((c) => c.page === 'home' && c.viewport === viewport && c.variation === style)!;
+      expect(await lightness(home('night')), viewport).toBeLessThan((await lightness(home())) - 40);
+    }
     expect([...drawn.bytes.keys()]).toEqual(covers.map((c) => c.file));
     expect([drawn.count, drawn.drawn]).toEqual([covers.length, covers.length]);
     expect(drawn.weight).toBe([...drawn.bytes.values()].reduce((n, b) => n + b.length, 0));
@@ -303,9 +319,13 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
   it('give a kit no covers when a cover is heavier than its screen allows, or its pictures do not load, and fail a build that requires them', async () => {
     // The kit as a loaded release lists it, with covers of its own (taken before a draw registers the pack without them):
     // a build that cannot draw them lists none.
-    const loaded = { ...foundation().pack, siteKits: foundation().pack.siteKits!.filter((k) => k.id === 'business') };
+    const loaded = {
+      ...foundation().pack,
+      styleVariations: nightOnly(foundation().pack),
+      siteKits: foundation().pack.siteKits!.filter((k) => k.id === 'business')
+    };
     const { pack, files, media } = business();
-    expect(loaded.siteKits[0].covers?.length).toBe(pack.siteKits![0].pages.length * 2);
+    expect(loaded.siteKits[0].covers?.filter((c) => !c.variation).length).toBe(pack.siteKits![0].pages.length * 2);
     const cache = emptyCache();
     await renderCovers(pack, files, cache, { require: true, media });
     // A phone cover allowed 1 KB weighs more, found in the cache as drawn before: the weight it may have is not what it looks like.
@@ -401,7 +421,9 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const { pack, files, media } = foundation();
     const { covers: _drawn, ...kit } = pack.siteKits!.find((k) => k.id === 'business')!;
     void _drawn;
-    return { pack: { ...pack, siteKits: [kit] }, kit, files, media };
+    // In the kit's own style alone: a capture is drawn in no other, and its covers in other styles are tested above.
+    const styleVariations = (pack.styleVariations ?? []).filter((v) => v.id === kit.variation);
+    return { pack: { ...pack, styleVariations, siteKits: [kit] }, kit, files, media };
   };
   const emptyCache = () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-pack-captures-test-'));

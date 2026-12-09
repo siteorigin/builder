@@ -540,6 +540,12 @@ nowhere, so installing one of its themes fails to download.
 
 ### Covers and renders
 
+A release draws each site kit's pages as a visitor first sees them, on a desktop and a phone, in the kit's own style and
+again in each other style variation of the theme (#5133, `renderCovers` in `scripts/packs/previews.ts`). A cover drawn in
+another style names that variation (`variation`, in the release's `covers` and the index's alike), so a picker shows a
+kit in the style chosen for it: New project's Style choice, and the variation App settings › Themes names for a theme
+the catalogue offers.
+
 The pickers show a release's covers (`offers.covers`) before it is installed, and its full-length renders
 (`offers.renders`) are served the same way for a detail view to show; the editor gets either only from the main
 process (#5062,

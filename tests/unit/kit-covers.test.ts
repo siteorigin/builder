@@ -1,7 +1,7 @@
 /**
  * A site kit's covers as a picker lists them (#4990, catalogue/kit-covers.ts): Home first, each page with its desktop
- * and phone covers, from an installed release or from the catalogue before it is downloaded, and nothing for a release
- * that drew none, which the picker draws instead.
+ * and phone covers in the style chosen (#5133), from an installed release or from the catalogue before it is
+ * downloaded, and nothing for a release that drew none in that style, which the picker draws instead.
  */
 import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
@@ -9,24 +9,30 @@ import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index
 import type { KitCover, SiteKit } from '@catalogue/content';
 import { catalogueKitCovers, installedKitCovers, leadCover } from '@catalogue/kit-covers';
 
-const cover = (page: string, viewport: 'desktop' | 'phone'): KitCover => ({
+const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string): KitCover => ({
   page,
   viewport,
-  file: `covers/${viewport}.shop.${page}.webp`,
+  ...(variation ? { variation } : {}),
+  file: variation ? `covers/${viewport}-style.shop.${page}.${variation}.webp` : `covers/${viewport}.shop.${page}.webp`,
   width: viewport === 'desktop' ? 1280 : 390,
   height: viewport === 'desktop' ? 800 : 844,
-  alt: `${page} on ${viewport}`
+  alt: `${page} on ${viewport}${variation ? ` in ${variation}` : ''}`
 });
 
-const kit = (covers?: KitCover[]): Pick<SiteKit, 'pages' | 'covers'> => ({
+const kit = (covers?: KitCover[], variation?: string): Pick<SiteKit, 'pages' | 'covers' | 'variation'> => ({
   // Home isn't the kit's first page, nor keyed `home`: the picker still leads with it, by its address.
   pages: [
     { key: 'about', title: 'About', route: '/about/' },
     { key: 'welcome', title: 'Welcome', route: '/' },
     { key: 'contact', title: 'Contact', route: '/contact/' }
   ],
-  ...(covers ? { covers } : {})
+  ...(covers ? { covers } : {}),
+  ...(variation ? { variation } : {})
 });
+
+/** Every page of the kit on both screens, in the kit's own style (`variation` none) or another. */
+const drawn = (variation?: string) =>
+  ['welcome', 'about', 'contact'].flatMap((p) => [cover(p, 'desktop', variation), cover(p, 'phone', variation)]);
 
 describe('an installed kit’s covers', () => {
   it('lists Home first, then the other pages in the kit’s order, each with its covers from the release', () => {
@@ -66,6 +72,30 @@ describe('an installed kit’s covers', () => {
     expect(leadCover(installedKitCovers('acme', kit([cover('welcome', 'phone')])))).toBeUndefined();
   });
 
+  it('lists the covers drawn in the style chosen, its own for none or its own variation, and none for a style it wasn’t drawn in (#5133)', () => {
+    // A kit made in Night, its covers drawn in Night (listed without a variation) and again in Terracotta.
+    const night = kit([...drawn(), ...drawn('terracotta')], 'night');
+    const files = (shown?: string) => installedKitCovers('acme', night, shown).map((p) => [p.desktop?.source, p.phone?.source]);
+    const own = drawn().filter((c) => c.page === 'welcome');
+    expect(files()[0]).toEqual(own.map((c) => ({ from: 'release', packId: 'acme', file: c.file })));
+    // Night chosen by name, or the picker's empty choice, is the kit's own style: the same pictures.
+    expect(files('night')).toEqual(files());
+    expect(files('')).toEqual(files());
+    // Terracotta's are its own, Home first as ever, every page on both screens.
+    expect(installedKitCovers('acme', night, 'terracotta').map((p) => p.key)).toEqual(['welcome', 'about', 'contact']);
+    expect(files('terracotta')[0]).toEqual([
+      { from: 'release', packId: 'acme', file: 'covers/desktop-style.shop.welcome.terracotta.webp' },
+      { from: 'release', packId: 'acme', file: 'covers/phone-style.shop.welcome.terracotta.webp' }
+    ]);
+    expect(installedKitCovers('acme', night, 'terracotta')[0].desktop?.alt).toBe('welcome on desktop in terracotta');
+    // A style the release drew nothing in has no pictures, never another style's under its name.
+    expect(installedKitCovers('acme', night, 'harbour')).toEqual([]);
+    expect(leadCover(installedKitCovers('acme', night, 'harbour'))).toBeUndefined();
+    // A kit with no variation of its own: its covers without one are the theme's default style's.
+    expect(installedKitCovers('acme', kit(drawn()), 'night')).toEqual([]);
+    expect(installedKitCovers('acme', kit(drawn()))).toHaveLength(3);
+  });
+
   it('gives every Foundation kit its Home page on a desktop and a phone, from the release the app ships', () => {
     const foundation = getTheme('foundation');
     expect(foundation.siteKits?.length).toBeGreaterThan(0);
@@ -75,7 +105,7 @@ describe('an installed kit’s covers', () => {
       expect(pages[0].key).toBe(k.pages.find((p) => p.route === '/')!.key);
       for (const p of pages)
         for (const viewport of ['desktop', 'phone'] as const) {
-          const own = k.covers!.find((c) => c.page === p.key && c.viewport === viewport)!;
+          const own = k.covers!.find((c) => c.page === p.key && c.viewport === viewport && c.variation === undefined)!;
           expect(p[viewport]?.source).toEqual({ from: 'release', packId: foundation.id, file: own.file });
         }
       expect(leadCover(pages)?.page.key).toBe(pages[0].key);
@@ -149,5 +179,34 @@ describe('a catalogue kit’s covers', () => {
   it('has none for a kit the release drew no covers of, or one it doesn’t offer', () => {
     expect(catalogueKitCovers(offers, 'bare')).toEqual([]);
     expect(catalogueKitCovers(offers, 'missing')).toEqual([]);
+  });
+
+  it('lists the covers drawn in the style chosen, the kit’s own for none or its own variation (#5133)', () => {
+    const styled = (kitId: string, page: string, viewport: 'desktop' | 'phone', variation: string): CatalogueCover => ({
+      ...listed(kitId, page, viewport),
+      variation,
+      sha256: `${kitId}-${page}-${viewport}-${variation}`.padEnd(64, '0')
+    });
+    const made: Pick<CatalogueOffers, 'siteKits' | 'covers'> = {
+      siteKits: [{ ...offers.siteKits[0], variation: 'night' }],
+      covers: [
+        ...offers.covers,
+        styled('shop', 'start', 'desktop', 'dawn'),
+        styled('shop', 'start', 'phone', 'dawn'),
+        styled('shop', 'about', 'desktop', 'dawn')
+      ]
+    };
+    const sources = (shown?: string) => catalogueKitCovers(made, 'shop', shown).map((p) => [p.key, p.desktop?.source, p.phone?.source]);
+    expect(sources('night')).toEqual(sources());
+    expect(sources()).toEqual(catalogueKitCovers(offers, 'shop').map((p) => [p.key, p.desktop?.source, p.phone?.source]));
+    expect(sources('dawn')).toEqual([
+      [
+        'start',
+        { from: 'catalog', sha256: styled('shop', 'start', 'desktop', 'dawn').sha256 },
+        { from: 'catalog', sha256: styled('shop', 'start', 'phone', 'dawn').sha256 }
+      ],
+      ['about', { from: 'catalog', sha256: styled('shop', 'about', 'desktop', 'dawn').sha256 }, undefined]
+    ]);
+    expect(catalogueKitCovers(made, 'shop', 'dusk')).toEqual([]);
   });
 });

@@ -108,7 +108,9 @@ describe('New project gallery', () => {
     const cafe = offered.kits.find((k) => k.id === 'cafe')!;
     expect(cafe.samples).toBe(true);
     expect(cafe.variation).toBe('night');
-    expect(cafe.covers[0].desktop?.source).toEqual({ from: 'catalog', sha256: HASH });
+    expect(cafe.coversIn()[0].desktop?.source).toEqual({ from: 'catalog', sha256: HASH });
+    // Its own variation chosen by name is its own style: the same covers (#5133).
+    expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
   });
 
@@ -118,7 +120,7 @@ describe('New project gallery', () => {
     const shown = own.kits.find((k) => k.id === kit.id)!;
     expect(shown.pages[0]).toBe(kit.pages.find((p) => p.route === '/')!.title);
     expect(shown.siteTypes).toEqual(kit.siteTypes);
-    expect(shown.covers[0]?.desktop?.source.from).toBe('release');
+    expect(shown.coversIn()[0]?.desktop?.source.from).toBe('release');
     expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
     expect(own.kits.some((k) => k.samples)).toBe(true);
     expect(own.variations.map((v) => v.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));

@@ -30,7 +30,11 @@ export interface DesignKit {
   variation?: string;
   /** Whether it has sample pictures to offer. */
   samples: boolean;
-  covers: KitCoverPage[];
+  /**
+   * Its covers in style `shown` (one of its theme's style variations; none, or the kit's own, for the kit's own style):
+   * none when its release drew none in that style (#5133).
+   */
+  coversIn: (shown?: string) => KitCoverPage[];
 }
 
 /** A style variation a design can be made in, with the colours a picker shows for it. */
@@ -87,7 +91,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
         pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => p.title),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: !!s.samples,
-        covers: installedKitCovers(theme.id, kit)
+        coversIn: (shown?: string) => installedKitCovers(theme.id, kit, shown)
       }
     ];
   });
@@ -127,7 +131,7 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
       pages: [...kit.pages.filter((p) => p.key === kit.home), ...kit.pages.filter((p) => p.key !== kit.home)].map((p) => p.title),
       ...(kit.variation ? { variation: kit.variation } : {}),
       samples: kit.samplePictures,
-      covers: catalogueKitCovers(offers, kit.id)
+      coversIn: (shown?: string) => catalogueKitCovers(offers, kit.id, shown)
     })),
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
     swatches: [],

@@ -46,6 +46,7 @@ const ENTRY = [
  */
 const BRIDGE = `
   window.__asks = { themeCatalogue: 0, checkThemeCatalogue: 0, catalogueImage: 0 };
+  window.__images = [];
   window.__installs = [];
   window.__cancels = [];
   window.__pending = {};
@@ -72,6 +73,7 @@ const BRIDGE = `
       }
       if (path === 'app.catalogueImage') {
         window.__asks.catalogueImage++;
+        window.__images.push(args[0]);
         return new Promise(() => {});
       }
       if (path === 'app.installCatalogueTheme') {
@@ -236,6 +238,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
   const installedRow = (name: string) =>
     page.locator('section[aria-labelledby="my-themes-installed"] li.my-theme').filter({ has: page.getByText(name, { exact: true }) });
   const asks = () => page.evaluate<{ themeCatalogue: number; checkThemeCatalogue: number; catalogueImage: number }>('window.__asks');
+  const images = () => page.evaluate<string[]>('window.__images');
 
   it('lists the installed themes by where they came from, and each available theme with what it brings and costs to download', async () => {
     await open(view());
@@ -265,6 +268,54 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await aurora.getByRole('button', { name: 'Install Aurora 2.1.0, a 4.0 MB download' }).count()).toBe(1);
     // Installing a file by hand is still there.
     expect(await page.getByRole('button', { name: /Choose file/ }).count()).toBe(1);
+  });
+
+  it('pictures an available theme’s kit in the style it names it in, and in its own when the release drew none in that style (#5133)', async () => {
+    // Its Studio kit has no style of its own, and the release drew its Home in its own style, and in Dusk when `dusk`.
+    const unstyled = (id: string, name: string, dusk: boolean): ThemeCatalogueEntry => {
+      const base = offered(id, name, ['business'], MB);
+      const release = base.releases[0];
+      const own = release.offers.covers[0];
+      const styled = {
+        ...own,
+        variation: 'dusk',
+        alt: `${name}’s Home page in Dusk.`,
+        url: `https://themes.example/${id}-dusk.webp`,
+        sha256: sha(`${id}-home-dusk`)
+      };
+      return {
+        ...base,
+        releases: [
+          {
+            ...release,
+            offers: {
+              ...release.offers,
+              siteKits: release.offers.siteKits.map((k) => ({ ...k, variation: undefined })),
+              covers: dusk ? [own, styled] : [own]
+            }
+          }
+        ]
+      };
+    };
+    await open(view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false)] }));
+    await row('cove').waitFor();
+    // Cove named in Dusk, the release's first style, is pictured in it; Reef, drawn in no other style, in its own.
+    await expect.poll(images).toEqual(expect.arrayContaining([sha('cove-home-dusk'), sha('reef-home')]));
+    expect(await images()).not.toContain(sha('cove-home'));
+    expect(await row('cove').locator('.kit-variation-name').innerText()).toBe('Dusk style');
+    expect(await row('reef').locator('.kit-variation-name').count()).toBe(0);
+    // Its preview names the style its pages are drawn in.
+    await row('cove')
+      .getByRole('button', { name: /Preview pages of Cove’s Studio site kit/ })
+      .click();
+    expect(await page.getByRole('dialog').locator('.kit-variation-name').innerText()).toBe('Dusk');
+    expect((await images()).filter((s) => s === sha('cove-home-dusk')).length).toBeGreaterThanOrEqual(2);
+    await page.keyboard.press('Escape');
+    await row('reef')
+      .getByRole('button', { name: /Preview pages of Reef’s Studio site kit/ })
+      .click();
+    expect(await page.getByRole('dialog').locator('.kit-variation-name').innerText()).toBe('Reef default');
+    expect(await images()).not.toContain(sha('reef-home-dusk'));
   });
 
   it('searches and filters by tag as a person types, asking nothing, and keeps the pictures it has', async () => {

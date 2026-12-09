@@ -190,6 +190,11 @@ export interface CataloguePicture extends CatalogueFile {
   kit: string;
   page: string;
   viewport: 'desktop' | 'phone';
+  /**
+   * The style variation it is drawn in when not the kit's own (#5133): one of `styleVariations`, never the kit's own
+   * `variation`. Absent for the kit's own style.
+   */
+  variation?: string;
   width: number;
   height: number;
   alt: string;

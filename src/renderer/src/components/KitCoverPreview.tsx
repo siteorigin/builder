@@ -7,8 +7,9 @@
  * - `inspect`: each page the kit has covers of, chosen by its title, on a desktop and a phone screen side by side.
  *
  * The covers come from the installed release, offline, or from the theme catalogue before the theme is downloaded
- * (#5062), with a loading, offline and failed state. A style variation is shown by its name and swatches beside them. A
- * kit without covers, or whose picture can't be read from its release, shows `fallback` (StarterArt in New project).
+ * (#5062), with a loading, offline and failed state. They are drawn in the style a picker shows (#5133), whose name and
+ * swatches are said beside them. A kit without covers, or whose picture can't be read from its release, shows
+ * `fallback` (StarterArt in New project).
  */
 import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -23,47 +24,35 @@ import { usePackPreviewState } from './PackPreview';
 import { Modal, Spinner } from './ui';
 import './KitCoverPreview.css';
 
-/** A style variation as the preview names it: its name, its swatches, and whether the covers were drawn in it. */
+/** A style variation as the preview names it beside covers drawn in it: its name and its swatches. */
 export interface ShownVariation {
   name: string;
   swatches: string[];
-  /** False when it is not the style the kit's covers were drawn in, which the preview then says. */
-  pictured: boolean;
 }
 
 /**
- * The variation an installed theme's kit is shown with: `shown` (else the theme's own style), and whether its covers,
- * drawn in the kit's own variation `own`, are in it. None for a theme without style variations.
+ * The variation an installed theme's kit is shown with: `shown`, else the theme's own style. None for a theme without
+ * style variations.
  */
 export function installedVariation(
   theme: Pick<ThemePack, 'name' | 'tokens' | 'styleVariations'>,
-  shown: string | undefined,
-  own: string | undefined
+  shown: string | undefined
 ): ShownVariation | undefined {
   const all = theme.styleVariations ?? [];
   if (!all.length) return undefined;
   const v = all.find((x) => x.id === shown);
-  return {
-    name: v?.name ?? `${theme.name} default`,
-    swatches: variationSwatches(theme.tokens, v),
-    pictured: v?.id === all.find((x) => x.id === own)?.id
-  };
+  return { name: v?.name ?? `${theme.name} default`, swatches: variationSwatches(theme.tokens, v) };
 }
 
 /** The same for a kit the catalogue lists before its theme is downloaded: the release's own swatches for the variation. */
 export function catalogueVariation(
   themeName: string,
   offers: Pick<CatalogueOffers, 'styleVariations'>,
-  shown: string | undefined,
-  own: string | undefined
+  shown: string | undefined
 ): ShownVariation | undefined {
   const v = offers.styleVariations.find((x) => x.id === shown);
   if (!v && !offers.styleVariations.length) return undefined;
-  return {
-    name: v?.name ?? `${themeName} default`,
-    swatches: v?.swatches ?? [],
-    pictured: v?.id === offers.styleVariations.find((x) => x.id === own)?.id
-  };
+  return { name: v?.name ?? `${themeName} default`, swatches: v?.swatches ?? [] };
 }
 
 /** One cover's picture: `ready` to draw, or why not yet. */
@@ -181,8 +170,8 @@ function CoverFrame({
   );
 }
 
-/** A style variation's name and swatches, said beside the covers. */
-function VariationNote({ variation, long }: { variation: ShownVariation; long?: boolean }) {
+/** A style variation's name and swatches, said beside the covers drawn in it. */
+function VariationNote({ variation }: { variation: ShownVariation }) {
   return (
     <span className="kit-variation">
       <span className="kit-swatches" aria-hidden="true">
@@ -191,7 +180,6 @@ function VariationNote({ variation, long }: { variation: ShownVariation; long?: 
         ))}
       </span>
       <span className="kit-variation-name">{variation.name}</span>
-      {long && !variation.pictured && <span className="kit-variation-note">The pictures show the kit’s own style.</span>}
     </span>
   );
 }
@@ -236,7 +224,8 @@ export function KitCoverCard({
 
 /**
  * The kit inspected: its pages chosen by their titles, Home first, each on a desktop and a phone screen side by side,
- * and the variation's name and swatches. Only the chosen page's pictures are asked for.
+ * and the name and swatches of the variation they are drawn in. Only the chosen page's pictures are asked for. The page
+ * chosen stays chosen while `pages` changes to another style's.
  */
 export function KitCoverInspector({
   pages,
@@ -265,7 +254,7 @@ export function KitCoverInspector({
             ))}
           </div>
         )}
-        {variation && <VariationNote variation={variation} long />}
+        {variation && <VariationNote variation={variation} />}
       </div>
       <div className="kit-screens" key={page.key}>
         {(['desktop', 'phone'] as const).map((viewport) => {
@@ -274,7 +263,8 @@ export function KitCoverInspector({
           return (
             <figure key={viewport} className="kit-screen" data-viewport={viewport} aria-labelledby={id}>
               {shot ? (
-                <Cover shot={shot} viewport={viewport} />
+                // Keyed by the picture, so one of another style is never shown under this style's name while it loads.
+                <Cover key={coverKey(shot)} shot={shot} viewport={viewport} />
               ) : (
                 <span className="kit-cover kit-cover-none" data-viewport={viewport}>
                   <span className="kit-cover-note">No picture of this page on a {viewport === 'phone' ? 'phone' : 'desktop'}.</span>

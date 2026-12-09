@@ -2,12 +2,12 @@
 // a site kit's covers are drawn from (#5058).
 import { afterEach, describe, expect, it } from 'vitest';
 import { getTheme, registerPacks } from '@catalogue/index';
-import { PACK_FILE_RE } from '@catalogue/pack';
+import { PACK_FILE_RE, type ThemePack } from '@catalogue/pack';
 import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { safeEntryPath } from '../../src/main/unzip';
 import { rmSync } from 'node:fs';
-import { bundlePages, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
+import { bundlePages, coverStyles, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
 
 describe('renderPages', () => {
@@ -49,10 +49,21 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
       ...business,
       pages: business.pages.map((p) => (p.key === 'contact' ? { ...p, showHeader: false, title: 'Contact %sveltekit.body%' } : p))
     };
-    const pack = { ...foundation, siteKits: [kit] };
+    // With one style variation besides its own, so it is drawn in each (#5133).
+    const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
+    const pack = { ...foundation, styleVariations: [night], siteKits: [kit] };
     registerPacks([pack]);
-    const pages = await kitPagesHtml(pack);
-    expect(pages.map((p) => p.page.key)).toEqual(kit.pages.map((p) => p.key));
+    const drawn = await kitPagesHtml(pack);
+    // Every page in the kit's own style, then every page again in Night, in the kit's order.
+    expect(drawn.map((p) => [p.variation, p.page.key])).toEqual([
+      ...kit.pages.map((p) => [undefined, p.key]),
+      ...kit.pages.map((p) => ['night', p.key])
+    ]);
+    // Night's colours are the page's in Night, and only there.
+    const background = (night.tokens as unknown as Record<string, string>)['color.background'];
+    for (const { variation, page, html } of drawn)
+      expect(html.includes(background), `${variation} ${page.key}`).toBe(variation === 'night');
+    const pages = drawn.filter((p) => !p.variation);
     for (const { page, html } of pages) {
       expect(html.startsWith('<!doctype html>'), page.key).toBe(true);
       // As app.html lays the document out, laid out at the width of the screen it is shown on.
@@ -70,8 +81,16 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     // The kit's sample pictures, where the site made with them holds them.
     expect(pages[0].html).toMatch(/<img src="\/assets\/a_[a-z0-9]+\.webp"/);
     expect(pages.find((p) => p.page.key === 'contact')!.html).toMatch(/<title>[^<]*Contact %sveltekit\.body%[^<]*<\/title>/);
-    // The same kit renders the same html again, so its covers are found in the cache.
-    expect((await kitPagesHtml(pack)).map((p) => p.html)).toEqual(pages.map((p) => p.html));
+    // The same kit renders the same html again, in each style, so its covers are found in the cache.
+    expect((await kitPagesHtml(pack)).map((p) => p.html)).toEqual(drawn.map((p) => p.html));
+  });
+
+  it('are drawn in the kit’s own style, then in each other style variation of the theme in its order (#5133)', () => {
+    const pack = { styleVariations: [{ id: 'night' }, { id: 'terracotta' }, { id: 'mono' }] } as Pick<ThemePack, 'styleVariations'>;
+    expect(coverStyles(pack, {})).toEqual([undefined, 'night', 'terracotta', 'mono']);
+    // A kit made in Terracotta: its own covers are Terracotta's, never drawn twice.
+    expect(coverStyles(pack, { variation: 'terracotta' })).toEqual([undefined, 'night', 'mono']);
+    expect(coverStyles({}, {})).toEqual([undefined]);
   });
 
   it('name each cover a release file no two covers share, and that every computer can hold', () => {
@@ -85,6 +104,21 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     for (const f of files) expect(f).toMatch(PACK_FILE_RE);
     expect(files[0]).not.toBe(files[1]);
     expect(files[0].slice(0, -30)).toBe(files[1].slice(0, -30));
+  });
+
+  it('name a cover in another style apart from the kit’s own, and apart from each other style’s (#5133)', () => {
+    expect(coverFile('business', 'about', 'phone', 'night')).toBe('covers/phone-style.business.about.night.webp');
+    expect(coverFile('business', 'about', 'desktop', 'night')).toBe('covers/desktop-style.business.about.night.webp');
+    // The kit's own cover of a page and a style's are told apart by how their names start.
+    expect(coverFile('business', 'about', 'desktop')).not.toBe(coverFile('business', 'about', 'desktop', 'night'));
+    expect(() => safeEntryPath(coverFile('con', 'nul', 'phone', 'aux'), false, true)).not.toThrow();
+    // IDs as long as they may be are shortened, and kept apart when they differ only past what is kept of them.
+    const long = 'k'.repeat(80);
+    const files = ['a', 'b'].map((v) => coverFile(long, 'p'.repeat(80), 'desktop', `${'v'.repeat(79)}${v}`));
+    for (const f of files) expect(f).toMatch(PACK_FILE_RE);
+    expect(files[0]).not.toBe(files[1]);
+    expect(coverFile(long, 'p'.repeat(80), 'desktop')).toMatch(PACK_FILE_RE);
+    expect(coverFile(long, 'p'.repeat(80), 'desktop')).not.toBe(files[0]);
   });
 });
 

@@ -42,11 +42,14 @@ export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen
   const shown = chosen || kit?.variation;
   const choice = theme.choice;
   return choice.kind === 'installed'
-    ? installedVariation(choice.theme, shown, kit?.variation)
-    : catalogueVariation(theme.name, choice.release.offers, shown, kit?.variation);
+    ? installedVariation(choice.theme, shown)
+    : catalogueVariation(theme.name, choice.release.offers, shown);
 }
 
-/** A starting point's picture: an installed theme's drawn by `draw`, a catalogue kit's by its covers. */
+/**
+ * A starting point's picture in style `variation` (none: the kit's own): an installed theme's drawn by `draw`, a
+ * catalogue kit's by its covers in that style.
+ */
 export function DesignPicture({
   theme,
   starter,
@@ -65,8 +68,9 @@ export function DesignPicture({
       <LayoutTemplate />
     </span>
   );
-  if (!kit || !hasCovers(kit.covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={kit.covers} fallback={none} />;
+  const covers = kit?.coversIn(variation) ?? [];
+  if (!hasCovers(covers)) return none;
+  return <KitCoverCard className="starter-art cover" pages={covers} fallback={none} />;
 }
 
 /** The theme a design comes from, said under its name, with a badge when it is downloaded first. */
@@ -381,6 +385,8 @@ export function DesignPreview({
     (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
   const shown = showcase ? undefined : shownVariation(theme, kit, variation);
   const drawnIn = variation || kit?.variation || undefined;
+  // The kit's pages in the style chosen, as its release drew them in it (#5133).
+  const covers = kit?.coversIn(drawnIn) ?? [];
   const styleGroup = useRef<HTMLDivElement>(null);
   const others: Array<{ id: StarterId; name: string }> = [
     ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
@@ -406,8 +412,8 @@ export function DesignPreview({
       </div>
       <div className="np-preview-body">
         <div className="np-preview-shots">
-          {kit && hasCovers(kit.covers) ? (
-            <KitCoverInspector pages={kit.covers} variation={shown} label={kit.name} />
+          {kit && hasCovers(covers) ? (
+            <KitCoverInspector pages={covers} variation={shown} label={kit.name} />
           ) : (
             <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} />
           )}

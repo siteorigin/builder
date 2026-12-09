@@ -77,9 +77,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .kit-variation-note {
-    color: var(--text-3);
-  }
   .kit-swatches {
     display: inline-flex;
     flex: none;

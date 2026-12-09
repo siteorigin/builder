@@ -182,6 +182,8 @@ const picture = {
 };
 const cover = z.strictObject({
   ...picture,
+  // The style variation the kit is drawn in when it isn't the kit's own (#5133).
+  variation: CONTENT_ID.optional(),
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000)
 });
@@ -230,8 +232,15 @@ const offers = z
         if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
         else if (!k.pages.some((p) => p.key === c.page))
           problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
-        const at = `${c.kit}/${c.page}/${c.viewport}`;
-        if (seen.has(at)) problem(`is a second ${c.viewport} ${what} of that page`, [list, i]);
+        // A cover in another style than the kit's own names one the release has; the kit's own names none.
+        const variation = 'variation' in c ? c.variation : undefined;
+        if (variation !== undefined && !variations.has(variation))
+          problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
+        else if (variation !== undefined && variation === k?.variation)
+          problem(`names its kit's own style variation "${variation}", which its own covers leave out`, [list, i, 'variation']);
+        const at = `${c.kit}/${variation ?? ''}/${c.page}/${c.viewport}`;
+        if (seen.has(at))
+          problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
       });
     };

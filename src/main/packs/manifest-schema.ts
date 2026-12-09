@@ -145,6 +145,8 @@ const previews = z.strictObject({
 
 /** Theme content (catalogue/content.ts): the shapes the loader relies on; what each node holds is checked when placed. */
 const CONTENT_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
+/** The most style variations a theme may have. */
+const MAX_STYLE_VARIATIONS = 60;
 const packTree = z.strictObject({
   rootIds: z.array(z.string().max(80)).max(200),
   nodes: z.record(
@@ -214,6 +216,7 @@ const kitCollection = z.strictObject({
 const kitCover = z.strictObject({
   page: CONTENT_ID,
   viewport: z.enum(Object.keys(COVER_VIEWPORTS) as [CoverViewport, ...CoverViewport[]]),
+  variation: CONTENT_ID.optional(),
   file,
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000),
@@ -232,9 +235,11 @@ const siteKit = z.strictObject({
   footer: packTree,
   pages: z.array(kitPage).min(1).max(60),
   collections: z.array(kitCollection).max(20).optional(),
+  // Each of its pages on every screen, in its own style and each of the theme's other style variations; the pack's own
+  // file limit holds them to fewer.
   covers: z
     .array(kitCover)
-    .max(60 * Object.keys(COVER_VIEWPORTS).length)
+    .max(60 * Object.keys(COVER_VIEWPORTS).length * (1 + MAX_STYLE_VARIATIONS))
     .optional(),
   shopSamples: SHOP_SAMPLES_SCHEMA.optional()
 });
@@ -285,7 +290,7 @@ export const manifestSchema = z.strictObject({
   pageLayouts: z.array(pageLayout).max(400).optional(),
   patterns: z.array(pattern).max(800).optional(),
   siteKits: z.array(siteKit).max(60).optional(),
-  styleVariations: z.array(styleVariation).max(60).optional(),
+  styleVariations: z.array(styleVariation).max(MAX_STYLE_VARIATIONS).optional(),
   collectionLayouts: z.array(collectionLayout).max(200).optional(),
   media: z.array(media).max(1000).optional(),
   defaults: z

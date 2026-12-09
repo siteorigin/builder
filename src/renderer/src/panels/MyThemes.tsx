@@ -11,11 +11,13 @@ import { Download, RefreshCw, Search, Wrench, X } from 'lucide-react';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { catalogueKitCovers } from '@catalogue/kit-covers';
+import type { CatalogueKit } from '@catalogue/catalogue-index';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { usePackPreview } from '../components/PackPreview';
 import {
   catalogueVariation,
   defaultKitCovers,
+  hasCovers,
   installedVariation,
   KitCoverCard,
   KitCoverDialog,
@@ -216,7 +218,7 @@ function ThemeRow({
           name={covers.kit.name}
           subtitle={`A site kit of the ${theme.name} theme`}
           pages={covers.pages}
-          variation={installedVariation(theme, covers.kit.variation, covers.kit.variation)}
+          variation={installedVariation(theme, covers.kit.variation)}
           onClose={() => setInspecting(false)}
         />
       )}
@@ -334,10 +336,15 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
     );
 }
 
-/** The variation an available theme's covers are shown with: its pictured kit's own, else the release's first. */
-function availableVariation({ entry, release }: AvailableTheme, kitVariation: string | undefined): ShownVariation | undefined {
-  const shown = kitVariation ?? release.offers.styleVariations[0]?.id;
-  return catalogueVariation(entry.name, release.offers, shown, kitVariation);
+/**
+ * The style an available theme's kit is pictured and named in: the kit's own variation, else the release's first, whose
+ * swatches the catalogue lists as it lists none of the theme's default style, when the release drew the kit's covers in
+ * it (#5133); else the kit's own style.
+ */
+function availableStyle({ release }: AvailableTheme, kit: CatalogueKit | undefined): string | undefined {
+  if (!kit || kit.variation) return kit?.variation;
+  const first = release.offers.styleVariations[0]?.id;
+  return first && hasCovers(catalogueKitCovers(release.offers, kit.id, first)) ? first : undefined;
 }
 
 /** What an available release brings, in a line, as an installed theme's row says it. */
@@ -361,8 +368,10 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
   const failed = now.failed.get(entry.id);
   const [inspecting, setInspecting] = useState(false);
   const kit = release.offers.siteKits.find((k) => k.id === release.offers.defaultKit) ?? release.offers.siteKits[0];
-  const pages = useMemo(() => (kit ? catalogueKitCovers(release.offers, kit.id) : []), [release, kit]);
-  const variation = availableVariation(theme, kit?.variation);
+  const shown = availableStyle(theme, kit);
+  // The kit's pages in the style it is named in, in its row and its preview alike.
+  const pages = useMemo(() => (kit ? catalogueKitCovers(release.offers, kit.id, shown) : []), [release, kit, shown]);
+  const variation: ShownVariation | undefined = catalogueVariation(entry.name, release.offers, shown);
   const contents = offerContents(theme);
   const statusId = `my-theme-status-${entry.id}`;
   return (

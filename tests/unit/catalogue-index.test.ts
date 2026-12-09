@@ -266,6 +266,25 @@ describe('the verifier refuses', () => {
       [withRelease((r) => (r.offers.siteKits[0].variation = 'dawn')), `${at}.offers.siteKits.0.variation`, /style variation "dawn"/],
       [withRelease((r) => (r.offers.covers[0].page = 'contact')), `${at}.offers.covers.0.page`, /page "contact", which the kit lacks/],
       [withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0] })), `${at}.offers.covers.1`, /second desktop cover/],
+      // A cover in another style names one the release has (#5133), never the kit's own, and once per page and screen.
+      [
+        withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0], variation: 'dawn' })),
+        `${at}.offers.covers.1.variation`,
+        /style variation "dawn", which the release lacks/
+      ],
+      [
+        withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0], variation: 'dusk' })),
+        `${at}.offers.covers.1.variation`,
+        /kit's own style variation "dusk"/
+      ],
+      [
+        withRelease((r) => {
+          delete r.offers.siteKits[0].variation;
+          r.offers.covers.push({ ...r.offers.covers[0], variation: 'dusk' }, { ...r.offers.covers[0], variation: 'dusk' });
+        }),
+        `${at}.offers.covers.2`,
+        /second desktop cover of that page in that style/
+      ],
       [withRelease((r) => (r.archive.url = 'http://themes.example.com/a.sopack')), `${at}.archive.url`, /not an https URL/],
       [
         withRelease((r) => (r.offers.covers[0].url = 'https://user:secret@themes.example.com/c.webp')),
@@ -292,6 +311,16 @@ describe('the verifier refuses', () => {
       expect(v?.reason, path).toMatch(why);
       expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
     }
+  });
+
+  it('takes a kit’s covers in each other style of the release beside its own, each page and screen once a style (#5133)', () => {
+    const i = withRelease((r) => {
+      r.offers.styleVariations.push({ id: 'dawn', name: 'Dawn', swatches: ['#fdf6e3'] });
+      const own = r.offers.covers[0];
+      r.offers.covers.push({ ...own, variation: 'dawn', sha256: digestOf('a'), url: 'https://themes.example.com/aurora/covers/dawn.webp' });
+    });
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))).toBeNull();
+    expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).not.toThrow();
   });
 
   it('takes a kit whose Home is any one of its pages, not only its first (#4990)', () => {

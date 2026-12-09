@@ -529,27 +529,43 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
 
 /**
  * A site kit's covers: each of its pages on every one of COVER_VIEWPORTS, once, at that screen's size, and nothing else,
- * so a picker that shows a kit's covers has a whole set or none.
+ * in the kit's own style and in each other of the theme's style `variations` it has covers in (#5133), so a picker that
+ * shows a kit's covers in a style has a whole set of them or none.
  */
-function checkCovers(kit: SiteKit, where: string): void {
+function checkCovers(kit: SiteKit, where: string, variations: ReadonlySet<string>): void {
   const keys = new Set(kit.pages.map((p) => p.key));
   const seen = new Set<string>();
+  const styles = new Set<string | undefined>([undefined]);
   for (const c of kit.covers ?? []) {
     if (!keys.has(c.page)) refuse(`${where} has a cover of the page "${c.page}", which the kit does not have.`);
+    const style = c.variation === undefined ? '' : ` in the style variation "${c.variation}"`;
+    if (c.variation !== undefined) {
+      if (!variations.has(c.variation))
+        refuse(`${where}'s cover of the page "${c.page}" is drawn in the style variation "${c.variation}", which the pack does not have.`);
+      if (c.variation === kit.variation)
+        refuse(`${where}'s cover of the page "${c.page}" names the kit's own style variation "${c.variation}": its own covers name none.`);
+      styles.add(c.variation);
+    }
     const screen = COVER_VIEWPORTS[c.viewport];
     if (c.width !== screen.width || c.height !== screen.height)
       refuse(
-        `${where}'s ${c.viewport} cover of the page "${c.page}" is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
+        `${where}'s ${c.viewport} cover of the page "${c.page}"${style} is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
       );
     if (!c.file.startsWith('covers/') || !c.file.endsWith('.webp'))
-      refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not a .webp image in the covers folder.`);
-    const key = `${c.page}\n${c.viewport}`;
-    if (seen.has(key)) refuse(`${where} has two ${c.viewport} covers of the page "${c.page}".`);
+      refuse(`${where}'s cover of the page "${c.page}"${style} names ${c.file}, which is not a .webp image in the covers folder.`);
+    const key = `${c.variation ?? ''}\n${c.page}\n${c.viewport}`;
+    if (seen.has(key)) refuse(`${where} has two ${c.viewport} covers of the page "${c.page}"${style}.`);
     seen.add(key);
   }
-  for (const p of kit.pages)
-    for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
-      if (!seen.has(`${p.key}\n${viewport}`)) refuse(`${where} has covers, but none of the page "${p.key}" on a ${viewport} screen.`);
+  for (const variation of styles)
+    for (const p of kit.pages)
+      for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
+        if (!seen.has(`${variation ?? ''}\n${p.key}\n${viewport}`))
+          refuse(
+            variation === undefined
+              ? `${where} has covers, but none of the page "${p.key}" on a ${viewport} screen.`
+              : `${where} has covers in the style variation "${variation}", but none of the page "${p.key}" on a ${viewport} screen in it.`
+          );
 }
 
 /**
@@ -739,7 +755,7 @@ function checkContent(m: PackManifest, firstParty: boolean) {
         refuse(`${where}: the page "${p.key}" uses the page layout "${p.layout}", which the pack does not have.`);
       if (p.tree) tree(`${where}: the page "${p.key}"`, p.tree, keys, collections);
     }
-    if (kit.covers) checkCovers(kit, where);
+    if (kit.covers) checkCovers(kit, where, variations);
     // Its sample shop's pictures are the theme's own (#5045): drawn offline into its covers, and left out with the
     // theme's other pictures when a site is made without them.
     if (kit.shopSamples) {
