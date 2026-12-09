@@ -11,7 +11,8 @@ import {
   type AppCompatibility,
   type CatalogueIndex,
   type CatalogueOffers,
-  type CatalogueReleaseProblem
+  type CatalogueReleaseProblem,
+  type RevokedRelease
 } from './catalogue-index';
 import { comparePackVersions, type ThemePack } from './pack';
 
@@ -75,6 +76,11 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
   index: { sequence: number; issuedAt: string; expiresAt: string } | null;
   themes: ThemeCatalogueEntry[];
   /**
+   * Every release the index shown has withdrawn (#4997), while there is one, expired or not: revocations never lapse,
+   * so an installed release they name is flagged even when nothing can be offered in its place.
+   */
+  revoked: RevokedRelease[];
+  /**
    * Whether asking for the catalogue again can fetch it (BuilderApi.app.checkThemeCatalogue, #4991): false for a launch
    * that names no catalogue, and for one that reads only a test's fixture, so a picker offers no Try again that can't work.
    */
@@ -97,6 +103,12 @@ export interface ThemeInstallRequest {
    * then is the one used, so nothing is downloaded and none is replaced: the answer is `ok` with `already`.
    */
   ifMissing?: boolean;
+  /**
+   * An update a person asked for in App settings › Themes (#4997): it replaces an older release of the theme. When its
+   * turn comes, a release of the theme at this version or a newer one may have been installed meanwhile (from a file,
+   * say): that one is kept, nothing is downloaded, and the answer is `ok` with `already`.
+   */
+  update?: boolean;
   /**
    * For a live session's guest, the release its host names (#4995, catalogue/host-themes.ts): installed only while no
    * release of the theme is loaded, or an older first-party one that it updates; done already when that very release is
@@ -156,7 +168,10 @@ export type ThemeInstallFailure =
 
 /** What came of an install from the catalogue: the release in place, canceled, or why not, in words a person reads. */
 export type ThemeInstallResult =
-  /** `already`: asked for `ifMissing`, the theme was installed by its turn, and this is the release loaded. */
+  /**
+   * `already`: asked for `ifMissing`, the theme was installed by its turn, or asked for as an `update`, that release or a
+   * newer one was; this is the release loaded.
+   */
   | { ok: true; id: string; name: string; version: string; replaced: string | null; already?: true }
   | { ok: false; canceled: true; message: string }
   | { ok: false; reason: ThemeInstallFailure; message: string };

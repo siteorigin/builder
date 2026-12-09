@@ -63,6 +63,7 @@ const fresh = (themes: ThemeCatalogueEntry[]): ThemeCatalogueView => ({
   checkedAt: '2026-12-09T00:00:00.000Z',
   index: head,
   themes,
+  revoked: [],
   canCheck: true
 });
 const OFFLINE_REASON = 'The theme catalog could not be checked. The server could not be reached.';
@@ -72,6 +73,7 @@ const stale = (themes: ThemeCatalogueEntry[], canCheck = true): ThemeCatalogueVi
   reason: OFFLINE_REASON,
   index: head,
   themes,
+  revoked: [],
   canCheck
 });
 
@@ -108,8 +110,8 @@ describe('the themes a picker offers for a new project', () => {
   it('offers the installed themes alone while the catalogue can’t be reached, and says more are online', () => {
     for (const [view, checking] of [
       [stale([entry('aurora')]), true],
-      [{ state: 'expired', reason: 'The theme catalog is out of date.', index: head, themes: [], canCheck: true }, false],
-      [{ state: 'unavailable', reason: OFFLINE_REASON, index: null, themes: [], canCheck: true }, true]
+      [{ state: 'expired', reason: 'The theme catalog is out of date.', index: head, themes: [], revoked: [], canCheck: true }, false],
+      [{ state: 'unavailable', reason: OFFLINE_REASON, index: null, themes: [], revoked: [], canCheck: true }, true]
     ] as [ThemeCatalogueView, boolean][]) {
       const { choices, notice } = projectThemeChoices(view, [pack('meadow'), pack('lantern')], checking);
       expect(choices.map((c) => c.theme.id)).toEqual(['meadow', 'lantern']);
@@ -139,7 +141,14 @@ describe('the themes a picker offers for a new project', () => {
   });
 
   it('offers no Try again in a launch that can’t fetch the catalogue, and still offers a theme file', () => {
-    const none = { state: 'unavailable', reason: 'None here.', index: null, themes: [], canCheck: false } as ThemeCatalogueView;
+    const none = {
+      state: 'unavailable',
+      reason: 'None here.',
+      index: null,
+      themes: [],
+      revoked: [],
+      canCheck: false
+    } as ThemeCatalogueView;
     expect(projectThemeChoices(none, []).notice).toEqual({
       kind: 'no-theme',
       message: 'A theme has to be downloaded before you can make a site. Install a theme from a file to start.',

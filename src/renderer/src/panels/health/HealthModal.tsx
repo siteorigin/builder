@@ -42,6 +42,7 @@ import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
 import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb } from '@shared/model';
 import { themeToName } from '../../lib/theme-source';
+import { otherReleaseSections } from '../../lib/other-release-sections';
 import { saveFailureNotice } from '../../lib/savestate';
 import { damagedReply } from '../../lib/damaged-project';
 import { isRemoteOpening } from '@shared/remote-snapshot';
@@ -316,6 +317,14 @@ export function HealthModal() {
   const samples = useMemo(() => diagnostics.filter(isSampleFinding), [diagnostics]);
   // The SEO audit reads the project as it is now, while the dialog is open.
   const projectState = snap?.state;
+  // Its sections from another release of a first-party theme than the one installed (#4997), which offer no copy editing
+  // or outlines: those the theme update brings onto it, and those it can't. Read again whenever the themes are loaded.
+  const packs = useStore((s) => s.packs);
+  const themeUpdates = snap?.themeUpdates;
+  const otherRelease = useMemo(
+    () => (projectState && themeUpdates ? otherReleaseSections(projectState, themeUpdates) : null),
+    [projectState, themeUpdates, packs] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // Once for each state and day (an index listing entries by date lists others on another, #4227), worked out in the
   // project worker and shared with every other surface that reads it (#4300): none until it is ready.
   const seoReport = useSeoReport();
@@ -680,7 +689,11 @@ export function HealthModal() {
   // leads to both, otherwise.
   const toWarnings = atWarnings && warned > 0 && problems === 0;
   const updates = snap.themeUpdates?.available ?? [];
-  const kept = snap.themeUpdates?.kept ?? [];
+  // Sections from another release of their theme that the update can't bring onto the one installed: listed apart, with
+  // why, so the update's own list of what it leaves alone doesn't say it twice.
+  const stranded = otherRelease?.held ?? [];
+  const kept = (snap.themeUpdates?.kept ?? []).filter((k) => !stranded.some((h) => h.id === k.id));
+  const updatesListed = updates.length + stranded.length;
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
   const withTheme = (c: { id: string; name: string }) => {
     const def = projectState?.components[c.id];
@@ -737,7 +750,7 @@ export function HealthModal() {
               ? `The preview is paused; it starts again when you edit a page.${checkBelow}`
               : beforePublishing
                 ? checkBelow.trim()
-                : updates.length || saved.length || seoFindings.length || perfStale
+                : updatesListed || saved.length || seoFindings.length || perfStale
                   ? `Everything below is optional${notes.length ? ', or for your information' : ''}.`
                   : notes.length
                     ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
@@ -772,7 +785,7 @@ export function HealthModal() {
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
       : []),
-    { key: 'updates', label: 'Updates', count: updates.length },
+    { key: 'updates', label: 'Updates', count: updatesListed },
     { key: 'saved', label: 'Saved copies', count: saved.length }
   ];
   // Built from the sections shown, counted or not: with a second place to go, the row leads to both. A lone one gets the
@@ -1110,7 +1123,7 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warned + reviewItems.length + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
+      wide={problems + warned + reviewItems.length + notes.length + samples.length + updatesListed + saved.length + seoFindings.length > 0}
       footer={
         <>
           {/* What the last action here did, where it stays in view wherever the list is scrolled: a settled file with
@@ -1469,60 +1482,110 @@ export function HealthModal() {
           </HealthGroup>
         )}
         {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
-        {updates.length > 0 && (
-          <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
-            <HealthRow
-              tone="quiet"
-              icon={<RefreshCw />}
-              actions={
-                readOnly ? undefined : (
-                  // Held, not disabled, while busy: focus stays on it.
-                  <button
-                    className={`btn btn-sm${busy === 'theme' ? ' running' : ''}`}
-                    aria-disabled={!!busy || undefined}
-                    disabled={!!snap.conflicts.length}
-                    onClick={() => !busy && void updateTheme()}
-                  >
-                    {busy === 'theme' && <Spinner decorative />}
-                    Update {plural(updates.length, 'component')}
-                  </button>
-                )
-              }
-              details={
-                // A few are named in the row itself; a longer list waits here. What the update leaves alone says why.
-                updates.length > UPDATES_NAMED || kept.length ? (
+        {updatesListed > 0 && (
+          <HealthGroup title="Updates" count={updatesListed} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
+            {updates.length > 0 && (
+              <HealthRow
+                tone="quiet"
+                icon={<RefreshCw />}
+                actions={
+                  readOnly ? undefined : (
+                    // Held, not disabled, while busy: focus stays on it.
+                    <button
+                      className={`btn btn-sm${busy === 'theme' ? ' running' : ''}`}
+                      aria-disabled={!!busy || undefined}
+                      disabled={!!snap.conflicts.length}
+                      onClick={() => !busy && void updateTheme()}
+                    >
+                      {busy === 'theme' && <Spinner decorative />}
+                      Update {plural(updates.length, 'component')}
+                    </button>
+                  )
+                }
+                details={
+                  // A few are named in the row itself; a longer list waits here. What the update leaves alone says why.
+                  updates.length > UPDATES_NAMED || kept.length ? (
+                    <Disclosure
+                      label={
+                        updates.length > UPDATES_NAMED
+                          ? kept.length
+                            ? `See which components, and why ${kept.length === 1 ? 'one is' : `${kept.length} are`} left as ${kept.length === 1 ? 'it is' : 'they are'}`
+                            : 'See which components'
+                          : kept.length === 1
+                            ? `Why ${withTheme(kept[0])} is left as it is`
+                            : `Why ${kept.length} components are left as they are`
+                      }
+                    >
+                      {updates.length > UPDATES_NAMED ? (
+                        <dl className="health-terms">
+                          <dt>Will update</dt>
+                          <dd>{updates.map((u) => withTheme(u)).join(', ')}</dd>
+                          {kept.length > 0 && (
+                            <>
+                              <dt>Left as {kept.length === 1 ? 'it is' : 'they are'}</dt>
+                              {kept.map((k) => (
+                                <dd key={k.id}>
+                                  <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
+                                </dd>
+                              ))}
+                            </>
+                          )}
+                        </dl>
+                      ) : kept.length === 1 ? (
+                        // The fold's label names it: what is left is why.
+                        <p className="health-kept">{keptReason(kept[0].reason)}</p>
+                      ) : (
+                        <ul className="health-kept">
+                          {kept.map((k) => (
+                            <li key={k.id}>
+                              <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Disclosure>
+                  ) : undefined
+                }
+              >
+                <strong>
+                  {updates.length > UPDATES_NAMED ? `${updates.length} theme components` : namesText(updates.map((u) => withTheme(u)))}{' '}
+                  {updates.length === 1 ? 'has' : 'have'} an update.
+                </strong>{' '}
+                {readOnly
+                  ? `${updates.length === 1 ? 'It' : 'They'} can be updated once the project is editable.`
+                  : 'Your pages’ content and settings stay, and you can undo this.'}
+                {/* A theme updated in App settings left them on its older release (#4997): what they lack until then. */}
+                {!!otherRelease?.updatable.length &&
+                  ` Until then, ${otherRelease.updatable.length === updates.length ? 'their sections' : `the sections of ${namesText(otherRelease.updatable.map((u) => withTheme(u)))}`} don’t offer copy editing or outlines, since they come from another release of their theme than the one installed.`}
+                {/* Held by the files changed in two places, with the way to them. */}
+                {!!snap.conflicts.length && !readOnly && (
+                  <span className="health-hint">
+                    Updating waits until each file changed in two places is settled.{' '}
+                    <button type="button" className="link-btn" onClick={() => jumpTo('conflicts')}>
+                      Go to file conflicts
+                    </button>
+                  </span>
+                )}
+              </HealthRow>
+            )}
+            {stranded.length > 0 && (
+              // Never lost without a word (#4997): the update can't bring these onto the release installed.
+              <HealthRow
+                tone="quiet"
+                icon={<Info />}
+                details={
                   <Disclosure
                     label={
-                      updates.length > UPDATES_NAMED
-                        ? kept.length
-                          ? `See which components, and why ${kept.length === 1 ? 'one is' : `${kept.length} are`} left as ${kept.length === 1 ? 'it is' : 'they are'}`
-                          : 'See which components'
-                        : kept.length === 1
-                          ? `Why ${withTheme(kept[0])} is left as it is`
-                          : `Why ${kept.length} components are left as they are`
+                      stranded.length === 1
+                        ? `Why ${withTheme(stranded[0])} can’t be updated`
+                        : `Why ${stranded.length} components can’t be updated`
                     }
                   >
-                    {updates.length > UPDATES_NAMED ? (
-                      <dl className="health-terms">
-                        <dt>Will update</dt>
-                        <dd>{updates.map((u) => withTheme(u)).join(', ')}</dd>
-                        {kept.length > 0 && (
-                          <>
-                            <dt>Left as {kept.length === 1 ? 'it is' : 'they are'}</dt>
-                            {kept.map((k) => (
-                              <dd key={k.id}>
-                                <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
-                              </dd>
-                            ))}
-                          </>
-                        )}
-                      </dl>
-                    ) : kept.length === 1 ? (
-                      // The fold's label names it: what is left is why.
-                      <p className="health-kept">{keptReason(kept[0].reason)}</p>
+                    {stranded.length === 1 ? (
+                      <p className="health-kept">{keptReason(stranded[0].reason)}</p>
                     ) : (
                       <ul className="health-kept">
-                        {kept.map((k) => (
+                        {stranded.map((k) => (
                           <li key={k.id}>
                             <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
                           </li>
@@ -1530,26 +1593,16 @@ export function HealthModal() {
                       </ul>
                     )}
                   </Disclosure>
-                ) : undefined
-              }
-            >
-              <strong>
-                {updates.length > UPDATES_NAMED ? `${updates.length} theme components` : namesText(updates.map((u) => withTheme(u)))}{' '}
-                {updates.length === 1 ? 'has' : 'have'} an update.
-              </strong>{' '}
-              {readOnly
-                ? `${updates.length === 1 ? 'It' : 'They'} can be updated once the project is editable.`
-                : 'Your pages’ content and settings stay, and you can undo this.'}
-              {/* Held by the files changed in two places, with the way to them. */}
-              {!!snap.conflicts.length && !readOnly && (
-                <span className="health-hint">
-                  Updating waits until each file changed in two places is settled.{' '}
-                  <button type="button" className="link-btn" onClick={() => jumpTo('conflicts')}>
-                    Go to file conflicts
-                  </button>
-                </span>
-              )}
-            </HealthRow>
+                }
+              >
+                <strong>
+                  {stranded.length > UPDATES_NAMED ? `${stranded.length} theme components` : namesText(stranded.map((k) => withTheme(k)))}{' '}
+                  {stranded.length === 1 ? 'comes' : 'come'} from another release of {stranded.length === 1 ? 'its' : 'their'} theme than
+                  the one installed, and can’t be updated.
+                </strong>{' '}
+                {stranded.length === 1 ? 'Its sections don’t' : 'Their sections don’t'} offer copy editing or outlines.
+              </HealthRow>
+            )}
           </HealthGroup>
         )}
         {/* Kept mounted with no copies: one just taken off the list keeps its Undo in its place. */}

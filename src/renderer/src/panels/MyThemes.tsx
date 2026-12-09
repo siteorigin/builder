@@ -1,14 +1,15 @@
 /**
  * Settings → Themes: the themes installed in this copy of SiteOrigin Builder (from the theme catalog, a .sopack file, a
  * development folder named at launch, or the releases committed to its repository), none at all on a fresh install
- * (#5060), with what each brings and where it came from, and the themes the theme catalog offers (#4989), searched and
- * filtered here as a person types and installed with their progress shown. Installing from a file, removing themes and
- * reloading development themes are here too.
+ * (#5060), with what each brings and where it came from, the update the theme catalog offers for each and whether it
+ * withdrew the release installed (#4997), and the themes the theme catalog offers (#4989), searched and filtered here as
+ * a person types and installed with their progress shown. Installing from a file, removing themes and reloading
+ * development themes are here too.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, RefreshCw, Search, Wrench, X } from 'lucide-react';
-import { listThemes } from '@catalogue/index';
-import type { ThemePack } from '@catalogue/pack';
+import { listThemes, themePinProblem } from '@catalogue/index';
+import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { catalogueKitCovers } from '@catalogue/kit-covers';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { usePackPreview } from '../components/PackPreview';
@@ -29,11 +30,14 @@ import {
   availableThemes,
   catalogueNotice,
   catalogueTags,
+  installedThemeNews,
   installProgressText,
   matchingThemes,
   themeOrigin,
-  type AvailableTheme
+  type AvailableTheme,
+  type InstalledThemeNews
 } from '../lib/settings-themes';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 
 function count(n: number | undefined, one: string, many = `${one}s`): string | null {
   return n ? `${n} ${n === 1 ? one : many}` : null;
@@ -62,12 +66,43 @@ function KitThumb({ theme, file }: { theme: ThemePack; file: string | undefined 
   ) : null;
 }
 
-function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean; onRemove?: () => void }) {
+/** Why an update of the open project's theme waits, as the main process says it when it refuses one (#4997). */
+const UPDATE_HELD = 'The open project uses this theme. Open another project first, then update it.';
+
+/**
+ * An installed theme: what it is and brings, where it came from, and what the theme catalog says of it (#4997): that
+ * SiteOrigin withdrew the release installed, and why, and the newer release Update installs, with its size. Update asks
+ * first, saying what the projects made with this release keep, then becomes its progress and Cancel while it runs, or
+ * why it failed. `held` is why it can't be updated now (the open project uses it), or null.
+ */
+function ThemeRow({
+  theme,
+  inUse,
+  news,
+  held,
+  onRemove
+}: {
+  theme: ThemePack;
+  inUse: boolean;
+  news: InstalledThemeNews | null;
+  held: string | null;
+  onRemove?: () => void;
+}) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
   // Its default kit's Home as the release drew it (#4990), each of the kit's pages a click away.
   const covers = defaultKitCovers(theme);
   const [inspecting, setInspecting] = useState(false);
+  const store = catalogueInstalls();
+  const installs = useSyncExternalStore(store.subscribe, store.get);
+  // Only an update's: an install of the theme from Available themes is that row's to show.
+  const run = installs.running.get(theme.id);
+  const updating = run?.update ? run : undefined;
+  const failure = installs.failed.get(theme.id);
+  const failed = failure?.update ? failure : undefined;
+  const update = news?.update ?? null;
   const thumb = <KitThumb theme={theme} file={kit?.preview} />;
+  const statusId = `my-theme-update-${theme.id}`;
+  const heldId = `my-theme-held-${theme.id}`;
   return (
     <li className="settings-row my-theme">
       {covers ? <KitCoverCard className="my-theme-shot" pages={covers.pages} fallback={thumb} /> : thumb}
@@ -81,9 +116,54 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
             <span className="badge">Signed by SiteOrigin</span>
           )}
           {inUse && <span className="badge">This project’s theme</span>}
+          {news?.revoked && <span className="badge red">Withdrawn</span>}
+          {update && !news?.revoked && <span className="badge amber">Update available</span>}
         </span>
         <span className="field-hint">{theme.description}</span>
         <span className="field-hint">{themeContents(theme)}</span>
+        {news?.revoked && (
+          <span className="field-error my-theme-revoked">
+            SiteOrigin withdrew {theme.name} {theme.version}. <span className="muted">{news.revoked.reason}</span>{' '}
+            {update
+              ? `Update to ${update.release.version} to replace it.`
+              : theme.source === 'user'
+                ? 'The theme catalog has no newer release to replace it yet.'
+                : ''}
+          </span>
+        )}
+        {update && (
+          <span className="field-hint my-theme-update">
+            {update.entry.name} {update.release.version} is available, a {formatBytes(update.release.size)} download.
+          </span>
+        )}
+        {update && held && !updating && (
+          <span className="field-hint" id={heldId}>
+            {held}
+          </span>
+        )}
+        {updating ? (
+          <span className="my-theme-progress" id={statusId} role="status">
+            {updating.progress?.phase === 'downloading' && updating.progress.total > 0 && !updating.canceling ? (
+              <progress
+                max={updating.progress.total}
+                value={Math.min(updating.progress.received, updating.progress.total)}
+                aria-hidden="true"
+              />
+            ) : (
+              <Spinner decorative />
+            )}
+            <span>{installProgressText(updating.progress, updating.canceling, true)}</span>
+          </span>
+        ) : failed ? (
+          <span className="my-theme-failed">
+            <span className="field-error" id={statusId} role="alert">
+              {failed.message}
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => store.dismiss(theme.id)}>
+              Dismiss
+            </button>
+          </span>
+        ) : null}
       </span>
       {covers && (
         <button
@@ -96,8 +176,36 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
           Preview pages
         </button>
       )}
+      {updating ? (
+        // Until the release goes in place, installing included: a Cancel that comes later finds it updated.
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label={`Cancel updating ${theme.name}`}
+          aria-describedby={statusId}
+          disabled={updating.canceling}
+          onClick={() => void store.cancel(theme.id)}
+        >
+          Cancel
+        </button>
+      ) : (
+        update && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label={`${failed ? 'Try again to update' : 'Update'} ${theme.name} to ${update.release.version}, a ${formatBytes(update.release.size)} download`}
+            aria-describedby={held ? heldId : undefined}
+            // An install of it from Available themes holds the theme's one place in the queue.
+            disabled={!!held || !!run}
+            onClick={() => void updateFromCatalogue(theme, update)}
+          >
+            <Download aria-hidden="true" />
+            {failed ? 'Try again' : 'Update'}
+          </button>
+        )
+      )}
       {onRemove && (
-        <button type="button" className="btn btn-sm" aria-label={`Remove ${theme.name}`} onClick={onRemove} disabled={inUse}>
+        <button type="button" className="btn btn-sm" aria-label={`Remove ${theme.name}`} onClick={onRemove} disabled={inUse || !!run}>
           Remove
         </button>
       )}
@@ -184,6 +292,42 @@ async function installFromCatalogue({ entry, release }: AvailableTheme) {
       r.already
         ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.`
         : `${r.name} ${r.version} is installed. Start a project with it from New project, or use its patterns and layouts in this one.`,
+      'info'
+    );
+}
+
+/**
+ * Update an installed theme to the newer release the catalogue offers (#4997), once the person has confirmed it knowing
+ * what the projects made with the release installed keep: they work with the newer one, which their pins accept, but
+ * the sections they placed from it match a first-party release exactly no longer, so they offer no copy editing or
+ * outlines until each project's theme update (Project health › Updates) brings them onto the new one.
+ */
+async function updateFromCatalogue(theme: ThemePack, { entry, release }: AvailableTheme) {
+  const ok = await confirmDialog({
+    title: `Update ${theme.name} to ${release.version}?`,
+    body: `${entry.name} ${release.version} replaces ${theme.version}. It is a ${formatBytes(release.size)} download from the theme catalog.`,
+    details: [
+      { kind: 'keep', text: `Projects made with ${theme.version} keep working with ${release.version}.` },
+      {
+        kind: 'risk',
+        text: `Sections those projects placed from ${theme.version} don’t offer copy editing or outlines until their theme components are updated. Each project’s Project health offers that under Updates, and says which can’t be.`
+      }
+    ],
+    confirmLabel: 'Update'
+  });
+  if (!ok) return;
+  const r = await catalogueInstalls().install({
+    theme: entry.id,
+    name: entry.name,
+    version: release.version,
+    digest: release.digest,
+    update: true
+  });
+  if (r?.ok)
+    toast(
+      r.already
+        ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.`
+        : `${r.name} is updated to ${r.version}. To bring a project’s sections onto it, update its theme components in Project health.`,
       'info'
     );
 }
@@ -356,8 +500,17 @@ function OrphanInstall({ theme }: { theme: string }) {
  * and what to say when the catalog isn't fresh: a saved copy's themes are shown and can be installed, while an expired
  * or unavailable catalog offers none. The installed themes work as usual whatever it says.
  */
-function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
-  const { view, checking, retry } = useThemeCatalogue();
+function AvailableThemes({
+  installed,
+  view,
+  checking,
+  retry
+}: {
+  installed: ReadonlySet<string>;
+  view: ThemeCatalogueView | null;
+  checking: boolean;
+  retry: () => void;
+}) {
   const store = catalogueInstalls();
   const installing = useSyncExternalStore(store.subscribe, store.get);
   const [query, setQuery] = useState('');
@@ -369,7 +522,8 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
   const shown = useMemo(() => matchingThemes(themes, query, active), [themes, query, active]);
   const notice = catalogueNotice(view);
   const listed = new Set(themes.map((t) => t.entry.id));
-  // Installs whose theme left the list without being installed: shown apart, so Cancel and the reason stay in reach.
+  // Installs whose theme left the list without being installed: shown apart, so Cancel and the reason stay in reach. An
+  // update's is its installed row's to show (#4997).
   const orphans = [...new Set([...installing.running.keys(), ...installing.failed.keys()])].filter(
     (id) => !listed.has(id) && !installed.has(id)
   );
@@ -384,10 +538,6 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
   // A row with an install under way, or one that failed, stays in sight whatever the search.
   const kept = (id: string) => shown.has(id) || installing.running.has(id) || installing.failed.has(id);
   const inSight = themes.filter((t) => kept(t.entry.id)).length;
-  // A theme installed since its install failed (from a file, say) has nothing left to say about that failure.
-  useEffect(() => {
-    for (const id of installing.failed.keys()) if (installed.has(id)) store.dismiss(id);
-  }, [installing.failed, installed, store]);
   // A chosen tag no theme carries any longer is let go of, so it never comes back chosen with a theme removed later.
   useEffect(() => {
     setChosen((was) => {
@@ -515,6 +665,26 @@ export function MyThemes() {
   const installedIds = useMemo(() => new Set(loaded.map((t) => t.id)), [loaded]);
   // A development fixture is shown in a development build, and wherever a development folder brought it (#3781).
   const themes = loaded.filter((t) => !t.devOnly || dev || t.source === 'dev');
+  // One read of the catalog for both lists: the installed themes' updates (#4997) and the themes on offer (#4989).
+  const { view, checking, retry } = useThemeCatalogue();
+  // The open project holds its theme's release, unless it is open read-only for want of it, when installing the release
+  // it needs is how it is repaired (#4993): the main process refuses an update it holds, and says so here first.
+  const openState = useStore((s) => s.snapshot?.state);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const holds = useMemo(
+    () => (openState && !(readOnly && themePinProblem(openState)) ? openState.site.themeId : undefined),
+    [openState, readOnly, packs] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const store = catalogueInstalls();
+  const installing = useSyncExternalStore(store.subscribe, store.get);
+  // A failure with nothing left to say: an install's once the theme is installed (from a file, say), and an update's once
+  // the theme is gone or a release as new as the one it asked for is installed.
+  useEffect(() => {
+    for (const [id, failure] of installing.failed) {
+      const now = loaded.find((t) => t.id === id);
+      if (failure.update ? !now || comparePackVersions(now.version, failure.version) >= 0 : !!now) store.dismiss(id);
+    }
+  }, [installing.failed, loaded, store]);
   const [busy, setBusy] = useState(false);
   const install = async () => {
     setBusy(true);
@@ -557,7 +727,14 @@ export function MyThemes() {
         <div className="settings-group">
           <ul className="my-theme-list">
             {themes.map((t) => (
-              <ThemeRow key={t.id} theme={t} inUse={t.id === openTheme} onRemove={t.source === 'user' ? () => void remove(t) : undefined} />
+              <ThemeRow
+                key={t.id}
+                theme={t}
+                inUse={t.id === openTheme}
+                news={installedThemeNews(t, view)}
+                held={t.id === holds ? UPDATE_HELD : null}
+                onRemove={t.source === 'user' ? () => void remove(t) : undefined}
+              />
             ))}
           </ul>
           {themes.length === 0 && (
@@ -592,7 +769,7 @@ export function MyThemes() {
           Use any installed theme’s patterns and layouts in any project. To move a site to a different theme, use Redesign in the project.
         </p>
       </section>
-      <AvailableThemes installed={installedIds} />
+      <AvailableThemes installed={installedIds} view={view} checking={checking} retry={retry} />
       {devDirs.length > 0 && <DevThemes dirs={devDirs} />}
     </div>
   );

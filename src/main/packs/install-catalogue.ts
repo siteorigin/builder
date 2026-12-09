@@ -13,6 +13,7 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import type { ThemeInstallFailure, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import type { SafeFetch } from '../safe-fetch';
 import { installPackFile, PACK_FILE_EXTENSION, type InstallOptions } from './install-file';
@@ -40,10 +41,27 @@ export interface CatalogueInstallOptions {
   now?: () => number;
   timeoutMs?: number;
   /**
-   * The release of a theme loaded now, if any (ThemeInstallRequest.ifMissing, #4991): given, a theme already loaded is
-   * not installed again, and none of the catalogue, the network or the themes folder is touched.
+   * The release of a theme loaded now that this install would only stand in for, if any (ThemeInstallRequest.ifMissing,
+   * #4991, and `update`, #4997): given, one it names is kept, and none of the catalogue, the network or the themes folder
+   * is touched.
    */
   loaded?: (id: string) => { id: string; name: string; version: string } | undefined;
+}
+
+/**
+ * What an update a person asked for (ThemeInstallRequest.update, #4997) finds when its turn comes, from the themes
+ * loaded then: `gone` when no release of the theme is installed in the person's themes folder any longer (removed while
+ * it waited), so none is installed in its place; `keep` when the one installed is at the version asked for or a newer
+ * one (installed from a file meanwhile), so nothing is downloaded and none replaced: the same version under another
+ * digest is another release, which a project may pin. Null to go on with the update.
+ */
+export function updateTurn<P extends Pick<ThemePack, 'id' | 'version' | 'source'>>(
+  packs: readonly P[],
+  want: Pick<ThemeInstallRequest, 'theme' | 'version'>
+): { gone: true } | { keep: P } | null {
+  const installed = packs.find((p) => p.id === want.theme && p.source === 'user');
+  if (!installed) return { gone: true };
+  return comparePackVersions(installed.version, want.version) >= 0 ? { keep: installed } : null;
 }
 
 const CANCELED = { ok: false as const, canceled: true as const, message: 'Canceled.' };

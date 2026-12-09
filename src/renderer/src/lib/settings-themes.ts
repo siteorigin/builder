@@ -2,11 +2,13 @@
  * What App settings › Themes shows (#4989), apart from the panel that draws it (panels/MyThemes.tsx), so it imports
  * nothing of React or the editor's store:
  * - the themes the theme catalogue offers that aren't installed, each with the release Install downloads;
+ * - an installed theme's update, and whether the catalogue withdrew the release installed (#4997);
  * - which of them a search and the chosen tags find, worked out here as a person types, so no keystroke asks anything;
  * - what to say about the catalogue when it isn't fresh, and about an install under way;
  * - where each installed theme came from.
  */
-import type { ThemePack } from '@catalogue/pack';
+import { packRevocation, type RevokedRelease } from '@catalogue/catalogue-index';
+import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import {
   searchThemeCatalogue,
   type ThemeCatalogueEntry,
@@ -35,6 +37,35 @@ export function availableThemes(view: ThemeCatalogueView | null, installed: Read
     const release = entry.releases[0];
     return release && !installed.has(entry.id) ? [{ entry, release }] : [];
   });
+}
+
+/**
+ * What the catalogue says of an installed theme (#4997):
+ * - `revoked`: SiteOrigin withdrew the release installed, and why (from the newest index verified, expired or not, since
+ *   revocations never lapse); a development release is never revoked;
+ * - `update`: the release Update installs, the newest one a fresh catalogue or a saved copy offers, only when it is newer
+ *   than the one installed, and only for a theme installed in the person's themes folder (`user`), which is all the
+ *   installer replaces. An older or equal release would be a downgrade the installer refuses, and one a project made
+ *   with the installed release doesn't accept.
+ * Null when it says neither. Worked out from the editor's loaded themes, which `packs:changed` replaces the moment an
+ * update lands, so the offer goes then, whatever the catalogue last said of the theme.
+ */
+export interface InstalledThemeNews {
+  revoked: RevokedRelease | null;
+  update: AvailableTheme | null;
+}
+
+export function installedThemeNews(
+  theme: Pick<ThemePack, 'id' | 'version' | 'source' | 'digest'>,
+  view: ThemeCatalogueView | null
+): InstalledThemeNews | null {
+  if (!view) return null;
+  const revoked = packRevocation(view.revoked, theme);
+  const entry = view.state === 'fresh' || view.state === 'stale' ? view.themes.find((e) => e.id === theme.id) : undefined;
+  const release = entry?.releases[0];
+  const update =
+    theme.source === 'user' && entry && release && comparePackVersions(release.version, theme.version) > 0 ? { entry, release } : null;
+  return revoked || update ? { revoked, update } : null;
 }
 
 /** Every tag the themes on offer carry, once each, in alphabetical order: the tag filter's choices. */
@@ -102,14 +133,18 @@ export function catalogueNotice(view: ThemeCatalogueView | null, now: Date = new
   }
 }
 
-/** Where an install from the catalogue has got to, in words: `progress` is null until the first report comes. */
+/**
+ * Where an install from the catalogue has got to, in words: `progress` is null until the first report comes. `update`:
+ * it updates an installed theme (#4997).
+ */
 export function installProgressText(
   progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'> | null,
-  canceling = false
+  canceling = false,
+  update = false
 ): string {
   if (canceling) return 'Canceling…';
-  if (!progress || progress.phase === 'queued') return 'Waiting to install…';
-  if (progress.phase === 'installing') return 'Installing…';
+  if (!progress || progress.phase === 'queued') return update ? 'Waiting to update…' : 'Waiting to install…';
+  if (progress.phase === 'installing') return update ? 'Updating…' : 'Installing…';
   return progress.total > 0
     ? `Downloading ${formatBytes(Math.min(progress.received, progress.total))} of ${formatBytes(progress.total)}…`
     : 'Downloading…';

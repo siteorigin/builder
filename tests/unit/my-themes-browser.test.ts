@@ -24,15 +24,18 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { MyThemes } from ${renderer('panels/MyThemes')};`,
+  `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   `import { useStore } from ${renderer('store')};`,
   "const packs = () => ({ ready: true, refused: [], userDir: '', devDirs: [] });",
   'registerPacks(window.__packs);',
   'useStore.setState({ packs: packs() });',
   // What `packs:changed` does in main.tsx: the editor's themes registered again, then the store told.
   'window.__load = (next) => { registerPacks(next); useStore.setState({ packs: packs() }); };',
+  // A project open with a theme (#4997), read-only or not, or none.
+  'window.__project = (themeId, readOnly) => flushSync(() => useStore.setState({ snapshot: themeId ? { state: { site: { themeId } }, readOnly } : null }));',
   "const root = createRoot(document.getElementById('root'));",
   // Settings opened and closed.
-  'window.__show = (on) => flushSync(() => root.render(on ? h(MyThemes) : null));',
+  "window.__show = (on) => flushSync(() => root.render(on ? h('div', null, h(MyThemes), h(ConfirmHost)) : null));",
   'window.__show(true);'
 ].join('\n');
 
@@ -88,6 +91,7 @@ const BRIDGE = `
 const css = [
   ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
   'src/renderer/src/components/KitCoverPreview.css',
+  'src/renderer/src/components/ConfirmDialog.css',
   'src/renderer/src/panels/SettingsModal.css'
 ]
   .map((p) => readFileSync(resolve(p), 'utf8'))
@@ -154,6 +158,7 @@ const view = (over: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
     checkedAt: '2026-12-09T09:00:00.000Z',
     index: { sequence: 3, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' },
     themes: THEMES,
+    revoked: [],
     canCheck: true,
     ...over
   }) as ThemeCatalogueView;
@@ -207,7 +212,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(errors).toEqual([]);
   });
 
-  async function open(shown: ThemeCatalogueView, checked: ThemeCatalogueView = shown) {
+  async function open(shown: ThemeCatalogueView, checked: ThemeCatalogueView = shown, packs: unknown[] = [foundation]) {
     context = await browser.newContext({ viewport: { width: 900, height: 1200 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -218,7 +223,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__view = ${data(shown)};window.__checked = ${data(checked)};window.__packs = ${data([foundation])};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__view = ${data(shown)};window.__checked = ${data(checked)};window.__packs = ${data(packs)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -462,5 +467,147 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await notice.locator('.badge').innerText()).toBe('Unavailable');
     expect(await notice.getByRole('button', { name: 'Try again' }).count()).toBe(0);
     expect((await asks()).checkThemeCatalogue).toBe(0);
+  });
+
+  describe('updates of installed themes (#4997)', () => {
+    /** Aurora 2.0.0 installed from the catalog; the catalog offers 2.1.0. */
+    const installedAurora = (version = '2.0.0', digest = sha('aurora-old')) => ({
+      ...foundation,
+      id: 'aurora',
+      name: 'Aurora',
+      version,
+      digest,
+      source: 'user',
+      installOrigin: 'catalog',
+      signed: true
+    });
+    const updateButton = () => installedRow('Aurora').getByRole('button', { name: /^(Update|Try again to update) Aurora/ });
+    const asked = () => page.evaluate<Record<string, unknown>[]>('window.__installs');
+
+    it('marks an installed theme the catalog has a newer release of, with its version and size, and updates it once confirmed', async () => {
+      await open(view(), view(), [foundation, installedAurora()]);
+      const aurora = installedRow('Aurora');
+      await aurora.getByText('Update available', { exact: true }).waitFor();
+      expect(await aurora.innerText()).toContain('Aurora 2.1.0 is available, a 4.0 MB download.');
+      expect(await aurora.innerText()).not.toMatch(/[·•|]/);
+      // It is installed, so it isn't offered to install again; Harbor is.
+      expect(await row('aurora').count()).toBe(0);
+      expect(await row('harbor').count()).toBe(1);
+      // Nothing is downloaded until the person asks, and confirms knowing what the projects made with it keep.
+      expect(await asked()).toEqual([]);
+      await aurora.getByRole('button', { name: 'Update Aurora to 2.1.0, a 4.0 MB download' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText('Update Aurora to 2.1.0?').waitFor();
+      expect(await dialog.innerText()).toContain('Projects made with 2.0.0 keep working with 2.1.0.');
+      expect(await dialog.innerText()).toMatch(/don’t offer copy editing or outlines until their theme components are updated/);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => dialog.count()).toBe(0);
+      expect(await asked()).toEqual([]);
+      await updateButton().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
+      await expect.poll(async () => (await asked()).length).toBe(1);
+      const [request] = await asked();
+      // In place of the release installed: never only if missing, which would answer that it is installed.
+      expect(request).toMatchObject({ theme: 'aurora', version: '2.1.0', digest: sha('aurora-digest'), update: true });
+      expect(request).not.toHaveProperty('ifMissing');
+      const requestId = request.requestId as string;
+      await aurora.getByText('Waiting to update…').waitFor();
+      await page.evaluate(
+        `window.__emit('packs:installProgress', ${JSON.stringify({ requestId, theme: 'aurora', version: '2.1.0', phase: 'downloading', received: MB, total: 4 * MB })})`
+      );
+      await aurora.getByText('Downloading 1.0 MB of 4.0 MB…').waitFor();
+      // Removing it while it is updated is not offered; Cancel is, for this update.
+      expect(await aurora.getByRole('button', { name: 'Remove Aurora' }).isDisabled()).toBe(true);
+      expect(await aurora.getByRole('button', { name: 'Cancel updating Aurora' }).count()).toBe(1);
+      // Settings closed and opened again: still shown where it has got to.
+      await page.evaluate('window.__show(false)');
+      await page.evaluate('window.__show(true)');
+      await installedRow('Aurora').getByText('Downloading 1.0 MB of 4.0 MB…').waitFor();
+      // In place: the themes load again first, and the row says 2.1.0 with nothing more to offer.
+      await page.evaluate(`window.__load(${JSON.stringify([foundation, installedAurora('2.1.0', sha('aurora-digest'))])})`);
+      await page.evaluate(
+        `window.__finish(${JSON.stringify(requestId)}, { ok: true, id: 'aurora', name: 'Aurora', version: '2.1.0', replaced: '2.0.0' })`
+      );
+      await expect.poll(() => installedRow('Aurora').locator('.my-theme-version').innerText()).toBe('2.1.0');
+      expect(await installedRow('Aurora').getByText('Update available').count()).toBe(0);
+      expect(await updateButton().count()).toBe(0);
+      expect(await row('aurora').count()).toBe(0);
+    });
+
+    it('holds an update of the open project’s theme and says why, but not one a project open read-only for want of it needs', async () => {
+      await open(view(), view(), [foundation, installedAurora()]);
+      await updateButton().waitFor();
+      await page.evaluate(`window.__project('aurora', false)`);
+      const why = 'The open project uses this theme. Open another project first, then update it.';
+      await installedRow('Aurora').getByText(why).waitFor();
+      expect(await updateButton().isDisabled()).toBe(true);
+      expect(await updateButton().getAttribute('aria-describedby')).toBe('my-theme-held-aurora');
+      // Open read-only because its pin can't be met: updating is how it is repaired.
+      await page.evaluate(`window.__project('aurora', true)`);
+      await expect.poll(() => updateButton().isDisabled()).toBe(false);
+      expect(await installedRow('Aurora').getByText(why).count()).toBe(0);
+      // Another project's theme: Harbor's project holds nothing of Aurora's.
+      await page.evaluate(`window.__project('harbor', false)`);
+      expect(await updateButton().isDisabled()).toBe(false);
+    });
+
+    it('keeps why an update failed on the installed theme, with Try again, until it is dismissed', async () => {
+      await open(view(), view(), [foundation, installedAurora()]);
+      await updateButton().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
+      await expect.poll(async () => (await asked()).length).toBe(1);
+      const [request] = await asked();
+      // An AI run held the theme by the time it would have gone in place: the main process says so.
+      const why = 'The open project uses this theme. Open another project first, then update it.';
+      await page.evaluate(
+        `window.__finish(${JSON.stringify(request.requestId)}, { ok: false, reason: 'in-use', message: ${JSON.stringify(why)} })`
+      );
+      const aurora = installedRow('Aurora');
+      await aurora.getByRole('alert').getByText(why).waitFor();
+      // Not taken for an install's failure that the theme being installed answers.
+      await page.evaluate('window.__show(false)');
+      await page.evaluate('window.__show(true)');
+      await installedRow('Aurora').getByRole('alert').waitFor();
+      expect(
+        await installedRow('Aurora').getByRole('button', { name: 'Try again to update Aurora to 2.1.0, a 4.0 MB download' }).count()
+      ).toBe(1);
+      await installedRow('Aurora').getByRole('button', { name: 'Dismiss' }).click();
+      expect(await installedRow('Aurora').getByRole('alert').count()).toBe(0);
+      expect(await updateButton().innerText()).toBe('Update');
+    });
+
+    it('flags a withdrawn installed release with why, offers the newer release that replaces it, and says when none does', async () => {
+      const withdrawn = {
+        theme: 'aurora',
+        version: '2.0.0',
+        digest: sha('aurora-old'),
+        reason: 'It sends form entries to the wrong address.'
+      };
+      await open(view({ revoked: [withdrawn] }), view({ revoked: [withdrawn] }), [foundation, installedAurora()]);
+      const aurora = installedRow('Aurora');
+      await aurora.getByText('Withdrawn', { exact: true }).waitFor();
+      expect(await aurora.innerText()).toContain('SiteOrigin withdrew Aurora 2.0.0.');
+      expect(await aurora.innerText()).toContain('It sends form entries to the wrong address.');
+      expect(await aurora.innerText()).toContain('Update to 2.1.0 to replace it.');
+      expect(await updateButton().count()).toBe(1);
+      await context.close();
+
+      // From an expired catalog: still flagged, since revocations never lapse, but nothing is offered in its place.
+      const expired = view({
+        state: 'expired',
+        reason: 'The theme catalog is out of date.',
+        themes: [],
+        revoked: [withdrawn]
+      } as Partial<ThemeCatalogueView>);
+      await open(expired, expired, [foundation, installedAurora()]);
+      await installedRow('Aurora').getByText('Withdrawn', { exact: true }).waitFor();
+      expect(await installedRow('Aurora').innerText()).toContain('The theme catalog has no newer release to replace it yet.');
+      expect(await updateButton().count()).toBe(0);
+      // Another copy of 2.0.0 is another release, which the revocation doesn't name.
+      await context.close();
+      await open(expired, expired, [foundation, installedAurora('2.0.0', sha('aurora-file'))]);
+      await installedRow('Aurora').waitFor();
+      expect(await installedRow('Aurora').getByText('Withdrawn').count()).toBe(0);
+    });
   });
 });

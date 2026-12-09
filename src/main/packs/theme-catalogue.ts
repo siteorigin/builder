@@ -191,28 +191,32 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const canCheck = source.kind === 'remote';
   const compute = (at: Date): ThemeCatalogueView => ({ ...shownAt(at), canCheck });
 
-  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes'> {
+  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked'> {
     const none = missing();
-    if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [] };
+    if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [], revoked: [] };
     const { index } = shown.verified;
     const head = { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt };
+    // Its revocations apply whatever else it may be used for (#4997): an installed release they name is flagged.
+    const revoked = index.revoked.map((r) => ({ ...r }));
     const problem = discoveryProblem(index, at);
-    // Its revocations still apply, but nothing is offered from it.
-    if (problem && at.getTime() >= Date.parse(index.expiresAt)) return { state: 'expired', reason: problem, index: head, themes: [] };
-    if (problem) return { state: 'unavailable', reason: problem, index: head, themes: [] };
+    // Nothing is offered from it.
+    if (problem && at.getTime() >= Date.parse(index.expiresAt))
+      return { state: 'expired', reason: problem, index: head, themes: [], revoked };
+    if (problem) return { state: 'unavailable', reason: problem, index: head, themes: [], revoked };
     const themes = catalogueEntries(index, app, at, loaded());
     const checkedAt = shown.checkedAt;
-    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes };
-    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes };
+    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes, revoked };
+    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes, revoked };
     // Not checked yet this launch: a copy confirmed within the last interval is as fresh as a check would make it.
     const age = at.getTime() - Date.parse(checkedAt);
-    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes };
+    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes, revoked };
     return {
       state: 'stale',
       checkedAt,
       reason: `This is the copy of the theme catalog saved at ${minute(checkedAt)}. It has not been checked since.`,
       index: head,
-      themes
+      themes,
+      revoked
     };
   }
 

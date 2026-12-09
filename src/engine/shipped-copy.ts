@@ -95,6 +95,27 @@ function bundledAsIs(def: ComponentDefinition): ComponentDefinition | undefined 
   return shipped && sameAs(def, shipped) ? shipped : undefined;
 }
 
+/**
+ * The project's theme definitions that a first-party theme loaded now shipped in another of its releases (#4997): each
+ * exactly as that release shipped it (the hash its theme lock recorded when it was installed), from a first-party theme
+ * loaded now at another version (an update replaced the release it came from), and not exactly a definition of the
+ * release loaded now. Every definition carries its release's version, so even one whose code didn't change between the
+ * releases is one of these. None gets what an exact match grants (copy editing, outlines, clipped pictures, Foundation's
+ * markup rules) until the project's theme update (themeRefresh) brings it onto the release loaded now, which it does
+ * only where themeUpdates finds that safe. A definition the project changed matched no release before, so it is not
+ * one of these.
+ */
+export function otherReleaseDefinitions(state: Pick<ProjectState, 'components' | 'themeLock'>): ComponentDefinition[] {
+  return Object.values(state.components).filter((def) => {
+    const pack = def.provenance?.pack;
+    if (def.kind !== 'code' || def.owner !== 'theme' || !pack) return false;
+    const theme = findTheme(pack);
+    if (theme?.firstParty !== true || def.provenance?.packVersion === theme.version) return false;
+    const lock = Object.hasOwn(state.themeLock.components, def.id) ? state.themeLock.components[def.id] : undefined;
+    return lock?.hash === definitionHash(def) && !bundledAsIs(def);
+  });
+}
+
 /** Whether `def` is exactly a definition a first-party release of Foundation's packs (PACKS) ships, as installing it copies it into a project. */
 export function shippedAsIs(def: ComponentDefinition): boolean {
   const shipped = bundled(def);

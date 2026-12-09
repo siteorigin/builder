@@ -20,12 +20,15 @@ import {
   bundledCopyFields,
   bundledPaint,
   bundledRendering,
+  otherReleaseDefinitions,
   rendersAsShipped,
   shippedAsIs,
   shippedHashes,
   shippedOnceSlots,
   withShippedCode
 } from '@engine/shipped-copy';
+import { themeUpdates } from '@engine/theme-updates';
+import { otherReleaseSections } from '../../src/renderer/src/lib/other-release-sections';
 import { bundledOutline, shippedOutline } from '@generator/shipped-outlines';
 import { documentMarkdown } from '@generator/llms';
 import { loadPackDir, packCode } from '../../src/main/packs/loader';
@@ -310,6 +313,97 @@ describe('two first-party themes that share a component ID (#4984)', () => {
       expect(back[theirs.id]).toBe(theirs);
       // The other release's hash for a definition is no hash of its own.
       expect(withShippedCode(sent, { [ours.id]: hashes[theirs.id], [theirs.id]: hashes[ours.id] })).toBe(sent);
+    });
+  });
+});
+
+describe('a site made with an older release of a first-party theme, once a newer one replaces it (#4997)', () => {
+  /** A marker Studio 1.1.0's Split hero carries: the one section whose code changed between the releases. */
+  const CHANGED = '\n<!-- Studio 1.1.0 -->\n';
+  const release = async (version: string, change?: (c: ComponentDefinition) => ComponentDefinition) =>
+    installed(writeSignedRelease(tmp(), 'studio', version, change).dir);
+
+  it('names every section from the older release, which offers no copy editing or outlines until the theme update brings it onto the newer one', async () => {
+    const older = await release('1.0.0');
+    const newer = await release('1.1.0', (c) => (c.componentId === 'hero.split' ? { ...c, source: `${c.source}${CHANGED}` } : c));
+    const others = listThemes();
+    const site = await withCatalogue([...others, older], () => {
+      const s = siteOn('studio');
+      // Made with the release installed: every section matches it, and none is from another.
+      expect(otherReleaseDefinitions(s)).toEqual([]);
+      expect(Object.keys(grants(s).copyFields).length).toBeGreaterThan(5);
+      return s;
+    });
+    const sections = sectionsOf(site, 'studio');
+    expect(sections.length).toBeGreaterThan(5);
+    await withCatalogue([...others, newer], () => {
+      // Each carries its release's version, so even one whose code didn't change matches the newer release no longer.
+      const stranded = otherReleaseDefinitions(site);
+      expect(stranded.map((d) => d.id).sort()).toEqual(sections.map((d) => d.id).sort());
+      const g = grants(site);
+      expect(g.copyFields).toEqual({});
+      expect(g.outline).toEqual({});
+      expect(g.hashes).toEqual({});
+      // Project health says which of them the theme update brings onto the newer release, and which it can't.
+      const updates = themeUpdates(site);
+      const split = otherReleaseSections(site, updates);
+      expect([...split.updatable, ...split.held].map((d) => d.id).sort()).toEqual(stranded.map((d) => d.id).sort());
+      expect(split.updatable.map((d) => d.id).sort()).toEqual(
+        updates.available
+          .map((u) => u.id)
+          .filter((id) => stranded.some((d) => d.id === id))
+          .sort()
+      );
+      expect(split.updatable.length).toBeGreaterThan(5);
+      for (const held of split.held) expect(held.reason, held.id).toBe(updates.kept.find((k) => k.id === held.id)?.reason);
+      // Brought onto it, they have it all again, and none is left from the older release but those it couldn't update.
+      const refreshed = applyOperations(site, [{ type: 'theme.refresh' }]).state;
+      expect(
+        otherReleaseDefinitions(refreshed)
+          .map((d) => d.id)
+          .sort()
+      ).toEqual(split.held.map((d) => d.id).sort());
+      const after = grants(refreshed);
+      expect(Object.keys(after.copyFields).length).toBeGreaterThan(5);
+      expect(Object.keys(after.outline).length).toBeGreaterThan(3);
+      expect(refreshed.components['studio.hero.split'].source).toContain(CHANGED);
+    });
+  });
+
+  it('leaves out a section the project changed, which matched no release before, and one of a release that isn’t first-party', async () => {
+    const older = await release('1.0.0');
+    const newer = await release('1.1.0');
+    const others = listThemes();
+    const site = await withCatalogue([...others, older], () => siteOn('studio'));
+    const [mine, ...rest] = sectionsOf(site, 'studio');
+    const changed = { ...site, components: { ...site.components, [mine.id]: { ...mine, name: `${mine.name} (mine)` } } };
+    await withCatalogue([...others, newer], () => {
+      const ids = otherReleaseDefinitions(changed).map((d) => d.id);
+      expect(ids).not.toContain(mine.id);
+      expect(ids.sort()).toEqual(rest.map((d) => d.id).sort());
+    });
+    // An unsigned copy of the newer release vouches for nothing, so nothing is said to be lost to it.
+    const { dir } = writeSignedRelease(tmp(), 'studio', '1.1.0');
+    unlinkSync(join(dir, PACK_SIGNATURE));
+    const unsigned = await installed(dir, new Set(packCode(findTheme('foundation')!)));
+    expect(unsigned.firstParty).toBeFalsy();
+    await withCatalogue([...others, unsigned], () => expect(otherReleaseDefinitions(site)).toEqual([]));
+  });
+
+  it('names a section the newer release no longer has as one its update can’t bring over', async () => {
+    const older = await release('1.0.0');
+    const others = listThemes();
+    const site = await withCatalogue([...others, older], () => siteOn('studio'));
+    const gone = sectionsOf(site, 'studio')[0];
+    // Studio 1.1.0 without that one section.
+    const newer = { ...older, version: '1.1.0', components: older.components.filter((c) => c.id !== gone.id) };
+    await withCatalogue([...others, newer], () => {
+      const split = otherReleaseSections(site, themeUpdates(site));
+      expect(split.held.find((h) => h.id === gone.id)).toEqual({
+        id: gone.id,
+        name: gone.name,
+        reason: 'Studio 1.1.0 has no section to update it to.'
+      });
     });
   });
 });

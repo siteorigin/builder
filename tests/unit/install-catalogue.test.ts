@@ -18,7 +18,7 @@ import { PACK_FORMAT } from '@catalogue/pack';
 import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
 import type { MissingThemeOffer, ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
-import { installCatalogueRelease, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
+import { installCatalogueRelease, updateTurn, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
 import { INSTALL_ORIGIN_FILE, loadPackDir, scanPacks, type PackRoot } from '../../src/main/packs/loader';
 import { installMissingTheme, missingThemeOffer } from '../../src/main/packs/missing-theme';
@@ -371,6 +371,40 @@ describe('installing a release from the catalogue', () => {
     const abort = new AbortController();
     abort.abort();
     expect((await install(service, net, want(signed), { loaded, signal: abort.signal })).result).toMatchObject({ canceled: true });
+  });
+
+  it('updates an installed theme only while an older release of it is installed, keeping one as new installed meanwhile (#4997)', async () => {
+    const studio = (version: string, source: 'user' | 'bundled' | 'dev' = 'user') => ({ id: 'studio', name: 'Studio', version, source });
+    const asked = { theme: 'studio', version: '1.0.0' };
+    // Older: the update goes on. Removed while it waited: there is nothing to update, so none is installed in its place.
+    expect(updateTurn([studio('0.9.0')], asked)).toBeNull();
+    expect(updateTurn([], asked)).toEqual({ gone: true });
+    // A development or the repository's release under the ID is none the installer replaces.
+    expect(updateTurn([studio('0.9.0', 'dev')], asked)).toEqual({ gone: true });
+    // The version asked for or a newer one, installed from a file meanwhile: kept, the same version under another digest
+    // included, since a project may pin that one. Versions are ordered as releases are: 1.10.0 is newer than 1.9.0.
+    expect(updateTurn([studio('1.0.0')], asked)).toEqual({ keep: studio('1.0.0') });
+    expect(updateTurn([studio('1.10.0')], { theme: 'studio', version: '1.9.0' })).toEqual({ keep: studio('1.10.0') });
+    expect(updateTurn([studio('1.9.0')], { theme: 'studio', version: '1.10.0' })).toBeNull();
+
+    // As the main process asks it: a release kept is the answer, with nothing fetched and nothing put in place.
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const loaded = (packs: ReturnType<typeof studio>[]) => () => {
+      const turn = updateTurn(packs, asked);
+      return turn && 'keep' in turn ? turn.keep : undefined;
+    };
+    const kept = await install(service, net, want(signed), { loaded: loaded([studio('1.0.0')]) });
+    expect(kept.result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '1.0.0', replaced: null, already: true });
+    expect(server.requests).toEqual([]);
+    expect(readdirSync(kept.themes)).toEqual([]);
+    // An older one installed: downloaded and put in its place.
+    const done = await install(service, net, want(signed), {
+      loaded: loaded([studio('0.9.0')]),
+      install: { installedVersion: () => '0.9.0' }
+    });
+    expect(done.result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '1.0.0', replaced: '0.9.0' });
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.0.0.sopack']);
   });
 
   it('records how each release came, whatever its archive carries, and the record goes with the release (#4989)', async () => {

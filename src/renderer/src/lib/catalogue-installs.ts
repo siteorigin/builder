@@ -1,12 +1,13 @@
 /**
- * Installs from the theme catalogue asked for in App settings › Themes (#4989), kept outside the panel: closing Settings
- * leaves an install running in the main process, and opening Settings again shows how far it has got, or why it failed.
- * Each theme has at most one install under way, under a request ID of its own that its progress and its Cancel name,
- * and the last failure of each is kept until it is dismissed or the theme is installed again. Several themes can be
- * installed at once: the main process puts them in place one after another.
+ * Installs and updates from the theme catalogue asked for in App settings › Themes (#4989, #4997), kept outside the
+ * panel: closing Settings leaves one running in the main process, and opening Settings again shows how far it has got,
+ * or why it failed. Each theme has at most one install or update under way, under a request ID of its own that its
+ * progress and its Cancel name, and the last failure of each is kept until it is dismissed or the theme is installed
+ * again. Several themes can be installed at once: the main process puts them in place one after another.
  *
- * Every install asks for the theme only if it is missing (ThemeInstallRequest.ifMissing): one installed from a file
- * while this one waited its turn is the one kept, with nothing downloaded.
+ * An install asks for the theme only if it is missing (ThemeInstallRequest.ifMissing): one installed from a file while
+ * it waited its turn is the one kept, with nothing downloaded. An update asks to replace an older release
+ * (ThemeInstallRequest.update): one at its version or newer installed meanwhile is kept instead.
  *
  * No React and no store: the caller passes the API, so a test drives it.
  */
@@ -17,6 +18,8 @@ export interface CatalogueInstallRun {
   requestId: string;
   name: string;
   version: string;
+  /** It updates an installed theme (#4997), rather than installing one that isn't. */
+  update: boolean;
   progress: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'> | null;
   /** Cancel was asked for, and the install hasn't answered yet. */
   canceling: boolean;
@@ -27,6 +30,8 @@ export interface CatalogueInstallFailure {
   name: string;
   version: string;
   message: string;
+  /** It was an update of an installed theme (#4997). */
+  update: boolean;
 }
 
 /**
@@ -47,18 +52,19 @@ export interface CatalogueInstallsApi {
   on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
 }
 
-/** A release to install, as the catalogue lists it. */
+/** A release to install, as the catalogue lists it: in place of an older one installed when `update` (#4997). */
 export interface CatalogueInstallChoice {
   theme: string;
   name: string;
   version: string;
   digest: string;
+  update?: boolean;
 }
 
 export interface CatalogueInstalls {
   get(): CatalogueInstallsState;
   subscribe(listener: () => void): () => void;
-  /** Install `choice`, unless the theme has an install under way; resolves with what came of it. */
+  /** Install `choice`, unless the theme has an install or update under way; resolves with what came of it. */
   install(choice: CatalogueInstallChoice): Promise<ThemeInstallResult | null>;
   /** Ask the theme's install under way to stop: it answers canceled until its release goes in place. */
   cancel(theme: string): Promise<void>;
@@ -102,22 +108,31 @@ export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { re
     },
     async install(choice) {
       const { theme, name, version, digest } = choice;
+      const update = choice.update === true;
       if (state.running.has(theme)) return null;
       const id = requestId();
       // Taken before the request goes, so a second press never asks twice, and heard from before it is asked for.
       set({
-        running: new Map(state.running).set(theme, { requestId: id, name, version, progress: null, canceling: false }),
+        running: new Map(state.running).set(theme, { requestId: id, name, version, update, progress: null, canceling: false }),
         failed: without(state.failed, theme)
       });
       off ??= api.on('packs:installProgress', hear);
       let result: ThemeInstallResult;
       try {
-        result = await api.app.installCatalogueTheme({ requestId: id, theme, version, digest, ifMissing: true });
+        result = await api.app.installCatalogueTheme({
+          requestId: id,
+          theme,
+          version,
+          digest,
+          ...(update ? { update: true } : { ifMissing: true })
+        });
       } catch (e) {
-        result = { ok: false, reason: 'failed', message: `${name} could not be installed: ${errorText(e)}` };
+        result = { ok: false, reason: 'failed', message: `${name} could not be ${update ? 'updated' : 'installed'}: ${errorText(e)}` };
       }
       const failed =
-        !result.ok && !('canceled' in result) ? new Map(state.failed).set(theme, { name, version, message: result.message }) : state.failed;
+        !result.ok && !('canceled' in result)
+          ? new Map(state.failed).set(theme, { name, version, update, message: result.message })
+          : state.failed;
       set({ running: without(state.running, theme), failed });
       if (!state.running.size) {
         off?.();
