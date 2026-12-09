@@ -21,7 +21,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContent
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, homedir, release } from 'node:os';
-import { mkdir, open as fsOpen, realpath, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open as fsOpen, realpath, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
@@ -303,7 +303,14 @@ import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
-import type { MissingThemeOffer, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
+import type {
+  CatalogueReleaseInfo,
+  MissingThemeOffer,
+  ThemeInstallProgress,
+  ThemeInstallRequest,
+  ThemeInstallResult
+} from '@catalogue/theme-catalogue';
+import { guestInstallAnswer, installedUnloaded } from '@catalogue/host-themes';
 import { AppClipboard } from './app-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
@@ -466,6 +473,9 @@ async function registerThemes(): Promise<void> {
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
   themeCatalogueService().installedChanged();
+  // A live session's guests are told again which releases the host's sections come from (#4995): a theme the project
+  // mixes sections in from may now be another copy, at the same revision of the project.
+  controller.live.editorChanged();
 }
 
 /** After a theme change was registered: the open project follows a development release an installed one replaced. */
@@ -545,6 +555,13 @@ const offlineFetch: typeof safeFetch = async (url) => ({
   redirected: false
 });
 
+/** That a release is named by a theme ID, a release version and a manifest digest, as the catalogue names one. */
+function checkReleaseNamed({ theme, version, digest }: { theme: unknown; version: unknown; digest: unknown }): void {
+  if (typeof theme !== 'string' || !PACK_ID_RE.test(theme)) throw new Error('A theme ID');
+  if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
+}
+
 /**
  * Install a theme release from the catalogue (#4987), in turn with the other theme changes: downloaded, checked, put in
  * place and registered, telling the editor how far it has got.
@@ -570,13 +587,30 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
       // Canceled while it waited for its turn.
       if (abort.signal.aborted) return canceled;
       const cat = installedCatalogue();
+      const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
+      // A live session's guest is given the very release its host names (#4995), never in place of another it has: asked
+      // here, against the themes as the changes queued before it left them.
+      if (request.guest) {
+        const loaded = cat.packs.find((p) => p.id === theme);
+        // A copy in the theme's folder that did not load is still the person's, and the install would replace it.
+        const unloaded =
+          installedUnloaded(cat.refused, userDir, theme) ||
+          (!loaded &&
+            (await lstat(join(userDir, theme)).then(
+              () => true,
+              () => false
+            )));
+        const answer = guestInstallAnswer(request, loaded, unloaded);
+        if (answer) return answer;
+      }
       return installCatalogueRelease(request, {
         catalogue: themeCatalogueService(),
         fetch: automated ? offlineFetch : safeFetch,
-        userDir: cat.userDir || join(app.getPath('userData'), 'packs'),
+        userDir,
         // The first-party releases' code, also while a development release stands in for its theme (#3781).
         reviewed: shippedPackCode(),
-        install: installGuards(abort.signal),
+        // A guest's install never replaces what is in the theme's folder unless it is the release loaded from there.
+        install: { ...installGuards(abort.signal), keepUnloaded: request.guest === true },
         signal: abort.signal,
         onProgress: tell,
         // A project made from the catalogue (#4991): a release of the theme loaded by this turn is the one it uses.
@@ -1889,11 +1923,28 @@ function registerIpc() {
   handle('app:installCatalogueTheme', (request: ThemeInstallRequest) => {
     const { requestId, theme, version, digest, ifMissing } = request;
     if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
-    if (typeof theme !== 'string' || !PACK_ID_RE.test(theme)) throw new Error('A theme ID');
-    if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
-    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
+    checkReleaseNamed({ theme, version, digest });
     if (ifMissing !== undefined && typeof ifMissing !== 'boolean') throw new Error('Whether only a missing theme is installed');
-    return installFromCatalogue({ requestId, theme, version, digest, ...(ifMissing ? { ifMissing } : {}) });
+    return installFromCatalogue({
+      requestId,
+      theme,
+      version,
+      digest,
+      ...(ifMissing ? { ifMissing } : {}),
+      ...(request.guest === true ? { guest: true } : {})
+    });
+  });
+  // Whether the catalogue can install a release a live session's host names (#4995), and its size: from the index
+  // verified last, once the saved copy has been read, never waiting for the network.
+  handle('app:catalogueThemeRelease', async (want: { theme: string; version: string; digest: string }): Promise<CatalogueReleaseInfo> => {
+    const { theme, version, digest } = want;
+    checkReleaseNamed({ theme, version, digest });
+    const catalogue = themeCatalogueService();
+    await catalogue.ready();
+    const found = catalogue.release({ theme, version, digest });
+    if (!found.ok) return { ok: false, reason: found.code, message: found.reason };
+    // The catalogue's own name for the theme, shown in place of whatever the host called it.
+    return { ok: true, size: found.release.archive.size, ...(found.name ? { name: found.name } : {}) };
   });
   handle('app:cancelCatalogueThemeInstall', (requestId: string) => {
     catalogueInstalls.get(requestId)?.abort.abort();

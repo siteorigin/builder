@@ -102,6 +102,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
 import { RenameOffer } from './RenameOffer';
+import { HostThemeOffers } from './HostThemeOffer';
 import { JoinRequests } from './JoinRequests';
 import { quietFocus, Tooltip } from './Tooltip';
 import type { ShortcutId } from '../lib/shortcut-reference';
@@ -3267,7 +3268,7 @@ let noticesCameFrom: HTMLElement | null = null;
  * a status notice: the key that answered must not then press its Undo or Dismiss.
  */
 export function handOffNoticeFocus(going: HTMLElement) {
-  const next = [...document.querySelectorAll<HTMLElement>('.toasts .toast:is(.held, .rename-offer, .live-request)')]
+  const next = [...document.querySelectorAll<HTMLElement>('.toasts .toast:is(.held, .rename-offer, .live-request, .host-theme)')]
     .filter((t) => t !== going)
     .map((t) => t.querySelector<HTMLElement>('.btn-primary:not(:disabled)') ?? t.querySelector<HTMLElement>('button:not(:disabled)'))
     .find((b): b is HTMLElement => !!b && reachable(b));
@@ -4040,6 +4041,7 @@ export function Toasts() {
       </div>
       <RenameOffer />
       <JoinRequests />
+      <HostThemeOffers />
       {held.length > 0 && (
         <div className="toast-group" role="region" aria-label="Edits not saved yet">
           {held.map((h) => (

@@ -113,7 +113,8 @@ export interface ThemeCatalogue {
 
 /** The release the catalogue may install, or why not: catalogueRelease's answer, or `no-catalog` when there is no index. */
 export type CatalogueReleaseLookup =
-  { ok: true; release: CatalogueRelease } | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
+  | { ok: true; release: CatalogueRelease; /** The theme's name, as the index lists it. */ name?: string }
+  | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
 
 /** The release that repairs a project's missing theme, or why none: releaseForPin's answer, or `no-catalog`. */
 export type PinnedReleaseLookup =
@@ -422,7 +423,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       const none = missing();
       if (none || !shown || !ready) return { ok: false, code: 'no-catalog', reason: none ?? 'The theme catalog has not been read yet.' };
       const found = catalogueRelease(shown.verified.index, want, app, now());
-      return found.ok ? { ok: true, release: found.release } : found;
+      return found.ok ? { ok: true, release: found.release, name: found.theme.name } : found;
     },
     forPin(pin) {
       const none = missing();

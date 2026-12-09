@@ -31,7 +31,7 @@ export interface CatalogueInstallOptions {
   /** The code of the first-party releases (installPackFile's `reviewed`). */
   reviewed: ReadonlySet<string>;
   /** The guards and context the file installer takes, as the caller sets them for every install. */
-  install?: Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>;
+  install?: Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet' | 'keepUnloaded'>;
   /** Cancels the install, up to the moment the release goes in place. */
   signal?: AbortSignal;
   /** Where the install has got to: the download's bytes, at most every PROGRESS_INTERVAL_MS, then the install. */

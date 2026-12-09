@@ -33,7 +33,7 @@ import type { LiveHistoryStep } from '@shared/live/capabilities';
 import { guestStepLabel, type GuestHistoryOffer } from '../project/session-guest-history';
 import type { GuestAccess, HistoryEntry } from '../project/session-types';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
-import { shippedHashes } from '@engine/shipped-copy';
+import { shippedForGuests } from '@engine/shipped-copy';
 import type { LiveGuestEdit } from '../live/host';
 import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
@@ -467,12 +467,17 @@ export class SnapshotFeed {
     const same = !!last && last.state === source.state && last.packs === packs && last.day === day;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
     const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
-    // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
-    const shipped = same ? last.shipped : shippedHashes(source.state);
+    // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184). With the exact
+    // release each comes from, so a guest's app without it can be offered it (#4995).
+    const vouched = same ? { hashes: last.shipped, releases: last.releases } : shippedForGuests(source.state);
+    const { hashes: shipped, releases } = vouched;
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
     const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
-    const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, day, snapshot };
+    const snapshot = liveSnapshot({ ...source, copyEditable, shipped, releases, diagnostics } satisfies LiveSnapshotSource, [
+      s.dir,
+      homedir()
+    ]);
+    this.shared = { ...source, copyEditable, shipped, releases, diagnostics, kept, packs, day, snapshot };
     return snapshot;
   }
 

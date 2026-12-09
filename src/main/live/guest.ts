@@ -49,6 +49,7 @@ import {
   type LiveProjectSnapshot
 } from '@shared/live/snapshot';
 import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live/notes';
+import { readThemeReleases } from '@catalogue/host-themes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
 import { checkRpcRequest } from '@shared/live/capabilities';
@@ -416,6 +417,10 @@ function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   else delete value.diagnostics;
   // The definitions the host vouches are as the app bundles them, by hash (#2184): anything else vouches for none.
   if (!isRecord(value.shipped) || !Object.values(value.shipped).every((hash) => typeof hash === 'string')) delete value.shipped;
+  // The releases those come from (#4995): only with them, and only each one named by a theme ID, version and digest.
+  const releases = value.shipped ? readThemeReleases(value.releases) : undefined;
+  if (releases) value.releases = releases;
+  else delete value.releases;
   const state = value.state;
   if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder))
     return false;

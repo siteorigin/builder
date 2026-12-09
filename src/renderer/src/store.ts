@@ -42,6 +42,7 @@ import type {
   HistoryExpectation
 } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
+import type { HostThemeInstall, HostThemes } from './lib/host-themes';
 import { NO_COMMENT_PINS, type CommentPinsState } from '@shared/comment-pins';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
@@ -965,6 +966,14 @@ export interface State {
    * `revision` is the project revision a page loaded now shows (null when the host has not said).
    */
   remoteReload: { seq: number; revision: number | null };
+  /**
+   * The theme releases the host of the join shown names for its sections (#4995, lib/host-themes.ts), while this guest
+   * reads its project: what the guest's app is offered when it lacks one. `declined` holds the offers answered Not now
+   * in this join, and `problems` why an install of one did not go in, each by release (hostThemeKey).
+   */
+  hostThemes: HostThemes | null;
+  /** The install of a host's theme release under way (#4995), from Install on its offer until it ends, join or none. */
+  hostThemeInstall: HostThemeInstall | null;
   /** The Join live session dialog is open. */
   joinOpen: boolean;
   /** The newest notice there was when a draft last began: no "saved" notice up to it is kept on screen. */
@@ -1333,6 +1342,8 @@ const live = create<State>((set) => ({
   remoteAi: null,
   remoteAiDraft: null,
   remoteReload: { seq: 0, revision: null },
+  hostThemes: null,
+  hostThemeInstall: null,
   joinOpen: false,
   savedRetired: 0,
   definitionMode: null,

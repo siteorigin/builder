@@ -39,6 +39,7 @@ import {
   type AdmittedRemote
 } from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
+import { forgetHostReleases, noteHostReleases } from './host-themes';
 import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
@@ -497,6 +498,8 @@ function unread(entry: Shown, projectName: string): void {
   entry.snapshot = null;
   for (const w of entry.waiters.splice(0)) w.resolve();
   if (open) transport.emit(entry.remote, 'project:closed', undefined);
+  // A viewer edits none of the host's sections, so is offered none of its themes (#4995).
+  noteHostReleases(entry.joinId, null);
   // No dialog about the host's project is left open over its preview.
   setState({ modal: null });
   if (unsent.length) keepUnsent(unsent, 'The host made you a viewer, so this wasn’t sent.', open?.state.site.name ?? projectName);
@@ -508,6 +511,8 @@ function takeLive(entry: Shown, live: LiveProjectSnapshot): void {
   if (entry.live && live.revision < entry.live.revision) return;
   entry.live = live;
   publish(entry, true);
+  // The theme releases the host's sections come from, offered to this app when it lacks one (#4995).
+  noteHostReleases(entry.joinId, live);
   // Edits whose revision the editor now holds are done.
   const done = entry.waiters.filter((w) => w.revision <= live.revision);
   entry.waiters = entry.waiters.filter((w) => w.revision > live.revision);
@@ -649,6 +654,7 @@ function end(ended: { reason: string; message: string } | null, projectName: str
   for (const t of entry.sending) if (unsent.some((u) => sameUnsent(u, t))) entry.keptSending.add(t);
   shown = null;
   entry.unfollow();
+  forgetHostReleases();
   for (const w of entry.waiters.splice(0)) w.resolve();
   if (entry.snapshot) transport.emit(entry.remote, 'project:closed', undefined);
   // Never shown, so never closed as a project: nothing it held may keep the next editor from taking input.

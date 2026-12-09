@@ -1414,6 +1414,32 @@ describe('what the review found (#766)', () => {
     for (const i of unreadable.keys()) expect(at(21 + i)).not.toHaveProperty('shipped');
   });
 
+  it('takes the releases the host names for those sections only with them, each by ID, version and digest (#4995)', async () => {
+    const g = guest();
+    await inRoom(g);
+    const shipped = { 'studio.hero.split': 'sha256:abc' };
+    const studio = { version: '1.0.0', digest: 'a'.repeat(64), name: 'Studio' };
+    const sent: Array<Record<string, unknown>> = [
+      { shipped, releases: { studio, 'Not an ID': studio, bad: { ...studio, digest: 'abc' } } },
+      // Without the hashes they name nothing.
+      { releases: { studio } },
+      { shipped, releases: [studio] },
+      { shipped, releases: { bad: { ...studio, version: 'one' } } },
+      // Hashes that are not hashes vouch for nothing, so name nothing either.
+      { shipped: { 'studio.hero.split': 7 }, releases: { studio } }
+    ];
+    for (const [i, extra] of sent.entries())
+      g.socket().receive({
+        type: 'rpc:event',
+        event: 'project:changed',
+        payload: { kind: 'snapshot', snapshot: { ...snapshotAt(40 + i), ...extra } }
+      });
+    await until(() => g.changed.some((c) => c.snapshot.revision === 40 + sent.length - 1), 'the snapshots');
+    const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
+    expect(at(40).releases).toEqual({ studio });
+    for (const revision of [41, 42, 43, 44]) expect(at(revision)).not.toHaveProperty('releases');
+  });
+
   it('ends a join whose access ran out while its connection was down', async () => {
     const g = guest();
     await inRoom(g);

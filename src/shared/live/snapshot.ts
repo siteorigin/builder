@@ -39,6 +39,13 @@ export interface LiveProjectSnapshot {
    */
   shipped?: Record<string, string>;
   /**
+   * By theme ID, the exact first-party release each of those definitions comes from (engine/shipped-copy.ts
+   * shippedReleases, #4995): the host's own theme's and any theme's whose sections the project mixes in. A guest's app
+   * that has not that very release is told, and offered it from the theme catalogue; another release of the theme,
+   * even a newer one, is not it. Sent with `shipped` and only with it.
+   */
+  releases?: Record<string, LiveThemeRelease>;
+  /**
    * What Project health finds wrong with these documents, as the host works it out (#1797): guests are never sent the
    * code that some of it reads, so they could not work it out themselves. Absent when the snapshot would not fit with
    * them, even in parts (MAX_SNAPSHOT_BYTES).
@@ -65,6 +72,13 @@ export type LiveProjectState = Omit<
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
 };
+
+/** A theme release as the host names it to its guests (LiveProjectSnapshot.releases): its version, the SHA-256 of its `pack.json`, and its name to show. */
+export interface LiveThemeRelease {
+  version: string;
+  digest: string;
+  name: string;
+}
 
 /** What the preview is doing, without its address (a port on the host's computer) or its messages. */
 export interface LiveRuntimeStatus {
@@ -121,6 +135,8 @@ export interface LiveSnapshotSource {
   copyEditable: Record<string, string[]>;
   /** The definitions exactly as the app bundles them, by the hash of each (LiveProjectSnapshot.shipped). */
   shipped: Record<string, string>;
+  /** The releases those definitions come from, by theme ID (LiveProjectSnapshot.releases); none when absent. */
+  releases?: Record<string, LiveThemeRelease>;
   /** What Project health finds wrong with `state`'s documents: none of the host's disk checks, nor its file conflicts. */
   diagnostics: readonly Diagnostic[];
 }
@@ -266,14 +282,19 @@ export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSn
 
 /**
  * Smaller snapshots to send in turn when the whole one would not fit, even in parts: without the findings, then without
- * the sections the host vouches for too (#2184), which leaves a copy editor's words in them to the host alone, but the
- * documents shared.
+ * the releases the host names (#4995), then without the sections the host vouches for too (#2184), which leaves a copy
+ * editor's words in them to the host alone, but the documents shared.
  */
 export function smallerSnapshots(snapshot: LiveProjectSnapshot): LiveProjectSnapshot[] {
   const out: LiveProjectSnapshot[] = [];
   if (snapshot.diagnostics) out.push(withoutDiagnostics(snapshot));
-  if (snapshot.shipped) {
-    const { shipped: _shipped, ...rest } = withoutDiagnostics(snapshot);
+  // The releases first (#4995): a guest that has them keeps the sections' code, though one without is not told.
+  if (snapshot.releases && snapshot.shipped) {
+    const { releases: _releases, ...rest } = withoutDiagnostics(snapshot);
+    out.push(rest);
+  }
+  if (snapshot.shipped || snapshot.releases) {
+    const { shipped: _shipped, releases: _releases, ...rest } = withoutDiagnostics(snapshot);
     out.push(rest);
   }
   return out;
@@ -392,6 +413,10 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
     // Named as the documents are, and hashes of what the app bundles, never of the author's own code.
     shipped: pattern ? (scrub(source.shipped, pattern) as Record<string, string>) : source.shipped,
+    // The releases those come from, named as the themes loaded here name them; left out when there are none.
+    ...(source.releases && Object.keys(source.releases).length
+      ? { releases: pattern ? (scrub(source.releases, pattern) as Record<string, LiveThemeRelease>) : source.releases }
+      : {}),
     // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
     diagnostics: shareFindings(source.diagnostics, hostPaths)
   };
