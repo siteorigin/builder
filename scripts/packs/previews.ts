@@ -547,30 +547,37 @@ interface CaptureMeasure {
   pageHeight: number;
 }
 
+const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
 /**
- * A capture as it is kept in the cache: one file, what was measured of it on its first line and its WebP after it,
- * written whole (writeWhole), so a capture is never found with a measure that is not its own.
+ * A capture as it is kept in the cache: one file, what was measured of it and its WebP's SHA-256 on its first line and
+ * the WebP after it, written whole (writeWhole), so a capture is never found with a measure that is not its own.
  */
 function captureCacheFile(webp: Buffer, measure: CaptureMeasure): Buffer {
-  return Buffer.concat([Buffer.from(`${JSON.stringify({ height: measure.height, pageHeight: measure.pageHeight })}\n`), webp]);
+  const line = JSON.stringify({ height: measure.height, pageHeight: measure.pageHeight, sha256: sha256Of(webp) });
+  return Buffer.concat([Buffer.from(`${line}\n`), webp]);
 }
 
-/** A capture found in the cache (captureCacheFile), or null when there is none or what is there is not one. */
-function cachedCapture(file: string): { webp: Buffer; measured: CaptureMeasure } | null {
+/**
+ * A capture found in the cache (captureCacheFile), or null when there is none, or what is there is not one whole, or
+ * is not one `screen` may have (drawn under other limits): it is drawn again.
+ */
+function cachedCapture(file: string, screen: { maxHeight: number; maxBytes: number }): { webp: Buffer; measured: CaptureMeasure } | null {
   try {
     const bytes = readFileSync(file);
     const line = bytes.indexOf(10);
-    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure;
+    if (line <= 0) return null;
+    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure & { sha256?: unknown };
     const webp = bytes.subarray(line + 1);
     const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
     const ok =
-      line > 0 &&
       whole(measured.height) &&
       whole(measured.pageHeight) &&
       measured.height <= measured.pageHeight &&
-      webp.subarray(0, 4).toString('latin1') === 'RIFF' &&
-      webp.subarray(8, 12).toString('latin1') === 'WEBP';
-    return ok ? { webp, measured } : null;
+      measured.height <= screen.maxHeight &&
+      webp.length <= screen.maxBytes &&
+      measured.sha256 === sha256Of(webp);
+    return ok ? { webp, measured: { height: measured.height, pageHeight: measured.pageHeight } } : null;
   } catch {
     return null;
   }
@@ -908,7 +915,7 @@ export async function renderKitPictures(
   // Only the pictures not found in the cache are drawn.
   const missing = docs.flatMap((d) => {
     const cover = d.cover && !existsSync(d.cover.cached) ? d.cover : undefined;
-    const capture = d.capture && !cachedCapture(d.capture.cached) ? d.capture : undefined;
+    const capture = d.capture && !cachedCapture(d.capture.cached, CAPTURE_VIEWPORTS[d.viewport]) ? d.capture : undefined;
     return cover || capture ? [{ ...d, cover, capture }] : [];
   });
   const what: [string, string] = opts.captures ? ['site kit picture', 'site kit pictures'] : ['site kit cover', 'site kit covers'];
@@ -988,7 +995,7 @@ export async function renderKitPictures(
       const own = new Map<string, Buffer>();
       for (const d of docs.filter((x) => x.kit === kit)) {
         const shot = d.capture!;
-        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached);
+        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached, CAPTURE_VIEWPORTS[d.viewport]);
         if (!found) {
           problems.push(failed.get(shot.file) ?? `${coverName(d)} was not captured.`);
           continue;
@@ -1060,7 +1067,7 @@ export function writeCaptures(dir: string, captures: RenderedCaptures, release: 
     const bytes = captures.bytes.get(c.file);
     if (!bytes) throw new Error(`${release.id}: the capture ${c.file} has no picture to write.`);
     writeWhole(join(dir, c.file), bytes);
-    return { ...c, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { ...c, size: bytes.length, sha256: sha256Of(bytes) };
   });
   const index = { theme: release.id, version: release.version, digest: release.digest, captures: listed };
   writeWhole(join(dir, CAPTURES_INDEX), Buffer.from(`${JSON.stringify(index, null, 2)}\n`));

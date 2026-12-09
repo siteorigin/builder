@@ -457,8 +457,23 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const kept = readdirSync(cache).filter((f) => f.endsWith('.capture'));
     expect(kept.length).toBe(list.length);
     for (const damage of [
-      (bytes: Buffer) => bytes.subarray(0, bytes.indexOf(10) + 1),
-      (bytes: Buffer) => Buffer.concat([Buffer.from('{"height":9000,"pageHeight":5000}\n'), bytes.subarray(bytes.indexOf(10) + 1)])
+      // Cut short after its header and the start of its WebP.
+      (bytes: Buffer) => bytes.subarray(0, bytes.indexOf(10) + 13),
+      // Its measure taller than its page, or than a capture may be, with its WebP's own digest.
+      (bytes: Buffer) => {
+        const head = JSON.parse(bytes.subarray(0, bytes.indexOf(10)).toString()) as { sha256: string };
+        return Buffer.concat([
+          Buffer.from(`{"height":9000,"pageHeight":5000,"sha256":"${head.sha256}"}\n`),
+          bytes.subarray(bytes.indexOf(10) + 1)
+        ]);
+      },
+      (bytes: Buffer) => {
+        const head = JSON.parse(bytes.subarray(0, bytes.indexOf(10)).toString()) as { sha256: string };
+        return Buffer.concat([
+          Buffer.from(`{"height":20000,"pageHeight":20000,"sha256":"${head.sha256}"}\n`),
+          bytes.subarray(bytes.indexOf(10) + 1)
+        ]);
+      }
     ]) {
       writeFileSync(join(cache, kept[0]), damage(readFileSync(join(cache, kept[0]))));
       const redrawn = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
