@@ -255,7 +255,7 @@ function tableSchema(description?: string): JsonSchema {
     type: 'object',
     ...(description
       ? {
-          description: `${description}. Column names, then one row per entry with one text per column, in column order; a cell is one line that may hold **bold**, *italic* and [label](/route/) links. A row { heading } is a group heading over the rows below it, up to the next one (a region, a year). Replaces the whole table; align a column (end for prices and times) with instance.editTable alignColumn.`
+          description: `${description}. Column names, then one row per entry with one text per column, in column order; a cell is one line that may hold **bold**, *italic* and [label](/route/) links. A row { heading } heads the rows below it. Replaces the whole table; align a column (end for prices and times) with instance.editTable alignColumn.`
         }
       : {}),
     properties: {

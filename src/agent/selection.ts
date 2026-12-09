@@ -165,7 +165,7 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
   edit_selected_list: 'Change one item of a list in the selected element: update, insert, remove or move it.',
   edit_selected_table:
-    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename or align a column, insert, remove or move a row or column, or make a row a group heading over the rows below it (setRowKind, value heading) or an ordinary row again (value row). Other cells stay where they are.',
+    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename or align a column, insert, remove or move a row or column, or make a row a group heading (setRowKind). Other cells stay where they are.',
   style_selected_element: STYLE_DESCRIPTION_HEAD + STYLE_DESCRIPTION_TAIL,
   request_wider_scope: 'Ask the user for permission to change more than the selected element, when the request cannot be done inside it.'
 };
@@ -657,7 +657,7 @@ export function selectionTools(
             type: 'string',
             maxLength: TABLE_LIMITS.cellSource,
             description:
-              "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures). setRowKind: heading (a group heading over the rows below it, up to the next heading; the row needs words in at most one cell) or row (an ordinary row again)."
+              "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures). setRowKind: heading (a group heading over the rows below it; words in one cell at most) or row."
           },
           cells: {
             type: 'array',

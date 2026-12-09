@@ -321,7 +321,10 @@ describe('agent instructions match the tool definitions (#815)', () => {
       // The runtime Table, its import and its props.
       '<Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class)',
       // The stored shape, with its links as stored, and the shape the component receives.
-      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }',
+      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] }, "groupColumnId"? }] }',
+      // A group heading, stored and in the short form (#5043).
+      '{ "heading": "North" } for a group heading',
+      "groupColumnId marking a group heading with its words in that column's cell",
       'col_ or row_ then up to 32 lowercase letters or digits',
       'spans { text, strong?, em?, link? } with links { type, target }',
       'each link { href, newTab?, rel?, download? } or dropped',
