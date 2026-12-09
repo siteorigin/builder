@@ -578,7 +578,9 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
         reviewed: shippedPackCode(),
         install: installGuards(abort.signal),
         signal: abort.signal,
-        onProgress: tell
+        onProgress: tell,
+        // A project made from the catalogue (#4991): a release of the theme loaded by this turn is the one it uses.
+        ...(request.ifMissing ? { loaded: (id: string) => installedCatalogue().packs.find((p) => p.id === id) } : {})
       });
     });
     // Canceled before its turn, it answers at once: the turn, when it comes, does nothing.
@@ -1842,6 +1844,12 @@ function registerIpc() {
   handle('app:catalogue', () => installedCatalogue());
   // The themes the catalogue offers (#4985), from the index verified last: never waits for the network.
   handle('app:themeCatalogue', () => themeCatalogueService().view());
+  // Checked again now (#4991): a picker's Try again. Joins a check under way, and fetches nothing in a launch that can't.
+  handle('app:checkThemeCatalogue', async () => {
+    const service = themeCatalogueService();
+    await service.check();
+    return service.view();
+  });
   // A cover the catalogue offers, by its digest (#5062): the editor never fetches one itself.
   handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
@@ -1877,12 +1885,13 @@ function registerIpc() {
   // The theme catalogue (#4987): install the release a person chose, or a project pins, with its progress as
   // `packs:installProgress`, and cancel one.
   handle('app:installCatalogueTheme', (request: ThemeInstallRequest) => {
-    const { requestId, theme, version, digest } = request;
+    const { requestId, theme, version, digest, ifMissing } = request;
     if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
     if (typeof theme !== 'string' || !PACK_ID_RE.test(theme)) throw new Error('A theme ID');
     if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
     if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
-    return installFromCatalogue({ requestId, theme, version, digest });
+    if (ifMissing !== undefined && typeof ifMissing !== 'boolean') throw new Error('Whether only a missing theme is installed');
+    return installFromCatalogue({ requestId, theme, version, digest, ...(ifMissing ? { ifMissing } : {}) });
   });
   handle('app:cancelCatalogueThemeInstall', (requestId: string) => {
     catalogueInstalls.get(requestId)?.abort.abort();
@@ -2104,7 +2113,7 @@ function registerIpc() {
   });
   handle('projects:create', (opts) => controller.create(opts));
   handle('projects:checkCreateDestination', (name, parentDir, source) => controller.checkCreateDestination(name, parentDir, source));
-  handle('projects:cancelCreate', () => controller.cancelCreate());
+  handle('projects:cancelCreate', (attempt?: string) => controller.cancelCreate(attempt));
   handle('projects:websiteTools', (hold) => controller.websiteTools(hold));
   handle('projects:releaseWebsiteTools', (hold) => controller.releaseWebsiteTools(hold));
   // The missing recent entry a chosen project may take over (#217): a folder path, or nothing.

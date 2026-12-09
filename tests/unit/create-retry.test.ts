@@ -457,6 +457,33 @@ describe('New project after Cancel', () => {
     expect(readdirSync(parent)).toEqual([]);
   });
 
+  it('cancels only the creation a Cancel names by its attempt, and a Cancel for one that has ended cancels nothing (#4991)', async () => {
+    const { c, parent } = setup();
+    // Each waits once it holds its lock, until it is let go on.
+    const waiting = new Map<string, () => void>();
+    settings.atTrust = (d) => new Promise<void>((resolve) => waiting.set(d.endsWith('first-light') ? 'first' : 'second', resolve));
+    const first = c.create({ ...opts(parent), name: 'First Light', attempt: 'a-first' });
+    await vi.waitFor(() => expect(waiting.has('first')).toBe(true), { timeout: 5000 });
+    const second = c.create({ ...opts(parent), attempt: 'a-second' });
+    await vi.waitFor(() => expect(waiting.has('second')).toBe(true), { timeout: 5000 });
+    // The first is named: the second, begun later and so the one an unnamed Cancel means, goes on.
+    c.cancelCreate('a-first');
+    // One never begun cancels nothing.
+    c.cancelCreate('a-never');
+    waiting.get('first')!();
+    expect(await first).toEqual({ ok: false, message: 'Canceled.' });
+    waiting.get('second')!();
+    expect(await second).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(readdirSync(parent)).toEqual(['meadow-studio']);
+    // Ended, its attempt names nothing: a late Cancel for it never reaches a creation begun since.
+    settings.atTrust = (d) => new Promise<void>((resolve) => waiting.set(d.endsWith('third-way') ? 'third' : 'other', resolve));
+    const third = c.create({ ...opts(parent), name: 'Third Way', attempt: 'a-third' });
+    await vi.waitFor(() => expect(waiting.has('third')).toBe(true), { timeout: 5000 });
+    c.cancelCreate('a-second');
+    waiting.get('third')!();
+    expect(await third).toEqual({ ok: true, workspaceKey: expect.any(String) });
+  });
+
   for (const starter of ['business', 'blank'] as const) {
     it(`opens the project and sets its tools up when Cancel lands as the switch to it is made, too late to stop it (${starter} starter)`, async () => {
       const { c, parent } = setup();
@@ -477,6 +504,25 @@ describe('New project after Cancel', () => {
       expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     });
   }
+});
+
+describe('a redesigned copy (#4991)', () => {
+  it('is made from the opening it was asked for in, and refused once another opening is the one open', async () => {
+    const { c, parent } = setup();
+    const made = await c.create({ ...opts(parent), name: 'Old Site', starter: 'blank' });
+    expect(made).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    const from = c.session!.dir;
+    // Asked for in an opening that has since closed (another project opened while its theme downloaded): nothing is made.
+    const stale = await c.create({ ...opts(parent), name: 'New Look', redesign: true, redesignOpening: 'an-earlier-opening' });
+    expect(stale).toEqual({ ok: false, message: 'The project to redesign is no longer open. Open it again, then redesign it.' });
+    expect(readdirSync(parent).sort()).toEqual(['old-site']);
+    expect(c.session!.dir).toBe(from);
+    // Asked for in the opening that is open, it is made, and the project it came from stays as it was.
+    const copy = await c.create({ ...opts(parent), name: 'New Look', redesign: true, redesignOpening: made.workspaceKey });
+    expect(copy).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(c.session!.dir).toBe(join(parent, 'new-look'));
+    expect(existsSync(join(from, 'siteorigin.project.json'))).toBe(true);
+  });
 });
 
 describe('New project whose editor opens before its website tools are set up (#3830)', () => {

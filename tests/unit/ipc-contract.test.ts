@@ -212,6 +212,18 @@ describe('the IPC contract', () => {
     expect(refusal('project:missingTheme', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     expect(checkIpcArgs('project:missingTheme', ['w1', true])).toEqual(['w1', true]);
     expect(refusal('project:missingTheme', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });
+    // A project made from the catalogue installs its theme only when it is missing (#4991), and names the creation its
+    // Cancel means; a redesign names the opening it was asked for in.
+    expect(checkIpcArgs('app:installCatalogueTheme', [{ ...install, ifMissing: true }])).toEqual([{ ...install, ifMissing: true }]);
+    expect(refusal('app:installCatalogueTheme', [{ ...install, ifMissing: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(checkIpcArgs('app:checkThemeCatalogue', [])).toEqual([]);
+    expect(refusal('app:checkThemeCatalogue', ['now'])).toMatchObject({ issues: [{ index: 0, expects: 'left out' }] });
+    expect(checkIpcArgs('projects:cancelCreate', [])).toEqual([]);
+    expect(checkIpcArgs('projects:cancelCreate', ['attempt-1'])).toEqual(['attempt-1']);
+    expect(refusal('projects:cancelCreate', [1])).toMatchObject({ issues: [{ index: 0 }] });
+    const redesign = { name: 'Copy', parentDir: '/p', starter: 'blank', sampleImages: false, redesign: true, redesignOpening: 'w1' };
+    expect(checkIpcArgs('projects:create', [redesign])).toEqual([redesign]);
+    expect(refusal('projects:create', [{ ...redesign, redesignOpening: 7 }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({

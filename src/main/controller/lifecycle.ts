@@ -830,6 +830,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     optionalText(o.attempt) &&
     optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean') &&
+    optionalText(o.redesignOpening) &&
     (o.wordpressStart === undefined ||
       (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
@@ -950,6 +951,9 @@ export class ProjectLifecycle {
   private leasings = new Map<string, Promise<void>>();
 
   private createAbort: AbortController | null = null;
+
+  /** The new projects being made by the attempt each create call named, so a Cancel can name the one it means (#4991). */
+  private createAttempts = new Map<string, AbortController>();
 
   /**
    * The New project form's hold on the website tools set up while it is open (websiteTools, #4393): its id, and what
@@ -1206,6 +1210,8 @@ export class ProjectLifecycle {
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
     const abort = new AbortController();
     this.createAbort = abort;
+    const attempt = opts.attempt;
+    if (attempt) this.createAttempts.set(attempt, abort);
     let looked!: () => void;
     const looking = new Promise<void>((r) => (looked = r));
     abort.signal.addEventListener('abort', () => looked(), { once: true });
@@ -1223,6 +1229,7 @@ export class ProjectLifecycle {
       looked();
       this.creations.delete(run);
       if (this.createAbort === abort) this.createAbort = null;
+      if (attempt && this.createAttempts.get(attempt) === abort) this.createAttempts.delete(attempt);
     }
   }
 
@@ -1300,7 +1307,10 @@ export class ProjectLifecycle {
         message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`
       };
     const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
-    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens.
+    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. Asked for in
+    // an opening that has since closed (another project opened while its theme downloaded), it makes nothing.
+    if (opts.redesign && this.context.session && opts.redesignOpening !== undefined && opts.redesignOpening !== this.workspaceKey)
+      return { ok: false, message: 'The project to redesign is no longer open. Open it again, then redesign it.' };
     const redesignFrom = opts.redesign
       ? this.context.session
         ? { state: structuredClone(this.context.session.state), dir: this.context.session.dir }
@@ -1684,8 +1694,13 @@ export class ProjectLifecycle {
     }
   }
 
-  cancelCreate() {
-    this.createAbort?.abort();
+  /**
+   * Cancel the new project being made: the one `attempt` named (#4991), or without one, the latest begun. An attempt
+   * that has ended, or was never begun, cancels nothing, so a late Cancel never reaches another dialog's creation.
+   */
+  cancelCreate(attempt?: string) {
+    if (attempt === undefined) this.createAbort?.abort();
+    else this.createAttempts.get(attempt)?.abort();
   }
 
   /**

@@ -1,0 +1,285 @@
+/**
+ * Making a project from a theme that may not be installed yet (#4991): the flow New project's gallery (#4988) and Site
+ * styles' theme picker (#4992) call. A theme the catalogue offers is installed first (BuilderApi.app.installCatalogueTheme,
+ * #4987), then the project is made from it (projects.create), as one flow whose steps and download progress the dialog
+ * shows, and whose Cancel stops whichever step is under way. A theme already installed is made from at once, with no
+ * network. A redesign (Site styles) is the same flow, from the project open when it was asked for.
+ *
+ * What a picker offers comes from projectThemeChoices: the themes installed, and while the catalogue is fresh, those it
+ * offers, with what to say when it can't be reached.
+ *
+ * No React and no store: the caller passes the API, so a test drives it. useProjectThemes (project-themes.ts) is the
+ * pickers' hook over it.
+ */
+import { findTheme } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
+import type {
+  ThemeCatalogueEntry,
+  ThemeCatalogueRelease,
+  ThemeCatalogueView,
+  ThemeInstallFailure,
+  ThemeInstallProgress,
+  ThemeInstallResult
+} from '@catalogue/theme-catalogue';
+import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
+
+/** A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install. */
+export type ProjectThemeChoice =
+  { kind: 'installed'; theme: ThemePack } | { kind: 'catalogue'; theme: ThemeCatalogueEntry; release: ThemeCatalogueRelease };
+
+/**
+ * What a picker says about the themes it offers:
+ * - `online`: the catalogue is fresh, and every theme it offers can be chosen;
+ * - `offline`: the catalogue can't be used now, so only the installed themes can be chosen, and more are online;
+ * - `no-theme`: no theme is installed and the catalogue can't be used now, so one has to be downloaded first (or
+ *   installed from a file, which still works).
+ * `reason` says why the catalogue can't be used, `canRetry` whether Try again can fetch it, and `checking` whether a
+ * check is under way now.
+ */
+export type ProjectThemeNotice =
+  { kind: 'online' } | { kind: 'offline' | 'no-theme'; message: string; reason: string; canRetry: boolean; checking: boolean };
+
+export interface ProjectThemeChoices {
+  /** The themes installed, in the order they load, then those the catalogue offers, in its order. */
+  choices: ProjectThemeChoice[];
+  notice: ProjectThemeNotice;
+}
+
+/** Why the catalogue can't be used now, when its view gives no reason of its own. */
+const NOT_CHECKED = 'The theme catalog has not been checked yet.';
+
+/**
+ * The themes a project can be made from now. An installed theme is made from as it is installed, its own kits and
+ * styles, also when the catalogue has a newer release of it. A theme that isn't installed can be chosen only from a
+ * fresh catalogue, with its newest release: a saved copy (stale), an expired one or none means the catalogue can't be
+ * reached now, and a download would fail. Development fixtures make no project, so they are never offered.
+ */
+export function projectThemeChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): ProjectThemeChoices {
+  const own = installed.filter((t) => !t.devOnly);
+  const choices: ProjectThemeChoice[] = own.map((theme) => ({ kind: 'installed', theme }));
+  if (view.state === 'fresh') {
+    const have = new Set(installed.map((t) => t.id));
+    for (const entry of view.themes) {
+      const release = entry.releases[0];
+      if (release && !have.has(entry.id)) choices.push({ kind: 'catalogue', theme: entry, release });
+    }
+    return { choices, notice: { kind: 'online' } };
+  }
+  const reason = view.reason || NOT_CHECKED;
+  const canRetry = view.canCheck;
+  const notice: ProjectThemeNotice = own.length
+    ? {
+        kind: 'offline',
+        message: canRetry
+          ? 'More themes are available online. Connect to the internet, then try again to see them.'
+          : 'More themes are available online.',
+        reason,
+        canRetry,
+        checking
+      }
+    : {
+        kind: 'no-theme',
+        message: canRetry
+          ? 'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.'
+          : 'A theme has to be downloaded before you can make a site. Install a theme from a file to start.',
+        reason,
+        canRetry,
+        checking
+      };
+  return { choices, notice };
+}
+
+/** What the flow makes: the chosen theme, and the project as the dialog asks for it. */
+export interface CatalogueProjectRequest {
+  theme: ProjectThemeChoice;
+  /** The project: its name and folder, its site kit (`starter`) and style variation, its sample pictures and so on. */
+  project: Omit<CreateProjectOptions, 'themeId' | 'attempt' | 'redesign' | 'redesignOpening'>;
+  /** A redesigned copy of the open project (Site styles): the opening it was asked for in (its snapshot's workspaceKey). */
+  redesign?: { opening: string };
+}
+
+/** Where the flow has got to: the theme's install (queued, downloading with bytes, installing), then the project's own steps. */
+export type CatalogueProjectStep = { step: 'theme'; progress: ThemeInstallProgress } | { step: 'project'; progress: ProgressEvent };
+
+/** The theme this flow installed: still installed whatever came of the project after it. */
+export interface InstalledTheme {
+  id: string;
+  name: string;
+  version: string;
+}
+
+/**
+ * What came of the flow, and at which step it stopped:
+ * - made: `workspaceKey` names the new project's opening;
+ * - `step: 'theme'`: no project was begun; the theme was not installed (`reason` says why), or the choice was not one its
+ *   release can make (`choice`), or it was canceled before it went in place;
+ * - `step: 'project'`: the theme is there (`installed` when this flow installed it, which stays), and the project was
+ *   refused, failed or was canceled, as projects.create answered: `message` is its own (none: the author chose to keep
+ *   editing the project open). Canceled, nothing of the project is left.
+ */
+export type CatalogueProjectResult =
+  | { ok: true; workspaceKey?: string; installed: InstalledTheme | null }
+  | { ok: false; step: 'theme'; canceled?: true; reason?: ThemeInstallFailure | 'choice'; message: string }
+  | { ok: false; step: 'project'; canceled?: true; message?: string; installed: InstalledTheme | null };
+
+/** What the flow needs of the API. */
+export interface CatalogueProjectApi {
+  app: {
+    installCatalogueTheme(request: {
+      requestId: string;
+      theme: string;
+      version: string;
+      digest: string;
+      ifMissing?: boolean;
+    }): Promise<ThemeInstallResult>;
+    cancelCatalogueThemeInstall(requestId: string): Promise<void>;
+  };
+  projects: {
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    cancelCreate(attempt?: string): Promise<void>;
+  };
+  on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
+  on(channel: 'create:progress', cb: (progress: ProgressEvent) => void): () => void;
+}
+
+export interface CatalogueProjectOptions {
+  /** Cancel: stops the step under way. A theme that went in place before it stays installed; no project is left. */
+  signal?: AbortSignal;
+  /** Each step's progress, as it comes: only this flow's own. */
+  onStep?: (step: CatalogueProjectStep) => void;
+  /** Asking to stop the step under way failed: it goes on, and the dialog says so (Cancel may be pressed again). */
+  onCancelFailed?: (error: unknown) => void;
+  /** Whether a theme is installed now: the editor's loaded themes unless given. */
+  installed?: (id: string) => boolean;
+  /** The name the install and the creation go by in their progress and their Cancel: a new one unless given. */
+  id?: string;
+}
+
+const CANCELED = 'Canceled.';
+const newId = () => `catalogue-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** Why a theme's release can't make the project asked for, or null: a kit or style variation it doesn't offer. */
+function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: string, variation: string | null | undefined): string | null {
+  const { siteKits, styleVariations } = release.offers;
+  if (starter !== 'blank' && starter !== 'showcase' && !siteKits.some((k) => k.id === starter))
+    return `${name} ${release.version} has no site kit "${starter}". Choose another kit.`;
+  if (typeof variation === 'string' && !styleVariations.some((v) => v.id === variation))
+    return `${name} ${release.version} has no style "${variation}". Choose another style.`;
+  return null;
+}
+
+/**
+ * Make a project from `request.theme`, installing it first when it isn't installed. Each step listens for its own
+ * progress only while it runs, and Cancel reaches only the step under way: the install (which a release already in
+ * place survives), the moment between the steps, or the creation, named by its attempt so no other dialog's is touched.
+ */
+export async function createFromCatalogue(
+  api: CatalogueProjectApi,
+  request: CatalogueProjectRequest,
+  options: CatalogueProjectOptions = {}
+): Promise<CatalogueProjectResult> {
+  const { signal, onStep, onCancelFailed } = options;
+  const isInstalled = options.installed ?? ((id: string) => !!findTheme(id));
+  const id = options.id ?? newId();
+  const { theme: choice, project, redesign } = request;
+  const themeId = choice.theme.id;
+  // Installed by now (from a file, another flow, or a moment ago), it is made from as it is: nothing is downloaded.
+  const install = choice.kind === 'catalogue' && !isInstalled(themeId) ? choice : null;
+  if (install) {
+    const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);
+    if (problem) return { ok: false, step: 'theme', reason: 'choice', message: problem };
+  }
+  if (signal?.aborted) return install ? { ok: false, step: 'theme', canceled: true, message: CANCELED } : canceledBefore(null);
+
+  let installed: InstalledTheme | null = null;
+  if (install) {
+    const r = await during(
+      signal,
+      () => api.app.cancelCatalogueThemeInstall(id),
+      onCancelFailed,
+      api.on('packs:installProgress', (progress) => {
+        if (progress.requestId === id) onStep?.({ step: 'theme', progress });
+      }),
+      () =>
+        api.app.installCatalogueTheme({
+          requestId: id,
+          theme: themeId,
+          version: install.release.version,
+          digest: install.release.digest,
+          // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
+          ifMissing: true
+        })
+    ).catch((e: unknown): ThemeInstallResult => ({
+      ok: false,
+      reason: 'failed',
+      message: `The theme could not be installed: ${errorText(e)}`
+    }));
+    if (!r.ok) {
+      if ('canceled' in r) return { ok: false, step: 'theme', canceled: true, message: r.message || CANCELED };
+      return { ok: false, step: 'theme', reason: r.reason, message: r.message };
+    }
+    if (!r.already) installed = { id: r.id, name: r.name, version: r.version };
+  }
+  // Canceled once the theme was in place, before the project was begun: the theme stays, and nothing else is made.
+  if (signal?.aborted) return canceledBefore(installed);
+
+  const r = await during(
+    signal,
+    () => api.projects.cancelCreate(id),
+    onCancelFailed,
+    api.on('create:progress', (progress) => {
+      if (progress.attempt === id) onStep?.({ step: 'project', progress });
+    }),
+    () =>
+      api.projects.create({
+        ...project,
+        themeId,
+        ...(redesign ? { redesign: true, redesignOpening: redesign.opening } : {}),
+        attempt: id
+      })
+  ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
+  if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
+  return {
+    ok: false,
+    step: 'project',
+    ...(signal?.aborted ? { canceled: true as const } : {}),
+    ...(r.message !== undefined ? { message: r.message } : {}),
+    installed
+  };
+}
+
+const canceledBefore = (installed: InstalledTheme | null): CatalogueProjectResult => ({
+  ok: false,
+  step: 'project',
+  canceled: true,
+  message: CANCELED,
+  installed
+});
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Run one step: its progress listener (already subscribed, so nothing it says is missed) and Cancel's route to it last
+ * as long as it does, and no longer. A Cancel pressed while it runs asks it to stop, and the step's own answer says
+ * what came of that: a step that had got too far to stop still answers as done.
+ */
+async function during<T>(
+  signal: AbortSignal | undefined,
+  stop: () => Promise<void>,
+  onCancelFailed: ((error: unknown) => void) | undefined,
+  off: () => void,
+  run: () => Promise<T>
+): Promise<T> {
+  const cancel = () => {
+    void Promise.resolve()
+      .then(stop)
+      .catch((e: unknown) => onCancelFailed?.(e));
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    return await run();
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    off();
+  }
+}

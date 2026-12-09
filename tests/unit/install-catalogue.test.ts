@@ -346,6 +346,26 @@ describe('installing a release from the catalogue', () => {
     expect(readdirSync(held.themes)).toEqual([]);
   });
 
+  it('installs only a missing theme when asked to: one loaded by its turn is the one used, with nothing fetched (#4991)', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    // Installed from a file while this install waited for its turn: that release stays, whatever the catalogue has.
+    const loaded = (id: string) => (id === 'studio' ? { id: 'studio', name: 'Studio', version: '2.0.0' } : undefined);
+    const there = await install(service, net, want(signed), { loaded, install: { installedVersion: () => '2.0.0' } });
+    expect(there.result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '2.0.0', replaced: null, already: true });
+    expect(server.requests).toEqual([]);
+    expect(there.progress).toEqual([]);
+    expect(readdirSync(there.themes)).toEqual([]);
+    // Missing still, it is installed as any other.
+    const missing = await install(service, net, want(signed), { loaded: () => undefined });
+    expect(missing.result).toEqual({ ok: true, id: 'studio', name: 'Studio', version: '1.0.0', replaced: null });
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.0.0.sopack']);
+    // Canceled first, it answers so, whether or not the theme is there.
+    const abort = new AbortController();
+    abort.abort();
+    expect((await install(service, net, want(signed), { loaded, signal: abort.signal })).result).toMatchObject({ canceled: true });
+  });
+
   it('says why when the catalogue can’t install it: not in the index, or no index at all', async () => {
     const { service } = await catalogueOf(index([record(signed)]));
     const { net, server } = await archives({});
