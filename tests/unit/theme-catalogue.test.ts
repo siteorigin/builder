@@ -687,6 +687,93 @@ describe('the saved copy', () => {
   });
 });
 
+describe('a project whose theme is missing here (#4993)', () => {
+  const pin = { id: 'aurora', version: '1.0.0', digest: digestOf('a'), installed: null };
+  const offer = (version: string, digest: string, instead: string | null = null) => ({
+    state: 'offer',
+    theme: 'aurora',
+    name: 'Aurora',
+    version,
+    digest,
+    size: 2048,
+    pinned: '1.0.0',
+    installed: null,
+    instead
+  });
+
+  it('offers the exact release the project pins, archived or not, with its name and size', async () => {
+    const i = index();
+    i.themes[0].releases[0].status = 'archived';
+    const { net } = await publish(i);
+    const { service } = catalogue({ fetch: net.fetch });
+    // Asked with `check`, a launch that has not reached the catalogue yet checks it first.
+    expect(await service.pinned(pin, { check: true })).toEqual(offer('1.0.0', digestOf('a')));
+    expect(service.release({ theme: 'aurora', version: '1.0.0', digest: digestOf('a') })).toMatchObject({ ok: true });
+  });
+
+  it('offers the newest compatible release in place of one that is gone, and says why', async () => {
+    const i = index();
+    i.themes[0].releases.shift();
+    const { net } = await publish(i);
+    const { service } = catalogue({ fetch: net.fetch });
+    expect(await service.pinned(pin, { check: true })).toEqual(
+      offer('1.1.0', digestOf('b'), 'The theme catalogue has no release 1.0.0 of "aurora".')
+    );
+  });
+
+  it('says why a revoked pin can’t be fetched and what to do, offline too, and offers a newer release when online', async () => {
+    const revoked = [{ theme: 'aurora', version: '1.0.0', digest: digestOf('a'), reason: 'It leaks form submissions.' }];
+    const only = index({ revoked });
+    only.themes[0].releases.pop();
+    const { net } = await publish(only);
+    const online = catalogue({ fetch: net.fetch });
+    const refused = await online.service.pinned(pin, { check: true });
+    expect(refused).toMatchObject({ state: 'refused', reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. It can't be downloaded/) });
+    // The copy saved while online still says so offline: no network could change that.
+    const saved = online.store.record;
+    const offline = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(saved) });
+    expect(await offline.service.pinned(pin, { check: true })).toEqual(refused);
+    // With a newer release to take, it is offered in the pinned one's place.
+    const { net: withNewer } = await publish(index({ revoked }));
+    const newer = catalogue({ fetch: withNewer.fetch });
+    expect(await newer.service.pinned(pin, { check: true })).toEqual(
+      offer('1.1.0', digestOf('b'), 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.')
+    );
+  });
+
+  it('offers nothing offline, from a saved copy either, and the offer once the catalogue can be reached', async () => {
+    const saved = await savedAfter(index(), '"v1"', new Date(NOW.getTime() - 60_000).toISOString());
+    const { service } = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(saved) });
+    const offline = { state: 'offline', reason: 'It can be downloaded from the theme catalog once this computer is online.' };
+    expect(await service.pinned(pin, { check: true })).toEqual(offline);
+    // Asked again without a check (the catalogue's own change), it says the same without fetching.
+    expect(await service.pinned(pin)).toEqual(offline);
+    // No saved copy at all: offline as well.
+    const first = catalogue({ fetch: testNetwork().fetch });
+    expect(await first.service.pinned(pin, { check: true })).toEqual(offline);
+    // Back online, a check that reaches it offers the release.
+    const { net } = await publish(index());
+    const back = catalogue({ fetch: net.fetch, store: memoryCatalogueStore(saved) });
+    expect(await back.service.pinned(pin, { check: true })).toEqual(offer('1.0.0', digestOf('a')));
+  });
+
+  it('says why when the catalogue answers but has nothing to offer, and nothing for a launch with no catalogue', async () => {
+    const { net, published } = await publish(index());
+    published.status = 503;
+    const { service } = catalogue({ fetch: net.fetch });
+    expect(await service.pinned(pin, { check: true })).toEqual({
+      state: 'unavailable',
+      reason: expect.stringMatching(/Its server answered 503/)
+    });
+    const none = catalogue({ fetch: net.fetch, source: { kind: 'off', reason: 'None here.' } });
+    expect(await none.service.pinned(pin, { check: true })).toEqual({ state: 'unavailable', reason: null });
+    // An expired catalogue installs nothing, not even a newer release.
+    const { net: stale } = await publish(index({ issuedAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-15T00:00:00Z' }));
+    const expired = catalogue({ fetch: stale.fetch });
+    expect(await expired.service.pinned(pin, { check: true })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/out of date/) });
+  });
+});
+
 describe('the schedule', () => {
   it('checks once launch has settled, then again after each check, one at a time', async () => {
     const { net, server } = await publish(index());

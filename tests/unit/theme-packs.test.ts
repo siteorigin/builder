@@ -18,7 +18,8 @@ import {
   listThemes,
   registerPacks,
   themeLockEntry,
-  themePinProblem
+  themePinProblem,
+  themeRepairPin
 } from '@catalogue/index';
 import { createStarterState, starterProblem } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
@@ -496,6 +497,39 @@ describe('pinning an installed pack', () => {
       })
     ).toMatch(/which is not a release version/);
     await restorePacks();
+  });
+
+  it('names the release a catalogue install would repair a project with, only where an install can (#4993)', async () => {
+    const pinned = (lock: { id: string; version: string; digest?: string }, themeId = lock.id) =>
+      themeRepairPin({ site: { themeId }, themeLock: { theme: lock } });
+    const pin = { id: 'studio', version: '1.0.0', digest: 'd1' };
+    try {
+      await restorePacks();
+      // Not installed: the release it pins.
+      expect(pinned(pin)).toEqual({ ...pin, installed: null });
+      // An older release, or another copy of the same version, installed instead.
+      withInstalled('d0', { version: '0.9.0' });
+      expect(pinned(pin)).toEqual({ ...pin, installed: '0.9.0' });
+      withInstalled('d2');
+      expect(pinned(pin)).toEqual({ ...pin, installed: '1.0.0' });
+      // The release it pins, or a newer one: nothing to repair.
+      withInstalled('d1');
+      expect(pinned(pin)).toBeNull();
+      expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: pin } })).toBeNull();
+      withInstalled('d3', { version: '1.1.0' });
+      expect(pinned(pin)).toBeNull();
+      await restorePacks();
+      // A lock with no digest or no release version: no installed release would ever be used for it.
+      expect(pinned({ id: 'studio', version: '1.0.0' })).toBeNull();
+      expect(pinned({ ...pin, version: '1.02.0' })).toBeNull();
+      // A lock for another theme than the site's.
+      expect(pinned(pin, 'aurora')).toBeNull();
+      // A theme the app ships under that ID is another design: installing would not replace it.
+      const foundation = findTheme('foundation')!;
+      expect(pinned({ id: 'foundation', version: foundation.version, digest: 'other' })).toBeNull();
+    } finally {
+      await restorePacks();
+    }
   });
 
   it('opens a project whose theme is not installed read-only', async () => {

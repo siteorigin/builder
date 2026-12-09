@@ -80,6 +80,9 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
+const { findTheme, listThemes, registerPacks } = await import('@catalogue/index');
+const { themeHolds } = await import('../../src/main/packs/theme-holds');
+const { restorePacks } = await import('./fixtures/packs');
 
 type Tree = Record<string, { kind: string; size: number; mtimeMs: number; hash?: string; link?: string }>;
 
@@ -505,6 +508,79 @@ describe('a takeover at the last moment', () => {
     expect(r.message).toMatch(/took over/);
     expect(readFileSync(zip, 'utf8')).toBe('the previous export');
     expect(readdirSync(out)).toEqual(['source.zip']);
+  });
+});
+
+describe('a project whose theme is missing here (#4993)', () => {
+  /** Pin the project to the committed Foundation's exact release, then take Foundation away, as on a computer without it. */
+  function withoutItsTheme(dir: string) {
+    const foundation = findTheme('foundation')!;
+    const path = join(dir, 'siteorigin/theme-lock.json');
+    const lock = JSON.parse(readFileSync(path, 'utf8'));
+    writeFileSync(path, JSON.stringify({ ...lock, theme: { ...lock.theme, digest: foundation.digest } }, null, 2));
+    registerPacks(listThemes().filter((p) => p.id !== 'foundation'));
+    return foundation;
+  }
+  afterEach(() => restorePacks());
+
+  it('opens read-only with its pin to offer, and reopens for editing once the release is installed, with no restart', async () => {
+    const dir = await makeProject();
+    const foundation = withoutItsTheme(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toMatchObject({ canUnlock: false, missingTheme: true });
+    expect(c.snapshot()?.readOnly).toMatchObject({ missingTheme: true, reason: expect.stringMatching(/which is not installed/) });
+    const opening = c.snapshot()!.workspaceKey;
+    expect(c.missingThemePin(opening)).toEqual({
+      state: 'pin',
+      pin: { id: 'foundation', version: foundation.version, digest: foundation.digest, installed: null }
+    });
+    // Only for the opening asked about.
+    expect(c.missingThemePin('another-opening')).toEqual({ state: 'none' });
+    // Still missing: reopening says why, and leaves the project as it is.
+    expect(await c.reopenForTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/which is not installed/) });
+    expect(c.snapshot()?.workspaceKey).toBe(opening);
+    // Installed now (the catalogue's install registers it): the project reopens, checked again, for editing.
+    await restorePacks();
+    expect(c.missingThemePin(opening)).toEqual({ state: 'installed' });
+    expect(await c.reopenForTheme(opening)).toMatchObject({ ok: true });
+    expect(c.session?.readOnly).toBeNull();
+    const reopened = c.snapshot()!;
+    expect(reopened.readOnly ?? null).toBeNull();
+    expect(reopened.workspaceKey).not.toBe(opening);
+    // The opening it replaced reopens nothing, and has nothing to offer.
+    expect(await c.reopenForTheme(opening)).toMatchObject({ ok: false });
+    expect(c.missingThemePin(opening)).toEqual({ state: 'none' });
+    expect(c.missingThemePin(reopened.workspaceKey)).toEqual({ state: 'none' });
+  });
+
+  it('reopens nothing when the opening it was asked for ended while it waited for the themes', async () => {
+    const dir = await makeProject();
+    withoutItsTheme(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    await restorePacks();
+    // A theme change under way holds every opening, this reopening included.
+    let finish!: () => void;
+    const change = themeHolds.change(() => new Promise<void>((resolve) => (finish = resolve)));
+    await until(() => !!finish, 'the theme change');
+    const reopening = c.reopenForTheme(opening);
+    await c.close();
+    finish();
+    await change;
+    expect(await reopening).toMatchObject({ ok: false, message: expect.stringMatching(/no longer open read-only/) });
+    expect(c.session).toBeNull();
+  });
+
+  it('keeps today’s read-only opening for a theme an install would not repair', async () => {
+    const dir = await makeProject();
+    makeThemeUnavailable(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toMatchObject({ canUnlock: false });
+    expect(c.session?.readOnly?.missingTheme).toBeUndefined();
+    expect(c.missingThemePin(c.snapshot()!.workspaceKey)).toEqual({ state: 'none' });
   });
 });
 
