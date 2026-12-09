@@ -1076,7 +1076,7 @@ const FIELD_KINDS: Record<BindField, GraphNode['kind'][] | null> = {
   text: ['text'],
   image: ['image'],
   fallbackAlt: ['image'],
-  link: ['link', 'element'],
+  link: ['link', 'element', 'text'],
   label: ['link'],
   appearance: ['link'],
   icon: ['icon', 'link'],
@@ -1115,7 +1115,9 @@ function literalFor(field: BindField, node: GraphNode, schema: PropSchema | unde
       return schema?.type === 'image' ? clone(d) : { assetId: null, alt: '' };
     case 'link':
       // A card without a destination is just its container.
-      if (node.kind === 'element') return schema?.type === 'link' && (d as { type?: string })?.type !== 'none' ? clone(d) : undefined;
+      // So are a text's words: plain words.
+      if (node.kind === 'element' || node.kind === 'text')
+        return schema?.type === 'link' && (d as { type?: string })?.type !== 'none' ? clone(d) : undefined;
       return schema?.type === 'link' ? clone(d) : { type: 'none', target: '' };
     case 'ariaLabel':
       return typeof d === 'string' && d.trim() ? d : undefined;
@@ -1201,6 +1203,8 @@ function entrySetBinding(
   const field = op.field as BindField;
   const kinds = FIELD_KINDS[field];
   if (kinds && !kinds.includes(node.kind)) fail(`${describeNode(node)} has no "${field}" to bind.`);
+  if (field === 'link' && node.kind === 'text' && node.rich)
+    fail(`${describeNode(node)} is rich text, which links its words span by span. Only plain text leads somewhere as a whole.`);
   if (!ENTRY_CONTENT_FIELDS.has(field))
     fail(
       `A layout's ${field === 'list' ? 'repeats' : field === 'variant' ? 'section variants' : `${field}s`} are the same for every entry; only content can show an entry's fields.`
@@ -1315,6 +1319,8 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
   const field = op.field as BindField;
   const kinds = FIELD_KINDS[field];
   if (kinds && !kinds.includes(node.kind)) fail(`${describeNode(node)} has no "${field}" to bind.`);
+  if (field === 'link' && node.kind === 'text' && node.rich)
+    fail(`${describeNode(node)} is rich text, which links its words span by span. Only plain text leads somewhere as a whole.`);
   const condition = field === 'when' || field === 'unless';
   if (op.eq !== undefined && op.ne !== undefined) fail('A condition compares with "eq" or "ne", not both.');
   if ((op.eq !== undefined || op.ne !== undefined) && (!condition || op.binding === null))

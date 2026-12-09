@@ -701,6 +701,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         if (n.appearDelay !== undefined && !isRichHeading(n.text))
           refuse('only rich text that is one heading takes an entrance to delay; other rich text is body text.');
         if (s.datetime !== undefined) refuse('rich text cannot state a date; only plain text can.');
+        if (s.link !== undefined) refuse('rich text links its words span by span; only plain text leads somewhere as a whole.');
         return n;
       }
       if (s.tag !== undefined) n.tag = (bound(s.tag) ? clone(s.tag) : tagged(n, s.tag, refuse)) as TextNode['tag'];
@@ -723,6 +724,11 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         else if (d.trim() && !isDateFieldValue(d.trim(), true))
           refuse('a date is written YYYY-MM-DD, or YYYY-MM-DDTHH:MM with a time of day.');
         else if (d.trim()) n.datetime = d.trim();
+      }
+      if (s.link !== undefined) {
+        const l = link(s.link);
+        // Words with no destination are plain words.
+        if (isBinding(l) || l.type !== 'none') n.link = l;
       }
       return n;
     }

@@ -2345,7 +2345,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       const labels = !node.anchor && parent && labellingHeading(ctx, parent)?.id === node.id;
       const idAttr = labels ? ` id={${headingIdExpr(ctx, node)}}` : anchorAttr(ctx, node);
       const attrs = `class=${classExpr(ctx, node)}${idAttr}${stateElementAttrs(ctx, node)}${ids}`;
-      const content = timeContent(ctx, node, val);
+      const content = linkedContent(ctx, node, timeContent(ctx, node, val));
       return perTag(ctx, tagChoices(ctx, node), (tag) => `${pad(ctx)}<${tag} ${attrs}>${content}</${tag}>`);
     }
     case 'image': {
@@ -2629,6 +2629,20 @@ function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: stri
   useImport(ctx, '{ isDate }', `${RUNTIME_DIR}/util.js`);
   const expr = bindExpr(ctx, dt);
   return `{#if isDate(${expr})}<time datetime={${expr}}>{${val}}</time>{:else}{${val}}{/if}`;
+}
+
+/**
+ * A plain text's words as one link inside its own tag, while it has a destination (`<h2><a>…</a></h2>`, an entry's
+ * linked title): the Link helper's inline form, a bare anchor the theme's heading link styles reach, which renders the
+ * words alone wherever the destination resolves to nowhere (a row whose entry has no page).
+ */
+function linkedContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, content: string): string {
+  const l = node.link;
+  if (l === undefined || l === null || node.rich) return content;
+  if (!isBinding(l) && (l as LinkValue).type === 'none') return content;
+  useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);
+  const link = isBinding(l) ? bindExpr(ctx, l) : js(resolveLink(l as LinkValue, ctx.rctx));
+  return `<SoLink link={${link}} inline>${content}</SoLink>`;
 }
 
 /**

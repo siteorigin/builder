@@ -968,6 +968,13 @@ export interface TextNode extends NodeBase {
    * this as its machine-readable `datetime`, while it is set.
    */
   datetime?: Bindable<string>;
+  /**
+   * Plain text only: where its words lead (a collection layout's entry title, `{ $item: 'entryLink' }`). The words
+   * render as one link inside the text's own tag, so a heading stays a heading at the level its tag sets
+   * (`<h2><a>…</a></h2>`); while the destination resolves to nowhere they render as plain words. Rich text links its
+   * words span by span instead.
+   */
+  link?: Bindable<LinkValue>;
 }
 export interface ImageNode extends NodeBase {
   kind: 'image';
