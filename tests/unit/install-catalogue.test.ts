@@ -16,10 +16,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT } from '@catalogue/pack';
 import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
-import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
+import type { MissingThemeOffer, ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { installCatalogueRelease, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
 import { loadPackDir } from '../../src/main/packs/loader';
+import { installMissingTheme, missingThemeOffer } from '../../src/main/packs/missing-theme';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { createThemeCatalogue, type ThemeCatalogue } from '../../src/main/packs/theme-catalogue';
 import { memoryCatalogueStore } from '../../src/main/packs/theme-catalogue-cache';
@@ -496,5 +497,154 @@ describe('keeping project openings and theme changes apart', () => {
     finish();
     await under;
     expect(queuedRan).toBe(false);
+  });
+});
+
+describe('downloading a project’s missing theme (#4993)', () => {
+  /** Studio 1.1.0 as SiteOrigin signs it: the newer release a pin to 1.0.0 accepts. */
+  let newer: Archive;
+  beforeAll(async () => {
+    newer = await archiveOf(writeSignedRelease(tmp(), 'studio', '1.1.0').dir);
+  }, 120_000);
+
+  const OPENING = 'opening-1';
+  /** A project open read-only for want of Studio, pinned to 1.0.0 as `signed`. */
+  const project = (digest = signed.digest) => ({
+    opening: OPENING,
+    state: { site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest } } },
+    readOnly: { themeMissing: true as const }
+  });
+
+  /** Offer, download and reopen as the main process does, through the real catalogue and installer. */
+  async function repair(
+    catalogue: ThemeCatalogue,
+    net: TestNetwork,
+    pick?: (offer: MissingThemeOffer) => { version: string; digest: string }
+  ) {
+    const themes = tmp();
+    const reopened: string[] = [];
+    const offer = () => missingThemeOffer(project(), catalogue, new Set());
+    const shown = offer();
+    const chosen = shown?.state === 'download' ? (pick ?? ((o) => o as { version: string; digest: string }))(shown) : null;
+    const result = await installMissingTheme(
+      { opening: OPENING, requestId: 'r1', version: chosen?.version ?? '1.0.0', digest: chosen?.digest ?? signed.digest },
+      {
+        current: project,
+        offer,
+        install: (request) => installCatalogueRelease(request, { catalogue, fetch: net.fetch, userDir: themes, reviewed: new Set() }),
+        reopen: async (opening) => (reopened.push(opening), { ok: true })
+      }
+    );
+    return { shown, result, reopened, themes };
+  }
+
+  it('fetches the exact release the project pins, archived or not, and reopens the project', async () => {
+    const { service } = await catalogueOf(index([record(signed, '1.0.0', { status: 'archived' }), record(newer, '1.1.0')]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes, '/studio/1.1.0.sopack': newer.bytes });
+    const { shown, result, reopened, themes } = await repair(service, net);
+    expect(shown).toEqual({
+      state: 'download',
+      theme: 'studio',
+      name: 'Studio',
+      pinned: '1.0.0',
+      version: '1.0.0',
+      digest: signed.digest,
+      size: signed.bytes.length,
+      exact: true
+    });
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.0.0.sopack']);
+    expect(result).toEqual({ ok: true });
+    expect(reopened).toEqual([OPENING]);
+    const { pack } = await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' });
+    expect(pack).toMatchObject({ version: '1.0.0', digest: signed.digest });
+  });
+
+  it('falls back to the newest release the pin accepts once the exact one is gone, and says why', async () => {
+    const { service } = await catalogueOf(index([record(newer, '1.1.0')]));
+    const { net, server } = await archives({ '/studio/1.1.0.sopack': newer.bytes });
+    const { shown, result, reopened } = await repair(service, net);
+    expect(shown).toMatchObject({
+      state: 'download',
+      version: '1.1.0',
+      digest: newer.digest,
+      exact: false,
+      instead: 'The theme catalogue has no release 1.0.0 of "studio".'
+    });
+    expect(server.requests.map((r) => r.url)).toEqual(['/studio/1.1.0.sopack']);
+    expect(result).toEqual({ ok: true });
+    expect(reopened).toEqual([OPENING]);
+  });
+
+  it('downloads nothing for a revoked pin with nothing newer, and says why and what to do instead', async () => {
+    const revoked = [{ theme: 'studio', version: '1.0.0', digest: signed.digest, reason: 'It leaks form submissions.' }];
+    const { service } = await catalogueOf(index([record(signed)], { revoked }));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const { shown, result, reopened } = await repair(service, net);
+    const reason =
+      'SiteOrigin withdrew Studio 1.0.0: It leaks form submissions. The theme catalogue has no newer release of Studio: open the project where Studio is installed and switch it to another theme to edit it here.';
+    expect(shown).toEqual({ state: 'unavailable', theme: 'studio', pinned: '1.0.0', reason });
+    expect(result).toEqual({ ok: false, message: reason });
+    expect(server.requests).toEqual([]);
+    expect(reopened).toEqual([]);
+  });
+
+  it('offline, leaves the project read-only and says the theme can be downloaded once online', async () => {
+    // No index saved, and the catalogue's server can't be reached.
+    const offline = createThemeCatalogue({
+      source: { kind: 'remote', url: INDEX_URL },
+      fetch: async (url) => ({
+        ok: false,
+        code: 'network',
+        message: 'The network is unreachable.',
+        host: new URL(url).hostname,
+        redirected: false
+      }),
+      store: memoryCatalogueStore(),
+      app: APP,
+      loaded: () => ({ packs: [], committed: new Set() }),
+      keys: () => ({ [CATALOGUE_KEY_ID]: catalogueKeys.publicKey }),
+      now: () => NOW,
+      setTimeout: () => null,
+      clearTimeout: () => undefined
+    });
+    await offline.check();
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const { shown, result, reopened } = await repair(offline, net);
+    expect(shown).toMatchObject({
+      state: 'offline',
+      pinned: '1.0.0',
+      reason: expect.stringMatching(/The theme can be downloaded from the theme catalog once SiteOrigin Builder is online\.$/)
+    });
+    expect(result).toMatchObject({ ok: false });
+    expect(server.requests).toEqual([]);
+    expect(reopened).toEqual([]);
+  });
+
+  it('downloads nothing when the offer changed since it was shown, or the project was closed', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const changed = await repair(service, net, () => ({ version: '1.1.0', digest: newer.digest }));
+    expect(changed.result).toMatchObject({ ok: false, changed: true });
+    const closed = await installMissingTheme(
+      { opening: 'another', requestId: 'r2', version: '1.0.0', digest: signed.digest },
+      {
+        current: project,
+        offer: () => missingThemeOffer(project(), service, new Set()),
+        install: () => Promise.reject(new Error('Not downloaded')),
+        reopen: () => Promise.reject(new Error('Not reopened'))
+      }
+    );
+    expect(closed).toEqual({ ok: false, message: 'The project was closed, so nothing was downloaded.' });
+    expect(server.requests).toEqual([]);
+  });
+
+  it('offers nothing for a pin with no digest, a theme the app ships, or a project not open for want of it', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const p = project();
+    expect(
+      missingThemeOffer({ ...p, state: { ...p.state, themeLock: { theme: { id: 'studio', version: '1.0.0' } } } }, service, new Set())
+    ).toBeNull();
+    expect(missingThemeOffer(p, service, new Set(['studio']))).toBeNull();
+    expect(missingThemeOffer({ ...p, readOnly: null }, service, new Set())).toBeNull();
   });
 });

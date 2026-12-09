@@ -680,7 +680,9 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     expect(pick(i)).toMatchObject({
       ok: false,
       code: 'withdrawn',
-      reason: expect.stringContaining('No newer release of Aurora runs in this version of SiteOrigin Builder either: update SiteOrigin Builder')
+      reason: expect.stringContaining(
+        'No newer release of Aurora runs in this version of SiteOrigin Builder either: update SiteOrigin Builder'
+      )
     });
   });
 

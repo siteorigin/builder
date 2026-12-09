@@ -80,6 +80,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
+const { listThemes, registerPacks } = await import('@catalogue/index');
 
 type Tree = Record<string, { kind: string; size: number; mtimeMs: number; hash?: string; link?: string }>;
 
@@ -302,6 +303,55 @@ describe('a project that cannot be generated or read', () => {
     // A theme that is not here is learnt only under the lock, so the project's own folder is written to and its lock
     // let go again: every file and folder in it is as it was, that folder's times aside.
     expect(snapshotTree(dir)).toEqual({ ...before, '.siteorigin': expect.objectContaining({ kind: 'dir' }) });
+  });
+
+  it('reopens to edit once the theme it was open read-only for is installed, and only that opening (#4993)', async () => {
+    const dir = await makeProject();
+    makeThemeUnavailable(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly?.themeMissing).toBe(true);
+    const opening = c.missingThemeProject()!.opening;
+    // Its pin is not met yet: it is checked again, and stays read-only.
+    expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/built-in theme with that ID/) });
+    expect(await c.reopenWithTheme('another opening')).toEqual({ ok: false, message: 'The project was closed, so it was not reopened.' });
+    const was = c.session;
+    // The release it pins is registered now, as a download from the catalogue leaves it.
+    const themes = listThemes();
+    const themeId = was!.state.site.themeId;
+    const digest = was!.state.themeLock!.theme!.digest!;
+    registerPacks(themes.map((p) => (p.id === themeId ? { ...p, digest } : p)));
+    try {
+      expect(await c.reopenWithTheme(opening)).toEqual({ ok: true });
+      expect(c.session).not.toBe(was);
+      expect(c.session?.readOnly).toBeNull();
+      expect(c.missingThemeProject()?.opening).not.toBe(opening);
+      // Asked again for the opening that has gone, nothing more is reopened.
+      const now = c.session;
+      expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false });
+      expect(c.session).toBe(now);
+    } finally {
+      registerPacks(themes);
+    }
+  });
+
+  it('does not reopen a project closed while its reopening waited (#4993)', async () => {
+    const dir = await makeProject();
+    makeThemeUnavailable(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.missingThemeProject()!.opening;
+    const themes = listThemes();
+    const was = c.session!;
+    registerPacks(themes.map((p) => (p.id === was.state.site.themeId ? { ...p, digest: was.state.themeLock!.theme!.digest } : p)));
+    try {
+      const reopening = c.reopenWithTheme(opening);
+      await c.close();
+      expect(await reopening).toEqual({ ok: false, message: 'The project was closed, so it was not reopened.' });
+      expect(c.session).toBeNull();
+    } finally {
+      registerPacks(themes);
+    }
   });
 
   it('fails to open, writing nothing, when a broken page sorts before a newer one', async () => {

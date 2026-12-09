@@ -117,8 +117,7 @@ export type CatalogueReleaseLookup =
 
 /** The release that repairs a project's missing theme, or why none: releaseForPin's answer, or `no-catalog`. */
 export type PinnedReleaseLookup =
-  | Exclude<ReturnType<typeof releaseForPin>, { ok: false }>
-  | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
+  Exclude<ReturnType<typeof releaseForPin>, { ok: false }> | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
 
 /** The index shown: the last one accepted, with where and when it was fetched. */
 interface Shown {

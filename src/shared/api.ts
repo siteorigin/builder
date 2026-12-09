@@ -5054,7 +5054,10 @@ export interface BuilderApi {
      * its pin checked again. `packs:installProgress` says how far the download has got under `requestId`, and
      * `app.cancelCatalogueThemeInstall(requestId)` cancels it.
      */
-    installMissingTheme(opening: string, request: { requestId: string; version: string; digest: string }): Promise<MissingThemeInstallResult>;
+    installMissingTheme(
+      opening: string,
+      request: { requestId: string; version: string; digest: string }
+    ): Promise<MissingThemeInstallResult>;
     /**
      * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
      * workspaceKey): ProjectManifest.editingMode, saved outside History.

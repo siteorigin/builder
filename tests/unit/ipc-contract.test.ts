@@ -207,7 +207,7 @@ describe('the IPC contract', () => {
     // Downloading a project's missing theme names the opening, then the request and the release it was offered (#4993).
     const missing = { requestId: 'r1', version: '1.0.0', digest: 'a'.repeat(64) };
     expect(checkIpcArgs('project:installMissingTheme', ['w1', missing])).toEqual(['w1', missing]);
-    expect(refusal('project:installMissingTheme', [missing])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:installMissingTheme', [missing])).toMatchObject({ issues: [{ index: 0 }, { index: 1, got: 'left out' }] });
     expect(refusal('project:installMissingTheme', ['w1', { ...missing, digest: 1 }])).toMatchObject({ issues: [{ index: 1 }] });
     expect(refusal('project:missingTheme', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });

@@ -2264,7 +2264,9 @@ export class ProjectLifecycle {
               : `${e.message} It is open read-only.`,
             canUnlock: locked,
             lockToken: locked ? e.owner.token : undefined,
-            ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.`, themeMissing: true as const } : {})
+            ...(e instanceof ThemeUnavailableError
+              ? { preview: `${e.message} The preview needs it too.`, themeMissing: true as const }
+              : {})
           });
         } catch (again) {
           // Behind another app's lock, a damaged file is what really stops the project opening.

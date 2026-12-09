@@ -87,7 +87,11 @@ export async function installMissingTheme(
   if (!offer) return { ok: false, message: 'This project’s theme can’t be downloaded from the theme catalog.' };
   if (offer.state !== 'download') return { ok: false, message: offer.reason };
   if (offer.version !== request.version || offer.digest !== request.digest)
-    return { ok: false, changed: true, message: 'The theme catalog changed since this was shown. Check what it offers now, then download it.' };
+    return {
+      ok: false,
+      changed: true,
+      message: 'The theme catalog changed since this was shown. Check what it offers now, then download it.'
+    };
   const done = await opts.install({ requestId: request.requestId, theme: offer.theme, version: offer.version, digest: offer.digest });
   if (!done.ok) return 'canceled' in done ? { ok: false, canceled: true, message: done.message } : { ok: false, message: done.message };
   return reopen(request.opening, `${done.name} ${done.version}`, opts);
