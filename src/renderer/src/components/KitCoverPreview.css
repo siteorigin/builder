@@ -57,7 +57,7 @@
     inset-block-end: 8px;
     max-width: calc(100% - 16px);
     padding: 3px 8px 3px 4px;
-    border-radius: 999px;
+    border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--raised) 92%, transparent);
     box-shadow: var(--shadow-sm);
   }
@@ -77,18 +77,19 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A style's colours as a small palette: separate squared chips, each edged in the text colour at 28% so white and
+     black keep their shape on either appearance; never overlapping circles or a joined strip, which read as a switch's
+     knob on its track (tokens.css). */
   .kit-swatches {
     display: inline-flex;
     flex: none;
+    gap: 2px;
   }
   .kit-swatches i {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
-  }
-  .kit-swatches i + i {
-    margin-inline-start: -4px;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent);
   }
 
   /* Inspected: the pages by title, then the chosen one on a desktop and a phone, side by side at one height. */
@@ -196,11 +197,45 @@
     display: block;
     inline-size: min(100cqi, 100cqb * var(--shot-w) / var(--shot-h));
   }
-  /* A whole page scrolls in its pane, at its own width or the pane's when that is narrower. */
+  /* A whole page scrolls in a screen of its own: the page at its own width (or the pane's room, when that is narrower)
+     with its scrollbar always drawn in a gutter beside it, even where the system hides scrollbars until they are used,
+     framed together with rounded corners all round and centred in the room, so the bar is plainly the page's. Its
+     focus outline is drawn inside, where a host's scrolling could cut it (the Themes view, with room about its stage,
+     draws it outside). */
   .kit-stage-pane[data-mode='scroll'] {
+    justify-self: center;
+    inline-size: min(100%, calc(var(--shot-w) * 1px + 12px));
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border-radius: var(--r-sm);
+    outline: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+    outline-offset: -1px;
+  }
+  /* Side by side, each screen leans toward the other. */
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-mode='scroll'][data-viewport='desktop'] {
+    justify-self: end;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-mode='scroll'][data-viewport='phone'] {
+    justify-self: start;
+  }
+  .kit-stage-pane[data-mode='scroll']::-webkit-scrollbar {
+    width: 12px;
+  }
+  /* Its track is the screen's own, raised and ruled off from the page, so the bar reads as the page's scrollbar. */
+  .kit-stage-pane[data-mode='scroll']::-webkit-scrollbar-track {
+    background: var(--raised);
+    box-shadow: inset 1px 0 0 var(--border);
+  }
+  .kit-stage-pane[data-mode='scroll']::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 6px;
+    background: var(--border-control) padding-box;
+  }
+  /* The screen's frame is the page's edge. */
+  .kit-stage-pane[data-mode='scroll'] .kit-stage-full {
+    border-radius: 0;
+    box-shadow: none;
   }
   .kit-stage-pane[data-mode='scroll']:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));

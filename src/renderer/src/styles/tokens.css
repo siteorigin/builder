@@ -35,6 +35,13 @@
  * edge and no lift, --r-sm, and a --hover fill under the pointer, so a long list reads as its names rather than a
  * stack of boxes. A sidebar's commands (Welcome's rail) are rows too: one line each, a 16px icon, the name and the
  * menu's shortcut, with a section title over a group; only the one primary command takes the accent's fill.
+ * A card that pictures a design or a page is its picture: the picture runs to the card's edges in the page's own
+ * proportions (16:10 for a desktop page), from its top, with no desk or frame inside the card's ring. A filter toggle
+ * that is on (a kind of site, a conversation filter) takes the accent's tint, edge and ink, with no second ring that
+ * could read as focus. A style's colours are separate small squared chips, each edged in the text colour at 28% so
+ * white and black both keep their shape on either appearance; never overlapping circles or a joined strip, which
+ * read as a switch. Nothing that only follows a scroll (a fade at a row's edge, a stuck bar's rule) is an animation:
+ * reduced motion turns every animation off (reset.css), so it is a scroll-state container query.
  *
  * No partial borders on rounded shapes. A rounded element has a complete border or ring, or none: never a
  * single-edge bar (left, right, top or bottom) or edge shadow, which bends into a crescent at the corners.

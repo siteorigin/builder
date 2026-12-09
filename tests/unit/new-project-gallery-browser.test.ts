@@ -414,12 +414,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     );
   const focusedDesign = () => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`);
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
-  /** The stage's device toggle (#5147), and the design's details, folded under the stage until opened. */
+  /** The stage's device toggle (#5147), and the design's details, folded under the stage until opened (#5152). */
   const device = (name: string) => page.getByRole('radiogroup', { name: 'Preview device' }).getByRole('radio', { name });
   const details = async () => {
-    const fold = page.locator('.np-details');
-    if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click();
+    const fold = page.getByRole('button', { name: 'Design details' });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
   };
+  /** The style chosen, in the details' bar beside their button, where it is chosen with the fold closed (#5152). */
+  const chosenStyle = (name: string) => page.locator('.np-details-bar').getByRole('radio', { name, exact: true, checked: true });
   /** What the naming step's picture shows: the file or digest its picture names, from the release or the catalogue. */
   const summaryShot = () =>
     page.evaluate<string | null>(`(async () => {
@@ -438,8 +440,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Too few designs to search (#5146): focus starts on the first.
     await expect.poll(focusedDesign).toBe(`foundation\n${first.id}`);
     expect(await page.getByRole('searchbox').count()).toBe(0);
-    // A design the catalogue offers says it is downloaded first, and an installed theme's says it is installed.
-    expect(await card('Café').locator('.badge').innerText()).toBe('Download');
+    // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
+    expect(await card('Café').locator('.badge').count()).toBe(0);
     expect(await card(kitNames[0]).locator('.badge').innerText()).toBe('Installed');
     // The blank site is an action of its own beside the search; the showcase is not offered outside development.
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
@@ -499,13 +501,16 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(layout.rows).toBeGreaterThan(1);
   });
 
-  it('keeps its 960px dialog’s 150px card pictures, and a drawn preview as large as its stage fits it (#5142, #5147)', async () => {
+  it('keeps its 960px dialog’s card pictures a desktop screen’s 16:10, and a drawn preview as large as its stage fits it (#5142, #5147, #5152)', async () => {
     await open();
-    const arts = await page.evaluate<number[]>(
-      `[...document.querySelectorAll('.design-card')].map((c) => c.firstElementChild.getBoundingClientRect().height)`
+    const arts = await page.evaluate<{ width: number; height: number }[]>(
+      `[...document.querySelectorAll('.design-card')].map((c) => { const r = c.firstElementChild.getBoundingClientRect(); return { width: r.width, height: r.height }; })`
     );
     expect(arts.length).toBeGreaterThan(0);
-    for (const h of arts) expect(Math.abs(h - 150)).toBeLessThan(0.5);
+    for (const a of arts) {
+      expect(a.width).toBeGreaterThan(200);
+      expect(Math.abs(a.height - (a.width * 10) / 16)).toBeLessThan(0.5);
+    }
     await page.getByRole('button', { name: 'Start from a blank site' }).click();
     await page.getByRole('heading', { name: 'Blank site' }).waitFor();
     const preview = await page.evaluate<{
@@ -618,12 +623,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // What it includes, the theme's other starting points, and its styles, folded under the stage.
     await details();
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
-    // What comes with it, as separate facts (#5150): its sample pictures and the size of its theme's download.
-    expect(
-      await page.evaluate<string[]>(
-        `[...document.querySelectorAll('.np-details .np-preview-head .fact')].map((f) => f.firstChild.textContent)`
-      )
-    ).toEqual(['Sample pictures included', '1 byte download']);
+    // What comes with it (#5150): its sample pictures with the design, and the size of its theme's download with the
+    // theme, each said once (#5152).
+    expect(await page.locator('.np-details .np-preview-head .np-preview-facts').innerText()).toBe('Sample pictures included');
+    expect(await page.locator('.np-details .np-preview-download').innerText()).toMatch(/^A 1 byte download\. /);
+    expect(await page.getByText('1 byte download', { exact: false }).count()).toBe(1);
     // The theme's other starting points as small covers, each named by its design alone, the one shown pressed.
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
     const cardsOf = <T>(read: string) => page.evaluate<T[]>(`[...document.querySelectorAll('.np-more-card')].map((c) => ${read})`);
@@ -645,7 +649,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Night chosen: the pages are drawn in Night (#5133), its covers asked for by their own digests, named Night.
     await style.getByRole('radio', { name: 'Night' }).click();
     expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
-    expect(await page.locator('.np-details > summary .kit-variation-name').innerText()).toBe('Night');
+    expect(await chosenStyle('Night').count()).toBe(1);
     await expect.poll(alts).toEqual(['Café home on a desktop in night', 'Café home on a phone in night']);
     expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16), HASH(17), HASH(18)]));
     // Another page chosen stays chosen as the style changes back, in the theme's own style again, drawn from what the
@@ -658,18 +662,18 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(alts).toEqual(['Café menu on a desktop', 'Café menu on a phone']);
     expect(await calls('app.catalogueImage')).toHaveLength(asked);
     expect(await page.getByText('pictures show', { exact: false }).count()).toBe(0);
-    expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
+    expect(await page.getByText('The Harbor theme downloads when you create your site.', { exact: false }).count()).toBe(1);
     // Escape steps back to the gallery, as Back to designs does, on the card it was opened from (#5147).
     await page.keyboard.press('Escape');
     await page.locator('.design-grid').waitFor();
-    await expect.poll(focused).toBe('CaféHarbor themeDownload');
+    await expect.poll(focused).toBe('CaféHarbor theme');
     expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(1);
     await card('Café').click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     // Back to the gallery, on the card it was opened from.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
-    await expect.poll(focused).toBe('CaféHarbor themeDownload');
+    await expect.poll(focused).toBe('CaféHarbor theme');
     // A design its release pictured in no style is shown on the stage by a specimen of its style's colours (#5150),
     // and Café's cover card opens Café's own preview. Harbor's default lists no colours and Harbor no fonts: nothing to
     // show but the mark of a page.
@@ -683,7 +687,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const nightly = page.locator('.np-stage').getByRole('group', { name: 'Night style' });
     await nightly.waitFor();
     expect(
-      await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colours i')].map((i) => i.style.background)`)
+      await page.evaluate<string[]>(`[...document.querySelectorAll('.np-stage .np-specimen-colors i')].map((i) => i.style.background)`)
     ).toEqual(['rgb(16, 16, 16)', 'rgb(250, 250, 250)']);
     // The same specimen in the details, under the styles.
     expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
@@ -731,7 +735,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const fetched = (await calls('app.catalogueImage')).length;
     await style.getByRole('radio', { name: night.name }).click();
     await expect.poll(drawn).toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
-    expect(await page.locator('.np-details > summary .kit-variation-name').innerText()).toBe(night.name);
+    expect(await chosenStyle(night.name).count()).toBe(1);
     // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
     expect(await calls('app.catalogueImage')).toHaveLength(fetched);
     // Another page looked at in Night.
@@ -834,7 +838,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await details();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
-    expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    expect(await page.getByText(/^Creating your project downloads the Harbor theme\b/).count()).toBe(1);
     // The design carried to the name is pictured in the style chosen: Home on a desktop in Night (#5133).
     await expect.poll(summaryShot).toBe(HASH(15));
     await page.locator('#new-project-name').fill('Harbour Rooms');
@@ -901,7 +905,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       index: null
     } as Partial<ThemeCatalogueView>);
     await open({ catalogue: offline, check: offline });
-    await expect.poll(() => page.locator('.np-offline').innerText()).toContain('More themes are available online.');
+    await expect
+      .poll(() => page.locator('.np-offline').innerText())
+      .toContain('Your installed themes are ready to use. Connect to the internet, then try again to see more from the theme catalog.');
     expect(await page.locator('.np-offline').innerText()).toContain('The theme catalog could not be reached.');
     await expect.poll(() => page.getByRole('button', { name: 'Try again' }).isDisabled()).toBe(false);
     const asked = (await calls('app.checkThemeCatalogue')).length;
@@ -919,7 +925,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await context.close();
     await open({ installed: [] });
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
-    expect(await page.locator('[data-notice="none-installed"]').innerText()).toContain('No theme is installed yet.');
+    expect(await page.locator('[data-notice="none-installed"]').innerText()).toContain(
+      'Choose any design: its theme is downloaded when you create your site.'
+    );
     await page.getByRole('button', { name: 'Install theme from file…' }).click();
     await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
     // Not once a theme is installed: the gallery says nothing of it.
@@ -1010,7 +1018,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await blocked.count()).toBe(0);
     // Its button gone, focus is where the step starts, not on an action a held key would press.
     await expect.poll(focused).toBe('Café');
-    expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
+    expect(await page.getByText('The Harbor theme downloads when you create your site.', { exact: false }).count()).toBe(1);
     expect(await calls('app.installCatalogueTheme')).toEqual([]);
   });
 
@@ -1073,7 +1081,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await blocked.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(false);
     await expect.poll(() => page.evaluate('document.activeElement && document.activeElement.id')).toBe('new-project-name');
-    expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    expect(await page.getByText(/^Creating your project downloads the Harbor theme\b/).count()).toBe(1);
   });
 
   it('offers nothing from an index that expires while one of its designs is open, saying so, and a late check changes nothing (#5137)', async () => {
@@ -1393,7 +1401,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.design-grid').count()).toBe(0);
     expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe('Night');
-    expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    expect(await page.getByText(/^Creating your project downloads the Harbor theme\b/).count()).toBe(1);
     await page.locator('#new-project-name').fill('Harbour Gallery');
     await page.locator('#new-project-name').press('Enter');
     await page.getByRole('dialog', { name: 'Creating Harbour Gallery' }).waitFor();

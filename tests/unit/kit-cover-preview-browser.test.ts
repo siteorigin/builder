@@ -439,11 +439,17 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
     expect(await stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
     expect(await stage.locator('.kit-stage-full').getAttribute('alt')).toBe('All of Shop’s Home page on a desktop.');
-    const pane = await page.evaluate<{ width: number; scrolls: boolean }>(`(() => {
+    const pane = await page.evaluate<{ frame: number; width: number; room: number; scrolls: boolean }>(`(() => {
       const el = document.querySelector('#stage .kit-stage-pane');
-      return { width: el.querySelector('.kit-stage-full').getBoundingClientRect().width, scrolls: el.scrollHeight > el.clientHeight * 2 };
+      return {
+        frame: el.getBoundingClientRect().width,
+        width: el.querySelector('.kit-stage-full').getBoundingClientRect().width,
+        room: el.clientWidth,
+        scrolls: el.scrollHeight > el.clientHeight * 2
+      };
     })()`);
-    expect(pane).toEqual({ width: 900, scrolls: true });
+    // The stage's whole width, the page filling it beside the scrollbar that is always drawn for it (#5152).
+    expect(pane).toEqual({ frame: 900, width: 888, room: 888, scrolls: true });
     // Side by side and back: the page stays where it was scrolled to on the desktop, with no page readied anew.
     await page.evaluate(`document.querySelector('#stage .kit-stage-pane').scrollTo(0, 600)`);
     await page.evaluate(`window.__stage({ device: 'both' })`);

@@ -238,19 +238,22 @@ function starterCovers(themeId: string, starter: StarterId, variation: string | 
 
 /**
  * What a starter makes, as New project pictures it: a site kit by its release's cover of Home in the style it will be
- * made in (#4990, #5133), that style named beside it; the blank site, the showcase and a kit its release drew no covers
- * of in that style by StarterArt.
+ * made in (#4990, #5133), that style named beside it unless `nameStyle` is false (a gallery card, whose picture is
+ * always in the style it is offered in); the blank site, the showcase and a kit its release drew no covers of in that
+ * style by StarterArt.
  */
 export function StarterPicture({
   starter,
   siteName,
   themeId,
-  variation
+  variation,
+  nameStyle = true
 }: {
   starter: StarterId;
   siteName: string;
   themeId: string;
   variation?: string;
+  nameStyle?: boolean;
 }) {
   const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
   const covers = starterCovers(themeId, starter, variation);
@@ -259,7 +262,7 @@ export function StarterPicture({
     <KitCoverCard
       className="starter-art cover"
       pages={covers.pages}
-      variation={installedVariation(covers.theme, variation)}
+      variation={nameStyle ? installedVariation(covers.theme, variation) : undefined}
       fallback={art}
     />
   );

@@ -42,27 +42,133 @@
     font-size: 14px;
     font-weight: 600;
   }
+  /* The gallery's tools stay in sight as its designs scroll under them, so whoever has scrolled far can still search
+     and filter; whatever focus moves to is brought into view clear of them. */
   .themes-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 24px clamp(16px, 4vw, 48px) 32px;
+    --themes-pad: clamp(16px, 4vw, 48px);
+    padding: 0 var(--themes-pad) 40px;
+    scroll-padding-block: 116px 16px;
   }
-  /* The gallery's cards grow with the room, a little wider than New project's dialog gives them. */
+  .themes-content > .np-gallery > .np-gallery-tools {
+    container-type: scroll-state;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 20px var(--themes-pad) 8px;
+    margin-inline: calc(-1 * var(--themes-pad));
+    background: var(--bg);
+  }
+  /* The kinds of site keep to one row here, which scrolls sideways when the window is too narrow for all of them, so
+     the tools never take more of the window's height. The row fades out at an edge it can scroll past (drawn by its
+     own ends, which ask the row whether it can; no animation, so it holds under reduced motion), and while some are
+     out of sight a pair of steps after it brings the next into view either way (KindsRow); each kind stays a toggle
+     of its own, and one reached by Tab is scrolled clear of the fade. */
+  .np-types-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .np-types-steps {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  /* The steps are drawn as the kinds are, a 28px square with the control edge, and spent, as a disabled control is. */
+  .np-types-row .np-types-step {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+  }
+  .np-types-row .np-types-step:disabled {
+    border-color: var(--border);
+    background: transparent;
+    color: var(--text-3);
+    opacity: 0.6;
+  }
+  .np-types-row > .np-types {
+    flex: 1 1 auto;
+    min-width: 0;
+    container-type: scroll-state;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px;
+    margin: -4px;
+    scroll-padding-inline: 40px;
+  }
+  .np-types-row > .np-types > .np-type {
+    flex: none;
+  }
+  /* Before the steps, the row's outline room is its own, never over a step. */
+  .np-types-row[data-overflow] > .np-types {
+    margin-inline-end: 0;
+  }
+  .np-types-row > .np-types::before,
+  .np-types-row > .np-types::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    width: 40px;
+    margin-block: -4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  /* Each end takes no room in the row, its gap to the next kind included, so the first kind starts at the tools' edge. */
+  .np-types-row > .np-types::before {
+    left: -4px;
+    order: -1;
+    margin-inline: -4px -42px;
+    background: linear-gradient(to right, var(--bg) 8px, transparent);
+  }
+  .np-types-row > .np-types::after {
+    right: -4px;
+    margin-inline: -42px -4px;
+    background: linear-gradient(to left, var(--bg) 8px, transparent);
+  }
+  @container scroll-state(scrollable: left) {
+    .np-types-row > .np-types::before {
+      opacity: 1;
+    }
+  }
+  @container scroll-state(scrollable: right) {
+    .np-types-row > .np-types::after {
+      opacity: 1;
+    }
+  }
+  /* Stuck, it rules itself off from the designs under it. The line is drawn by its first row, which the query reaches
+     and which never scrolls, placed at the foot of the band (the sticky band is what it is placed against). */
+  .themes-content > .np-gallery > .np-gallery-tools > :first-child::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--border);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  @container scroll-state(stuck: top) {
+    .themes-content > .np-gallery > .np-gallery-tools > :first-child::after {
+      opacity: 1;
+    }
+  }
+  /* The gallery's cards grow with the room, a little wider than New project's dialog gives them; on a very wide
+     window it takes more columns (seven at 2560) rather than leaving the sides empty or the covers outsized. */
   .themes-content {
-    --design-card-min: 240px;
+    --design-card-min: 260px;
     --design-showcase-min: 320px;
     --design-showcase-max: 600px;
-    max-width: 1440px;
+    max-width: 2100px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     gap: 16px;
-  }
-  .themes-lead {
-    margin: 0;
-    color: var(--text-2);
-    max-width: 70ch;
   }
   /* A design on its stage (#5147): its bar is the view's, the window's drag strip, and the page takes the rest. */
   .themes-stage {
@@ -76,8 +182,54 @@
     min-block-size: 0;
     gap: 0;
   }
+  /* The bar holds one row at every window width, in three parts: the way back and the design's name, the page and
+     device in the middle, where they stay whatever the actions beside them, and the actions at the end, where Close
+     always is. On a narrow window the name truncates, Back to designs says Back, and the devices are drawn by their
+     icons (DesignPreview's oneRow). */
   .themes-stage .np-stage-bar.themes-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    gap: 16px;
     padding-block: 8px;
+  }
+  .themes-stage .np-stage-bar > .np-stage-start {
+    grid-column: 1;
+  }
+  .themes-stage .np-stage-bar > .np-stage-controls {
+    grid-column: 2;
+    flex-wrap: nowrap;
+  }
+  .themes-stage .np-stage-bar > .np-stage-end {
+    grid-column: 3;
+    justify-self: end;
+  }
+  /* The page and the device are the bar's 30px control height, and the page's select keeps one width for short
+     names, so the middle never moves from one design to the next. */
+  .themes-stage .np-stage-bar .np-stage-page > .select {
+    height: 30px;
+    min-inline-size: 132px;
+    max-inline-size: 180px;
+  }
+  .themes-stage .np-stage-bar .segmented button {
+    height: 24px;
+  }
+  .themes-stage .np-stage-end .themes-foot-status {
+    flex: 0 1 auto;
+    max-inline-size: 280px;
+  }
+  @container design-preview (max-width: 1240px) {
+    .themes-back-more {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  /* The stage has room about it, so a page's focus outline is drawn outside its edge, off the site's own pixels. */
+  .themes-stage .kit-stage-pane[data-mode='scroll']:focus-visible {
+    outline-offset: 2px;
   }
   .themes-stage .np-preview > .np-download-blocked {
     margin: 12px clamp(16px, 4vw, 48px) 0;

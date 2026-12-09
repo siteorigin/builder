@@ -311,7 +311,9 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
   it('says more themes are online while the catalogue can’t be reached', async () => {
     await open([foundation], offline);
     await expect.poll(listed).toEqual(['Foundation: Current']);
-    await expect.poll(() => page.locator('.ss-theme-more').textContent()).toContain('More themes are available online.');
+    await expect
+      .poll(() => page.locator('.ss-theme-more').textContent())
+      .toContain('Your installed themes are ready to use. Connect to the internet, then try again to see more from the theme catalog.');
     expect(await page.getByRole('button', { name: 'Try again' }).isVisible()).toBe(true);
   });
   // The catalogue's themes stay listed while it is checked or out of reach (#5137).

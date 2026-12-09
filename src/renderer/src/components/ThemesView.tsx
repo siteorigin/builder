@@ -191,6 +191,16 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     if (body) body.scrollTop = 0;
     headingRef.current?.focus();
   }, [view, ready, staged]);
+  // Another search, kind of site, theme or order shows its results from the top, focus staying on the control that
+  // changed them: a list changed under the person never opens partway down. Back from a preview changes none of them.
+  const filters = `${gallery.query}\n${gallery.type ?? ''}\n${gallery.theme ?? ''}\n${sort}`;
+  const lastFilters = useRef(filters);
+  useLayoutEffect(() => {
+    if (lastFilters.current === filters) return;
+    lastFilters.current = filters;
+    const body = bodyRef.current;
+    if (view === 'gallery' && body && body.scrollTop > 0) body.scrollTop = 0;
+  }, [filters, view]);
 
   // A theme to download that can't be now (#5137): the design stays on show and says so, with Try again.
   const downloadBlocked = !!pickedTheme?.download && !findTheme(pickedTheme.id) && !canDownload;
@@ -278,11 +288,15 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         headingRef={headingRef}
         installable={shown.theme.choice.kind === 'available'}
         barClassName="themes-bar drag"
+        oneRow
         actions={{
           leading: (
-            <button type="button" className="btn" onClick={backToGallery}>
+            <button type="button" className="btn themes-back" onClick={backToGallery}>
               <ArrowLeft aria-hidden="true" />
-              Back to designs
+              {/* On a narrow window it says Back, and is still named Back to designs. */}
+              <span>
+                Back<span className="themes-back-more"> to designs</span>
+              </span>
             </button>
           ),
           trailing: (
@@ -379,9 +393,6 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   } else
     body = (
       <>
-        <p className="themes-lead">
-          Every design you can start a site from, from your installed themes and the theme catalog. Open one to see its pages and styles.
-        </p>
         {lost && (
           <div className="scope-note info" role="status">
             <Info aria-hidden="true" />
@@ -412,6 +423,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
           searchRef={searchRef}
           sort={{ value: sort, options: sorts, onChange: setSort }}
           fresh={fresh}
+          kindsRow
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}
       </>

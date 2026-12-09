@@ -67,7 +67,8 @@ await eventually(async () =>
 // The installed theme's designs, and the catalogue's, which download their theme when a site is made from them.
 await eventually(async () => assert.ok((await cards.count()) >= 30, 'the catalogue’s designs are listed'), 30000);
 const installedCard = cards.filter({ has: win.locator('.badge', { hasText: 'Installed' }) }).first();
-const catalogueCard = cards.filter({ has: win.locator('.badge', { hasText: 'Download' }) }).first();
+// A catalogue design carries no badge of its own (#5152): it is the one that isn't marked Installed.
+const catalogueCard = cards.filter({ hasNot: win.locator('.badge', { hasText: 'Installed' }) }).first();
 assert.ok((await installedCard.count()) === 1, 'an installed design is listed');
 assert.ok((await catalogueCard.count()) === 1, 'a design from the catalogue is listed');
 await win.screenshot({ path: join(SHOTS, 'themes-view-gallery.png') });
@@ -79,7 +80,7 @@ await catalogueCard.click();
 await themes.getByRole('heading', { name: catalogueName, level: 3 }).waitFor();
 assert.equal(await win.locator('.themes-view').getAttribute('data-step'), 'preview');
 assert.equal(
-  await themes.getByText(/theme is downloaded when you create your site/).count(),
+  await themes.getByText(/theme downloads when you create your site/).count(),
   1,
   'it says its theme is downloaded when a site is made'
 );

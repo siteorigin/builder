@@ -1838,6 +1838,8 @@ function NewProjectForm({
   // What happens offline is in view from the moment the check says setup downloads, before anything is typed (#905).
   // It is the status's second line, in room the footer always keeps, so the dialog never grows as the check settles.
   const showToolsNote = tools === 'download' || tools === 'unknown';
+  // The design's theme is downloaded as the project is made: said beside Create, with the tools (above).
+  const themeDownload = !!download && !blockedNote;
   const optionsId = 'new-project-options';
   const error = shown && (
     <div
@@ -1858,9 +1860,13 @@ function NewProjectForm({
       footer={
         <>
           {/* Read out as it settles, and describes Create, so nobody creates a project without hearing it: what Create
-              does about the website tools, then, when it downloads them, what happens without a connection. */}
+              downloads, the design's theme first and then the website tools, and what happens without a connection.
+              The one place it is said: a design whose theme is downloaded needs a connection, so only a design already
+              on this computer is promised it opens offline. */}
           <span id="new-project-tools" className="foot-note tools-note" data-tools={tools ?? 'checking'} role="status">
-            {tools === null ? (
+            {themeDownload ? (
+              <CloudDownload aria-hidden="true" />
+            ) : tools === null ? (
               <Spinner decorative />
             ) : tools === 'local' ? (
               <Check aria-hidden="true" />
@@ -1869,16 +1875,30 @@ function NewProjectForm({
             )}
             <span className="tools-text">
               <span className="tools-what">
-                {tools === null
-                  ? 'Checking website tools…'
-                  : tools === 'local'
-                    ? 'Website tools are already on this computer'
-                    : `Creating your project ${tools === 'download' ? 'downloads' : 'may download'} the website tools that build and preview your site.`}
+                {themeDownload
+                  ? `Creating your project downloads the ${pickedTheme.name} theme${
+                      tools === 'download'
+                        ? ' and the website tools that build and preview your site'
+                        : tools === 'unknown'
+                          ? ', and may download the website tools that build and preview your site'
+                          : ''
+                    }.`
+                  : tools === null
+                    ? 'Checking website tools…'
+                    : tools === 'local'
+                      ? 'Website tools are already on this computer'
+                      : `Creating your project ${tools === 'download' ? 'downloads' : 'may download'} the website tools that build and preview your site.`}
               </span>
-              {showToolsNote && (
+              {themeDownload ? (
                 <span id="new-project-tools-note" className="tools-offline">
-                  If you’re offline, your project still opens, just without its preview.
+                  It needs a connection to download the theme.
                 </span>
+              ) : (
+                showToolsNote && (
+                  <span id="new-project-tools-note" className="tools-offline">
+                    If you’re offline, your project still opens, just without its preview.
+                  </span>
+                )
               )}
             </span>
           </span>
@@ -1921,13 +1941,7 @@ function NewProjectForm({
             />
           </Field>
           {shown && shown.about !== 'location' && error}
-          {blockedNote ??
-            (download && (
-              <p className="np-download-note">
-                <CloudDownload aria-hidden="true" />
-                <span>Creating your site first downloads the {pickedTheme.name} theme.</span>
-              </p>
-            ))}
+          {blockedNote}
           <div className="np-options">
             <button
               type="button"

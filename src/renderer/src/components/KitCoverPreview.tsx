@@ -426,8 +426,10 @@ function StageScreen({
       role="region"
       tabIndex={0}
       aria-label={`${page.title} on ${deviceWords(viewport)}, from top to bottom`}
+      // The page's width sizes its screen (the pane) as well as the sheet in it.
+      style={{ '--shot-w': full.width } as CSSProperties}
     >
-      <div className="kit-stage-sheet" style={{ '--shot-w': full.width } as CSSProperties}>
+      <div className="kit-stage-sheet">
         <ShotState key={coverKey(full)} shot={full}>
           {(state, retry) => (
             <FullPage
