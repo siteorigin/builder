@@ -112,7 +112,7 @@
 		box-sizing: border-box;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
-		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));
 		border-radius: var(--so-radius-md, 0);
 		background: transparent;
 		color: inherit;

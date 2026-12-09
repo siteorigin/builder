@@ -76,7 +76,7 @@
 	.shop-buy__quantity {
 		display: inline-flex;
 		align-items: stretch;
-		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));
 		border-radius: var(--so-radius-md, 0);
 	}
 	:where(.shop-buy__quantity) button,

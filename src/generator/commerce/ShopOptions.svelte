@@ -86,7 +86,7 @@
 		min-height: 44px;
 		box-sizing: border-box;
 		padding: 0.5rem 1rem;
-		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));
 		border-radius: var(--so-radius-md, 0);
 		cursor: pointer;
 	}
@@ -116,13 +116,13 @@
 	.shop-options__swatch {
 		width: 1.5rem;
 		height: 1.5rem;
-		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));
 		border-radius: 50%;
 	}
 	.shop-options__select {
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
-		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent));
 		border-radius: var(--so-radius-md, 0);
 		background: transparent;
 		color: inherit;

@@ -122,7 +122,7 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart__title) { font-weight: 600; }
 :where(.so-cart__variant) { font-size: 0.875rem; color: color-mix(in srgb, currentColor 75%, transparent); }
 :where(.so-cart__actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem); }
-:where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 25%, transparent)); border-radius: var(--so-radius-md, 8px); }
+:where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent)); border-radius: var(--so-radius-md, 8px); }
 :where(.so-cart__quantity button, .so-cart__remove, .so-cart__code button) { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 :where(.so-cart__unavailable) { display: flex; flex-direction: column; gap: var(--so-space-sm, 0.75rem); padding-block-start: var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 20%, transparent)); }
 :where(.so-cart__line--unavailable .so-cart__image) { opacity: 0.55; }
@@ -131,7 +131,7 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart__count) { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 :where(.so-cart__discount) { display: flex; flex-wrap: wrap; align-items: end; gap: var(--so-space-xs, 0.5rem); }
 :where(.so-cart__discount label) { flex: 1 0 100%; font-size: 0.875rem; }
-:where(.so-cart__discount input) { flex: 1 1 10rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
+:where(.so-cart__discount input) { flex: 1 1 10rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--so-color-control-edge, color-mix(in srgb, currentColor 52%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
 :where(.so-cart__codes) { display: flex; flex-wrap: wrap; gap: var(--so-space-xs, 0.5rem); margin: 0; padding: 0; list-style: none; }
 :where(.so-cart__code) { display: inline-flex; align-items: center; gap: 0.25rem; padding-inline-start: 0.75rem; border-radius: 999px; background: color-mix(in srgb, currentColor 8%, transparent); }
 :where(.so-cart__code--refused) { text-decoration: line-through; }
