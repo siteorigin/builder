@@ -1360,17 +1360,15 @@ export class ProjectLifecycle {
       if (problem) return problem;
       // A style the release has not got would be left out without a word: one installed meanwhile may be another release.
       const pack = opts.themeId === undefined ? undefined : findTheme(opts.themeId);
-      if (pack && typeof opts.variation === 'string' && !pack.styleVariations?.some((v) => v.id === opts.variation))
+      if (pack && opts.variation && opts.starter !== 'showcase' && !pack.styleVariations?.some((v) => v.id === opts.variation))
         return `The ${pack.name} theme has no style "${opts.variation}". Choose another.`;
       return null;
     };
     const early = fromCatalogue ? null : themeProblem();
     if (early) return { ok: false, message: early };
-    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. One whose
-    // theme is downloaded first is still made from that moment's copy, and only while that project is still the open one.
+    // A redesign is made from the project open now: it is closed when the new one opens.
     const redesigning = opts.redesign ? this.context.session : null;
     if (opts.redesign && !redesigning) return { ok: false, message: 'Open the project to redesign first.' };
-    const redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;
     const { folder, fallback } = projectFolder(name);
     let dir = join(opts.parentDir, folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
@@ -1393,7 +1391,12 @@ export class ProjectLifecycle {
     if (!(await this.mayLeave())) return { ok: false };
     // Cancelled before anything happened: the open project stays open.
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
-    // The closes counted from here: a project opened or closed while the theme downloads is not this attempt's to replace.
+    // The project to redesign as it is now, with what was being typed saved (mayLeave): the copy is made from this.
+    const redesignAt = redesigning?.state ?? null;
+    const redesignFrom = redesigning ? { state: structuredClone(redesigning.state), dir: redesigning.dir } : null;
+    // The project open, and the closes counted, from here: one opened or closed while the theme downloads is not this
+    // attempt's to replace.
+    const was = this.context.session;
     const since = this.closings;
     if (fromCatalogue) {
       const install = this.context.installCatalogueTheme;
@@ -1416,14 +1419,21 @@ export class ProjectLifecycle {
       if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
       const problem = themeProblem();
       if (problem) return { ok: false, message: problem };
-      // A project closed meanwhile, or one closing now, wins over this attempt, as at the switch (makeWay): said now,
-      // before anything is written. A redesign is made only from the project open when Create was pressed.
-      if (this.closings !== since || (redesigning && this.context.session !== redesigning))
+      // A project opened or closed meanwhile, or one closing now, wins over this attempt, as a close does at the switch
+      // (makeWay): said now, before anything is written.
+      if (this.closings !== since || this.context.session !== was)
         return {
           ok: false,
           message: redesigning
             ? 'The project to redesign was closed while its new theme was downloaded, so nothing was made.'
-            : `A project was closed while the ${installed.name} theme downloaded, so nothing was made.`
+            : `A project was opened or closed while the ${installed.name} theme downloaded, so nothing was made.`
+        };
+      // A redesign is made from the project as it was when Create was pressed, and only while it still is: a change
+      // made meanwhile (an AI run's, which the switch would roll back, or a picture it replaced) would be lost or broken.
+      if (redesigning && redesigning.state !== redesignAt)
+        return {
+          ok: false,
+          message: `The project to redesign changed while the ${installed.name} theme downloaded, so nothing was made. Try again.`
         };
     }
     // Set only once this attempt has created the folder itself: only then may it remove the folder on failure.

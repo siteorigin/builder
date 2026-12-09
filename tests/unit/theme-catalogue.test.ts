@@ -1014,7 +1014,7 @@ describe('a catalogue release chosen to start a project (#4991)', () => {
   it('takes one of its site kits or an empty site, and one of its styles or none', () => {
     const r = release('1.1.0', digestOf('b'));
     for (const starter of ['business', 'blank', 'showcase'])
-      for (const variation of ['dusk', null, undefined]) expect(catalogueChoiceProblem(r, starter, variation, 'Aurora')).toBeNull();
+      for (const variation of ['dusk', '', null, undefined]) expect(catalogueChoiceProblem(r, starter, variation, 'Aurora')).toBeNull();
   });
 
   it('refuses a kit or a style the release does not offer, and an archived release, before anything is downloaded', () => {

@@ -317,8 +317,21 @@ export class LibraryCoordinator {
    * a long one): it throws `Canceled`, and its turn, when it comes, does nothing. Once `fn` has begun, it finishes.
    */
   async whileProjectQuiet<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw new Error('Canceled');
     // A project being closed is no longer the open one before its last writes are made: they are waited for first.
-    await this.peers.lifecycle.closing?.catch(() => undefined);
+    const closing = this.peers.lifecycle.closing?.catch(() => undefined);
+    if (closing && signal) {
+      let off = () => {};
+      await Promise.race([
+        closing,
+        new Promise<void>((resolve) => {
+          const done = () => resolve();
+          signal.addEventListener('abort', done, { once: true });
+          off = () => signal.removeEventListener('abort', done);
+        })
+      ]);
+      off();
+    } else await closing;
     if (signal?.aborted) throw new Error('Canceled');
     const session = this.context.session;
     if (!session) return fn();
