@@ -130,10 +130,11 @@ describe('New project gallery', () => {
     ]);
     const drawn = styled.kits[0].coversIn(first.id);
     expect(drawn).toHaveLength(kit.pages.length);
-    for (const p of drawn) {
-      const file = firstCovers.find((c) => c.page === p.key && c.viewport === 'desktop')!.file;
-      expect(p.desktop?.source, p.key).toEqual({ from: 'release', packId: foundation.id, file });
-    }
+    for (const p of drawn)
+      for (const viewport of ['desktop', 'phone'] as const) {
+        const file = firstCovers.find((c) => c.page === p.key && c.viewport === viewport)!.file;
+        expect(p[viewport]?.source, `${p.key} ${viewport}`).toEqual({ from: 'release', packId: foundation.id, file });
+      }
     expect(styled.kits[0].coversIn(second.id).some((p) => p.desktop || p.phone)).toBe(false);
     expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
     expect(own.kits.some((k) => k.samples)).toBe(true);

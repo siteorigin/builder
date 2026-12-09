@@ -567,6 +567,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await style.getByRole('radio', { name: night.name }).click();
     expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
     await expect.poll(drawn).toEqual(looked);
+    // Another of the theme's kits looked at and this one chosen again, it opens on its Home.
+    const more = page.getByRole('group', { name: `More from ${styled.name}` });
+    await more.getByRole('button', { name: styled.siteKits![1].name, exact: true }).click();
+    await page.getByRole('heading', { name: styled.siteKits![1].name }).waitFor();
+    await more.getByRole('button', { name: kit.name, exact: true }).click();
+    await page.getByRole('heading', { name: kit.name }).waitFor();
+    expect(await pages.nth(0).getAttribute('aria-pressed')).toBe('true');
     // Carried to the name in Night, it is pictured by Home on a desktop in Night.
     await page.getByRole('button', { name: 'Use this design' }).click();
     const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;

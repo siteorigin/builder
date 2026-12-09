@@ -307,11 +307,21 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
         ]
       };
     };
-    await open(view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false), unstyled('bay', 'Bay', false, false)] }));
+    // Isle offers no site kit at all.
+    const isle = offered('isle', 'Isle', ['business'], MB);
+    for (const r of isle.releases) {
+      r.offers = { ...r.offers, siteKits: [], covers: [] };
+      delete r.offers.defaultKit;
+    }
+    await open(
+      view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false), unstyled('bay', 'Bay', false, false), isle] })
+    );
     await row('cove').waitFor();
-    // Bay, whose release drew no pictures of the kit to keep, is named in Dusk, with Dusk's swatches.
-    expect(await row('bay').locator('.kit-variation-name').innerText()).toBe('Dusk style');
-    expect(await row('bay').locator('.kit-swatches i').count()).toBeGreaterThan(0);
+    // Bay, whose release drew no pictures of the kit to keep, and Isle, with no kit, are named in Dusk, with its swatches.
+    for (const id of ['bay', 'isle']) {
+      expect(await row(id).locator('.kit-variation-name').innerText(), id).toBe('Dusk style');
+      expect(await row(id).locator('.kit-swatches i').count(), id).toBeGreaterThan(0);
+    }
     // Cove named in Dusk, the release's first style, is pictured in it; Reef, drawn in no other style, in its own.
     await expect.poll(images).toEqual(expect.arrayContaining([sha('cove-home-dusk'), sha('reef-home')]));
     expect(await images()).not.toContain(sha('cove-home'));

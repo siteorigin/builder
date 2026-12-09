@@ -280,9 +280,10 @@ describe('the verifier refuses', () => {
       [
         withRelease((r) => {
           delete r.offers.siteKits[0].variation;
-          // Two pictures of one page and screen in one style, however their bytes differ.
+          // Two pictures of one page and screen in one style, wherever they are and however their bytes differ.
           const own = r.offers.covers[0];
-          r.offers.covers.push({ ...own, variation: 'dusk' }, { ...own, variation: 'dusk', sha256: digestOf('e') });
+          const other = { sha256: digestOf('e'), url: 'https://themes.example.com/aurora/covers/other.webp' };
+          r.offers.covers.push({ ...own, variation: 'dusk' }, { ...own, variation: 'dusk', ...other });
         }),
         `${at}.offers.covers.2`,
         /second desktop cover of that page in that style/
@@ -331,6 +332,7 @@ describe('the verifier refuses', () => {
       withRelease((r) => {
         const own = r.offers.covers[0];
         const kit = r.offers.siteKits[0];
+        delete kit.variation;
         kit.pages = Array.from({ length: 60 }, (_, p) => ({ key: p ? `page-${p}` : kit.home, title: `Page ${p}` }));
         const styles = Array.from({ length: 20 }, (_, s) => `style-${s}`);
         r.offers.styleVariations = styles.map((id) => ({ id, name: id, swatches: ['#000000'] }));

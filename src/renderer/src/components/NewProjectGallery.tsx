@@ -387,9 +387,11 @@ export function DesignPreview({
   const drawnIn = variation || kit?.variation || undefined;
   // The kit's pages in the style chosen, as its release drew them in it (#5133).
   const covers = kit?.coversIn(drawnIn) ?? [];
-  // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through.
+  // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through, and
+  // let go of once another starter is shown, so a kit chosen again opens on its Home as it did.
   const [looked, setLooked] = useState<{ kit: string; page: string } | null>(null);
-  const coverPage = kit && looked?.kit === kit.id ? looked.page : null;
+  if (looked && looked.kit !== kit?.id) setLooked(null);
+  const coverPage = looked && looked.kit === kit?.id ? looked.page : null;
   const setCoverPage = (page: string) => kit && setLooked({ kit: kit.id, page });
   const styleGroup = useRef<HTMLDivElement>(null);
   const others: Array<{ id: StarterId; name: string }> = [
