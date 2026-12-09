@@ -788,37 +788,6 @@ export function DesignPreview({
               </div>
             </section>
           )}
-          {!showcase && others.length > 1 && (
-            <section className="np-preview-section np-more-section" aria-labelledby={`${uid}-more`}>
-              <h4 id={`${uid}-more`} className="field-label">
-                More from {theme.name}
-              </h4>
-              <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
-                {others.map((o, i) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    className="np-more-card"
-                    aria-pressed={o.id === starter}
-                    // Named by the design alone: a picture in another style names that style too.
-                    aria-labelledby={`${uid}-more-${i}`}
-                    onClick={() => onStarter(o.id)}
-                  >
-                    <DesignPicture
-                      theme={theme}
-                      starter={o.id}
-                      // In the style chosen for this design, else each in its own.
-                      variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
-                      anyStyle
-                    />
-                    <span className="np-more-name" id={`${uid}-more-${i}`}>
-                      {o.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
           {styles.length > 1 && (
             <section className="np-preview-section" aria-labelledby={`${uid}-style`}>
               <h4 id={`${uid}-style`} className="field-label">
@@ -865,6 +834,37 @@ export function DesignPreview({
                 })}
               </div>
               {unpictured && specimen}
+            </section>
+          )}
+          {!showcase && others.length > 1 && (
+            <section className="np-preview-section np-more-section" aria-labelledby={`${uid}-more`}>
+              <h4 id={`${uid}-more`} className="field-label">
+                More from {theme.name}
+              </h4>
+              <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
+                {others.map((o, i) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    className="np-more-card"
+                    aria-pressed={o.id === starter}
+                    // Named by the design alone: a picture in another style names that style too.
+                    aria-labelledby={`${uid}-more-${i}`}
+                    onClick={() => onStarter(o.id)}
+                  >
+                    <DesignPicture
+                      theme={theme}
+                      starter={o.id}
+                      // In the style chosen for this design, else each in its own.
+                      variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
+                      anyStyle
+                    />
+                    <span className="np-more-name" id={`${uid}-more-${i}`}>
+                      {o.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </section>
           )}
         </div>
