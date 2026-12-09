@@ -30,6 +30,8 @@ export type ProjectThemeChoice =
 /**
  * What a picker says about the themes it offers:
  * - `online`: the catalogue is fresh, and every theme it offers can be chosen;
+ * - `checking`: the catalogue was fresh when last checked, and is being checked again (as a picker opens): until it
+ *   answers, the installed themes can be chosen, and the rest wait, since the connection may have been lost since;
  * - `offline`: the catalogue can't be used now, so only the installed themes can be chosen, and more are online;
  * - `no-theme`: no theme is installed and the catalogue can't be used now, so one has to be downloaded first (or
  *   installed from a file, which still works).
@@ -37,7 +39,9 @@ export type ProjectThemeChoice =
  * check is under way now.
  */
 export type ProjectThemeNotice =
-  { kind: 'online' } | { kind: 'offline' | 'no-theme'; message: string; reason: string; canRetry: boolean; checking: boolean };
+  | { kind: 'online' }
+  | { kind: 'checking'; message: string }
+  | { kind: 'offline' | 'no-theme'; message: string; reason: string; canRetry: boolean; checking: boolean };
 
 export interface ProjectThemeChoices {
   /** The themes installed, in the order they load, then those the catalogue offers, in its order. */
@@ -45,6 +49,7 @@ export interface ProjectThemeChoices {
   notice: ProjectThemeNotice;
 }
 
+const CHECKING = 'Checking for more themes online.';
 /** Why the catalogue can't be used now, when its view gives no reason of its own. */
 const NOT_CHECKED = 'The theme catalog has not been checked yet.';
 
@@ -52,12 +57,14 @@ const NOT_CHECKED = 'The theme catalog has not been checked yet.';
  * The themes a project can be made from now. An installed theme is made from as it is installed, its own kits and
  * styles, also when the catalogue has a newer release of it. A theme that isn't installed can be chosen only from a
  * fresh catalogue, with its newest release: a saved copy (stale), an expired one or none means the catalogue can't be
- * reached now, and a download would fail. Development fixtures make no project, so they are never offered.
+ * reached now, and a download would fail. While it is being checked again (`checking`), a fresh one waits for the answer.
+ * Development fixtures make no project, so they are never offered.
  */
 export function projectThemeChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): ProjectThemeChoices {
   const own = installed.filter((t) => !t.devOnly);
   const choices: ProjectThemeChoice[] = own.map((theme) => ({ kind: 'installed', theme }));
   if (view.state === 'fresh') {
+    if (checking) return { choices, notice: { kind: 'checking', message: CHECKING } };
     const have = new Set(installed.map((t) => t.id));
     for (const entry of view.themes) {
       const release = entry.releases[0];
@@ -174,7 +181,8 @@ const CANCELED_ANSWER = /^Cancell?ed\b/i;
  */
 function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: string, variation: string | null | undefined): string | null {
   const { siteKits, styleVariations } = release.offers;
-  if (starter !== 'blank' && !siteKits.some((k) => k.id === starter))
+  // The showcase is the app's own, whatever a release calls a kit.
+  if (starter === 'showcase' || (starter !== 'blank' && !siteKits.some((k) => k.id === starter)))
     return `${name} ${release.version} has no site kit "${starter}". Choose another kit.`;
   if (typeof variation === 'string' && !styleVariations.some((v) => v.id === variation))
     return `${name} ${release.version} has no style "${variation}". Choose another style.`;

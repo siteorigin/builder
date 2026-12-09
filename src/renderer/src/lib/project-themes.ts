@@ -4,8 +4,8 @@
  * (#4988) and Site styles' theme picker (#4992) show them, and make the project with createFromCatalogue.
  *
  * Opened, it checks the catalogue at once: a connection lost since the last check shows as offline before a theme to
- * download is chosen, and the app's own first check waits a while after launch. `retry` is the picker's Try again.
- * Installed themes can be chosen meanwhile.
+ * download is chosen, and the app's own first check waits a while after launch. Until the check answers, only the
+ * installed themes can be chosen. `retry` is the picker's Try again.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listThemes } from '@catalogue/index';

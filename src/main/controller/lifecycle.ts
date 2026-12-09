@@ -1207,14 +1207,15 @@ export class ProjectLifecycle {
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
     // The app ends (or restarts into an update) before a project begun now could be finished: none is begun.
     if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
+    // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused, and
+    // changes nothing.
+    const attempt = opts.attempt;
+    if (attempt !== undefined && this.createAttempts.has(attempt))
+      return { ok: false, message: 'That project is already being made, so it was not made again.' };
     // A project pointed at on Welcome is not the one being made: its preview stops.
     void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
-    // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused.
-    const attempt = opts.attempt;
-    if (attempt !== undefined && this.createAttempts.has(attempt))
-      return { ok: false, message: 'That project is already being made, so it was not made again.' };
     const abort = new AbortController();
     this.createAbort = abort;
     if (attempt !== undefined) this.createAttempts.set(attempt, abort);

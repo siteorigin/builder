@@ -525,6 +525,7 @@ describe('a redesigned copy (#4991)', () => {
     const made = await c.create({ ...opts(parent), name: 'Old Site', starter: 'blank' });
     expect(made).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const from = c.session!.dir;
+    c.session!.state.site.description = 'Hand-thrown pottery from the valley.';
     // Asked for in an opening that has since closed (another project opened while its theme downloaded): nothing is made.
     const stale = await c.create({ ...opts(parent), name: 'New Look', redesign: true, redesignOpening: 'an-earlier-opening' });
     expect(stale).toEqual({ ok: false, message: 'The project to redesign is no longer open. Open it again, then redesign it.' });
@@ -534,8 +535,8 @@ describe('a redesigned copy (#4991)', () => {
     const copy = await c.create({ ...opts(parent), name: 'New Look', redesign: true, redesignOpening: made.workspaceKey });
     expect(copy).toEqual({ ok: true, workspaceKey: expect.any(String) });
     expect(c.session!.dir).toBe(join(parent, 'new-look'));
-    // The old site's details carried into the new design.
-    expect(c.session!.state.site.name).toBe('Old Site');
+    // The old site's details carried into the new design, under the name it was asked for.
+    expect(c.session!.state.site).toMatchObject({ name: 'New Look', description: 'Hand-thrown pottery from the valley.' });
     expect(existsSync(join(from, 'siteorigin.project.json'))).toBe(true);
   });
 });

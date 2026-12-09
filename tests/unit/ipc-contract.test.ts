@@ -214,7 +214,8 @@ describe('the IPC contract', () => {
     expect(refusal('project:missingTheme', ['w1', 'yes'])).toMatchObject({ issues: [{ index: 1 }] });
     // A project made from the catalogue installs its theme only when it is missing (#4991), and names the creation its
     // Cancel means; a redesign names the opening it was asked for in.
-    expect(checkIpcArgs('app:installCatalogueTheme', [{ ...install, ifMissing: true }])).toEqual([{ ...install, ifMissing: true }]);
+    for (const ifMissing of [true, false])
+      expect(checkIpcArgs('app:installCatalogueTheme', [{ ...install, ifMissing }])).toEqual([{ ...install, ifMissing }]);
     expect(refusal('app:installCatalogueTheme', [{ ...install, ifMissing: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(checkIpcArgs('app:checkThemeCatalogue', [])).toEqual([]);
     expect(refusal('app:checkThemeCatalogue', ['now'])).toMatchObject({ issues: [{ index: 0, expects: 'left out' }] });
