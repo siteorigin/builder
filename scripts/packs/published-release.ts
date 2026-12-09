@@ -137,8 +137,7 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
     if (size !== record.archive.bytes) throw new Error(differs);
     return readFileSync(file);
   })();
-  if (bytes.length !== record.archive.bytes || sha256(bytes) !== record.archive.sha256)
-    throw new Error(differs);
+  if (bytes.length !== record.archive.bytes || sha256(bytes) !== record.archive.sha256) throw new Error(differs);
   const scratch = mkdtempSync(join(tmpdir(), 'so-published-release-'));
   const staged = join(dir, STAGING, id);
   try {
