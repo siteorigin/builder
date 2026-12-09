@@ -29,10 +29,13 @@ export interface CatalogueInstallFailure {
   message: string;
 }
 
-/** Every install under way and every failure not yet dismissed, by theme ID. Replaced, never changed, on each change. */
+/**
+ * Every install under way and every failure not yet dismissed, by theme ID. Replaced, never changed, on each change.
+ * Maps, so a theme whose ID names something every object has (`constructor`) is looked up as any other.
+ */
 export interface CatalogueInstallsState {
-  running: Readonly<Record<string, CatalogueInstallRun>>;
-  failed: Readonly<Record<string, CatalogueInstallFailure>>;
+  running: ReadonlyMap<string, CatalogueInstallRun>;
+  failed: ReadonlyMap<string, CatalogueInstallFailure>;
 }
 
 /** What the installs need of the API. */
@@ -68,7 +71,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { requestId?: () => string } = {}): CatalogueInstalls {
   const requestId = options.requestId ?? newRequestId;
-  let state: CatalogueInstallsState = { running: {}, failed: {} };
+  let state: CatalogueInstallsState = { running: new Map(), failed: new Map() };
   const listeners = new Set<() => void>();
   /** The progress listener, attached while any install runs. */
   let off: (() => void) | null = null;
@@ -77,17 +80,17 @@ export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { re
     state = next;
     for (const l of listeners) l();
   };
-  const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {
-    const { [key]: _gone, ...rest } = record;
-    void _gone;
-    return rest;
+  const without = <T>(map: ReadonlyMap<string, T>, key: string): Map<string, T> => {
+    const next = new Map(map);
+    next.delete(key);
+    return next;
   };
   const changeRun = (theme: string, id: string, change: (run: CatalogueInstallRun) => CatalogueInstallRun) => {
-    const run = state.running[theme];
-    if (run?.requestId === id) set({ ...state, running: { ...state.running, [theme]: change(run) } });
+    const run = state.running.get(theme);
+    if (run?.requestId === id) set({ ...state, running: new Map(state.running).set(theme, change(run)) });
   };
   const hear = (p: ThemeInstallProgress) => {
-    const theme = Object.keys(state.running).find((t) => state.running[t].requestId === p.requestId);
+    const theme = [...state.running].find(([, run]) => run.requestId === p.requestId)?.[0];
     if (theme) changeRun(theme, p.requestId, (run) => ({ ...run, progress: { phase: p.phase, received: p.received, total: p.total } }));
   };
 
@@ -99,11 +102,11 @@ export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { re
     },
     async install(choice) {
       const { theme, name, version, digest } = choice;
-      if (state.running[theme]) return null;
+      if (state.running.has(theme)) return null;
       const id = requestId();
       // Taken before the request goes, so a second press never asks twice, and heard from before it is asked for.
       set({
-        running: { ...state.running, [theme]: { requestId: id, name, version, progress: null, canceling: false } },
+        running: new Map(state.running).set(theme, { requestId: id, name, version, progress: null, canceling: false }),
         failed: without(state.failed, theme)
       });
       off ??= api.on('packs:installProgress', hear);
@@ -114,16 +117,16 @@ export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { re
         result = { ok: false, reason: 'failed', message: `${name} could not be installed: ${errorText(e)}` };
       }
       const failed =
-        !result.ok && !('canceled' in result) ? { ...state.failed, [theme]: { name, version, message: result.message } } : state.failed;
+        !result.ok && !('canceled' in result) ? new Map(state.failed).set(theme, { name, version, message: result.message }) : state.failed;
       set({ running: without(state.running, theme), failed });
-      if (!Object.keys(state.running).length) {
+      if (!state.running.size) {
         off?.();
         off = null;
       }
       return result;
     },
     async cancel(theme) {
-      const run = state.running[theme];
+      const run = state.running.get(theme);
       if (!run || run.canceling) return;
       changeRun(theme, run.requestId, (r) => ({ ...r, canceling: true }));
       try {
@@ -134,7 +137,7 @@ export function createCatalogueInstalls(api: CatalogueInstallsApi, options: { re
       }
     },
     dismiss(theme) {
-      if (state.failed[theme]) set({ ...state, failed: without(state.failed, theme) });
+      if (state.failed.has(theme)) set({ ...state, failed: without(state.failed, theme) });
     }
   };
 }

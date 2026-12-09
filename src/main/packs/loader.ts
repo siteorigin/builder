@@ -104,7 +104,11 @@ export interface LoadedPack {
  */
 export const INSTALL_ORIGIN_FILE = '.install-origin';
 
-/** How an installed release in `dir` was installed, as its record says; undefined when it has none it can read. */
+/**
+ * How an installed release in `dir` was installed, as its record says; undefined when it has none it can read. Read only
+ * when a scan loads the themes folder (scanOne), never when the installer checks a staged archive, whose own copy of
+ * the record is about to be replaced.
+ */
 async function installOriginOf(dir: string): Promise<ThemePack['installOrigin']> {
   const text = await readRegularBytes(join(dir, INSTALL_ORIGIN_FILE), 64).then(
     (b) => b.toString('utf8').trim(),
@@ -957,13 +961,11 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   void _files;
   perf.count('files.hashed');
   perf.count('files.hashedBytes', read.bytes);
-  const origin = root.source === 'user' ? await installOriginOf(dir) : undefined;
   return {
     pack: {
       ...data,
       digest: read.digest,
       source: root.source,
-      ...(origin ? { installOrigin: origin } : {}),
       ...(signed ? { signed: true } : {}),
       ...(firstParty ? { firstParty: true } : {})
     },
@@ -1008,6 +1010,8 @@ async function scanOne(dir: string, root: PackRoot, reviewed: Set<string>): Prom
   try {
     const loaded = await loadPackDir(dir, root, reviewed);
     if (loaded.pack.firstParty) for (const code of packCode(loaded.pack)) reviewed.add(code);
+    const origin = root.source === 'user' ? await installOriginOf(dir) : undefined;
+    if (origin) loaded.pack = { ...loaded.pack, installOrigin: origin };
     return { dir, root, loaded };
   } catch (e) {
     // The app is quitting: the scan stops, rather than calling every release left unreadable.

@@ -2773,7 +2773,8 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
   if (there !== null && note !== SYNC_THEME_NOTE) return false;
   const pack = state?.site ? findTheme(state.site.themeId) : undefined;
   if (pack) {
-    const data = ({ previews: _previews, ...theme }: ThemePack) => (void _previews, theme);
+    // How the theme was installed on this computer is no part of it: the file stays the same whichever way it came.
+    const data = ({ previews: _previews, installOrigin: _origin, ...theme }: ThemePack) => (void [_previews, _origin], theme);
     const used = Object.values(state!.components ?? {});
     // Of another theme, only the sections the project uses (what the sync reads of them), never its whole catalogue.
     const others = [...new Set(used.flatMap((d) => d.provenance?.pack ?? []))]

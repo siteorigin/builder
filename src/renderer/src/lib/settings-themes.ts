@@ -58,7 +58,8 @@ export function matchingThemes(themes: readonly AvailableTheme[], query: string,
 /**
  * What the panel says about the catalogue, or null while it is fresh:
  * - `reading`: it hasn't answered yet;
- * - `offline`: a saved copy is shown (stale), whose themes can still be installed once the download can reach them;
+ * - `offline`: a saved copy is shown (stale), because the catalogue couldn't be checked (offline, mostly) or hasn't been
+ *   yet; its themes can still be installed once the download can reach them;
  * - `expired`: the newest copy is past its expiry, so nothing is offered from it;
  * - `unavailable`: there is no catalogue to show, and why (it can't be reached, or this launch has none).
  * `canRetry` is whether Try again can fetch it.
@@ -76,7 +77,8 @@ export function catalogueNotice(view: ThemeCatalogueView | null, now: Date = new
     case 'stale':
       return {
         kind: 'offline',
-        label: 'Offline',
+        // Always true, offline or not: the reason beside it says why the copy wasn't checked.
+        label: 'Saved copy',
         message: `Showing the themes the theme catalog listed when it was last checked, ${lowerDay(dayAndTime(view.checkedAt, now))}.`,
         reason: view.reason,
         canRetry
@@ -116,10 +118,16 @@ export function installProgressText(
 /**
  * Where an installed theme came from: the theme catalogue or a file a person chose (as its install recorded it), a
  * development folder the launch named, or a release committed to SiteOrigin Builder's repository (Foundation and its
- * test fixtures), which no installer carries once themes come from the catalogue (#4976).
+ * test fixtures), which no installer carries once themes come from the catalogue (#4976). An installed theme whose
+ * record can't be read says so rather than guess.
  */
 export function themeOrigin(theme: Pick<ThemePack, 'source' | 'installOrigin'>): string {
   if (theme.source === 'dev') return 'From a development folder';
-  if (theme.source === 'user') return theme.installOrigin === 'catalogue' ? 'From the theme catalog' : 'From a file';
+  if (theme.source === 'user')
+    return theme.installOrigin === 'catalogue'
+      ? 'From the theme catalog'
+      : theme.installOrigin === 'file'
+        ? 'From a file'
+        : 'Source unknown';
   return 'Repository release';
 }

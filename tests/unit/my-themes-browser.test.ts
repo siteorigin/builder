@@ -244,7 +244,11 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await aurora.locator('.kit-variation-name').innerText()).toBe('Dusk style');
     expect(await aurora.locator('.kit-swatches i').count()).toBe(3);
     // Size, fonts and tags laid out as facts, never joined by a dot: the comma between them is only for a screen reader.
-    const facts = await aurora.locator('.my-theme-facts .fact').evaluateAll((els) => els.map((el) => el.firstChild?.textContent ?? ''));
+    const facts = await aurora
+      .locator('.my-theme-facts .fact')
+      .evaluateAll((els) =>
+        els.map((el) => (el as unknown as { firstChild: { textContent: string | null } | null }).firstChild?.textContent ?? '')
+      );
     expect(facts).toEqual(['4.0 MB download', 'Fonts: Lora, Inter', 'Tags: blog, portfolio']);
     expect(await aurora.innerText()).not.toMatch(/[·•|]/);
     // The kit's cover from the catalogue, the shared preview's, and its pages a click away.
@@ -277,6 +281,19 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await page.getByRole('button', { name: 'Show all' }).click();
     expect(await row('aurora').isVisible()).toBe(true);
     expect(await row('harbor').isVisible()).toBe(true);
+    // The count is said in one place that is always there, and only while a search or tag narrows the list.
+    const said = page.locator('p.sr-only[role="status"]');
+    expect(await said.textContent()).toBe('');
+    await search.fill('harb');
+    expect(await said.textContent()).toBe('1 theme shown.');
+    await search.fill('');
+    // A theme being installed stays in sight whatever the search, so its Cancel stays in reach.
+    await row('aurora')
+      .getByRole('button', { name: /^Install Aurora/ })
+      .click();
+    await search.fill('harb');
+    expect(await row('aurora').isVisible()).toBe(true);
+    expect(await row('aurora').getByRole('button', { name: 'Cancel installing Aurora' }).isVisible()).toBe(true);
     // Not one more request for all that typing and choosing.
     expect(await asks()).toEqual({ themeCatalogue: 1, checkThemeCatalogue: 1, catalogueImage: 2 });
   });
@@ -303,6 +320,9 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await row('aurora').getByText('Downloading 1.0 MB of 4.0 MB…').waitFor();
     await tell({ phase: 'downloading', received: 2 * MB, total: 4 * MB });
     await row('aurora').getByText('Downloading 2.0 MB of 4.0 MB…').waitFor();
+    // Downloaded and going in place, it can still be canceled until it is in place.
+    await tell({ phase: 'installing', received: 4 * MB, total: 4 * MB });
+    await row('aurora').getByText('Installing…').waitFor();
     // Cancel names this install, and it answers canceled: Install is back, with nothing to say.
     await row('aurora').getByRole('button', { name: 'Cancel installing Aurora' }).click();
     expect(await page.evaluate('window.__cancels')).toEqual([asked.requestId]);
@@ -329,7 +349,13 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await page.evaluate('window.__show(false)');
     await page.evaluate('window.__show(true)');
     await row('aurora').getByRole('alert').waitFor();
-    expect(await row('aurora').getByRole('button', { name: 'Try installing Aurora 2.1.0, a 4.0 MB download' }).count()).toBe(1);
+    // The button's name starts with the words it shows.
+    expect(await row('aurora').getByRole('button', { name: 'Try again to install Aurora 2.1.0, a 4.0 MB download' }).count()).toBe(1);
+    expect(
+      await row('aurora')
+        .getByRole('button', { name: /^Try again/ })
+        .innerText()
+    ).toBe('Try again');
   });
 
   it('moves an installed theme to Installed as soon as the themes load again, before the catalog says so', async () => {
@@ -359,6 +385,23 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await row('harbor').count()).toBe(1);
   });
 
+  it('lets go of a chosen tag no theme on offer carries any longer', async () => {
+    await open(view());
+    const portfolio = page.getByRole('button', { name: 'portfolio', exact: true });
+    await portfolio.click();
+    expect(await row('harbor').isVisible()).toBe(false);
+    // Aurora, the only theme tagged portfolio, is installed elsewhere: the tag goes, and Harbor is shown.
+    const aurora = { ...foundation, id: 'aurora', name: 'Aurora', version: '2.1.0', source: 'user', installOrigin: 'file' };
+    await page.evaluate(`window.__load(${JSON.stringify([foundation, aurora])})`);
+    await expect.poll(() => portfolio.count()).toBe(0);
+    expect(await row('harbor').isVisible()).toBe(true);
+    // Removed again, it is back on offer, and its tag comes back unchosen.
+    await page.evaluate(`window.__load(${JSON.stringify([foundation])})`);
+    await expect.poll(() => portfolio.count()).toBe(1);
+    expect(await portfolio.getAttribute('aria-pressed')).toBe('false');
+    expect(await row('harbor').isVisible()).toBe(true);
+  });
+
   it('shows a saved copy’s themes when offline, and says plainly when the catalog has expired or can’t be reached', async () => {
     const offline = view({
       state: 'stale',
@@ -367,7 +410,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await open(offline);
     const notice = () => page.locator('.my-themes-notice');
     await notice().waitFor();
-    expect(await notice().locator('.badge').innerText()).toBe('Offline');
+    expect(await notice().locator('.badge').innerText()).toBe('Saved copy');
     expect(await notice().innerText()).toContain('The theme catalog could not be checked. No connection.');
     expect(await notice().innerText()).toContain('Your installed themes work as usual.');
     // The saved copy's themes are listed, and can be installed once the download can reach them.

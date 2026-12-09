@@ -39,10 +39,11 @@ export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking
     });
     const asked = heard.current;
     void Promise.resolve()
-      .then(() => api.app.themeCatalogue())
+      // Asked only if still open by now: React's development replay of this effect asks once, not twice.
+      .then(() => (gone ? null : api.app.themeCatalogue()))
       .then(
         (v) => {
-          if (gone) return;
+          if (gone || !v) return;
           if (heard.current === asked) setView(v);
           if (v.canCheck) check();
         },

@@ -210,8 +210,8 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
   const { entry, release } = theme;
   const store = catalogueInstalls();
   const now = useSyncExternalStore(store.subscribe, store.get);
-  const run = now.running[entry.id];
-  const failed = now.failed[entry.id];
+  const run = now.running.get(entry.id);
+  const failed = now.failed.get(entry.id);
   const [inspecting, setInspecting] = useState(false);
   const kit = release.offers.siteKits.find((k) => k.id === release.offers.defaultKit) ?? release.offers.siteKits[0];
   const pages = useMemo(() => (kit ? catalogueKitCovers(release.offers, kit.id) : []), [release, kit]);
@@ -253,8 +253,10 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
             <span>{installProgressText(run.progress, run.canceling)}</span>
           </span>
         ) : failed ? (
-          <span className="my-theme-failed" id={statusId} role="alert">
-            <span className="field-error">{failed.message}</span>
+          <span className="my-theme-failed">
+            <span className="field-error" id={statusId} role="alert">
+              {failed.message}
+            </span>
             <button type="button" className="btn btn-sm" onClick={() => store.dismiss(entry.id)}>
               Dismiss
             </button>
@@ -273,24 +275,22 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
         </button>
       )}
       {run ? (
-        // Once the release is going in place it can't be stopped.
-        run.progress?.phase !== 'installing' && (
-          <button
-            type="button"
-            className="btn btn-sm"
-            aria-label={`Cancel installing ${entry.name}`}
-            aria-describedby={statusId}
-            disabled={run.canceling}
-            onClick={() => void store.cancel(entry.id)}
-          >
-            Cancel
-          </button>
-        )
+        // Until the release goes in place, installing included: a Cancel that comes later finds it installed.
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label={`Cancel installing ${entry.name}`}
+          aria-describedby={statusId}
+          disabled={run.canceling}
+          onClick={() => void store.cancel(entry.id)}
+        >
+          Cancel
+        </button>
       ) : (
         <button
           type="button"
           className="btn btn-sm"
-          aria-label={`${failed ? 'Try installing' : 'Install'} ${entry.name} ${release.version}, a ${formatBytes(release.size)} download`}
+          aria-label={`${failed ? 'Try again to install' : 'Install'} ${entry.name} ${release.version}, a ${formatBytes(release.size)} download`}
           onClick={() => void installFromCatalogue(theme)}
         >
           <Download aria-hidden="true" />
@@ -317,26 +317,32 @@ function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolea
 function OrphanInstall({ theme }: { theme: string }) {
   const store = catalogueInstalls();
   const now = useSyncExternalStore(store.subscribe, store.get);
-  const run = now.running[theme];
-  const failed = now.failed[theme];
+  const run = now.running.get(theme);
+  const failed = now.failed.get(theme);
   if (run)
     return (
-      <li className="settings-row my-theme-orphan" role="status">
+      <li className="settings-row my-theme-orphan">
         <Spinner decorative />
-        <span className="grow">
+        <span className="grow" role="status">
           {run.name} {run.version} is being installed. {installProgressText(run.progress, run.canceling)}
         </span>
-        {run.progress?.phase !== 'installing' && (
-          <button type="button" className="btn btn-sm" disabled={run.canceling} onClick={() => void store.cancel(theme)}>
-            Cancel
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label={`Cancel installing ${run.name}`}
+          disabled={run.canceling}
+          onClick={() => void store.cancel(theme)}
+        >
+          Cancel
+        </button>
       </li>
     );
   if (!failed) return null;
   return (
-    <li className="settings-row my-theme-orphan" role="alert">
-      <span className="grow field-error">{failed.message}</span>
+    <li className="settings-row my-theme-orphan">
+      <span className="grow field-error" role="alert">
+        {failed.message}
+      </span>
       <button type="button" className="btn btn-sm" onClick={() => store.dismiss(theme)}>
         Dismiss
       </button>
@@ -363,7 +369,7 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
   const notice = catalogueNotice(view);
   const listed = new Set(themes.map((t) => t.entry.id));
   // Installs whose theme left the list without being installed: shown apart, so Cancel and the reason stay in reach.
-  const orphans = [...new Set([...Object.keys(installing.running), ...Object.keys(installing.failed)])].filter(
+  const orphans = [...new Set([...installing.running.keys(), ...installing.failed.keys()])].filter(
     (id) => !listed.has(id) && !installed.has(id)
   );
   const toggle = (tag: string) =>
@@ -376,8 +382,15 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
   const filtering = query.trim() !== '' || active.size > 0;
   // A theme installed since its install failed (from a file, say) has nothing left to say about that failure.
   useEffect(() => {
-    for (const id of Object.keys(installing.failed)) if (installed.has(id)) store.dismiss(id);
+    for (const id of installing.failed.keys()) if (installed.has(id)) store.dismiss(id);
   }, [installing.failed, installed, store]);
+  // A chosen tag no theme carries any longer is let go of, so it never comes back chosen with a theme removed later.
+  useEffect(() => {
+    setChosen((was) => {
+      const kept = [...was].filter((t) => tags.includes(t));
+      return kept.length === was.size ? was : new Set(kept);
+    });
+  }, [tags]);
   return (
     <section aria-labelledby="my-themes-available">
       <h3 className="settings-group-title" id="my-themes-available">
@@ -457,12 +470,12 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
               <AvailableRow
                 key={t.entry.id}
                 theme={t}
-                hidden={!shown.has(t.entry.id) && !installing.running[t.entry.id] && !installing.failed[t.entry.id]}
+                hidden={!shown.has(t.entry.id) && !installing.running.has(t.entry.id) && !installing.failed.has(t.entry.id)}
               />
             ))}
           </ul>
           {themes.length > 0 && shown.size === 0 && (
-            <div className="my-themes-none" role="status">
+            <div className="my-themes-none">
               <span>
                 No available themes match{query.trim() ? ` “${query.trim()}”` : ''}
                 {active.size ? ` with the tags you chose` : ''}.
@@ -482,11 +495,10 @@ function AvailableThemes({ installed }: { installed: ReadonlySet<string> }) {
         </div>
       )}
       {!notice && themes.length === 0 && orphans.length === 0 && <p className="note">Every theme the theme catalog offers is installed.</p>}
-      {filtering && shown.size > 0 && (
-        <p className="sr-only" role="status">
-          {count(shown.size, 'theme') ?? 'No themes'} shown.
-        </p>
-      )}
+      {/* Always there, and changed only when the count does, so a screen reader hears each new count once, not each key. */}
+      <p className="sr-only" role="status">
+        {filtering ? `${count(shown.size, 'theme') ?? 'No themes'} shown.` : ''}
+      </p>
     </section>
   );
 }
@@ -523,8 +535,12 @@ export function MyThemes() {
       !(await confirmDialog({
         title: `Remove ${t.name}?`,
         body: `Projects made with ${t.name} open read-only until it is installed again. ${
-          t.installOrigin === 'catalogue' ? 'It can be installed again from the theme catalog' : 'Its file can be installed again'
-        } any time.`,
+          t.installOrigin === 'catalogue'
+            ? 'It can be installed again from the theme catalog any time.'
+            : t.installOrigin === 'file'
+              ? 'Its file can be installed again any time.'
+              : 'It can be installed again any time.'
+        }`,
         confirmLabel: 'Remove'
       }))
     )
