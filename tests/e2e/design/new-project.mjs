@@ -188,8 +188,7 @@ const step = async (s, message, detail) => {
 };
 // Starter artwork still loading its theme thumbnails.
 const ART = '.new-project-form [data-loading]';
-const sideways = () =>
-  win.locator('.modal-body').evaluate((b) => b.scrollWidth - b.clientWidth);
+const sideways = () => win.locator('.modal-body').evaluate((b) => b.scrollWidth - b.clientWidth);
 
 // ---- New project: Choose a design ----
 await fresh({ recents: RECENTS });

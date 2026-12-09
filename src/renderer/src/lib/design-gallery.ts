@@ -140,7 +140,9 @@ export function designThemes(
   options: { refused?: ReadonlyMap<string, ReadonlySet<string>>; last?: string } = {}
 ): DesignTheme[] {
   const none: ReadonlySet<string> = new Set();
-  const themes = choices.map((c) => (c.kind === 'installed' ? installedTheme(c, options.refused?.get(c.theme.id) ?? none) : availableTheme(c)));
+  const themes = choices.map((c) =>
+    c.kind === 'installed' ? installedTheme(c, options.refused?.get(c.theme.id) ?? none) : availableTheme(c)
+  );
   const { last } = options;
   return last === undefined ? themes : [...themes.filter((t) => t.id !== last), ...themes.filter((t) => t.id === last)];
 }

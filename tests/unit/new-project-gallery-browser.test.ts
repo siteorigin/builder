@@ -88,7 +88,12 @@ const css = [
 const HASH = (n: number) => n.toString(16).padStart(64, '0');
 
 /** A catalogue theme with `kits` site kits, each for `types`, the first with covers of its Home and its Menu page. */
-function entry(id: string, name: string, kits: Array<{ id: string; name: string; types: SiteType[]; tags?: string[] }>, n: number): ThemeCatalogueEntry {
+function entry(
+  id: string,
+  name: string,
+  kits: Array<{ id: string; name: string; types: SiteType[]; tags?: string[] }>,
+  n: number
+): ThemeCatalogueEntry {
   return {
     id,
     name,
@@ -148,7 +153,9 @@ const HARBOR = entry(
   1
 );
 /** Twelve more themes the catalogue offers, so the gallery has fourteen themes' designs to wrap. */
-const MORE = Array.from({ length: 12 }, (_, i) => entry(`theme-${i}`, `Theme ${i + 1}`, [{ id: 'site', name: `Site ${i + 1}`, types: ['business'] }], i + 2));
+const MORE = Array.from({ length: 12 }, (_, i) =>
+  entry(`theme-${i}`, `Theme ${i + 1}`, [{ id: 'site', name: `Site ${i + 1}`, types: ['business'] }], i + 2)
+);
 
 const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
   ({
@@ -251,7 +258,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   const cards = () => page.locator('.design-card strong').allInnerTexts();
   const card = (name: string) => page.locator('.design-grid').getByRole('button', { name, exact: true });
   const focused = () =>
-    page.evaluate<string | null>(`document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`);
+    page.evaluate<string | null>(
+      `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
+    );
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
   const kitNames = foundation.siteKits!.map((k) => k.name);
 
@@ -323,7 +332,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // The covers the catalogue lists, asked for by their digests.
     const shots = page.locator('.kit-screen');
     expect(await shots.count()).toBe(2);
-    await expect.poll(async () => (await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
+    await expect
+      .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
+      .toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
     const pages = page.getByRole('group', { name: 'Café pages' }).getByRole('button');
     expect(await pages.allInnerTexts()).toEqual(['Home', 'Menu']);
     // What it includes, the theme's other starting points, and its styles.
@@ -428,12 +439,18 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     });
     // Another attempt's progress is not this one's.
     await page.evaluate(`window.__emit('create:progress', { step: 'preview', message: 'x', attempt: 'another' })`);
-    await page.evaluate(`window.__emit('create:progress', { step: 'files', message: 'Preparing', attempt: ${JSON.stringify((installs[0][1] as { requestId: string }).requestId)} })`);
+    await page.evaluate(
+      `window.__emit('create:progress', { step: 'files', message: 'Preparing', attempt: ${JSON.stringify((installs[0][1] as { requestId: string }).requestId)} })`
+    );
     await expect.poll(() => page.locator('.progress-step.active .step-label').innerText()).toBe('Preparing files');
     await page.evaluate(`window.__finishCreate()`);
     await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
     // Each step's listener was let go of.
-    expect(await page.evaluate(`(window.__listeners['packs:installProgress'] || []).length + (window.__listeners['create:progress'] || []).length`)).toBe(0);
+    expect(
+      await page.evaluate(
+        `(window.__listeners['packs:installProgress'] || []).length + (window.__listeners['create:progress'] || []).length`
+      )
+    ).toBe(0);
   });
 
   it('cancels a download under way, keeping the form as it was', async () => {
@@ -448,7 +465,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   });
 
   it('says when the catalogue can’t be reached, with Try again, and with no theme at all offers one from a file', async () => {
-    const offline = view([], { state: 'unavailable', reason: 'The theme catalog could not be reached.', canCheck: true, index: null } as Partial<ThemeCatalogueView>);
+    const offline = view([], {
+      state: 'unavailable',
+      reason: 'The theme catalog could not be reached.',
+      canCheck: true,
+      index: null
+    } as Partial<ThemeCatalogueView>);
     await open({ catalogue: offline, check: offline });
     await expect.poll(() => page.locator('.np-offline').innerText()).toContain('More themes are available online.');
     expect(await page.locator('.np-offline').innerText()).toContain('The theme catalog could not be reached.');

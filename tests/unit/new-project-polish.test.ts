@@ -21,7 +21,9 @@ describe('New project dialog polish (#3760, #4988)', () => {
     expect(tsx).toMatch(
       /if \(!name\.trim\(\) && !running\) \{[^}]*?if \(!problem\) setProblem\(\{ about: 'other', text: EMPTY_NAME \}\);\s*nameRef\.current\?\.focus\(\);/
     );
-    expect(tsx).toMatch(/if \(e\.key !== 'Enter' \|\| e\.repeat \|\| isImeComposing\(e\)\) return;\s*e\.preventDefault\(\);\s*void create\(\);/);
+    expect(tsx).toMatch(
+      /if \(e\.key !== 'Enter' \|\| e\.repeat \|\| isImeComposing\(e\)\) return;\s*e\.preventDefault\(\);\s*void create\(\);/
+    );
   });
   it('hides Project options when closed, and sizes the switch to its label', () => {
     expect(css).toMatch(/\.np-options-body\[hidden\] \{\s*display: none;/);

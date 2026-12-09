@@ -124,7 +124,9 @@ try {
   });
   // The design: the blank site opened and left, then Business opened and used, each step moving the dialog on.
   await click((await find({ role: 'button', name: 'Start from a blank site', within: form.ref })).ref);
-  await eventually(async () => assert.ok(await find({ role: 'heading', name: 'Blank site', within: form.ref }), 'the blank site is previewed'));
+  await eventually(async () =>
+    assert.ok(await find({ role: 'heading', name: 'Blank site', within: form.ref }), 'the blank site is previewed')
+  );
   await click((await find({ role: 'button', name: 'Back to designs', within: form.ref })).ref);
   const business = await eventually(async () => find({ role: 'button', name: 'Business', within: form.ref }));
   await click(business.ref);

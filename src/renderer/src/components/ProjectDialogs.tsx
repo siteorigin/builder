@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Check,
   CircleAlert,
@@ -31,7 +31,7 @@ import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { SiteType } from '@catalogue/content';
 import { findTheme, getTheme, listThemes } from '@catalogue/index';
-import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
+import { startersFor, starterTakesSamples, type StarterId } from '@catalogue/starter-options';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
@@ -151,14 +151,6 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
       sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ componentId: c.componentId }))
     }))
   ];
-}
-
-/** What each starter makes, pages first: the card's one line under its name. */
-function starterBlurb(s: StarterOption): string {
-  if (s.id === 'blank') return 'One empty Home page with your header and footer.';
-  if (s.id === 'showcase') return 'Every component the theme ships, on a page for each kind.';
-  // The sketch above names the kit's pages: the words say what it is for.
-  return s.description;
 }
 
 /**
@@ -1445,7 +1437,8 @@ function NewProjectForm({
   const held = useRef<DesignTheme | null>(null);
   if (pickedNow && picked && starterOk(pickedNow, picked.starter)) held.current = pickedNow;
   const checking = offered?.notice.kind === 'checking';
-  const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : checking && held.current?.id === picked?.themeId ? held.current : null;
+  const pickedTheme =
+    picked && starterOk(pickedNow, picked.starter) ? pickedNow : checking && held.current?.id === picked?.themeId ? held.current : null;
   const [lost, setLost] = useState(false);
   // The design's style variation; the kit's own until one is chosen.
   const [variation, setVariation] = useState('');
@@ -1604,7 +1597,10 @@ function NewProjectForm({
     !(shown === liveProblem && liveProblem?.about === 'location');
   const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
   // The theme this attempt downloads first, named as Create was pressed: once installed it is no longer one to download.
-  const steps: Array<{ id: string; label: string }> = [...(fetching ? [{ id: 'theme', label: `Downloading the ${fetching} theme` }] : []), ...STEPS];
+  const steps: Array<{ id: string; label: string }> = [
+    ...(fetching ? [{ id: 'theme', label: `Downloading the ${fetching} theme` }] : []),
+    ...STEPS
+  ];
   const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
   const detail = stage?.step === 'theme' ? installDetail(stage.install) : stage?.progress.detail;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
@@ -1681,7 +1677,11 @@ function NewProjectForm({
     stepRef.current = first;
     setFetching(first === 'theme' ? theme.name : null);
     setStepSince(Date.now());
-    setStage(first === 'theme' ? { step: 'theme', install: null } : { step: 'project', progress: { step: 'files', message: 'Preparing project files…' } });
+    setStage(
+      first === 'theme'
+        ? { step: 'theme', install: null }
+        : { step: 'project', progress: { step: 'files', message: 'Preparing project files…' } }
+    );
     perfMark('create.requested', { starter: picked.starter, sampleImages: images });
     // Nothing a closed project left is given back while this one is made and opened (lib/release-memory.ts).
     memoryRelease.forgone();
@@ -1850,7 +1850,12 @@ function NewProjectForm({
                       <span className="progress-detail">{detail}</span>
                     ) : null}
                     {active && bytes && !cancelling && (
-                      <progress className="np-download" max={bytes.total} value={bytes.received} aria-label={`Downloading the ${fetching ?? ''} theme`} />
+                      <progress
+                        className="np-download"
+                        max={bytes.total}
+                        value={bytes.received}
+                        aria-label={`Downloading the ${fetching ?? ''} theme`}
+                      />
                     )}
                   </li>
                 );

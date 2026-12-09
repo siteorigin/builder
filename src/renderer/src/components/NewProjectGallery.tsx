@@ -300,7 +300,9 @@ export function DesignPreview({
   const blank = starter === 'blank';
   const showcase = starter === 'showcase';
   const name = kit?.name ?? (blank ? 'Blank site' : 'Component showcase');
-  const about = kit?.description ?? (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
+  const about =
+    kit?.description ??
+    (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
   const shown = showcase ? undefined : shownVariation(theme, kit, variation);
   const drawnIn = variation || kit?.variation || undefined;
   const styleGroup = useRef<HTMLDivElement>(null);
@@ -308,7 +310,9 @@ export function DesignPreview({
     ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
     ...(theme.blank ? [{ id: 'blank', name: 'Blank site' }] : [])
   ];
-  const styles = showcase ? [] : [{ id: '', name: kit?.variation ? 'The kit’s own style' : `${theme.name} default`, swatches: [] as string[] }, ...theme.variations];
+  const styles = showcase
+    ? []
+    : [{ id: '', name: kit?.variation ? 'The kit’s own style' : `${theme.name} default`, swatches: [] as string[] }, ...theme.variations];
   return (
     <div className="np-preview">
       <div className="np-preview-head">

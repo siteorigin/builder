@@ -7,13 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
 import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
-import {
-  blankTheme,
-  designThemes,
-  filterGallery,
-  galleryDesigns,
-  gallerySiteTypes
-} from '../../src/renderer/src/lib/design-gallery';
+import { blankTheme, designThemes, filterGallery, galleryDesigns, gallerySiteTypes } from '../../src/renderer/src/lib/design-gallery';
 
 const foundation = getTheme('foundation');
 const installed: ProjectThemeChoice = { kind: 'installed', theme: foundation };
@@ -63,7 +57,17 @@ const harbor: ThemeCatalogueEntry = {
           }
         ],
         covers: [
-          { kit: 'cafe', page: 'home', viewport: 'desktop', width: 1440, height: 900, alt: 'Café home', url: 'https://example.test/c.webp', sha256: HASH, size: 1 }
+          {
+            kit: 'cafe',
+            page: 'home',
+            viewport: 'desktop',
+            width: 1440,
+            height: 900,
+            alt: 'Café home',
+            url: 'https://example.test/c.webp',
+            sha256: HASH,
+            size: 1
+          }
         ]
       }
     }
