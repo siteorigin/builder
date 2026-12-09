@@ -480,7 +480,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
 
     it('installs a design’s theme from its preview, a saved catalogue’s included, without starting a site', async () => {
       // A saved copy: no site starts from it until it is checked again, but its themes install as App settings' did.
-      await open({ catalogue: view([HARBOR, PLAIN], { state: 'stale', reason: 'No connection.' }) });
+      await open({ catalogue: view([HARBOR, PLAIN, ...MANY], { state: 'stale', reason: 'No connection.' }) });
       await card('Café').click();
       const start = page.getByRole('button', { name: 'Start with this design' });
       expect(await start.isDisabled()).toBe(true);
@@ -586,7 +586,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     });
 
     it('finds the catalogue’s themes by their tags, as App settings did', async () => {
-      await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal'])]) });
+      await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal']), ...MANY]) });
       const search = page.getByRole('searchbox', { name: 'Search designs' });
       await search.fill('seaside');
       await expect.poll(cards).toEqual(['Café', 'Gallery']);
@@ -597,7 +597,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     });
 
     it('returns focus to what opened App settings when it was opened from Settings’ Browse themes', async () => {
-      await open({ via: 'browse' });
+      await open({ via: 'browse', catalogue: view([HARBOR, PLAIN, ...MANY]) });
       await expect.poll(focused).toBe('Search designs');
       await page.keyboard.press('Escape');
       await themes().waitFor({ state: 'detached' });
