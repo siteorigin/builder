@@ -2962,7 +2962,7 @@ export class ProjectSession extends EventEmitter {
         (r) => ({ ok: r?.ok ?? false, revision: this.revision, checkMs })
       ),
       // A check writes nothing: it waits its turn, so it reads the project as the edits before it leave it, but takes no
-      // write fence and claims nothing on disk.
+      // write fence. Its ownership read holds the lock's claim only for that read, as a preview or an export does.
       !opts.checkOnly
     );
   }
