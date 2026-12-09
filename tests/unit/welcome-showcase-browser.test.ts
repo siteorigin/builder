@@ -192,8 +192,10 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     return { page, errors, close: () => context.close() };
   }
   const cardKeys = (page: Page) => page.locator('.welcome-design').evaluateAll((els) => els.map((el) => el.getAttribute('data-design')));
-  const answer = (page: Page, v: ThemeCatalogueView) => page.evaluate((x) => (window as unknown as { __answer: (v: unknown) => void }).__answer(x), v);
-  const emit = (page: Page, v: ThemeCatalogueView) => page.evaluate((x) => (window as unknown as { __emit: (v: unknown) => void }).__emit(x), v);
+  const answer = (page: Page, v: ThemeCatalogueView) =>
+    page.evaluate((x) => (window as unknown as { __answer: (v: unknown) => void }).__answer(x), v);
+  const emit = (page: Page, v: ThemeCatalogueView) =>
+    page.evaluate((x) => (window as unknown as { __emit: (v: unknown) => void }).__emit(x), v);
 
   it('opens a first run on the catalogue’s designs in their Featured order, filling in under New project', async () => {
     const { page, errors, close } = await open([]);
