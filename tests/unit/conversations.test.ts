@@ -1059,9 +1059,23 @@ describe('a run saves the conversation it was sent in (#1122)', () => {
     release2 = hold(env.orch);
     const failed = Promise.reject(new Error('rollback threw'));
     failed.catch(() => undefined);
-    (env.orch as unknown as { runEnded: Promise<void> }).runEnded = failed;
+    // A request whose end rejects, as a rollback that threw would leave it (#5167: each run's end is its own).
+    const runs = (env.orch as unknown as { runs: Map<string, object> }).runs;
+    runs.set('run_badly', {
+      id: 'run_badly',
+      status: 'running',
+      mode: 'ask',
+      delegation: null,
+      learn: null,
+      steerable: false,
+      pendingQuestion: null,
+      conversationId: '',
+      abort: new AbortController(),
+      ended: failed
+    });
     await env.orch.close(20);
     expect(env.orch.conversation).toBeNull();
+    runs.delete('run_badly');
     release2();
   });
 

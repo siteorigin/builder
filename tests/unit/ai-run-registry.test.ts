@@ -1,0 +1,370 @@
+/**
+ * The assistant's requests are kept in a run registry (#5167): each by its own run ID and the conversation it was filed
+ * in, with its own streamed text, its own end and the project it was admitted in, so Stop, an answer and a steer reach
+ * only the request they name, and a close ends every one. Admission still takes one request at a time; a subclass that
+ * admits another beside it stands in for the background runs built on this registry.
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { Orchestrator, type OrchestratorDeps, type RunHost, type RunSession } from '@agent/orchestrator';
+import type { AgentModelAdapter, ModelEvent } from '@agent/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { ProjectSession } from '../../src/main/project/session';
+
+/** A point a fake reply waits at until the test opens it; Stop opens it too. */
+class Gate {
+  reached = false;
+  private open!: () => void;
+  readonly passed = new Promise<void>((r) => (this.open = r));
+  release() {
+    this.open();
+  }
+}
+
+type Step = ModelEvent | Gate;
+
+/** Replays scripted turns, one per model call, each step an event or a gate to wait at. */
+class ScriptAdapter implements AgentModelAdapter {
+  constructor(private turns: Step[][]) {}
+  capabilities() {
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
+  }
+  async *streamTurn(_req: unknown, signal: AbortSignal): AsyncIterable<ModelEvent> {
+    const turn = this.turns.shift() ?? done('Done.');
+    for (const step of turn) {
+      if (step instanceof Gate) {
+        step.reached = true;
+        await Promise.race([step.passed, new Promise<void>((r) => signal.addEventListener('abort', () => r(), { once: true }))]);
+      } else if (!signal.aborted) yield step;
+      if (signal.aborted) {
+        yield { type: 'error', code: 'cancelled', message: 'Canceled' };
+        return;
+      }
+    }
+  }
+}
+
+const text = (delta: string): ModelEvent => ({ type: 'text', delta });
+const done = (whole: string): ModelEvent[] => [{ type: 'done', stopReason: 'end', text: whole, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const asks = (question: string) => call('q1', 'request_clarification', { question, choices: ['Warm', 'Brisk'] });
+
+/** Admits a request beside those going, as background runs will: the registry under test, not today's admission. */
+class Beside extends Orchestrator {
+  protected override admitsAnother() {
+    return true;
+  }
+}
+
+const dirs: string[] = [];
+const sessions: ProjectSession[] = [];
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+async function until(cond: () => boolean, what: string) {
+  for (let i = 0; i < 600; i++) {
+    if (cond()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+const hero = (s: ProjectState) => {
+  const home = s.pages[s.site.homePageId];
+  return Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
+};
+
+/**
+ * A project and an orchestrator for it, each request answered by the next of `adapters`. `beside`: requests are
+ * admitted beside those going.
+ */
+async function setup(adapters: ScriptAdapter[], opts: { beside?: boolean; deps?: Partial<OrchestratorDeps> } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'so-run-registry-'));
+  dirs.push(dir);
+  const session = await ProjectSession.create(dir, createStarterState('business', 'Registry', false));
+  sessions.push(session);
+  const events: AiEvent[] = [];
+  const busy: boolean[] = [];
+  const deps: OrchestratorDeps = {
+    session: () => session,
+    adapter: async () => ({ adapter: adapters.shift()!, model: 'fake', provider: 'openai' }),
+    emit: (e) => events.push(structuredClone(e)),
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [] }),
+    onBusyChange: (b) => busy.push(b),
+    ...opts.deps
+  };
+  const orch = opts.beside ? new Beside(deps) : new Orchestrator(deps);
+  const ctx = (mode?: 'ask'): ChatContext => ({
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    ...(mode ? { mode } : {})
+  });
+  /** Send `said` in a new conversation, and give back its run and conversation. */
+  const start = async (said: string, mode?: 'ask') => {
+    const conv = (await orch.newConversation()).id;
+    const sent = await orch.send(said, ctx(mode), conv);
+    expect(sent).toMatchObject({ ok: true });
+    return { runId: sent.runId!, conv };
+  };
+  const statuses = (runId: string) => events.filter((e) => e.runId === runId && e.kind === 'status').map((e) => e.status);
+  const status = (runId: string) => statuses(runId).at(-1);
+  /** The newest copy of run `runId`'s turn the editor was sent. */
+  const turn = (runId: string) =>
+    events.findLast((e) => e.runId === runId && e.kind === 'message' && e.message?.role === 'assistant')?.message as ChatMessage;
+  const question = (runId: string) => turn(runId)?.questions?.at(-1);
+  const file = (id: string) => join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`);
+  const stored = (id: string) => JSON.parse(readFileSync(file(id), 'utf8')) as Conversation;
+  return { session, orch, events, busy, ctx, start, statuses, status, turn, question, file, stored };
+}
+
+describe('the run registry (#5167)', () => {
+  it('keeps each request by its run and conversation, and lets each end alone', async () => {
+    const streaming = new Gate();
+    const env = await setup(
+      [
+        new ScriptAdapter([asks('Which tone should the site take?'), [text('Kept warm.'), ...done('Kept warm.')]]),
+        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]])
+      ],
+      { beside: true }
+    );
+    const a = await env.start('Change the tone');
+    await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
+    const b = await env.start('What is on this page?', 'ask');
+    await until(() => streaming.reached, 'the second request to stream');
+
+    // Both are tracked, each in its own conversation; the one that may change the site holds the project.
+    expect(env.orch.busy).toBe(true);
+    expect(env.orch.editRunId).toBe(a.runId);
+    expect(env.orch.runId).toBe(a.runId);
+    const read = await env.orch.readConversation(b.conv);
+    expect(read.runs).toEqual([
+      expect.objectContaining({ runId: a.runId, conversationId: a.conv, mode: 'edit', status: 'awaiting-input' }),
+      expect.objectContaining({ runId: b.runId, conversationId: b.conv, mode: 'ask', status: 'running' })
+    ]);
+    // Neither thread has a file yet: both are listed as they are in memory.
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(expect.arrayContaining([a.conv, b.conv]));
+    // Every event of each names its own conversation.
+    for (const r of [a, b])
+      expect(new Set(env.events.filter((e) => e.runId === r.runId).map((e) => e.conversationId))).toEqual(new Set([r.conv]));
+
+    // A message sent into one reaches that one only, and an answer only the question it names.
+    expect(env.orch.steer(a.runId, 'Keep it short')).toEqual({ ok: false, message: 'Answer the AI’s question first.' });
+    expect(env.orch.steer(b.runId, 'And the footer?')).toEqual({ ok: true });
+    expect(env.turn(b.runId).steers?.map((s) => s.text)).toEqual(['And the footer?']);
+    expect(env.turn(a.runId).steers).toBeUndefined();
+    const q = env.question(a.runId)!;
+    expect(env.orch.answer(b.runId, q.id!, 'Warm')).toBe(false);
+    expect(env.orch.answer(a.runId, 'q_other', 'Warm')).toBe(false);
+    expect(env.orch.answer(a.runId, q.id!, 'Warm')).toBe(true);
+
+    // The first ends; the second goes on, still tracked, and still streams into its own turn.
+    await until(() => env.orch.editRunId === null, 'the first request to end');
+    expect(env.turn(a.runId).result?.status).toBe('no-changes');
+    expect(env.orch.busy).toBe(true);
+    expect(env.orch.runId).toBe(b.runId);
+    expect((await env.orch.readConversation(a.conv)).runs).toEqual([expect.objectContaining({ runId: b.runId })]);
+    expect(env.busy.at(-1)).toBe(true);
+    streaming.release();
+    await until(() => !env.orch.busy, 'the second request to end');
+    expect(env.turn(b.runId).result).toBeTruthy();
+    expect(env.busy.at(-1)).toBe(false);
+    expect((await env.orch.readConversation(b.conv)).runs).toEqual([]);
+  });
+
+  it('streams each request’s text as pieces of its own, however their pieces interleave', async () => {
+    const a1 = new Gate();
+    const a2 = new Gate();
+    const b1 = new Gate();
+    const env = await setup(
+      [
+        new ScriptAdapter([[text('Hel'), a1, text('lo'), a2, ...done('Hello')]]),
+        new ScriptAdapter([[text('Wor'), b1, text('ld'), ...done('World')]])
+      ],
+      { beside: true }
+    );
+    const a = await env.start('Say hello', 'ask');
+    await until(() => a1.reached, 'the first request to stream');
+    const b = await env.start('Say world', 'ask');
+    await until(() => b1.reached, 'the second request to stream');
+    a1.release();
+    await until(() => a2.reached, 'the first request’s second piece');
+    b1.release();
+    await until(() => !!env.turn(b.runId)?.result, 'the second request to end');
+    a2.release();
+    await until(() => !env.orch.busy, 'the first request to end');
+
+    const pieces = (runId: string) =>
+      env.events
+        .filter((e) => e.runId === runId && e.kind === 'text')
+        .map(({ text, at }) => ({ text, ...(at === undefined ? {} : { at }) }));
+    // Each piece follows its own run's text, whatever the other run sent in between.
+    expect(pieces(a.runId).slice(0, 2)).toEqual([{ text: 'Hel' }, { text: 'lo', at: 3 }]);
+    expect(pieces(b.runId).slice(0, 2)).toEqual([{ text: 'Wor' }, { text: 'ld', at: 3 }]);
+    expect(env.turn(a.runId).text).toBe('Hello');
+    expect(env.turn(b.runId).text).toBe('World');
+  });
+
+  it('stops only the request it names, its question answered as stopped', async () => {
+    const streaming = new Gate();
+    const env = await setup(
+      [
+        new ScriptAdapter([asks('Which tone should the site take?')]),
+        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]])
+      ],
+      { beside: true }
+    );
+    const a = await env.start('Change the tone');
+    await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
+    const b = await env.start('What is on this page?', 'ask');
+    await until(() => streaming.reached, 'the second request to stream');
+    const q = env.question(a.runId)!;
+
+    expect(await env.orch.stopRun('run_unknown')).toEqual({ stopped: false });
+    expect(await env.orch.stopRun(a.runId)).toEqual({ stopped: true, status: 'cancelled' });
+    // Its question is gone with it; the other request never heard the Stop.
+    expect(env.orch.answer(a.runId, q.id!, 'Warm')).toBe(false);
+    expect(env.statuses(b.runId)).not.toContain('stopping');
+    expect(env.orch.busy).toBe(true);
+    expect(env.orch.editRunId).toBeNull();
+    expect((await env.orch.readConversation(b.conv)).runs).toEqual([expect.objectContaining({ runId: b.runId, status: 'running' })]);
+    expect(await env.orch.stopRun(a.runId)).toEqual({ stopped: false });
+
+    streaming.release();
+    await until(() => !env.orch.busy, 'the second request to end');
+    expect(env.turn(b.runId)).toMatchObject({ text: 'The page has a hero.', result: { status: 'no-changes' } });
+  });
+
+  it('closes every request with the project, waiting for each to end and save its turn', async () => {
+    const streaming = new Gate();
+    const env = await setup(
+      [
+        new ScriptAdapter([asks('Which tone should the site take?')]),
+        new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]])
+      ],
+      { beside: true }
+    );
+    const a = await env.start('Change the tone');
+    await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
+    const b = await env.start('What is on this page?', 'ask');
+    await until(() => streaming.reached, 'the second request to stream');
+
+    await env.orch.close();
+    expect(env.orch.busy).toBe(false);
+    expect(env.orch.conversation).toBeNull();
+    for (const r of [a, b]) {
+      expect(env.status(r.runId)).toBe('cancelled');
+      // Saved before the close let the opening go.
+      expect(existsSync(env.file(r.conv))).toBe(true);
+      expect(env.stored(r.conv).messages.at(-1)).toMatchObject({ runId: r.runId, result: { status: 'cancelled' } });
+    }
+    expect(env.busy.at(-1)).toBe(false);
+  });
+
+  it('keeps a request on the project it was admitted in, whichever is open as it goes', async () => {
+    let open: RunSession | null = null;
+    const hosts: RunSession[] = [];
+    const compiled: RunSession[] = [];
+    const adapters: ScriptAdapter[] = [];
+    const env = await setup(adapters, {
+      deps: {
+        session: () => open,
+        // The host each request is bound to as it is admitted, and every check it makes there.
+        host: (session) => {
+          hosts.push(session);
+          return {
+            session,
+            compileAll: async () => (compiled.push(session), []),
+            inspectLayout: async () => ({ issues: [] })
+          } satisfies RunHost;
+        }
+      }
+    });
+    open = env.session;
+    const node = hero(env.session.state);
+    adapters.push(
+      new ScriptAdapter([
+        call('c1', 'apply_operations', {
+          expectedRevision: env.session.revision,
+          scope: { kind: 'page', targetIds: [env.session.state.site.homePageId] },
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: env.session.state.site.homePageId },
+              nodeId: node.id,
+              prop: 'heading',
+              value: 'Fresh bread daily'
+            }
+          ]
+        }),
+        [text('Changed the heading.'), ...done('Changed the heading.')]
+      ])
+    );
+    const conv = (await env.orch.loadConversations()).active.id;
+    const sent = await env.orch.send('Change the heading to Fresh bread daily', { ...env.ctx(), scope: 'page' }, conv);
+    expect(sent.ok).toBe(true);
+    // Admitted: from here no step reads which project is open.
+    open = null;
+    await until(() => !env.orch.busy, 'the request to end');
+    expect(env.turn(sent.runId!).result?.status).toBe('completed');
+    expect(hero(env.session.state).props.heading).toBe('Fresh bread daily');
+    expect(hosts).toEqual([env.session]);
+    expect(compiled.length).toBeGreaterThan(0);
+    expect(compiled.every((s) => s === env.session)).toBe(true);
+  });
+
+  it('turns a request away when no host can be bound for it, with nothing added to its conversation', async () => {
+    const env = await setup([], { deps: { host: () => null } });
+    const conv = (await env.orch.loadConversations()).active.id;
+    const sent = await env.orch.send('Change the tone', env.ctx(), conv);
+    expect(sent).toEqual({ ok: false, message: expect.stringMatching(/project changed/) });
+    expect(env.orch.busy).toBe(false);
+    expect(env.events).toEqual([]);
+    expect(env.orch.conversation?.messages).toEqual([]);
+  });
+
+  it('admits one request at a time, whatever its mode', async () => {
+    const streaming = new Gate();
+    const env = await setup([
+      new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]]),
+      new ScriptAdapter([asks('Which tone should the site take?')])
+    ]);
+    const conv = (await env.orch.loadConversations()).active.id;
+    const question = await env.orch.send('What is on this page?', env.ctx('ask'), conv);
+    expect(question.ok).toBe(true);
+    await until(() => streaming.reached, 'the question to stream');
+    expect(await env.orch.send('Change the tone', env.ctx(), conv)).toEqual({
+      ok: false,
+      message: 'The AI is already working on a request.'
+    });
+    streaming.release();
+    await until(() => !env.orch.busy, 'the question to end');
+
+    const edit = await env.orch.send('Change the tone', env.ctx(), conv);
+    expect(edit.ok).toBe(true);
+    await until(() => env.status(edit.runId!) === 'awaiting-input', 'the edit to ask');
+    expect(await env.orch.send('What is on this page?', env.ctx('ask'), conv)).toEqual({
+      ok: false,
+      message: 'The AI is already working on a request.'
+    });
+    await env.orch.stopRun(edit.runId!);
+  });
+});

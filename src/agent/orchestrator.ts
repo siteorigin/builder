@@ -4228,7 +4228,7 @@ export class Orchestrator extends ConversationStore {
       // The editor learns its changes are kept, so Stop stops only the capture and says so (#1984).
       run.capturing = true;
       this.setStatus(run, run.status === 'stopping' ? 'stopping' : 'validating');
-      const r = await this.deps
+      const r = await runHost
         .captureReviewEdition(runId, { routes: asked.pages.map((p) => p.route), widths: asked.widths }, signal)
         .catch((e: unknown): ReviewEditionResult => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
       run.capturing = false;
