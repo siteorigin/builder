@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
+import { BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
 import type { ThemePack } from '@catalogue/pack';
 import { defaultTheme, findTheme } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -170,19 +170,20 @@ describe('the committed theme releases', () => {
     expect(await packPreview('foundation', previews.default)).toMatch(/^data:image\/webp;base64,./);
   });
 
-  it('start a packaged app, which has no development fixtures, and hold a project that uses one read-only as a theme not installed (#2336)', async () => {
+  it('start a packaged app, which carries no theme, and hold a project that uses one read-only as a theme not installed (#2336, #5017)', async () => {
     const project = tmp();
     const state = applyOperations(createStarterState('business', 'Fixture', false), [
       { type: 'theme.apply', themeId: 'foundation-alt' }
     ]).state;
     await (await ProjectSession.create(project, state)).close();
-    // A packaged app's resources: the shipped releases only.
+    // A packaged app's resources: no committed release, shipped theme or development fixture (electron-builder.yml).
     const resources = committedCopy();
+    rmSync(join(resources, 'resources', 'packs'), { recursive: true });
     rmSync(join(resources, 'resources', 'packs-dev'), { recursive: true });
     try {
       const catalogue = await loadInstalledPacks(packRoots(resources, tmp()));
       expect(catalogue.refused).toEqual([]);
-      expect(catalogue.packs.map((p) => p.id)).toEqual(BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id));
+      expect(catalogue.packs).toEqual([]);
       const err = await ProjectSession.open(project, 'test').catch((e) => e);
       expect(err).toBeInstanceOf(ThemeUnavailableError);
       expect((err as Error).message).toMatch(/uses the theme "foundation-alt" 0\.1\.0, which is not installed/);

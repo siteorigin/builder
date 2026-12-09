@@ -4,7 +4,8 @@
 //    (build/starter-toolchain.cjs), whose native bindings electron-builder signs with the app's identity on macOS.
 //    The app sets the shared store's entry for the starter's lock up from it, with no npm (#3828).
 // 3. Writes THIRD_PARTY_NOTICES.txt beside LICENSE.txt: everything the bundles compile in, the node_modules in the
-//    archive, npm, the starter's tools and the theme packs' fonts (build/notices.cjs).
+//    archive, npm, the starter's tools and the font library (build/notices.cjs). No theme ships with the app (#5017):
+//    a theme carries its own fonts' notices.
 // 4. macOS: adds the app icon's asset catalog (build/Assets.car), which macOS 26 draws with Liquid Glass. It is
 //    compiled by scripts/app-icon/build.mjs, so the build machines need no Xcode 26; electron-builder.yml names it.
 // 5. Flips the Electron fuses (build/fuses.cjs) and reads them back, before any signature: electron-builder's own
@@ -127,7 +128,6 @@ function writeNotices(root, resources, starterPackages) {
       npm: [npm, ...notices.packagesUnder(join(npm, 'node_modules'))],
       starter: starterPackages
     },
-    packsDirs: [join(resources, 'resources', 'packs')],
     libraryDir: join(resources, 'resources', 'font-library')
   });
   writeFileSync(join(resources, notices.NOTICES_FILE), text);

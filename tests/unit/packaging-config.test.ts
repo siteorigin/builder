@@ -66,13 +66,13 @@ describe('the packaged app’s metadata', () => {
 });
 
 describe('the theme packs the installers carry', () => {
-  it('ships the packs folder, and the development fixtures in no installer (#2336)', () => {
-    expect(config.extraResources).toContainEqual(expect.objectContaining({ from: 'resources/packs', to: 'resources/packs' }));
+  it('carry no theme: neither the committed releases nor the development fixtures (#2336, #5017)', () => {
     const copied = [config, config.mac, config.win, config.linux]
       .flatMap((c) => c.extraResources ?? [])
       .map((r) => posix.normalize(r.from));
-    // Neither the fixtures' folder nor one that holds it.
-    for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs-dev|\*))/);
+    expect(copied.length).toBeGreaterThan(0);
+    // Neither folder of committed releases nor one that holds them.
+    for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs|packs-dev|\*)(\/|$))/);
     for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
   });
 });

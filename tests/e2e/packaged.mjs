@@ -3,7 +3,8 @@
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
 // Git writes and reads a versions repository from its own worker (#1152), and its task threads load their tasks from
 // inside app.asar (#4276). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
-// carries no development theme fixtures (#2336). It ships with its Electron fuses flipped and its app.asar hash
+// carries no theme (#2336, #5017): a clean install has none, and installs Foundation's published release, signed with
+// the production release key, from a theme file, with no request to the theme catalogue. It ships with its Electron fuses flipped and its app.asar hash
 // embedded, and starts that way (#3871); the rest drives a copy with Node's inspector allowed, which Playwright attaches
 // through (packaged-app.mjs). A photo imported into the project gets its responsive copies, which only the packaged
 // image library's native code can make; no sample photo's copies ship ready-made (#5061), so the starter's are made on
@@ -14,11 +15,10 @@
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { BUNDLED_PACKS } from '../../src/catalogue/pack.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
+import { answerChoosers, chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 import starterToolchain from '../../build/starter-toolchain.cjs';
 
@@ -183,12 +183,18 @@ try {
     [/^npm \d/, 'Artistic-2.0', 'npm, which sets projects up', /The Artistic License 2\.0/],
     [/^@sveltejs\/kit \d/, 'MIT', "the website starter's tools, shipped with the app", /Copyright \(c\) 2020 \[these people\]/],
     [
-      /^Font: Inter \(Inter Variable\)$/,
+      /^Font: JetBrains Mono \(/,
       'OFL-1.1',
-      null,
-      /The Inter Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/
+      'the font library',
+      /The JetBrains Mono Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/
     ]
   ];
+  // No theme ships (#5017), so no font is listed as one a theme brings: each theme carries its own fonts' notices.
+  assert.deepEqual(
+    [...entries.values()].filter((e) => /^Included in theme packs: /m.test(e.slice(0, e.indexOf('\n\n')))).map((e) => e.split('\n')[0]),
+    [],
+    'the notices list no font from a theme'
+  );
   for (const [heading, licence, part, text] of listed) {
     const e = entry(heading);
     // The header is the lines before the first blank one; the licence texts follow it.
@@ -277,25 +283,16 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     `${natives.length} native bindings loaded:`,
     natives.map((l) => l.replace(/^node_modules\//, '')).join(', ')
   );
-  // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
-  assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
-  assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
+  // No theme ships with the app (#2336, #5017): neither the committed releases nor the development fixtures, nor any
+  // ready-made sample photo copies (#5061). A clean install starts with no theme, and reports none missing.
+  for (const dir of ['packs', 'packs-dev'])
+    assert.ok(!existsSync(join(resources, 'resources', dir)), `the app ships no theme releases (resources/${dir})`);
   assert.ok(!existsSync(join(resources, 'starter-samples')), 'the app ships no ready-made sample photo copies (#5061)');
-  // Every bundled theme that ships (BUNDLED_PACKS, development fixtures left out), in its order: Foundation first, as the default.
-  const shippedThemes = BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id);
-  assert.deepEqual(
-    readdirSync(join(resources, 'resources', 'packs'))
-      .filter((name) => !name.startsWith('.'))
-      .sort(),
-    [...shippedThemes].sort(),
-    'the installer carries every shipped bundled theme and nothing else'
-  );
-  const catalogue = await win.evaluate(() => window.builder.app.catalogue());
-  assert.deepEqual(
-    [catalogue.packs.map((p) => p.id), catalogue.refused],
-    [shippedThemes, []],
-    'the packaged app loads its bundled themes and refuses none'
-  );
+  const installedThemes = async () => {
+    const c = await win.evaluate(() => window.builder.app.catalogue());
+    return [c.packs.map((p) => [p.id, p.version, p.digest, p.signed, p.firstParty]), c.refused];
+  };
+  assert.deepEqual(await installedThemes(), [[], []], 'a clean install has no theme, and refuses none');
   // The packaged app knows SiteOrigin's catalogue (#4998), but an automated launch has no catalogue to fetch from: the
   // one service every catalogue request goes through (index, covers, repair) can't check, and asked to, fetches nothing.
   const themeCatalog = await win.evaluate(() => window.builder.app.checkThemeCatalogue());
@@ -304,6 +301,38 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     ['unavailable', false, 0],
     'an automated launch of the packaged app fetches no theme catalogue'
   );
+  {
+    // New project says a theme is needed before anything can be made.
+    const dialog = win.getByRole('dialog', { name: 'New project' });
+    await win.locator('.welcome-hero').getByRole('button', { name: 'New project' }).click();
+    const noTheme = dialog.locator('[data-notice="none-installed"], [data-notice="no-theme"]');
+    await noTheme.waitFor({ timeout: 30000 });
+    assert.match(await noTheme.innerText(), /No theme is installed yet|A theme has to be downloaded/, 'New project says a theme is needed');
+    await win.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  }
+  // Foundation's published release (#5064), as a theme file, installed through the app's own installer: staged, its
+  // signature checked against the keys this executable trusts (the production ones alone), then put in place.
+  const sopack = join(WORK, 'foundation.sopack');
+  const made = spawnSync(
+    'npx',
+    ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/published-theme.ts', sopack, 'foundation'],
+    {
+      encoding: 'utf8',
+      shell: process.platform === 'win32'
+    }
+  );
+  assert.equal(made.status, 0, `Foundation's published release is written as a theme file: ${made.stderr}`);
+  const published = JSON.parse(made.stdout.trim().split('\n').pop());
+  await answerChoosers(app, [{ dialog: 'open', paths: [sopack] }]);
+  const install = await win.evaluate(() => window.builder.app.installTheme());
+  assert.equal(install.ok, true, `Foundation installs from its theme file: ${JSON.stringify(install)}`);
+  assert.deepEqual(
+    await installedThemes(),
+    [[['foundation', published.version, published.digest, true, true]], []],
+    `the packaged app loads Foundation ${published.version}, signed with ${published.keyId}, and refuses nothing`
+  );
+  assert.ok(existsSync(join(env.SITEORIGIN_USER_DATA, 'packs', 'foundation', 'pack.sig')), 'Foundation is installed in the profile');
   // On-device dictation (#4535): its utility process loads sherpa-onnx's native module and ONNX Runtime from outside
   // the archive (electron-builder.yml asarUnpack), with no model or microphone needed to prove it.
   assert.deepEqual(
@@ -541,7 +570,14 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   // Its own deadline, inside the release step's, so a hang fails here with a screenshot rather than at the step's timeout.
   const r = await withTimeout(
     win.evaluate(
-      (dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }),
+      (dir) =>
+        window.builder.projects.create({
+          name: 'Packaged Test',
+          parentDir: dir,
+          themeId: 'foundation',
+          starter: 'business',
+          sampleImages: true
+        }),
       join(WORK, 's')
     ),
     10 * 60000,
@@ -556,7 +592,12 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     assert.ok(existsSync(cliPath), `the project CLI is unpacked at ${cliPath}`);
     const { dir: projectDir, state } = await win.evaluate(() => window.builder.project.snapshot());
     const siteorigin = (...argv) => {
-      const run = spawnSync(process.execPath, [cliPath, ...argv], { encoding: 'utf8', env: { PATH: env.PATH }, timeout: 60000 });
+      // The app's profile, so the CLI finds the theme the app installed there: it brings none of its own either.
+      const run = spawnSync(process.execPath, [cliPath, ...argv], {
+        encoding: 'utf8',
+        env: { PATH: env.PATH, SITEORIGIN_USER_DATA: env.SITEORIGIN_USER_DATA },
+        timeout: 60000
+      });
       assert.equal(run.status, 0, `siteorigin ${argv.join(' ')} exits 0: ${run.stderr}${run.stdout.slice(0, 2000)}`);
       assert.equal(run.stderr, '', `siteorigin ${argv.join(' ')} writes nothing to stderr`);
       return run.stdout;

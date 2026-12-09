@@ -79,6 +79,18 @@ jobs:
       # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
       - name: Check the Electron fuses
         run: node scripts/release/verify-fuses.mjs dist
+      # No theme ships with the app (#5017); the Linux build has no packaged smoke
+      # to check that, so its layout is checked here.
+      - name: Check the app carries no theme
+        run: |
+          set -euo pipefail
+          for dir in packs packs-dev; do
+            if [ -e "dist/linux-unpacked/resources/resources/$dir" ]; then
+              echo "::error::The Linux app carries resources/$dir"
+              exit 1
+            fi
+          done
+          test -d dist/linux-unpacked/resources/resources/font-library
       - uses: ./.github/actions/resolve-update-metadata-prefix
       # The AppImage carries its blockmap inside it, which the feed records.
       - name: Write the update feed

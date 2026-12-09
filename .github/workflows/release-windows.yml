@@ -81,8 +81,9 @@ jobs:
       - name: Check the Electron fuses
         run: node scripts/release/verify-fuses.mjs dist
       # tests/e2e/packaged.mjs against the app this job is about to hand on: it
-      # opens with no system Node or Git, loads its bundled theme, Git and image
-      # library, and creates and previews a starter project. A broken launch, a
+      # opens with no system Node or Git and with no theme, loads its Git and
+      # image library, installs Foundation's signed release from a theme file
+      # (#5017), and creates and previews a starter project. A broken launch, a
       # missing native dependency or a starter that won't preview fails here,
       # before the upload, so nothing of the release is uploaded or published.
       - name: Smoke-test the packaged app

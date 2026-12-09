@@ -173,7 +173,7 @@ export interface AuthoredPack extends PackMeta {
   components: ComponentDefinition[];
 }
 
-/** A pack that ships with the app, as BUNDLED_PACKS declares it. */
+/** A pack committed to this repository for a checkout to load, as BUNDLED_PACKS declares it. */
 export interface BundledPack {
   id: string;
   /** A development fixture: committed in `resources/packs-dev/`, loaded only from a checkout, never packaged. */
@@ -181,10 +181,12 @@ export interface BundledPack {
 }
 
 /**
- * The packs that ship with the app, declared once: adding a bundled theme starts here (CONTRIBUTING.md, "Theme
- * releases"). Their releases are built from siteorigin/builder-themes, whose `BUNDLED_THEMES` must name exactly these,
- * and committed under `resources/` with `resources/packs.lock.json` (scripts/packs/locked-releases.ts). An installed
- * pack can never take one of these IDs, even when its release is missing.
+ * The packs committed to this repository, declared once: adding a bundled theme starts here (CONTRIBUTING.md, "Theme
+ * releases"). A checkout loads them (development, the unit tests, e2e). None is packaged: no theme ships with the app
+ * (#5017), and people download the shipped ones from the theme catalogue. Their releases are built from
+ * siteorigin/builder-themes, whose `BUNDLED_THEMES` must name exactly these, and committed under `resources/` with
+ * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). Only a release SiteOrigin signed can be installed
+ * with one of these IDs.
  *
  * Listed in the order the app loads them: Foundation first, since the first that is not a development fixture is the
  * default theme, and the development fixtures last, since their folder loads after the shipped one's.
