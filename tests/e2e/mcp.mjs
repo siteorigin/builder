@@ -131,12 +131,12 @@ try {
   assert.ok(notYet.details.checks >= 2, `it looked more than once (${notYet.details.checks})`);
   // The dialog opens on its gallery (#4988), whose few designs offer no search (#5146): a design taken on to the naming
   // step gives a field to fill and read back like any other.
-  const naming = async (within) => {
+  const namingStep = async (within) => {
     await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Business', within })).node.ref } });
     await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'button', name: 'Use this design', within })).node.ref } });
     return (await ok('ui_waitFor', { role: 'textbox', name: 'Project name', within })).node;
   };
-  const field = await naming(dialog.ref);
+  const field = await namingStep(dialog.ref);
   await ok('ui_fill', { target: { ref: field.ref }, text: 'MCP smoke' });
   assert.equal((await ok('ui_locate', { ref: field.ref })).node.value, 'MCP smoke', 'the field holds what was filled');
 
@@ -177,7 +177,7 @@ try {
   assert.match(stale.details.hint, /observ|snapshot|locate/i, 'and says to look again');
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'New project', scope: 'editor' })).node.ref } });
   const again = (await ok('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor' })).node;
-  const fresh = await naming(again.ref);
+  const fresh = await namingStep(again.ref);
   assert.notEqual(fresh.ref, field.ref, 'the field in the reopened dialog has a ref of its own');
   await ok('ui_fill', { target: { ref: fresh.ref }, text: 'Recovered' });
   assert.equal((await ok('ui_locate', { ref: fresh.ref })).node.value, 'Recovered');
