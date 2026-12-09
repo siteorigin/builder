@@ -559,7 +559,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
         )
       )
       .toBe(home.file);
-    expect(await page.locator('.np-summary .kit-variation-name').innerText()).toBe(night.name);
+    expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
   });
 
   it('carries the design to the name, and keeps the folder and sample images under Project options', async () => {
