@@ -1,6 +1,6 @@
 import type { ComponentDefinition, GraphNode, ResponsiveStyles, StyleScope, TokenDef, TokenGroup, TokenValue } from '@shared/types';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
-import { RADIUS_CORNERS, STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
+import { INSET_SIDES, RADIUS_CORNERS, STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { isNamedColor } from '@shared/color-names';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -46,6 +46,11 @@ const PADDING_PROPS = new Set([
   'paddingInlineStart',
   'paddingInlineEnd'
 ]);
+/**
+ * Sizes, offsets and shifts the picker offers a site style for (#4530) but whose literals are not suggestions: a
+ * minimum height or an offset is usually meant as written, and matching it to a spacing style would link it wrongly.
+ */
+const PICKER_ONLY_PROPS = new Set(['width', 'minWidth', 'height', 'minHeight', 'maxHeight', 'translateX', 'translateY', ...INSET_SIDES]);
 const BOX_PROPS = [...SURFACE_PROPS, ...PADDING_PROPS];
 /** Values that set a style back to nothing. */
 const RESET_VALUES = new Set(['', '0', '0px', '0rem', 'none', 'transparent', 'inherit', 'initial', 'unset']);
@@ -277,7 +282,7 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
     for (const [scope, props] of scopesOf(rs)) {
       for (const [prop, v] of Object.entries(props)) {
         const style = Object.hasOwn(STYLE_PROP_MAP, prop) ? STYLE_PROP_MAP[prop] : undefined;
-        if (!style || typeof v !== 'string') continue;
+        if (!style || typeof v !== 'string' || PICKER_ONLY_PROPS.has(prop)) continue;
         const groups: readonly TokenGroup[] =
           style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
         const value = v.trim();
