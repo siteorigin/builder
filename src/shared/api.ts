@@ -1206,6 +1206,11 @@ export interface CreateProjectOptions {
    * project's site details, collections and entries, and library files. The open project is left as it is.
    */
   redesign?: boolean;
+  /**
+   * The opening a redesign was asked for in (its snapshot's workspaceKey, #4991): when another project, or another
+   * opening of it, is open by the time the creation starts (a theme downloaded first takes a while), nothing is made.
+   */
+  redesignOpening?: string;
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
   /**
@@ -3834,6 +3839,12 @@ export interface BuilderApi {
      */
     themeCatalogue(): Promise<ThemeCatalogueView>;
     /**
+     * Check the theme catalogue now (#4991), or join the check under way, and answer with the view it left: a picker's
+     * Try again, and a picker opened on a catalogue that isn't fresh. A launch that can't fetch one (`canCheck` false)
+     * answers at once with the view as it is.
+     */
+    checkThemeCatalogue(): Promise<ThemeCatalogueView>;
+    /**
      * One of the catalogue's covers by its SHA-256 (#5062), fetched by the main process and checked against the index,
      * or kept from an earlier fetch: `ready` with its bytes, `offline` or `failed` with why. Only a cover the catalogue
      * offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts) shows one.
@@ -3982,7 +3993,11 @@ export interface BuilderApi {
       parentDir: string,
       source?: string
     ): Promise<{ about: 'name' | 'location'; message: string } | null>;
-    cancelCreate(): Promise<void>;
+    /**
+     * Cancel the new project being made: the one whose create call named `attempt` (#4991), or without one, the latest
+     * begun. An attempt that has ended cancels nothing.
+     */
+    cancelCreate(attempt?: string): Promise<void>;
     /**
      * Whether creating a project downloads website tools, checked the way setup checks it. `hold`: an id of the New
      * project form's own, which holds the starter's tools being set up ahead of Create from the ones shipped with the

@@ -72,6 +72,11 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
   /** The index shown, while there is one. */
   index: { sequence: number; issuedAt: string; expiresAt: string } | null;
   themes: ThemeCatalogueEntry[];
+  /**
+   * Whether asking for the catalogue again can fetch it (BuilderApi.app.checkThemeCatalogue, #4991): false for a launch
+   * that names no catalogue, and for one that reads only a test's fixture, so a picker offers no Try again that can't work.
+   */
+  canCheck: boolean;
 };
 
 /**
@@ -84,6 +89,12 @@ export interface ThemeInstallRequest {
   theme: string;
   version: string;
   digest: string;
+  /**
+   * Only when the theme is not installed (#4991): a project made from a theme the catalogue offers installs it first,
+   * and when its turn comes, the theme may have been installed meanwhile (from a file, say). Any release of it loaded
+   * then is the one used, so nothing is downloaded and none is replaced: the answer is `ok` with `already`.
+   */
+  ifMissing?: boolean;
 }
 
 /**
@@ -127,7 +138,8 @@ export type ThemeInstallFailure =
 
 /** What came of an install from the catalogue: the release in place, canceled, or why not, in words a person reads. */
 export type ThemeInstallResult =
-  | { ok: true; id: string; name: string; version: string; replaced: string | null }
+  /** `already`: asked for `ifMissing`, the theme was installed by its turn, and this is the release loaded. */
+  | { ok: true; id: string; name: string; version: string; replaced: string | null; already?: true }
   | { ok: false; canceled: true; message: string }
   | { ok: false; reason: ThemeInstallFailure; message: string };
 

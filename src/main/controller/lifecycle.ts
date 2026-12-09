@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme, themePinProblem } from '@catalogue/index';
+import { findTheme, packsGeneration, themePinProblem } from '@catalogue/index';
 import { downloadablePin } from '../packs/missing-theme';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
@@ -830,6 +830,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     optionalText(o.attempt) &&
     optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean') &&
+    optionalText(o.redesignOpening) &&
     (o.wordpressStart === undefined ||
       (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
@@ -885,6 +886,9 @@ async function insideSource(dir: string, source: string): Promise<string | null>
 
 /** The new project's folder was found taken: told as written, never mistaken for another failure by its wording. */
 class FolderTakenError extends Error {}
+
+/** A new project's theme or starting point that is no longer there once the themes are held (#4991): said as it is. */
+class StarterGoneError extends Error {}
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
 const TOOLS_FAILED =
@@ -950,6 +954,9 @@ export class ProjectLifecycle {
   private leasings = new Map<string, Promise<void>>();
 
   private createAbort: AbortController | null = null;
+
+  /** The new projects being made by the attempt each create call named, so a Cancel can name the one it means (#4991). */
+  private createAttempts = new Map<string, AbortController>();
 
   /**
    * The New project form's hold on the website tools set up while it is open (websiteTools, #4393): its id, and what
@@ -1200,12 +1207,18 @@ export class ProjectLifecycle {
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
     // The app ends (or restarts into an update) before a project begun now could be finished: none is begun.
     if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
+    // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused, and
+    // changes nothing.
+    const attempt = opts.attempt;
+    if (attempt !== undefined && this.createAttempts.has(attempt))
+      return { ok: false, message: 'That project is already being made, so it was not made again.' };
     // A project pointed at on Welcome is not the one being made: its preview stops.
     void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
     const abort = new AbortController();
     this.createAbort = abort;
+    if (attempt !== undefined) this.createAttempts.set(attempt, abort);
     let looked!: () => void;
     const looking = new Promise<void>((r) => (looked = r));
     abort.signal.addEventListener('abort', () => looked(), { once: true });
@@ -1223,6 +1236,7 @@ export class ProjectLifecycle {
       looked();
       this.creations.delete(run);
       if (this.createAbort === abort) this.createAbort = null;
+      if (attempt !== undefined && this.createAttempts.get(attempt) === abort) this.createAttempts.delete(attempt);
     }
   }
 
@@ -1300,7 +1314,10 @@ export class ProjectLifecycle {
         message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`
       };
     const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
-    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens.
+    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens. Asked for in
+    // an opening that has since closed (another project opened while its theme downloaded), it makes nothing.
+    if (opts.redesign && this.context.session && opts.redesignOpening !== undefined && opts.redesignOpening !== this.workspaceKey)
+      return { ok: false, message: 'The project to redesign is no longer open. Open it again, then redesign it.' };
     const redesignFrom = opts.redesign
       ? this.context.session
         ? { state: structuredClone(this.context.session.state), dir: this.context.session.dir }
@@ -1314,6 +1331,8 @@ export class ProjectLifecycle {
       };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
+    // The themes the check above read: changed by the time they are held (below), they are checked again.
+    const checkedThemes = packsGeneration();
     const { folder, fallback } = projectFolder(name);
     let dir = join(opts.parentDir, folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
@@ -1436,6 +1455,13 @@ export class ProjectLifecycle {
       if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
       looked();
       releaseThemes = await themeHolds.hold();
+      // Held now, the themes are the ones the project is made with. A theme removed or replaced since they were checked
+      // above (a removal queued behind the install a project from the catalogue waited for, #4991) is said, never stood
+      // in for by the default theme.
+      if (packsGeneration() !== checkedThemes) {
+        const gone = starterProblem(opts.starter, opts.themeId);
+        if (gone) throw new StarterGoneError(gone);
+      }
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1637,7 +1663,7 @@ export class ProjectLifecycle {
         ? (refused.message ?? '')
         : takenOver
           ? 'The new project’s lock was taken or removed while it was being set up, so it was not opened.'
-          : e instanceof FolderTakenError
+          : e instanceof FolderTakenError || e instanceof StarterGoneError
             ? e.message
             : friendlyError((e as Error).message);
       const note = (more: string) => (msg = msg ? `${msg} ${more}` : more);
@@ -1684,8 +1710,13 @@ export class ProjectLifecycle {
     }
   }
 
-  cancelCreate() {
-    this.createAbort?.abort();
+  /**
+   * Cancel the new project being made: the one `attempt` named (#4991), or without one, the latest begun. An attempt
+   * that has ended, or was never begun, cancels nothing, so a late Cancel never reaches another dialog's creation.
+   */
+  cancelCreate(attempt?: string) {
+    if (attempt === undefined) this.createAbort?.abort();
+    else this.createAttempts.get(attempt)?.abort();
   }
 
   /**

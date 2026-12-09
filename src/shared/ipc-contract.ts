@@ -321,6 +321,7 @@ const createProject = shape({
   themeId: opt(str),
   variation: opt(nullable(str)),
   redesign: opt(bool),
+  redesignOpening: opt(str),
   attempt: opt(str),
   source: opt(str),
   wordpressStart: opt(str)
@@ -411,10 +412,14 @@ export const IPC = {
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),
   'app:themeCatalogue': ch('app.themeCatalogue'),
+  'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:catalogueImage': ch('app.catalogueImage', str),
   'packs:preview': ch('app.packPreview', str, str, opt(str)),
   'packs:installFile': ch('app.installTheme'),
-  'app:installCatalogueTheme': ch('app.installCatalogueTheme', shape({ requestId: str, theme: str, version: str, digest: str })),
+  'app:installCatalogueTheme': ch(
+    'app.installCatalogueTheme',
+    shape({ requestId: str, theme: str, version: str, digest: str, ifMissing: opt(bool) })
+  ),
   'app:cancelCatalogueThemeInstall': ch('app.cancelCatalogueThemeInstall', str),
   'packs:remove': ch('app.removeTheme', str),
   'packs:reloadDev': ch('app.reloadDevThemes'),
@@ -454,7 +459,7 @@ export const IPC = {
   'projects:pinRecent': ch('projects.pinRecent', str, bool),
   'projects:create': ch('projects.create', createProject),
   'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str)),
-  'projects:cancelCreate': ch('projects.cancelCreate'),
+  'projects:cancelCreate': ch('projects.cancelCreate', opt(str)),
   'projects:websiteTools': ch('projects.websiteTools', opt(str)),
   'projects:releaseWebsiteTools': ch('projects.releaseWebsiteTools', str),
   'projects:open': ch(

@@ -23,7 +23,7 @@ import {
   type CatalogueRelease,
   type CatalogueReleaseProblem
 } from '@catalogue/catalogue-index';
-import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { catalogueEntries, type LoadedThemes, type ThemeCatalogueState, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
   CATALOGUE_INDEX_LIMITS,
@@ -186,7 +186,11 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const missing = (): string | null =>
     unavailable ?? (shown ? null : lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalog has not been fetched yet.');
 
-  function compute(at: Date): ThemeCatalogueView {
+  /** Whether a check can fetch anything: only a launch that names a catalogue to fetch (a fixture is read once). */
+  const canCheck = source.kind === 'remote';
+  const compute = (at: Date): ThemeCatalogueView => ({ ...shownAt(at), canCheck });
+
+  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes'> {
     const none = missing();
     if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [] };
     const { index } = shown.verified;

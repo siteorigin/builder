@@ -39,6 +39,11 @@ export interface CatalogueInstallOptions {
   /** A clock in milliseconds, for spacing the progress reports. */
   now?: () => number;
   timeoutMs?: number;
+  /**
+   * The release of a theme loaded now, if any (ThemeInstallRequest.ifMissing, #4991): given, a theme already loaded is
+   * not installed again, and none of the catalogue, the network or the themes folder is touched.
+   */
+  loaded?: (id: string) => { id: string; name: string; version: string } | undefined;
 }
 
 const CANCELED = { ok: false as const, canceled: true as const, message: 'Canceled.' };
@@ -56,6 +61,9 @@ export async function installCatalogueRelease(
 ): Promise<ThemeInstallResult> {
   const { catalogue, userDir, reviewed, install = {}, signal, onProgress } = opts;
   const now = opts.now ?? (() => performance.now());
+  if (signal?.aborted) return CANCELED;
+  const there = opts.loaded?.(want.theme);
+  if (there) return { ok: true, id: there.id, name: there.name, version: there.version, replaced: null, already: true };
   await catalogue.ready();
   if (signal?.aborted) return CANCELED;
   const found = catalogue.release(want);

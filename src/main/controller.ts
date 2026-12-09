@@ -915,8 +915,8 @@ export class Controller {
     return this.lifecycle.stopCreating();
   }
 
-  cancelCreate() {
-    return this.lifecycle.cancelCreate();
+  cancelCreate(attempt?: string) {
+    return this.lifecycle.cancelCreate(attempt);
   }
 
   websiteTools(hold?: string): Promise<WebsiteTools> {

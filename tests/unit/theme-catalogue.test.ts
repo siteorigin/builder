@@ -195,7 +195,8 @@ describe('checking the catalogue', () => {
     const { service, store, views } = catalogue({ fetch: net.fetch });
     await service.check();
     const view = await service.view();
-    expect(view).toMatchObject({ state: 'fresh', checkedAt: NOW.toISOString(), index: { sequence: 5 } });
+    // A launch that names a catalogue can check it again: a picker's Try again (#4991).
+    expect(view).toMatchObject({ state: 'fresh', checkedAt: NOW.toISOString(), index: { sequence: 5 }, canCheck: true });
     expect(view.themes).toHaveLength(1);
     const [aurora] = view.themes;
     expect(aurora).toMatchObject({ id: 'aurora', name: 'Aurora', license: 'GPL-3.0-or-later', installed: { state: 'not-installed' } });
@@ -258,7 +259,12 @@ describe('checking the catalogue', () => {
     const { service, store } = catalogue({ fetch: net.fetch });
     await service.check();
     expect(server.requests.map((r) => r.url)).toEqual(['/catalogue/index.json']);
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/could not be checked/) });
+    // A check that failed can be asked for again (#4991).
+    expect(await service.view()).toMatchObject({
+      state: 'unavailable',
+      reason: expect.stringMatching(/could not be checked/),
+      canCheck: true
+    });
     expect(store.record).toBeNull();
   });
 
@@ -771,7 +777,8 @@ describe('the schedule', () => {
     const { service, timers } = catalogue({ fetch: net.fetch, source: { kind: 'off', reason: 'None here.' } });
     service.start();
     await service.check();
-    expect(await service.view()).toEqual({ state: 'unavailable', reason: 'None here.', index: null, themes: [] });
+    // Nothing a picker's Try again could fetch either (#4991).
+    expect(await service.view()).toEqual({ state: 'unavailable', reason: 'None here.', index: null, themes: [], canCheck: false });
     expect(net.asked).toEqual([]);
     expect(timers).toEqual([]);
   });
@@ -787,7 +794,8 @@ describe('a test’s fixture', () => {
     // The app's own keys trust nothing here: only the fixture's key does.
     const { service, timers } = catalogue({ fetch: net.fetch, source: { kind: 'fixture', dir }, keys: () => ({}) });
     service.start();
-    expect(await service.view()).toMatchObject({ state: 'fresh', index: { sequence: 5 }, themes: [{ id: 'aurora' }] });
+    // Read once: checking it again fetches nothing, so a picker offers no Try again (#4991).
+    expect(await service.view()).toMatchObject({ state: 'fresh', index: { sequence: 5 }, themes: [{ id: 'aurora' }], canCheck: false });
     await service.check();
     expect(net.asked).toEqual([]);
     expect(timers.filter((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)).toEqual([]);
