@@ -128,12 +128,31 @@
 		color: color-mix(in srgb, currentColor 76%, transparent);
 		font-size: 0.875rem;
 	}
+	/*
+	 * The title is a theme's card title, and a featured card's is its second heading, at every width. Without them it
+	 * keeps the card's own size and weight, and what it inherits for the rest.
+	 */
 	.shop-card__title {
 		margin: 0;
-		font-size: 1.0625rem;
-		line-height: 1.35;
-		font-weight: 600;
+		font-family: var(--so-text-card-title-family, inherit);
+		font-size: var(--so-text-card-title-size, 1.0625rem);
+		line-height: var(--so-text-card-title-line-height, 1.35);
+		font-weight: var(--so-text-card-title-weight, 600);
+		letter-spacing: var(--so-text-card-title-tracking, inherit);
+		text-transform: var(--so-text-card-title-transform, inherit);
+		font-feature-settings: var(--so-text-card-title-features, inherit);
+		font-variation-settings: var(--so-text-card-title-variations, inherit);
 		overflow-wrap: anywhere;
+	}
+	:where(.shop-card--featured) .shop-card__title {
+		font-family: var(--so-text-h2-family, inherit);
+		font-size: var(--so-text-h2-size, 1.0625rem);
+		line-height: var(--so-text-h2-line-height, 1.35);
+		font-weight: var(--so-text-h2-weight, 600);
+		letter-spacing: var(--so-text-h2-tracking, inherit);
+		text-transform: var(--so-text-h2-transform, inherit);
+		font-feature-settings: var(--so-text-h2-features, inherit);
+		font-variation-settings: var(--so-text-h2-variations, inherit);
 	}
 	.shop-card__link {
 		color: inherit;
@@ -155,7 +174,6 @@
 			gap: var(--so-space-2xl, 3rem);
 		}
 		:where(.shop-card--featured) .shop-card__title {
-			font-family: var(--so-text-h2-family);
 			font-size: var(--so-text-h2-size, 2rem);
 			line-height: var(--so-text-h2-line-height, 1.2);
 		}
