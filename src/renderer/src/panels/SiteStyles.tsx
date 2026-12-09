@@ -27,6 +27,7 @@ import { PaletteHarmony } from './PaletteHarmony';
 import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
+import { defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
 import { variationSwatches } from '../lib/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
@@ -794,6 +795,17 @@ function ThemeShot({ theme }: { theme: ThemePack }) {
   return <img className="ss-theme-shot" src={url} alt="" draggable={false} data-theme={theme.id} />;
 }
 
+/**
+ * A theme as the chooser pictures it: the cover of its default site kit's Home page, as its release drew it (#4990),
+ * or for a release without covers, its section thumbnail (ThemeShot).
+ */
+function ThemeCover({ theme }: { theme: ThemePack }) {
+  const covers = defaultKitCovers(theme);
+  const shot = <ThemeShot theme={theme} />;
+  if (!covers) return shot;
+  return <KitCoverCard className="ss-theme-shot ss-theme-cover" pages={covers.pages} fallback={shot} />;
+}
+
 /** A theme's own colour, as its pack sets it: a literal or one reference deep. */
 function packHex(theme: ThemePack, id: string): string | undefined {
   const v = theme.tokens.find((t) => t.id === id)?.value;
@@ -1131,6 +1143,8 @@ function ThemeCard({
   const refusedPacks = useStore((s) => s.packs.refused);
   const packsDir = useStore((s) => s.packs.userDir);
   const [choosing, setChoosing] = useState(false);
+  // Its default kit's pages, previewed in a dialog of their own (#4990).
+  const [inspecting, setInspecting] = useState(false);
   const [picked, setPicked] = useState(theme.id);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1169,6 +1183,7 @@ function ThemeCard({
   const open = () => {
     setPicked(theme.id);
     setRefusal(null);
+    setInspecting(false);
     setChoosing(true);
     // Into the list at the theme in use, as a radio group is entered.
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#${CSS.escape(chooserId)} input:checked`)?.focus());
@@ -1242,8 +1257,10 @@ function ThemeCard({
     ? `Your content and the ${plural(changedCount, 'style', 'styles')} you changed are kept.`
     : 'Your content and any style changes are kept.';
   const nextLook = next.id !== theme.id ? lookOf(next.id) : null;
-  // The picked theme's own picture, once it has loaded: without one, the sample takes the room.
-  const nextShot = usePackPreview(nextLook ? next.id : undefined, themeShotFile(next));
+  // The picked theme's own picture: its default kit's covers (#4990), else its section thumbnail once it has loaded.
+  // Without either, the sample takes the room.
+  const nextCovers = nextLook ? defaultKitCovers(next) : null;
+  const nextShot = usePackPreview(nextLook && !nextCovers ? next.id : undefined, themeShotFile(next));
   // An installed copy of the site's own theme that could not be loaded is the same problem as the missing theme.
   // A release whose pack.json couldn't be read names no ID: its folder, named for the pack, does.
   const ownRefusal = missing ? refusedPacks.find((r) => (r.packId ?? r.dir.split(/[\\/]/).pop()) === st.site.themeId) : undefined;
@@ -1363,7 +1380,7 @@ function ThemeCard({
                 {themes.map((t) => (
                   <label key={t.id} className="ss-theme-option" data-theme-option={t.id} onPointerDown={() => (pointer.current = true)}>
                     <input type="radio" name={`${uid}-theme`} value={t.id} checked={picked === t.id} onChange={() => pick(t.id)} />
-                    <ThemeShot theme={t} />
+                    <ThemeCover theme={t} />
                     <span className="ss-theme-option-text">
                       <span className="ss-theme-option-name">
                         <strong>{t.name}</strong>
@@ -1379,7 +1396,7 @@ function ThemeCard({
                   className="ss-theme-preview"
                   role="group"
                   aria-label={`${next.name}, before you switch`}
-                  data-single={nextShot ? undefined : ''}
+                  data-single={nextShot || nextCovers ? undefined : ''}
                 >
                   {/* Your site first: it is what the switch gives you. The pack's picture shows its layouts. */}
                   <figure>
@@ -1391,14 +1408,35 @@ function ThemeCard({
                       </span>
                     </figcaption>
                   </figure>
+                  {/* Its default kit as the release drew it, with each of its pages a click away. */}
+                  {nextCovers && (
+                    <figure>
+                      <ThemeCover theme={next} />
+                      <figcaption>
+                        {nextCovers.kit.name} site kit{' '}
+                        <button type="button" className="link-btn" aria-haspopup="dialog" onClick={() => setInspecting(true)}>
+                          Preview pages
+                        </button>
+                      </figcaption>
+                    </figure>
+                  )}
                   {/* A pack built without thumbnails has no layout to show: the sample takes the room. */}
-                  {nextShot && (
+                  {!nextCovers && nextShot && (
                     <figure>
                       <img className="ss-theme-shot" src={nextShot} alt="" draggable={false} data-theme={next.id} />
                       <figcaption>Example layout</figcaption>
                     </figure>
                   )}
                 </div>
+              )}
+              {inspecting && nextCovers && (
+                <KitCoverDialog
+                  name={nextCovers.kit.name}
+                  subtitle={`A site kit of the ${next.name} theme`}
+                  pages={nextCovers.pages}
+                  variation={installedVariation(next, nextCovers.kit.variation, nextCovers.kit.variation)}
+                  onClose={() => setInspecting(false)}
+                />
               )}
               <p className="ss-theme-what" id={`${uid}-what`}>
                 {next.id === theme.id

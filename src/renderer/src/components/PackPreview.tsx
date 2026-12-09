@@ -93,10 +93,16 @@ export function usePreviewExtent(packId: string | undefined, file: string | unde
   return extents.get(key) ?? (got?.key === key ? got.extent : 1);
 }
 
-/** The data URL of a pack's preview image, or null while it loads or when there is none. */
-export function usePackPreview(packId: string | undefined, file: string | undefined): string | null {
-  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now.
-  useStore((s) => s.packs);
+/**
+ * A pack's preview image as it stands: `loading` until main has answered for it, `ready` with its data URL, or
+ * `missing` when there is none to show (no pack or file named, or main has no such file in the release loaded now).
+ */
+export type PackPreviewState = { state: 'loading' } | { state: 'ready'; url: string } | { state: 'missing' };
+
+export function usePackPreviewState(packId: string | undefined, file: string | undefined): PackPreviewState {
+  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now, and a preview main
+  // couldn't give before is asked for again.
+  const packs = useStore((s) => s.packs);
   const key = packId && file ? keyOf(packId, file) : null;
   // The answer is kept with the preview it is for, so a tile that now shows another preview never shows the last one's.
   const [got, setGot] = useState<{ key: string; url: string | null } | null>(null);
@@ -109,7 +115,15 @@ export function usePackPreview(packId: string | undefined, file: string | undefi
     return () => {
       live = false;
     };
-  }, [packId, file, key]);
-  if (!key) return null;
-  return ready.get(key) ?? (got?.key === key ? got.url : null);
+  }, [packId, file, key, packs]);
+  if (!key) return { state: 'missing' };
+  const url = ready.get(key) ?? (got?.key === key ? got.url : null);
+  if (url) return { state: 'ready', url };
+  return got?.key === key ? { state: 'missing' } : { state: 'loading' };
+}
+
+/** The data URL of a pack's preview image, or null while it loads or when there is none. */
+export function usePackPreview(packId: string | undefined, file: string | undefined): string | null {
+  const shown = usePackPreviewState(packId, file);
+  return shown.state === 'ready' ? shown.url : null;
 }

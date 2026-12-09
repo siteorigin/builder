@@ -501,6 +501,18 @@
     background: var(--panel-2);
     box-shadow: 0 0 0 1px var(--border);
   }
+  /* A theme's default kit by its cover (#4990), in the same frame, its left side kept where the site's name sits. */
+  .ss-theme-cover {
+    overflow: hidden;
+  }
+  .ss-theme-cover > .kit-cover {
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .ss-theme-cover > .kit-cover > img {
+    object-position: left top;
+  }
   .ss-theme-sketch {
     display: flex;
     flex-direction: column;

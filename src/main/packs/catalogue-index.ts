@@ -157,6 +157,7 @@ const kit = z.strictObject({
     .min(1)
     .max(60)
     .refine((pages) => unique(pages, (p) => p.key), 'names a page twice'),
+  home: CONTENT_ID,
   variation: CONTENT_ID.optional(),
   samplePictures: z.boolean()
 });
@@ -190,6 +191,7 @@ const offers = z
       problem(`names the default kit "${o.defaultKit}", which it lacks`, ['defaultKit']);
     const variations = new Set(o.styleVariations.map((v) => v.id));
     o.siteKits.forEach((k, i) => {
+      if (!k.pages.some((p) => p.key === k.home)) problem(`names the Home page "${k.home}", which the kit lacks`, ['siteKits', i, 'home']);
       if (k.variation !== undefined && !variations.has(k.variation))
         problem(`names the style variation "${k.variation}", which the release lacks`, ['siteKits', i, 'variation']);
     });
