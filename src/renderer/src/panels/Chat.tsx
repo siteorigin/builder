@@ -1070,8 +1070,12 @@ export function Chat() {
   // A question waiting in another thread (#5169) is said as each comes, wherever focus is: the strip shows it too.
   const askedElsewhere = useRef(0);
   useEffect(() => {
-    if (asksElsewhere)
-      sayOnce(`${asksElsewhere}:asked-elsewhere:${++askedElsewhere.current}`, 'The AI needs your answer in another conversation.');
+    if (!asksElsewhere) return;
+    const key = `${asksElsewhere}:asked-elsewhere:${++askedElsewhere.current}`;
+    // Emptied first, so the same words said for the next question are heard again.
+    setAnnounce('');
+    const frame = requestAnimationFrame(() => sayOnce(key, 'The AI needs your answer in another conversation.'));
+    return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asksElsewhere]);
 

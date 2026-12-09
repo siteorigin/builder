@@ -239,6 +239,23 @@ describe('hosted models (#5169)', () => {
     expect(env.turn(sent.runId!).text).toBe('Second.');
   });
 
+  it('admits a request that waits even when telling the editor where it stands fails', async () => {
+    const first = new Gate();
+    const env = await setup([held(first, 'First.'), says('Second.')]);
+    await env.start('Tidy the hero');
+    await until(() => first.reached, 'the first edit');
+    env.hear((e) => {
+      if (e.kind === 'status' && e.status === 'queued') throw new Error('The window went away');
+    });
+    const conv = (await env.orch.newConversation()).id;
+    const sent = await env.orch.send('Make the footer darker', env.ctx(), conv, HOSTED);
+    expect(sent).toMatchObject({ ok: true });
+    env.hear(() => undefined);
+    first.release();
+    await until(() => env.ended(sent.runId!), 'the second edit to end');
+    expect(env.turn(sent.runId!).text).toBe('Second.');
+  });
+
   it('moves those waiting up as each one starts, and says where each stands', async () => {
     const first = new Gate();
     const second = new Gate();

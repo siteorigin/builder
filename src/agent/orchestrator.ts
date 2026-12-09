@@ -664,7 +664,12 @@ export class Orchestrator extends ConversationStore {
       const run = this.runs.get(id);
       if (!run || run.dispatched || run.position === position) continue;
       run.position = position;
-      this.setStatus(run, 'queued');
+      try {
+        this.setStatus(run, 'queued');
+      } catch (e) {
+        // Where it stands is told again as it moves up; it waits all the same.
+        console.error('AI request place could not be told', e);
+      }
     }
   }
 
