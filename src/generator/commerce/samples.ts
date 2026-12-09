@@ -2,7 +2,7 @@ import type { MoneyV2 } from '@shared/shopify/money';
 import type { Collection, CollectionSummary, Product, ProductSummary, ProductVariant, ShopifyImage } from '@shared/shopify/operations';
 import type { ProjectState } from '@shared/types';
 import { isPictureAsset } from '@shared/background-image';
-import { readShopSamples, type ShopSampleImage, type ShopSampleProduct } from '@shared/shop-samples';
+import { readShopSamples, sampleCollectionId, sampleProductId, type ShopSampleImage, type ShopSampleProduct } from '@shared/shop-samples';
 
 /**
  * What the shop components show in the editor before a product or collection is chosen, or when the store cannot be
@@ -153,11 +153,14 @@ const combinations = (options: ReadonlyArray<{ name: string; values: string[] }>
   );
 
 function sampleProduct(state: ProjectState, p: ShopSampleProduct): Product {
-  const id = p.id ?? `gid://shopify/Product/site-${p.handle}`;
+  const id = sampleProductId(p);
   const currencyCode = p.currencyCode ?? 'USD';
   const money = (amount: string): MoneyV2 => ({ amount, currencyCode });
   const available = p.available ?? true;
-  const images = (p.images ?? []).map((img) => sampleImage(state, img, p.title)).filter((img): img is ShopifyImage => !!img);
+  // Each picture once: a gallery shows each by its address.
+  const images = (p.images ?? [])
+    .map((img) => sampleImage(state, img, p.title))
+    .filter((img, i, all): img is ShopifyImage => !!img && all.findIndex((x) => x?.url === img.url) === i);
   const featuredImage = images[0] ?? null;
   const options = p.options ?? [];
   const variants: ProductVariant[] = combinations(options).map((selectedOptions, n) => ({
@@ -208,7 +211,7 @@ export function siteShopSamples(state: ProjectState): SiteSampleShop | null {
   const products = (read.samples.products ?? []).map((p) => sampleProduct(state, p));
   const byHandle = new Map(products.map((p) => [p.handle, p.id]));
   const collections = (read.samples.collections ?? []).map((c): SiteSampleCollection => ({
-    id: c.id ?? `gid://shopify/Collection/site-${c.handle}`,
+    id: sampleCollectionId(c),
     handle: c.handle,
     title: c.title,
     description: c.description ?? '',

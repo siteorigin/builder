@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { isShopifyHandle } from './shopify/connection';
 import { isShopifyGid, type ShopifyGidType } from './shopify/gid';
+import type { ProjectState } from './types';
 
 /** Shopify's own limit on a product's options. */
 export const MAX_SAMPLE_OPTIONS = 3;
@@ -32,10 +33,7 @@ const amount = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/, 'is not an amount suc
 const image = z.union([
   z.strictObject({ assetId: z.string().min(1).max(200), alt: text(500).optional() }),
   z.strictObject({
-    url: z
-      .string()
-      .max(2048)
-      .regex(/^https:\/\/[^\s]+$/, 'is not an https:// address'),
+    url: z.string().max(2048).refine(isHttpsAddress, 'is not an https:// address'),
     alt: text(500).optional(),
     width: z.number().int().positive().max(10000).optional(),
     height: z.number().int().positive().max(10000).optional()
@@ -76,6 +74,20 @@ const collection = z.strictObject({
   products: z.array(handle).max(MAX_SAMPLE_PRODUCTS).optional()
 });
 
+function isHttpsAddress(v: string): boolean {
+  if (/\s/.test(v)) return false;
+  try {
+    const at = new URL(v);
+    return at.protocol === 'https:' && !!at.hostname;
+  } catch {
+    return false;
+  }
+}
+
+/** A sample's ID: its own, or one made from its handle, which no other sample of its kind may have. */
+export const sampleProductId = (p: { id?: string; handle: string }): string => p.id ?? `gid://shopify/Product/site-${p.handle}`;
+export const sampleCollectionId = (c: { id?: string; handle: string }): string => c.id ?? `gid://shopify/Collection/site-${c.handle}`;
+
 const dupes = (values: readonly string[]) => values.filter((v, i) => values.indexOf(v) !== i);
 
 export const SHOP_SAMPLES_SCHEMA = z
@@ -87,12 +99,13 @@ export const SHOP_SAMPLES_SCHEMA = z
     const issue = (path: Array<string | number>, message: string) => ctx.addIssue({ code: 'custom', path, message });
     const products = v.products ?? [];
     const collections = v.collections ?? [];
-    for (const [kind, list] of [
-      ['products', products],
-      ['collections', collections]
+    for (const [kind, list, idOf] of [
+      ['products', products, sampleProductId],
+      ['collections', collections, sampleCollectionId]
     ] as const) {
       for (const h of new Set(dupes(list.map((x) => x.handle)))) issue([kind], `name the handle "${h}" twice`);
-      for (const id of new Set(dupes(list.flatMap((x) => (x.id ? [x.id] : []))))) issue([kind], `name the ID "${id}" twice`);
+      // One's own ID may be the one another's handle gives it.
+      for (const id of new Set(dupes(list.map(idOf)))) issue([kind], `name the ID "${id}" twice`);
     }
     const handles = new Set(products.map((p) => p.handle));
     collections.forEach((c, i) => {
@@ -141,3 +154,9 @@ export function shopSampleImages(samples: unknown): Array<{ assetId: string }> {
 
 /** Every project picture a catalogue shows, by asset ID, once each time it is shown. */
 export const shopSampleAssetIds = (samples: unknown): string[] => shopSampleImages(samples).map((img) => img.assetId);
+
+/** The project's images the site's sample shop shows, once each time: an ID naming none of its images (a document, say) is not one. */
+export const shopSampleImageUses = (state: Pick<ProjectState, 'site' | 'assets'>): string[] =>
+  shopSampleAssetIds(state.site.shopSamples).filter(
+    (id) => Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image'
+  );

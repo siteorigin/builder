@@ -286,6 +286,28 @@ describe('site kits', () => {
   it('name the sample pictures they show', () => {
     const pack = getTheme('foundation');
     expect(kitMedia(pack, pack.siteKits![0])).toEqual(['room']);
+    // Its sample shop's alone (#5045).
+    const empty = { rootIds: [], nodes: {} };
+    expect(kitMedia(pack, { ...pack.siteKits![0], header: empty, footer: empty, pages: [], collections: [] })).toEqual(['room']);
+  });
+
+  it('keep their sample shop’s own words where the site’s name would make two options alike (#5045)', () => {
+    const pack = getTheme('foundation');
+    const kit = pack.siteKits![0];
+    const loaf = { handle: 'loaf', title: 'Loaf by {siteName}', price: '5', options: [{ name: 'Size', values: ['{siteName}', 'Large'] }] };
+    registerPacks(listThemes().map((p) => (p.id === pack.id ? { ...p, siteKits: [{ ...kit, shopSamples: { products: [loaf] } }] } : p)));
+    try {
+      expect(createStarterState('mini', 'Large', false, 'foundation').site.shopSamples!.products![0]).toMatchObject({
+        title: 'Loaf by {siteName}',
+        options: [{ name: 'Size', values: ['{siteName}', 'Large'] }]
+      });
+      expect(createStarterState('mini', 'Small', false, 'foundation').site.shopSamples!.products![0]).toMatchObject({
+        title: 'Loaf by Small',
+        options: [{ name: 'Size', values: ['Small', 'Large'] }]
+      });
+    } finally {
+      registerPacks(listThemes().map((p) => (p.id === pack.id ? pack : p)));
+    }
   });
 
   it('a chosen variation replaces the kit’s own, and null means none', () => {

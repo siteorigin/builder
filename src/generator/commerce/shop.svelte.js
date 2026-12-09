@@ -88,6 +88,16 @@ function samplesNamed(list, bindings, kind) {
 
 const productsOf = (ids) => ids.map((id) => ownProducts.find((p) => p.id === id)).filter(Boolean);
 
+/** How a list of sample products is sorted: by price or title; the others keep the site's own order. */
+const amountOf = (p) => Number(p.priceRange.minVariantPrice.amount);
+const SAMPLE_SORTS = {
+  'price-up': (a, b) => amountOf(a) - amountOf(b),
+  'price-down': (a, b) => amountOf(b) - amountOf(a),
+  'title-up': (a, b) => a.title.localeCompare(b.title),
+  'title-down': (a, b) => b.title.localeCompare(a.title)
+};
+const sortedSamples = (nodes, sort) => (Object.hasOwn(SAMPLE_SORTS, sort) ? [...nodes].sort(SAMPLE_SORTS[sort]) : nodes);
+
 /** The Availability filter of a list of sample products, with its counts. */
 const availabilityOf = (nodes) => {
   const sells = nodes.filter((p) => p.availableForSale).length;
@@ -288,7 +298,7 @@ export function picture(image, sizes) {
   const url = typeof image?.url === 'string' ? image.url : '';
   // The editor's own samples are drawn pictures, not addresses; the site's are its own images, at their place in it.
   if (samples && url.startsWith('data:image/svg+xml')) return { src: url, sizes };
-  if (samples && url.startsWith('/') && !url.startsWith('//'))
+  if (samples && !connection && url.startsWith('/') && !url.startsWith('//'))
     return { src: asset(url.slice(1)), sizes, width: image.width || undefined, height: image.height || undefined };
   if (!/^https:\/\//i.test(url)) return null;
   const set = WIDTHS.filter((w) => !image.width || w <= image.width);
@@ -374,33 +384,40 @@ export function productGrid(props) {
     return list;
   }
 
-  /** The site's own samples this grid shows: the products chosen, or its collection's; null for a collection they do not have. */
+  /**
+   * The site's own samples this grid shows: the products chosen, or its collection's (unbound, the first that has any),
+   * filtered and sorted as the visitor chose; null for a collection they do not have. A site that supplies collections
+   * and no products shows the built-in products in one it has.
+   */
   function siteGrid() {
-    let nodes = ownProducts;
-    let title = '';
     if (isManual) {
       const rows = (Array.isArray(props().products) ? props().products : []).map((p) => p?.product).filter((b) => b?.kind === 'product');
-      if (rows.length) nodes = samplesNamed(ownProducts, rows, 'product');
-    } else if (ownCollections) {
+      const nodes = rows.length ? samplesNamed(ownProducts, rows, 'product') : ownProducts;
+      return { title: '', filters: [], pageInfo: NO_MORE, nodes: nodes.slice(0, size()) };
+    }
+    let nodes = ownProducts;
+    let title = '';
+    if (ownCollections) {
       const named = sampleNamed(ownCollections, props().collection, 'collection');
       if (named === null) return null;
-      const shown = named ?? ownCollections[0];
+      const shown = named ?? ownCollections.find((c) => c.products.length) ?? ownCollections[0];
       title = shown.title;
+      if (!ownProducts) return { ...samples.grid, title };
       nodes = productsOf(shown.products);
     }
     const wanted = filtersOf(view).flatMap((f) => (typeof f.available === 'boolean' ? [f.available] : []));
     const matching = wanted.length ? nodes.filter((p) => wanted.includes(p.availableForSale)) : nodes;
     return {
       title,
-      filters: isManual ? [] : availabilityOf(nodes),
+      filters: availabilityOf(nodes),
       pageInfo: NO_MORE,
-      nodes: matching.slice(0, size())
+      nodes: sortedSamples(matching, view.sort).slice(0, size())
     };
   }
 
   const list = storeRead(
     () => {
-      if (ownProducts) {
+      if (ownProducts || (ownCollections && !isManual)) {
         const sample = siteGrid();
         return { key: keyOf('site grid', sample && [sample.title, sample.nodes.map((p) => p.id), sample.filters]), sampled: true, sample };
       }
@@ -631,9 +648,14 @@ export function productSearch(props) {
       ? {
           key: keyOf('suggest', query),
           read: (signal, client) => client.predictiveSearch({ query, limit: 6, signal }),
-          sample: ownProducts
-            ? { products: found(ownProducts).slice(0, 6), collections: found(ownCollections ?? []).slice(0, 6), queries: [] }
-            : samples?.suggestions
+          sample:
+            ownProducts || ownCollections
+              ? {
+                  products: ownProducts ? found(ownProducts).slice(0, 6) : samples.suggestions.products,
+                  collections: ownCollections ? found(ownCollections).slice(0, 6) : samples.suggestions.collections,
+                  queries: []
+                }
+              : samples?.suggestions
         }
       : null
   );

@@ -13,6 +13,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { assetPlaces } from '@engine/asset-places';
+import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
+import { publicationState } from '../../src/main/publication';
 import { shopConnectionJs } from '@generator/commerce';
 import { siteShopSamples } from '@generator/commerce/samples';
 import { RUNTIME_DIR, generateProject } from '@generator/index';
@@ -80,6 +82,12 @@ describe('reading a sample shop', () => {
     };
     const bun = { handle: 'bun', title: 'Bun', price: '2' };
     expect(problem({ products: [bun, { ...bun }] })).toBe('products name the handle "bun" twice');
+    // One's own ID that another's handle gives it.
+    expect(problem({ products: [bun, { ...bun, handle: 'roll', id: 'gid://shopify/Product/site-bun' }] })).toBe(
+      'products name the ID "gid://shopify/Product/site-bun" twice'
+    );
+    expect(problem({ products: [{ ...bun, title: '  ' }] })).toContain('products.0.title');
+    expect(problem({ products: [{ ...bun, images: [{ url: 'https://?cover' }] }] })).toContain('products.0.images.0');
     expect(problem({ products: [bun], collections: [{ handle: 'buns', title: 'Buns', products: ['scone'] }] })).toBe(
       'collections.0.products name "scone", which is not a product'
     );
@@ -143,6 +151,9 @@ describe('the sample shop as the shop runtime reads it', () => {
     // Its own ID, kept; and sold out in every combination it has.
     expect(rye.id).toBe('gid://shopify/Product/42');
     expect(rye.availableForSale).toBe(false);
+    // Each variant at the product's price, with its picture.
+    expect(loaf.variants.nodes.every((v) => v.price.amount === '8.5' && v.compareAtPrice?.amount === '10')).toBe(true);
+    expect(loaf.variants.nodes[0].image).toEqual(loaf.featuredImage);
   });
 
   it('gives a product with nothing to choose one variant, which its page buys with no choice made', () => {
@@ -150,6 +161,7 @@ describe('the sample shop as the shop runtime reads it', () => {
     expect(rye.options).toEqual([]);
     expect(rye.variants.nodes).toHaveLength(1);
     expect(rye.variants.nodes[0].selectedOptions).toEqual([]);
+    expect(rye.variants.nodes[0].price).toEqual({ amount: '9', currencyCode: 'USD' });
     expect(rye.selectedOrFirstAvailableVariant).toBe(rye.variants.nodes[0]);
     expect(hasChoices(rye)).toBe(false);
     const chosen = startingOptions(rye);
@@ -169,6 +181,11 @@ describe('the sample shop as the shop runtime reads it', () => {
       products: ['gid://shopify/Product/site-sourdough', 'gid://shopify/Product/42']
     });
     expect(cakes).toMatchObject({ id: 'gid://shopify/Collection/7', image: null, products: [] });
+    // A picture given twice is shown once.
+    const twice = bakery({
+      products: [{ handle: 'bun', title: 'Bun', price: '2', images: [{ assetId: 'img-loaf' }, { assetId: 'img-loaf' }] }]
+    });
+    expect(siteShopSamples(twice)!.products![0].images.nodes).toHaveLength(1);
   });
 
   it('is none for a site that supplies none, or a catalogue that cannot be read', () => {
@@ -176,7 +193,14 @@ describe('the sample shop as the shop runtime reads it', () => {
     expect(siteShopSamples(bakery({}))).toBeNull();
     expect(siteShopSamples(bakery({ products: [{ handle: 'bun' }] }))).toBeNull();
     // One kind alone: the other is the built-in samples'.
-    expect(siteShopSamples(bakery({ products: [{ handle: 'bun', title: 'Bun', price: '2' }] }))).toMatchObject({ collections: null });
+    expect(siteShopSamples(bakery({ products: [{ handle: 'bun', title: 'Bun', price: '2' }] }))).toMatchObject({
+      collections: null,
+      products: [{ handle: 'bun' }]
+    });
+    expect(siteShopSamples(bakery({ collections: [{ handle: 'buns', title: 'Buns' }] }))).toMatchObject({
+      collections: [{ handle: 'buns' }],
+      products: null
+    });
   });
 });
 
@@ -188,7 +212,8 @@ describe('the sample shop in the editor’s runtime', () => {
     expect(page.site.collections.map((c: { title: string }) => c.title)).toEqual(['Bread', 'Cakes']);
     // The built-in ones stay for a kind the site supplies none of.
     expect(page.grid.nodes).toHaveLength(4);
-    expect(samplesOf(shopConnectionJs(bakery(), 'alone')).site.products).toHaveLength(2);
+    const alone = samplesOf(shopConnectionJs(bakery(), 'alone'));
+    expect([alone.alone, page.alone, alone.site.products.length]).toEqual([true, false, 2]);
     // A connected site reads its store: the samples there are only for when it cannot.
     expect(samplesOf(shopConnectionJs(bakery(undefined, MOCK), 'page')).site).toBeUndefined();
     expect(shopConnectionJs(bakery(), false)).toContain('export const samples = null;');
@@ -221,8 +246,49 @@ describe('the sample shop in the project', () => {
     const s = bakery();
     expect(assetUsages(s)['img-bread']).toBe(1);
     expect(assetPlaces(s, 'img-loaf')).toEqual([{ key: 'shop-samples', where: 'the site', what: 'its sample shop', count: 1 }]);
+    expect(imageUseRows(s, 'img-loaf')).toEqual([{ key: 'unnamed:0', target: null, icon: 'site', where: 'Site', what: 'Sample shop' }]);
     expect(() => applyOperations(s, [{ type: 'asset.remove', assetId: 'img-bread' }])).toThrow(/used 1 time/);
     const after = applyOperations(s, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }]).state;
     expect(after.site.shopSamples!.collections![0].image).toEqual({ assetId: 'img-other', alt: 'Loaves' });
+    // Every picture it shows, a product's too.
+    const loaf = applyOperations(s, [{ type: 'asset.replace', assetId: 'img-loaf', withAssetId: 'img-other' }]).state;
+    expect(loaf.site.shopSamples!.products![0].images![0]).toEqual({ assetId: 'img-other' });
+  });
+
+  it('takes the new picture’s suggested description where it had the old one’s', () => {
+    const s = bakery();
+    s.assets.assets['img-bread'].altSuggestion = 'Loaves';
+    s.assets.assets['img-other'].altSuggestion = 'Rolls';
+    expect(
+      applyOperations(s, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }]).state.site.shopSamples!
+        .collections![0].image
+    ).toEqual({
+      assetId: 'img-other',
+      alt: 'Rolls'
+    });
+    expect(
+      applyOperations(s, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other', keepAlt: true }]).state.site.shopSamples!
+        .collections![0].image
+    ).toEqual({ assetId: 'img-other', alt: 'Loaves' });
+  });
+
+  it('counts only images: an ID naming a document is no use of it', () => {
+    const s = bakery();
+    s.assets.assets['doc'] = {
+      id: 'doc',
+      name: 'menu.pdf',
+      file: 'static/docs/menu.pdf',
+      mime: 'application/pdf',
+      kind: 'document',
+      bytes: 1,
+      hash: 'd'
+    } as AssetRecord;
+    s.site.shopSamples!.collections![1].image = { assetId: 'doc' };
+    expect(assetUsages(s).doc).toBeUndefined();
+    expect(applyOperations(s, [{ type: 'asset.remove', assetId: 'doc' }]).state.assets.assets.doc).toBeUndefined();
+  });
+
+  it('stays out of a Git publication of the project', () => {
+    expect(publicationState(bakery()).site.shopSamples).toBeUndefined();
   });
 });

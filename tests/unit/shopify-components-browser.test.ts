@@ -272,13 +272,18 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   let editorWithStore: string;
   let editorAlone: string;
   let editorBakery: string;
+  let editorShelves: string;
   beforeAll(async () => {
-    [website, editor, editorWithStore, editorAlone, editorBakery] = await Promise.all([
+    // A site that supplies its collections and no products.
+    const shelves = site();
+    shelves.site.shopSamples = { collections: [{ handle: 'bread', title: 'Bread' }] };
+    [website, editor, editorWithStore, editorAlone, editorBakery, editorShelves] = await Promise.all([
       bundle(site(MOCK), false),
       bundle(site(), true),
       bundle(site(MOCK), true),
       bundle(site(), true, true),
-      bundle(bakery(), true)
+      bundle(bakery(), true),
+      bundle(shelves, true)
     ]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
@@ -993,10 +998,8 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       const { page, asked, errors } = await open('collections', { collections: rows }, () => null, { script: editorBakery });
       try {
         await expect.poll(() => titles(page, '.collection-grid__title')).toEqual(['Cakes', 'Bread']);
-        expect(await page.locator('.collection-grid__title').evaluateAll((a) => a.map((x) => x.getAttribute('href')))).toEqual([
-          '/collections/cakes',
-          '/collections/bread'
-        ]);
+        const links = await page.locator('.collection-grid__title').all();
+        expect(await Promise.all(links.map((l) => l.getAttribute('href')))).toEqual(['/collections/cakes', '/collections/bread']);
         expect(await page.locator('img.collection-grid__image').getAttribute('src')).toBe('/images/bread.webp');
         // Another choice of collections, in the same placement, shows those: a binding the samples don't have shows nothing.
         await page.evaluate(
@@ -1028,6 +1031,46 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         await expect.poll(() => page.locator('.shop-card__title').count()).toBe(0);
         expect(await page.locator('.shop-note').innerText()).not.toBe('');
         expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('sorts and filters a collection’s products, and keeps every product a grid of chosen ones names', async () => {
+      const { page, asked } = await open(
+        'grid',
+        { source: 'collection', collection: bound('collection', 'bread'), address: 'bakes' },
+        () => null,
+        {
+          script: editorBakery
+        }
+      );
+      try {
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf', 'Dark rye']);
+        await page.getByRole('combobox', { name: 'Sort by' }).selectOption('price-down');
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Dark rye', 'Sourdough loaf']);
+        await page.getByRole('checkbox', { name: /In stock/ }).check();
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Sourdough loaf']);
+        // The same placement, now showing products chosen one by one: a sold-out one stays, whatever was filtered before.
+        await page.evaluate(
+          `window.change(${JSON.stringify({ source: 'manual', address: 'bakes', products: [{ product: bound('product', 'croissant') }, { product: bound('product', 'rye') }] })})`
+        );
+        await expect.poll(() => titles(page, '.shop-card__title')).toEqual(['Butter croissant', 'Dark rye']);
+        expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('with collections and no products, shows nothing for a collection it lacks, and the built-in products in one it has', async () => {
+      const { page } = await open('grid', { source: 'collection', collection: bound('collection', 'scones') }, () => null, {
+        script: editorShelves
+      });
+      try {
+        await page.locator('.shop-note').waitFor();
+        await expect.poll(() => page.locator('.shop-card__title').count()).toBe(0);
+        await page.evaluate(`window.change(${JSON.stringify({ source: 'collection', collection: bound('collection', 'bread') })})`);
+        await expect.poll(() => titles(page, '.shop-card__title').then((t) => t[0])).toBe('Sample product one');
       } finally {
         await page.close();
       }

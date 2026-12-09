@@ -241,9 +241,11 @@ export function publicationState(state: ProjectState): ProjectState {
   // the publication's redirects, since it carries no record; which ones the author dropped is the project's.
   // Nor the password's hash (#2618), kept for the next time the site is protected: a public repository would let anyone
   // guess at it.
-  const { droppedAddresses: _dropped, password: _password, ...shownSite } = live.site;
+  // Nor its sample shop (#5045), which only the editor shows.
+  const { droppedAddresses: _dropped, password: _password, shopSamples: _samples, ...shownSite } = live.site;
   void _dropped;
   void _password;
+  void _samples;
   const redirects = [
     ...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)),
     ...keptPublishedAddresses(live)

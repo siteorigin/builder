@@ -283,11 +283,21 @@ describe('loading a theme pack release', () => {
     const shop = (image: unknown, handle = 'bread') => ({ collections: [{ handle, title: 'Bread', image }] });
     edit(dir, (m) => {
       media = m.media![0].id;
-      m.siteKits![0].shopSamples = shop({ assetId: `@media:${media}` });
+      m.siteKits![0].shopSamples = shop({ assetId: `@media:${media}` }) as never;
     });
     expect((await load()).pack.siteKits![0].shopSamples).toEqual(shop({ assetId: `@media:${media}` }));
     for (const [bad, reason] of [
       [shop({ assetId: 'a_pic' }), /its sample shop shows "a_pic", which is not one of the pack's pictures/],
+      // An address outside the pack: never drawn into its covers, nor left out with its pictures.
+      [
+        shop({ url: 'https://example.com/bread.jpg' }),
+        /its sample shop shows "https:\/\/example\.com\/bread\.jpg", which is not one of the pack's pictures/
+      ],
+      // One in a product too.
+      [
+        { products: [{ handle: 'loaf', title: 'Loaf', price: '5', images: [{ assetId: 'a_pic' }] }] },
+        /its sample shop shows "a_pic", which is not one of the pack's pictures/
+      ],
       [shop({ assetId: '@media:nope' }), /its sample shop shows the sample picture "nope", which the pack does not have/],
       [shop({ assetId: `@media:${media}` }, 'Bread Loaves'), /malformed at siteKits\.0\.shopSamples\.collections\.0\.handle/]
     ] as const) {

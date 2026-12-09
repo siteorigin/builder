@@ -235,7 +235,10 @@ export function keyContent(state: ProjectState, definitionId: string, variants?:
     samples !== undefined && !isShopifyConnection(state.site.shopify) && defs.some(showsShop)
       ? [
           samples,
-          shopSampleAssetIds(samples).map((id) => [id, Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id].hash : null])
+          shopSampleAssetIds(samples).map((id) => {
+            const a = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : null;
+            return [id, a?.file ?? null, a?.hash ?? null];
+          })
         ]
       : null;
   // The default look's key leaves the selection out, so it is the one the component always had.

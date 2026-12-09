@@ -286,7 +286,15 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
       } else if (alt !== was && alt !== now) altReview.push({ ...place, reason: 'custom', alt: left });
     }
     // The site's sample shop (#5045) shows the new picture wherever it showed the old one.
-    for (const img of shopSampleImages(state.site.shopSamples)) if (img.assetId === op.assetId) img.assetId = op.withAssetId;
+    // Its description follows the new image's suggestion where it was the old one's, as a page's does.
+    for (const img of shopSampleImages(state.site.shopSamples) as Array<{ assetId: string; alt?: string }>) {
+      if (img.assetId !== op.assetId) continue;
+      img.assetId = op.withAssetId;
+      if (!op.keepAlt && typeof img.alt === 'string' && img.alt.trim() === was) {
+        if (now) img.alt = now;
+        else delete img.alt;
+      }
+    }
     // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
     const line = oneLine;
     for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
