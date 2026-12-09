@@ -615,19 +615,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const PAGE =
       'body { font-family: cursive; letter-spacing: 3px; text-transform: capitalize; font-feature-settings: "liga" 0; font-variation-settings: "slnt" -5; }';
     const title = (page: Page) =>
-      page.locator('.shop-card__title').evaluate((el) => {
-        const s = getComputedStyle(el);
-        return [
-          s.fontFamily,
-          s.fontSize,
-          s.lineHeight,
-          s.fontWeight,
-          s.letterSpacing,
-          s.textTransform,
-          s.fontFeatureSettings,
-          s.fontVariationSettings
-        ].join(' ');
-      });
+      page.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.querySelector('.shop-card__title')); return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.textTransform, s.fontFeatureSettings, s.fontVariationSettings].join(' '); })()`
+      );
     const look = async (featured: boolean, width: number, css: string) => {
       const { page, errors } = await open('card', { product: NAMES[0], featured }, () => null, {
         prepare: `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${css}</style>`)})`
