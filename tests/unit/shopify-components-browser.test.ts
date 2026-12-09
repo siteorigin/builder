@@ -607,17 +607,30 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const THEME = `:root {
 	--so-text-card-title-family: serif; --so-text-card-title-size: 21px; --so-text-card-title-line-height: 1.5;
 	--so-text-card-title-weight: 300; --so-text-card-title-tracking: 2px; --so-text-card-title-transform: uppercase;
+	--so-text-card-title-features: "smcp"; --so-text-card-title-variations: "wdth" 90;
 	--so-text-h2-family: monospace; --so-text-h2-size: 37px; --so-text-h2-line-height: 1.25; --so-text-h2-weight: 500;
-	--so-text-h2-tracking: 1px; --so-text-h2-transform: none;
+	--so-text-h2-tracking: 1px; --so-text-h2-transform: lowercase; --so-text-h2-features: "onum"; --so-text-h2-variations: "wght" 500;
 }`;
+    // A site with no such styles, whose page sets what a title inherits.
+    const PAGE =
+      'body { font-family: cursive; letter-spacing: 3px; text-transform: capitalize; font-feature-settings: "liga" 0; font-variation-settings: "slnt" -5; }';
     const title = (page: Page) =>
       page.locator('.shop-card__title').evaluate((el) => {
         const s = getComputedStyle(el);
-        return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.textTransform].join(' ');
+        return [
+          s.fontFamily,
+          s.fontSize,
+          s.lineHeight,
+          s.fontWeight,
+          s.letterSpacing,
+          s.textTransform,
+          s.fontFeatureSettings,
+          s.fontVariationSettings
+        ].join(' ');
       });
-    const look = async (featured: boolean, width: number, theme: boolean) => {
+    const look = async (featured: boolean, width: number, css: string) => {
       const { page, errors } = await open('card', { product: NAMES[0], featured }, () => null, {
-        prepare: theme ? `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${THEME}</style>`)})` : undefined
+        prepare: `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${css}</style>`)})`
       });
       try {
         await page.setViewportSize({ width, height: 800 });
@@ -629,12 +642,15 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       }
     };
     for (const width of [375, 1024]) {
-      expect(await look(false, width, true), `card at ${width}px`).toBe('serif 21px 31.5px 300 2px uppercase');
-      expect(await look(true, width, true), `featured at ${width}px`).toBe('monospace 37px 46.25px 500 1px none');
+      expect(await look(false, width, THEME), `card at ${width}px`).toBe('serif 21px 31.5px 300 2px uppercase "smcp" "wdth" 90');
+      expect(await look(true, width, THEME), `featured at ${width}px`).toBe('monospace 37px 46.25px 500 1px lowercase "onum" "wght" 500');
     }
-    // Without a theme's styles the card keeps its own look.
-    expect(await look(false, 375, false)).toMatch(/ 17px 22\.95px 600 normal none$/);
-    expect(await look(true, 375, false)).toMatch(/ 32px 38\.4px 600 normal none$/);
+    // Without them a card keeps its own size and weight, a featured card's growing from 768px, and inherits the rest.
+    const inherited = 'cursive {size} 600 3px capitalize "liga" 0 "slnt" -5';
+    expect(await look(false, 375, PAGE)).toBe(inherited.replace('{size}', '17px 22.95px'));
+    expect(await look(false, 1024, PAGE)).toBe(inherited.replace('{size}', '17px 22.95px'));
+    expect(await look(true, 375, PAGE)).toBe(inherited.replace('{size}', '17px 22.95px'));
+    expect(await look(true, 1024, PAGE)).toBe(inherited.replace('{size}', '32px 38.4px'));
   });
 
   it('quick adds a product of one variant, and opens one with a choice to make', async () => {
