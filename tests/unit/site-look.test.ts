@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { siteLookVars, variationSwatches } from '../../src/renderer/src/lib/site-look';
+import { siteLookVars, variationFonts, variationSwatches } from '../../src/renderer/src/lib/site-look';
 
 const tokens = [
   { id: 'color.background', value: '#ffffff' },
@@ -28,5 +28,37 @@ describe('New Project style look', () => {
   });
   it('follows token references', () => {
     expect(variationSwatches(tokens, { tokens: { 'color.background': { token: 'color.text' } } })[0]).toBe('#111111');
+  });
+
+  it('names the fonts a style sets headings and text in (#5150)', () => {
+    const fonts = [
+      { family: 'Inter Variable', name: 'Inter', stack: "'Inter Variable', 'Inter', sans-serif" },
+      { family: 'Lora Variable', name: 'Lora', stack: "'Lora Variable', Georgia, serif" }
+    ];
+    const typed = [
+      { id: 'font.display', value: "'Lora Variable', Georgia, serif" },
+      { id: 'font.body', value: { token: 'font.base' } },
+      { id: 'font.base', value: "'Inter Variable', 'Inter', sans-serif" }
+    ];
+    // By the theme's names for them, following references.
+    expect(variationFonts(typed, fonts)).toEqual([
+      { role: 'display', name: 'Lora', stack: "'Lora Variable', Georgia, serif" },
+      { role: 'body', name: 'Inter', stack: "'Inter Variable', 'Inter', sans-serif" }
+    ]);
+    // A style's own font over the theme's; one the theme doesn't name is called by its stack's first family.
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': '"Space Mono", monospace' } })[0]).toEqual({
+      role: 'display',
+      name: 'Space Mono',
+      stack: '"Space Mono", monospace'
+    });
+    // A stack the theme writes otherwise still finds its font by its first family, case ignored; a quoted family
+    // holding a comma is one family.
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': '"lora variable", serif' } })[0].name).toBe('Lora');
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': '"Display, Condensed", serif' } })[0].name).toBe('Display, Condensed');
+    // One font for both is said once; none at all, nothing.
+    expect(variationFonts(typed, fonts, { tokens: { 'font.display': { token: 'font.base' } } })).toEqual([
+      { role: 'both', name: 'Inter', stack: "'Inter Variable', 'Inter', sans-serif" }
+    ]);
+    expect(variationFonts(tokens.slice(0, 3), fonts)).toEqual([]);
   });
 });

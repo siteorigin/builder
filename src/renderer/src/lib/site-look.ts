@@ -1,4 +1,6 @@
 import type { StyleVariation } from '@catalogue/content';
+import { familyKey, fontFamilies } from '@catalogue/fonts';
+import type { PackFont } from '@catalogue/pack';
 
 type Tokens = readonly { id: string; value: unknown }[];
 
@@ -37,4 +39,37 @@ export function variationSwatches(tokens: Tokens, variation?: Pick<StyleVariatio
     return resolve(tokens, variation, id);
   };
   return [read('color.background'), read('color.text'), read('color.accent') ?? read('color.brand')].filter((c): c is string => !!c);
+}
+
+/** A font a style sets some of its text in: what for, the font's name as a person reads it, and its CSS stack. */
+export interface StyleFont {
+  role: 'display' | 'body' | 'both';
+  name: string;
+  stack: string;
+}
+
+/**
+ * The fonts a style sets headings (`display`) and text (`body`) in: the theme's tokens with the variation's laid over
+ * them, each named as the theme's fonts name it (matched by its stack, else its first family, case ignored), else by
+ * that family. One font for both is one entry,
+ * `both`.
+ */
+export function variationFonts(
+  tokens: Tokens,
+  fonts: readonly Pick<PackFont, 'family' | 'name' | 'stack'>[],
+  variation?: Pick<StyleVariation, 'tokens'>
+): StyleFont[] {
+  const read = (role: 'display' | 'body'): StyleFont | null => {
+    const stack = resolve(tokens, variation, `font.${role}`);
+    if (!stack?.trim()) return null;
+    const first = fontFamilies(stack)[0];
+    if (!first) return null;
+    const key = familyKey(first);
+    const font = fonts.find((f) => f.stack === stack) ?? fonts.find((f) => familyKey(f.family) === key || familyKey(f.name) === key);
+    return { role, name: font?.name ?? first, stack };
+  };
+  const display = read('display');
+  const body = read('body');
+  if (display && body && display.name === body.name) return [{ ...body, role: 'both' }];
+  return [display, body].filter((f): f is StyleFont => !!f);
 }

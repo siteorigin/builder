@@ -23,7 +23,9 @@ import {
   galleryFilterTypes,
   gallerySiteTypes,
   galleryThemes,
+  installedCounts,
   searchDesignThemes,
+  themeContentFacts,
   type Design
 } from '../../src/renderer/src/lib/design-gallery';
 import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
@@ -343,5 +345,47 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     const [own] = designThemes([installed]);
     expect(own.fonts).toEqual([...new Set(foundation.fonts.map((f) => f.name))]);
     expect(own.fonts).toContain('Fraunces');
+  });
+
+  it('says what a design’s theme brings: its counts, download size and the fonts of each style (#5150)', () => {
+    // An installed theme is counted from its release, its shell parts aside; it downloads nothing.
+    const [own, offered] = designThemes([installed, available]);
+    expect(own.counts).toEqual({
+      components: foundation.components.filter((c) => c.category !== 'shell').length,
+      pageLayouts: foundation.pageLayouts!.length,
+      patterns: foundation.patterns!.length
+    });
+    expect(own.counts!.patterns).toBeGreaterThan(0);
+    expect(own.counts!.pageLayouts).toBeGreaterThan(0);
+    expect(installedCounts(foundation)).toEqual(own.counts);
+    expect(own.counts!.components).toBe(foundation.components.filter((c) => c.category !== 'shell').length);
+    expect(own.counts!.components).toBeLessThan(foundation.components.length);
+    expect(own.downloadSize).toBeUndefined();
+    // A catalogue theme says nothing it doesn't know: no counts without the index's, and the release's download size.
+    expect(offered.counts).toBeUndefined();
+    expect(themeContentFacts(offered)).toEqual([]);
+    expect(offered.downloadSize).toBe(harbor.releases[0].size);
+    const counts = { components: 1, pageLayouts: 4, patterns: 0 };
+    const release = { ...harbor.releases[0], size: 2048, offers: { ...harbor.releases[0].offers, counts } };
+    const [counted] = designThemes([{ kind: 'available', theme: { ...harbor, releases: [release] }, release }]);
+    expect(counted.counts).toEqual(counts);
+    expect(counted.downloadSize).toBe(2048);
+    // A zero is a count, said as none.
+    expect(themeContentFacts(counted)).toEqual(['1 component', '4 page layouts', 'No patterns']);
+    // Each of an installed theme's styles names the fonts it sets headings and text in, by the theme's own names;
+    // a catalogue style has only its colours.
+    expect(own.type).toEqual([
+      { role: 'display', name: 'Fraunces', stack: expect.stringContaining('Fraunces') },
+      { role: 'body', name: 'Inter', stack: expect.stringContaining('Inter') }
+    ]);
+    // Harbour sets its headings in Lora; Monochrome sets them in its text's Inter, one font for both.
+    const harbour = own.variations.find((v) => v.id === 'harbour')!;
+    expect(harbour.type).toEqual([
+      { role: 'display', name: 'Lora', stack: foundation.styleVariations!.find((v) => v.id === 'harbour')!.tokens['font.display'] },
+      own.type![1]
+    ]);
+    expect(own.variations.find((v) => v.id === 'mono')!.type).toEqual([{ ...own.type![1], role: 'both' }]);
+    expect(offered.variations.every((v) => v.type === undefined)).toBe(true);
+    expect(offered.type).toBeUndefined();
   });
 });

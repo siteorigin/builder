@@ -494,4 +494,41 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     const asked = await page.evaluate<string[]>(`window.__calls.map((c) => c[0])`);
     expect(asked.filter((p) => /^projects\./.test(p))).toEqual([]);
   });
+
+  it('shows the theme’s other designs as covers in the style chosen, else in their own, and an unpictured style by its specimen (#5150)', async () => {
+    await open(1280);
+    await page.locator('.design-grid').getByRole('button', { name: 'Gallery', exact: true }).click();
+    await page.getByRole('heading', { name: 'Gallery' }).waitFor();
+    await page.getByText('Design details').click();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
+    // Gallery has no pictures: Night is shown by its colours, on the stage and under the styles.
+    await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
+    expect(await page.locator('.np-details').getByRole('group', { name: 'Night style' }).count()).toBe(1);
+    // Café was drawn in its own style only: its card shows that cover, named as Harbor's default, not a bare mark.
+    const cafe = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true });
+    await cafe.locator('.kit-cover-card').waitFor();
+    expect(await cafe.locator('.design-none').count()).toBe(0);
+    expect(await cafe.locator('.kit-variation-name').innerText()).toBe('Harbor default');
+    // A palette of many colours wraps inside a short stage rather than spilling over the details.
+    await page.setViewportSize({ width: 600, height: 500 });
+    await page.evaluate(`(() => {
+      const row = document.querySelector('.np-stage .np-specimen-colours');
+      for (let i = 0; i < 10; i++) row.append(row.firstElementChild.cloneNode());
+    })()`);
+    const fits = await page.evaluate<boolean>(`(() => {
+      const stage = document.querySelector('.np-stage').getBoundingClientRect();
+      const frame = document.querySelector('.np-stage-specimen');
+      const box = frame.getBoundingClientRect();
+      return box.bottom <= stage.bottom + 1 && box.right <= stage.right + 1 && frame.scrollWidth <= frame.clientWidth;
+    })()`);
+    expect(fits).toBe(true);
+    // Café's card opens Café's preview, still in Night, which its release didn't draw either; in its own style, its pictures.
+    await cafe.click();
+    await page.getByRole('heading', { name: 'Café' }).waitFor();
+    expect(await cafe.getAttribute('aria-pressed')).toBe('true');
+    await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
+    await page.locator('.np-stage .kit-stage').waitFor();
+    expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+  });
 });
