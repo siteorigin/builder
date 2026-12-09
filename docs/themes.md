@@ -498,6 +498,35 @@ be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
 launch reads covers from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
 
+### Full-length captures
+
+Besides its covers, a theme's build can capture every page of each site kit whole, from top to bottom (#5140), so a
+gallery can show a page below its first screen. `renderPreviews(pack, files, cacheDir, { captures: true })`
+(`scripts/packs/previews.ts`) draws them in the same pass as the covers, each page loaded once for both, and returns
+them as `captures`; `writeCaptures(dir, captures, { id, version, digest })` writes them into a folder of the build's
+output: `captures/<viewport>.<kit>.<page>.webp` (`captureFile`) and `captures.json`, which names the release they show
+(theme, version and manifest digest) and lists each capture with its kit, page, screen, size in pixels, whether it was
+cut, its alt text, its size in bytes and its SHA-256. builder-themes gets both through its `builder/` submodule, as it
+gets the covers. The Builder's own `npm run build:packs` doesn't ask for them, since nothing it builds is published.
+
+- **Limits.** `CAPTURE_VIEWPORTS` (`src/catalogue/content.ts`) lays each page out on its cover's screen (1280 × 800 at
+  desktop width, 390 × 844 on a phone, so a section as tall as the screen stays that tall) and caps a capture at 8,000
+  pixels tall and 1.5 MB at desktop width, and 10,000 pixels and 768 KB on a phone: within the 10,000 pixels the
+  catalogue index takes for a picture and the 4 MB the picture fetcher reads. Foundation's 22 captures are 2,068 to
+  8,114 pixels tall and weigh 2.8 MB together, 348 KB at most.
+- **Cut, not refused.** A page taller than its cap is cut at the end of the last section that ends in the final quarter
+  above the cap, or at the cap itself when none does (`cutAt`), and its entry says `cut`. A capture heavier than its
+  weight is encoded at lower WebP qualities (80, 72, 64, 56) before it is cut a quarter shorter at a time, never below
+  its first screen. A page that can't be drawn whole (a picture or font that doesn't load) gives its kit no captures,
+  and fails a build that requires them, as covers do.
+- **Beside the archive, not in it.** Captures never go into the signed `.sopack`: only a person browsing themes before
+  installing one needs them, and every install downloads the archive. Foundation's would add 2.8 MB to a 6.9 MB
+  release, against 812 KB for its covers, and the weight grows with every kit. The catalogue publishes them beside
+  the archive and lists them in its index by size and SHA-256 (#5139), so they are checked like covers without being
+  signed into the release.
+- **Reproducible.** Captures are cached by their page's HTML, fonts and pictures and by how they are drawn, so a
+  rebuild finds them rather than drawing them again, and the same page makes the same bytes.
+
 ## Development themes
 
 Theme authors see a theme they are making in the editor by naming builder-themes' build output at launch (#3781):

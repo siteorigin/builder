@@ -229,6 +229,37 @@ export interface KitCover {
   alt: string;
 }
 
+/**
+ * The full-length captures of a site kit's pages (#5140): each page from top to bottom at the width of one of
+ * COVER_VIEWPORTS, laid out on that screen (a section as tall as the screen is as tall here as in its cover). A page
+ * taller than `maxHeight` is cut, at the end of a section where one ends close enough above the cap, and a capture is
+ * never heavier than `maxBytes`. Both stay within what the theme catalogue's index takes for a picture's size (10,000
+ * px) and what the picture fetcher reads (catalogue-images.ts, 4 MB).
+ *
+ * Captures travel beside a release's signed archive, never inside it: only a person browsing themes before installing
+ * one needs them, and they would weigh several times the release they show.
+ */
+export const CAPTURE_VIEWPORTS = {
+  desktop: { width: COVER_VIEWPORTS.desktop.width, height: COVER_VIEWPORTS.desktop.height, maxHeight: 8000, maxBytes: 1536 * 1024 },
+  phone: { width: COVER_VIEWPORTS.phone.width, height: COVER_VIEWPORTS.phone.height, maxHeight: 10000, maxBytes: 768 * 1024 }
+} as const;
+
+/** One of a site kit's full-length captures: a page of the kit on one of CAPTURE_VIEWPORTS, as a WebP file. */
+export interface KitCapture {
+  /** The kit's ID. */
+  kit: string;
+  /** The page's key in the kit. */
+  page: string;
+  viewport: CoverViewport;
+  /** Its file (captureFile), in the folder the captures are written to beside the release (writeCaptures). */
+  file: string;
+  width: number;
+  height: number;
+  /** Whether the page goes on below what it shows: it was taller than its screen's capture may be. */
+  cut: boolean;
+  alt: string;
+}
+
 /** The content a theme ships, all optional: a theme of components alone is still a theme. */
 export interface ThemeContent {
   pageLayouts?: PageLayout[];
@@ -273,8 +304,17 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
  * IDs too long for a release file name are shortened, and told apart by a hash of the whole of both.
  */
 export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
+  return `covers/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
+}
+
+/** The file of a kit page's full-length capture: `captures/<viewport>.<kit>.<page>.webp`, named as coverFile names a cover. */
+export function captureFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
+  return `captures/${viewport}.${kitPageStem(kitId, pageKey)}.webp`;
+}
+
+function kitPageStem(kitId: string, pageKey: string): string {
   const stem = `${kitId}.${pageKey}`;
-  return `covers/${viewport}.${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`}.webp`;
+  return stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`;
 }
 
 /** The release file of a sample picture. */
