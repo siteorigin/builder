@@ -165,18 +165,19 @@ export interface FilesResult {
   hashedBytes: number;
 }
 
-/** Is this a whole WOFF2 font or WebP image: its signature, and the length its header gives as the file's own? */
 /**
  * The width and height a WebP file says its picture is (its VP8, VP8L or extended VP8X header), or null when it says
  * none that can be read.
  */
 export function webpPixels(b: Buffer): { width: number; height: number } | null {
   const chunk = b.length >= 20 ? b.subarray(12, 16).toString('latin1') : '';
-  // The bytes of its first chunk that say the picture's size, inside the chunk and inside the file.
+  // The bytes of its first chunk that say the picture's size, inside the chunk, and the whole chunk (padded to an even
+  // length) inside the file: a picture cut short says no size.
   const need = chunk === 'VP8L' ? 5 : chunk === 'VP8 ' || chunk === 'VP8X' ? 10 : 0;
-  if (!need || b.readUInt32LE(16) < need || b.length < 20 + need) return null;
-  // A lossy picture: its key frame's start code, then two 14-bit sizes.
-  if (chunk === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
+  const size = need ? b.readUInt32LE(16) : 0;
+  if (!need || size < need || b.length < 20 + size + (size & 1)) return null;
+  // A lossy picture: a key frame (its frame tag's first bit clear), its start code, then two 14-bit sizes.
+  if (chunk === 'VP8 ' && !(b[20] & 1) && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)
     return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
   // A lossless one: its signature byte, then each size less one in 14 bits, and a version that is always 0.
   if (chunk === 'VP8L' && b[20] === 0x2f) {
@@ -189,6 +190,7 @@ export function webpPixels(b: Buffer): { width: number; height: number } | null 
   return null;
 }
 
+/** Is this a whole WOFF2 font or WebP image: its signature, and the length its header gives as the file's own? */
 const isWoff2 = (b: Buffer) => b.length >= 48 && b.subarray(0, 4).toString('latin1') === 'wOF2' && b.readUInt32BE(8) === b.length;
 const isWebp = (b: Buffer) =>
   b.length >= 20 &&

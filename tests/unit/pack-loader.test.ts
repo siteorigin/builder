@@ -2180,6 +2180,16 @@ describe('site kit covers (#5058)', () => {
         'Site kit Business\'s phone cover of the page "home" is 390×800; a phone cover is 390×844.'
       ],
       [
+        'a cover drawn at another width only',
+        (m) => (business(m).covers![0].width = 1440),
+        'Site kit Business\'s desktop cover of the page "home" is 1440×800; a desktop cover is 1280×800.'
+      ],
+      [
+        'two covers drawn to one file',
+        (m) => (business(m).covers![1].file = business(m).covers![0].file),
+        'covers/desktop.business.home.webp is named for more than one use.'
+      ],
+      [
         'two of one page on one screen',
         (m) => business(m).covers!.push({ ...business(m).covers![0] }),
         'Site kit Business has two desktop covers of the page "home".'
@@ -2203,6 +2213,11 @@ describe('site kit covers (#5058)', () => {
         'a cover heavier than its screen allows',
         (m) => (m.files[business(m).covers![1].file].size = COVER_VIEWPORTS.phone.maxBytes + 1),
         `covers/phone.business.home.webp is larger than ${COVER_VIEWPORTS.phone.maxBytes / 1024} KB.`
+      ],
+      [
+        'a desktop cover heavier than a desktop cover may be',
+        (m) => (m.files[business(m).covers![0].file].size = COVER_VIEWPORTS.desktop.maxBytes + 1),
+        `covers/desktop.business.home.webp is larger than ${COVER_VIEWPORTS.desktop.maxBytes / 1024} KB.`
       ],
       [
         'a kit’s page thumbnails by their old name',
@@ -2231,6 +2246,15 @@ describe('site kit covers (#5058)', () => {
     await expect(loadPackDir(other.dir, bundled(other.root))).rejects.toThrow(
       'covers/phone.business.home.webp is 390×800, but the pack lists 390×844.'
     );
+    // And wrong in its width only.
+    const narrow = await sharp({ create: { width: 360, height: 844, channels: 3, background: '#808080' } })
+      .webp()
+      .toBuffer();
+    const third = foundationCopy();
+    replaceListed(third.dir, 'covers/phone.business.home.webp', narrow);
+    await expect(loadPackDir(third.dir, bundled(third.root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 360×844, but the pack lists 390×844.'
+    );
   });
 
   it('reads the size a WebP picture says it is, lossy, lossless or extended', async () => {
@@ -2255,6 +2279,18 @@ describe('site kit covers (#5058)', () => {
     const cut = Buffer.from(tiny);
     cut.writeUInt32LE(4, 16);
     expect(webpPixels(cut)).toBeNull();
+    // A first chunk that says it runs past the file's end, lossy or lossless, says no size: its picture is cut short.
+    const lossy = await make({});
+    expect(lossy.subarray(12, 16).toString('latin1')).toBe('VP8 ');
+    for (const whole of [lossy, tiny]) {
+      const long = Buffer.from(whole);
+      long.writeUInt32LE(long.readUInt32LE(16) + 2, 16);
+      expect(webpPixels(long)).toBeNull();
+    }
+    // A lossy frame that is not a key frame has no size of its own to give.
+    const inter = Buffer.from(lossy);
+    inter[20] |= 1;
+    expect(webpPixels(inter)).toBeNull();
   });
 
   it('accepts a kit with no covers, as a build without a browser leaves it', async () => {

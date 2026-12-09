@@ -282,8 +282,10 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
         resolveId(id, importer) {
           if (id === '\0entry' || id === NO_STYLES || id.startsWith(GEN)) return id;
           if (Object.hasOwn(APP, id)) return `\0${id}`;
-          if (importer?.startsWith(GEN) && id.startsWith('.')) {
-            const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
+          // The site's own name for src/lib (`#lib`, `#lib/…`), which its package.json maps there, as SvelteKit 3 has it.
+          const lib = /^#lib(?=$|\/)/.test(id);
+          if (importer?.startsWith(GEN) && (id.startsWith('.') || lib)) {
+            const path = lib ? posix.join('src/lib', id.slice('#lib'.length)) : posix.join(posix.dirname(importer.slice(GEN.length)), id);
             // The site's stylesheets are in the head of every rendered page whole, so the layout's imports of them add nothing.
             if (path.endsWith('.css') && files.has(path)) return NO_STYLES;
             // A module of the site's own may leave its extension out, as the Shopify library's do.

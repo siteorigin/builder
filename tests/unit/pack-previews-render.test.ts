@@ -103,4 +103,21 @@ describe('the SvelteKit modules a rendered page imports (#5058)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('resolve #lib to the site’s src/lib, as its package.json maps it, with or without an extension', async () => {
+    const files = new Map([
+      [
+        'src/routes/+page.svelte',
+        "<script>import Badge from '#lib/siteorigin/components/Badge.svelte'; import { label } from '#lib/siteorigin/runtime/util';</script><Badge text={label} />"
+      ],
+      ['src/lib/siteorigin/components/Badge.svelte', '<script>let { text } = $props();</script><b>{text}</b>'],
+      ['src/lib/siteorigin/runtime/util.ts', "export const label: string = 'from lib';"]
+    ]);
+    const { module, dir } = await bundlePages(files, ['src/routes/+page.svelte']);
+    try {
+      expect(module.render(module.pages[0], { props: {} }).body).toContain('<b>from lib</b>');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
