@@ -1356,8 +1356,8 @@ export class Orchestrator extends ConversationStore {
     const runId = run.id;
     const signal = run.abort.signal;
     /** Where the run's steps reach the project and its preview, bound when it was admitted (#5167). */
-    const host = run.host;
-    const session = host.session;
+    const runHost = run.host;
+    const session = runHost.session;
     const activities = msg.activities!;
     /** A read-only question: it never takes the project's write lock, changes nothing and leaves nothing to undo. */
     const ask = run.mode === 'ask';
@@ -1921,7 +1921,7 @@ export class Orchestrator extends ConversationStore {
           return !ask && !!session.saveVersionForRun;
         case 'review_editions':
         case 'capture_review_edition':
-          return !ask && !!host.reviewEditions && !!host.captureReviewEdition;
+          return !ask && !!runHost.reviewEditions && !!runHost.captureReviewEdition;
         case 'download':
           return !session.readOnly;
         case 'save_to_library':
@@ -1948,7 +1948,7 @@ export class Orchestrator extends ConversationStore {
         case 'api_endpoints':
           return !!endpointHost;
         case 'preview':
-          return !run.delegation && !!host.controlPreview;
+          return !run.delegation && !!runHost.controlPreview;
         case 'undo_redo':
           return !run.delegation && !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText);
         case 'performance':
@@ -2016,13 +2016,13 @@ export class Orchestrator extends ConversationStore {
      * The author asks about pinned notes (#2000): only their own request reads them, never a guest's, and pins or
      * resolves them only as it asks. A request that names notes by ID resolves those alone.
      */
-    const notesWanted = !run.delegation && host.notes ? notesAsked(maskMentions(userMsg.text)) : null;
+    const notesWanted = !run.delegation && runHost.notes ? notesAsked(maskMentions(userMsg.text)) : null;
     const noteStage = new NoteStage();
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus(run, 'running');
     /** The build's errors as an edit starts (a question compiles nothing). */
     // Stopped meanwhile, the run ends without waiting for the build (it goes on in its workers, its result unused).
-    const startBuild: Diagnostic[] = ask ? [] : await untilStopped(host.compileAll(), signal).catch(() => []);
+    const startBuild: Diagnostic[] = ask ? [] : await untilStopped(runHost.compileAll(), signal).catch(() => []);
     const baseline = new Map<string, number>();
     const countBaseline = (diags: Diagnostic[]) => {
       baseline.clear();
@@ -2054,23 +2054,23 @@ export class Orchestrator extends ConversationStore {
     // Never code for a collaborator, whatever the host's Developer mode says: code runs on the host's computer.
     const codeEnabled = delegation ? false : ((await this.deps.codeEnabled?.()) ?? true);
     /** The author's personal component library (#1970): never a guest's to read, since it is this computer's. */
-    const library = delegation ? null : (host.library?.() ?? null);
+    const library = delegation ? null : (runHost.library?.() ?? null);
     // A guest's request adds no fonts: in a live session the host adds them, as the editor says (#2284).
-    const fontLibrary = delegation || ask ? null : (host.fontLibrary?.() ?? null);
+    const fontLibrary = delegation || ask ? null : (runHost.fontLibrary?.() ?? null);
     // A guest's request imports no images: they come into the host's library, from the host's computer (#3272).
-    const imageLibrary = delegation || ask ? null : (host.images?.() ?? null);
+    const imageLibrary = delegation || ask ? null : (runHost.images?.() ?? null);
     // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
     // cannot say), never for a collaborator, and only in the project the run started in.
     const endpointHost =
-      !delegation && codeEnabled && this.deps.codeEnabled && host.endpoints ? host.endpoints(session, runId, signal) : null;
+      !delegation && codeEnabled && this.deps.codeEnabled && runHost.endpoints ? runHost.endpoints(session, runId, signal) : null;
     // The site's Shopify store (#3222): never for a collaborator, whose request never reaches which store the site sells
     // from, and only in the project the run started in.
-    const shopifyHost = !delegation && host.shopify ? host.shopify(session, runId, signal) : null;
+    const shopifyHost = !delegation && runHost.shopify ? runHost.shopify(session, runId, signal) : null;
     // The image describer (#4267): where it would send a picture, read once for the run's prompts, and never a
     // collaborator's, whose request would send the host's pictures from the host's computer.
     // A teacher's (#4919) has none, as its target's chat has none: its pictures never go to another provider.
     const describer =
-      !delegation && !teacher && this.deps.describer && host.describeImage
+      !delegation && !teacher && this.deps.describer && runHost.describeImage
         ? await this.deps
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
@@ -2147,7 +2147,7 @@ export class Orchestrator extends ConversationStore {
         );
       // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it: only those that still
       // change something, so Undo never reopens a note someone else resolved meanwhile.
-      const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => host.notes!.list()) : [];
+      const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => runHost.notes!.list()) : [];
       // A request with a review edition to capture (#1984), or versions to save as it leaves the site (#1947), is
       // stopped, and undone, up to the moment its changes are kept. So is one that stepped History (#2012): kept after a
       // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
@@ -2235,7 +2235,7 @@ export class Orchestrator extends ConversationStore {
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
         {
-          preview: !!host.controlPreview,
+          preview: !!runHost.controlPreview,
           history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText),
           asked: { preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state), history: asksForHistory(gateText) }
         };
@@ -2847,7 +2847,7 @@ export class Orchestrator extends ConversationStore {
     const startFromStep = async () => {
       startState = structuredClone(session.state);
       startDiagnostics = projectDiagnostics();
-      const build = await untilStopped(host.compileAll(), signal).catch(() => []);
+      const build = await untilStopped(runHost.compileAll(), signal).catch(() => []);
       countBaseline([...startDiagnostics, ...build]);
       inspections = new InspectionLog();
       preview = new PreviewCheck(startState, requestText, ctx?.viewport);
@@ -3055,7 +3055,7 @@ export class Orchestrator extends ConversationStore {
       try {
         // On a site with a dark palette, the palette is always named, never left to what the canvas shows (#2001).
         return await measurePage(
-          (id, width) => Promise.race([scheme ? host.inspectLayout(id, width, { scheme }) : host.inspectLayout(id, width), cut]),
+          (id, width) => Promise.race([scheme ? runHost.inspectLayout(id, width, { scheme }) : runHost.inspectLayout(id, width), cut]),
           pageId,
           viewport,
           session.revision,
@@ -3558,7 +3558,7 @@ export class Orchestrator extends ConversationStore {
       revision: readRevision,
       // A question reads the problems the project had as it was asked about.
       diagnostics: () => (ask ? startDiagnostics : projectDiagnostics()),
-      ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => host.controlPreview!(settings, signal) } : {}),
+      ...(editor.preview ? { controlPreview: (settings: PreviewControlSettings) => runHost.controlPreview!(settings, signal) } : {}),
       // More tools, for what the author asked in whatever words and language (#2342): only groups this step offered.
       requestTools: (asked: string[]) => {
         const offered = offeredGroups(current.tools.find((t) => t.name === 'request_tools'));
@@ -3695,14 +3695,14 @@ export class Orchestrator extends ConversationStore {
         : {}),
       ...(groupPossible('review_editions')
         ? {
-            reviewEditions: () => host.reviewEditions!()
+            reviewEditions: () => runHost.reviewEditions!()
           }
         : {}),
       ...(notesWanted?.list && !delegation
         ? {
             notes: noteToolHost({
-              read: () => host.notes!.list(),
-              make: (draft) => host.notes!.make(draft),
+              read: () => runHost.notes!.list(),
+              make: (draft) => runHost.notes!.make(draft),
               stage: noteStage,
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
@@ -3816,7 +3816,7 @@ export class Orchestrator extends ConversationStore {
           }
         : {}),
       // The author's own exports: a collaborator's request never reads them.
-      performance: () => (delegation ? null : (host.performance?.() ?? null)),
+      performance: () => (delegation ? null : (runHost.performance?.() ?? null)),
       briefWrite: () => briefAllowance,
       taskWrite: () => taskAllowance,
       // The to-do list is the author's own: a collaborator's request never reads it (#1928).
@@ -4063,21 +4063,21 @@ export class Orchestrator extends ConversationStore {
         await keepDrafts(operations, res);
         return res;
       },
-      compileAll: () => host.compileAll(),
+      compileAll: () => runHost.compileAll(),
       // Stop never waits for a page the preview is still measuring: its answer, when it comes, goes unused.
       inspectLayout: (pageId, width, opts) =>
-        untilStopped(opts ? host.inspectLayout(pageId, width, opts) : host.inspectLayout(pageId, width), signal),
+        untilStopped(opts ? runHost.inspectLayout(pageId, width, opts) : runHost.inspectLayout(pageId, width), signal),
       // The pages the preview check would measure before the run finishes: those it changed, and a few that show a shared change.
       changedPageIds: () => [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))],
-      ...(host.fileDiagnostics ? { fileDiagnostics: () => host.fileDiagnostics!() } : {}),
+      ...(runHost.fileDiagnostics ? { fileDiagnostics: () => runHost.fileDiagnostics!() } : {}),
       signal,
-      ...(host.inspectComponent
+      ...(runHost.inspectComponent
         ? {
-            inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => host.inspectComponent!(steps, signal, scheme)
+            inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => runHost.inspectComponent!(steps, signal, scheme)
           }
         : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
-      ...(host.sources && !delegation ? { sources: host.sources(signal, runId) } : {}),
+      ...(runHost.sources && !delegation ? { sources: runHost.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       ...(shopifyHost ? { shopify: shopifyHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
@@ -4133,7 +4133,7 @@ export class Orchestrator extends ConversationStore {
         ? {
             describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
               // Stop never waits for the describer: it is told by the signal, and sends nothing after.
-              const r = await untilStopped(host.describeImage!(session, args, signal, describer), signal);
+              const r = await untilStopped(runHost.describeImage!(session, args, signal, describer), signal);
               if (r.ok) noteDescription(described, args.assetId, r.description, describedBy(r.by));
               return r;
             }
@@ -4211,7 +4211,7 @@ export class Orchestrator extends ConversationStore {
     ): Promise<{ checks: ChatCheck[]; reviewEdition?: ChatReviewEdition; outcome: 'none' | 'captured' | 'stopped' | 'failed' }> => {
       const asked = reviewQueued;
       reviewQueued = null;
-      if (!asked || !host.captureReviewEdition) return { checks: [], outcome: 'none' };
+      if (!asked || !runHost.captureReviewEdition) return { checks: [], outcome: 'none' };
       const not = (why: string): ChatCheck[] => [{ status: 'issue', text: `The client review edition was not captured: ${why}` }];
       if (unfinished)
         return {
@@ -4540,7 +4540,7 @@ export class Orchestrator extends ConversationStore {
      * preview when no page does. `rows` go on the card; `problems` are the content it leaves hidden, for the model to fix.
      */
     const motionCheck = async (deadline?: number): Promise<{ rows: ChatCheck[]; problems: string[] }> => {
-      const check = host.checkMotion;
+      const check = runHost.checkMotion;
       const ids = check ? changedMotionCode(executedOps, opResults, session.state) : [];
       if (!check || !ids.length) return { rows: [], problems: [] };
       const prefer = [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))];
@@ -4605,7 +4605,7 @@ export class Orchestrator extends ConversationStore {
       const key = `${id}\n${session.revision}`;
       const known = rebuildChecked.get(key);
       if (known) return known;
-      const check = host.inspectComponent;
+      const check = runHost.inspectComponent;
       const cannot = (why: string) => ({
         problems: [why],
         row: { status: 'issue' as const, text: `“${def.name}” could not be shown on its own at phone and desktop widths: ${why}` },
@@ -4673,7 +4673,7 @@ export class Orchestrator extends ConversationStore {
       const v = addActivity('Checking the changes so far', 'validate');
       const links = await connectLinks();
       if (signal.aborted) throw new Error('Canceled');
-      const diags = [...projectDiagnostics(), ...(await untilStopped(host.compileAll(), signal))];
+      const diags = [...projectDiagnostics(), ...(await untilStopped(runHost.compileAll(), signal))];
       if (signal.aborted) throw new Error('Canceled');
       const { fresh } = sortErrors(diags);
       if (fresh.length) {
@@ -5489,7 +5489,7 @@ export class Orchestrator extends ConversationStore {
             // Before validating, so a link write is checked with everything else.
             const links = await connectLinks();
             if (signal.aborted) throw new Error('Canceled');
-            const diags = [...projectDiagnostics(), ...(await untilStopped(host.compileAll(), signal))];
+            const diags = [...projectDiagnostics(), ...(await untilStopped(runHost.compileAll(), signal))];
             if (signal.aborted) throw new Error('Canceled');
             const { fresh } = sortErrors(diags);
             if (fresh.length) {
