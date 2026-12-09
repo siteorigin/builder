@@ -121,8 +121,9 @@ const renameColumn = (owner: OwnerRef, nodeId: string, columnId: string, value: 
 describe('a group heading in a Copy Editor’s worksheet (#5043)', () => {
   it('holds an unattended worksheet back once a cell it offers becomes a group heading, its words unchanged', async () => {
     const { state, owner, placed } = rates();
+    // Its one column named as a heading is, so only how its label is spelled tells the two apart.
     const one: TableValue = {
-      columns: [{ id: 'col_day', label: 'Day' }],
+      columns: [{ id: 'col_day', label: 'group heading' }],
       rows: [{ id: 'row_n', cells: { col_day: [{ text: 'North' }] } }]
     };
     const s1 = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'rates', value: one }]).state;
