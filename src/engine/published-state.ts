@@ -49,8 +49,6 @@ export function publishedState(state: ProjectState): ProjectState {
     ];
   });
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
-  // The site's sample shop (#5045) is the editor's: a picture only it and a draft show is a draft's.
-  delete site.shopSamples;
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;
   const collections = !draftEntries

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
-import { readShopSamples, type ShopSamples } from '@shared/shop-samples';
+import { readShopSamples, withoutShopSamples, type ShopSamples } from '@shared/shop-samples';
 import { combinationStates, hasChoices, startingOptions, variantOf } from '@shared/shopify/variants';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
@@ -305,15 +305,22 @@ describe('the sample shop in the project', () => {
     expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }])?.message).toContain(
       'also in the site’s sample shop'
     );
+    // Its own file put back (a saved version restored) changes nothing.
+    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-bread' }])).toBeNull();
+    // A picture only the sample shop shows.
+    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-loaf', withAssetId: 'img-other' }])?.message).toContain(
+      'shown only in the site’s sample shop'
+    );
   });
 
-  it('is left out of what the website publishes, so a picture only it and a draft show stays a draft’s', () => {
+  it('is left out of the website’s own count of its pictures, and nothing else of the state', () => {
     const s = bakery();
+    expect(assetUsages(withoutShopSamples(s))['img-bread']).toBeUndefined();
+    expect(withoutShopSamples(s)).toEqual({ ...s, site: { ...s.site, shopSamples: undefined } });
+    // The published state keeps it, so a draft changes nothing of the website's fingerprint.
     const draft = Object.values(s.pages).find((p) => p.id !== s.site.homePageId)!;
     draft.draft = true;
-    const live = publishedState(s);
-    expect(live.site.shopSamples).toBeUndefined();
-    expect(assetUsages(live)['img-bread']).toBeUndefined();
+    expect(publishedState(s).site.shopSamples).toEqual(s.site.shopSamples);
   });
 
   it('counts only images: an ID naming a document is no use of it', () => {

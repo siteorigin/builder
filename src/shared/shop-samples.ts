@@ -157,6 +157,14 @@ export function shopSampleImages(samples: unknown): Array<{ assetId: string }> {
 /** Every project picture a catalogue shows, by asset ID, once each time it is shown. */
 export const shopSampleAssetIds = (samples: unknown): string[] => shopSampleImages(samples).map((img) => img.assetId);
 
+/** `state` as the website has it: without the site's sample shop, which only the editor shows. */
+export function withoutShopSamples<T extends Pick<ProjectState, 'site'>>(state: T): T {
+  if (state.site.shopSamples === undefined) return state;
+  const { shopSamples: _samples, ...site } = state.site;
+  void _samples;
+  return { ...state, site };
+}
+
 /** The project's images the site's sample shop shows, once each time: an ID naming none of its images (a document, say) is not one. */
 export const shopSampleImageUses = (state: Pick<ProjectState, 'site' | 'assets'>): string[] =>
   shopSampleAssetIds(state.site.shopSamples).filter(

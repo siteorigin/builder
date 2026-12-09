@@ -42,6 +42,7 @@ import {
 } from '@pipeline/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@pipeline/apply';
+import { withoutShopSamples } from '@shared/shop-samples';
 import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import {
   describeDraftLink,
@@ -1129,7 +1130,8 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const held = new Set([...unshipped].filter((rel) => namesAsset(used, rel)));
   // And a record the drafts use by its ID where the published site does not, whether or not they show it (a document
   // in an entry's field its layout leaves out).
-  const published = assetUsages(live);
+  // The site's sample shop (#5045) is the editor's, never the website's: a picture only it and a draft show is a draft's.
+  const published = assetUsages(withoutShopSamples(live));
   const drafted = new Set(Object.entries(assetUsages(state)).flatMap(([id, n]) => (n > 0 && !(published[id] > 0) ? [id] : [])));
   // A record's files as the copy has them: by their very paths, or else as a disk that ignores case reads them
   // (`Photo-…` for the record's `photo-…`). Only these are held, since only these does an opening put back.
