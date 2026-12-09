@@ -20,7 +20,7 @@ import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
-import { designKey, type Design, type DesignTheme } from '../lib/design-gallery';
+import { designKey, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { installProgressText } from '../lib/settings-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
@@ -123,7 +123,9 @@ function ThemesView({ onClose }: { onClose: () => void }) {
       if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
       const card = back ? body?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
       (card ?? galleryStart(body))?.focus({ preventScroll: !!card && back?.scroll !== null });
-      if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
+      // Brought into view when it was not where it was (designs came or went while the preview was open, or it was
+      // picked another way); one still in sight doesn't move.
+      card?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (body) body.scrollTop = 0;
@@ -157,18 +159,14 @@ function ThemesView({ onClose }: { onClose: () => void }) {
     });
   };
 
-  // Themes with no kit follow the search, and step aside under a kind of site or a theme, which are about kits; one with an install
-  // under way, or one that failed, stays in sight whatever they say, so its Cancel or its reason stays in reach.
+  // Themes with no kit follow the search as the designs do (fonts and style names too), and step aside under a kind of
+  // site or a theme, which are about kits; one with an install under way, or one that failed, stays in sight whatever
+  // they say, so its Cancel or its reason stays in reach.
   const installs = useSyncExternalStore(catalogueInstalls().subscribe, catalogueInstalls().get);
-  const query = gallery.query.trim().toLowerCase();
+  const searched = new Set(searchDesignThemes(themes.filter(kitless), gallery.query));
   const plain = themes
     .filter(kitless)
-    .filter(
-      (t) =>
-        installs.running.has(t.id) ||
-        installs.failed.has(t.id) ||
-        (!gallery.type && !gallery.theme && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)))
-    );
+    .filter((t) => installs.running.has(t.id) || installs.failed.has(t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
 
   let body;
   if (!ready)

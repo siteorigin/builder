@@ -459,6 +459,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByText('No designs match “no such design”.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all designs' }).click();
     await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
+    // A theme narrows them to its own, and All themes shows them all again.
+    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
+    await themeFilter.selectOption({ label: 'Theme 3' });
+    await expect.poll(cards).toEqual(['Site 3']);
+    await themeFilter.selectOption({ label: 'All themes' });
+    await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
     // Escape in a search with words empties it, and leaves the dialog open.
     await search.fill('cafe');
     await search.press('Escape');

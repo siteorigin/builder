@@ -132,7 +132,7 @@ try {
   // The dialog opens on its gallery (#4988), whose few designs offer no search (#5146): a design taken on to the naming
   // step gives a field to fill and read back like any other.
   const namingStep = async (within) => {
-    await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Business', within })).node.ref } });
+    await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'button', name: 'Business', within })).node.ref } });
     await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'button', name: 'Use this design', within })).node.ref } });
     return (await ok('ui_waitFor', { role: 'textbox', name: 'Project name', within })).node;
   };

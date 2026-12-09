@@ -242,6 +242,20 @@ export function filterGallery(designs: readonly Design[], filter: GalleryFilter)
 }
 
 /**
+ * The themes whose name or description, or the names of whose fonts and style variations, hold every word of `query`,
+ * ignoring case and accents: the themes without a site kit, searched as the designs are.
+ */
+export function searchDesignThemes(themes: readonly DesignTheme[], query: string): DesignTheme[] {
+  const fields = themes.map((theme) => ({
+    theme,
+    name: theme.name,
+    tags: [...theme.fonts, ...theme.variations.map((v) => v.name)],
+    description: theme.description
+  }));
+  return searchThemeCatalogue(fields, query).map((f) => f.theme);
+}
+
+/**
  * How many designs the gallery shows as a showcase, large, each with its description and styles, before it lays them
  * out as a grid of cards: a handful reads as a choice of a few, where a grid of a few small cards reads as an empty
  * store.

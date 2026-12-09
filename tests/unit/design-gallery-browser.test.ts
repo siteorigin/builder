@@ -66,11 +66,14 @@ const ENTRY = [
 /** The preload bridge: what the gallery asks for, answered from `window.__*`; anything else answers nothing. */
 const BRIDGE = `
   window.__calls = [];
+  window.__listeners = {};
+  window.__emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
   const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
   const answer = (path, args) => {
     switch (path) {
       case 'app.info': return { dev: false };
-      case 'app.themeCatalogue': return window.__view;
+      case 'app.themeCatalogue':
+        return window.__holdView ? new Promise((done) => { window.__releaseView = () => done(window.__view); }) : window.__view;
       case 'app.checkThemeCatalogue': return window.__view;
       case 'app.packPreview': return picture(args[1]);
       case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
@@ -80,7 +83,11 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
-      if (path === 'on') return () => {};
+      if (path === 'on') {
+        const [channel, cb] = args;
+        (window.__listeners[channel] ||= []).push(cb);
+        return () => { window.__listeners[channel] = window.__listeners[channel].filter((x) => x !== cb); };
+      }
       window.__calls.push([path, ...args]);
       return Promise.resolve(answer(path, args));
     }
@@ -235,12 +242,12 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(errors).toEqual([]);
   });
 
-  async function open(width: number, height = 800, view: ThemeCatalogueView = VIEW, count = kitNames.length + 2) {
+  async function open(width: number, height = 800, view: ThemeCatalogueView = VIEW, count = kitNames.length + 2, hold = false) {
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__view = ${json(view)};`;
+    const setup = `window.__view = ${json(view)}; window.__holdView = ${hold};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -250,11 +257,15 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
           })
     );
     await page.goto(`${SITE}/`);
+    if (hold) return;
     await expect.poll(cards).toHaveLength(count);
   }
 
   // Page code goes in as strings: this file is type-checked without the DOM lib.
   const cards = () => page.locator('.design-card strong').allInnerTexts();
+  const focused = () => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`);
+  const focusedDesign = () => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`);
+  const firstKit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
   type Layout = {
     dialogs: number;
     sideways: boolean;
@@ -366,10 +377,33 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       expect(w).toBeLessThanOrEqual(561);
     }
     // Focus starts on the first design, there being no search.
-    await expect.poll(() => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`)).toContain('foundation');
+    await expect.poll(focusedDesign).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
+    expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe(`foundation\n${firstKit.id}`);
   });
 
-  it('searches the signed catalogue’s many designs by font and style too, narrows them by theme, and previews one', async () => {
+  it('holds focus while its designs load, then hands it on, and keeps its place as the catalogue comes and goes', async () => {
+    await open(1280, 800, MANY, 0, true);
+    // Nothing to start on yet: the gallery holds focus itself.
+    await expect.poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.np-gallery')`)).toBe(true);
+    await page.evaluate('window.__releaseView()');
+    await expect.poll(focused).toBe('Search designs');
+    // A theme picked, then the catalogue out of reach: the installed designs alone, a showcase with no search or filter,
+    // and focus, which was in the search, on the first of them.
+    await page.getByRole('combobox', { name: 'Theme' }).selectOption({ label: 'Harbor' });
+    await page.getByRole('searchbox', { name: 'Search designs' }).focus();
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(NONE)})`);
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
+    expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
+    await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
+    // Back again, every design shows: the theme picked before went with its control.
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(MANY)})`);
+    await expect.poll(async () => (await cards()).length).toBe(kitNames.length + MANY_KITS);
+    expect(await page.getByRole('combobox', { name: 'Theme' }).inputValue()).toBe('');
+    // Focus, on a design that is still there, stays on it.
+    await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
+  });
+
+  it('searches the signed catalogue’s many designs by font and style too, and narrows them by theme', async () => {
     await open(1280, 800, MANY, kitNames.length + MANY_KITS);
     expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('grid');
     // Focus starts in the search.

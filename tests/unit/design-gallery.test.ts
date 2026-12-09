@@ -23,6 +23,7 @@ import {
   galleryFilterTypes,
   gallerySiteTypes,
   galleryThemes,
+  searchDesignThemes,
   type Design
 } from '../../src/renderer/src/lib/design-gallery';
 import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
@@ -245,6 +246,12 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
   const foundationDesigns = galleryDesigns(designThemes([installed]));
   const many = manyDesigns();
 
+  it('holds its thresholds where the issue set them: a showcase of four, a search from nine, a theme filter from two', () => {
+    expect([GALLERY_SHOWCASE_MAX, GALLERY_SEARCH_MIN, GALLERY_THEME_FILTER_MIN]).toEqual([4, 9, 2]);
+    expect(galleryControls(many.slice(0, 8)).search).toBe(false);
+    expect(galleryControls(many.slice(0, 9)).search).toBe(true);
+  });
+
   it('shows a handful of designs as a showcase, with no control that has nothing to narrow', () => {
     expect(foundationDesigns.length).toBeLessThanOrEqual(GALLERY_SHOWCASE_MAX);
     expect(galleryControls(foundationDesigns)).toEqual({ layout: 'showcase', types: false, search: false, themes: false });
@@ -311,6 +318,20 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     expect(filterGallery(many, { query: 'TERRACOTTA' })).toHaveLength(foundationDesigns.length);
     const night = filterGallery(many, { query: 'night bakery' });
     expect(night.map((d) => `${d.theme.id}/${d.kit.id}`)).toEqual(['harbor/bakery']);
+    // A catalogue release's fonts, which no installed theme brings, find its designs alone.
+    const offers = { ...harbor.releases[0].offers, fonts: ['Lexend Deca'] };
+    const release = { ...harbor.releases[0], offers };
+    const lexend = galleryDesigns(designThemes([installed, { kind: 'available', theme: { ...harbor, releases: [release] }, release }]));
+    expect(filterGallery(lexend, { query: 'lexend' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
+    // A style variation by its name, not its ID: Foundation's Monochrome is `mono`.
+    expect(foundation.styleVariations?.find((v) => v.name === 'Monochrome')?.id).not.toBe('monochrome');
+    expect(filterGallery(many, { query: 'monochrome' }).map((d) => d.key)).toEqual(foundationDesigns.map((d) => d.key));
+    // Themes without a site kit are searched the same way.
+    const themes = designThemes([installed, available]);
+    expect(searchDesignThemes(themes, 'terracotta').map((t) => t.id)).toEqual(['foundation']);
+    expect(searchDesignThemes(themes, 'night').map((t) => t.id)).toEqual(['foundation', 'harbor']);
+    expect(searchDesignThemes(themes, 'calm coastal').map((t) => t.id)).toEqual(['harbor']);
+    expect(searchDesignThemes(themes, '')).toHaveLength(2);
     // An installed theme's fonts are its release's, each named once.
     const [own] = designThemes([installed]);
     expect(own.fonts).toEqual([...new Set(foundation.fonts.map((f) => f.name))]);

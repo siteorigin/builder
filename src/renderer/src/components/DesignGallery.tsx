@@ -63,13 +63,19 @@ export function DesignPicture({
   starter,
   variation,
   siteName = '',
-  open
+  open,
+  anyStyle
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation?: string;
   siteName?: string;
   open?: boolean;
+  /**
+   * A gallery card's picture (#5146): a catalogue kit with no cover in style `variation` is pictured by its covers in
+   * another of its theme's styles, named on the picture, rather than by no picture at all.
+   */
+  anyStyle?: boolean;
 }) {
   if (!theme.download) return <StarterPicture starter={starter} siteName={siteName} themeId={theme.id} variation={variation} />;
   const kit = theme.kits.find((k) => k.id === starter);
@@ -78,9 +84,17 @@ export function DesignPicture({
       <LayoutTemplate />
     </span>
   );
-  const covers = kit?.coversIn(variation) ?? [];
+  let covers = kit?.coversIn(variation) ?? [];
+  let named: ShownVariation | undefined;
+  if (!hasCovers(covers) && anyStyle && kit) {
+    const other = theme.variations.find((v) => v.id !== (variation ?? kit.variation) && hasCovers(kit.coversIn(v.id)));
+    if (other) {
+      covers = kit.coversIn(other.id);
+      named = shownVariation(theme, kit, other.id);
+    }
+  }
   if (!hasCovers(covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={covers} fallback={none} open={open} />;
+  return <KitCoverCard className="starter-art cover" pages={covers} variation={named} fallback={none} open={open} />;
 }
 
 /**
@@ -309,15 +323,17 @@ export function DesignGallery({
     onTheme(null);
   };
   // Focus left with what held it (a search or a card taken away as the designs changed), or held by the gallery itself
-  // while its designs loaded: it goes where the gallery starts. Focus anywhere else stays put.
+  // while it had nothing to start on: it goes where the gallery starts. Focus anywhere else stays put, the dialog
+  // around the gallery included (a click on its other content).
+  const empty = found.length === 0 && !controls.search;
   useEffect(() => {
     const root = rootRef.current;
     const active = root?.ownerDocument.activeElement;
-    if (!root || (active && active !== root.ownerDocument.body && !active.contains(root))) return;
+    if (!root || (active && active !== root.ownerDocument.body && active !== root)) return;
     galleryStart(root.parentElement)?.focus({ preventScroll: true });
   }, [controls.search, found]);
   return (
-    <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={-1}>
+    <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={empty ? -1 : undefined}>
       {(controls.search || controls.themes || others) && (
         <div className="np-gallery-head">
           {controls.search && (
@@ -429,8 +445,12 @@ export function DesignGallery({
                 aria-labelledby={`${uid}-${i}-name`}
                 aria-describedby={showcase ? `${uid}-${i}-theme ${uid}-${i}-about ${uid}-${i}-styles` : `${uid}-${i}-theme`}
                 onClick={() => onOpen(d)}
+                // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === 'Enter') e.preventDefault();
+                }}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} />
+                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 <span className="design-copy">
                   <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
                   <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} installed />

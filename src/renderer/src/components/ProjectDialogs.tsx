@@ -1300,8 +1300,9 @@ function NewProjectForm({
       if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
       const card = back ? formRef.current?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
       (card ?? galleryStart(formRef.current))?.focus({ preventScroll: !!card && back?.scroll !== null });
-      // A design picked another way had no place in the gallery to go back to: its card is brought into view instead.
-      if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
+      // A design picked another way had no place in the gallery to go back to, and designs that came or went while its
+      // preview was open moved it: its card is brought into view. One still in sight doesn't move.
+      card?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (body) body.scrollTop = 0;

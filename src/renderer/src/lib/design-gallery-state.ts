@@ -92,6 +92,13 @@ export function useDesignGallery({ first, last, refused, design }: DesignGallery
   const [chosenTheme, setTheme] = useState<string | null>(null);
   // A control the gallery doesn't show narrows nothing, and a kind of site or a theme no design has any more (the
   // catalogue went out of reach) shows them all again.
+  // A control that goes takes what was chosen in it along (the catalogue out of reach leaves too few designs to
+  // narrow), so a theme or a search picked before never comes back unasked when the designs do.
+  useEffect(() => {
+    if (!controls.search) setQuery('');
+    if (!controls.types) setType(null);
+    if (!controls.themes) setTheme(null);
+  }, [controls.search, controls.types, controls.themes]);
   const query = controls.search ? typed : '';
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
