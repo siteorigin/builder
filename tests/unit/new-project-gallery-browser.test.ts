@@ -405,6 +405,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
     );
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  /** What the naming step's picture shows: the file or digest its picture names, from the release or the catalogue. */
+  const summaryShot = () =>
+    page.evaluate<string | null>(`(async () => {
+      const img = document.querySelector('.np-summary img');
+      if (!img) return null;
+      const svg = img.src.startsWith('data:') ? decodeURIComponent(img.src) : await (await fetch(img.src)).text();
+      return svg.split('<desc>')[1].split('</desc>')[0];
+    })()`);
   const kitNames = foundation.siteKits!.map((k) => k.name);
 
   it('lists every kit of the installed themes and the catalogue’s, opens on the search, and never offers the showcase', async () => {
@@ -543,22 +551,26 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe(night.name);
     // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
     expect(await calls('app.catalogueImage')).toHaveLength(fetched);
+    // Another page looked at in Night.
+    const pages = page.getByRole('group', { name: `${kit.name} pages` }).getByRole('button');
+    await pages.nth(1).click();
+    await expect.poll(drawn).not.toEqual(kit.covers!.filter((c) => c.variation === night.id && c.page === own[0].page).map((c) => c.file));
+    const looked = await drawn();
+    expect(looked.length).toBeGreaterThan(0);
+    expect(looked.every((f) => f.endsWith(`.${night.id}.webp`))).toBe(true);
     // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();
     await expect.poll(() => page.locator('.kit-screen').count()).toBe(0);
     expect(await page.locator('.np-preview-shots .starter-art').count()).toBe(1);
-    // Carried to the name in Night, it is pictured by Home on a desktop in Night.
+    // Night again: the page looked at before is still the one shown, not Home.
     await style.getByRole('radio', { name: night.name }).click();
+    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(drawn).toEqual(looked);
+    // Carried to the name in Night, it is pictured by Home on a desktop in Night.
     await page.getByRole('button', { name: 'Use this design' }).click();
     const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;
-    await expect
-      .poll(() =>
-        page.evaluate<string | null>(
-          `(() => { const i = document.querySelector('.np-summary img'); return i && decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0]; })()`
-        )
-      )
-      .toBe(home.file);
+    await expect.poll(summaryShot).toBe(home.file);
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
   });
 
@@ -624,7 +636,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Use this design' }).click();
     expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
     // The design carried to the name is pictured in the style chosen: Home on a desktop in Night (#5133).
-    await expect.poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]).at(-1)).toBe(HASH(15));
+    await expect.poll(summaryShot).toBe(HASH(15));
     await page.locator('#new-project-name').fill('Harbour Rooms');
     await page.locator('#new-project-name').press('Enter');
     await page.getByRole('dialog', { name: 'Creating Harbour Rooms' }).waitFor();

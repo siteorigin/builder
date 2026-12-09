@@ -230,15 +230,25 @@ export function KitCoverCard({
 export function KitCoverInspector({
   pages,
   variation,
-  label
+  label,
+  chosen: kept,
+  onChoose
 }: {
   pages: readonly KitCoverPage[];
   variation?: ShownVariation;
   /** The kit's name, which the page buttons are grouped under. */
   label: string;
+  /**
+   * The page chosen, when the caller keeps it: New project does, so the page outlasts a style its release drew no
+   * pictures in, where the inspector gives way to the drawn starter (#5133).
+   */
+  chosen?: string | null;
+  onChoose?: (page: string) => void;
 }) {
   const uid = useId();
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const chosen = kept !== undefined ? kept : own;
+  const setChosen = onChoose ?? setOwn;
   // A page the kit no longer has (another release loaded meanwhile) shows Home again.
   const page = pages.find((p) => p.key === chosen) ?? pages[0];
   if (!page) return <p className="kit-inspect-empty">This site kit has no pictures of its pages.</p>;

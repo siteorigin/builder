@@ -280,7 +280,9 @@ describe('the verifier refuses', () => {
       [
         withRelease((r) => {
           delete r.offers.siteKits[0].variation;
-          r.offers.covers.push({ ...r.offers.covers[0], variation: 'dusk' }, { ...r.offers.covers[0], variation: 'dusk' });
+          // Two pictures of one page and screen in one style, however their bytes differ.
+          const own = r.offers.covers[0];
+          r.offers.covers.push({ ...own, variation: 'dusk' }, { ...own, variation: 'dusk', sha256: digestOf('e') });
         }),
         `${at}.offers.covers.2`,
         /second desktop cover of that page in that style/
@@ -321,6 +323,30 @@ describe('the verifier refuses', () => {
     });
     expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))).toBeNull();
     expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).not.toThrow();
+  });
+
+  it('takes as many covers as a release’s pack can hold, every page on both screens in each style, and no more (#5133)', () => {
+    // One kit of 60 pages drawn in its own style and 20 others: 2,520 covers.
+    const many = () =>
+      withRelease((r) => {
+        const own = r.offers.covers[0];
+        const kit = r.offers.siteKits[0];
+        kit.pages = Array.from({ length: 60 }, (_, p) => ({ key: p ? `page-${p}` : kit.home, title: `Page ${p}` }));
+        const styles = Array.from({ length: 20 }, (_, s) => `style-${s}`);
+        r.offers.styleVariations = styles.map((id) => ({ id, name: id, swatches: ['#000000'] }));
+        r.offers.covers = [undefined, ...styles].flatMap((variation) =>
+          kit.pages.flatMap((p) =>
+            (['desktop', 'phone'] as const).map((viewport) => ({ ...own, page: p.key, viewport, ...(variation ? { variation } : {}) }))
+          )
+        );
+      });
+    const taken = many();
+    expect(taken.themes[0].releases[0].offers.covers).toHaveLength(2520);
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(taken)))))).toBeNull();
+    const past = many();
+    const covers = past.themes[0].releases[0].offers.covers;
+    while (covers.length <= 4096) covers.push({ ...covers[0] });
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(past)))))?.reason).toMatch(/offers\.covers: .*4096/);
   });
 
   it('takes a kit whose Home is any one of its pages, not only its first (#4990)', () => {

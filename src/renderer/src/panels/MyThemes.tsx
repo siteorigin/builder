@@ -338,13 +338,14 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
 
 /**
  * The style an available theme's kit is pictured and named in: the kit's own variation, else the release's first, whose
- * swatches the catalogue lists as it lists none of the theme's default style, when the release drew the kit's covers in
- * it (#5133); else the kit's own style.
+ * swatches the catalogue lists as it lists none of the theme's default style, unless the release drew the kit's covers
+ * in its own style and not in that one (#5133), where it is the kit's own style its pictures show.
  */
 function availableStyle({ release }: AvailableTheme, kit: CatalogueKit | undefined): string | undefined {
   if (!kit || kit.variation) return kit?.variation;
   const first = release.offers.styleVariations[0]?.id;
-  return first && hasCovers(catalogueKitCovers(release.offers, kit.id, first)) ? first : undefined;
+  const drawn = (style: string | undefined) => hasCovers(catalogueKitCovers(release.offers, kit.id, style));
+  return first && (drawn(first) || !drawn(undefined)) ? first : undefined;
 }
 
 /** What an available release brings, in a line, as an installed theme's row says it. */

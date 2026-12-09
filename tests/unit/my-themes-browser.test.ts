@@ -47,6 +47,15 @@ const ENTRY = [
 const BRIDGE = `
   window.__asks = { themeCatalogue: 0, checkThemeCatalogue: 0, catalogueImage: 0 };
   window.__images = [];
+  // Each catalogue picture waits until \`window.__drawImage(sha256)\` answers it with a picture naming its digest.
+  window.__heldImages = {};
+  window.__drawImage = (sha) => {
+    const waiting = window.__heldImages[sha] ?? [];
+    delete window.__heldImages[sha];
+    const bytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + sha + '</desc></svg>');
+    waiting.forEach((resolve) => resolve({ state: 'ready', type: 'image/svg+xml', bytes }));
+    return waiting.length;
+  };
   window.__installs = [];
   window.__cancels = [];
   window.__pending = {};
@@ -74,7 +83,7 @@ const BRIDGE = `
       if (path === 'app.catalogueImage') {
         window.__asks.catalogueImage++;
         window.__images.push(args[0]);
-        return new Promise(() => {});
+        return new Promise((resolve) => (window.__heldImages[args[0]] ??= []).push(resolve));
       }
       if (path === 'app.installCatalogueTheme') {
         window.__installs.push(args[0]);
@@ -271,8 +280,9 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
   });
 
   it('pictures an available theme’s kit in the style it names it in, and in its own when the release drew none in that style (#5133)', async () => {
-    // Its Studio kit has no style of its own, and the release drew its Home in its own style, and in Dusk when `dusk`.
-    const unstyled = (id: string, name: string, dusk: boolean): ThemeCatalogueEntry => {
+    // Its Studio kit has no style of its own, and the release drew its Home in its own style, and in Dusk when `dusk`;
+    // none at all when `drawn` is false.
+    const unstyled = (id: string, name: string, dusk: boolean, drawn = true): ThemeCatalogueEntry => {
       const base = offered(id, name, ['business'], MB);
       const release = base.releases[0];
       const own = release.offers.covers[0];
@@ -291,25 +301,37 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
             offers: {
               ...release.offers,
               siteKits: release.offers.siteKits.map((k) => ({ ...k, variation: undefined })),
-              covers: dusk ? [own, styled] : [own]
+              covers: !drawn ? [] : dusk ? [own, styled] : [own]
             }
           }
         ]
       };
     };
-    await open(view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false)] }));
+    await open(view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false), unstyled('bay', 'Bay', false, false)] }));
     await row('cove').waitFor();
+    // Bay, whose release drew no pictures of the kit to keep, is named in Dusk, with Dusk's swatches.
+    expect(await row('bay').locator('.kit-variation-name').innerText()).toBe('Dusk style');
+    expect(await row('bay').locator('.kit-swatches i').count()).toBeGreaterThan(0);
     // Cove named in Dusk, the release's first style, is pictured in it; Reef, drawn in no other style, in its own.
     await expect.poll(images).toEqual(expect.arrayContaining([sha('cove-home-dusk'), sha('reef-home')]));
     expect(await images()).not.toContain(sha('cove-home'));
     expect(await row('cove').locator('.kit-variation-name').innerText()).toBe('Dusk style');
     expect(await row('reef').locator('.kit-variation-name').count()).toBe(0);
-    // Its preview names the style its pages are drawn in.
+    // Its preview names the style its pages are drawn in, and draws Dusk's picture of Home when it comes.
     await row('cove')
       .getByRole('button', { name: /Preview pages of Cove’s Studio site kit/ })
       .click();
     expect(await page.getByRole('dialog').locator('.kit-variation-name').innerText()).toBe('Dusk');
-    expect((await images()).filter((s) => s === sha('cove-home-dusk')).length).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate<number>(`window.__drawImage(${JSON.stringify(sha('cove-home-dusk'))})`)).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page.evaluate<string | null>(`(async () => {
+          const img = document.querySelector('[role="dialog"] .kit-screen[data-viewport="desktop"] img');
+          return img && (await (await fetch(img.src)).text()).split('<desc>')[1].split('</desc>')[0];
+        })()`)
+      )
+      .toBe(sha('cove-home-dusk'));
+    expect(await images()).not.toContain(sha('cove-home'));
     await page.keyboard.press('Escape');
     await row('reef')
       .getByRole('button', { name: /Preview pages of Reef’s Studio site kit/ })

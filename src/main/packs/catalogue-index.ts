@@ -201,7 +201,8 @@ const offers = z
     defaultKit: CONTENT_ID.optional(),
     styleVariations: z.array(z.strictObject({ id: CONTENT_ID, name, swatches: z.array(swatch).max(12) })).max(60),
     fonts: z.array(name).max(32),
-    covers: z.array(cover).max(2000),
+    // Every page on each screen in each style (#5133): as many as the release's pack may hold files (loader LIMITS).
+    covers: z.array(cover).max(4096),
     // As the manifest caps them (manifest-schema.ts): a release can't bring more.
     counts: z
       .strictObject({

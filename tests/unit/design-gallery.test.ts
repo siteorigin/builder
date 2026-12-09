@@ -121,6 +121,20 @@ describe('New project gallery', () => {
     expect(shown.pages[0]).toBe(kit.pages.find((p) => p.route === '/')!.title);
     expect(shown.siteTypes).toEqual(kit.siteTypes);
     expect(shown.coversIn()[0]?.desktop?.source.from).toBe('release');
+    // In a style the release drew covers in, those (#5133); in one it drew none in, none, never its own under that name.
+    const [first, second] = (foundation.styleVariations ?? []).filter((v) => v.id !== kit.variation);
+    const ownCovers = (kit.covers ?? []).filter((c) => !c.variation);
+    const firstCovers = ownCovers.map((c) => ({ ...c, variation: first.id, file: `covers/${first.id}.${c.file.slice('covers/'.length)}` }));
+    const [styled] = designThemes([
+      { kind: 'installed', theme: { ...foundation, siteKits: [{ ...kit, covers: [...ownCovers, ...firstCovers] }] } }
+    ]);
+    const drawn = styled.kits[0].coversIn(first.id);
+    expect(drawn).toHaveLength(kit.pages.length);
+    for (const p of drawn) {
+      const file = firstCovers.find((c) => c.page === p.key && c.viewport === 'desktop')!.file;
+      expect(p.desktop?.source, p.key).toEqual({ from: 'release', packId: foundation.id, file });
+    }
+    expect(styled.kits[0].coversIn(second.id).some((p) => p.desktop || p.phone)).toBe(false);
     expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
     expect(own.kits.some((k) => k.samples)).toBe(true);
     expect(own.variations.map((v) => v.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));

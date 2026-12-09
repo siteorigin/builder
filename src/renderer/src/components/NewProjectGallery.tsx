@@ -8,7 +8,7 @@
  * An installed kit is pictured as New project always drew it (StarterPicture, passed in as `draw`, so this file needs
  * nothing of ProjectDialogs); a kit the catalogue offers by its covers, before its theme is downloaded.
  */
-import { useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
 import type { StarterId } from '@catalogue/starter-options';
@@ -387,6 +387,10 @@ export function DesignPreview({
   const drawnIn = variation || kit?.variation || undefined;
   // The kit's pages in the style chosen, as its release drew them in it (#5133).
   const covers = kit?.coversIn(drawnIn) ?? [];
+  // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through.
+  const [looked, setLooked] = useState<{ kit: string; page: string } | null>(null);
+  const coverPage = kit && looked?.kit === kit.id ? looked.page : null;
+  const setCoverPage = (page: string) => kit && setLooked({ kit: kit.id, page });
   const styleGroup = useRef<HTMLDivElement>(null);
   const others: Array<{ id: StarterId; name: string }> = [
     ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
@@ -413,7 +417,7 @@ export function DesignPreview({
       <div className="np-preview-body">
         <div className="np-preview-shots">
           {kit && hasCovers(covers) ? (
-            <KitCoverInspector pages={covers} variation={shown} label={kit.name} />
+            <KitCoverInspector pages={covers} variation={shown} label={kit.name} chosen={coverPage} onChoose={setCoverPage} />
           ) : (
             <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} />
           )}

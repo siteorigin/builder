@@ -2309,6 +2309,18 @@ describe('site kit covers (#5058)', () => {
         'Site kit Business has covers in the style variation "night", but none of the page "home" on a phone screen in it.'
       ],
       [
+        'a whole set in another style and none in the kit’s own',
+        (dir) => {
+          styled(dir, 'night');
+          edit(dir, (m) => {
+            const kit = business(m);
+            for (const c of kit.covers!.filter((x) => !x.variation)) delete m.files[c.file];
+            kit.covers = kit.covers!.filter((c) => c.variation);
+          });
+        },
+        'Site kit Business has covers, but none of the page "home" on a desktop screen.'
+      ],
+      [
         'two of one page on one screen in that style',
         (dir) => {
           styled(dir, 'night');
