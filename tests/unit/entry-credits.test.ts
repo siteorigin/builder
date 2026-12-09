@@ -575,7 +575,16 @@ describe('a starter’s site kit', () => {
     const kit = pack.siteKits!.find((k) => k.collections?.length)!;
     const named = {
       ...kit,
-      collections: kit.collections!.map((c, i) => (i === 0 ? { ...c, settings: { ...c.settings, defaultAuthorId: 'au_missing0' } } : c))
+      collections: kit.collections!.map((c, i) =>
+        i === 0
+          ? {
+              ...c,
+              settings: { ...c.settings, defaultAuthorId: 'au_missing0' },
+              // The kit's own posts credit people by name, so one is credited to the missing author here.
+              entries: c.entries.map((e, j) => (j === 0 ? { ...e, authors: [{ authorId: 'au_missing0' }] } : e))
+            }
+          : c
+      )
     };
     expect(() =>
       buildKit(createStarterState('blank', 'Harbour', false), pack, named, { siteName: 'Harbour', withSampleImages: false })
