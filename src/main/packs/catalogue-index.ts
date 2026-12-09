@@ -18,11 +18,15 @@ import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { jsonShapeProblem } from './verify';
 
 /**
- * The catalogue keys this app trusts, by key ID: SubjectPublicKeyInfo PEM of an Ed25519 key. None yet: the production
- * key is made by #4978 and trusted here by #4998. Rotating a key is adding the new one here, shipping that app, and
- * only then signing with it.
+ * The catalogue keys this app trusts, by key ID: SubjectPublicKeyInfo PEM of an Ed25519 key. Only SiteOrigin's
+ * production catalogue key (#4978), which signs the index and never theme code. Rotating a key is adding the new one
+ * here, shipping that app, and only then signing with it.
  */
-export const TRUSTED_CATALOGUE_KEYS: Readonly<Record<string, string>> = {};
+export const TRUSTED_CATALOGUE_KEYS: Readonly<Record<string, string>> = {
+  'siteorigin-catalogue-2026': `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAOS8ePMNrzqbh3IHonInF0f1M0DKvXklaDpnU6MHOjNk=
+-----END PUBLIC KEY-----`
+};
 
 /** Keys a test adds for the run (never set by the app itself), as PEM. */
 const extraKeys = new Map<string, string>();
@@ -459,8 +463,7 @@ export function signCatalogueIndex(
   keyId: string,
   seen: CatalogueIndexSeen | null = null
 ): string {
-  if (!KEY_ID.test(keyId))
-    throw new Error(`"${keyId}" is not a catalog key ID: lower-case letters, digits, dots, dashes and underscores.`);
+  if (!KEY_ID.test(keyId)) throw new Error(`"${keyId}" is not a catalog key ID: lower-case letters, digits, dots, dashes and underscores.`);
   const payload = Buffer.from(canonicalJson(index), 'utf8');
   const parsed = parseCatalogueIndex(payload);
   if (!parsed.ok) throw new Error(parsed.reason);

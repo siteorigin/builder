@@ -13,11 +13,8 @@
  */
 import { isAbsolute, resolve } from 'node:path';
 
-/**
- * The folder the production catalogue is published at. None yet: the bucket and its domain are made by #4978, and
- * packaged builds pointed at them by #4998.
- */
-export const PRODUCTION_CATALOGUE_BASE_URL: string | null = null;
+/** The folder the production catalogue is published at: the theme catalogue's R2 bucket, on its own domain (#4978). */
+export const PRODUCTION_CATALOGUE_BASE_URL: string | null = 'https://themes.siteorigin.com/';
 
 /** The index's file name in a catalogue's folder, published and in a fixture alike. */
 export const CATALOGUE_INDEX_FILE = 'index.json';

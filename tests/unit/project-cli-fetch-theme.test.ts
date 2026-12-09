@@ -508,8 +508,12 @@ describe('siteorigin theme fetch (#5063)', () => {
       }
     });
     const other = machine();
-    const none = await cli(['theme', 'fetch', '--project', other.project], other.userData, offline, { source: cliCatalogueSource({}) });
+    const none = await cli(['theme', 'fetch', '--project', other.project], other.userData, offline, {
+      source: { kind: 'off', reason: 'This version of SiteOrigin Builder has no theme catalog to fetch yet.' }
+    });
     expect(none).toMatchObject({ code: EXIT.INTERNAL, env: { error: { code: 'CATALOG_UNAVAILABLE' } } });
+    // With nothing named, the CLI reads SiteOrigin's catalogue (#4998).
+    expect(cliCatalogueSource({})).toEqual({ kind: 'remote', url: 'https://themes.siteorigin.com/index.json' });
     expect(cliCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'https://themes.example.com/c' })).toEqual({
       kind: 'remote',
       url: 'https://themes.example.com/c/index.json'

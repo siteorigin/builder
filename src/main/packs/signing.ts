@@ -22,12 +22,14 @@ export interface PackSignature {
 }
 
 /**
- * The publishers' keys this app trusts, by key ID: SubjectPublicKeyInfo PEM. Rotating a key is adding the new one
- * here, shipping that app, and only then signing with it.
+ * The publishers' keys this app trusts, by key ID: SubjectPublicKeyInfo PEM. Only SiteOrigin's production release key
+ * (#4978), whose private half lives only in builder-themes' reviewed `theme-release` environment: no test or
+ * development key is trusted in a build. Rotating a key is adding the new one here, shipping that app, and only then
+ * signing with it.
  */
 export const TRUSTED_PACK_KEYS: Readonly<Record<string, string>> = {
-  'siteorigin-2026': `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAOJqh6CRgeomPlsdSYovdwl8+XFJZt82a5JLTFOX9JaU=
+  'siteorigin-release-2026': `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAsVsH7wOVgs5ieiChj7xaiq3M32a/unuNxj1bdV2sbrY=
 -----END PUBLIC KEY-----`
 };
 
