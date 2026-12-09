@@ -400,7 +400,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await expect.poll(asks).toMatchObject({ themeCatalogue: 1, checkThemeCatalogue: 1 });
     // A check made in the background (Welcome, or the window back in front) found Harbor.
     await page.evaluate(
-      `window.__emit('theme-catalog:changed', ${JSON.stringify(view({ index: { sequence: 4, issuedAt: '2026-12-09T10:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' } }))})`
+      `window.__emit('theme-catalog:changed', ${JSON.stringify(view({ checkedAt: '2026-12-09T10:05:00.000Z', index: { sequence: 4, issuedAt: '2026-12-09T10:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' } }))})`
     );
     await row('harbor').waitFor();
     expect(await row('harbor').getByRole('button', { name: 'Install Harbor 2.1.0, a 2.5 MB download' }).count()).toBe(1);

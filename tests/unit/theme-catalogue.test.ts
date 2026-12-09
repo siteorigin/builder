@@ -1067,10 +1067,21 @@ describe('checks between the schedule’s (#5138)', () => {
     expect(await askAfter(4 * CATALOGUE_STALE_MS)).toBe(true);
     expect(await askAfter(4 * CATALOGUE_STALE_MS - 1)).toBe(false);
     expect(await askAfter(4 * CATALOGUE_STALE_MS)).toBe(true);
-    // A wall clock moved back holds nothing back early: the backoff is on a clock that never goes back.
+    // A wall clock moved either way cuts the wait short in neither: the backoff is on a clock that never goes back.
+    const wall = clock.now;
+    clock.now = new Date(wall.getTime() + CATALOGUE_CHECK_INTERVAL_MS);
+    await service.checkIfDue();
     clock.now = new Date(NOW.getTime() - CATALOGUE_CHECK_INTERVAL_MS);
     await service.checkIfDue({ early: true });
     expect(server.requests).toHaveLength(5);
+    // Nor does the wall clock standing still hold it longer: only the time since the failure counts.
+    clock.now = wall;
+    clock.up += 4 * CATALOGUE_STALE_MS - 1;
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(5);
+    clock.up += 1;
+    await service.checkIfDue();
+    expect(server.requests).toHaveLength(6);
     // A picker's Try again is asked for by a person, and checks whatever the backoff.
     published.status = undefined;
     await service.check();
@@ -1079,10 +1090,10 @@ describe('checks between the schedule’s (#5138)', () => {
     published.status = 503;
     pass(clock, CATALOGUE_STALE_MS);
     await service.checkIfDue();
-    expect(server.requests).toHaveLength(7);
+    expect(server.requests).toHaveLength(8);
     pass(clock, CATALOGUE_STALE_MS);
     await service.checkIfDue();
-    expect(server.requests).toHaveLength(8);
+    expect(server.requests).toHaveLength(9);
   });
 
   it('counts a check that threw as failed: the copy is no longer called fresh, and the next waits', async () => {
@@ -1090,7 +1101,7 @@ describe('checks between the schedule’s (#5138)', () => {
     let broken = false;
     const fetch: ThemeCatalogueOptions['fetch'] = (url, init) =>
       broken ? Promise.reject(new Error('Socket gone.')) : net.fetch(url, init);
-    const { service, clock, logs } = catalogue({ fetch });
+    const { service, clock, logs, views } = catalogue({ fetch });
     service.start();
     await service.checkIfDue({ early: true });
     expect(await service.view()).toMatchObject({ state: 'fresh' });
@@ -1098,6 +1109,8 @@ describe('checks between the schedule’s (#5138)', () => {
     pass(clock, CATALOGUE_STALE_MS);
     await service.checkIfDue();
     expect(await service.view()).toMatchObject({ state: 'stale', reason: 'The theme catalog check failed: Socket gone.' });
+    // And the surfaces showing it are told.
+    expect(views.at(-1)).toMatchObject({ state: 'stale', reason: 'The theme catalog check failed: Socket gone.' });
     expect(logs).toContain('The theme catalog check failed: Socket gone.');
     broken = false;
     pass(clock, CATALOGUE_STALE_MS - 1);
