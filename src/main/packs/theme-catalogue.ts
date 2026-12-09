@@ -13,7 +13,7 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { discoveryProblem, type AppCompatibility } from '@catalogue/catalogue-index';
+import { discoveryProblem, offeredReleases, type AppCompatibility, type CatalogueFile } from '@catalogue/catalogue-index';
 import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
@@ -66,6 +66,11 @@ export interface ThemeCatalogue {
   view(): Promise<ThemeCatalogueView>;
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
+  /**
+   * The cover with SHA-256 `sha256` among the releases the catalogue offers now (#5062), as the index lists it, or null:
+   * none offered lists it, or two list it with different sizes. Never waits for the network.
+   */
+  offeredCover(sha256: string): Promise<CatalogueFile | null>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
   installedChanged(): void;
   /**
@@ -377,6 +382,22 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       return compute(now());
     },
     check,
+    async offeredCover(sha256) {
+      await load();
+      if (unavailable || !shown) return null;
+      const offered = offeredReleases(shown.verified.index, app, now());
+      if (!offered.ok) return null;
+      let found: CatalogueFile | null = null;
+      for (const { releases } of offered.themes)
+        for (const release of releases)
+          for (const cover of release.offers.covers) {
+            if (cover.sha256 !== sha256) continue;
+            // One picture is one size: an index that says otherwise says nothing it can be checked against.
+            if (found && found.size !== cover.size) return null;
+            found ??= { url: cover.url, size: cover.size, sha256: cover.sha256 };
+          }
+      return found;
+    },
     installedChanged: () => emit(),
     busy: () => running !== null || saving !== null,
     settled,

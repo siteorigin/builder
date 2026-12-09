@@ -411,6 +411,7 @@ export const IPC = {
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),
   'app:themeCatalogue': ch('app.themeCatalogue'),
+  'app:catalogueImage': ch('app.catalogueImage', str),
   'packs:preview': ch('app.packPreview', str, str, opt(str)),
   'packs:installFile': ch('app.installTheme'),
   'packs:remove': ch('app.removeTheme', str),

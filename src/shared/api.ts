@@ -139,7 +139,7 @@ import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
-import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import type { CatalogueImage, ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
 import type { FamilyTypography } from './font-features';
@@ -3818,6 +3818,12 @@ export interface BuilderApi {
      * searchThemeCatalogue (catalogue/theme-catalogue.ts), locally.
      */
     themeCatalogue(): Promise<ThemeCatalogueView>;
+    /**
+     * One of the catalogue's covers by its SHA-256 (#5062), fetched by the main process and checked against the index,
+     * or kept from an earlier fetch: `ready` with its bytes, `offline` or `failed` with why. Only a cover the catalogue
+     * offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts) shows one.
+     */
+    catalogueImage(sha256: string): Promise<CatalogueImage>;
     /**
      * A pack's preview image as a data URL, or null when it has none. `release` is the digest of the release the asker
      * has loaded: another one loaded since answers null.

@@ -76,7 +76,8 @@ import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
 import { createThemeCatalogue, type ThemeCatalogue } from './packs/theme-catalogue';
 import { CATALOGUE_CACHE_FILE, fileCatalogueStore, memoryCatalogueStore } from './packs/theme-catalogue-cache';
-import { themeCatalogueSource } from './packs/theme-catalogue-source';
+import { themeCatalogueSource, type ThemeCatalogueSource } from './packs/theme-catalogue-source';
+import { CATALOGUE_IMAGES_DIR, createCatalogueImages, type CatalogueImages } from './packs/catalogue-images';
 import { safeFetch } from './safe-fetch';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
@@ -1706,6 +1707,8 @@ function registerIpc() {
   handle('app:catalogue', () => installedCatalogue());
   // The themes the catalogue offers (#4985), from the index verified last: never waits for the network.
   handle('app:themeCatalogue', () => themeCatalogueService().view());
+  // A cover the catalogue offers, by its digest (#5062): the editor never fetches one itself.
+  handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
   handle('app:showThemesFolder', async () => {
@@ -4386,9 +4389,11 @@ let updates: AppUpdates | null = null;
  * app, one a launch from the source names, or only a test's fixture in an automated launch (theme-catalogue-source.ts).
  */
 let themeCatalogue: ThemeCatalogue | null = null;
+let catalogueSource: ThemeCatalogueSource | null = null;
+const launchCatalogueSource = () => (catalogueSource ??= themeCatalogueSource(process.env, { packaged: app.isPackaged, automated }));
 function themeCatalogueService(): ThemeCatalogue {
   if (themeCatalogue) return themeCatalogue;
-  const source = themeCatalogueSource(process.env, { packaged: app.isPackaged, automated });
+  const source = launchCatalogueSource();
   themeCatalogue = createThemeCatalogue({
     source,
     fetch: safeFetch,
@@ -4403,6 +4408,22 @@ function themeCatalogueService(): ThemeCatalogue {
     log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
   });
   return themeCatalogue;
+}
+
+/**
+ * The catalogue's covers (#5062, packs/catalogue-images.ts), made at their first use: fetched from the catalogue a
+ * launch reads and kept in `userData`, or read from a test's fixture, never fetched, in an automated launch.
+ */
+let catalogueImages: CatalogueImages | null = null;
+function catalogueImagesService(): CatalogueImages {
+  catalogueImages ??= createCatalogueImages({
+    source: launchCatalogueSource(),
+    offered: (sha256) => themeCatalogueService().offeredCover(sha256),
+    fetch: safeFetch,
+    dir: join(app.getPath('userData'), CATALOGUE_IMAGES_DIR),
+    log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
+  });
+  return catalogueImages;
 }
 
 /** A dialog about updating, over the editor window when there is one (macOS may have none). */
@@ -4953,6 +4974,7 @@ app.on('will-quit', () => {
   perf.stop();
   updates?.dispose();
   themeCatalogue?.dispose();
+  catalogueImages?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();

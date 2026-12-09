@@ -23,6 +23,8 @@ export type {
   Sniffed
 } from './types';
 export { SAFE_FETCH_MESSAGES } from './types';
+/** What a body is by its first bytes: for a file read back from disk that a fetch once checked. */
+export { sniff } from './body';
 
 /**
  * Names looked up at once. The system's lookups share a few threads with the file system and cannot be stopped, so a

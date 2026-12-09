@@ -10,15 +10,15 @@ from a `.sopack` file.
 
 `ThemePack` (`src/catalogue/pack.ts`) extends `ThemeContent` (`src/catalogue/content.ts`):
 
-| Content | What it is | Where people meet it |
-| --- | --- | --- |
-| Components | Svelte 5 components with manifests, copied into a project when placed | Insert |
-| Page layouts | A whole page of sections, filled with sample copy | Pages → Add page → Starts with; `page.create` `layoutId` |
-| Patterns | One or a few sections arranged and filled for a purpose | Insert → Patterns; `pattern.insert` |
-| Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
-| Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
-| Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
-| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
+| Content            | What it is                                                                                       | Where people meet it                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Components         | Svelte 5 components with manifests, copied into a project when placed                            | Insert                                                               |
+| Page layouts       | A whole page of sections, filled with sample copy                                                | Pages → Add page → Starts with; `page.create` `layoutId`             |
+| Patterns           | One or a few sections arranged and filled for a purpose                                          | Insert → Patterns; `pattern.insert`                                  |
+| Site kits          | A complete website: pages, shared header and footer, collections with entries, a style variation | New project                                                          |
+| Style variations   | A partial set of token values: another look for the same design                                  | Site styles; `theme.applyVariation`                                  |
+| Collection layouts | Entry and archive layouts for collections                                                        | New collections (`defaults.entryLayout`)                             |
+| Media              | Sample pictures with their licenses                                                              | Placed by kits, layouts and patterns when sample pictures are wanted |
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
@@ -32,17 +32,17 @@ Every site kit says which kinds of site it is for with `siteTypes`, one or more 
 theme, `SITE_TYPES` in `src/catalogue/content.ts`, so New project and the catalogue can show kits from any theme by
 the kind of site someone is making. A kit's `tags` stay its author's own words, for search; a filter never reads them.
 
-| ID | Label |
-| --- | --- |
-| `business` | Business and services |
-| `portfolio` | Portfolio and creative work |
-| `publication` | Blog and publication |
+| ID            | Label                         |
+| ------------- | ----------------------------- |
+| `business`    | Business and services         |
+| `portfolio`   | Portfolio and creative work   |
+| `publication` | Blog and publication          |
 | `hospitality` | Restaurants, cafés and venues |
-| `shop` | Shop |
-| `community` | Community and nonprofit |
-| `personal` | Personal |
-| `product` | Product and app |
-| `other` | Other |
+| `shop`        | Shop                          |
+| `community`   | Community and nonprofit       |
+| `personal`    | Personal                      |
+| `product`     | Product and app               |
+| `other`       | Other                         |
 
 A kit for an architect's studio that also keeps a journal names `siteTypes: ['portfolio', 'publication']`. Each
 label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`), translated into every editor
@@ -448,6 +448,19 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
   a folder holding the signed `index.json` and `catalog-key.pem`, the public key it was signed with under the key ID
   `test-catalog`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
   developer's shell.
+
+### Covers
+
+The pickers show a release's covers (`offers.covers`) before it is installed, and the editor gets them only from the
+main process (#5062, `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a cover by its digest
+alone, never an address, and only a cover a release the catalogue offers now lists is served
+(`ThemeCatalogue.offeredCover`). A cover is fetched when first asked for, through `safeFetch` over https, and refused
+unless its size and SHA-256 are the index's; one that isn't is discarded. Accepted covers are kept by digest in
+`catalog-images/` in `userData`, checked again each time they are read, within 64 MB in all (4 MB at most each), and
+the ones used longest ago are removed first. The answer is `ready` with the bytes, `offline` when the server couldn't
+be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
+(`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
+launch reads covers from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
 
 ## Development themes
 

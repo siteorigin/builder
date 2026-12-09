@@ -5,7 +5,8 @@
  * - A packaged app a person launched fetches the production catalogue, or the one SITEORIGIN_CATALOGUE_URL names.
  * - A launch from the source fetches nothing unless SITEORIGIN_CATALOGUE_URL names a catalogue, or `production`.
  * - An automated launch never touches the network: it reads only the signed fixture a test names with
- *   SITEORIGIN_CATALOGUE_FIXTURE, a folder holding the index file and the public key it was signed with.
+ *   SITEORIGIN_CATALOGUE_FIXTURE, a folder holding the index file, the public key it was signed with, and the
+ *   pictures it lists in FIXTURE_IMAGES_DIR.
  *
  * Whichever it is, the index is checked as any other: a catalogue someone else publishes is refused unless one of the
  * app's catalogue keys signed it, and only a test's fixture brings a key of its own.
@@ -23,6 +24,9 @@ export const CATALOGUE_INDEX_FILE = 'index.json';
 
 /** The public key (SubjectPublicKeyInfo PEM) a fixture's index was signed with, beside it in the fixture's folder. */
 export const FIXTURE_KEY_FILE = 'catalog-key.pem';
+
+/** The folder in a fixture's folder its pictures are read from, each named by its SHA-256 (catalogue-images.ts). */
+export const FIXTURE_IMAGES_DIR = 'images';
 
 /** The key ID a fixture's index is signed with. */
 export const FIXTURE_KEY_ID = 'test-catalog';
