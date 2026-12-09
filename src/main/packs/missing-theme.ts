@@ -8,6 +8,7 @@
  * No Electron import: the main process passes the catalogue, the install and the reopening, so a test drives it.
  */
 import { themePinProblem } from '@catalogue/index';
+import { PACK_VERSION_RE } from '@catalogue/pack';
 import type { MissingThemeInstallResult, MissingThemeOffer, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import type { ThemeCatalogue } from './theme-catalogue';
 
@@ -17,6 +18,19 @@ export interface MissingThemeProject {
   opening: string;
   state: { site: { themeId: string }; themeLock?: { theme?: { id: string; version: string; digest?: string } } };
   readOnly: { themeMissing?: true } | null;
+}
+
+/**
+ * The release a project's theme lock pins, when a release installed from the catalogue could meet it: a lock for the
+ * site's theme that records the copy's digest (an installed release is only used with the exact copy a project
+ * recorded, themePinProblem) and a release version. Null otherwise.
+ */
+export function downloadablePin(state: MissingThemeProject['state']): { theme: string; version: string; digest: string } | null {
+  const theme = state.site.themeId;
+  const lock = state.themeLock?.theme?.id === theme ? state.themeLock.theme : undefined;
+  if (typeof lock?.digest !== 'string' || !/^[0-9a-f]{64}$/.test(lock.digest)) return null;
+  if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version)) return null;
+  return { theme, version: lock.version, digest: lock.digest };
 }
 
 /**
@@ -31,13 +45,12 @@ export function missingThemeOffer(
 ): MissingThemeOffer | null {
   if (!project.readOnly?.themeMissing) return null;
   const { state } = project;
-  const theme = state.site.themeId;
-  const lock = state.themeLock?.theme?.id === theme ? state.themeLock.theme : undefined;
-  if (!lock?.digest || committed.has(theme)) return null;
+  const pin = downloadablePin(state);
+  if (!pin || committed.has(pin.theme)) return null;
+  const { theme, version: pinned, digest } = pin;
   // Installed meanwhile (from Settings, or another project's download): reopening it is all that is left.
-  const pinned = lock.version;
-  if (!themePinProblem(state)) return { state: 'installed', theme, pinned, digest: lock.digest };
-  const found = catalogue.forPin({ theme, version: pinned, digest: lock.digest });
+  if (!themePinProblem(state)) return { state: 'installed', theme, pinned, digest };
+  const found = catalogue.forPin(pin);
   if (found.ok)
     return {
       state: 'download',
