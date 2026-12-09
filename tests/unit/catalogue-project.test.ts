@@ -35,8 +35,8 @@ function entry(id: string, over: Partial<ThemeCatalogueEntry> = {}): ThemeCatalo
         publishedAt: '2026-11-01T00:00:00.000Z',
         offers: {
           siteKits: [
-            { id: 'studio', name: 'Studio', description: '', siteTypes: [], tags: [], pages: [], samplePictures: true },
-            { id: 'shop', name: 'Shop', description: '', siteTypes: [], tags: [], pages: [], samplePictures: false }
+            { id: 'studio', name: 'Studio', description: '', siteTypes: [], tags: [], pages: [], home: 'home', samplePictures: true },
+            { id: 'shop', name: 'Shop', description: '', siteTypes: [], tags: [], pages: [], home: 'home', samplePictures: false }
           ],
           defaultKit: 'studio',
           styleVariations: [{ id: 'dusk', name: 'Dusk', swatches: ['#123456'] }],
