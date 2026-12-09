@@ -178,7 +178,8 @@ describe.skipIf(!browserInstalled)('group headings in the table editor, in a bro
       const box = page.getByRole('checkbox', { name: 'Group heading' });
       expect(await box.getAttribute('aria-disabled')).toBe('true');
       expect(await box.getAttribute('aria-description')).toContain('clear all but one of its 2 filled cells');
-      await box.click();
+      // Kept focusable and pressable, so its reason can be reached: pressing it does nothing.
+      await box.click({ force: true });
       expect(await box.isChecked()).toBe(false);
       expect(await page.evaluate(() => (globalThis as any).steps)).toEqual([]);
       expect(errors).toEqual([]);

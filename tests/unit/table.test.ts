@@ -19,7 +19,10 @@ import { tableCell } from '@engine/values';
 import { cellWords } from '@shared/table-cells';
 import { validateState } from '@pipeline/validate';
 import { isSampleFinding, samplePlace } from '@pipeline/sample-content';
-import { generateProject, RUNTIME_DIR } from '@generator/index';
+import { generateProject, resolveTable, RUNTIME_DIR } from '@generator/index';
+import { tableMarkdown } from '@generator/markdown';
+import { shownTable } from '@generator/table-content';
+import { pageCopySlots } from '@engine/editorial-pages';
 import { defFile } from '@shared/component-paths';
 import { TABLE_FILE } from '@generator/table';
 import { compactPropsSchema, hasOpenSchema, propJsonSchema } from '@agent/propschema';
@@ -802,6 +805,28 @@ describe('group headings (#5043)', () => {
     expect(added.rows.at(-1)!.groupColumnId).toBeUndefined();
   });
 
+  it('hands a heading on to the site, the content projection and the Markdown copy, and drops one whose column is gone', () => {
+    const lost = {
+      ...REGIONS,
+      rows: [...REGIONS.rows, { id: 'row_x', cells: spanned({ col_studio: 'West' }), groupColumnId: 'col_gone' }]
+    };
+    expect(resolveTable(lost, { state: PROJECT }).rows.map((r) => r.groupColumnId)).toEqual([
+      'col_studio',
+      undefined,
+      'col_studio',
+      undefined,
+      undefined
+    ]);
+    expect(shownTable(lost)!.rows.map((r) => r.groupColumnId)).toEqual(['col_studio', undefined, 'col_studio', undefined, undefined]);
+    // A pipe table has no heading across it: the words go first, whichever column holds them.
+    const east = {
+      ...REGIONS,
+      rows: [{ id: 'row_e', cells: spanned({ col_studio: '', col_hours: 'East' }), groupColumnId: 'col_hours' }, REGIONS.rows[1]]
+    };
+    const ctx = { state: PROJECT, route: '/', listedPage: () => true, listedEntry: () => true, href: (p: string) => p };
+    expect(tableMarkdown(ctx, east).split('\n')).toEqual(['| Studio | Hours |', '| --- | --- |', '| East |   |', '| Harbour | 9 to 5 |']);
+  });
+
   it('reads a damaged heading as an ordinary row rather than losing words or blocking the next step', () => {
     const damaged = {
       ...REGIONS,
@@ -834,6 +859,13 @@ describe('group headings (#5043)', () => {
     const tool = selectionTools(after, { owner, nodeId })!.find((x) => x.name === 'edit_selected_table')!;
     const actions = (tool.parameters as { properties: { action: { enum: string[] } } }).properties.action.enum;
     expect(actions).toContain('setRowKind');
+    // A Copy Editor's worksheet offers the heading's one cell, named as a heading, and none of its empty ones.
+    const cells = (st: ProjectState) =>
+      pageCopySlots(st, owner.id).flatMap((x) =>
+        x.locator.at === 'table-cell' && x.locator.rowId === rowId ? [[x.locator.columnId, x.label]] : []
+      );
+    expect(cells(blanked)).toHaveLength(t.columns.length);
+    expect(cells(after)).toEqual([[t.columns[0].id, expect.stringContaining('row 1, group heading')]]);
   });
 });
 

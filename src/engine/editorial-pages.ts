@@ -48,7 +48,7 @@ import { EDITORIAL_VERSION } from '@shared/editorial/limits';
 import { placeToken, type PlaceChoice } from '@shared/editorial/review';
 import type { EditOperation } from '@shared/ops';
 import { articleOnly, spanRuns, toRichText, type RichText } from '@shared/richtext';
-import { cellSpans } from '@shared/table-cells';
+import { cellSpans, groupColumnOf } from '@shared/table-cells';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   isBinding,
@@ -314,6 +314,17 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
             value: column.label
           });
         table.rows.forEach((row, r) => {
+          // A group heading has one field, its heading's cell: its other cells stay empty.
+          const group = groupColumnOf(row, table.columns);
+          if (group) {
+            push({
+              locator: { at: 'table-cell', nodeId: node.id, prop, rowId: row.id, columnId: group },
+              kind: 'cell',
+              label: label(`${name}: row ${r + 1}, group heading`, prop),
+              value: toEditorialRun(cellSpans(own(row.cells, group)))
+            });
+            return;
+          }
           for (const column of table.columns)
             push({
               locator: { at: 'table-cell', nodeId: node.id, prop, rowId: row.id, columnId: column.id },
