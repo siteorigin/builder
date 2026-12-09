@@ -10,6 +10,7 @@ import {
   catalogueRelease,
   discoveryProblem,
   offeredReleases,
+  releaseForPin,
   packRevocation,
   reviewedCode,
   runsIn,
@@ -615,6 +616,77 @@ describe('what the catalogue offers', () => {
     expect(runsIn(r({ min: '1.0.0', below: '1.2.1' }), APP)).toBe(true);
     expect(runsIn(r({ min: '1.0.0' }, { format: PACK_FORMAT + 1 }), APP)).toBe(false);
     expect(runsIn(r({ min: '1.0.0' }, { schemaVersion: SCHEMA_VERSION - 1 }), APP)).toBe(false);
+  });
+});
+
+describe('the release that repairs a project whose theme is missing (#4993)', () => {
+  const pin = { theme: 'aurora', version: '1.0.0', digest: digestOf('a') };
+  const pick = (i: CatalogueIndex, p: { theme: string; version: string; digest?: string } = pin, now = NOW) => {
+    const r = releaseForPin(i, p, APP, now);
+    return r.ok ? { version: r.release.version, exact: r.exact, ...(r.exact ? {} : { instead: r.instead }) } : r;
+  };
+
+  it('is the exact release the pin names, listed or archived, even with a newer one listed', () => {
+    expect(pick(index())).toEqual({ version: '1.0.0', exact: true });
+    const archived = index();
+    archived.themes[0].releases[0].status = 'archived';
+    expect(pick(archived)).toEqual({ version: '1.0.0', exact: true });
+    // A pin with no digest (a release the app once shipped) takes the catalogue's copy of its version.
+    expect(pick(index(), { theme: 'aurora', version: '1.0.0' })).toEqual({ version: '1.0.0', exact: true });
+  });
+
+  it('falls back to the newest listed release newer than the pin once the exact one is gone, withdrawn, or another copy', () => {
+    const newer = () => {
+      const i = index();
+      i.themes[0].releases.push(
+        release('1.4.0', digestOf('c'), { status: 'archived' }),
+        release('1.3.0', digestOf('d')),
+        release('2.0.0', digestOf('f'), { compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '2.0.0' } } }),
+        release('1.5.0', digestOf('7'))
+      );
+      return i;
+    };
+    const revoked = newer();
+    revoked.revoked.push(
+      { ...pin, reason: 'It leaks form submissions.' },
+      { theme: 'aurora', version: '1.5.0', digest: digestOf('7'), reason: 'It was signed by mistake.' }
+    );
+    expect(pick(revoked)).toEqual({
+      version: '1.3.0',
+      exact: false,
+      instead: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
+    });
+    const gone = newer();
+    gone.themes[0].releases.shift();
+    expect(pick(gone)).toMatchObject({ version: '1.5.0', exact: false, instead: 'The theme catalogue has no release 1.0.0 of "aurora".' });
+    expect(pick(newer(), { ...pin, digest: digestOf('9') })).toMatchObject({ version: '1.5.0', exact: false });
+    // Never an older release than the pin, which it does not accept.
+    expect(pick(newer(), { theme: 'aurora', version: '1.6.0' })).toMatchObject({ ok: false, code: 'missing' });
+  });
+
+  it('says why a withdrawn pin cannot be fetched, and what to do instead', () => {
+    const i = index({ revoked: [{ ...pin, reason: 'It leaks form submissions.' }] });
+    i.themes[0].releases.pop();
+    expect(pick(i)).toEqual({
+      ok: false,
+      code: 'withdrawn',
+      reason:
+        'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions. The theme catalogue has no newer release of Aurora: open the project where Aurora is installed and switch it to another theme to edit it here.'
+    });
+    // A newer release built for another version of the app: updating may bring it in reach.
+    i.themes[0].releases.push(
+      release('1.2.0', digestOf('c'), { compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '2.0.0' } } })
+    );
+    expect(pick(i)).toMatchObject({
+      ok: false,
+      code: 'withdrawn',
+      reason: expect.stringContaining('No newer release of Aurora runs in this version of SiteOrigin Builder either: update SiteOrigin Builder')
+    });
+  });
+
+  it('offers nothing from an index that may not be used now', () => {
+    const later = new Date('2026-12-15T00:00:00Z');
+    expect(pick(index(), pin, later)).toMatchObject({ ok: false, code: 'not-current' });
   });
 });
 
