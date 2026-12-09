@@ -1513,9 +1513,10 @@
   }
   .welcome-designs-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 4px 12px;
   }
   .welcome-main .welcome-designs-head h3 {
     margin: 0;
@@ -1528,11 +1529,11 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  /* Three a row at the widths Welcome is used at (today's catalogue fills one), fewer as the pane narrows; one or two
-     designs keep a card's width rather than stretching across the panel. */
+  /* Three a row at most, so today's three designs fill one and six fill two at any width; fewer once a third of the
+     row is narrower than a card can be. One or two designs keep a card's width rather than stretching across it. */
   .welcome-design-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, (100% - 32px) / 3)), 1fr));
     gap: 16px;
     margin: 0;
     padding: 0;

@@ -31,8 +31,12 @@ const focusedDesign = () => win.evaluate(() => document.activeElement?.getAttrib
 step('Welcome leads with the catalogue’s designs, and one opens its preview in the Themes view (#5151)');
 const showcase = win.locator('.welcome-hero .welcome-design');
 await eventually(async () => assert.equal(await showcase.count(), 6, 'six designs lead the first run'), 30000);
-// In the catalogue's Featured order.
-assert.equal(await showcase.first().getAttribute('data-design'), 'atlas\nconference', 'its first featured design leads');
+// In the catalogue's Featured order, passing over the featured design no release on offer has (Harbor's Gallery).
+assert.deepEqual(
+  await showcase.evaluateAll((els) => els.map((el) => el.getAttribute('data-design'))),
+  ['atlas\nconference', 'harbor\nrestaurant', 'quill\nmagazine', 'meadow\nwedding', 'cinder\nphotographer', 'juniper\narchitect'],
+  'the featured designs lead, in their order'
+);
 await win.screenshot({ path: join(SHOTS, 'welcome-showcase.png') });
 const welcomeKey = await showcase.nth(1).getAttribute('data-design');
 const welcomeName = await showcase.nth(1).locator('strong').innerText();

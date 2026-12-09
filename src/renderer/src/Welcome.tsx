@@ -46,7 +46,7 @@ import {
 } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
-import { Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
+import { dialogFocusClaimed, Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
 import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
@@ -211,6 +211,23 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const unseenDesigns = showcase.unseen;
   const hasShowcase = showcase.designs.length > 0 || showcase.pending;
   const themesId = useId();
+  const themesEntry = useRef<HTMLButtonElement>(null);
+  // The Themes view closed with focus nowhere (what opened it went meanwhile: the showcase gave way to the sketch, say):
+  // the rail's Themes entry takes it, after the view's own return (useDialogFocus) has had its turn.
+  const themesOpen = useStore((s) => s.themesOpen);
+  const themesWasOpen = useRef(themesOpen);
+  useEffect(() => {
+    const closed = themesWasOpen.current && !themesOpen;
+    themesWasOpen.current = themesOpen;
+    if (!closed || covered) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      // Not when a project made from the view took the focus where it led (claimDialogFocus).
+      if ((!at || at === document.body) && openDialogs.length === 0 && !dialogFocusClaimed() && !openingRef.current)
+        themesEntry.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [themesOpen, covered]);
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
   // launch shows in the first render when it has come by then (taken once Welcome is on screen).
   const [recents, setRecents] = useState<RecentProject[] | null>(() => peekEarlyRecents()?.settled ?? null);
@@ -916,6 +933,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </button>
             {/* Every design, installed and from the theme catalogue, to browse without starting anything (#5145). */}
             <button
+              ref={themesEntry}
               className="welcome-action"
               disabled={!!opening}
               aria-describedby={unseenDesigns ? `${themesId}-new` : undefined}

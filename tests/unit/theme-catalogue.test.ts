@@ -197,10 +197,12 @@ describe('checking the catalogue', () => {
   it('fetches a fresh index, verifies it, saves it with its history and offers its themes', async () => {
     const { net, server } = await publish(index());
     const { service, store, views } = catalogue({ fetch: net.fetch });
+    expect((await service.view()).unanswered).toBe(true);
     await service.check();
     const view = await service.view();
-    // A launch that names a catalogue can check it again: a picker's Try again (#4991).
+    // A launch that names a catalogue can check it again: a picker's Try again (#4991). Its first check has answered.
     expect(view).toMatchObject({ state: 'fresh', checkedAt: NOW.toISOString(), index: { sequence: 5 }, canCheck: true });
+    expect(view.unanswered).toBeUndefined();
     expect(view.themes).toHaveLength(1);
     const [aurora] = view.themes;
     expect(aurora).toMatchObject({ id: 'aurora', name: 'Aurora', license: 'GPL-3.0-or-later', installed: { state: 'not-installed' } });

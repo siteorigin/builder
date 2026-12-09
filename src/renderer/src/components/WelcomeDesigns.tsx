@@ -10,18 +10,11 @@ import { useId, type CSSProperties, type MouseEvent } from 'react';
 import { CloudDownload } from 'lucide-react';
 import { setState } from '../store';
 import type { Design } from '../lib/design-gallery';
-import type { ChosenDesign } from '../lib/design-gallery-state';
+import type { DesignPick } from '../lib/design-gallery-state';
 import { DesignPicture } from './DesignGallery';
 
-/** The design a card opens on, as its cover pictures it: a catalogue theme's at the release shown. */
-export function welcomeDesignChoice(d: Design): ChosenDesign {
-  const choice = d.theme.choice;
-  return {
-    themeId: d.theme.id,
-    starter: d.kit.id,
-    ...(choice.kind === 'available' ? { release: choice.release.version } : {})
-  };
-}
+/** The design a card opens on in the Themes view: opened there as its gallery would open it. */
+export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
 
 export function WelcomeDesigns({
   designs,

@@ -226,6 +226,11 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
         `[...document.querySelectorAll('.welcome-design')].map((el) => el.getBoundingClientRect().top)`
       );
       expect(new Set(boxes.map(Math.round)).size, 'the three designs are one row').toBe(1);
+      // A row of three, with no empty column beside them, however wide the window.
+      const columns = `getComputedStyle(document.querySelector('.welcome-design-grid')).gridTemplateColumns.split(' ').length`;
+      expect(await page.evaluate(columns)).toBe(3);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await expect.poll(() => page.evaluate(columns)).toBe(3);
     } finally {
       await close();
     }
@@ -247,6 +252,26 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       await emit(page, view());
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('gives focus to the rail’s Themes when what opened the view went while it was open', async () => {
+    const { page, close } = await open([]);
+    try {
+      await answer(page, NOTHING({ unanswered: true }));
+      await page.locator('.welcome-hero').getByRole('button', { name: 'See all designs' }).click();
+      const themes = page.getByRole('dialog', { name: 'Themes' });
+      await themes.waitFor();
+      // The first check fails while the view is open: the showcase, and the button that opened it, give way to the sketch.
+      await emit(page, NOTHING({ reason: 'The theme catalog could not be checked.' }));
+      await page.locator('.welcome-hero svg.sketch-pic').waitFor();
+      await page.keyboard.press('Escape');
+      await themes.waitFor({ state: 'detached' });
+      await expect
+        .poll(() => page.evaluate(`document.activeElement?.closest('.welcome-side') ? document.activeElement.textContent : null`))
+        .toMatch(/^Themes/);
     } finally {
       await close();
     }
@@ -294,7 +319,8 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
   });
 
   it('lists a short list of projects before the catalogue answers, and a row of designs under them once it does', async () => {
-    const { page, close } = await open([project(1)]);
+    // Three projects, the most a short list has.
+    const { page, close } = await open([1, 2, 3].map(project));
     try {
       await page.locator('.recent-card').first().waitFor();
       expect(await page.locator('.welcome-designs').count()).toBe(0);
@@ -308,7 +334,8 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
   });
 
   it('shows no row of designs under a long list of projects', async () => {
-    const { page, close } = await open([1, 2, 3, 4, 5].map(project));
+    // Four projects, the fewest a long list has.
+    const { page, close } = await open([1, 2, 3, 4].map(project));
     try {
       await page.locator('.recent-card').first().waitFor();
       await answer(page, view());
