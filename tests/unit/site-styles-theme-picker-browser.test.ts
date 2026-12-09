@@ -33,8 +33,10 @@ const ENTRY = [
   // A theme installed while the picker is open: loaded as the editor loads one, and the store told.
   'window.installTheme = (pack) => flushSync(() => { registerPacks([...listThemes(), pack]); useStore.setState((s) => ({ packs: { ...s.packs } })); });',
   'let revision = 0;',
-  "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
-  "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '1400px', overflow: 'auto' } }, h(SiteStyles)))); };"
+  "window.show = (state, extra) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], ...extra } }));",
+  // A guest in someone else's live session, as the main process says.
+  "window.joinAsGuest = () => flushSync(() => useStore.setState({ remote: { phase: 'admitted', guestId: 'g1', role: 'collaborator' } }));",
+  "window.mount = (state, extra) => { window.show(state, extra); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '1400px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
 
 /**
@@ -175,8 +177,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await browser?.close();
   }, 60_000);
 
-  /** The panel over `packs`, with the catalogue `view`. */
-  const open = async (packs: ThemePack[], view: ThemeCatalogueView) => {
+  /** The panel over `packs`, with the catalogue `view`, opened on Change theme. */
+  const load = async (packs: ThemePack[], view: ThemeCatalogueView, extra: Record<string, unknown> = {}) => {
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -187,7 +189,10 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
       });
     });
     await page.goto(`${SITE}/`);
-    await page.evaluate(`window.mount(${JSON.stringify(site())})`);
+    await page.evaluate(`window.mount(${JSON.stringify(site())}, ${JSON.stringify(extra)})`);
+  };
+  const open = async (packs: ThemePack[], view: ThemeCatalogueView, extra: Record<string, unknown> = {}) => {
+    await load(packs, view, extra);
     await page.getByRole('button', { name: 'Change theme' }).click();
     await page.locator('.ss-theme-option').first().waitFor();
   };
@@ -206,11 +211,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
 
   /** Each theme listed, with its chip. */
   const listed = () =>
-    page.locator('.ss-theme-option').evaluateAll((rows: Element[]) =>
-      rows.map((r) => {
-        const chip = r.querySelector('.ss-theme-chip')?.textContent;
-        return `${r.querySelector('strong')?.textContent}${chip ? `: ${chip}` : ''}`;
-      })
+    page.evaluate<string[]>(
+      `[...document.querySelectorAll('.ss-theme-option')].map((r) => { const chip = r.querySelector('.ss-theme-chip')?.textContent; return r.querySelector('strong')?.textContent + (chip ? ': ' + chip : ''); })`
     );
   const choose = (name: string) => page.locator('.ss-theme-option', { has: page.locator('strong', { hasText: name }) }).click();
   const evaluate = <T>(js: string) => page.evaluate<T>(js);
@@ -226,7 +228,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     // Nothing is checked before it is picked.
     expect(await evaluate('window.checks.length')).toBe(0);
     await choose('Studio');
-    expect(await page.locator('.ss-theme-what').textContent()).toMatch(
+    expect(await page.locator('.ss-theme-chooser .ss-theme-what').textContent()).toMatch(
       /Studio is a different design.*This project and its pages stay as they are\./
     );
     await page.getByRole('button', { name: 'Create a redesigned copy…' }).click();
@@ -257,7 +259,9 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await choose('Sister');
     await expect.poll(listed).toEqual(['Foundation: Current', 'Sister: New copy']);
     expect(await page.locator('[data-theme-switch-to]').count()).toBe(0);
-    expect(await page.locator('.ss-theme-what').textContent()).toMatch(/^Sister can’t take Foundation’s place on this site/);
+    expect(await page.locator('.ss-theme-chooser .ss-theme-what').textContent()).toMatch(
+      /^Sister can’t take Foundation’s place on this site/
+    );
     await page.getByText('Why it can’t switch in place').click();
     expect(await page.locator('.ss-theme-reason').textContent()).toContain('"aside" slot');
     await page.getByRole('button', { name: 'Create a redesigned copy…' }).click();
@@ -299,5 +303,75 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await expect.poll(listed).toEqual(['Foundation: Current']);
     await expect.poll(() => page.locator('.ss-theme-more').textContent()).toContain('More themes are available online.');
     expect(await page.getByRole('button', { name: 'Try again' }).isVisible()).toBe(true);
+  });
+  it('keeps Switch theme closed when the check can’t be answered now, and asks again on Check again', async () => {
+    await open([foundation, SISTER], fresh([]));
+    await page.evaluate(
+      `window.verdicts.sister = { ok: false, revision: 1, error: { code: 'BUSY', message: 'The AI is making changes.', recoverable: true } }`
+    );
+    await choose('Sister');
+    await expect
+      .poll(() => page.locator('.ss-theme-chooser .ss-theme-what').textContent())
+      .toContain('couldn’t be checked. The AI is making changes.');
+    expect(await page.locator('[data-theme-switch-to="sister"]').isDisabled()).toBe(true);
+    await page.evaluate('delete window.verdicts.sister');
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => page.locator('[data-theme-switch-to="sister"]').isEnabled()).toBe(true);
+    expect(await evaluate<unknown[]>('window.checks')).toHaveLength(2);
+  });
+
+  it('never takes a project held back from saving for a theme it can’t switch to', async () => {
+    await open([foundation, SISTER], fresh([]));
+    await page.evaluate(
+      `window.verdicts.sister = { ok: false, revision: 1, error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false } }`
+    );
+    await choose('Sister');
+    await expect.poll(() => page.locator('.ss-theme-chooser .ss-theme-what').textContent()).toContain('Resolve the file conflicts');
+    expect(await listed()).toEqual(['Foundation: Current', 'Sister']);
+    expect(await page.getByRole('button', { name: 'Create a redesigned copy…' }).count()).toBe(0);
+  });
+
+  it('keeps a download, its progress and its Cancel in reach while another theme is picked', async () => {
+    await open([foundation, STUDIO], fresh([entry('harbor', 'Harbor')]));
+    await choose('Harbor');
+    await page.getByRole('button', { name: 'Download Harbor' }).click();
+    const id = await evaluate<string>('window.installs[0].request.requestId');
+    await page.evaluate(
+      `window.emit('packs:installProgress', { requestId: ${JSON.stringify(id)}, theme: 'harbor', version: '1.2.0', phase: 'downloading', received: 25, total: 100 })`
+    );
+    await choose('Studio');
+    await expect.poll(() => page.locator('.ss-theme-download').textContent()).toContain('Downloading Harbor, 25%');
+    await page.getByRole('button', { name: 'Cancel download' }).click();
+    await expect.poll(() => evaluate('window.canceled')).toEqual([id]);
+    await expect.poll(() => page.locator('.ss-theme-download').count()).toBe(0);
+  });
+
+  it('says why a download failed, whichever theme is picked', async () => {
+    await open([foundation, STUDIO], fresh([entry('harbor', 'Harbor')]));
+    await choose('Harbor');
+    await page.getByRole('button', { name: 'Download Harbor' }).click();
+    await choose('Studio');
+    await page.evaluate(`window.installs[0].resolve({ ok: false, reason: 'download', message: 'The server could not be reached.' })`);
+    await expect.poll(() => page.locator('.field-error').textContent()).toBe('Harbor wasn’t downloaded. The server could not be reached.');
+  });
+
+  it('offers only redesigned copies on a site open read-only, checking nothing', async () => {
+    await open([foundation, SISTER, STUDIO], fresh([]), {
+      readOnly: { reason: 'Another copy of SiteOrigin Builder has this project open.' }
+    });
+    await expect.poll(listed).toEqual(['Foundation: Current', 'Sister: New copy', 'Studio: New copy']);
+    await choose('Sister');
+    expect(await page.locator('.ss-theme-chooser .ss-theme-what').textContent()).toMatch(
+      /^This site is open read-only, so Sister starts a new project/
+    );
+    await page.getByRole('button', { name: 'Create a redesigned copy…' }).click();
+    expect(await evaluate('window.redesigns')).toEqual([{ themeId: 'sister', opening: 'w1' }]);
+    expect(await evaluate('window.checks.length')).toBe(0);
+  });
+
+  it('leaves the theme to the host for a guest in a live session', async () => {
+    await load([foundation, SISTER], fresh([]));
+    await page.evaluate('window.joinAsGuest()');
+    expect(await page.getByRole('button', { name: 'Change theme' }).count()).toBe(0);
   });
 });

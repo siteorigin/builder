@@ -1153,6 +1153,8 @@ function ThemeCard({
   const snap = useStore((s) => s.snapshot);
   const refusedPacks = useStore((s) => s.packs.refused);
   const packsDir = useStore((s) => s.packs.userDir);
+  // A guest in someone else's live session: the host chooses the site's theme.
+  const guest = useStore((s) => s.remote.phase === 'admitted');
   const [choosing, setChoosing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1178,7 +1180,9 @@ function ThemeCard({
   // A project held read-only by its theme: the card shows what the project records, never the copy it refused.
   const blocked = missing || !!pin;
   // The picker is always there to open (#4992): with the site's theme the only one installed, it offers the catalogue's.
-  const canSwitch = !readOnly && !pin;
+  // Open read-only, the site can't switch in place, and every other theme is offered as a redesigned copy.
+  const canSwitch = !readOnly && !pin && !guest;
+  const canChoose = !pin && !missing && !guest;
   const chooserId = `${uid}-chooser`;
   const changeId = `${uid}-change`;
   const focusChange = () => requestAnimationFrame(() => document.getElementById(changeId)?.focus());
@@ -1194,15 +1198,11 @@ function ThemeCard({
     // Into the list at the theme in use, as a radio group is entered.
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#${CSS.escape(chooserId)} input:checked`)?.focus());
   };
-  /**
-   * Switch the site to `next`, in place. Refused because the site can't move to it, the refusal comes back (the picker
-   * offers a redesigned copy in its place); any other refusal is said here.
-   */
-  const use = async (next: ThemePack): Promise<SwitchVerdict | null> => {
-    if (next.id === theme.id || busy) return null;
+  /** Switch the site to `next`, in place: true once it has. A refusal is said here. */
+  const use = async (next: ThemePack): Promise<boolean> => {
+    if (next.id === theme.id || busy) return false;
     setBusy(true);
     setRefusal(null);
-    let designRefusal: string | null = null;
     const from = theme;
     const opening = getState().snapshot?.workspaceKey;
     let started: { ok: true; value: Awaited<ReturnType<typeof commitOps>> } | { ok: false; problems: string[] };
@@ -1216,9 +1216,7 @@ function ThemeCard({
             ? null
             : claimRefusals(
                 (e) => {
-                  const verdict = switchVerdict({ ok: false, error: e });
-                  if (verdict.state === 'refused') designRefusal = verdict.message;
-                  else setRefusal(e.message);
+                  setRefusal(e.message);
                   return true;
                 },
                 () => commitOps([{ type: 'theme.apply', themeId: next.id }], `Switch theme to ${next.name}`)
@@ -1229,13 +1227,9 @@ function ThemeCard({
     } finally {
       setBusy(false);
     }
-    if (!started.ok) return (setRefusal(started.problems[0]), null);
+    if (!started.ok) return (setRefusal(started.problems[0]), false);
     const r = started.value;
-    if (designRefusal) {
-      say(`${next.name} can’t take ${theme.name}’s place on this site. You can create a redesigned copy from it instead.`);
-      return { state: 'refused', message: designRefusal };
-    }
-    if (!r?.ok) return null;
+    if (!r?.ok) return false;
     fresh.current = true;
     setDone({ from, to: next.id, kept: changedCount, undo: undoAction(r) });
     say(
@@ -1243,7 +1237,7 @@ function ThemeCard({
     );
     setChoosing(false);
     focusChange();
-    return null;
+    return true;
   };
   const lock = st.themeLock?.theme?.id === st.site.themeId ? st.themeLock.theme : undefined;
   // The first thing to do for each way the installed copy can be the wrong one (themePinProblem's cases).
@@ -1335,11 +1329,15 @@ function ThemeCard({
               <span className="ss-theme-version">{theme.version}</span>
             </div>
             {/* Beside the swatch, under the name: the card stays one block tall, so the brand colour starts higher. */}
-            {canSwitch && changeButton}
+            {canChoose && changeButton}
           </div>
         </div>
       )}
-      {!pin && readOnly && <p className="ss-theme-what">This site is open read-only, so its theme can’t be changed.</p>}
+      {!pin && !missing && readOnly && (
+        <p className="ss-theme-what">
+          This site is open read-only, so its theme can’t be switched in place.{guest ? '' : ' You can still create a redesigned copy.'}
+        </p>
+      )}
       {live && !choosing && done && (
         <div className="ss-theme-receipt">
           <Check />
@@ -1359,8 +1357,7 @@ function ThemeCard({
           </span>
         </div>
       )}
-      {canSwitch && blocked && <div className="ss-theme-actions">{changeButton}</div>}
-      {canSwitch && (
+      {canChoose && (
         <div
           className="ss-theme-chooser"
           id={chooserId}
@@ -1377,6 +1374,7 @@ function ThemeCard({
               st={st}
               theme={theme}
               dev={dev}
+              canSwitch={canSwitch}
               chooserId={chooserId}
               changedCount={changedCount}
               kept={kept}
@@ -1450,6 +1448,7 @@ function ThemeChooser({
   st,
   theme,
   dev,
+  canSwitch,
   chooserId,
   changedCount,
   kept,
@@ -1464,6 +1463,8 @@ function ThemeChooser({
   st: ProjectState;
   theme: ThemePack;
   dev: boolean;
+  /** Whether the site can switch in place now (not open read-only): otherwise every other theme is a redesigned copy. */
+  canSwitch: boolean;
   chooserId: string;
   changedCount: number;
   /** What a switch keeps, in words. */
@@ -1471,7 +1472,7 @@ function ThemeChooser({
   lookOf: (themeId: string) => SiteLook;
   busy: boolean;
   refusal: string | null;
-  onSwitch: (next: ThemePack) => Promise<SwitchVerdict | null>;
+  onSwitch: (next: ThemePack) => Promise<boolean>;
   onPick: () => void;
   onClose: (focus?: boolean) => void;
   say: (text: string) => void;
@@ -1491,7 +1492,7 @@ function ThemeChooser({
     Record<string, { opening: string; revision: number; packs: unknown; verdict: SwitchVerdict | null }>
   >({});
   const [download, setDownload] = useState<ThemeDownload | null>(null);
-  const [downloadProblem, setDownloadProblem] = useState<{ id: string; message: string } | null>(null);
+  const [downloadProblem, setDownloadProblem] = useState<{ name: string; message: string } | null>(null);
   const downloading = useRef<ThemeDownload | null>(null);
   downloading.current = download;
   const verdictOf = (id: string) => {
@@ -1510,8 +1511,16 @@ function ThemeChooser({
     [verdicts, opening, revision, packs]
   );
   const options = useMemo(
-    () => themePickerOptions({ current: theme, installed: listThemes(), choices: catalogue?.choices ?? [], dev, refusals }),
-    [theme, packs, catalogue, dev, refusals] // eslint-disable-line react-hooks/exhaustive-deps
+    () =>
+      themePickerOptions({
+        current: theme,
+        installed: listThemes(),
+        choices: catalogue?.choices ?? [],
+        dev,
+        refusals,
+        switching: canSwitch
+      }),
+    [theme, packs, catalogue, dev, refusals, canSwitch] // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The theme picked stays picked as the list changes around it (a download that lands, the catalogue answering).
   const option = options.find((o) => o.id === picked) ?? options[0];
@@ -1556,7 +1565,6 @@ function ThemeChooser({
   const pick = (id: string) => {
     setPicked(id);
     setInspecting(false);
-    setDownloadProblem(null);
     onPick();
     // A click brings the picked theme's preview and its action into view, as a long list can push them below the
     // panel. Arrowing through the list leaves the scroll to the focused row, so browsing never loses its place.
@@ -1590,7 +1598,7 @@ function ThemeChooser({
       downloading.current = null;
       setDownload(null);
       if ('canceled' in r && r.canceled) return say(`The download of ${choice.theme.name} was canceled.`);
-      setDownloadProblem({ id: choice.theme.id, message: r.message });
+      setDownloadProblem({ name: choice.theme.name, message: r.message });
     });
   };
   const cancelDownload = () => {
@@ -1608,10 +1616,16 @@ function ThemeChooser({
     requestRedesign({ themeId: id, opening });
     onClose(false);
   };
+  /** Ask the session about a theme again: its last answer is set aside. */
+  const recheck = (id: string) =>
+    setVerdicts((v) => {
+      const { [id]: _gone, ...rest } = v;
+      return rest;
+    });
+  // Refused all the same (the project changed on disk, a save failed), the switch is said where it was asked for, and
+  // checked again: a site that can't move to the theme then has it offered as a redesigned copy.
   const switchTo = async (to: ThemePack) => {
-    const verdict = await onSwitch(to);
-    if (verdict?.state === 'refused')
-      setVerdicts((v) => ({ ...v, [to.id]: { opening, revision: getState().snapshot?.revision ?? revision, packs, verdict } }));
+    if (!(await onSwitch(to))) recheck(to.id);
   };
 
   // The picked theme's pictures: the site in its colours and fonts for a switch, and its default kit's covers (#4990),
@@ -1625,6 +1639,7 @@ function ThemeChooser({
   const offered = option.choice.kind === 'available' ? option.choice : null;
   const offeredCovers = offered ? catalogueCovers(offered) : null;
   const thisDownload = download?.id === option.id ? download : null;
+  const verdict = checked?.verdict ?? null;
   const notice = catalogue?.notice;
   const chip = (o: ThemePickerOption) =>
     o.action === 'current'
@@ -1636,15 +1651,23 @@ function ThemeChooser({
           : verdictOf(o.id)?.verdict?.state === 'ok'
             ? 'Switch'
             : null;
+  // Why the picked theme is a new project rather than a switch.
+  const redesignWhy = option.refusal
+    ? `${option.name} can’t take ${theme.name}’s place on this site, so it`
+    : canSwitch
+      ? `${option.name} is a different design, so it`
+      : `This site is open read-only, so ${option.name}`;
   const what =
     option.action === 'current'
       ? 'Pick a theme to see it here before you change.'
       : option.action === 'switch'
-        ? checked?.verdict
+        ? verdict?.state === 'ok'
           ? `${option.name} restyles every page: its layouts, colors and fonts. ${kept} You can undo the switch.`
-          : `Checking whether this site can switch to ${option.name}…`
+          : verdict
+            ? `Whether this site can switch to ${option.name} couldn’t be checked. ${verdict.message}`
+            : `Checking whether this site can switch to ${option.name}…`
         : option.action === 'redesign'
-          ? `${option.refusal ? `${option.name} can’t take ${theme.name}’s place on this site, so it` : `${option.name} is a different design, so it`} starts a new project from one of its site kits, with your site details, collections and pictures. This project and its pages stay as they are.`
+          ? `${redesignWhy} starts a new project from one of its site kits, with your site details, collections and pictures. This project and its pages stay as they are.`
           : `${option.name} isn’t installed. Download it, then switch to it if this site can, or create a redesigned copy from it. This project stays as it is until you choose.`;
 
   return (
@@ -1748,8 +1771,17 @@ function ThemeChooser({
           onClose={() => setInspecting(false)}
         />
       )}
-      <p className="ss-theme-what" id={`${uid}-what`}>
+      {/* Said as it changes, so an answer to the check is heard without moving to the button it enables. */}
+      <p className="ss-theme-what" id={`${uid}-what`} aria-live="polite">
         {what}
+        {option.action === 'switch' && verdict && verdict.state !== 'ok' && (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={() => recheck(option.id)}>
+              Check again
+            </button>
+          </>
+        )}
       </p>
       {option.refusal && (
         <Disclosure className="ss-packs-fold" summary="Why it can’t switch in place">
@@ -1761,17 +1793,23 @@ function ThemeChooser({
           {refusal} {theme.name} is still this site’s theme.
         </p>
       )}
-      {downloadProblem?.id === option.id && (
+      {downloadProblem && (
         <p className="field-error" role="alert">
-          {downloadProblem.message}
+          {downloadProblem.name} wasn’t downloaded. {downloadProblem.message}
         </p>
       )}
-      {thisDownload && (
+      {/* Whichever theme is picked: a download goes on, and stays in reach, while others are looked at. */}
+      {download && (
         <p className="ss-theme-download" role="status">
           <Spinner decorative />
-          <span>{thisDownload.canceling ? `Canceling the download of ${thisDownload.name}…` : downloadWords(thisDownload)}</span>
-          {thisDownload.progress?.phase === 'downloading' && thisDownload.progress.total > 0 && (
-            <progress max={thisDownload.progress.total} value={thisDownload.progress.received} aria-hidden="true" />
+          <span>{download.canceling ? `Canceling the download of ${download.name}…` : downloadWords(download)}</span>
+          {!download.landed && (
+            <button type="button" className="link-btn" disabled={download.canceling} onClick={cancelDownload}>
+              Cancel download
+            </button>
+          )}
+          {download.progress?.phase === 'downloading' && download.progress.total > 0 && (
+            <progress max={download.progress.total} value={download.progress.received} aria-hidden="true" />
           )}
         </p>
       )}
@@ -1789,28 +1827,22 @@ function ThemeChooser({
             Create a redesigned copy…
           </button>
         ) : option.action === 'download' ? (
-          thisDownload ? (
-            <button type="button" className="btn btn-sm" disabled={thisDownload.landed || thisDownload.canceling} onClick={cancelDownload}>
-              Cancel download
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              data-theme-download={option.id}
-              aria-describedby={`${uid}-what`}
-              disabled={!!download || notice?.kind !== 'online'}
-              onClick={() => offered && startDownload(offered)}
-            >
-              Download {option.name}
-            </button>
-          )
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            data-theme-download={option.id}
+            aria-describedby={`${uid}-what`}
+            disabled={!!download || notice?.kind !== 'online'}
+            onClick={() => offered && startDownload(offered)}
+          >
+            {thisDownload ? `Downloading ${option.name}…` : `Download ${option.name}`}
+          </button>
         ) : (
           <button
             type="button"
             className="btn btn-sm btn-primary"
             data-theme-switch-to={option.id}
-            disabled={option.action === 'current' || checking || !checked?.verdict}
+            disabled={option.action === 'current' || verdict?.state !== 'ok'}
             aria-disabled={busy || undefined}
             aria-describedby={`${uid}-what`}
             onClick={() => next && void switchTo(next)}
@@ -1819,7 +1851,7 @@ function ThemeChooser({
           </button>
         )}
         <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onClose()}>
-          {thisDownload ? 'Close' : 'Cancel'}
+          {download && !download.landed ? 'Close' : 'Cancel'}
         </button>
       </div>
     </>

@@ -2001,7 +2001,8 @@ export class ProjectSession extends EventEmitter {
       /**
        * Only ask whether the batch would land (#4992): it is checked in its turn as it would be saved, every refusal
        * answered as it would be, and answered ok just before anything is saved, its Saved version included. Nothing of
-       * the project changes. Site styles' theme picker asks it of a switch before offering one.
+       * the project changes. Site styles' theme picker asks it of a switch before offering one. Only for the editor's own
+       * batch: no grant, run, idempotency key or held edit goes with it.
        */
       checkOnly?: boolean;
     }
@@ -2945,7 +2946,10 @@ export class ProjectSession extends EventEmitter {
           return result;
         },
         (r) => ({ ok: r?.ok ?? false, revision: this.revision, checkMs })
-      )
+      ),
+      // A check writes nothing: it waits its turn, so it reads the project as the edits before it leave it, but takes no
+      // write fence and claims nothing on disk.
+      !opts.checkOnly
     );
   }
   grantFormRouting(reviewId: string): FormRoutingGrant | null {

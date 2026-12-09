@@ -39,7 +39,8 @@ export function themePickerOptions({
   installed,
   choices,
   dev = false,
-  refusals = new Map()
+  refusals = new Map(),
+  switching = true
 }: {
   /** The site's theme, as the editor has it loaded. */
   current: ThemePack;
@@ -49,6 +50,8 @@ export function themePickerOptions({
   dev?: boolean;
   /** Why the session refused a switch to a theme, by its ID. */
   refusals?: ReadonlyMap<string, string>;
+  /** False when the site can't change in place now (open read-only): every other theme is a redesigned copy. */
+  switching?: boolean;
 }): ThemePickerOption[] {
   const own: ThemePickerOption = {
     id: current.id,
@@ -65,7 +68,7 @@ export function themePickerOptions({
     if (offered.has(theme.id)) continue;
     const fixture = !!theme.devOnly;
     if (fixture && !dev && theme.source !== 'dev') continue;
-    const family = !!current.switchFamily && theme.switchFamily === current.switchFamily;
+    const family = switching && !!current.switchFamily && theme.switchFamily === current.switchFamily;
     const refusal = family ? refusals.get(theme.id) : undefined;
     const base = { id: theme.id, name: theme.name, description: theme.description, choice: { kind: 'installed', theme } as const };
     if (family && refusal === undefined) switches.push({ ...base, action: 'switch' });
@@ -88,12 +91,19 @@ export function themePickerOptions({
  */
 export type SwitchVerdict = { state: 'ok' } | { state: 'refused'; message: string } | { state: 'unknown'; message: string };
 
-/** The refusals that mean the site can't move to that theme, rather than not now. */
+/**
+ * The refusals that mean the site can't move to that theme, rather than not now: the engine's conflicts and the
+ * problems the switch would leave, which can be fixed by changing the site (recoverable). A project held back from
+ * saving (file conflicts in Project health, an unfinished save) is refused with the same codes as not recoverable, and
+ * says nothing about the theme.
+ */
 const REFUSED = new Set(['CONFLICT', 'VALIDATION_FAILED']);
 
-/** The verdict a check's answer gives, or the refusal of the switch itself (RefusalSink's error). */
-export function switchVerdict(r: { ok: boolean; error?: { code: string; message?: string } }): SwitchVerdict {
+/** The verdict the session's check of a switch gives. */
+export function switchVerdict(r: { ok: boolean; error?: { code: string; message?: string; recoverable?: boolean } }): SwitchVerdict {
   if (r.ok) return { state: 'ok' };
   const message = r.error?.message || 'The theme couldn’t be checked.';
-  return r.error && REFUSED.has(r.error.code) ? { state: 'refused', message } : { state: 'unknown', message };
+  return r.error && REFUSED.has(r.error.code) && r.error.recoverable !== false
+    ? { state: 'refused', message }
+    : { state: 'unknown', message };
 }

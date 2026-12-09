@@ -217,6 +217,19 @@ export class EditingCoordinator {
         error: { code: 'BUSY', message: 'The AI is making changes. Stop it before switching themes.', recoverable: true }
       };
     const codeAllowed = (await loadSettings()).settings.developerMode;
+    // Asked again once the settings are read, as a switch is: the project may have closed or the AI started meanwhile.
+    if (this.context.session !== session || this.peers.lifecycle.closing)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CANCELLED', message: 'That project is no longer open.', recoverable: false }
+      };
+    if (this.context.aiBusy())
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'The AI is making changes. Stop it before switching themes.', recoverable: true }
+      };
     return session.apply(
       { operations: [{ type: 'theme.apply', themeId }], expectedRevision: revision },
       { label: 'Check theme switch', source: 'user', codeAllowed, checkOnly: true }

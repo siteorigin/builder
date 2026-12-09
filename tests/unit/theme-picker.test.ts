@@ -107,6 +107,19 @@ describe('themePickerOptions', () => {
     expect(summary(themePickerOptions({ ...args, installed: [foundation, brought] }))).toEqual(['foundation:current', 'brought:switch']);
   });
 
+  it('offers every other theme as a redesigned copy while the site can’t change in place', () => {
+    const sister = pack('sister', { switchFamily: 'foundation' });
+    const fixture = pack('fixture', { devOnly: true, source: 'dev', switchFamily: 'foundation' });
+    const options = themePickerOptions({
+      current: foundation,
+      installed: [foundation, sister, fixture],
+      choices: [installed(foundation), installed(sister)],
+      dev: true,
+      switching: false
+    });
+    expect(summary(options)).toEqual(['foundation:current', 'sister:redesign']);
+  });
+
   it('lists a development fixture in use as the site’s theme', () => {
     const options = themePickerOptions({ current: alt, installed: [foundation, alt], choices: [installed(foundation)] });
     expect(summary(options)).toEqual(['foundation-alt:current', 'foundation:switch']);
@@ -121,6 +134,9 @@ describe('switchVerdict', () => {
         state: 'refused',
         message: 'No.'
       });
+    // A project held back from saving (file conflicts, an unfinished save) says nothing about the theme.
+    for (const code of ['CONFLICT', 'VALIDATION_FAILED'] as const)
+      expect(switchVerdict({ ok: false, error: { code, message: 'Not now.', recoverable: false } }).state).toBe('unknown');
     for (const code of ['STALE_REVISION', 'BUSY', 'CANCELLED', 'SCOPE_MISMATCH'] as const)
       expect(switchVerdict({ ok: false, error: { code, message: 'Not now.' } })).toEqual({
         state: 'unknown',
