@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { registerPacks } from '@catalogue/index';
-import { PACK_MANIFEST } from '@catalogue/pack';
+import { PACK_MANIFEST, type ThemePack } from '@catalogue/pack';
 import type { PackRefusal } from '@shared/api';
 import { bundledPackRoots } from '../packs/installed';
 import { loadPacks, type PackRoot } from '../packs/loader';
@@ -41,7 +41,26 @@ export interface CliThemeSources {
  * What the last load found: where the installed themes were read from, the releases it refused, and the themes the app
  * had set aside part way through installing a new release of (install-file.ts), which it puts back or finishes at launch.
  */
-let loaded: { installed: string; named: boolean; refused: PackRefusal[]; aside: Set<string> } | null = null;
+let loaded: CliThemesLoaded | null = null;
+
+/** What the last load of the CLI's themes found (loadCliThemes). */
+export interface CliThemesLoaded {
+  /** The folder the installed themes were read from: the app's, or the one named with `--themes-dir`. */
+  installed: string;
+  /** Whether that folder was named with `--themes-dir`. */
+  named: boolean;
+  /** The releases that loaded, as registered. */
+  packs: ThemePack[];
+  refused: PackRefusal[];
+  /** The themes the app set aside part way through installing a release of. */
+  aside: Set<string>;
+  /** The code the first-party releases that loaded bring, and the IDs of the app's own releases (loader.ts ResolvedPacks). */
+  shipped: ReadonlySet<string>;
+  committed: ReadonlySet<string>;
+}
+
+/** What the last load found, or null before one. */
+export const cliThemesLoaded = (): CliThemesLoaded | null => loaded;
 
 /** A release the app set aside while it installs another in its place (install-recovery.ts asideName): `.old-<id>-<hex>`. */
 const ASIDE = /^\.old-([a-z][a-z0-9-]{0,39})-[0-9a-f]{12}$/;
@@ -68,13 +87,21 @@ export async function loadCliThemes(sources: CliThemeSources): Promise<void> {
         `--themes-dir names ${installed}, which is one theme release: name the folder it is in, which holds each release in a folder of its own.`
       );
   }
-  const { packs, refused } = await loadPacks(roots);
+  const { packs, refused, shipped, committed } = await loadPacks(roots);
   registerPacks(packs.map((p) => p.pack));
   // Only read, never put right here: the app may be installing a theme now, and recovers one cut short as it starts.
   // Only in the app's own folder: one named with --themes-dir is no folder the app puts right.
   const names = sources.themesDir === undefined ? await fs.readdir(installed).catch(() => [] as string[]) : [];
   const aside = new Set(names.flatMap((n) => ASIDE.exec(n)?.[1] ?? []));
-  loaded = { installed, named: sources.themesDir !== undefined, refused, aside };
+  loaded = {
+    installed,
+    named: sources.themesDir !== undefined,
+    packs: packs.map((p) => p.pack),
+    refused,
+    aside,
+    shipped,
+    committed
+  };
 }
 
 /**
