@@ -618,7 +618,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await details();
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
     // What comes with it, as separate facts (#5150): its sample pictures and the size of its theme's download.
-    expect(await page.locator('.np-details .np-preview-head .fact').allInnerTexts()).toEqual(['Sample pictures included', '1 byte download']);
+    expect(await page.locator('.np-details .np-preview-head .fact').allInnerTexts()).toEqual([
+      'Sample pictures included',
+      '1 byte download'
+    ]);
     // The theme's other starting points as small covers, each named by its design alone, the one shown pressed.
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
     expect(await more.evaluateAll((cards) => cards.map((c) => c.querySelector('.np-more-name')?.textContent))).toEqual([
@@ -627,7 +630,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       'Blank site'
     ]);
     expect(await more.evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-pressed')))).toEqual(['true', 'false', 'false']);
-    expect(await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(
+      1
+    );
     expect(await page.locator('.np-more-card .kit-cover-card, .np-more-card .starter-art').count()).toBe(3);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);

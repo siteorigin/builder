@@ -270,7 +270,13 @@ export function filterGallery(designs: readonly Design[], filter: GalleryFilter)
   const fields = typed.map((design) => ({
     design,
     name: design.kit.name,
-    tags: [...design.kit.tags, design.theme.name, ...design.theme.fonts, ...design.theme.variations.map((v) => v.name), ...themeTags(design.theme)],
+    tags: [
+      ...design.kit.tags,
+      design.theme.name,
+      ...design.theme.fonts,
+      ...design.theme.variations.map((v) => v.name),
+      ...themeTags(design.theme)
+    ],
     description: `${design.kit.description} ${design.theme.description}`
   }));
   return searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
