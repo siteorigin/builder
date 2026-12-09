@@ -10,6 +10,7 @@ import { registerPacks } from '@catalogue/index';
 import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
 import {
   createFromCatalogue,
+  installCatalogueChoice,
   projectThemeChoices,
   type CatalogueProjectApi,
   type CatalogueProjectRequest,
@@ -570,5 +571,46 @@ describe('cancelling a project made from the catalogue', () => {
     expect(await done).toEqual({ ok: false, step: 'theme', canceled: true, message: 'The download was canceled.' });
     expect(fake.calls).toEqual(['install aurora 2.0.0', 'cancel install run-1', 'cancel install run-1']);
     expect(fake.creates).toEqual([]);
+  });
+});
+
+describe('installing a catalogue theme on its own (Site styles’ theme picker, #4992)', () => {
+  const choice = () => fromCatalogue().theme as Extract<CatalogueProjectRequest['theme'], { kind: 'available' }>;
+
+  it('installs the release it names, hears only its own progress, and makes no project', async () => {
+    const fake = fakeApi();
+    const heard: ThemeInstallProgress[] = [];
+    const install = installCatalogueChoice(fake.api, choice(), { id: 'run-1', onProgress: (p) => heard.push(p) });
+    // Asked for before it returns, and heard from before that.
+    expect(fake.installs[0].request).toEqual({ requestId: 'run-1', theme: 'aurora', version: '2.0.0', digest: DIGEST, ifMissing: true });
+    fake.emit('packs:installProgress', progress('downloading', 40));
+    fake.emit('packs:installProgress', progress('downloading', 10, 'someone-else'));
+    fake.installs[0].reply.resolve(INSTALLED);
+    expect(await install.done).toEqual({ ok: true, installed: AURORA });
+    expect(heard.map((p) => p.received)).toEqual([40]);
+    expect(fake.calls).toEqual(['install aurora 2.0.0']);
+    expect(fake.listening()).toBe(0);
+  });
+
+  it('says when the theme was already there by its turn, and stops nothing once it has answered', async () => {
+    const fake = fakeApi();
+    const install = installCatalogueChoice(fake.api, choice(), { id: 'run-1' });
+    fake.installs[0].reply.resolve({ ...INSTALLED, version: '1.5.0', already: true });
+    expect(await install.done).toEqual({ ok: true, installed: null });
+    await install.cancel();
+    expect(fake.calls).toEqual(['install aurora 2.0.0']);
+  });
+
+  it('cancels its own install, and says why one failed', async () => {
+    const fake = fakeApi();
+    const install = installCatalogueChoice(fake.api, choice(), { id: 'run-1' });
+    await install.cancel();
+    expect(await install.done).toEqual({ ok: false, canceled: true, message: 'The download was canceled.' });
+    expect(fake.calls).toEqual(['install aurora 2.0.0', 'cancel install run-1']);
+    expect(fake.listening()).toBe(0);
+    const failing = fakeApi();
+    const broken = installCatalogueChoice(failing.api, choice(), { id: 'run-2' });
+    failing.installs[0].reply.reject(new Error('The app went away.'));
+    expect(await broken.done).toEqual({ ok: false, reason: 'failed', message: 'The theme could not be installed: The app went away.' });
   });
 });

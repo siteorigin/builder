@@ -194,6 +194,58 @@ function choiceProblem(release: ThemeCatalogueRelease, name: string, starter: st
   return null;
 }
 
+/** What came of installing a catalogue theme: the release this run installed (null: one was there by its turn), or why not. */
+export type CatalogueInstallResult =
+  | { ok: true; installed: InstalledTheme | null }
+  | { ok: false; canceled?: true; reason?: ThemeInstallFailure; message: string };
+
+/** A catalogue theme being installed: what comes of it, and its Cancel. */
+export interface CatalogueInstallRun {
+  done: Promise<CatalogueInstallResult>;
+  /** Stop the install. A release that went in place before the Cancel reached it stays installed, and `done` says so. */
+  cancel(): Promise<void>;
+}
+
+/**
+ * Install the release `choice` names (#4991's first step, which Site styles' theme picker also takes on its own, #4992):
+ * heard from before it is asked for, its progress only its own, as `options.id` names it. A theme installed by its turn
+ * (from a file, another flow) is left as it is (`installed: null`).
+ */
+export function installCatalogueChoice(
+  api: Pick<CatalogueProjectApi, 'app' | 'on'>,
+  choice: Extract<ProjectThemeChoice, { kind: 'available' }>,
+  options: { id?: string; onProgress?: (progress: ThemeInstallProgress) => void } = {}
+): CatalogueInstallRun {
+  const id = options.id ?? newId();
+  let off: (() => void) | null = null;
+  // Answered, there is nothing left to stop.
+  let settled = false;
+  const run = async (): Promise<CatalogueInstallResult> => {
+    try {
+      off = api.on('packs:installProgress', (progress) => {
+        if (progress.requestId === id) options.onProgress?.(progress);
+      });
+      const r = await api.app.installCatalogueTheme({
+        requestId: id,
+        theme: choice.theme.id,
+        version: choice.release.version,
+        digest: choice.release.digest,
+        // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
+        ifMissing: true
+      });
+      if (r.ok) return { ok: true, installed: r.already ? null : { id: r.id, name: r.name, version: r.version } };
+      if ('canceled' in r) return { ok: false, canceled: true, message: r.message || CANCELED };
+      return { ok: false, reason: r.reason, message: r.message };
+    } catch (e) {
+      return { ok: false, reason: 'failed', message: `The theme could not be installed: ${errorText(e)}` };
+    } finally {
+      settled = true;
+      off?.();
+    }
+  };
+  return { done: run(), cancel: () => (settled ? Promise.resolve() : api.app.cancelCatalogueThemeInstall(id)) };
+}
+
 /**
  * Make a project from `request.theme`, installing it first when it isn't installed. Each step listens for its own
  * progress only while it runs, and Cancel reaches only the step under way (CatalogueProjectRun.cancel). The first step
@@ -234,31 +286,12 @@ export function createFromCatalogue(
     if (install) {
       const problem = choiceProblem(install.release, install.theme.name, project.starter, project.variation);
       if (problem) return { ok: false, step: 'theme', reason: 'choice', message: problem };
-      const r = await step(
-        () => api.app.cancelCatalogueThemeInstall(id),
-        () =>
-          api.on('packs:installProgress', (progress) => {
-            if (progress.requestId === id) onStep?.({ step: 'theme', progress });
-          }),
-        () =>
-          api.app.installCatalogueTheme({
-            requestId: id,
-            theme: themeId,
-            version: install.release.version,
-            digest: install.release.digest,
-            // When its turn comes the theme may be installed already (from a file, say): that release is the one used.
-            ifMissing: true
-          })
-      ).catch((e: unknown): ThemeInstallResult => ({
-        ok: false,
-        reason: 'failed',
-        message: `The theme could not be installed: ${errorText(e)}`
-      }));
-      if (!r.ok) {
-        if ('canceled' in r) return { ok: false, step: 'theme', canceled: true, message: r.message || CANCELED };
-        return { ok: false, step: 'theme', reason: r.reason, message: r.message };
-      }
-      if (!r.already) installed = { id: r.id, name: r.name, version: r.version };
+      const run = installCatalogueChoice(api, install, { id, onProgress: (progress) => onStep?.({ step: 'theme', progress }) });
+      stopping = run.cancel;
+      const r = await run.done;
+      stopping = null;
+      if (!r.ok) return { ok: false, step: 'theme', ...r };
+      installed = r.installed;
     }
     // Canceled once the theme was in place, before the project was begun: the theme stays, and nothing else is made.
     if (canceled) return { ok: false, step: 'project', canceled: true, message: CANCELED, installed };
