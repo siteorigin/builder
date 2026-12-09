@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
+import type { AiEvent, ChatContext, ChatGeneratedFile, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { mentionToken, plainMentions } from '@shared/chat-mentions';
 import { Orchestrator } from '@agent/orchestrator';
@@ -1370,7 +1370,7 @@ describe('compacting a conversation (#4543)', () => {
 describe('forking a conversation (#5166)', () => {
   const CHECKLIST = '# Launch\n\n- [ ] Check links\n';
   const FILE = { id: 'gf_checklist', name: 'checklist.md', format: 'md' as const, bytes: Buffer.byteLength(CHECKLIST) };
-  const readOnly = { reason: 'Another app is editing this project.', canUnlock: false };
+  const readOnly = { reason: 'Another app is editing this project.', canUnlock: false } as NonNullable<ProjectSession['readOnly']>;
   const pasted = (i: number) => `Rewrite section ${i} with this copy: ${'lorem ipsum dolor sit amet '.repeat(60)}end`;
   const said = (r: CanonicalModelRequest) => r.items.flatMap((i) => (i.kind === 'user' ? [i.text] : []));
   const three = (id: string) =>
@@ -1380,7 +1380,12 @@ describe('forking a conversation (#5166)', () => {
       ['Add a footer', '2026-11-22T09:00:00.000Z']
     ]);
   /** Conversation `c` as an earlier session left it, its first reply having made `files` (#1926), each kept unless `missing`. */
-  const withFiles = (env: Awaited<ReturnType<typeof setup>>, c: Conversation, files = [FILE], missing: string[] = []) => {
+  const withFiles = (
+    env: Awaited<ReturnType<typeof setup>>,
+    c: Conversation,
+    files: ChatGeneratedFile[] = [FILE],
+    missing: string[] = []
+  ) => {
     c.messages[1].result!.files = files;
     env.write(c);
     mkdirSync(join(env.chatDir, c.id, 'files'), { recursive: true });
@@ -1531,6 +1536,31 @@ describe('forking a conversation (#5166)', () => {
     await until(() => env.stored('c_disk').messages.length === 8, 'the request to be saved');
   });
 
+  it('takes its parent’s name as it stands when its turn comes: a rename whose save fails meanwhile is not the name', async () => {
+    const env = await setup();
+    env.write(three('c_parent'));
+    await env.orch.openConversation('c_parent');
+    let fail!: () => void;
+    const failing = new Promise<void>((r) => (fail = r));
+    const spy = vi.spyOn(fsPromises, 'rename').mockImplementationOnce(async () => {
+      await failing;
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    });
+    try {
+      const renaming = env.orch.renameConversation('c_parent', 'Never saved');
+      await until(() => spy.mock.calls.length > 0, 'the rename to be written');
+      // Asked for while the name is being saved: it waits for the save, and goes by what it leaves.
+      const forking = env.orch.forkConversation('c_parent');
+      fail();
+      await expect(renaming).rejects.toThrow(/disk full/);
+      const fork = await forking;
+      expect(fork.lineage?.parentTitle).toBe('Make a launch checklist');
+      expect(fork.title).toBe('Fork of Make a launch checklist');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('writes nothing through a link in place of the project’s chat folder', async () => {
     const env = await setup();
     const elsewhere = mkdtempSync(join(tmpdir(), 'so-elsewhere-'));
@@ -1608,12 +1638,12 @@ describe('forking a conversation (#5166)', () => {
     withFiles(env, three('c_parent'));
     const left = () => readdirSync(env.chatDir).sort();
     expect(left()).toEqual(['c_parent', 'c_parent.json']);
-    env.session.readOnly = readOnly as typeof env.session.readOnly;
+    env.session.readOnly = readOnly;
     await expect(env.orch.forkConversation('c_parent')).rejects.toThrow(/Another app/);
     env.session.readOnly = null;
     let release = hold(env.orch);
     const queued = env.orch.forkConversation('c_parent');
-    env.session.readOnly = readOnly as typeof env.session.readOnly;
+    env.session.readOnly = readOnly;
     release();
     await expect(queued).rejects.toThrow(/Another app/);
     env.session.readOnly = null;

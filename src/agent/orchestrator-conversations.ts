@@ -545,8 +545,8 @@ export abstract class ConversationStore {
       await fs.mkdir(dir, { recursive: true });
       if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
         throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
-      const renamed = this.names.get(id);
-      if (renamed !== undefined) source.title = renamed;
+      // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
+      source.title = this.names.get(id) ?? held?.title ?? source.title;
       const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
       // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
       const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
