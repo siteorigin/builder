@@ -1,5 +1,5 @@
 import './SettingsModal.css';
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   TriangleAlert,
   Check,
@@ -165,8 +165,11 @@ export function SettingsModal() {
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
   // What opened Settings, as its dialog takes it: the Themes view opened from here returns focus there (#5148), since
-  // Browse themes goes with Settings.
-  const [openedBy] = useState(() => dialogOpener());
+  // Browse themes goes with Settings. Taken as it mounts, before the dialog moves focus inside (in an effect of its own).
+  const openedBy = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    openedBy.current = dialogOpener();
+  }, []);
   // The provider whose setup is open in the Providers list (#3393), or none: only the one asked for (Add key or Set up
   // in a chat's model menu) opens by itself, or the default's on a first visit with nothing set up (#3772), so a plain
   // visit otherwise shows every provider at once. Opening one never changes the default model: the Default model menu
@@ -2045,7 +2048,7 @@ export function SettingsModal() {
               value: 'themes',
               label: t('tabs.themes'),
               icon: <Palette aria-hidden="true" />,
-              panel: () => <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy })} />
+              panel: () => <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy.current ?? undefined })} />
             },
             {
               value: 'ai',
