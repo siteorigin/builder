@@ -67,7 +67,6 @@ export function linkSvelte(instrument = false): string {
 		<a
 			{href}
 			{download}
-			class={className || undefined}
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
 			data-siteorigin-event={event}
