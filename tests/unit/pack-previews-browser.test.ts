@@ -370,6 +370,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
 
 describe('full-length capture limits (#5140)', () => {
   it('stay within what the catalogue index lists and the picture fetcher reads, and name a file per page and screen', () => {
+    expect(Object.keys(CAPTURE_VIEWPORTS)).toEqual(Object.keys(COVER_VIEWPORTS));
     for (const [viewport, screen] of Object.entries(CAPTURE_VIEWPORTS)) {
       const cover = COVER_VIEWPORTS[viewport as keyof typeof COVER_VIEWPORTS];
       // Laid out on the cover's screen, so a capture shows the page a cover begins.
@@ -390,6 +391,8 @@ describe('full-length capture limits (#5140)', () => {
     expect(cutAt(3000, [100, 900, 1600, 1900, 2400], 2000)).toBe(1900);
     // A section ends only well above the cap: cut at the cap rather than leave most of the room empty.
     expect(cutAt(3000, [100, 900, 2400], 2000)).toBe(2000);
+    // A section ending exactly a quarter above the cap is still a place to cut.
+    expect(cutAt(3000, [100, 1500, 2400], 2000)).toBe(1500);
   });
 });
 
@@ -447,10 +450,29 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const cached = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
     expect([cached.captures!.drawn, cached.covers!.drawn]).toEqual([0, 0]);
     expect(cached.captures!.list).toEqual(list);
+    for (const c of list) expect(cached.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
     expect((await renderCovers(pack, files, cache, { require: true, media })).drawn).toBe(0);
+    // A capture whose measure is lost is drawn again, alone, to the same bytes.
+    const measures = readdirSync(cache).filter((f) => f.endsWith('.capture.json'));
+    expect(measures.length).toBe(list.length);
+    rmSync(join(cache, measures[0]));
+    const redrawn = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
+    expect([redrawn.captures!.drawn, redrawn.covers!.drawn]).toEqual([1, 0]);
+    expect(redrawn.captures!.list).toEqual(list);
+    for (const c of list) expect(redrawn.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
 
     // Written beside the release, with a list naming the release they show.
     const out = emptyCache();
+    // What an earlier build wrote there is replaced, not added to.
+    writeCaptures(
+      out,
+      {
+        ...captures!,
+        list: [{ ...list[0], file: 'captures/desktop.gone.page.webp' }],
+        bytes: new Map([['captures/desktop.gone.page.webp', Buffer.from('old')]])
+      },
+      { id: pack.id, version: '0.0.1', digest: 'b'.repeat(64) }
+    );
     writeCaptures(out, captures!, { id: pack.id, version: pack.version, digest: 'a'.repeat(64) });
     const index = JSON.parse(readFileSync(join(out, CAPTURES_INDEX), 'utf8')) as {
       theme: string;
@@ -465,7 +487,58 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(bytes.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
       expect([c.size, c.sha256], c.file).toEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')]);
     }
-    expect(readdirSync(join(out, 'captures')).length).toBe(list.length);
+    expect(readdirSync(join(out, 'captures')).sort()).toEqual(list.map((c) => c.file.slice('captures/'.length)).sort());
+  }, 240_000);
+
+  it('cut a page taller than its screen allows, and say so, drawing it again when the limits change', async () => {
+    const { pack, kit, files, media } = business();
+    const cache = emptyCache();
+    const desktop = CAPTURE_VIEWPORTS.desktop as { maxHeight: number };
+    const allowed = desktop.maxHeight;
+    const whole = await renderKitPictures(pack, files, cache, { require: true, media, covers: false, captures: true });
+    const home = whole.captures!.list.find((c) => c.page === kit.pages[0].key && c.viewport === 'desktop')!;
+    expect(home.cut).toBe(false);
+    expect(home.height).toBeGreaterThan(2000);
+    desktop.maxHeight = 2000;
+    try {
+      const cut = await renderKitPictures(pack, files, cache, { require: true, media, covers: false, captures: true });
+      // Only the desktop captures are drawn again: the phone's limits did not change.
+      expect(cut.captures!.drawn).toBe(kit.pages.length);
+      const shorter = cut.captures!.list.find((c) => c.file === home.file)!;
+      expect(shorter.cut).toBe(true);
+      expect(shorter.height).toBeLessThanOrEqual(2000);
+      expect(shorter.height).toBeGreaterThanOrEqual(1500);
+      expect(shorter.alt).toBe(`Foundation: the top part of the ${kit.pages[0].title} page of its Business site kit, at desktop width.`);
+      expect((await sharp(cut.captures!.bytes.get(home.file)!).metadata()).height).toBe(shorter.height);
+      // A page that fits is drawn whole, and says so.
+      for (const c of cut.captures!.list.filter((x) => x.height < 1500)) expect(c.cut, c.file).toBe(false);
+    } finally {
+      desktop.maxHeight = allowed;
+    }
+  }, 240_000);
+
+  it('come from a theme build that asks for them, beside its release and never in it', async () => {
+    const { pack, kit, files, media } = business();
+    // Only the components the kit places, so the build draws few thumbnails.
+    const used = new Set([...JSON.stringify(kit).matchAll(/"componentId":"([^"]+)"/g)].map((m) => m[1]));
+    const small = { ...pack, components: pack.components.filter((c) => used.has(c.componentId) || c.category === 'shell') };
+    const cache = emptyCache();
+    const built = await renderPreviews(small, files, cache, { require: true, media, captures: true });
+    const captures = built.captures!;
+    expect(captures.list.map((c) => c.file)).toEqual(
+      kit.pages.flatMap((p) => [captureFile('business', p.key, 'desktop'), captureFile('business', p.key, 'phone')])
+    );
+    // The release carries the kit's covers and none of its captures, and its manifest's kits name none.
+    const coverFiles = built.siteKits![0].covers!.map((c) => c.file);
+    expect(coverFiles.every((f) => built.bytes.has(f))).toBe(true);
+    expect([...built.bytes.keys()].filter((f) => f.startsWith('captures/'))).toEqual([]);
+    expect(JSON.stringify(built.siteKits)).not.toMatch(/captures\//);
+    expect(built.covers.count).toBe(coverFiles.length);
+    // A build that does not ask draws none, and its release is the same.
+    const plain = await renderPreviews(small, files, cache, { require: true, media });
+    expect(plain.captures).toBeNull();
+    expect([...plain.bytes.keys()]).toEqual([...built.bytes.keys()]);
+    expect(plain.siteKits).toEqual(built.siteKits);
   }, 240_000);
 
   it('give a kit no captures when its pages cannot be drawn whole, and fail a build that requires them', async () => {
@@ -504,6 +577,8 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
           `<section style="height:100vh;background:#f00"></section>${['#ff0', '#0ff', '#f0f'].map((c) => `<section style="height:500px;background:${c}"></section>`).join('')}`
         )
       );
+      // Captured from the top, wherever the page was scrolled.
+      await page.evaluate('window.scrollTo(0, 500)');
       const shot = await capturePage(page, screen);
       expect([shot.pageHeight, shot.height]).toEqual([60 + 800 + 1500 + 100, 1860]);
       const meta = await sharp(shot.webp).metadata();
@@ -542,20 +617,23 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       );
       const whole = await capturePage(page, { ...screen, maxHeight: 4000 });
       expect(whole.height).toBe(whole.pageHeight);
-      // Allowed a little under what the whole page weighs at the best quality, it is kept whole at a lower one.
-      const best = await sharp(await page.screenshot({ fullPage: true, type: 'png' }))
-        .webp({ quality: 80, effort: 6 })
-        .toBuffer();
-      const lower = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: Math.floor(best.length * 0.97) });
+      // The whole page at each quality, as the capture encodes it.
+      const png = await page.screenshot({ fullPage: true, type: 'png' });
+      const at = await Promise.all([80, 72, 64, 56].map((quality) => sharp(png).webp({ quality, effort: 6 }).toBuffer()));
+      expect(at[0].length).toBeGreaterThan(at[1].length);
+      expect(whole.webp.equals(at[0])).toBe(true);
+      // Allowed what it weighs at 72, it is kept whole at 72: the first quality, in turn, within its weight.
+      const lower = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: at[1].length });
       expect(lower.height).toBe(whole.pageHeight);
-      expect(lower.webp.length).toBeLessThan(best.length);
-      // Allowed half of it, it is cut shorter, never below the first screen, and within its weight.
-      const half = Math.floor(best.length / 2);
-      const shorter = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: half });
-      expect(shorter.height).toBeLessThan(whole.pageHeight);
-      expect(shorter.height).toBeGreaterThanOrEqual(screen.height);
-      expect(shorter.webp.length).toBeLessThanOrEqual(half);
-      expect((await sharp(shorter.webp).metadata()).height).toBe(shorter.height);
+      expect(lower.webp.equals(at[1])).toBe(true);
+      // Allowed less than it weighs at any quality, it is cut a quarter shorter, at the end of a section: sections end
+      // at 460, 860, 1260, 1660, 2060 and 2460, and 1660 is the last in the quarter above 1920.
+      expect(whole.pageHeight).toBe(60 + 6 * 400 + 100);
+      const least = Math.min(...at.map((b) => b.length)) - 1;
+      const shorter = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: least });
+      expect(shorter.height).toBe(1660);
+      expect(shorter.webp.length).toBeLessThanOrEqual(least);
+      expect((await sharp(shorter.webp).metadata()).height).toBe(1660);
       await expect(capturePage(page, { ...screen, maxHeight: 4000, maxBytes: 1024 })).rejects.toThrow(
         /its first screen weighs more than the 1 KB a capture may, at every quality\./
       );

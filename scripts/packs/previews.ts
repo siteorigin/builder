@@ -457,7 +457,8 @@ export async function renderSitePages(generated: Map<string, string>, state: Pro
       try {
         const { body, head } = module.render(module.pages[i], { props: {} });
         // Drawn without motion, as the first screen settles (see previewHtml).
-        const still = '<style>html{scroll-behavior:auto}*{animation:none!important;transition:none!important}</style>';
+        // Their ::before and ::after too, so no part of a page moves between its being measured and photographed.
+        const still = '<style>html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}</style>';
         // In one pass over app.html, so a placeholder's words in the page's own text are left as they are.
         const fill: Record<string, string> = { head: `<style>${css}</style>${head}${still}`, body, assets: '' };
         return app.replace(/%sveltekit\.(head|body|assets)%/g, (_, k: string) => fill[k]);
@@ -546,8 +547,8 @@ const CAPTURE_RENDERER = 'capture-v1';
 const CAPTURE_QUALITIES = [80, 72, 64, 56] as const;
 /**
  * How tall the page shown is, and where its sections end, in page pixels from its top: the end of the header (the top
- * of `main#main`), the end of each section in it (each child of the one element it holds, when it holds a single
- * wrapper), and the end of `main`. A capture is cut at one of them when it can be.
+ * of `main#main`), the end of each section in it (each of its children in the page's flow, as the site's layout places
+ * a page's sections), and the end of `main`. A capture is cut at one of them when it can be.
  */
 const MEASURE_PAGE = `(() => {
   const main = document.getElementById('main');
@@ -556,9 +557,7 @@ const MEASURE_PAGE = `(() => {
   if (main) {
     const box = main.getBoundingClientRect();
     ends.push(at(box.top));
-    let level = main;
-    while (level.children.length === 1 && level.firstElementChild.children.length) level = level.firstElementChild;
-    for (const el of level.children) {
+    for (const el of main.children) {
       const style = getComputedStyle(el);
       if (style.position === 'absolute' || style.position === 'fixed' || style.display === 'none') continue;
       const r = el.getBoundingClientRect();
@@ -603,6 +602,10 @@ export async function capturePage(
   let height = cutAt(pageHeight, ends, screen.maxHeight);
   const shot = height;
   const png = await page.screenshot({ type: 'png', fullPage: true, clip: { x: 0, y: 0, width: screen.width, height }, scale: 'css' });
+  // Playwright trims a clip to the page as it is when photographed: a page that grew shorter after it was measured
+  // would be captured shorter than measured, differently from one build to the next.
+  const taken = (await sharp(png).metadata()).height;
+  if (taken !== height) throw new Error(`the page changed height while it was captured (${height} pixels measured, ${taken} drawn).`);
   for (;;) {
     for (const quality of CAPTURE_QUALITIES) {
       const cropped = height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, width: screen.width, height });
@@ -692,10 +695,15 @@ async function drawKitPages(
             fail(`${coverName(d)}: ${problems.join('; ')}.`);
             continue;
           }
+          // Each picture fails on its own: a cover that cannot be drawn leaves its page's capture to be drawn, and the reverse.
           if (d.cover) {
-            await page.evaluate('window.scrollTo(0, 0)');
-            const png = await page.screenshot({ type: 'png' });
-            writeWhole(d.cover.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+            try {
+              await page.evaluate('window.scrollTo(0, 0)');
+              const png = await page.screenshot({ type: 'png' });
+              writeWhole(d.cover.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+            } catch (error) {
+              failed.set(d.cover.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+            }
           }
           if (d.capture) {
             try {
@@ -824,16 +832,17 @@ export async function renderKitPictures(
     .update(JSON.stringify([COVER_RENDERER, screens, COVER_WEBP]))
     .digest('hex');
   // A capture's height and quality depend on what it may weigh and how tall it may be, and where it is cut on how
-  // the page is measured.
-  const captureSettings = createHash('sha256')
-    .update(
-      JSON.stringify([CAPTURE_RENDERER, screens, CAPTURE_VIEWPORTS, CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
-    )
-    .digest('hex');
+  // the page is measured: each screen's own limits, so a change to one screen's draws only its captures again.
+  const captureSettings = (viewport: CoverViewport) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify([CAPTURE_RENDERER, CAPTURE_VIEWPORTS[viewport], CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
+      )
+      .digest('hex');
   const docs: KitPageDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
       const key = (settings: string) => createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
-      const capture = key(captureSettings);
+      const capture = key(captureSettings(viewport));
       return {
         kit,
         page,
@@ -869,6 +878,9 @@ export async function renderKitPictures(
   const missing = docs.flatMap((d) => {
     const cover = d.cover && !existsSync(d.cover.cached) ? d.cover : undefined;
     const capture = d.capture && !captured(d.capture) ? d.capture : undefined;
+    // Half a capture (its picture or its measure without the other) is let go of whole, so a capture drawn again that
+    // fails never leaves an old picture beside a new measure.
+    if (capture) for (const f of [capture.cached, capture.measured]) rmSync(f, { force: true });
     return cover || capture ? [{ ...d, cover, capture }] : [];
   });
   const what: [string, string] = opts.captures ? ['site kit picture', 'site kit pictures'] : ['site kit cover', 'site kit covers'];
@@ -948,7 +960,7 @@ export async function renderKitPictures(
       const own = new Map<string, Buffer>();
       for (const d of docs.filter((x) => x.kit === kit)) {
         const shot = d.capture!;
-        if (!captured(shot)) {
+        if (!captured(shot) || failed.has(shot.file)) {
           problems.push(failed.get(shot.file) ?? `${coverName(d)} was not captured.`);
           continue;
         }
@@ -1012,6 +1024,8 @@ export const CAPTURES_INDEX = 'captures.json';
  * files.
  */
 export function writeCaptures(dir: string, captures: RenderedCaptures, release: { id: string; version: string; digest: string }): void {
+  // The list goes first and comes back last, so a write that fails never leaves one naming pictures that are not there.
+  rmSync(join(dir, CAPTURES_INDEX), { force: true });
   rmSync(join(dir, 'captures'), { recursive: true, force: true });
   mkdirSync(join(dir, 'captures'), { recursive: true });
   const listed = captures.list.map((c) => {
