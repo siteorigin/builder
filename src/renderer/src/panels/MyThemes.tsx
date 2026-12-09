@@ -314,7 +314,11 @@ function UpdatesNotice({ view, checking, retry }: { view: ThemeCatalogueView | n
   const notice = catalogueNotice(view);
   if (!notice || notice.kind === 'reading') return null;
   return (
-    <div className={`scope-note my-themes-notice${notice.kind === 'offline' ? ' instance' : ' site'}`} role="status" data-catalog={notice.kind}>
+    <div
+      className={`scope-note my-themes-notice${notice.kind === 'offline' ? ' instance' : ' site'}`}
+      role="status"
+      data-catalog={notice.kind}
+    >
       <span className={`badge${notice.kind === 'offline' ? '' : ' amber'}`}>{notice.label}</span>
       <span className="grow">
         {notice.message} {notice.reason && <span className="muted">{notice.reason}</span>} Your installed themes work as usual.
@@ -421,8 +425,8 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
           </ul>
           {themes.length === 0 && (
             <p className="settings-row field-hint">
-              No themes are installed yet. A project is made with a theme: browse the themes the theme catalog offers, or install one
-              from a theme file.
+              No themes are installed yet. A project is made with a theme: browse the themes the theme catalog offers, or install one from a
+              theme file.
             </p>
           )}
           <div className="settings-row settings-row-inline">
@@ -436,13 +440,7 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
                   : 'Browse every design in the theme catalog, and install its themes.'}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn"
-              aria-describedby="my-themes-browse-note"
-              onClick={onBrowse}
-              disabled={guest}
-            >
+            <button type="button" className="btn" aria-describedby="my-themes-browse-note" onClick={onBrowse} disabled={guest}>
               <LayoutTemplate aria-hidden="true" />
               Browse themes
             </button>
