@@ -1,9 +1,8 @@
 /**
  * App settings › Themes with the theme catalogue (#4989, renderer/src/panels/MyThemes.tsx), in a real browser with its
- * styles: the installed themes and where each came from, the themes the catalogue offers with what each brings, a
- * search and tag filters that ask nothing as a person types, an install with its progress, its Cancel and why one
- * failed, kept while Settings is closed, the theme moving to Installed the moment the editor's themes load again, and
- * what the panel says in each state of the catalogue.
+ * styles: the installed themes and where each came from, Browse themes for the catalogue's (found and installed in the
+ * Themes view since #5148, themes-view-browser.test.ts), what the catalogue's state means for the installed themes'
+ * updates, and those updates (#4997) with their progress, Cancel and why one failed, kept while Settings is closed.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -35,7 +34,11 @@ const ENTRY = [
   'window.__project = (themeId, readOnly) => flushSync(() => useStore.setState({ snapshot: themeId ? { state: { site: { themeId } }, readOnly } : null }));',
   "const root = createRoot(document.getElementById('root'));",
   // Settings opened and closed.
-  "window.__show = (on) => flushSync(() => root.render(on ? h('div', null, h(MyThemes), h(ConfirmHost)) : null));",
+  // Browse themes: App settings closes for the Themes view (SettingsModal), counted here.
+  'window.__browsed = 0;',
+  "window.__show = (on) => flushSync(() => root.render(on ? h('div', null, h(MyThemes, { onBrowse: () => window.__browsed++ }), h(ConfirmHost)) : null));",
+  // Let into another computer's live session as a guest, or not.
+  "window.__guest = (on) => flushSync(() => useStore.setState({ remote: on ? { phase: 'admitted' } : { phase: 'idle', ended: null } }));",
   'window.__show(true);'
 ].join('\n');
 
@@ -242,292 +245,68 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await page.locator('#my-themes-installed').waitFor();
   }
 
-  const available = () => page.locator('#my-themes-available-list');
-  const row = (id: string) => page.locator(`#my-themes-available-list li[data-theme="${id}"]`);
   const installedRow = (name: string) =>
     page.locator('section[aria-labelledby="my-themes-installed"] li.my-theme').filter({ has: page.getByText(name, { exact: true }) });
   const asks = () => page.evaluate<{ themeCatalogue: number; checkThemeCatalogue: number; catalogueImage: number }>('window.__asks');
-  const images = () => page.evaluate<string[]>('window.__images');
+  const browse = () => page.getByRole('button', { name: 'Browse themes' });
+  const notice = () => page.locator('.my-themes-notice');
 
-  it('lists the installed themes by where they came from, and each available theme with what it brings and costs to download', async () => {
+  it('lists the installed themes by where they came from, and leaves finding more to the Themes view (#5148)', async () => {
     await open(view());
     // The release committed to the repository is never said to come with the app.
     await expect.poll(() => installedRow('Foundation').locator('.badge').first().innerText()).toBe('Repository release');
     expect(await page.locator('#my-themes-installed').locator('..').innerText()).not.toMatch(/comes with/i);
-    await row('aurora').waitFor();
-    const aurora = row('aurora');
-    expect(await aurora.locator('.settings-row-label').innerText()).toBe('Aurora');
-    expect(await aurora.locator('.my-theme-version').innerText()).toBe('2.1.0');
-    expect(await aurora.innerText()).toContain('Aurora is a theme for a calm site.');
-    expect(await aurora.locator('.kit-variation-name').innerText()).toBe('Dusk style');
-    expect(await aurora.locator('.kit-swatches i').count()).toBe(3);
-    // Size, fonts and tags laid out as facts, never joined by a dot: the comma between them is only for a screen reader.
-    const facts = await aurora
-      .locator('.my-theme-facts .fact')
-      .evaluateAll((els) =>
-        els.map((el) => (el as unknown as { firstChild: { textContent: string | null } | null }).firstChild?.textContent ?? '')
-      );
-    expect(facts).toEqual(['4.0 MB download', 'Fonts: Lora, Inter', 'Tags: blog, portfolio']);
-    expect(await aurora.innerText()).not.toMatch(/[·•|]/);
-    // The kit's cover from the catalogue, the shared preview's, and its pages a click away.
-    expect(await aurora.locator('.kit-cover-card').count()).toBe(1);
-    await aurora.getByRole('button', { name: /Preview pages of Aurora’s Studio site kit/ }).click();
-    await page.getByRole('dialog').waitFor();
-    await page.keyboard.press('Escape');
-    expect(await aurora.getByRole('button', { name: 'Install Aurora 2.1.0, a 4.0 MB download' }).count()).toBe(1);
-    // Installing a file by hand is still there.
+    // The themes the catalog offers aren't listed, searched or filtered here: Browse themes opens the view that does.
+    expect(await page.getByText('Available themes').count()).toBe(0);
+    expect(await page.getByRole('searchbox').count()).toBe(0);
+    expect(await page.getByText('Aurora').count()).toBe(0);
+    expect(await page.locator('#my-themes-browse-label').innerText()).toBe('Find more themes');
+    expect(await browse().getAttribute('aria-describedby')).toBe('my-themes-browse-note');
+    expect(await page.locator('#my-themes-browse-note').innerText()).toBe(
+      'Browse every design in the theme catalog, and install its themes.'
+    );
+    await browse().click();
+    expect(await page.evaluate<number>('window.__browsed')).toBe(1);
+    // Nothing is installed from here but a file, and the catalog's pictures aren't asked for.
     expect(await page.getByRole('button', { name: /Choose file/ }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: /^Install / }).count()).toBe(0);
+    expect((await asks()).catalogueImage).toBe(0);
+    // Copy rules (docs/ui-copy.md): nothing joined by a dot.
+    expect(await page.locator('.my-themes').innerText()).not.toMatch(/[·•|]/);
   });
 
-  it('pictures an available theme’s kit in the style it names it in, and in its own when the release drew none in that style (#5133)', async () => {
-    // Its Studio kit has no style of its own, and the release drew its Home in its own style, and in Dusk when `dusk`;
-    // none at all when `drawn` is false.
-    const unstyled = (id: string, name: string, dusk: boolean, drawn = true): ThemeCatalogueEntry => {
-      const base = offered(id, name, ['business'], MB);
-      const release = base.releases[0];
-      const own = release.offers.covers[0];
-      const styled = {
-        ...own,
-        variation: 'dusk',
-        alt: `${name}’s Home page in Dusk.`,
-        url: `https://themes.example/${id}-dusk.webp`,
-        sha256: sha(`${id}-home-dusk`)
-      };
-      return {
-        ...base,
-        releases: [
-          {
-            ...release,
-            offers: {
-              ...release.offers,
-              siteKits: release.offers.siteKits.map((k) => ({ ...k, variation: undefined })),
-              covers: !drawn ? [] : dusk ? [own, styled] : [own]
-            }
-          }
-        ]
-      };
-    };
-    // Isle offers no site kit at all.
-    const isle = offered('isle', 'Isle', ['business'], MB);
-    for (const r of isle.releases) {
-      r.offers = { ...r.offers, siteKits: [], covers: [] };
-      delete r.offers.defaultKit;
-    }
-    await open(
-      view({ themes: [unstyled('cove', 'Cove', true), unstyled('reef', 'Reef', false), unstyled('bay', 'Bay', false, false), isle] })
+  it('offers Browse themes with no theme installed, and says nothing of the catalog’s updates then', async () => {
+    await open(view({ state: 'stale', reason: 'No connection.' } as Partial<ThemeCatalogueView>), undefined, []);
+    await page.getByText('No themes are installed yet.', { exact: false }).waitFor();
+    expect(await page.getByText('No themes are installed yet.', { exact: false }).innerText()).toContain(
+      'browse the themes the theme catalog offers'
     );
-    await row('cove').waitFor();
-    // Bay, whose release drew no pictures of the kit to keep, and Isle, with no kit, are named in Dusk, with its swatches.
-    for (const id of ['bay', 'isle']) {
-      expect(await row(id).locator('.kit-variation-name').innerText(), id).toBe('Dusk style');
-      expect(await row(id).locator('.kit-swatches i').count(), id).toBeGreaterThan(0);
-    }
-    // Cove named in Dusk, the release's first style, is pictured in it; Reef, drawn in no other style, in its own.
-    await expect.poll(images).toEqual(expect.arrayContaining([sha('cove-home-dusk'), sha('reef-home')]));
-    expect(await images()).not.toContain(sha('cove-home'));
-    expect(await row('cove').locator('.kit-variation-name').innerText()).toBe('Dusk style');
-    expect(await row('reef').locator('.kit-variation-name').count()).toBe(0);
-    // Its preview names the style its pages are drawn in, and draws Dusk's picture of Home when it comes.
-    await row('cove')
-      .getByRole('button', { name: /Preview pages of Cove’s Studio site kit/ })
-      .click();
-    expect(await page.getByRole('dialog').locator('.kit-variation-name').innerText()).toBe('Dusk');
-    expect(await page.evaluate<number>(`window.__drawImage(${JSON.stringify(sha('cove-home-dusk'))})`)).toBeGreaterThan(0);
-    await expect
-      .poll(() =>
-        page.evaluate<string | null>(`(async () => {
-          const img = document.querySelector('[role="dialog"] .kit-screen[data-viewport="desktop"] img');
-          return img && (await (await fetch(img.src)).text()).split('<desc>')[1].split('</desc>')[0];
-        })()`)
-      )
-      .toBe(sha('cove-home-dusk'));
-    expect(await images()).not.toContain(sha('cove-home'));
-    await page.keyboard.press('Escape');
-    await row('reef')
-      .getByRole('button', { name: /Preview pages of Reef’s Studio site kit/ })
-      .click();
-    expect(await page.getByRole('dialog').locator('.kit-variation-name').innerText()).toBe('Reef default');
-    expect(await images()).not.toContain(sha('reef-home-dusk'));
+    expect(await browse().isDisabled()).toBe(false);
+    await expect.poll(async () => (await asks()).themeCatalogue).toBe(1);
+    expect(await notice().count()).toBe(0);
   });
 
-  it('searches and filters by tag as a person types, asking nothing, and keeps the pictures it has', async () => {
+  it('offers Browse themes to a guest in a live session too, who installs the catalog’s themes there as here before', async () => {
     await open(view());
-    await row('harbor').waitFor();
-    // Read once and checked once on opening; each cover asked for once.
-    await expect.poll(asks).toEqual({ themeCatalogue: 1, checkThemeCatalogue: 1, catalogueImage: 2 });
-    const search = page.getByRole('searchbox', { name: 'Search available themes' });
-    await search.pressSequentially('harb', { delay: 20 });
-    expect(await row('harbor').isVisible()).toBe(true);
-    expect(await row('aurora').isVisible()).toBe(false);
-    await search.fill('');
-    await page.getByRole('button', { name: 'portfolio', exact: true }).click();
-    expect(await page.getByRole('button', { name: 'portfolio', exact: true }).getAttribute('aria-pressed')).toBe('true');
-    expect(await row('aurora').isVisible()).toBe(true);
-    expect(await row('harbor').isVisible()).toBe(false);
-    // Nothing matches: says so, and one press shows them all again.
-    await search.fill('nothing like it');
-    await page.getByText('No available themes match “nothing like it” with the tags you chose.').waitFor();
-    await page.getByRole('button', { name: 'Show all' }).click();
-    expect(await row('aurora').isVisible()).toBe(true);
-    expect(await row('harbor').isVisible()).toBe(true);
-    // The count is said in one place that is always there, and only while a search or tag narrows the list.
-    const said = page.locator('p.sr-only[role="status"]');
-    expect(await said.textContent()).toBe('');
-    await search.fill('harb');
-    expect(await said.textContent()).toBe('1 theme shown.');
-    await search.fill('');
-    // A theme being installed stays in sight whatever the search, so its Cancel stays in reach.
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .click();
-    await search.fill('harb');
-    expect(await row('aurora').isVisible()).toBe(true);
-    expect(await row('aurora').getByRole('button', { name: 'Cancel installing Aurora' }).isVisible()).toBe(true);
-    // And is counted as shown.
-    expect(await said.textContent()).toBe('2 themes shown.');
-    // Not one more request for all that typing and choosing.
-    expect(await asks()).toEqual({ themeCatalogue: 1, checkThemeCatalogue: 1, catalogueImage: 2 });
+    await page.evaluate('window.__guest(true)');
+    expect(await browse().isDisabled()).toBe(false);
+    await browse().click();
+    expect(await page.evaluate<number>('window.__browsed')).toBe(1);
   });
 
-  it('shows an install’s progress, cancels it, says why one failed, and keeps all of it while Settings is closed', async () => {
-    await open(view());
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .click();
-    const [asked] =
-      await page.evaluate<{ requestId: string; theme: string; version: string; digest: string; ifMissing: boolean }[]>('window.__installs');
-    expect(asked).toMatchObject({ theme: 'aurora', version: '2.1.0', digest: sha('aurora-digest'), ifMissing: true });
-    await row('aurora').getByText('Waiting to install…').waitFor();
-    const tell = (progress: object) =>
-      page.evaluate(
-        `window.__emit('packs:installProgress', ${JSON.stringify({ requestId: asked.requestId, theme: 'aurora', version: '2.1.0', ...progress })})`
-      );
-    await tell({ phase: 'downloading', received: MB, total: 4 * MB });
-    await row('aurora').getByText('Downloading 1.0 MB of 4.0 MB…').waitFor();
-    expect(await row('aurora').locator('progress').getAttribute('value')).toBe(String(MB));
-    // Closed and opened again: the install is still shown where it has got to, and heard.
-    await page.evaluate('window.__show(false)');
-    await page.evaluate('window.__show(true)');
-    await row('aurora').getByText('Downloading 1.0 MB of 4.0 MB…').waitFor();
-    await tell({ phase: 'downloading', received: 2 * MB, total: 4 * MB });
-    await row('aurora').getByText('Downloading 2.0 MB of 4.0 MB…').waitFor();
-    // Downloaded and going in place, it can still be canceled until it is in place.
-    await tell({ phase: 'installing', received: 4 * MB, total: 4 * MB });
-    await row('aurora').getByText('Installing…').waitFor();
-    // Cancel names this install, and it answers canceled: Install is back, with nothing to say.
-    await row('aurora').getByRole('button', { name: 'Cancel installing Aurora' }).click();
-    expect(await page.evaluate('window.__cancels')).toEqual([asked.requestId]);
-    await row('aurora').getByText('Canceling…').waitFor();
-    await page.evaluate(`window.__finish(${JSON.stringify(asked.requestId)}, { ok: false, canceled: true, message: 'Canceled.' })`);
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .waitFor();
-    expect(await row('aurora').locator('[role="alert"]').count()).toBe(0);
-    // Every progress listener gone with the install.
-    expect(await page.evaluate('window.__count("packs:installProgress")')).toBe(0);
-    // A failure says why, and stays until tried again.
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .click();
-    const second = await page.evaluate<string>('window.__installs[1].requestId');
-    await page.evaluate(
-      `window.__finish(${JSON.stringify(second)}, { ok: false, reason: 'hash', message: 'The theme was not installed: its download is not the file the theme catalog names.' })`
-    );
-    await row('aurora')
-      .getByRole('alert')
-      .getByText('The theme was not installed: its download is not the file the theme catalog names.')
-      .waitFor();
-    await page.evaluate('window.__show(false)');
-    await page.evaluate('window.__show(true)');
-    await row('aurora').getByRole('alert').waitFor();
-    // The button's name starts with the words it shows.
-    expect(await row('aurora').getByRole('button', { name: 'Try again to install Aurora 2.1.0, a 4.0 MB download' }).count()).toBe(1);
-    expect(
-      await row('aurora')
-        .getByRole('button', { name: /^Try again/ })
-        .innerText()
-    ).toBe('Try again');
-  });
-
-  it('moves an installed theme to Installed as soon as the themes load again, before the catalog says so', async () => {
-    await open(view());
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .click();
-    const id = await page.evaluate<string>('window.__installs[0].requestId');
-    const aurora = {
-      ...foundation,
-      id: 'aurora',
-      name: 'Aurora',
-      version: '2.1.0',
-      source: 'user',
-      installOrigin: 'catalog',
-      signed: true
-    };
-    // What the main process does once the release is in place: packs:changed first, then the answer.
-    await page.evaluate(`window.__load(${JSON.stringify([foundation, aurora])})`);
-    await page.evaluate(
-      `window.__finish(${JSON.stringify(id)}, { ok: true, id: 'aurora', name: 'Aurora', version: '2.1.0', replaced: null })`
-    );
-    await expect.poll(() => row('aurora').count()).toBe(0);
-    await expect.poll(() => installedRow('Aurora').locator('.badge').first().innerText()).toBe('From the theme catalog');
-    // From the catalogue, it needs no word on its signature; its Remove says where to get it again.
-    expect(await installedRow('Aurora').getByText('Signed by SiteOrigin').count()).toBe(0);
-    expect(await row('harbor').count()).toBe(1);
-  });
-
-  it('offers a theme published while it is open as soon as the catalog has it, asking nothing more (#5138)', async () => {
-    await open(view({ themes: [THEMES[0]] }));
-    await row('aurora').waitFor();
-    expect(await row('harbor').count()).toBe(0);
-    await expect.poll(asks).toMatchObject({ themeCatalogue: 1, checkThemeCatalogue: 1 });
-    // A check made in the background (Welcome, or the window back in front) found Harbor.
-    await page.evaluate(
-      `window.__emit('theme-catalog:changed', ${JSON.stringify(view({ checkedAt: '2026-12-09T10:05:00.000Z', index: { sequence: 4, issuedAt: '2026-12-09T10:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' } }))})`
-    );
-    await row('harbor').waitFor();
-    expect(await row('harbor').getByRole('button', { name: 'Install Harbor 2.1.0, a 2.5 MB download' }).count()).toBe(1);
-    expect(await asks()).toMatchObject({ themeCatalogue: 1, checkThemeCatalogue: 1 });
-  });
-
-  it('lets go of a chosen tag no theme on offer carries any longer', async () => {
-    await open(view());
-    const portfolio = page.getByRole('button', { name: 'portfolio', exact: true });
-    await portfolio.click();
-    expect(await row('harbor').isVisible()).toBe(false);
-    // Aurora, the only theme tagged portfolio, is installed elsewhere: the tag goes, and Harbor is shown.
-    const aurora = { ...foundation, id: 'aurora', name: 'Aurora', version: '2.1.0', source: 'user', installOrigin: 'file' };
-    await page.evaluate(`window.__load(${JSON.stringify([foundation, aurora])})`);
-    await expect.poll(() => portfolio.count()).toBe(0);
-    expect(await row('harbor').isVisible()).toBe(true);
-    // Removed again, it is back on offer, and its tag comes back unchosen.
-    await page.evaluate(`window.__load(${JSON.stringify([foundation])})`);
-    await expect.poll(() => portfolio.count()).toBe(1);
-    expect(await portfolio.getAttribute('aria-pressed')).toBe('false');
-    expect(await row('harbor').isVisible()).toBe(true);
-  });
-
-  it('shows a saved copy’s themes when offline, and says plainly when the catalog has expired or can’t be reached', async () => {
-    const offline = view({
-      state: 'stale',
-      reason: 'The theme catalog could not be checked. No connection.'
-    } as Partial<ThemeCatalogueView>);
-    await open(offline);
-    const notice = () => page.locator('.my-themes-notice');
+  it('says what a saved, expired or unreachable catalog means for updates, and Try again checks it again', async () => {
+    await open(view({ state: 'stale', reason: 'The theme catalog could not be checked. No connection.' } as Partial<ThemeCatalogueView>));
     await notice().waitFor();
     expect(await notice().locator('.badge').innerText()).toBe('Saved copy');
+    expect(await notice().innerText()).toContain('The updates shown are from the theme catalog as it was last checked,');
     expect(await notice().innerText()).toContain('The theme catalog could not be checked. No connection.');
     expect(await notice().innerText()).toContain('Your installed themes work as usual.');
-    // The saved copy's themes are listed, and can be installed once the download can reach them.
-    await row('aurora')
-      .getByRole('button', { name: /^Install Aurora/ })
-      .waitFor();
     await context.close();
 
     await open(view({ state: 'expired', reason: 'The theme catalog is out of date.', themes: [] } as Partial<ThemeCatalogueView>));
     await notice().waitFor();
     expect(await notice().locator('.badge').innerText()).toBe('Expired');
-    expect(await available().count()).toBe(0);
+    expect(await notice().innerText()).toContain('Updates can’t be checked for until a current copy of the theme catalog is fetched.');
     // Installed themes are listed as ever.
     expect(await installedRow('Foundation').count()).toBe(1);
     await context.close();
@@ -541,13 +320,13 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await open(unreachable);
     await notice().waitFor();
     expect(await notice().locator('.badge').innerText()).toBe('Unavailable');
-    // Opening checked it once already; Try again checks it again, and the catalog it answers then is shown.
+    expect(await notice().innerText()).toContain('The theme catalog can’t be reached, so updates can’t be checked for.');
+    // Opening checked it once already; Try again checks it again, and the notice goes once the catalog answers.
     await expect.poll(async () => (await asks()).checkThemeCatalogue).toBe(1);
     await page.evaluate(`window.__checked = ${JSON.stringify(view())}`);
     await notice().getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(() => row('aurora').count()).toBe(1);
+    await expect.poll(() => notice().count()).toBe(0);
     expect((await asks()).checkThemeCatalogue).toBe(2);
-    expect(await notice().count()).toBe(0);
   });
 
   it('says it can’t be checked at all, with no Try again, for a launch that has no catalog to fetch', async () => {
@@ -560,10 +339,9 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
         canCheck: false
       } as Partial<ThemeCatalogueView>)
     );
-    const notice = page.locator('.my-themes-notice');
-    await notice.waitFor();
-    expect(await notice.locator('.badge').innerText()).toBe('Unavailable');
-    expect(await notice.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    await notice().waitFor();
+    expect(await notice().locator('.badge').innerText()).toBe('Unavailable');
+    expect(await notice().getByRole('button', { name: 'Try again' }).count()).toBe(0);
     expect((await asks()).checkThemeCatalogue).toBe(0);
   });
 
@@ -589,9 +367,6 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await aurora.getByText('Update available', { exact: true }).waitFor();
       expect(await aurora.innerText()).toContain('Aurora 2.1.0 is available, a 4.0 MB download.');
       expect(await aurora.innerText()).not.toMatch(/[·•|]/);
-      // It is installed, so it isn't offered to install again; Harbor is.
-      expect(await row('aurora').count()).toBe(0);
-      expect(await row('harbor').count()).toBe(1);
       // Nothing is downloaded until the person asks, and confirms knowing what the projects made with it keep.
       expect(await asked()).toEqual([]);
       await aurora.getByRole('button', { name: 'Update Aurora to 2.1.0, a 4.0 MB download' }).click();
@@ -630,7 +405,6 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await expect.poll(() => installedRow('Aurora').locator('.my-theme-version').innerText()).toBe('2.1.0');
       expect(await installedRow('Aurora').getByText('Update available').count()).toBe(0);
       expect(await updateButton().count()).toBe(0);
-      expect(await row('aurora').count()).toBe(0);
     });
 
     it('holds an update of the open project’s theme and says why, but not one a project open read-only for want of it needs', async () => {

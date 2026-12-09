@@ -364,8 +364,10 @@ edit to a project's own component.
 A packaged app has no theme of its own: apart from a theme author's development folders ("Development themes"), every
 theme it uses is an installed one, and the catalogue is how themes arrive.
 
-- Settings → Themes lists the themes the catalogue offers (#4989), searched and filtered locally, and installs them
-  from it (#4987, `src/main/packs/install-catalogue.ts`). New project installs a catalogue theme the same way when a
+- The Themes view lists the themes the catalogue offers among its designs (#5145), searched and filtered locally, and
+  installs them from it (#4987, `src/main/packs/install-catalogue.ts`): from a design's preview without starting a site,
+  or from its list of themes without site kits. Settings → Themes manages the installed themes (updates, removal,
+  withdrawals, theme files and development themes) and opens the Themes view to find more (#5148). New project installs a catalogue theme the same way when a
   project is made from one of its designs, and Site styles → Change theme when the theme is downloaded there
   (`src/renderer/src/lib/catalogue-project.ts`). Each installed
   release records how it came, `catalog` or `file`, in `.install-origin` beside its files: written by the installer

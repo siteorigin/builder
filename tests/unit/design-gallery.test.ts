@@ -191,6 +191,12 @@ describe('New project gallery', () => {
     expect(filterGallery(designs, { type: 'portfolio', query: 'art harbor' }).map((d) => d.kit.id)).toEqual(['gallery']);
     expect(filterGallery(designs, { query: 'nothing like it' })).toEqual([]);
     expect(filterGallery(designs, {})).toHaveLength(designs.length);
+    // A theme the catalogue offers is found by the catalogue's tags too, as App settings › Themes found it (#5148).
+    const tagged = galleryDesigns(
+      designThemes([installed, { kind: 'available', theme: { ...harbor, tags: ['seaside'] }, release: harbor.releases[0] }])
+    );
+    expect(filterGallery(tagged, { query: 'seaside' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
+    expect(filterGallery(designs, { query: 'seaside' })).toEqual([]);
   });
 
   it('makes a blank site from an installed theme first, another than the open one for a redesign, and else from the catalogue', () => {

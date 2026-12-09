@@ -2,44 +2,29 @@
  * Settings → Themes: the themes installed in this copy of SiteOrigin Builder (from the theme catalog, a .sopack file, a
  * development folder named at launch, or the releases committed to its repository), none at all on a fresh install
  * (#5060), with what each brings and where it came from, the update the theme catalog offers for each and whether it
- * withdrew the release installed (#4997), and the themes the theme catalog offers (#4989), searched and filtered here as
- * a person types and installed with their progress shown. Installing from a file, removing themes and reloading
- * development themes are here too.
+ * withdrew the release installed (#4997). Installing from a file, removing themes and reloading development themes are
+ * here too. Finding and installing the themes the catalog offers is the Themes view's (#5148), one button away.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Download, RefreshCw, Search, Wrench, X } from 'lucide-react';
+import { Download, LayoutTemplate, RefreshCw, Wrench } from 'lucide-react';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { comparePackVersions, type ThemePack } from '@catalogue/pack';
-import { catalogueKitCovers } from '@catalogue/kit-covers';
-import type { CatalogueKit } from '@catalogue/catalogue-index';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { usePackPreview } from '../components/PackPreview';
-import {
-  catalogueVariation,
-  defaultKitCovers,
-  hasCovers,
-  installedVariation,
-  KitCoverCard,
-  KitCoverDialog,
-  type ShownVariation
-} from '../components/KitCoverPreview';
-import { Tooltip } from '../components/Tooltip';
-import { Facts, Spinner } from '../components/ui';
+import { defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
+import { Spinner } from '../components/ui';
 import { formatBytes } from '../lib/storage';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
-import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
+import { catalogueInstalls } from '../lib/catalogue-install-runs';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import {
-  availableThemes,
   catalogueNotice,
-  catalogueTags,
   installedThemeNews,
   installProgressText,
-  matchingThemes,
   themeOrigin,
   type AvailableTheme,
   type InstalledThemeNews
 } from '../lib/settings-themes';
-import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 
 function count(n: number | undefined, one: string, many = `${one}s`): string | null {
   return n ? `${n} ${n === 1 ? one : many}` : null;
@@ -96,7 +81,7 @@ function ThemeRow({
   const [inspecting, setInspecting] = useState(false);
   const store = catalogueInstalls();
   const installs = useSyncExternalStore(store.subscribe, store.get);
-  // Only an update's: an install of the theme from Available themes is that row's to show.
+  // Only an update's: an install of the theme from the Themes view is that view's to show (#5148).
   const run = installs.running.get(theme.id);
   const updating = run?.update ? run : undefined;
   const failure = installs.failed.get(theme.id);
@@ -199,7 +184,7 @@ function ThemeRow({
             className="btn btn-sm"
             aria-label={`${failed ? 'Try again to update' : 'Update'} ${theme.name} to ${update.release.version}, a ${formatBytes(update.release.size)} download`}
             aria-describedby={held ? heldId : undefined}
-            // An install of it from Available themes holds the theme's one place in the queue.
+            // An install of it from the Themes view holds the theme's one place in the queue.
             disabled={!!held || !!run}
             onClick={() => void updateFromCatalogue(theme, update)}
           >
@@ -321,349 +306,49 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
 }
 
 /**
- * The style an available theme's kit is pictured and named in: the kit's own variation, else the release's first, whose
- * swatches the catalogue lists as it lists none of the theme's default style, unless the release drew the kit's covers
- * in its own style and not in that one (#5133), where it is the kit's own style its pictures show.
+ * What the theme catalog's state means for the installed themes' updates, when it isn't fresh: a saved copy's updates
+ * are shown, while an expired or unavailable catalog says no update can be checked for. Nothing while it is read.
  */
-function availableStyle({ release }: AvailableTheme, kit: CatalogueKit | undefined): string | undefined {
-  if (kit?.variation) return kit.variation;
-  const first = release.offers.styleVariations[0]?.id;
-  if (!first || !kit) return first;
-  const drawn = (style: string | undefined) => hasCovers(catalogueKitCovers(release.offers, kit.id, style));
-  return drawn(first) || !drawn(undefined) ? first : undefined;
-}
-
-/** What an available release brings, in a line, as an installed theme's row says it. */
-function offerContents({ release }: AvailableTheme): string {
-  return [count(release.offers.siteKits.length, 'site kit'), count(release.offers.styleVariations.length, 'style variation')]
-    .filter(Boolean)
-    .join(', ');
-}
-
-/**
- * A theme the catalogue offers: its default kit's Home as the release drew it (each of the kit's pages a click away),
- * what it is, its style's swatches, fonts, tags and download size, and Install, which becomes its progress and Cancel
- * while it runs, or why it failed. Hidden rather than dropped when a search leaves it out, so its picture isn't asked
- * for again when the search is cleared.
- */
-function AvailableRow({ theme, hidden }: { theme: AvailableTheme; hidden: boolean }) {
-  const { entry, release } = theme;
-  const store = catalogueInstalls();
-  const now = useSyncExternalStore(store.subscribe, store.get);
-  const run = now.running.get(entry.id);
-  const failed = now.failed.get(entry.id);
-  const [inspecting, setInspecting] = useState(false);
-  const kit = release.offers.siteKits.find((k) => k.id === release.offers.defaultKit) ?? release.offers.siteKits[0];
-  const shown = availableStyle(theme, kit);
-  // The kit's pages in the style it is named in, in its row and its preview alike.
-  const pages = useMemo(() => (kit ? catalogueKitCovers(release.offers, kit.id, shown) : []), [release, kit, shown]);
-  const variation: ShownVariation | undefined = catalogueVariation(entry.name, release.offers, shown);
-  const contents = offerContents(theme);
-  const statusId = `my-theme-status-${entry.id}`;
-  return (
-    <li className="settings-row my-theme" hidden={hidden} data-theme={entry.id}>
-      <KitCoverCard className="my-theme-shot" pages={pages} fallback={<span className="my-theme-shot" aria-hidden="true" />} />
-      <span className="my-theme-text">
-        <span className="my-theme-head">
-          <span className="settings-row-label">{entry.name}</span>
-          <span className="my-theme-version">{release.version}</span>
-        </span>
-        <span className="field-hint">{entry.description}</span>
-        {contents && <span className="field-hint">{contents}</span>}
-        {variation && variation.swatches.length > 0 && (
-          <span className="kit-variation my-theme-style">
-            <span className="kit-swatches" aria-hidden="true">
-              {variation.swatches.map((c, i) => (
-                <i key={i} style={{ background: c }} />
-              ))}
-            </span>
-            <span className="kit-variation-name">{variation.name} style</span>
-          </span>
-        )}
-        <Facts className="field-hint my-theme-facts">
-          {`${formatBytes(release.size)} download`}
-          {release.offers.fonts.length ? `Fonts: ${release.offers.fonts.join(', ')}` : ''}
-          {entry.tags.length ? `Tags: ${entry.tags.join(', ')}` : ''}
-        </Facts>
-        {run ? (
-          <span className="my-theme-progress" id={statusId} role="status">
-            {run.progress?.phase === 'downloading' && run.progress.total > 0 && !run.canceling ? (
-              <progress max={run.progress.total} value={Math.min(run.progress.received, run.progress.total)} aria-hidden="true" />
-            ) : (
-              <Spinner decorative />
-            )}
-            <span>{installProgressText(run.progress, run.canceling, run.update)}</span>
-          </span>
-        ) : failed ? (
-          <span className="my-theme-failed">
-            <span className="field-error" id={statusId} role="alert">
-              {failed.message}
-            </span>
-            <button type="button" className="btn btn-sm" onClick={() => store.dismiss(entry.id)}>
-              Dismiss
-            </button>
-          </span>
-        ) : null}
-      </span>
-      {pages.length > 0 && kit && (
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-haspopup="dialog"
-          aria-label={`Preview pages of ${entry.name}’s ${kit.name} site kit`}
-          onClick={() => setInspecting(true)}
-        >
-          Preview pages
-        </button>
-      )}
-      {run ? (
-        // Until the release goes in place, installing included: a Cancel that comes later finds it installed.
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={`Cancel ${run.update ? 'updating' : 'installing'} ${entry.name}`}
-          aria-describedby={statusId}
-          disabled={run.canceling}
-          onClick={() => void store.cancel(entry.id)}
-        >
-          Cancel
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={`${failed ? 'Try again to install' : 'Install'} ${entry.name} ${release.version}, a ${formatBytes(release.size)} download`}
-          onClick={() => void installFromCatalogue(theme)}
-        >
-          <Download aria-hidden="true" />
-          {failed ? 'Try again' : 'Install'}
-        </button>
-      )}
-      {inspecting && kit && (
-        <KitCoverDialog
-          name={kit.name}
-          subtitle={`A site kit of the ${entry.name} theme`}
-          pages={pages}
-          variation={variation}
-          onClose={() => setInspecting(false)}
-        />
-      )}
-    </li>
-  );
-}
-
-/**
- * An install asked for here whose theme the catalogue no longer lists (it expired, or SiteOrigin withdrew the release
- * meanwhile): its progress and Cancel, or why it failed, stay in reach.
- */
-function OrphanInstall({ theme }: { theme: string }) {
-  const store = catalogueInstalls();
-  const now = useSyncExternalStore(store.subscribe, store.get);
-  const run = now.running.get(theme);
-  const failed = now.failed.get(theme);
-  if (run)
-    return (
-      <li className="settings-row my-theme-orphan">
-        <Spinner decorative />
-        <span className="grow" role="status">
-          {run.update ? `${run.name} is being updated to ${run.version}.` : `${run.name} ${run.version} is being installed.`}{' '}
-          {installProgressText(run.progress, run.canceling, run.update)}
-        </span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={`Cancel ${run.update ? 'updating' : 'installing'} ${run.name}`}
-          disabled={run.canceling}
-          onClick={() => void store.cancel(theme)}
-        >
-          Cancel
-        </button>
-      </li>
-    );
-  if (!failed) return null;
-  return (
-    <li className="settings-row my-theme-orphan">
-      <span className="grow field-error" role="alert">
-        {failed.message}
-      </span>
-      <button type="button" className="btn btn-sm" onClick={() => store.dismiss(theme)}>
-        Dismiss
-      </button>
-    </li>
-  );
-}
-
-/**
- * The themes the theme catalog offers that aren't installed (#4989), with a search and tag filters worked out here,
- * and what to say when the catalog isn't fresh: a saved copy's themes are shown and can be installed, while an expired
- * or unavailable catalog offers none. The installed themes work as usual whatever it says.
- */
-function AvailableThemes({
-  installed,
-  view,
-  checking,
-  retry
-}: {
-  installed: ReadonlySet<string>;
-  view: ThemeCatalogueView | null;
-  checking: boolean;
-  retry: () => void;
-}) {
-  const store = catalogueInstalls();
-  const installing = useSyncExternalStore(store.subscribe, store.get);
-  const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
-  const themes = useMemo(() => availableThemes(view, installed), [view, installed]);
-  const tags = useMemo(() => catalogueTags(themes), [themes]);
-  // A chosen tag no theme on offer carries any longer (its theme was installed) filters nothing.
-  const active = useMemo(() => new Set([...chosen].filter((t) => tags.includes(t))), [chosen, tags]);
-  const shown = useMemo(() => matchingThemes(themes, query, active), [themes, query, active]);
+function UpdatesNotice({ view, checking, retry }: { view: ThemeCatalogueView | null; checking: boolean; retry: () => void }) {
   const notice = catalogueNotice(view);
-  const listed = new Set(themes.map((t) => t.entry.id));
-  // Installs whose theme left the list without being installed: shown apart, so Cancel and the reason stay in reach. An
-  // update's is its installed row's to show (#4997).
-  const orphans = [...new Set([...installing.running.keys(), ...installing.failed.keys()])].filter(
-    (id) => !listed.has(id) && !installed.has(id)
-  );
-  const toggle = (tag: string) =>
-    setChosen((was) => {
-      const next = new Set([...was].filter((t) => tags.includes(t)));
-      if (next.has(tag)) next.delete(tag);
-      else next.add(tag);
-      return next;
-    });
-  const filtering = query.trim() !== '' || active.size > 0;
-  // A row with an install under way, or one that failed, stays in sight whatever the search.
-  const kept = (id: string) => shown.has(id) || installing.running.has(id) || installing.failed.has(id);
-  const inSight = themes.filter((t) => kept(t.entry.id)).length;
-  // A chosen tag no theme carries any longer is let go of, so it never comes back chosen with a theme removed later.
-  useEffect(() => {
-    setChosen((was) => {
-      const kept = [...was].filter((t) => tags.includes(t));
-      return kept.length === was.size ? was : new Set(kept);
-    });
-  }, [tags]);
+  if (!notice || notice.kind === 'reading') return null;
   return (
-    <section aria-labelledby="my-themes-available">
-      <h3 className="settings-group-title" id="my-themes-available">
-        Available themes
-      </h3>
-      {notice?.kind === 'reading' ? (
-        <p className="my-themes-reading" role="status">
-          <Spinner decorative /> Reading the theme catalog…
-        </p>
-      ) : notice ? (
-        <div
-          className={`scope-note my-themes-notice${notice.kind === 'offline' ? ' instance' : ' site'}`}
-          role="status"
-          data-catalog={notice.kind}
-        >
-          <span className={`badge${notice.kind === 'offline' ? '' : ' amber'}`}>{notice.label}</span>
-          <span className="grow">
-            {notice.message} {notice.reason && <span className="muted">{notice.reason}</span>} Your installed themes work as usual.
-          </span>
-          {notice.canRetry && (
-            <button type="button" className="btn btn-sm" onClick={retry} disabled={checking}>
-              <RefreshCw aria-hidden="true" />
-              {checking ? 'Checking…' : 'Try again'}
-            </button>
-          )}
-        </div>
-      ) : null}
-      {themes.length > 0 && (
-        <div className="my-themes-filters">
-          <div className={`search my-themes-search${query ? ' has-query' : ''}`}>
-            <Search aria-hidden="true" />
-            <input
-              className="input"
-              type="search"
-              placeholder="Search available themes"
-              aria-label="Search available themes"
-              aria-controls="my-themes-available-list"
-              value={query}
-              spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <Tooltip label="Clear">
-                <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
-                  <X />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-          {tags.length > 0 && (
-            <div className="my-themes-tags" role="group" aria-label="Show themes tagged">
-              {tags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="btn btn-sm my-themes-tag"
-                  aria-pressed={active.has(tag)}
-                  aria-controls="my-themes-available-list"
-                  onClick={() => toggle(tag)}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+    <div
+      className={`scope-note my-themes-notice${notice.kind === 'offline' ? ' instance' : ' site'}`}
+      role="status"
+      data-catalog={notice.kind}
+    >
+      <span className={`badge${notice.kind === 'offline' ? '' : ' amber'}`}>{notice.label}</span>
+      <span className="grow">
+        {notice.message} {notice.reason && <span className="muted">{notice.reason}</span>} Your installed themes work as usual.
+      </span>
+      {notice.canRetry && (
+        <button type="button" className="btn btn-sm" onClick={retry} disabled={checking}>
+          <RefreshCw aria-hidden="true" />
+          {checking ? 'Checking…' : 'Try again'}
+        </button>
       )}
-      {(themes.length > 0 || orphans.length > 0) && (
-        <div className="settings-group">
-          <ul className="my-theme-list" id="my-themes-available-list" aria-label="Available themes">
-            {orphans.map((id) => (
-              <OrphanInstall key={id} theme={id} />
-            ))}
-            {themes.map((t) => (
-              // A row with an install under way, or one that failed, stays in sight whatever the search, so Cancel and
-              // the reason stay in reach.
-              <AvailableRow key={t.entry.id} theme={t} hidden={!kept(t.entry.id)} />
-            ))}
-          </ul>
-          {themes.length > 0 && shown.size === 0 && (
-            <div className="my-themes-none">
-              <span>
-                No available themes match{query.trim() ? ` “${query.trim()}”` : ''}
-                {active.size ? ` with the tags you chose` : ''}.
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setQuery('');
-                  setChosen(new Set());
-                }}
-              >
-                Show all
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {!notice && themes.length === 0 && orphans.length === 0 && <p className="note">Every theme the theme catalog offers is installed.</p>}
-      {/* Always there, and changed only when the count does, so a screen reader hears each new count once, not each key. */}
-      <p className="sr-only" role="status">
-        {filtering ? `${count(inSight, 'theme') ?? 'No themes'} shown.` : ''}
-      </p>
-    </section>
+    </div>
   );
 }
 
-export function MyThemes() {
+/**
+ * Settings → Themes. `onBrowse` closes App settings for the Themes view (#5148), where the themes the theme catalog
+ * offers are found and installed: a guest in another computer's live session too, which installs them there as it did
+ * here, and starts a site from one once it has left.
+ */
+export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
   // Drawn again whenever the themes are loaded again: installed, removed or reloaded.
   const packs = useStore((s) => s.packs);
   const devDirs = packs.devDirs;
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  // Every theme loaded, a development fixture this build doesn't show included: none of them is on offer to install.
+  // Every theme loaded, a development fixture this build doesn't show included.
   const loaded = useMemo(() => listThemes(), [packs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const installedIds = useMemo(() => new Set(loaded.map((t) => t.id)), [loaded]);
   // A development fixture is shown in a development build, and wherever a development folder brought it (#3781).
   const themes = loaded.filter((t) => !t.devOnly || dev || t.source === 'dev');
-  // One read of the catalog for both lists: the installed themes' updates (#4997) and the themes on offer (#4989).
+  // The installed themes' updates and withdrawals (#4997), from the theme catalog.
   const { view, checking, retry } = useThemeCatalogue();
   // The open project holds its theme's release, unless it is open read-only for want of it, when installing the release
   // it needs is how it is repaired (#4993): the main process refuses an update it holds, and says so here first.
@@ -722,6 +407,7 @@ export function MyThemes() {
         <h3 className="settings-group-title" id="my-themes-installed">
           Installed themes
         </h3>
+        {themes.length > 0 && <UpdatesNotice view={view} checking={checking} retry={retry} />}
         <div className="settings-group">
           <ul className="my-theme-list">
             {themes.map((t) => (
@@ -736,11 +422,25 @@ export function MyThemes() {
             ))}
           </ul>
           {themes.length === 0 && (
-            <p className="settings-row field-hint my-themes-none">
-              No themes are installed yet. A project is made with a theme: download one the theme catalog offers, or install one from a
+            <p className="settings-row field-hint">
+              No themes are installed yet. A project is made with a theme: browse the themes the theme catalog offers, or install one from a
               theme file.
             </p>
           )}
+          <div className="settings-row settings-row-inline">
+            <div className="settings-row-text">
+              <div className="settings-row-label" id="my-themes-browse-label">
+                Find more themes
+              </div>
+              <div className="field-hint" id="my-themes-browse-note">
+                Browse every design in the theme catalog, and install its themes.
+              </div>
+            </div>
+            <button type="button" className="btn" aria-describedby="my-themes-browse-note" onClick={onBrowse}>
+              <LayoutTemplate aria-hidden="true" />
+              Browse themes
+            </button>
+          </div>
           <div className="settings-row settings-row-inline">
             <div className="settings-row-text">
               <div className="settings-row-label" id="my-themes-install-label">
@@ -767,7 +467,6 @@ export function MyThemes() {
           Use any installed theme’s patterns and layouts in any project. To move a site to a different theme, use Redesign in the project.
         </p>
       </section>
-      <AvailableThemes installed={installedIds} view={view} checking={checking} retry={retry} />
       {devDirs.length > 0 && <DevThemes dirs={devDirs} />}
     </div>
   );

@@ -74,6 +74,21 @@
     background: var(--panel);
     border-top: 1px solid var(--border);
   }
+  /* An install of the previewed theme on its own (#5148): how far it has got, or why it failed, before the actions. */
+  .themes-foot-status {
+    display: flex;
+    align-items: center;
+    flex: 1 1 240px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- Installs no row in sight shows, over the gallery (#5148) ---------- */
+  .themes-installs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
 
   /* ---------- Themes with no site kit, under the gallery ---------- */
   .themes-kitless {

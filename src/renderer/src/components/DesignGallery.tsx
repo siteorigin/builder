@@ -498,7 +498,8 @@ export function DesignPreview({
   starterThemes,
   onTheme,
   headingRef,
-  blocked
+  blocked,
+  installable
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -512,6 +513,8 @@ export function DesignPreview({
   headingRef: RefObject<HTMLHeadingElement | null>;
   /** Said in place of when its theme is downloaded, while it can't be (DownloadBlocked, #5137). */
   blocked?: ReactNode;
+  /** Its theme, when one the catalogue offers, can be installed on its own as well (the Themes view, #5148). */
+  installable?: boolean;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
   const blank = starter === 'blank';
@@ -551,7 +554,9 @@ export function DesignPreview({
         {theme.download &&
           (blocked ?? (
             <p className="np-preview-download">
-              The {theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.
+              {installable
+                ? `The ${theme.name} theme is downloaded when you create your site, or install it now to use its patterns and layouts in any project.`
+                : `The ${theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.`}
             </p>
           ))}
       </div>

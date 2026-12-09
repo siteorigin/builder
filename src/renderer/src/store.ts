@@ -981,6 +981,8 @@ export interface State {
   joinOpen: boolean;
   /** The Themes view is open (#5145): every design to browse, over Welcome or the open project (ThemesView.tsx). */
   themesOpen: boolean;
+  /** What the Themes view returns focus to when it closes, when what opened it went as it opened (Settings, #5148). */
+  themesOpener: HTMLElement | null;
   /** The newest notice there was when a draft last began: no "saved" notice up to it is kept on screen. */
   savedRetired: number;
   /** Definition editing mode: the project-owned definition being edited, and in Component Studio how it is shown. */
@@ -1352,6 +1354,7 @@ const live = create<State>((set) => ({
   hostThemeInstall: null,
   joinOpen: false,
   themesOpen: false,
+  themesOpener: null,
   savedRetired: 0,
   definitionMode: null,
   templateMode: null,

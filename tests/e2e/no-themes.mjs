@@ -1,5 +1,6 @@
 // Running with no theme installed (#5060): a fresh install has none. The app starts on Welcome with its own first-run
-// picture and nothing reported as damage, App settings opens on every tab, and New project says a theme is needed and
+// picture and nothing reported as damage, App settings opens on every tab, its Themes tab sends a person to the Themes
+// view for the theme catalog's themes (#5148), and New project says a theme is needed and
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
@@ -50,8 +51,32 @@ for (const tab of tabs) {
 await settings.getByRole('tab', { name: 'Themes' }).click();
 await settings.getByText('No themes are installed yet.', { exact: false }).waitFor();
 assert.equal(await settings.getByText('Comes with SiteOrigin Builder').count(), 0, 'no theme is said to come with the app');
-await win.keyboard.press('Escape');
+assert.equal(await settings.getByText('Available themes').count(), 0, 'the theme catalog’s themes are not listed in Settings');
+
+step('Browse themes closes App settings for the Themes view, and closing that returns to where Settings was opened');
+await settings.getByRole('button', { name: 'Browse themes' }).click();
 await settings.waitFor({ state: 'detached' });
+const themesView = win.getByRole('dialog', { name: 'Themes' });
+await themesView.waitFor();
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    'Search designs',
+    'the view starts on its search'
+  )
+);
+await win.keyboard.press('Escape');
+await themesView.waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.equal(
+    await win
+      .locator('.welcome-foot')
+      .getByRole('button', { name: 'App settings' })
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'focus is back on App settings'
+  )
+);
 
 step('New project says a theme is needed, and installs the first one from a file');
 const dialog = win.getByRole('dialog', { name: 'New project' });

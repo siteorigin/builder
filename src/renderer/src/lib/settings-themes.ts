@@ -1,16 +1,15 @@
 /**
  * What App settings › Themes shows (#4989), apart from the panel that draws it (panels/MyThemes.tsx), so it imports
  * nothing of React or the editor's store:
- * - the themes the theme catalogue offers that aren't installed, each with the release Install downloads;
  * - an installed theme's update, and whether the catalogue withdrew the release installed (#4997);
- * - which of them a search and the chosen tags find, worked out here as a person types, so no keystroke asks anything;
- * - what to say about the catalogue when it isn't fresh, and about an install under way;
+ * - what the catalogue's state means for those updates when it isn't fresh;
+ * - what to say about an install under way, here and in the Themes view, where the themes the catalogue offers are found
+ *   and installed since #5148;
  * - where each installed theme came from.
  */
 import { packRevocation, type RevokedRelease } from '@catalogue/catalogue-index';
 import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import {
-  searchThemeCatalogue,
   type ThemeCatalogueEntry,
   type ThemeCatalogueRelease,
   type ThemeCatalogueView,
@@ -19,24 +18,10 @@ import {
 import { formatBytes } from './storage';
 import { dayAndTime, lowerDay } from './when';
 
-/** A theme the catalogue offers that isn't installed, with the release Install downloads: its newest. */
+/** A theme the catalogue offers, with the release an install or update downloads: its newest. */
 export interface AvailableTheme {
   entry: ThemeCatalogueEntry;
   release: ThemeCatalogueRelease;
-}
-
-/**
- * The themes on offer: those of a fresh catalogue or a saved copy (stale), in its order, leaving out every theme whose
- * ID is installed now. `installed` is the editor's loaded themes, which `packs:changed` replaces the moment one is
- * installed or removed, so a theme moves between the lists then, whatever the catalogue last said of it. An expired or
- * unavailable catalogue offers none.
- */
-export function availableThemes(view: ThemeCatalogueView | null, installed: ReadonlySet<string>): AvailableTheme[] {
-  if (!view || (view.state !== 'fresh' && view.state !== 'stale')) return [];
-  return view.themes.flatMap((entry) => {
-    const release = entry.releases[0];
-    return release && !installed.has(entry.id) ? [{ entry, release }] : [];
-  });
 }
 
 /**
@@ -75,31 +60,13 @@ export function installedThemeNews(
   return revoked || update ? { revoked, update, checked } : null;
 }
 
-/** Every tag the themes on offer carry, once each, in alphabetical order: the tag filter's choices. */
-export function catalogueTags(themes: readonly AvailableTheme[]): string[] {
-  const tags = new Set(themes.flatMap((t) => t.entry.tags));
-  return [...tags].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
-}
-
 /**
- * The IDs of the themes a search finds: each word of `query` in the theme's name, a tag or its description
- * (searchThemeCatalogue), and every chosen tag among its tags. No query and no tag find them all.
- */
-export function matchingThemes(themes: readonly AvailableTheme[], query: string, tags: ReadonlySet<string>): Set<string> {
-  const found = searchThemeCatalogue(
-    themes.map((t) => t.entry),
-    query
-  );
-  return new Set(found.filter((e) => [...tags].every((tag) => e.tags.includes(tag))).map((e) => e.id));
-}
-
-/**
- * What the panel says about the catalogue, or null while it is fresh:
- * - `reading`: it hasn't answered yet;
- * - `offline`: a saved copy is shown (stale), because the catalogue couldn't be checked (offline, mostly) or hasn't been
- *   yet; its themes can still be installed once the download can reach them;
- * - `expired`: the newest copy is past its expiry, so nothing is offered from it;
- * - `unavailable`: there is no catalogue to show, and why (it can't be reached, or this launch has none).
+ * What Settings says about the catalogue's updates for the installed themes, or null while it is fresh:
+ * - `reading`: it hasn't answered yet (Settings says nothing then);
+ * - `offline`: a saved copy (stale) is what the updates shown come from, because the catalogue couldn't be checked
+ *   (offline, mostly) or hasn't been yet;
+ * - `expired`: the newest copy is past its expiry, so no update is offered from it;
+ * - `unavailable`: there is no catalogue to check, and why (it can't be reached, or this launch has none).
  * `canRetry` is whether Try again can fetch it.
  */
 export type CatalogueNotice =
@@ -117,7 +84,7 @@ export function catalogueNotice(view: ThemeCatalogueView | null, now: Date = new
         kind: 'offline',
         // Always true, offline or not: the reason beside it says why the copy wasn't checked.
         label: 'Saved copy',
-        message: `Showing the themes the theme catalog listed when it was last checked, ${lowerDay(dayAndTime(view.checkedAt, now))}.`,
+        message: `The updates shown are from the theme catalog as it was last checked, ${lowerDay(dayAndTime(view.checkedAt, now))}.`,
         reason: view.reason,
         canRetry
       };
@@ -125,7 +92,7 @@ export function catalogueNotice(view: ThemeCatalogueView | null, now: Date = new
       return {
         kind: 'expired',
         label: 'Expired',
-        message: 'No themes can be installed from the theme catalog until a current copy is fetched.',
+        message: 'Updates can’t be checked for until a current copy of the theme catalog is fetched.',
         reason: view.reason,
         canRetry
       };
@@ -133,7 +100,7 @@ export function catalogueNotice(view: ThemeCatalogueView | null, now: Date = new
       return {
         kind: 'unavailable',
         label: 'Unavailable',
-        message: 'The theme catalog can’t be reached, so no other themes can be shown.',
+        message: 'The theme catalog can’t be reached, so updates can’t be checked for.',
         reason: view.reason,
         canRetry
       };
