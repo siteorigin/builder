@@ -371,8 +371,12 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
   // Where linked words lead is each placement's too, as a button's destination is, whatever the words read.
   for (const n of Object.values(defTree.nodes)) {
     if (n.kind !== 'text' || n.rich || n.link === undefined || n.link === null || isBinding(n.link)) continue;
-    const words =
-      isBinding(n.text) && '$prop' in n.text ? n.text.$prop : typeof n.tag === 'string' && /^h\d$/.test(n.tag) ? 'heading' : 'text';
+    // Words that go nowhere stay plain words.
+    if ((n.link as { type?: unknown }).type === 'none') {
+      delete n.link;
+      continue;
+    }
+    const words = typeof n.tag === 'string' && /^h\d$/.test(n.tag) ? 'heading' : 'text';
     const key = propName(`${words}Link`);
     properties[key] = { type: 'link', label: `${titleCase(words)} link`, default: clone(n.link) };
     n.link = { $prop: key };
