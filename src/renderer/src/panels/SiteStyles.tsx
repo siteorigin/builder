@@ -33,6 +33,7 @@ import { recordedVariation } from '@shared/style-variation';
 import { requestRedesign } from '../lib/redesign';
 import { useProjectThemes } from '../lib/project-themes';
 import {
+  downloadBlockedText,
   installCatalogueChoice,
   type CatalogueInstallRun,
   type CatalogueProjectApi,
@@ -1517,7 +1518,7 @@ function ThemeChooser({
   const packs = useStore((s) => s.packs);
   const opening = snap?.workspaceKey ?? '';
   const revision = snap?.revision ?? 0;
-  const { themes: catalogue, retry } = useProjectThemes();
+  const { themes: catalogue, checking: catalogueChecking, retry } = useProjectThemes();
   const [picked, setPicked] = useState(theme.id);
   // Its default kit's pages, previewed in a dialog of their own (#4990).
   const [inspecting, setInspecting] = useState(false);
@@ -1530,6 +1531,8 @@ function ThemeChooser({
   const [downloadProblem, setDownloadProblem] = useState<{ name: string; message: string } | null>(null);
   // The download as its callbacks last left it, read by those that run outside a render.
   const downloading = useRef<ThemeDownload | null>(null);
+  // Try again pressed on a theme that couldn't be downloaded.
+  const retried = useRef(false);
   const putDownload = (d: ThemeDownload | null) => {
     downloading.current = d;
     setDownload(d);
@@ -1611,7 +1614,7 @@ function ThemeChooser({
   };
 
   const startDownload = (choice: Extract<ProjectThemeChoice, { kind: 'available' }>) => {
-    if (downloading.current) return;
+    if (downloading.current || !catalogue?.canDownload) return;
     setDownloadProblem(null);
     const run = installCatalogueChoice(api as unknown as CatalogueProjectApi, choice, {
       onProgress: (progress) => setDownload((d) => (d && d.run === run ? { ...d, progress } : d))
@@ -1681,6 +1684,19 @@ function ThemeChooser({
   const thisDownload = download?.id === option.id ? download : null;
   const verdict = checked?.verdict ?? null;
   const notice = catalogue?.notice;
+  // A theme to download from a saved copy of the catalogue (#5137): it can be looked at, and says a download needs a
+  // connection, with Try again, in place of the list's own notice. One already downloading goes on as it was.
+  const downloadBlocked = option.action === 'download' && !catalogue?.canDownload && !thisDownload;
+  const canRetry = !!notice && notice.kind !== 'online' && notice.canRetry;
+  // The check Try again asked for has ended. When it found the catalogue, its button went: focus, left nowhere, goes to
+  // the theme picked, never to Download, which a held key would press.
+  useEffect(() => {
+    if (!retried.current || catalogueChecking) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (downloadBlocked || (at && at !== document.body)) return;
+    document.querySelector<HTMLInputElement>(`input[name="${CSS.escape(`${uid}-theme`)}"]:checked`)?.focus();
+  }, [downloadBlocked, catalogueChecking, uid]);
   const chip = (o: ThemePickerOption) =>
     o.action === 'current'
       ? 'Current'
@@ -1708,7 +1724,9 @@ function ThemeChooser({
             : `Checking whether this site can switch to ${option.name}…`
         : option.action === 'redesign'
           ? `${redesignWhy} starts a new project from one of its site kits, with your site details, collections and pictures. This project and its pages stay as they are.`
-          : `${option.name} isn’t installed. Download it, then switch to it if this site can, or create a redesigned copy from it. This project stays as it is until you choose.`;
+          : downloadBlocked
+            ? `${option.name} isn’t installed. ${downloadBlockedText(option.name, canRetry)}`
+            : `${option.name} isn’t installed. Download it, then switch to it if this site can, or create a redesigned copy from it. This project stays as it is until you choose.`;
 
   return (
     <>
@@ -1737,14 +1755,15 @@ function ThemeChooser({
           );
         })}
       </fieldset>
-      {/* Where the rest of the themes are: being looked for, or online while the catalogue can't be reached. */}
-      {(!catalogue || notice?.kind === 'checking') && (
+      {/* Where the rest of the themes are: being read, a saved copy's, or online while the catalogue can't be reached. A
+          check under way says nothing: its answer updates the list in place (#5137). */}
+      {!catalogue && (
         <p className="ss-theme-more" role="status">
-          <Spinner decorative /> Checking for more themes online.
+          <Spinner decorative /> Loading themes…
         </p>
       )}
-      {notice && (notice.kind === 'offline' || notice.kind === 'no-theme') && (
-        <p className="ss-theme-more" role="status">
+      {notice && notice.kind !== 'online' && !downloadBlocked && (
+        <p className="ss-theme-more" role="status" data-notice={notice.kind}>
           <span>{notice.message}</span>
           {notice.canRetry && (
             <button type="button" className="link-btn" disabled={notice.checking} onClick={retry}>
@@ -1822,6 +1841,25 @@ function ThemeChooser({
             </button>
           </>
         )}
+        {downloadBlocked && canRetry && (
+          <>
+            {' '}
+            {/* Still focusable while it checks, so the key pressed on it keeps its place while the answer comes. */}
+            <button
+              type="button"
+              className="link-btn"
+              data-theme-retry=""
+              aria-disabled={catalogueChecking || undefined}
+              onClick={() => {
+                if (catalogueChecking) return;
+                retried.current = true;
+                retry();
+              }}
+            >
+              {catalogueChecking ? 'Checking…' : 'Try again'}
+            </button>
+          </>
+        )}
       </p>
       {option.refusal && (
         <Disclosure className="ss-packs-fold" summary="Why it can’t switch in place">
@@ -1872,7 +1910,7 @@ function ThemeChooser({
             className="btn btn-sm btn-primary"
             data-theme-download={option.id}
             aria-describedby={`${uid}-what`}
-            disabled={!!download || notice?.kind !== 'online'}
+            disabled={!!download || !catalogue?.canDownload}
             onClick={() => offered && startDownload(offered)}
           >
             {thisDownload ? `Downloading ${option.name}…` : `Download ${option.name}`}

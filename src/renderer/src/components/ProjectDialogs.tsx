@@ -51,7 +51,7 @@ import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { DisclosureMark } from './Disclosure';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
 import { importOnceOpen } from '../lib/wordpress-start-pending';
-import { createFromCatalogue, type CatalogueProjectRun } from '../lib/catalogue-project';
+import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { useProjectThemes } from '../lib/project-themes';
 import { formatBytes } from '../lib/storage';
 import {
@@ -64,7 +64,15 @@ import {
   type Design,
   type DesignTheme
 } from '../lib/design-gallery';
-import { DesignGallery, DesignPicture, DesignPreview, DesignSummary, type DesignPick, type DrawStarter } from './NewProjectGallery';
+import {
+  DesignGallery,
+  DesignPicture,
+  DesignPreview,
+  DesignSummary,
+  DownloadBlocked,
+  type DesignPick,
+  type DrawStarter
+} from './NewProjectGallery';
 import './ProjectDialogs.css';
 
 /*
@@ -1395,7 +1403,7 @@ function NewProjectForm({
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
-  const { themes: offered, retry } = useProjectThemes();
+  const { themes: offered, checking: catalogueChecking, retry } = useProjectThemes();
   const packs = useStore((s) => s.packs);
   // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
@@ -1444,13 +1452,11 @@ function NewProjectForm({
   const pickedNow = picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
   const starterOk = (t: DesignTheme | null, starter: StarterId) =>
     !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
-  // While the catalogue is checked again, a theme it offers is held back until it answers: the design stays on show, and
-  // Create waits.
-  const held = useRef<DesignTheme | null>(null);
-  if (pickedNow && picked && starterOk(pickedNow, picked.starter)) held.current = pickedNow;
-  const checking = offered?.notice.kind === 'checking';
-  const pickedTheme =
-    picked && starterOk(pickedNow, picked.starter) ? pickedNow : checking && held.current?.id === picked?.themeId ? held.current : null;
+  const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
+  // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
+  // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
+  const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
+  const downloadBlocked = download && !offered?.canDownload;
   const [lost, setLost] = useState(false);
   // The design's style variation; the kit's own until one is chosen.
   const [variation, setVariation] = useState('');
@@ -1474,6 +1480,8 @@ function NewProjectForm({
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  // Try again pressed on a design that couldn't be downloaded: once it can, focus goes to what it was holding back.
+  const retried = useRef(false);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
   const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
   // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
@@ -1515,11 +1523,20 @@ function NewProjectForm({
   // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
   // saying so, with the name and folder kept.
   useEffect(() => {
-    if (!picked || view === 'gallery' || stage || !offered || checking) return;
+    if (!picked || view === 'gallery' || stage || !offered) return;
     if (pickedTheme) return;
     setView('gallery');
     setLost(true);
-  }, [picked, pickedTheme, view, stage, offered, checking]);
+  }, [picked, pickedTheme, view, stage, offered]);
+  // The check Try again asked for has ended. When it found the catalogue, the note and its button went: focus, left
+  // nowhere, goes to where the step starts, never to an action a held key would press.
+  useEffect(() => {
+    if (!retried.current || catalogueChecking) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (downloadBlocked || (at && at !== document.body)) return;
+    (view === 'preview' ? headingRef : view === 'name' ? nameRef : null)?.current?.focus();
+  }, [downloadBlocked, catalogueChecking, view]);
   const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
   const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
   const lastStep = stage?.step === 'project' && (stage.progress.step === 'preview' || stage.progress.step === 'done');
@@ -1607,9 +1624,9 @@ function NewProjectForm({
     !!picked &&
     !!pickedNow &&
     starterOk(pickedNow, picked.starter) &&
+    !downloadBlocked &&
     !(shown?.about === 'name' && shown.target === target) &&
     !(shown === liveProblem && liveProblem?.about === 'location');
-  const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
   // The theme this attempt downloads first, named as Create was pressed: once installed it is no longer one to download.
   const steps: Array<{ id: string; label: string }> = [
     ...(fetching ? [{ id: 'theme', label: `Downloading the ${fetching} theme` }] : []),
@@ -1618,11 +1635,14 @@ function NewProjectForm({
   const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
   const detail = stage?.step === 'theme' ? installDetail(stage.install) : stage?.progress.detail;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
+  // A design that can't be downloaded now is said as it comes, on the step it came on.
+  const blockedSaid =
+    downloadBlocked && pickedTheme && offered && view !== 'gallery'
+      ? downloadBlockedText(pickedTheme.name, offered.notice.kind !== 'online' && offered.notice.canRetry)
+      : '';
   const announce =
     !stage || !inProgress
-      ? problem?.about === 'canceled'
-        ? problem.text
-        : ''
+      ? blockedSaid || (problem?.about === 'canceled' ? problem.text : '')
       : cancelling && !lastStep
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
@@ -1893,6 +1913,17 @@ function NewProjectForm({
     );
   }
 
+  const blockedNote =
+    downloadBlocked && pickedTheme && offered ? (
+      <DownloadBlocked
+        theme={pickedTheme.name}
+        notice={offered.notice}
+        onRetry={() => {
+          retried.current = true;
+          retry();
+        }}
+      />
+    ) : undefined;
   const title = redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project';
   const startsFrom = (
     <>
@@ -1981,7 +2012,11 @@ function NewProjectForm({
             <button className="btn" onClick={backToGallery}>
               Back to designs
             </button>
-            <button className="btn btn-primary" disabled={!starterOk(pickedNow, picked.starter)} onClick={() => setView('name')}>
+            <button
+              className="btn btn-primary"
+              disabled={!starterOk(pickedNow, picked.starter) || downloadBlocked}
+              onClick={() => setView('name')}
+            >
               Use this design
             </button>
           </>
@@ -2004,6 +2039,7 @@ function NewProjectForm({
             }}
             draw={drawStarter}
             headingRef={headingRef}
+            blocked={blockedNote}
           />
         </div>
       </Modal>
@@ -2104,12 +2140,13 @@ function NewProjectForm({
             />
           </Field>
           {shown && shown.about !== 'location' && error}
-          {download && (
-            <p className="np-download-note">
-              <CloudDownload aria-hidden="true" />
-              <span>Creating your site first downloads the {pickedTheme.name} theme.</span>
-            </p>
-          )}
+          {blockedNote ??
+            (download && (
+              <p className="np-download-note">
+                <CloudDownload aria-hidden="true" />
+                <span>Creating your site first downloads the {pickedTheme.name} theme.</span>
+              </p>
+            ))}
           <div className="np-options">
             <button
               type="button"

@@ -5,8 +5,8 @@
  * shows, and whose Cancel stops whichever step is under way. A theme already installed is made from at once, with no
  * network. A redesign (Site styles) is the same flow, from the project open when it was asked for.
  *
- * What a picker offers comes from projectThemeChoices: the themes installed, and while the catalogue is fresh, those it
- * offers, with what to say when it can't be reached.
+ * What a picker offers comes from projectThemeChoices: the themes installed, and those of the last index the app verified
+ * (fresh or a saved copy), with whether one of them can be downloaded now and what to say when it can't (#5137).
  *
  * No React and no store: the caller passes the API, so a test drives it. useProjectThemes (project-themes.ts) is the
  * pickers' hook over it.
@@ -29,71 +29,104 @@ export type ProjectThemeChoice =
 
 /**
  * What a picker says about the themes it offers:
- * - `online`: the catalogue is fresh, and every theme it offers can be chosen;
- * - `checking`: the catalogue was fresh when last checked, and is being checked again (as a picker opens): until it
- *   answers, the installed themes can be chosen, and the rest wait, since the connection may have been lost since;
- * - `offline`: the catalogue can't be used now, so only the installed themes can be chosen, and more are online;
- * - `no-theme`: no theme is installed and the catalogue can't be used now, so one has to be downloaded first (or
- *   installed from a file, which still works).
+ * - `online`: the catalogue is fresh, and every theme it offers can be chosen and downloaded. A check under way (as a
+ *   picker opens) says nothing: its answer updates the list in place.
+ * - `saved`: the catalogue's themes are those of a copy saved earlier (stale), which can't be checked now: they can be
+ *   looked at, and a theme that isn't installed can be downloaded once a check finds the catalogue again;
+ * - `offline`: no index can be used now (expired, or none), so only the installed themes are offered, and more are online;
+ * - `no-theme`: no theme is installed, and none can be downloaded now (a saved copy's are listed all the same), so one
+ *   has to be downloaded first once the catalogue is reached (or installed from a file, which still works).
  * `reason` says why the catalogue can't be used, `canRetry` whether Try again can fetch it, and `checking` whether a
  * check is under way now.
  */
 export type ProjectThemeNotice =
-  | { kind: 'online' }
-  | { kind: 'checking'; message: string }
-  | { kind: 'offline' | 'no-theme'; message: string; reason: string; canRetry: boolean; checking: boolean };
+  { kind: 'online' } | { kind: 'saved' | 'offline' | 'no-theme'; message: string; reason: string; canRetry: boolean; checking: boolean };
 
 export interface ProjectThemeChoices {
   /** The themes installed, in the order they load, then those the catalogue offers, in its order. */
   choices: ProjectThemeChoice[];
+  /**
+   * Whether a theme the catalogue offers can be downloaded now: only from a fresh index, a check under way included. A
+   * saved copy's themes can be looked at, but a download waits for a check to find the catalogue again (Try again).
+   */
+  canDownload: boolean;
   notice: ProjectThemeNotice;
 }
 
-const CHECKING = 'Checking for more themes online.';
 /** Why the catalogue can't be used now, when its view gives no reason of its own. */
 const NOT_CHECKED = 'The theme catalog has not been checked yet.';
 
 /**
  * The themes a project can be made from now. An installed theme is made from as it is installed, its own kits and
- * styles, also when the catalogue has a newer release of it. A theme that isn't installed can be chosen only from a
- * fresh catalogue, with its newest release: a saved copy (stale), an expired one or none means the catalogue can't be
- * reached now, and a download would fail. While it is being checked again (`checking`), a fresh one waits for the answer.
- * Development fixtures make no project, so they are never offered.
+ * styles, also when the catalogue has a newer release of it. A theme that isn't installed is offered, with its newest
+ * release, from the last index the app verified, fresh or a saved copy (stale), and while it is being checked again: a
+ * person can look at anything the app has verified. Only a fresh one lets it be downloaded (`canDownload`). An expired
+ * index offers nothing (its themes may have been withdrawn since), and neither does none at all. Development fixtures
+ * make no project, so they are never offered.
  */
 export function projectThemeChoices(view: ThemeCatalogueView, installed: readonly ThemePack[], checking = false): ProjectThemeChoices {
   const own = installed.filter((t) => !t.devOnly);
   const choices: ProjectThemeChoice[] = own.map((theme) => ({ kind: 'installed', theme }));
-  if (view.state === 'fresh') {
-    if (checking) return { choices, notice: { kind: 'checking', message: CHECKING } };
+  const listed = view.state === 'fresh' || view.state === 'stale';
+  if (listed) {
     const have = new Set(installed.map((t) => t.id));
     for (const entry of view.themes) {
       const release = entry.releases[0];
       if (release && !have.has(entry.id)) choices.push({ kind: 'available', theme: entry, release });
     }
-    return { choices, notice: { kind: 'online' } };
   }
+  if (view.state === 'fresh') return { choices, canDownload: true, notice: { kind: 'online' } };
   const reason = view.reason || NOT_CHECKED;
   const canRetry = view.canCheck;
-  const notice: ProjectThemeNotice = own.length
+  // An expired copy can be out of date with a connection, too (its server may confirm it unchanged): what replaces it is
+  // a current one, which Try again fetches.
+  const expired = view.state === 'expired';
+  const notice: ProjectThemeNotice = !own.length
     ? {
-        kind: 'offline',
-        message: canRetry
-          ? 'More themes are available online. Connect to the internet, then try again to see them.'
-          : 'More themes are available online.',
+        kind: 'no-theme',
+        message: !canRetry
+          ? 'A theme has to be downloaded before you can make a site. Install a theme from a file to start.'
+          : expired
+            ? 'A theme has to be downloaded before you can make a site. The saved theme catalog has expired: try again to fetch a current one, or install a theme from a file.'
+            : 'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.',
         reason,
         canRetry,
         checking
       }
-    : {
-        kind: 'no-theme',
-        message: canRetry
-          ? 'A theme has to be downloaded before you can make a site. Connect to the internet, then try again, or install a theme from a file.'
-          : 'A theme has to be downloaded before you can make a site. Install a theme from a file to start.',
-        reason,
-        canRetry,
-        checking
-      };
-  return { choices, notice };
+    : listed
+      ? {
+          kind: 'saved',
+          message: canRetry
+            ? 'Showing the themes the theme catalog listed when it was last checked. Connect to the internet, then try again to download one.'
+            : 'Showing the themes the theme catalog listed when it was last checked.',
+          reason,
+          canRetry,
+          checking
+        }
+      : {
+          kind: 'offline',
+          message: expired
+            ? canRetry
+              ? 'The saved theme catalog has expired, so only your installed themes are shown. Try again to fetch a current one.'
+              : 'The saved theme catalog has expired, so only your installed themes are shown.'
+            : canRetry
+              ? 'More themes are available online. Connect to the internet, then try again to see them.'
+              : 'More themes are available online.',
+          reason,
+          canRetry,
+          checking
+        };
+  return { choices, canDownload: false, notice };
+}
+
+/**
+ * What to say of a theme that has to be downloaded and can't be now (`canDownload` false): a design chosen from a saved
+ * copy, or one chosen before a check found the catalogue out of reach.
+ */
+export function downloadBlockedText(themeName: string, canRetry: boolean): string {
+  return canRetry
+    ? `Downloading the ${themeName} theme needs a connection. Connect to the internet, then try again.`
+    : `The ${themeName} theme can’t be downloaded in this launch. Install it from a file to use it.`;
 }
 
 /** What the flow makes: the chosen theme, and the project as the dialog asks for it. */

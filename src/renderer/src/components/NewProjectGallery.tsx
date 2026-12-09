@@ -12,7 +12,7 @@ import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
 import type { StarterId } from '@catalogue/starter-options';
-import type { ProjectThemeNotice } from '../lib/catalogue-project';
+import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
 import type { Design, DesignKit, DesignTheme } from '../lib/design-gallery';
 import { useI18n } from '../lib/i18n';
 import { catalogueVariation, hasCovers, installedVariation, KitCoverCard, KitCoverInspector, type ShownVariation } from './KitCoverPreview';
@@ -74,7 +74,7 @@ function ThemeLine({ theme, id }: { theme: DesignTheme; id?: string }) {
   );
 }
 
-/** What the gallery says about the themes it offers: the catalogue being checked, out of reach, or no theme at all. */
+/** What the gallery says about the themes it offers: a saved copy of the catalogue, none in reach, or no theme at all. */
 function GalleryNotice({
   notice,
   onRetry,
@@ -94,22 +94,15 @@ function GalleryNotice({
         <Spinner decorative /> Loading designs…
       </p>
     );
-  // No theme installed yet (#5060), with the catalogue online or being checked: a design's theme downloads when the
-  // site is made, and a theme file is a click away too.
-  if (noneInstalled && (notice.kind === 'online' || notice.kind === 'checking'))
+  // No theme installed yet (#5060), with the catalogue fresh: a design's theme downloads when the site is made, and a
+  // theme file is a click away too. A check under way says nothing: its answer updates the designs in place (#5137).
+  if (noneInstalled && notice.kind === 'online')
     return (
       <div className="scope-note info np-offline" data-notice="none-installed">
         <span className="np-offline-text" role="status">
           <span>
-            {notice.kind === 'checking'
-              ? 'No theme is installed yet. Install a theme from a file, or choose a design once the theme catalog has been checked.'
-              : 'No theme is installed yet. Choose a design to download its theme as your site is made, or install a theme from a file.'}
+            No theme is installed yet. Choose a design to download its theme as your site is made, or install a theme from a file.
           </span>
-          {notice.kind === 'checking' && (
-            <span className="np-offline-reason">
-              <Spinner decorative /> {notice.message}
-            </span>
-          )}
         </span>
         <span className="np-offline-actions">
           <button type="button" className="btn btn-sm" disabled={installing} onClick={onInstallFile}>
@@ -120,12 +113,6 @@ function GalleryNotice({
       </div>
     );
   if (notice.kind === 'online') return null;
-  if (notice.kind === 'checking')
-    return (
-      <p className="np-notice" role="status">
-        <Spinner decorative /> {notice.message}
-      </p>
-    );
   return (
     <div className="scope-note info np-offline" role="status" data-notice={notice.kind}>
       <span className="np-offline-text">
@@ -133,18 +120,48 @@ function GalleryNotice({
         <span className="np-offline-reason">{notice.reason}</span>
       </span>
       <span className="np-offline-actions">
-        {notice.canRetry && (
-          <button type="button" className="btn btn-sm" disabled={notice.checking} onClick={onRetry}>
-            {notice.checking ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
-            {notice.checking ? 'Checking…' : 'Try again'}
-          </button>
-        )}
+        <RetryButton notice={notice} onRetry={onRetry} />
         {notice.kind === 'no-theme' && (
           <button type="button" className="btn btn-sm" disabled={installing} onClick={onInstallFile}>
             <FileArchive aria-hidden="true" />
             Install theme from file…
           </button>
         )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Try again, while the catalogue can be checked: Checking… while a check is under way, still focusable then, so the key
+ * pressed on it keeps its place while the answer comes.
+ */
+function RetryButton({ notice, onRetry }: { notice: ProjectThemeNotice; onRetry: () => void }) {
+  if (notice.kind === 'online' || !notice.canRetry) return null;
+  const checking = notice.checking;
+  return (
+    <button type="button" className="btn btn-sm" aria-disabled={checking || undefined} onClick={() => !checking && onRetry()}>
+      {notice.checking ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
+      {notice.checking ? 'Checking…' : 'Try again'}
+    </button>
+  );
+}
+
+/**
+ * A design whose theme has to be downloaded, and can't be now (#5137): a saved copy of the catalogue, or one found out
+ * of reach since the design was chosen. The design stays on show; this says it needs a connection, with Try again. The
+ * dialog's own status line reads it out as it appears (it may appear under the cursor, as a check answers).
+ */
+export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; notice: ProjectThemeNotice; onRetry: () => void }) {
+  const canRetry = notice.kind !== 'online' && notice.canRetry;
+  return (
+    <div className="scope-note info np-offline np-download-blocked" data-blocked="">
+      <span className="np-offline-text">
+        <span>{downloadBlockedText(theme, canRetry)}</span>
+        {notice.kind !== 'online' && notice.reason && <span className="np-offline-reason">{notice.reason}</span>}
+      </span>
+      <span className="np-offline-actions">
+        <RetryButton notice={notice} onRetry={onRetry} />
       </span>
     </div>
   );
@@ -307,7 +324,7 @@ export function DesignGallery({
             Show all designs
           </button>
         </div>
-      ) : notice && notice.kind !== 'checking' && notice.kind !== 'no-theme' ? (
+      ) : notice && notice.kind !== 'no-theme' ? (
         <p className="np-empty">No site kits are available yet. Start from a blank site instead.</p>
       ) : null}
     </div>
@@ -328,7 +345,8 @@ export function DesignPreview({
   starterThemes,
   onTheme,
   draw,
-  headingRef
+  headingRef,
+  blocked
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -341,6 +359,8 @@ export function DesignPreview({
   onTheme: (themeId: string) => void;
   draw: DrawStarter;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  /** Said in place of when its theme is downloaded, while it can't be (DownloadBlocked, #5137). */
+  blocked?: ReactNode;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
   const blank = starter === 'blank';
@@ -367,11 +387,12 @@ export function DesignPreview({
         </h3>
         <ThemeLine theme={theme} />
         <p className="np-preview-about">{about}</p>
-        {theme.download && (
-          <p className="np-preview-download">
-            The {theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.
-          </p>
-        )}
+        {theme.download &&
+          (blocked ?? (
+            <p className="np-preview-download">
+              The {theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.
+            </p>
+          ))}
       </div>
       <div className="np-preview-body">
         <div className="np-preview-shots">
