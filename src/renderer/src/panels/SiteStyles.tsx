@@ -40,7 +40,7 @@ import {
   type ProjectThemeChoice
 } from '../lib/catalogue-project';
 import { switchVerdict, themePickerOptions, type SwitchVerdict, type ThemePickerOption } from '../lib/theme-picker';
-import { catalogueKitCovers } from '@catalogue/kit-covers';
+import { catalogueKitCovers, withFirstScreens } from '@catalogue/kit-covers';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { installedFonts } from '@catalogue/fonts';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
@@ -1471,7 +1471,8 @@ function catalogueCovers({ theme, release }: Extract<ProjectThemeChoice, { kind:
   const { offers } = release;
   const kit = offers.siteKits.find((k) => k.id === offers.defaultKit) ?? offers.siteKits[0];
   if (!kit) return null;
-  const pages = catalogueKitCovers(offers, kit.id);
+  // Its first screens: the inspector shows no page the catalogue only rendered whole (#5147).
+  const pages = withFirstScreens(catalogueKitCovers(offers, kit.id));
   return pages.length ? { kit, pages, variation: catalogueVariation(theme.name, offers, kit.variation) } : null;
 }
 

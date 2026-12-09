@@ -7,7 +7,8 @@
  * Asks go to main a few at a time, in the order made, and one no picker wants any more (its card scrolled away) is
  * dropped before it is sent, so cards scrolled past quickly never queue ahead of the ones a person stopped at. The open
  * design's asks (`open`, #5144) take the next turn ahead of every gallery card's still waiting, and go to main as the
- * open design's; like a card's, one whose page was left before its turn is never sent. No more asks are out at once
+ * open design's; like a card's, one whose page was left before its turn is never sent, and one still wanted only by a
+ * card or a design's warm-up (#5147) waits as the gallery's again. No more asks are out at once
  * than main fetches at once, so one sent is fetched as soon as a fetch ends.
  *
  * Imports nothing of the editor's store, so a test drives it with its own loader.
@@ -47,6 +48,8 @@ interface Pending {
   sent: boolean;
   /** Asked for by the open design: it takes the next turn ahead of the gallery's, and goes to main as the open design's. */
   open: boolean;
+  /** How many of its waiters asked as the open design's: once none does, an ask not yet sent waits as the gallery's. */
+  opens: number;
 }
 
 export function createCatalogueImageCache({
@@ -144,12 +147,13 @@ export function createCatalogueImageCache({
     ask(sha256, done, priority = 'gallery') {
       let p = pending.get(sha256);
       if (!p) {
-        p = { waiting: new Set(), sent: false, open: false };
+        p = { waiting: new Set(), sent: false, open: false, opens: 0 };
         pending.set(sha256, p);
       }
       // A callback of its own, so the same picker asking twice is two asks, each cancelled on its own.
       const waiter = (answer: CachedCatalogueImage) => done(answer);
       p.waiting.add(waiter);
+      if (priority === 'open') p.opens++;
       if (!p.sent) {
         // The open design's ask moves one a gallery card made up, ahead of every card's still waiting.
         const open = p.open || priority === 'open';
@@ -161,12 +165,22 @@ export function createCatalogueImageCache({
         }
       }
       const entry = p;
+      let gone = false;
       return () => {
+        if (gone) return;
+        gone = true;
         entry.waiting.delete(waiter);
+        if (priority === 'open') entry.opens--;
         // Nobody wants it before it was sent: it never is. One already sent is let finish, and kept.
         if (!entry.waiting.size && !entry.sent && pending.get(sha256) === entry) {
           pending.delete(sha256);
           unqueue(sha256);
+        } else if (!entry.sent && entry.open && entry.opens <= 0 && pending.get(sha256) === entry) {
+          // The open design no longer shows it (a page left before its picture came, #5147): only a gallery card or a
+          // design's warm-up still wants it, so it waits behind the pictures on show again.
+          unqueue(sha256);
+          entry.open = false;
+          queue.gallery.push(sha256);
         }
       };
     },

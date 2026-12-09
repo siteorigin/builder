@@ -1,7 +1,8 @@
 /**
  * The Themes view (#5145), in a real browser with its real styles: it fills the window over what was there, which goes
  * inert; it lists every design, installed and from the catalogue, and the themes with no site kit, each installed or
- * installable; a card opens its preview and Back or Escape returns to the card; "Start with this design" opens New
+ * installable; a card opens its preview, a stage filling the window under a bar that stays (#5147), and Back or Escape
+ * returns to the card; "Start with this design" opens New
  * project on naming the site with the design and style chosen, Back from there returns to the preview, and a project
  * made from it closes the view. It says when it is loading and when no theme can be had. A design's theme the
  * catalogue offers installs from its preview without starting a site, and an install no row in sight shows is listed
@@ -55,7 +56,12 @@ const BRIDGE = `
       case 'app.themeCatalogue': return window.__view;
       case 'app.checkThemeCatalogue': return window.__view;
       case 'app.packPreview': return picture(args[1]);
-      case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+      case 'app.catalogueImage': {
+        if ((window.__holdImages || []).includes(args[0])) return new Promise(() => {});
+        // A whole page is tall; a cover is a first screen.
+        const tall = args[0] === window.__tall;
+        return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="' + (tall ? 6000 : 800) + '"><desc>' + args[0] + '</desc></svg>') };
+      }
       case 'app.installCatalogueTheme': {
         const r = args[0];
         emit('packs:installProgress', { requestId: r.requestId, theme: r.theme, version: r.version, phase: 'downloading', received: 512, total: 2048 });
@@ -122,22 +128,40 @@ function entry(id: string, name: string, kits: Array<{ id: string; name: string 
             description: `${k.name}, on ${name}.`,
             siteTypes: ['hospitality'],
             tags: [],
-            pages: [{ key: 'home', title: 'Home' }],
+            pages: [{ key: 'home', title: 'Home' }, ...(k === kits[0] ? [{ key: 'menu', title: 'Menu' }] : [])],
             home: 'home',
             samplePictures: true
           })),
           covers: kits.length
-            ? (['desktop', 'phone'] as const).map((viewport, v) => ({
-                kit: kits[0].id,
-                page: 'home',
-                viewport,
-                width: viewport === 'desktop' ? 1440 : 390,
-                height: viewport === 'desktop' ? 900 : 844,
-                alt: `${kits[0].name} home on a ${viewport}`,
-                url: `https://example.test/${id}/home-${viewport}.webp`,
-                sha256: HASH(n * 10 + v + 1),
-                size: 1
-              }))
+            ? (['home', 'menu'] as const).flatMap((page, p) =>
+                (['desktop', 'phone'] as const).map((viewport, v) => ({
+                  kit: kits[0].id,
+                  page,
+                  viewport,
+                  width: viewport === 'desktop' ? 1440 : 390,
+                  height: viewport === 'desktop' ? 900 : 844,
+                  alt: `${kits[0].name} ${page} on a ${viewport}`,
+                  url: `https://example.test/${id}/${page}-${viewport}.webp`,
+                  sha256: HASH(n * 10 + p * 2 + v + 1),
+                  size: 1
+                }))
+              )
+            : [],
+          // The whole of the first kit's Home on a desktop, from top to bottom (#5139).
+          renders: kits.length
+            ? [
+                {
+                  kit: kits[0].id,
+                  page: 'home',
+                  viewport: 'desktop',
+                  width: 1280,
+                  height: 6000,
+                  alt: `All of ${kits[0].name} home on a desktop`,
+                  url: `https://example.test/${id}/home-desktop-full.webp`,
+                  sha256: HASH(n * 10 + 9),
+                  size: 1
+                }
+              ]
             : []
         }
       }
@@ -262,7 +286,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__view = ${json(catalogue)}; window.__loading = ${loading};`;
+    const setup = `window.__view = ${json(catalogue)}; window.__loading = ${loading}; window.__tall = ${json(HASH(19))};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -394,6 +418,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await card('Gallery').click();
     await expect.poll(focused).toBe('Gallery');
     expect(await page.getByRole('heading', { name: 'Gallery', level: 3 }).count()).toBe(1);
+    await page.getByText('Design details').click();
     expect(await page.getByRole('radiogroup', { name: 'Style' }).count()).toBe(1);
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await expect.poll(focused).toBe('harbor\ngallery');
@@ -406,9 +431,94 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await isOpen()).toBe(true);
   });
 
+  it('shows a design on a stage filling the window under a bar that stays, scrolling a whole page, its pages and devices by keyboard (#5147)', async () => {
+    await open();
+    await card('Café').click();
+    await expect.poll(focused).toBe('Café');
+    const bar = page.locator('.np-stage-bar');
+    // One bar at the window's top: the way back, the design's name, the page, the device, and the one action.
+    expect(await bar.boundingBox()).toMatchObject({ x: 0, y: 0, width: 1280 });
+    for (const name of ['Back to designs', 'Start with this design', 'Close'])
+      expect(await bar.getByRole('button', { name, exact: true }).count()).toBe(1);
+    const pages = bar.getByRole('combobox', { name: 'Page' });
+    expect(await pages.locator('option').allInnerTexts()).toEqual(['Home', 'Menu']);
+    const devices = bar.getByRole('radiogroup', { name: 'Preview device' }).getByRole('radio');
+    expect(await devices.allInnerTexts()).toEqual(['Desktop', 'Phone', 'Side by side']);
+    expect(await devices.first().getAttribute('aria-checked')).toBe('true');
+    // Home has a full-length render: drawn as wide as the room allows, it scrolls the whole page in its pane.
+    // The page on show: another is readied out of sight until it is drawn.
+    const pane = page.locator('.kit-stage-layer:not([data-hidden]) .kit-stage-pane');
+    await page.locator('.kit-stage-full').waitFor();
+    const whole = await page.evaluate<{ mode: string; width: number; bottom: number; scrolls: boolean }>(`(() => {
+      const el = document.querySelector('.kit-stage-pane');
+      const r = el.getBoundingClientRect();
+      return { mode: el.dataset.mode, width: r.width, bottom: r.bottom, scrolls: el.scrollHeight > el.clientHeight * 3 };
+    })()`);
+    expect(whole).toMatchObject({ mode: 'scroll', scrolls: true });
+    expect(whole.width).toBeGreaterThan(1150);
+    expect(whole.bottom).toBeLessThanOrEqual(800);
+    expect(await pane.getAttribute('aria-label')).toBe('Home on a desktop, from top to bottom');
+    // Scrolled to its foot, the page moves and the bar stays where it was.
+    await page.evaluate(`(() => { const el = document.querySelector('.kit-stage-pane'); el.scrollTo(0, el.scrollHeight); })()`);
+    await expect.poll(() => page.evaluate<number>(`document.querySelector('.kit-stage-pane').scrollTop`)).toBeGreaterThan(1000);
+    expect(await bar.boundingBox()).toMatchObject({ x: 0, y: 0 });
+    // Menu's covers were fetched as the stage opened, behind the page on show: chosen, it is drawn with no new ask.
+    const asks = async () => (await calls('app.catalogueImage')).map((c) => c[1]);
+    await expect.poll(asks).toEqual(expect.arrayContaining([HASH(13), HASH(14)]));
+    const before = (await asks()).length;
+    await pages.focus();
+    await pages.selectOption('menu');
+    await expect.poll(() => page.locator('.kit-stage-layer:not([data-hidden]) img').getAttribute('alt')).toBe('Café menu on a desktop');
+    await expect.poll(() => page.locator('.kit-stage-layer').count()).toBe(1);
+    expect(await page.locator('.kit-stage .spinner').count()).toBe(0);
+    expect(await asks()).toHaveLength(before);
+    // A cover alone fits the stage whole, as large as it can stand in it.
+    const fit = await page.evaluate<{ width: number; height: number; stageWidth: number; stageHeight: number }>(`(() => {
+      const r = document.querySelector('.kit-stage .kit-cover').getBoundingClientRect();
+      const stage = document.querySelector('.kit-stage').getBoundingClientRect();
+      return { width: r.width, height: r.height, stageWidth: stage.width, stageHeight: stage.height };
+    })()`);
+    expect(fit.height).toBeLessThanOrEqual(fit.stageHeight + 1);
+    expect(fit.width).toBeLessThanOrEqual(fit.stageWidth + 1);
+    expect(Math.max(fit.width / fit.stageWidth, fit.height / fit.stageHeight)).toBeGreaterThan(0.98);
+    // The device by keyboard: Tab from the page reaches the chosen one, and the arrows choose the next.
+    await page.keyboard.press('Tab');
+    await expect.poll(focused).toBe('Desktop');
+    await page.keyboard.press('ArrowRight');
+    expect(await devices.nth(1).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => pane.getAttribute('data-viewport')).toBe('phone');
+    await page.keyboard.press('ArrowRight');
+    expect(await devices.nth(2).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => pane.count()).toBe(2);
+    // Escape goes back to the gallery, on the card the design was opened from.
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe('harbor\ncafe');
+    expect(await isOpen()).toBe(true);
+  });
+
+  it('keeps a design’s stage inside a narrow window, its bar wrapping, with nothing scrolling sideways (#5147)', async () => {
+    await open({ width: 420, height: 700 });
+    await card('Café').click();
+    await page.locator('.kit-stage-full').waitFor();
+    const layout = await page.evaluate<{ sideways: boolean; barBottom: number; stageTop: number; stageHeight: number }>(`(() => {
+      const bar = document.querySelector('.np-stage-bar').getBoundingClientRect();
+      const stage = document.querySelector('.np-stage').getBoundingClientRect();
+      return {
+        sideways: document.documentElement.scrollWidth > window.innerWidth || document.querySelector('.themes-stage').scrollWidth > window.innerWidth,
+        barBottom: bar.bottom,
+        stageTop: stage.top,
+        stageHeight: stage.height
+      };
+    })()`);
+    expect(layout.sideways).toBe(false);
+    expect(layout.stageTop).toBeGreaterThanOrEqual(layout.barBottom);
+    expect(layout.stageHeight).toBeGreaterThan(200);
+  });
+
   it('starts with the design on New project’s naming step, back to the preview, and closes once the project is made', async () => {
     await open();
     await card('Café').click();
+    await page.getByText('Design details').click();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
     await page.getByRole('button', { name: 'Start with this design' }).click();
     const newProject = page.getByRole('dialog', { name: 'New project' });

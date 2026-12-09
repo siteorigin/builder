@@ -34,6 +34,14 @@ function load(packId: string, file: string): Promise<string | null> {
 }
 
 /**
+ * Read a release's picture into the editor's cache without drawing it (#5147), as a design's stage does for the first
+ * screen of each of its pages, so another page chosen is drawn at once. Settles when it is kept, or main has none.
+ */
+export function warmPackPreview(packId: string, file: string): Promise<unknown> {
+  return ready.has(keyOf(packId, file)) ? Promise.resolve() : load(packId, file);
+}
+
+/**
  * Where a preview's content ends, as a share of its height. A thumbnail shows the top of the section in a fixed
  * 16:10 frame, so a short section (a row of figures, a strip of logos) is followed by its own empty background down to
  * the frame's edge. The rows that match the bottom row's colour are that background.

@@ -24,6 +24,18 @@ export type { CatalogueImageState } from './catalogue-image-shown';
 const covers = createCatalogueImageCache({ load: (sha256, priority) => api.app.catalogueImage(sha256, priority) });
 
 /**
+ * Fetch the picture with SHA-256 `sha256` into the editor's cache without drawing it (#5147): a design's stage warms
+ * the first screen of each of its pages, so another page chosen is drawn from the cache at once. It asks as a gallery
+ * card does, so the pictures on show go ahead of it, and one asked for to be drawn meanwhile moves up and is fetched
+ * once. Nothing is asked when the picture is kept already. The returned function lets go of the ask: one not yet sent
+ * is never sent, and one sent is let finish and kept.
+ */
+export function prefetchCatalogueImage(sha256: string): () => void {
+  if (covers.has(sha256)) return () => undefined;
+  return covers.ask(sha256, () => undefined, 'gallery');
+}
+
+/**
  * The cover with SHA-256 `sha256` (null for none), drawn and asked for as `active` says (true when not given), at
  * `priority` (a gallery card's unless said), and a way to ask for it again.
  */

@@ -313,6 +313,7 @@ export function Modal({
   describedBy,
   busy,
   onBusyEscape,
+  onEscape,
   dismissOnBackdrop = true,
   actions,
   closeLabel = 'Close',
@@ -330,6 +331,8 @@ export function Modal({
   describedBy?: string;
   busy?: boolean;
   onBusyEscape?: () => void;
+  /** What Escape does when it doesn't close the dialog: a step back (New project's preview goes back to its gallery). */
+  onEscape?: () => void;
   dismissOnBackdrop?: boolean;
   /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode;
   closeLabel?: string;
@@ -340,7 +343,7 @@ export function Modal({
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
   const close = () => !busy && onClose();
   const handoff = useContext(DialogHandoff);
-  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()), handoff ?? opener);
+  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : (onEscape ?? onClose)()), handoff ?? opener);
   // A dialog is on screen whatever opened it: one opened from a hidden panel (lib/hideable) still reads the store as
   // it is now.
   return createPortal(

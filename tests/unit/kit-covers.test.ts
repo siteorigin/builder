@@ -5,9 +5,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
-import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
+import type { CatalogueCover, CatalogueOffers, CatalogueRender } from '@catalogue/catalogue-index';
 import type { KitCover, SiteKit } from '@catalogue/content';
-import { catalogueKitCovers, installedKitCovers, leadCover } from '@catalogue/kit-covers';
+import {
+  catalogueKitCovers,
+  installedKitCovers,
+  leadCover,
+  stageDeviceFor,
+  withFirstScreens,
+  type KitCoverPage
+} from '@catalogue/kit-covers';
 
 const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string): KitCover => ({
   page,
@@ -181,6 +188,63 @@ describe('a catalogue kit’s covers', () => {
     expect(catalogueKitCovers(offers, 'missing')).toEqual([]);
   });
 
+  it('gives each page its full-length renders beside its covers, and lists a page rendered whole that has no cover (#5147)', () => {
+    const render = (kitId: string, page: string, viewport: 'desktop' | 'phone'): CatalogueRender => ({
+      ...listed(kitId, page, viewport),
+      height: 4200,
+      alt: `All of ${page} on ${viewport}`,
+      sha256: `${kitId}-${page}-${viewport}-full`.padEnd(64, '0')
+    });
+    const rendered: Pick<CatalogueOffers, 'siteKits' | 'covers' | 'renders'> = {
+      siteKits: [{ ...offers.siteKits[0], pages: [...offers.siteKits[0].pages, { key: 'faq', title: 'FAQ' }], variation: 'night' }],
+      covers: offers.covers,
+      renders: [
+        // Another kit's render of a page with the same key is never this kit's.
+        render('other', 'start', 'desktop'),
+        render('shop', 'start', 'desktop'),
+        render('shop', 'start', 'phone'),
+        // Rendered whole with no cover: still a page of the stage, after the covered ones in the kit's order.
+        render('shop', 'faq', 'phone')
+      ]
+    };
+    const pages = catalogueKitCovers(rendered, 'shop');
+    expect(pages.map((p) => p.key)).toEqual(['start', 'products', 'about', 'faq']);
+    expect(pages[0].full).toEqual({
+      desktop: {
+        source: { from: 'catalog', sha256: render('shop', 'start', 'desktop').sha256 },
+        width: 1280,
+        height: 4200,
+        alt: 'All of start on desktop'
+      },
+      phone: {
+        source: { from: 'catalog', sha256: render('shop', 'start', 'phone').sha256 },
+        width: 390,
+        height: 4200,
+        alt: 'All of start on phone'
+      }
+    });
+    expect(pages[0].desktop?.source).toEqual({ from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(pages[1].full).toBeUndefined();
+    expect(pages[3]).toEqual({
+      key: 'faq',
+      title: 'FAQ',
+      full: {
+        phone: {
+          source: { from: 'catalog', sha256: render('shop', 'faq', 'phone').sha256 },
+          width: 390,
+          height: 4200,
+          alt: 'All of faq on phone'
+        }
+      }
+    });
+    // Renders are of the kit's own style: another style shows its covers, never the kit's own renders under its name.
+    expect(catalogueKitCovers(rendered, 'shop', 'night')).toEqual(pages);
+    expect(catalogueKitCovers(rendered, 'shop', 'dawn')).toEqual([]);
+    // A card still leads with a desktop cover, never a render.
+    expect(leadCover(pages)?.shot.source).toEqual({ from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(leadCover(catalogueKitCovers({ ...rendered, covers: [] }, 'shop'))).toBeUndefined();
+  });
+
   it('lists the covers drawn in the style chosen, the kit’s own for none or its own variation (#5133)', () => {
     const styled = (kitId: string, page: string, viewport: 'desktop' | 'phone', variation: string): CatalogueCover => ({
       ...listed(kitId, page, viewport),
@@ -208,5 +272,44 @@ describe('a catalogue kit’s covers', () => {
       ['about', { from: 'catalog', sha256: styled('shop', 'about', 'desktop', 'dawn').sha256 }, undefined]
     ]);
     expect(catalogueKitCovers(made, 'shop', 'dusk')).toEqual([]);
+  });
+});
+
+describe('the device a design’s stage shows a page on (#5147)', () => {
+  const shot = { source: { from: 'catalog' as const, sha256: 'a'.repeat(64) }, width: 1280, height: 800, alt: '' };
+  const page = (key: string, on: { desktop?: boolean; phone?: boolean; full?: 'desktop' | 'phone' }): KitCoverPage => ({
+    key,
+    title: key,
+    ...(on.desktop ? { desktop: shot } : {}),
+    ...(on.phone ? { phone: shot } : {}),
+    ...(on.full ? { full: { [on.full]: shot } } : {})
+  });
+  const home = page('home', { desktop: true, phone: true });
+  const deskOnly = page('home', { desktop: true });
+  const phoneRender = page('home', { full: 'phone' });
+  const about = page('about', { desktop: true });
+
+  it('opens a page on a desktop, or on a phone when that is all the page was pictured on, before one is chosen', () => {
+    expect(stageDeviceFor([home], home)).toBe('desktop');
+    // Home rendered whole only on a phone opens on one, though another page has a desktop cover.
+    expect(stageDeviceFor([phoneRender, about], phoneRender)).toBe('phone');
+    expect(stageDeviceFor([about, phoneRender], about)).toBe('desktop');
+    // A page pictured on neither opens on the kit's own: a desktop, or a phone for a kit pictured only on phones.
+    const bare = page('menu', {});
+    expect(stageDeviceFor([bare, about], bare)).toBe('desktop');
+    expect(stageDeviceFor([bare, phoneRender], bare)).toBe('phone');
+  });
+
+  it('keeps the device chosen while the kit has a picture on it, and drops one carried to a kit pictured on no such screen', () => {
+    expect(stageDeviceFor([home], home, 'phone')).toBe('phone');
+    expect(stageDeviceFor([home], home, 'both')).toBe('both');
+    // A phone carried from another kit to one drawn only on a desktop: the desktop.
+    expect(stageDeviceFor([deskOnly, about], deskOnly, 'phone')).toBe('desktop');
+    // A kit with a phone picture somewhere keeps the phone, and says so on a page without one.
+    expect(stageDeviceFor([about, phoneRender], about, 'phone')).toBe('phone');
+  });
+
+  it('keeps only the pages with a first screen for the cover inspector', () => {
+    expect(withFirstScreens([home, phoneRender, about]).map((p) => p.key)).toEqual(['home', 'about']);
   });
 });

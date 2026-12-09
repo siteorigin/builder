@@ -7,18 +7,20 @@
  * It holds the shared gallery and preview (DesignGallery.tsx, useDesignGallery, #5142): a card opens its design's preview,
  * and "Start with this design" opens New project on naming the site, with that design, its style and, for a theme the
  * catalogue offers, the release that was shown (#5141). Back from there comes back to the preview; a project made from
- * it closes the view. Themes with no site kit make no card, so they are listed under the gallery, each installed or
- * installable from here. Finding and installing the catalogue's themes is this view's alone (#5148): App settings ›
- * Themes manages the installed ones and opens this view to find more. So a theme the catalogue offers can be installed
- * from its preview too, without starting a site, and every install under way or failed that no row in sight shows is
- * listed above the gallery, with its progress and Cancel, or why it failed (catalogue-install-runs.ts).
+ * it closes the view. A preview fills the window (#5147): the design's page as large as it fits, under a bar of its own
+ * with Back to designs, the design's name, the page and device it is shown on, and Start with this design. Themes with
+ * no site kit make no card, so they are listed under the gallery, each installed or installable from here. Finding and
+ * installing the catalogue's themes is this view's alone (#5148): App settings › Themes manages the installed ones and
+ * opens this view to find more. So a theme the catalogue offers can be installed from its preview too, without starting
+ * a site, and every install under way or failed that no row in sight shows is listed above the gallery, with its
+ * progress and Cancel, or why it failed (catalogue-install-runs.ts).
  *
  * It is a dialog to the keyboard and to screen readers, as every full surface over the editor is (useDialogFocus):
  * what is under it is inert, Tab stays inside, and Escape goes back from a preview to the gallery, then closes it.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Info, LayoutTemplate, X } from 'lucide-react';
+import { ArrowLeft, Download, Info, LayoutTemplate, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
@@ -231,6 +233,91 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
         }}
         headingRef={headingRef}
         installable={shown.theme.choice.kind === 'available'}
+        barClassName="themes-bar drag"
+        actions={{
+          leading: (
+            <button type="button" className="btn" onClick={backToGallery}>
+              <ArrowLeft aria-hidden="true" />
+              Back to designs
+            </button>
+          ),
+          trailing: (
+            <>
+              {guest && !(offer && (offerRun || offerFailed)) && (
+                <span className="themes-foot-status field-hint">Leave the live session first to start a site of your own.</span>
+              )}
+              {offer && (offerRun || offerFailed) && (
+                <span className="themes-foot-status">
+                  {offerRun ? (
+                    <span className="themes-kitless-status" id={offerStatusId} role="status">
+                      <Spinner decorative />
+                      <span>{installProgressText(offerRun.progress, offerRun.canceling, offerRun.update)}</span>
+                    </span>
+                  ) : (
+                    offerFailed && (
+                      <span className="themes-kitless-failed">
+                        <span className="field-error" id={offerStatusId} role="alert">
+                          {offerFailed.message}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onKeyDown={oncePerPress}
+                          onClick={() => catalogueInstalls().dismiss(offer.theme.id)}
+                        >
+                          Dismiss
+                        </button>
+                      </span>
+                    )
+                  )}
+                </span>
+              )}
+              {offer &&
+                (offerRun ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`Cancel installing ${offer.theme.name}`}
+                    aria-describedby={offerStatusId}
+                    // The Install it took the place of, held down: one press, not a Cancel too.
+                    onKeyDown={oncePerPress}
+                    disabled={offerRun.canceling}
+                    onClick={() => void catalogueInstalls().cancel(offer.theme.id)}
+                  >
+                    Cancel install
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`${offerFailed ? 'Try again to install' : 'Install theme:'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
+                    aria-describedby={offerFailed ? offerStatusId : undefined}
+                    onKeyDown={oncePerPress}
+                    onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
+                  >
+                    <Download aria-hidden="true" />
+                    {offerFailed ? 'Try again' : 'Install theme'}
+                  </button>
+                ))}
+              <button
+                ref={startRef}
+                // Focus can land here from an install action that went under a held key: its repeats start nothing.
+                onKeyDown={oncePerPress}
+                type="button"
+                className="btn btn-primary"
+                disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun || guest}
+                onClick={start}
+              >
+                Start with this design
+              </button>
+              <Tooltip label="Close">
+                <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+                  <X />
+                </button>
+              </Tooltip>
+            </>
+          )
+        }}
         blocked={
           downloadBlocked && notice ? (
             <DownloadBlocked
@@ -292,98 +379,30 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
         className="themes-view"
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-label="Themes"
         data-step={!ready ? 'loading' : shown ? 'preview' : 'gallery'}
         aria-busy={!ready || (checking && !loaded) || undefined}
         onKeyDown={onKeyDown}
       >
-        <header className="themes-bar drag">
-          <LayoutTemplate className="themes-bar-icon" aria-hidden="true" />
-          <h2 id={titleId} className="themes-title">
-            Themes
-          </h2>
-          <Tooltip label="Close">
-            <button type="button" className="icon-btn no-drag" aria-label="Close" onClick={onClose}>
-              <X />
-            </button>
-          </Tooltip>
-        </header>
-        <div className="themes-body" ref={bodyRef}>
-          <div className="themes-content">{body}</div>
-        </div>
-        {shown && (
-          <footer className="themes-foot">
-            {guest && !(offer && (offerRun || offerFailed)) && (
-              <span className="themes-foot-status field-hint">Leave the live session first to start a site of your own.</span>
-            )}
-            {offer && (offerRun || offerFailed) && (
-              <span className="themes-foot-status">
-                {offerRun ? (
-                  <span className="themes-kitless-status" id={offerStatusId} role="status">
-                    <Spinner decorative />
-                    <span>{installProgressText(offerRun.progress, offerRun.canceling, offerRun.update)}</span>
-                  </span>
-                ) : (
-                  offerFailed && (
-                    <span className="themes-kitless-failed">
-                      <span className="field-error" id={offerStatusId} role="alert">
-                        {offerFailed.message}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onKeyDown={oncePerPress}
-                        onClick={() => catalogueInstalls().dismiss(offer.theme.id)}
-                      >
-                        Dismiss
-                      </button>
-                    </span>
-                  )
-                )}
-              </span>
-            )}
-            <button type="button" className="btn" onClick={backToGallery}>
-              Back to designs
-            </button>
-            {offer &&
-              (offerRun ? (
-                <button
-                  type="button"
-                  className="btn"
-                  aria-label={`Cancel installing ${offer.theme.name}`}
-                  aria-describedby={offerStatusId}
-                  // The Install it took the place of, held down: one press, not a Cancel too.
-                  onKeyDown={oncePerPress}
-                  disabled={offerRun.canceling}
-                  onClick={() => void catalogueInstalls().cancel(offer.theme.id)}
-                >
-                  Cancel install
+        {shown ? (
+          // A design on its stage (#5147): its own bar, with the way back, the page, the device and the one action,
+          // stays in view over the page, which takes the rest of the window.
+          <div className="themes-stage">{body}</div>
+        ) : (
+          <>
+            <header className="themes-bar drag">
+              <LayoutTemplate className="themes-bar-icon" aria-hidden="true" />
+              <h2 id={titleId} className="themes-title">Themes</h2>
+              <Tooltip label="Close">
+                <button type="button" className="icon-btn no-drag" aria-label="Close" onClick={onClose}>
+                  <X />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn"
-                  aria-label={`${offerFailed ? 'Try again to install' : 'Install theme:'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
-                  aria-describedby={offerFailed ? offerStatusId : undefined}
-                  onKeyDown={oncePerPress}
-                  onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
-                >
-                  <Download aria-hidden="true" />
-                  {offerFailed ? 'Try again' : 'Install theme'}
-                </button>
-              ))}
-            <button
-              ref={startRef}
-              // Focus can land here from an install action that went under a held key: its repeats start nothing.
-              onKeyDown={oncePerPress}
-              type="button"
-              className="btn btn-primary"
-              disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun || guest}
-              onClick={start}
-            >
-              Start with this design
-            </button>
-          </footer>
+              </Tooltip>
+            </header>
+            <div className="themes-body" ref={bodyRef}>
+              <div className="themes-content">{body}</div>
+            </div>
+          </>
         )}
       </div>
       {starting && (

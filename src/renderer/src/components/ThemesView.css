@@ -64,13 +64,32 @@
     color: var(--text-2);
     max-width: 70ch;
   }
-  .themes-foot {
+  /* A design on its stage (#5147): its bar is the view's, the window's drag strip, and the page takes the rest. */
+  .themes-stage {
+    flex: 1;
+    min-block-size: 0;
     display: flex;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-    flex: none;
-    padding: 12px clamp(16px, 4vw, 48px);
+    flex-direction: column;
+  }
+  .themes-stage > .np-preview {
+    flex: 1;
+    min-block-size: 0;
+    gap: 0;
+  }
+  .themes-stage .np-stage-bar.themes-bar {
+    padding-block: 8px;
+  }
+  .themes-stage .np-preview > .np-download-blocked {
+    margin: 12px clamp(16px, 4vw, 48px) 0;
+  }
+  .themes-stage .np-stage {
+    flex: 1;
+    block-size: auto;
+    min-block-size: 0;
+    padding: 16px clamp(16px, 2vw, 32px);
+  }
+  .themes-stage .np-details {
+    padding: 8px clamp(16px, 2vw, 32px) 12px;
     background: var(--panel);
     border-top: 1px solid var(--border);
   }
