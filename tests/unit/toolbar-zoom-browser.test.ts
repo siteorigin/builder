@@ -447,18 +447,18 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const moreBox = (await more.boundingBox())!;
     await expect.poll(async () => (await popover.boundingBox())!.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height);
     // A preset sets the count at once, shows the grid and is kept.
-    const counts = popover.getByRole('radiogroup', { name: 'Column count' });
-    expect(await counts.getByRole('radio', { name: 'Site default' }).getAttribute('aria-checked')).toBe('true');
+    const counts = popover.getByRole('radiogroup', { name: 'Columns' });
+    expect(await counts.getByRole('radio', { name: 'Site', exact: true }).getAttribute('aria-checked')).toBe('true');
     await counts.getByRole('radio', { name: '8', exact: true }).click();
     expect((await grid()).columns).toBe(8);
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     expect(JSON.parse((await page.evaluate("localStorage.getItem('siteorigin.columnGrid')")) as string).columns).toBe(8);
-    expect(await popover.getByLabel('Columns', { exact: true }).inputValue()).toBe('8');
+    expect(await popover.getByLabel('Count', { exact: true }).inputValue()).toBe('8');
     // Each field applies as it is typed, with no Apply; text that sets nothing says why and leaves the grid as it was.
     const maxWidth = popover.getByLabel('Max width', { exact: true });
     await maxWidth.fill('1');
     expect((await grid()).maxWidth).toBeNull();
-    expect(await popover.innerText()).toContain('Use a number from 200 to 4000.');
+    expect(await popover.innerText()).toContain('Max width: use a number from 200 to 4000.');
     await maxWidth.fill('1100');
     expect((await grid()).maxWidth).toBe(1100);
     await popover.getByLabel('Gutter', { exact: true }).fill('16');
@@ -468,7 +468,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await popover.getByLabel('Opacity', { exact: true }).fill('');
     expect((await grid()).opacity).toBe(30);
     // A count typed that is none of the presets chooses none of them.
-    await popover.getByLabel('Columns', { exact: true }).fill('5');
+    await popover.getByLabel('Count', { exact: true }).fill('5');
     expect((await grid()).columns).toBe(5);
     expect(await counts.locator('[aria-checked="true"]').count()).toBe(0);
     await popover.getByRole('switch', { name: 'Column numbers' }).click();
@@ -478,8 +478,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       snap: true,
       numbers: true
     });
-    // The defaults come back at once, fields and all.
-    await popover.getByRole('button', { name: 'Use the defaults' }).click();
+    // The defaults come back at once, fields and all, and the button, with nothing left to reset, hands focus to Site.
+    await popover.getByRole('button', { name: 'Reset to defaults' }).click();
     expect(await grid()).toEqual({
       columns: null,
       gutter: null,
@@ -492,6 +492,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     });
     expect(await maxWidth.inputValue()).toBe('');
     expect(await popover.getByLabel('Opacity', { exact: true }).inputValue()).toBe('12');
+    expect(await popover.getByRole('button', { name: 'Reset to defaults' }).isDisabled()).toBe(true);
+    await expect
+      .poll(() => page.evaluate('document.activeElement?.getAttribute("role") + ":" + document.activeElement?.textContent'))
+      .toBe('radio:Site');
     // Escape puts it away, with focus back on its chevron (so Enter next opens it again rather than hiding the grid).
     await page.keyboard.press('Escape');
     await expect.poll(() => popover.count()).toBe(0);

@@ -1,45 +1,167 @@
 @layer components {
   /* The column grid's settings (#4895): the Share popover's frame (SharePopover.css), narrower, under the toolbar and
-     beside the canvas's middle. The column counts, then the sizes two to a row, colour and opacity, and the switches. */
+     clear of the page. Three groups, each a short stack: the count and the sizes; the colour and its opacity; the two
+     switches. Groups are spaced wider than their parts and split by hairlines, so the eye finds each without a heading.
+     The sizes sit three to a row with their units in them; the colour row shares that row's columns, so Opacity lines
+     up under Gutter. */
   .share-popover.column-grid-popover {
     width: 320px;
-    gap: 10px;
+    gap: 0;
+    padding-bottom: 8px;
   }
   .column-grid-popover .share-head {
     margin-bottom: 0;
   }
   .column-grid-popover .column-grid-about {
-    margin: 0;
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text-3);
   }
-  .column-grid-fields {
+  .column-grid-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-block: 14px;
+  }
+  .column-grid-section + .column-grid-section {
+    border-top: 1px solid var(--border);
+  }
+  .column-grid-popover .field {
+    min-width: 0;
+  }
+  /* The presets take the row, the typed count its end: one value, set either way. Its label, Count, sits over the box
+     on the Columns label's line. */
+  .column-grid-count-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .column-grid-count-head > label {
+    flex: none;
+    width: 52px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    text-align: center;
+  }
+  .column-grid-count {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .column-grid-count .segmented {
+    flex: 1;
+    min-width: 0;
+  }
+  .column-grid-count .segmented button {
+    padding-inline: 0;
+  }
+  .column-grid-count .unit-field {
+    flex: none;
+    width: 52px;
+  }
+  .column-grid-count .unit-field .input {
+    height: 28px;
+    text-align: center;
+    padding-inline: 4px;
+  }
+  .column-grid-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 12px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
   .column-grid-color {
-    display: block;
-    width: 56px;
+    grid-column: span 2;
+  }
+  .column-grid-color-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .column-grid-color-row .color-pick {
+    width: 30px;
     height: 30px;
-    padding: 2px;
-    border: 1px solid var(--border-control);
-    border-radius: var(--r-sm);
-    background: var(--raised);
-    cursor: pointer;
+    margin-inline-start: 1px;
+  }
+  .column-grid-color-row .unit-field {
+    flex: 1;
+    min-width: 0;
+  }
+  /* A refusal's line names the field it is about, under the row, on the row's full width. */
+  .column-grid-section > .field-error,
+  .column-grid-section > .field-hint {
+    margin-top: -4px;
+  }
+  .column-grid-switches {
+    gap: 12px;
   }
   .column-grid-foot {
     display: flex;
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  /* The ghost button's words end on the content's edge, as the fields above do. */
+  .column-grid-foot .btn {
+    margin-inline-end: -9px;
+  }
+  .column-grid-foot .btn svg {
+    width: 14px;
+    height: 14px;
   }
 
-  /* The toolbar's grid toggle and the chevron that opens its settings, one control on the bar. */
+  /* The toolbar's grid toggle and the chevron that opens its settings: one split control on the bar, drawn as the bar's
+     segmented trays are (Toolbar.css): a tray with the 3:1 ring, holding the toggle and the chevron as its two
+     segments. On (the grid shown), the toggle's segment takes the chosen face (raised, lifted, ringed); open (the
+     settings showing), the chevron's does, so the popover reads as coming from it. Off and closed, both sit flat in the
+     tray, so the pair always reads as one control and on never looks like off. */
   .toolbar .column-grid-split {
     display: inline-flex;
     align-items: center;
+    flex: none;
+    gap: 2px;
+    height: 28px;
+    padding: 2px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--seg-tray-ringed);
   }
-  .toolbar .column-grid-split .column-grid-more {
-    width: 14px;
+  .toolbar .column-grid-split > .icon-btn {
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    border-radius: var(--r-xs);
+    transition:
+      background 120ms,
+      color 120ms,
+      box-shadow 120ms;
+  }
+  .toolbar .column-grid-split > .column-grid-more {
+    width: 16px;
   }
   .toolbar .column-grid-split .column-grid-more svg {
     width: 12px;
     height: 12px;
+  }
+  .toolbar .column-grid-split > .icon-btn:is([aria-pressed='true'], [aria-expanded='true']):not(:disabled, [aria-disabled='true']) {
+    background: var(--seg-face);
+    color: var(--text);
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--border-control);
+  }
+  .toolbar .column-grid-split > .icon-btn[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--text) 5%, var(--seg-face));
+  }
+  :where(:root[data-appearance='dark']) .toolbar .column-grid-split > .column-grid-more[aria-expanded='true'] {
+    background: var(--seg-face);
+  }
+  @media (forced-colors: active) {
+    .toolbar .column-grid-split > .icon-btn:is([aria-pressed='true'], [aria-expanded='true']):not(:disabled, [aria-disabled='true']) {
+      box-shadow: none;
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
   }
 }

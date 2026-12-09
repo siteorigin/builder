@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { gridFill, type ColumnGridLayout } from '../../lib/column-grid';
+import { gridFill, gridNumberInk, type ColumnGridLayout } from '../../lib/column-grid';
 
 /** The least room, in the canvas's pixels, from one column's start to the next's for each to carry its number. */
 const NUMBER_ROOM = 22;
@@ -30,7 +30,7 @@ export function ColumnGridOverlay({
   const [first, second] = layout.columns;
   const numbered = numbers && (!second || (second.left - first.left) * scale >= NUMBER_ROOM);
   return (
-    <div className="ov-grid" aria-hidden="true" data-testid="column-grid" style={{ '--grid-ink': color } as CSSProperties}>
+    <div className="ov-grid" aria-hidden="true" data-testid="column-grid" style={{ '--grid-ink': color, '--grid-num-ink': gridNumberInk(color) } as CSSProperties}>
       {layout.columns.map((c, i) => {
         const left = snap(c.left * scale);
         const width = snap((c.left + c.width) * scale) - left;

@@ -335,6 +335,42 @@
     color: var(--text-3);
     opacity: 1;
   }
+  /* A number with its unit inside the field, after it (px, %), as the toolbar's width field and the colour picker's
+     opacity show theirs: the unit is the field's, so its label stays a word and no hint has to say "in pixels". The
+     number sits against the unit; a lead mark (a hex colour's #) sits before the text instead. */
+  .unit-field {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+  .unit-field > .input {
+    padding-inline-end: 26px;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A one-character unit (%) takes less room, so its number sits as close to it as a px number does to px. */
+  .unit-field.short > .input {
+    padding-inline-end: 22px;
+  }
+  .unit-field.no-unit > .input {
+    padding-inline-end: 9px;
+  }
+  .unit-field > .unit {
+    position: absolute;
+    inset-inline-end: 9px;
+    top: 50%;
+    translate: 0 -50%;
+    font-size: 12px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .unit-field > .unit.lead {
+    inset-inline: 9px auto;
+  }
+  .unit-field:has(> .unit.lead) > .input {
+    padding-inline: 20px 9px;
+    text-align: start;
+  }
   .field {
     display: flex;
     flex-direction: column;

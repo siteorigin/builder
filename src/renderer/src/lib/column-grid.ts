@@ -152,6 +152,26 @@ export function gridFill(color: string, alpha: number): string {
   return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${Math.round(alpha * 1000) / 1000})`;
 }
 
+/** The relative luminance of `#rrggbb` (WCAG 2.2), 0 for black to 1 for white. */
+function luminance(color: string): number {
+  const n = Number.parseInt(color.slice(1), 16);
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => lin(c / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** What the column numbers are written in on a badge of the grid's colour: white, or the editor's near-black ink where
+ *  white falls under 4.5:1 and that ink holds it, or else whichever of white and black reads better (a mid grey).
+ *  Fixed colours, as everything drawn on the page is. */
+export function gridNumberInk(color: string): string {
+  const l = luminance(color);
+  const white = 1.05 / (l + 0.05);
+  if (white >= 4.5) return '#ffffff';
+  if ((l + 0.05) / (luminance(GRID_NUMBER_DARK) + 0.05) >= 4.5) return GRID_NUMBER_DARK;
+  return white >= (l + 0.05) / 0.05 ? '#ffffff' : '#000000';
+}
+const GRID_NUMBER_DARK = '#141b2d';
+
 /**
  * What a field's text sets: a whole number in range, null (an empty size follows the site), or why it sets nothing.
  * Opacity always has a value, so an emptied opacity is refused rather than taken as none.
@@ -166,19 +186,55 @@ export function readGridField(key: Sized | 'opacity', text: string): { value: nu
   return { value: r.value };
 }
 
+/** A colour typed as hex, with or without its `#`: kept as `#rrggbb`, or why it sets nothing. */
+export function readGridColor(text: string): { value: string } | { problem: string } {
+  const hex = text.trim().replace(/^#/, '');
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return { problem: 'Use six hex digits, like FF4D6D.' };
+  return { value: `#${hex.toLowerCase()}` };
+}
+
 /**
- * Where the grid's settings popover goes (#4895): under its anchor, beside the canvas's middle rather than over it, kept 8px inside the window.
- * It sits right of the middle when there is room there, else left of it, else as near its anchor as the window allows.
+ * The site's own values for the grid at the width the page was measured at, as whole numbers: what an empty count or
+ * size draws (columnGridLayout), shown in those fields while they are empty. Null while the page has not measured them
+ * (the grid is hidden).
+ */
+export function siteGridValues(
+  site: (SiteGrid & { width: number }) | null
+): { columns: number; maxWidth: number; margin: number; gutter: number } | null {
+  if (!site || !(site.width > 0)) return null;
+  const fromSite = (v: number | null, fallback: number) => Math.round(v !== null && Number.isFinite(v) && v >= 0 ? v : fallback);
+  return {
+    columns: siteColumns(site.width, site.columns),
+    maxWidth: fromSite(site.content, SITE_GRID_FALLBACK.content),
+    margin: fromSite(site.margin, SITE_GRID_FALLBACK.margin),
+    gutter: fromSite(site.gutter, SITE_GRID_FALLBACK.gutter)
+  };
+}
+
+/**
+ * Where the grid's settings popover goes (#4895): under its anchor, kept 8px inside the window, and clear of what it
+ * draws over where it can be. Beside the page when the window has room right of it (over the Inspector, never the
+ * columns being tuned), or left of it; else beside the canvas's middle rather than over it: right of the middle when there is room
+ * there, else left of it, else as near its anchor as the window allows.
  */
 export function placeColumnGridPopover(
   anchor: { left: number; right: number; bottom: number },
   width: number,
   windowWidth: number,
-  canvas: { left: number; right: number } | null
+  canvas: { left: number; right: number } | null,
+  page: { left: number; right: number } | null = null
 ): { left: number; top: number } {
   const top = anchor.bottom + 6;
   const clamp = (left: number) => Math.max(8, Math.min(left, windowWidth - width - 8));
   const near = clamp(anchor.right - width);
+  if (page) {
+    const gap = 12;
+    if (near >= page.right + gap || near + width <= page.left - gap) return { left: near, top };
+    const right = page.right + gap;
+    if (right + width <= windowWidth - 8) return { left: right, top };
+    const left = page.left - gap - width;
+    if (left >= 8) return { left, top };
+  }
   if (!canvas) return { left: near, top };
   const middle = (canvas.left + canvas.right) / 2;
   const clear = 24;
