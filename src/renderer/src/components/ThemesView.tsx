@@ -149,7 +149,9 @@ function ThemesView({ onClose }: { onClose: () => void }) {
   };
 
   const query = gallery.query.trim().toLowerCase();
-  const plain = themes.filter(kitless).filter((t) => !gallery.type && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)));
+  const plain = themes
+    .filter(kitless)
+    .filter((t) => !gallery.type && (!query || `${t.name}\n${t.description}`.toLowerCase().includes(query)));
 
   let body;
   if (!ready)
@@ -161,7 +163,8 @@ function ThemesView({ onClose }: { onClose: () => void }) {
   else if (shown) {
     // A blank site, or a development run's showcase, can be made from any theme that can make it: chosen in its preview.
     const generic: StarterId = shown.picked.starter;
-    const starterThemes = generic === 'blank' ? themes.filter((t) => t.blank) : generic === 'showcase' ? themes.filter((t) => t.showcase) : [];
+    const starterThemes =
+      generic === 'blank' ? themes.filter((t) => t.blank) : generic === 'showcase' ? themes.filter((t) => t.showcase) : [];
     body = (
       <DesignPreview
         theme={shown.theme}

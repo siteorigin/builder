@@ -339,7 +339,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect((await calls('app.installCatalogueTheme'))[0][1]).toMatchObject({ theme: 'harbor', version: '1.2.0' });
     await page.evaluate('window.__finishInstall()');
     await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
-    expect((await calls('projects.create'))[0][1]).toMatchObject({ name: 'Harbour Rooms', themeId: 'harbor', starter: 'cafe', variation: 'night' });
+    expect((await calls('projects.create'))[0][1]).toMatchObject({
+      name: 'Harbour Rooms',
+      themeId: 'harbor',
+      starter: 'cafe',
+      variation: 'night'
+    });
     await page.evaluate('window.__finishCreate()');
     // The view went with the dialog.
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);

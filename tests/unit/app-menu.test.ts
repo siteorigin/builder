@@ -312,7 +312,8 @@ describe('the application menu (#810)', () => {
       const file = (state: { projectOpen: boolean; remoteActive?: boolean; dialogOpen?: boolean }) =>
         appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[];
       const find = (state: Parameters<typeof file>[0]) => file(state).find((i) => i.id === 'browse-themes');
-      for (const projectOpen of [false, true]) expect(find({ projectOpen }), `${p} ${projectOpen}`).toMatchObject({ label: 'Browse Themes…', enabled: true });
+      for (const projectOpen of [false, true])
+        expect(find({ projectOpen }), `${p} ${projectOpen}`).toMatchObject({ label: 'Browse Themes…', enabled: true });
       // Right after New Project…, which it ends in.
       const ids = file({ projectOpen: false }).map((i) => i.id);
       expect(ids.indexOf('browse-themes'), p).toBe(ids.indexOf('new-project') + 1);
