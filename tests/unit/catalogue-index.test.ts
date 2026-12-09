@@ -662,6 +662,18 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
     expect(pick(newer(), { ...pin, digest: digestOf('9') })).toMatchObject({ version: '1.5.0', exact: false });
     // Never an older release than the pin, which it does not accept.
     expect(pick(newer(), { theme: 'aurora', version: '1.6.0' })).toMatchObject({ ok: false, code: 'missing' });
+    // Nor another copy of the pin's own version, which the pin does not accept either.
+    expect(pick(index(), { ...pin, version: '1.1.0', digest: digestOf('9') })).toMatchObject({ ok: false, code: 'other-copy' });
+  });
+
+  it('takes the exact release only as the copy the pin records', () => {
+    const i = index();
+    i.themes[0].releases.push(release('1.2.0', digestOf('c')));
+    expect(pick(i, { ...pin, digest: digestOf('9') })).toMatchObject({
+      version: '1.2.0',
+      exact: false,
+      instead: expect.stringContaining('not the copy')
+    });
   });
 
   it('says why a withdrawn pin cannot be fetched, and what to do instead', () => {
@@ -684,11 +696,35 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
         'No newer release of Aurora runs in this version of SiteOrigin Builder either: update SiteOrigin Builder'
       )
     });
+    // Archived, or built only for versions of the app before this one: updating brings it no nearer.
+    const advice = (r: CatalogueRelease) => {
+      const j = index({ revoked: [{ ...pin, reason: 'It leaks form submissions.' }] });
+      j.themes[0].releases = [j.themes[0].releases[0], r];
+      return pick(j);
+    };
+    const switchTheme = expect.stringContaining('switch it to another theme');
+    const compat = (app: { min: string; below?: string }) => ({ format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app });
+    expect(advice(release('1.2.0', digestOf('c'), { status: 'archived', compatibility: compat({ min: '2.0.0' }) }))).toMatchObject({
+      reason: switchTheme
+    });
+    expect(advice(release('1.2.0', digestOf('c'), { compatibility: compat({ min: '0.1.0', below: '1.0.0' }) }))).toMatchObject({
+      reason: switchTheme
+    });
   });
 
-  it('offers nothing from an index that may not be used now', () => {
+  it('offers nothing from an index that may not be used now, and still says a pin was withdrawn', () => {
     const later = new Date('2026-12-15T00:00:00Z');
-    expect(pick(index(), pin, later)).toMatchObject({ ok: false, code: 'not-current' });
+    expect(pick(index(), pin, later)).toEqual({
+      ok: false,
+      code: 'not-current',
+      reason: expect.stringMatching(/^The theme catalogue is out of date: it expired at 2026-12-15 00:00 UTC/)
+    });
+    const revoked = index({ revoked: [{ ...pin, reason: 'It leaks form submissions.' }] });
+    expect(pick(revoked, pin, later)).toMatchObject({
+      ok: false,
+      code: 'not-current',
+      reason: expect.stringMatching(/^SiteOrigin withdrew Aurora 1\.0\.0: It leaks form submissions\. The theme catalogue is out of date/)
+    });
   });
 });
 

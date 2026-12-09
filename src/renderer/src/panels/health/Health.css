@@ -450,8 +450,11 @@
   .missing-theme p {
     margin: 0;
   }
-  .missing-theme .missing-theme-failed {
+  .missing-theme .missing-theme-status:not(:empty) {
     margin-top: 4px;
+    color: var(--text-2);
+  }
+  .missing-theme .missing-theme-status.failed {
     color: var(--red);
   }
   .missing-theme .missing-theme-note {

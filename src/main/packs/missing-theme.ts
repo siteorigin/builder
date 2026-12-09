@@ -93,7 +93,13 @@ export async function installMissingTheme(
       message: 'The theme catalog changed since this was shown. Check what it offers now, then download it.'
     };
   const done = await opts.install({ requestId: request.requestId, theme: offer.theme, version: offer.version, digest: offer.digest });
-  if (!done.ok) return 'canceled' in done ? { ok: false, canceled: true, message: done.message } : { ok: false, message: done.message };
+  if (!done.ok) {
+    if ('canceled' in done) return { ok: false, canceled: true, message: done.message };
+    // Most often the network: the project stays read-only, and the theme can be downloaded once it is back.
+    if (done.reason === 'download' || done.reason === 'no-catalog')
+      return { ok: false, message: `${done.message} The theme can be downloaded once SiteOrigin Builder is online.` };
+    return { ok: false, message: done.message };
+  }
   return reopen(request.opening, `${done.name} ${done.version}`, opts);
 }
 

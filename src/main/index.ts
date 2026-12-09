@@ -592,6 +592,9 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
   }
 }
 
+/** The openings whose missing theme asked for a check of the catalogue: one each, so an offline one asks no more. */
+const checkedForOpening = new Set<string>();
+
 /** What the project open now can do about its missing theme (#4993), from the catalogue as this launch has it. */
 function currentMissingThemeOffer(): MissingThemeOffer | null {
   const project = controller.missingThemeProject();
@@ -1887,10 +1890,19 @@ function registerIpc() {
   // A project open read-only for want of its theme (#4993): what the catalogue offers for it, and downloading that and
   // reopening the project to edit it. Cancel is app:cancelCatalogueThemeInstall with the same request.
   handle('project:missingTheme', async (opening: string) => {
-    const project = controller.missingThemeProject();
-    if (!project || project.opening !== opening) return null;
-    await themeCatalogueService().ready();
-    return currentMissingThemeOffer();
+    if (controller.missingThemeProject()?.opening !== opening) return null;
+    const catalogue = themeCatalogueService();
+    await catalogue.ready();
+    // Another project opened while the saved catalogue was read: this request was for the one before.
+    if (controller.missingThemeProject()?.opening !== opening) return null;
+    const offer = currentMissingThemeOffer();
+    // No catalogue yet (its first check waits until launch has settled): checked now, once for each opening, and
+    // `theme-catalog:changed` brings the answer.
+    if (offer?.state === 'offline' && !checkedForOpening.has(opening)) {
+      checkedForOpening.add(opening);
+      void catalogue.check();
+    }
+    return offer;
   });
   handle('project:installMissingTheme', (opening: string, request: { requestId: string; version: string; digest: string }) => {
     const { requestId, version, digest } = request;

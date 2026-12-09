@@ -322,7 +322,12 @@ export function releaseForPin(
   | { ok: false; code: CatalogueReleaseProblem; reason: string } {
   const exact = catalogueRelease(index, pin, app, now);
   if (exact.ok) return { ...exact, exact: true };
-  if (exact.code === 'not-current') return exact;
+  if (exact.code === 'not-current') {
+    // Revocations never lapse: a withdrawn pin says so whether or not the index may be used now.
+    const own = pin.digest === undefined ? null : revocationOf(index.revoked, pin);
+    const name = index.themes.find((x) => x.id === pin.theme)?.name ?? `"${pin.theme}"`;
+    return own ? { ...exact, reason: `SiteOrigin withdrew ${name} ${pin.version}: ${own.reason} ${exact.reason}` } : exact;
+  }
   const t = index.themes.find((x) => x.id === pin.theme);
   const newer = t?.releases
     .filter(
@@ -333,7 +338,11 @@ export function releaseForPin(
   const name = t?.name ?? `"${pin.theme}"`;
   // A newer release built for another version of the app: updating SiteOrigin Builder may bring one in reach.
   const later = t?.releases.some(
-    (r) => r.status === 'listed' && !revocationOf(index.revoked, r) && comparePackVersions(r.version, pin.version) > 0
+    (r) =>
+      r.status === 'listed' &&
+      !revocationOf(index.revoked, r) &&
+      comparePackVersions(r.version, pin.version) > 0 &&
+      (r.compatibility.app.below === undefined || comparePackVersions(app.version, r.compatibility.app.below) < 0)
   );
   const what = later
     ? `No newer release of ${name} runs in this version of SiteOrigin Builder either: update SiteOrigin Builder, then download it.`

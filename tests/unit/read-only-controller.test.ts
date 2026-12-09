@@ -170,6 +170,24 @@ function makeThemeUnavailable(dir: string) {
   writeFileSync(path, JSON.stringify({ ...lock, theme: { ...lock.theme, digest: `sha256:${'0'.repeat(64)}` } }, null, 2));
 }
 
+/**
+ * Records a release of the project's theme that is not installed here, which the catalogue could bring (#4993): the
+ * theme is taken out of the registered ones until `install` puts it back as the release the lock records.
+ */
+function makeThemeMissing(dir: string) {
+  const path = join(dir, 'siteorigin/theme-lock.json');
+  const lock = JSON.parse(readFileSync(path, 'utf8'));
+  const digest = 'a'.repeat(64);
+  writeFileSync(path, JSON.stringify({ ...lock, theme: { ...lock.theme, digest } }, null, 2));
+  const themes = listThemes();
+  const id: string = lock.theme.id;
+  registerPacks(themes.filter((p) => p.id !== id));
+  return {
+    install: () => registerPacks(themes.map((p) => (p.id === id ? { ...p, digest } : p))),
+    restore: () => registerPacks(themes)
+  };
+}
+
 function controller() {
   const c = new Controller(() => null);
   const sent: Array<[string, unknown]> = [];
@@ -307,21 +325,19 @@ describe('a project that cannot be generated or read', () => {
 
   it('reopens to edit once the theme it was open read-only for is installed, and only that opening (#4993)', async () => {
     const dir = await makeProject();
-    makeThemeUnavailable(dir);
-    const { c } = controller();
-    expect((await c.trustAndOpen(dir)).ok).toBe(true);
-    expect(c.session?.readOnly?.themeMissing).toBe(true);
-    const opening = c.missingThemeProject()!.opening;
-    // Its pin is not met yet: it is checked again, and stays read-only.
-    expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/built-in theme with that ID/) });
-    expect(await c.reopenWithTheme('another opening')).toEqual({ ok: false, message: 'The project was closed, so it was not reopened.' });
-    const was = c.session;
-    // The release it pins is registered now, as a download from the catalogue leaves it.
-    const themes = listThemes();
-    const themeId = was!.state.site.themeId;
-    const digest = was!.state.themeLock!.theme!.digest!;
-    registerPacks(themes.map((p) => (p.id === themeId ? { ...p, digest } : p)));
+    const theme = makeThemeMissing(dir);
     try {
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      expect(c.session?.readOnly?.themeMissing).toBe(true);
+      const opening = c.missingThemeProject()!.opening;
+      const was = c.session;
+      // Its pin is not met yet: it is checked again, and the copy open now stays.
+      expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/is not installed/) });
+      expect(await c.reopenWithTheme('another opening')).toEqual({ ok: false, message: 'The project was closed, so it was not reopened.' });
+      expect(c.session).toBe(was);
+      // The release it pins is registered now, as a download from the catalogue leaves it.
+      theme.install();
       expect(await c.reopenWithTheme(opening)).toEqual({ ok: true });
       expect(c.session).not.toBe(was);
       expect(c.session?.readOnly).toBeNull();
@@ -331,26 +347,43 @@ describe('a project that cannot be generated or read', () => {
       expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false });
       expect(c.session).toBe(now);
     } finally {
-      registerPacks(themes);
+      theme.restore();
+    }
+  });
+
+  it('keeps the read-only copy, and says why, when the reopening would be read-only again (#4993)', async () => {
+    const dir = await makeProject();
+    const theme = makeThemeMissing(dir);
+    try {
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      const opening = c.missingThemeProject()!.opening;
+      const was = c.session;
+      theme.install();
+      // Another app took the project while the theme downloaded.
+      lockByAnother(dir);
+      expect(await c.reopenWithTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/another/i) });
+      expect(c.session).toBe(was);
+      expect(c.missingThemeProject()?.opening).toBe(opening);
+    } finally {
+      theme.restore();
     }
   });
 
   it('does not reopen a project closed while its reopening waited (#4993)', async () => {
     const dir = await makeProject();
-    makeThemeUnavailable(dir);
-    const { c } = controller();
-    expect((await c.trustAndOpen(dir)).ok).toBe(true);
-    const opening = c.missingThemeProject()!.opening;
-    const themes = listThemes();
-    const was = c.session!;
-    registerPacks(themes.map((p) => (p.id === was.state.site.themeId ? { ...p, digest: was.state.themeLock!.theme!.digest } : p)));
+    const theme = makeThemeMissing(dir);
     try {
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      const opening = c.missingThemeProject()!.opening;
+      theme.install();
       const reopening = c.reopenWithTheme(opening);
       await c.close();
       expect(await reopening).toEqual({ ok: false, message: 'The project was closed, so it was not reopened.' });
       expect(c.session).toBeNull();
     } finally {
-      registerPacks(themes);
+      theme.restore();
     }
   });
 

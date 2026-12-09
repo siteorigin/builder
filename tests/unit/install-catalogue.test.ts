@@ -623,8 +623,13 @@ describe('downloading a project’s missing theme (#4993)', () => {
   it('downloads nothing when the offer changed since it was shown, or the project was closed', async () => {
     const { service } = await catalogueOf(index([record(signed)]));
     const { net, server } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
-    const changed = await repair(service, net, () => ({ version: '1.1.0', digest: newer.digest }));
-    expect(changed.result).toMatchObject({ ok: false, changed: true });
+    for (const shown of [
+      { version: '1.1.0', digest: signed.digest },
+      { version: '1.0.0', digest: newer.digest }
+    ]) {
+      const changed = await repair(service, net, () => shown);
+      expect(changed.result).toMatchObject({ ok: false, changed: true });
+    }
     const closed = await installMissingTheme(
       { opening: 'another', requestId: 'r2', version: '1.0.0', digest: signed.digest },
       {
@@ -646,5 +651,47 @@ describe('downloading a project’s missing theme (#4993)', () => {
     ).toBeNull();
     expect(missingThemeOffer(p, service, new Set(['studio']))).toBeNull();
     expect(missingThemeOffer({ ...p, readOnly: null }, service, new Set())).toBeNull();
+    // Read-only for another reason (another app is editing it): nothing to download.
+    expect(missingThemeOffer({ ...p, readOnly: {} }, service, new Set())).toBeNull();
+    // A lock whose version is not a release version: restoring the lock comes first.
+    const odd = {
+      ...p,
+      state: { ...p.state, themeLock: { theme: { id: 'studio', version: 1 as unknown as string, digest: signed.digest } } }
+    };
+    expect(missingThemeOffer(odd, service, new Set())).toBeNull();
+  });
+
+  it('says a failed download can be tried again once online, and leaves the project as it is', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net } = await archives({}, (req) => req.socket.destroy());
+    const { result, reopened } = await repair(service, net);
+    expect(result).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^The theme could not be downloaded\. .* The theme can be downloaded once SiteOrigin Builder is online\.$/
+      )
+    });
+    expect(reopened).toEqual([]);
+  });
+
+  it('says why the project was not reopened once the theme is installed', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const themes = tmp();
+    const result = await installMissingTheme(
+      { opening: OPENING, requestId: 'r3', version: '1.0.0', digest: signed.digest },
+      {
+        current: project,
+        offer: () => missingThemeOffer(project(), service, new Set()),
+        install: (request) =>
+          installCatalogueRelease(request, { catalogue: service, fetch: net.fetch, userDir: themes, reviewed: new Set() }),
+        reopen: async () => ({ ok: false, message: 'Another app is editing it.' })
+      }
+    );
+    expect(result).toEqual({
+      ok: false,
+      installed: true,
+      message: 'Studio 1.0.0 is installed, but the project was not reopened to edit: Another app is editing it.'
+    });
   });
 });
