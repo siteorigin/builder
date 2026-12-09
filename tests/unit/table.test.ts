@@ -19,7 +19,10 @@ import { tableCell } from '@engine/values';
 import { cellWords } from '@shared/table-cells';
 import { validateState } from '@pipeline/validate';
 import { isSampleFinding, samplePlace } from '@pipeline/sample-content';
-import { generateProject, RUNTIME_DIR } from '@generator/index';
+import { generateProject, resolveTable, RUNTIME_DIR } from '@generator/index';
+import { tableMarkdown } from '@generator/markdown';
+import { shownTable } from '@generator/table-content';
+import { pageCopySlots } from '@engine/editorial-pages';
 import { defFile } from '@shared/component-paths';
 import { TABLE_FILE } from '@generator/table';
 import { compactPropsSchema, hasOpenSchema, propJsonSchema } from '@agent/propschema';
@@ -682,6 +685,208 @@ describe('duplicating and importing rows', () => {
   });
 });
 
+describe('group headings (#5043)', () => {
+  const step = (e: TableEdit, from: unknown = REGIONS) => editStep(from, e, 'Table');
+  /** Opening hours by region: a heading row for each region, then its studios. */
+  const REGIONS = {
+    columns: [
+      { id: 'col_studio', label: 'Studio' },
+      { id: 'col_hours', label: 'Hours' }
+    ],
+    rows: [
+      { id: 'row_n', cells: spanned({ col_studio: 'North', col_hours: '' }), groupColumnId: 'col_studio' },
+      { id: 'row_n1', cells: spanned({ col_studio: 'Harbour', col_hours: '9 to 5' }) },
+      { id: 'row_s', cells: spanned({ col_studio: 'South', col_hours: '' }), groupColumnId: 'col_studio' },
+      { id: 'row_s1', cells: spanned({ col_studio: 'Old town', col_hours: '10 to 6' }) }
+    ]
+  } satisfies TableValue;
+
+  it('stores a heading from the short form, under the first column, and keeps a stored one as it is', () => {
+    const t = normalizeTable({ columns: ['Studio', 'Hours'], rows: [{ heading: 'North' }, ['Harbour', '9 to 5']] }, 'Table');
+    const [studio, hours] = t.columns.map((c) => c.id);
+    expect(t.rows[0]).toEqual({ id: t.rows[0].id, cells: { [studio]: cell('North'), [hours]: [] }, groupColumnId: studio });
+    expect(t.rows[1].groupColumnId).toBeUndefined();
+    expect(normalizeTable(REGIONS, 'Table')).toEqual(REGIONS);
+    // A heading's words may be bold or linked, as any cell's.
+    const bold = normalizeTable({ columns: ['Studio'], rows: [{ heading: [{ text: 'North', strong: true }] }] }, 'Table');
+    expect(Object.values(bold.rows[0].cells)[0]).toEqual([{ text: 'North', strong: true }]);
+  });
+
+  it.each([
+    [
+      'words in another cell',
+      { ...REGIONS.rows[0], cells: spanned({ col_studio: 'North', col_hours: 'all day' }) },
+      'Hours cell has words too'
+    ],
+    ['a column the table does not have', { ...REGIONS.rows[0], groupColumnId: 'col_gone' }, 'is not one of the table'],
+    ['a heading beside cells', { id: 'row_n', heading: 'North', cells: [] }, 'without cells']
+  ])('refuses a heading with %s', (_what, row, message) => {
+    expect(refused(() => normalizeTable({ ...REGIONS, rows: [row] }, 'Table'))).toContain(message);
+  });
+
+  it('marks a row with words in one cell as a heading, keeping them, and makes it an ordinary row again', () => {
+    // An ordinary row made one again is as it was.
+    expect(step({ action: 'setRowKind', rowId: 'row_n1', value: 'row' }).value).toEqual(REGIONS);
+    const plain = step({ action: 'setRowKind', rowId: 'row_n', value: 'row' }).value;
+    expect(plain.rows[0]).toEqual({ id: 'row_n', cells: REGIONS.rows[0].cells });
+    // Back again: the one filled cell is the heading, whichever column it is in.
+    const moved = { ...plain, rows: [{ id: 'row_n', cells: spanned({ col_studio: '', col_hours: 'East' }) }] };
+    expect(step({ action: 'setRowKind', rowId: 'row_n', value: 'heading' }, moved).value.rows[0].groupColumnId).toBe('col_hours');
+    // A blank row heads with its first column, or the column named.
+    // Marking keeps every cell as it was.
+    expect(step({ action: 'setRowKind', rowId: 'row_n', value: 'heading' }, plain).value.rows[0].cells).toEqual(REGIONS.rows[0].cells);
+    const blank = { ...plain, rows: [{ id: 'row_b', cells: {} }] };
+    // A blank heading made one again keeps its cell, so a step typed into it still lands.
+    const onHours = step({ action: 'setRowKind', rowId: 'row_b', value: 'heading', columnId: 'col_hours' }, blank).value;
+    expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading' }, onHours).value.rows[0].groupColumnId).toBe('col_hours');
+    expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading' }, blank).value.rows[0].groupColumnId).toBe('col_studio');
+    expect(step({ action: 'setRowKind', rowId: 'row_b', value: 'heading', columnId: 'col_hours' }, blank).value.rows[0].groupColumnId).toBe(
+      'col_hours'
+    );
+    expect(refused(() => step({ action: 'setRowKind', rowId: 'row_n1', value: 'heading' }))).toContain(
+      'has words in 2 cells (Studio, Hours)'
+    );
+    expect(refused(() => step({ action: 'setRowKind', rowId: 'row_n', value: 'heading', columnId: 'col_hours' }, plain))).toContain(
+      'its words are in its Studio cell'
+    );
+    expect(refused(() => step({ action: 'setRowKind', rowId: 'row_n', value: 'group' }))).toContain('setRowKind makes a row');
+  });
+
+  it('edits a heading’s words, and refuses words in its other cells', () => {
+    const r = step({ action: 'setCell', rowId: 'row_n', columnId: 'col_studio', value: '**North** coast' }).value;
+    expect(r.rows[0]).toEqual({
+      ...REGIONS.rows[0],
+      cells: { ...REGIONS.rows[0].cells, col_studio: [{ text: 'North', strong: true }, { text: ' coast' }] }
+    });
+    expect(refused(() => step({ action: 'setCell', rowId: 'row_n', columnId: 'col_hours', value: 'all day' }))).toContain(
+      'is a group heading'
+    );
+    // Clearing a cell that is empty anyway is no change, and is allowed.
+    expect(step({ action: 'setCell', rowId: 'row_n', columnId: 'col_hours', value: '' }).value).toEqual(REGIONS);
+  });
+
+  it('keeps a heading through column moves, inserts and removal, and copies it with its row', () => {
+    const moved = step({ action: 'moveColumn', columnId: 'col_studio', index: 1 }).value;
+    expect(moved.rows[0]).toEqual(REGIONS.rows[0]);
+    const inserted = step({ action: 'insertColumn', index: 0, value: 'Phone' });
+    expect(inserted.value.rows[0]).toEqual({ ...REGIONS.rows[0], cells: { ...REGIONS.rows[0].cells, [inserted.columnId!]: [] } });
+    // Its column removed, its words move to the first column left.
+    const removed = step({ action: 'removeColumn', columnId: 'col_studio' }).value;
+    expect(removed.rows[0]).toEqual({ id: 'row_n', cells: { col_hours: cell('North') }, groupColumnId: 'col_hours' });
+    expect(removed.rows[1]).toEqual({ id: 'row_n1', cells: { col_hours: cell('9 to 5') } });
+    // With columns either side, to the first one left.
+    const phone = inserted.columnId!;
+    const middle = step({ action: 'removeColumn', columnId: 'col_studio' }, inserted.value).value;
+    expect(middle.columns.map((c) => c.id)).toEqual([phone, 'col_hours']);
+    expect(middle.rows[0]).toEqual({ id: 'row_n', cells: { [phone]: cell('North'), col_hours: [] }, groupColumnId: phone });
+    const copy = step({ action: 'duplicateRow', rowId: 'row_s' });
+    expect(copy.value.rows[3]).toEqual({ ...REGIONS.rows[2], id: copy.rowId });
+    expect(rowTitle(REGIONS, REGIONS.rows[0], 0)).toBe('North');
+    expect(rowTitle(REGIONS, { ...REGIONS.rows[0], cells: {} }, 0)).toBe('Row 1');
+  });
+
+  it('pastes over a heading’s own cell and below it, but never into its other cells', () => {
+    const seen = tableSeen(REGIONS, 'replace');
+    const down = step({ action: 'pasteCells', rowId: 'row_n', columnId: 'col_studio', rows: [['North coast'], ['Pier']], seen }).value;
+    expect(down.rows.slice(0, 2).map((r) => cellWords(r.cells.col_studio))).toEqual(['North coast', 'Pier']);
+    expect(down.rows[0].groupColumnId).toBe('col_studio');
+    expect(
+      refused(() => step({ action: 'pasteCells', rowId: 'row_n1', columnId: 'col_hours', rows: [['8 to 4'], ['all day']], seen }))
+    ).toContain('is a group heading');
+    // An empty value landing there leaves it as it is.
+    expect(step({ action: 'pasteCells', rowId: 'row_n', columnId: 'col_studio', rows: [['North', '']], seen }).value).toEqual(REGIONS);
+  });
+
+  it('refuses rows or cells lined up with the table before a row became a heading, or stopped being one', () => {
+    const plain = step({ action: 'setRowKind', rowId: 'row_s', value: 'row' }).value;
+    for (const mode of ['append', 'replace'] as const) expect(tableSeen(plain, mode)).not.toBe(tableSeen(REGIONS, mode));
+    const paste = {
+      action: 'pasteCells' as const,
+      rowId: 'row_s1',
+      columnId: 'col_hours',
+      rows: [['11 to 7']],
+      seen: tableSeen(plain, 'replace')
+    };
+    expect(refused(() => step(paste))).toContain('the table changed');
+    const rows = [['Pier', '8 to 4']];
+    expect(refused(() => step({ action: 'importRows', rows, seen: tableSeen(plain, 'append') }))).toContain('the table changed');
+    // Nor once the group they would join has been renamed.
+    const renamed = step({ action: 'setCell', rowId: 'row_s', columnId: 'col_studio', value: 'South coast' }).value;
+    expect(refused(() => step({ action: 'importRows', rows, seen: tableSeen(REGIONS, 'append') }, renamed))).toContain('the table changed');
+    // Appended rows join the last group.
+    const added = step({ action: 'importRows', rows, seen: tableSeen(REGIONS, 'append') }).value;
+    expect(added.rows.at(-1)!.groupColumnId).toBeUndefined();
+  });
+
+  it('hands a heading on to the site, the content projection and the Markdown copy, and drops one whose column is gone', () => {
+    const lost = {
+      ...REGIONS,
+      rows: [
+        ...REGIONS.rows,
+        { id: 'row_x', cells: spanned({ col_studio: 'West' }), groupColumnId: 'col_gone' },
+        // Damaged too: words in another cell, which an ordinary row shows.
+        { id: 'row_y', cells: spanned({ col_studio: 'East', col_hours: 'By appointment' }), groupColumnId: 'col_studio' }
+      ]
+    };
+    const marks = ['col_studio', undefined, 'col_studio', undefined, undefined, undefined];
+    expect(resolveTable(lost, { state: PROJECT }).rows.map((r) => r.groupColumnId)).toEqual(marks);
+    expect(shownTable(lost)!.rows.map((r) => r.groupColumnId)).toEqual(marks);
+    expect(shownTable(lost)!.rows[0].cells).toEqual(REGIONS.rows[0].cells);
+    expect(cellWords(shownTable(lost)!.rows[5].cells.col_hours)).toBe('By appointment');
+    // A pipe table has no heading across it: the words go first, whichever column holds them.
+    const east = {
+      ...REGIONS,
+      rows: [{ id: 'row_e', cells: spanned({ col_studio: '', col_hours: 'East' }), groupColumnId: 'col_hours' }, REGIONS.rows[1]]
+    };
+    const ctx = { state: PROJECT, route: '/', listedPage: () => true, listedEntry: () => true, href: (p: string) => p };
+    expect(tableMarkdown(ctx, east).split('\n')).toEqual(['| Studio | Hours |', '| --- | --- |', '| East |   |', '| Harbour | 9 to 5 |']);
+  });
+
+  it('reads a damaged heading as an ordinary row rather than losing words or blocking the next step', () => {
+    const damaged = {
+      ...REGIONS,
+      rows: [
+        { ...REGIONS.rows[0], cells: spanned({ col_studio: 'North', col_hours: 'stray' }) },
+        { ...REGIONS.rows[2], groupColumnId: 'col_gone' },
+        REGIONS.rows[3]
+      ]
+    };
+    const r = step({ action: 'setCell', rowId: 'row_s1', columnId: 'col_hours', value: '10 to 7' }, damaged).value;
+    expect(r.rows.map((x) => x.groupColumnId)).toEqual([undefined, undefined, undefined]);
+    expect(r.rows.map((x) => cellWords(x.cells.col_hours))).toEqual(['stray', '', '10 to 7']);
+  });
+
+  it('is one operation on a placed table, told apart in a report and offered to a selection run', () => {
+    const { s, owner, nodeId } = withTable();
+    const t = tableOf(s, owner, nodeId);
+    const rowId = t.rows[0].id;
+    const blanked = applyOperations(
+      s,
+      t.columns.slice(1).map((c) => edit(nodeId, owner, { action: 'setCell', rowId, columnId: c.id, value: '' }))
+    ).state;
+    const op = edit(nodeId, owner, { action: 'setRowKind', rowId, value: 'heading' });
+    expect(validateOperation(op).ok).toBe(true);
+    const r = applyOperations(blanked, [op]);
+    const after = r.state;
+    expect(tableOf(after, owner, nodeId).rows[0].groupColumnId).toBe(t.columns[0].id);
+    expect(validateState(after).filter((d) => d.code === 'TABLE_DAMAGED')).toEqual([]);
+    expect(describeOps([op], blanked, after, r.results)[0].label).toContain('group heading');
+    const tool = selectionTools(after, { owner, nodeId })!.find((x) => x.name === 'edit_selected_table')!;
+    const actions = (tool.parameters as { properties: { action: { enum: string[] } } }).properties.action.enum;
+    expect(actions).toContain('setRowKind');
+    // A Copy Editor's worksheet offers the heading's one cell, named as a heading, and none of its empty ones (the
+    // table granted to Copy Editors, as a managed design's can be).
+    const placed = (s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId;
+    const granted = (definitionId: string, prop: string) => definitionId === placed && prop === 'table';
+    const cells = (st: ProjectState) =>
+      pageCopySlots(st, owner.id, granted).flatMap((x) =>
+        x.locator.at === 'table-cell' && x.locator.rowId === rowId ? [[x.locator.columnId, x.label]] : []
+      );
+    expect(cells(blanked)).toHaveLength(t.columns.length);
+    expect(cells(after)).toEqual([[t.columns[0].id, expect.stringContaining('group heading, row 1')]]);
+  });
+});
+
 describe('the Data table section', () => {
   it('is found in Insert search by "table", "timetable" and "comparison"', () => {
     for (const q of ['table', 'timetable']) expect(searchCatalogue('foundation', q)[0]?.componentId, q).toBe('data.table');
@@ -761,7 +966,12 @@ describe('the AI’s view of a table', () => {
     const def = catalogueComponent('foundation', 'data.table')!;
     const full = propJsonSchema(def.properties.table);
     expect(full).toMatchObject({ type: 'object', required: ['columns', 'rows'], additionalProperties: false });
-    expect((full.properties as Record<string, { items: unknown }>).rows.items).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect((full.properties as Record<string, { items: unknown }>).rows.items).toMatchObject({
+      anyOf: [
+        { type: 'array', items: { type: 'string' } },
+        { type: 'object', required: ['heading'], additionalProperties: false }
+      ]
+    });
     const compact = compactPropsSchema(def);
     expect((compact.properties as Record<string, unknown>).table).toMatchObject({ type: 'object', additionalProperties: false });
     expect(hasOpenSchema(full)).toBe(false);
@@ -781,7 +991,7 @@ describe('the AI’s view of a table', () => {
 
   it('describes the type in the catalogue index', () => {
     const entry = catalogueIndex('foundation').find((e) => e.componentId === 'data.table')!;
-    expect(entry.props.table).toContain('table{columns:string[], rows:string[][]}');
+    expect(entry.props.table).toContain('table{columns:string[], rows:(string[]|{heading:string})[]}');
   });
 
   it('shows every row and column ID, and says when it shortens cells, even for the largest table', () => {
@@ -934,6 +1144,22 @@ describe('typed table edits held while the AI works', () => {
     };
     const after = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: replaced }]).state;
     expect(checkHeld(after, [cell], base).kind).toBe('changed');
+  });
+
+  it('notices a row made a group heading while a cell of it was being typed (#5043)', () => {
+    const { s, owner, nodeId } = withTable();
+    const t = tableOf(s, owner, nodeId);
+    const rowId = t.rows[0].id;
+    const first = t.columns[0].id;
+    const blank = applyOperations(
+      s,
+      t.columns.slice(1).map((c) => edit(nodeId, owner, { action: 'setCell', rowId, columnId: c.id, value: '' }))
+    ).state;
+    const typed = edit(nodeId, owner, { action: 'setCell', rowId, columnId: first, value: 'North' });
+    const base = [(readField(blank, typed) as { value: unknown }).value];
+    const headed = applyOperations(blank, [edit(nodeId, owner, { action: 'setRowKind', rowId, value: 'heading' })]).state;
+    expect(checkHeld(headed, [typed], base).kind).toBe('changed');
+    expect(checkHeld(blank, [typed], base).kind).toBe('apply');
   });
 
   it('identifies a row-name edit separately from changes to the cell being typed', () => {

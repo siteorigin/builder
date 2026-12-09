@@ -70,6 +70,16 @@ const PARTS_SVELTE = `<script>
 <SoTable table={hours} caption="Standard" class="standard" {...parts} />
 `;
 
+/** A table of studios grouped by region (#5043): as it is, and with pinned row headings and a class for its group headings. */
+const GROUPS_SVELTE = `<script>
+	import SoTable from '../runtime/Table.svelte';
+	let { regions } = $props();
+</script>
+
+<SoTable table={regions} caption="Studios" class="grouped" />
+<SoTable table={regions} caption="Studios, pinned" class="grouped-pinned" rowHeaders groupHeadClass="t-group" />
+`;
+
 /** A code component of the site drawing its table property with the runtime Table, as an author or the AI writes it. */
 const HOURS_SOURCE = `<script>
 	import SoTable from '../runtime/Table.svelte';
@@ -85,7 +95,7 @@ const HOURS_SOURCE = `<script>
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const pageNamed = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 
-type Case = 'page' | 'placed' | 'parts';
+type Case = 'page' | 'placed' | 'parts' | 'groups';
 
 /** Home with the Hours code component placed, its table linking to About. */
 function placedHours(): { state: ProjectState; sourcePath: string } {
@@ -171,9 +181,51 @@ function tables(state: ProjectState): { hours: ResolvedTableValue; prices: Resol
   return { hours: resolveTable(hours, { state }), prices: resolveTable(prices, { state }) };
 }
 
+/**
+ * Studios by region: one before any heading, two regions with their studios, and a heading with none between them,
+ * as a component receives it. Wide enough to scroll at a phone's width.
+ */
+function regions(state: ProjectState): ResolvedTableValue {
+  const row = (id: string, studio: string, hours: string): TableValue['rows'][number] => ({
+    id,
+    cells: {
+      col_studio: [{ text: studio }],
+      col_hours: [{ text: hours }],
+      col_phone: [{ text: '+961 1 555 0142' }],
+      col_note: [{ text: 'Parking at the back' }]
+    }
+  });
+  const heading = (id: string, words: string, column = 'col_studio'): TableValue['rows'][number] => ({
+    id,
+    cells: { col_studio: [], col_hours: [], col_phone: [], col_note: [], [column]: [{ text: words }] },
+    groupColumnId: column
+  });
+  const table: TableValue = {
+    columns: [
+      { id: 'col_studio', label: 'Studio' },
+      { id: 'col_hours', label: 'Hours' },
+      { id: 'col_phone', label: 'Phone', align: 'end' },
+      { id: 'col_note', label: 'Note' }
+    ],
+    rows: [
+      row('row_online', 'Online', 'Any time'),
+      heading('row_north', 'North'),
+      row('row_harbour', 'Harbour', '9 to 5'),
+      row('row_pier', 'Pier', '10 to 4'),
+      // Its words under another column than the first: still one heading across the table.
+      heading('row_east', 'East, opening soon beside the harbour with late hours on Fridays and Saturdays', 'col_hours'),
+      heading('row_south', 'South'),
+      row('row_old', 'Old town', '10 to 6'),
+      // Damaged: words in a second cell. It shows as an ordinary row, hiding neither.
+      { ...heading('row_west', 'West'), cells: { ...row('x', 'West', 'By appointment').cells } }
+    ]
+  };
+  return resolveTable(table, { state });
+}
+
 /** The exported site's runtime files with the test page, bundled to render on the server or to hydrate in the browser. */
 async function bundle(files: Map<string, string>, placed: string, generate: 'server' | 'client'): Promise<string> {
-  const pages = `import Page from ${JSON.stringify(GEN + 'test/Page.svelte')}; import Parts from ${JSON.stringify(GEN + 'test/Parts.svelte')}; import Placed from ${JSON.stringify(GEN + placed)}; const pages = { page: Page, parts: Parts, placed: Placed };`;
+  const pages = `import Page from ${JSON.stringify(GEN + 'test/Page.svelte')}; import Parts from ${JSON.stringify(GEN + 'test/Parts.svelte')}; import Groups from ${JSON.stringify(GEN + 'test/Groups.svelte')}; import Placed from ${JSON.stringify(GEN + placed)}; const pages = { page: Page, parts: Parts, groups: Groups, placed: Placed };`;
   const entry =
     generate === 'server'
       ? `import { render } from 'svelte/server'; ${pages} export const renderCase = (name, props) => render(pages[name], { props });`
@@ -245,7 +297,9 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     );
     files.set('test/Page.svelte', PAGE_SVELTE);
     files.set('test/Parts.svelte', PARTS_SVELTE);
+    files.set('test/Groups.svelte', GROUPS_SVELTE);
     props.parts = { hours: props.page.hours };
+    props.groups = { regions: regions(state) };
     const [client, server] = await Promise.all([bundle(files, placedPath, 'client'), bundle(files, placedPath, 'server')]);
     script = client;
     dir = mkdtempSync(join(tmpdir(), 'so-runtime-table-'));
@@ -254,7 +308,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     const { renderCase } = (await import(pathToFileURL(file).href)) as {
       renderCase: (name: Case, p: Record<string, unknown>) => { head: string; body: string };
     };
-    for (const name of ['page', 'placed', 'parts'] as const) markup[name] = renderCase(name, props[name]);
+    for (const name of ['page', 'placed', 'parts', 'groups'] as const) markup[name] = renderCase(name, props[name]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 90_000);
 
@@ -831,6 +885,126 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       await expect.poll(() => read('.standard', '::before')).toEqual({ image: 'none', rule: '2px solid 0px none', shown: true });
       await scrollTo(page, '.pinned-plain', 0.5);
       await expect.poll(() => read('.pinned-plain', 'cell')).toEqual({ image: 'none', rule: '2px solid 0px none', shown: true });
+    });
+  });
+
+  it('gives each group heading a body of its own, its words one heading across the table, before and after hydration (#5043)', async () => {
+    await serve({ name: 'groups' }, async (page, problems) => {
+      /** Each body of a table: its group heading (scope, span and words) and its rows' first cells. */
+      const bodies = (selector: string) =>
+        page.locator(selector).evaluate((r: any) =>
+          [...r.querySelectorAll('tbody')].map((b: any) => {
+            const head = b.querySelector('th[scope="rowgroup"]');
+            return {
+              heading: head
+                ? [head.textContent, head.colSpan, head.parentElement === b.firstElementChild, head.className.includes('t-group')]
+                : null,
+              rows: [...b.querySelectorAll('tr:not(.so-table__group-row)')].map((tr: any) => [
+                tr.firstElementChild.tagName,
+                tr.firstElementChild.textContent
+              ])
+            };
+          })
+        );
+      const expected = (first: 'TD' | 'TH', classed: boolean) => [
+        { heading: null, rows: [[first, 'Online']] },
+        {
+          heading: ['North', 4, true, classed],
+          rows: [
+            [first, 'Harbour'],
+            [first, 'Pier']
+          ]
+        },
+        { heading: ['East, opening soon beside the harbour with late hours on Fridays and Saturdays', 4, true, classed], rows: [] },
+        {
+          heading: ['South', 4, true, classed],
+          rows: [
+            [first, 'Old town'],
+            [first, 'West']
+          ]
+        }
+      ];
+      expect(await bodies('.grouped')).toEqual(expected('TD', false));
+      expect(await bodies('.grouped-pinned')).toEqual(expected('TH', true));
+      // An ordinary row's heading stays a row heading.
+      expect(await page.locator('.grouped-pinned th[scope="row"]').count()).toBe(5);
+      /** The words of the headings each cell of a row names outright (none before the first group heading). */
+      const named = (selector: string, words: string) =>
+        page.locator(selector).evaluate(
+          (r: any, words: string) =>
+            [...[...r.querySelectorAll('tbody tr')].find((tr: any) => tr.firstElementChild.textContent === words).children].map((c: any) =>
+              (c.getAttribute('headers') ?? '')
+                .split(' ')
+                .filter(Boolean)
+                .map((id: string) => r.ownerDocument.getElementById(id)?.textContent)
+            ),
+          words
+        );
+      expect(await named('.grouped', 'Harbour')).toEqual([
+        ['Studio', 'North'],
+        ['Hours', 'North'],
+        ['Phone', 'North'],
+        ['Note', 'North']
+      ]);
+      expect(await named('.grouped-pinned', 'Harbour')).toEqual([
+        ['Studio', 'North'],
+        ['Hours', 'Harbour', 'North'],
+        ['Phone', 'Harbour', 'North'],
+        ['Note', 'Harbour', 'North']
+      ]);
+      expect(await named('.grouped', 'Online')).toEqual([[], [], [], []]);
+      // Every ID is unique across both tables.
+      const all = await page.evaluate(() => [...document.querySelectorAll('[id]')].map((e: any) => e.id));
+      expect(new Set(all).size).toBe(all.length);
+      // The column names are still the one table head.
+      expect(await page.locator('.grouped thead th[scope="col"]').count()).toBe(4);
+      await hydrate(page, 'groups');
+      expect(problems).toEqual([]);
+      expect(await bodies('.grouped')).toEqual(expected('TD', false));
+      expect(await bodies('.grouped-pinned')).toEqual(expected('TH', true));
+    });
+  });
+
+  it('leaves group headings out of the pinned column, their words in view while the values scroll (#5043)', async () => {
+    for (const dir of ['ltr', 'rtl'] as const)
+      await serve({ name: 'groups', width: 360, dir }, async (page) => {
+        const read = (selector: string) =>
+          page.locator(selector).evaluate((r: any) => {
+            const box = r.getBoundingClientRect();
+            const head = r.querySelector('th[scope="rowgroup"]');
+            const rowHead = r.querySelector('th[scope="row"]');
+            // Every heading's words, the long one wrapped within the region.
+            const all = [...r.querySelectorAll('.so-table__group-text')].map((w: any) => w.getBoundingClientRect());
+            return {
+              scrolls: r.scrollWidth > r.clientWidth + 8,
+              head: getComputedStyle(head).position,
+              spans: Math.abs(head.getBoundingClientRect().width - r.querySelector('table').getBoundingClientRect().width) <= 1,
+              shade: getComputedStyle(head, '::after').content,
+              rowHead: rowHead ? getComputedStyle(rowHead).position : null,
+              inView: all.every((words: any) => words.left >= box.left - 1 && words.right <= box.right + 1)
+            };
+          });
+        for (const [selector, rowHead] of [
+          ['.grouped-pinned', 'sticky'],
+          ['.grouped', null]
+        ] as const) {
+          const base = { scrolls: true, head: 'static', spans: true, shade: 'none', rowHead, inView: true };
+          expect(await read(selector)).toEqual(base);
+          await scrollTo(page, selector, 1);
+          expect(await read(selector)).toEqual(base);
+        }
+      });
+  });
+
+  it('keeps a group heading on the sheet with its rows when printed (#5043)', async () => {
+    await serve({ name: 'groups' }, async (page) => {
+      await page.emulateMedia({ media: 'print' });
+      expect(
+        await page
+          .locator('.grouped .so-table__group-row')
+          .first()
+          .evaluate((tr: any) => [getComputedStyle(tr).breakAfter, getComputedStyle(tr).breakInside])
+      ).toEqual(['avoid', 'avoid']);
     });
   });
 

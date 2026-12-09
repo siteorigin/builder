@@ -34,6 +34,8 @@ import {
   columnAlignment,
   columnTitle,
   focusAfterRemove,
+  groupColumn,
+  groupRowNote,
   importedAnnouncement,
   readTable,
   removeColumnNote,
@@ -153,7 +155,9 @@ export function TableEditor({
       if (!steer) return;
       if (a.kind === 'addedColumn') return void focusSoon(`colname-${added.id}`, a.from);
       setOpen(added.id);
-      focusSoon(columns[0] ? `cell-${added.id}-${columns[0].id}` : `rowhead-${added.id}`, a.from);
+      // A group heading's one field is its heading's column, wherever that column is.
+      const first = (a.kind === 'addedRow' && groupColumn(table, added as (typeof rows)[number])) || columns[0]?.id;
+      focusSoon(first ? `cell-${added.id}-${first}` : `rowhead-${added.id}`, a.from);
     } else if (a.kind === 'removed') {
       const list: Array<{ id: string }> = a.axis === 'row' ? rows : columns;
       if (list.some((x) => x.id === a.id)) return;
@@ -480,6 +484,10 @@ export function TableEditor({
                 {rows.map((r, i) => {
                   const title = rowTitle(table, r, i);
                   const isOpen = open === r.id;
+                  // A group heading shows its words in the first column and has one field, its heading's cell.
+                  const group = groupColumn(table, r);
+                  const groupBlocked = groupRowNote(table, r);
+                  const fields = group ? columns.filter((c) => c.id === group) : columns;
                   const removeRow = () =>
                     step(
                       { kind: 'removed', axis: 'row', id: r.id, order: rows.map((x) => x.id), at: Date.now(), from: `rowdel-${r.id}` },
@@ -487,7 +495,7 @@ export function TableEditor({
                     );
                   return (
                     <Fragment key={r.id}>
-                      <tr className={`table-grid-row${isOpen ? ' is-open' : ''}`}>
+                      <tr className={`table-grid-row${isOpen ? ' is-open' : ''}${group ? ' is-group' : ''}`}>
                         <th
                           scope="row"
                           className="list-editor-head table-grid-toggle"
@@ -506,21 +514,23 @@ export function TableEditor({
                               onClick={() => toggle(isOpen ? null : r.id, r.id)}
                             >
                               <ChevronRight size={14} aria-hidden="true" />
-                              <span className="sr-only">{title}</span>
+                              <span className="sr-only">{group ? `Group heading ${title}` : title}</span>
                             </button>
                           </Tooltip>
                         </th>
                         {columns.map((c, ci) => {
-                          const text = cellText(r, c.id);
+                          // A group heading's words sit in the first column, whichever cell holds them.
+                          const at = group ? (ci === 0 ? group : null) : c.id;
+                          const text = at ? cellText(r, at) : '';
                           // A row with nothing in its first column still has a name there: its position.
                           const unnamed = ci === 0 && !text.trim();
                           return (
                             <Tooltip key={c.id} label={clip(text)} skip={untruncated}>
                               <td
-                                className={alignClass(columnAlignment(c)).trim() || undefined}
-                                data-cell={`${r.id} ${c.id}`}
+                                className={(group ? '' : alignClass(columnAlignment(c)).trim()) || undefined}
+                                data-cell={at ? `${r.id} ${at}` : undefined}
                                 data-bold={ci === 0 ? (unnamed ? `Row ${i + 1}` : text) : undefined}
-                                onClick={() => editCell(r.id, c.id)}
+                                onClick={() => editCell(r.id, group ?? c.id)}
                               >
                                 <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>
                                   {unnamed ? `Row ${i + 1}` : text}
@@ -535,9 +545,9 @@ export function TableEditor({
                         <td className="table-grid-span" colSpan={columns.length + 1}>
                           {isOpen && (
                             <div className="list-editor-body table-grid-form">
-                              {columns.map((c, ci) => (
+                              {fields.map((c, ci) => (
                                 <div key={c.id} className="table-wrap" data-cell-field={c.id}>
-                                  <Field label={columnTitle(c, ci)}>
+                                  <Field label={group ? 'Group heading' : columnTitle(c, ci)}>
                                     <DraftInput
                                       prose="auto"
                                       recover={home ? `${home.key}|cell:${r.id}:${c.id}` : undefined}
@@ -585,6 +595,24 @@ export function TableEditor({
                                   </>
                                 )}
                               </p>
+                              {!copyOnly && (
+                                // A heading names the rows below it on the site, so a screen reader says it with each of them.
+                                <label className="table-row-group">
+                                  <Tooltip state={groupBlocked ?? 'Head the rows below it, up to the next group heading'}>
+                                    <input
+                                      type="checkbox"
+                                      id={key(`rowgroup-${r.id}`)}
+                                      checked={!!group}
+                                      aria-disabled={groupBlocked ? true : undefined}
+                                      onChange={(e) => {
+                                        if (groupBlocked) return;
+                                        void onTable({ action: 'setRowKind', rowId: r.id, value: e.target.checked ? 'heading' : 'row' });
+                                      }}
+                                    />
+                                  </Tooltip>
+                                  Group heading
+                                </label>
+                              )}
                               {!copyOnly && (
                                 <div className="table-row-tools">
                                   <span className="table-row-move">

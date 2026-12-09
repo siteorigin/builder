@@ -271,8 +271,8 @@ export function tableStep(op: EditOperation): TableEdit | null {
 
 /**
  * A table cell's or column name's field, typed in `table` (what the editor showed): its row and column by ID, and its
- * row's name (its first cell), so a row given other content under the same ID is not the one the author edited. Other
- * cells may change (another held edit to the same row) without making this a different field.
+ * row's name (its first cell) and whether it is a group heading, so a row given other content under the same ID is not
+ * the one the author edited. Other cells may change (another held edit to the same row) without making this a different field.
  */
 function tableCellField(shown: unknown, step: TableEdit, definitionId: string): FieldRead {
   const table = shown as Partial<TableValue> | undefined;
@@ -283,7 +283,9 @@ function tableCellField(shown: unknown, step: TableEdit, definitionId: string): 
   if (!row) return gone('table row');
   const first = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && typeof c.id === 'string');
   const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? [], nameColumnId: first.id } : {};
-  return found({ definitionId, value: row.cells?.[column.id] ?? [], ...name });
+  // A row made a group heading, or an ordinary row again, since the edit was typed is no longer the row it was typed in.
+  const group = typeof row.groupColumnId === 'string' ? { groupColumnId: row.groupColumnId } : {};
+  return found({ definitionId, value: row.cells?.[column.id] ?? [], ...name, ...group });
 }
 
 /**

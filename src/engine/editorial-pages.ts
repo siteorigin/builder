@@ -48,7 +48,7 @@ import { EDITORIAL_VERSION } from '@shared/editorial/limits';
 import { placeToken, type PlaceChoice } from '@shared/editorial/review';
 import type { EditOperation } from '@shared/ops';
 import { articleOnly, spanRuns, toRichText, type RichText } from '@shared/richtext';
-import { cellSpans } from '@shared/table-cells';
+import { cellSpans, groupColumnOf } from '@shared/table-cells';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   isBinding,
@@ -314,6 +314,19 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
             value: column.label
           });
         table.rows.forEach((row, r) => {
+          // A group heading has one field, its heading's cell: its other cells stay empty.
+          const group = groupColumnOf(row, table.columns);
+          if (group) {
+            push({
+              locator: { at: 'table-cell', nodeId: node.id, prop, rowId: row.id, columnId: group },
+              kind: 'cell',
+              // Never spelled as an ordinary cell's ("row 1, Region"), whatever a column is named: pageBriefHolds tells
+              // the two apart by it.
+              label: label(`${name}: group heading, row ${r + 1}`, prop),
+              value: toEditorialRun(cellSpans(own(row.cells, group)))
+            });
+            return;
+          }
           for (const column of table.columns)
             push({
               locator: { at: 'table-cell', nodeId: node.id, prop, rowId: row.id, columnId: column.id },
@@ -589,7 +602,16 @@ export async function pageBriefHolds(state: ProjectState, brief: PageCopyBrief |
   } catch {
     return false;
   }
-  return canonicalJson(briefProjection(again)) === canonicalJson(briefProjection(brief));
+  // A table cell's label says what it is (a column's cell, or a group heading, #5043): a cell made a heading since the
+  // brief keeps its place, kind and words, so only its label tells that the writer's words would now head a group.
+  const cellLabels = (b: Brief) =>
+    b.target === 'page-copy'
+      ? b.sections.flatMap((s) => s.fields.flatMap((f) => (f.locator.at === 'table-cell' ? [[f.fieldId, f.label]] : [])))
+      : [];
+  return (
+    canonicalJson(briefProjection(again)) === canonicalJson(briefProjection(brief)) &&
+    canonicalJson(cellLabels(again)) === canonicalJson(cellLabels(brief))
+  );
 }
 
 // ---------------------------------------------------------------------------

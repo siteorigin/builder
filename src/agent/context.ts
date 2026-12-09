@@ -28,7 +28,7 @@ import type {
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
 import { isRichBlock, richTextToMarkdown, spansToText, type RichPages } from '@shared/richtext';
-import { cellSpans } from '@shared/table-cells';
+import { cellSpans, groupColumnOf } from '@shared/table-cells';
 import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } from '@engine/tree';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { slotDecl } from '@engine/slots';
@@ -106,8 +106,8 @@ const TABLE_TEXT_BUDGET = 9000;
 const TABLE_FULL_CHARS = 18000;
 
 /**
- * A table as its column IDs, names and alignments, then every row's ID and cells in column order, each in the text
- * form setCell takes (**bold**, *italic*, [label](/route/)), so any row or column can be addressed by ID. Long cells
+ * A table as its column IDs, names and alignments, then every row's ID and cells in column order (and a group heading's
+ * groupColumnId), each in the text form setCell takes (**bold**, *italic*, [label](/route/)), so any row or column can be addressed by ID. Long cells
  * are cut to fit; a summary that cuts anything says so, and the engine refuses it if it is written back as the whole
  * table.
  */
@@ -131,7 +131,11 @@ export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT
     while (s.length > 1 && sized(s) > share) s = clip(s, s.length - 1);
     return s;
   };
-  const rows = rowsIn.map((r) => ({ id: r.id, cells: columns.map((c) => text(isEntry(r.cells) ? r.cells[String(c.id)] : '')) }));
+  // A group heading says which column's cell holds its words (TableRow.groupColumnId).
+  const rows = rowsIn.map((r) => {
+    const g = groupColumnOf(r, columns);
+    return { id: r.id, cells: columns.map((c) => text(isEntry(r.cells) ? r.cells[String(c.id)] : '')), ...(g ? { groupColumnId: g } : {}) };
+  });
   if (!clipped) return { columns, rows };
   return {
     columns,
@@ -1682,7 +1686,7 @@ function designSummary(state: ProjectState, def: ComponentDefinition, nested: (i
 }
 
 /** How a table is written whole, and its limits. */
-const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
+const TABLE_SIGNATURE = `table{columns:string[], rows:(string[]|{heading:string})[]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
 
 /** One property as a short type signature: "string", "link", "enum(a|b)", "list<title:required string, icon:icon>". */
 function propSignature(s: PropSchema): string {

@@ -397,6 +397,22 @@
   .table-grid-frame:dir(rtl)::after {
     background: linear-gradient(to right, color-mix(in srgb, var(--scrim) 40%, transparent), transparent);
   }
+  /* Whether the open row heads a group of rows: a checkbox and its words, on a line of their own above its tools. */
+  .table-row-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    cursor: pointer;
+  }
+  .table-row-group input {
+    margin: 0;
+  }
+  /* A group heading reads as one in the grid: its words in bold, across the row's first column. */
+  .table-grid-row.is-group > td .table-grid-text {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The open row's tools on one line: its moves first, as in Columns, then Duplicate and Remove at the end. */
   .table-row-tools {
     display: flex;

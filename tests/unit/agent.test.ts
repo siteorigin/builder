@@ -9808,25 +9808,30 @@ describe('requests that create pages over several steps (#88)', () => {
 
   it('connects a link that was waiting when a run stopped at its step limit, once Continue builds its page (#132)', async () => {
     const reads = (n: number): Turn[] => Array.from({ length: n }, (_, i) => () => [call(`r${i}`, 'read_project', {})]);
-    const { session, run } = await setup([
-      () => [
-        call('s', 'upsert_page_with_sections', {
-          slug: 'staff-picks',
-          title: 'Staff picks',
-          sections: [banner('Staff picks', '/reader-requests/')]
-        })
+    const { session, run } = await setup(
+      [
+        () => [
+          call('s', 'upsert_page_with_sections', {
+            slug: 'staff-picks',
+            title: 'Staff picks',
+            sections: [banner('Staff picks', '/reader-requests/')]
+          })
+        ],
+        ...reads(LIMITS.modelTurns - 1),
+        // Continue builds the missing page; the link that waited across the stop connects in the same change.
+        () => [
+          call('u', 'upsert_page_with_sections', {
+            slug: 'reader-requests',
+            title: 'Reader requests',
+            sections: [banner('Ask us for a book')]
+          })
+        ],
+        () => finish('Added Reader requests.')
+        // Every read carries the whole project, so the window has room for all of them: the run stops at its step limit,
+        // not its context limit.
       ],
-      ...reads(LIMITS.modelTurns - 1),
-      // Continue builds the missing page; the link that waited across the stop connects in the same change.
-      () => [
-        call('u', 'upsert_page_with_sections', {
-          slug: 'reader-requests',
-          title: 'Reader requests',
-          sections: [banner('Ask us for a book')]
-        })
-      ],
-      () => finish('Added Reader requests.')
-    ]);
+      { capabilities: { contextWindowTokens: 200_000 } }
+    );
     const first = await run('Add Staff picks with a link to a new Reader requests page');
     expect(first.result).toMatchObject({ status: 'partial', incomplete: true, error: 'turn limit' });
     const staff = pageAt(session.state, '/staff-picks/')!;
@@ -15410,7 +15415,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         // operation the run is offered in each request: a window with room for all of it, so it is the code check that
         // is tested here, not the context limit.
       ],
-      { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 130_000 } }
+      { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 160_000 } }
     );
     session = env.session;
     const { result } = await env.run('Tidy the header code');

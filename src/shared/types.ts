@@ -725,6 +725,12 @@ export interface TableRow {
   id: string;
   /** One cell per column, keyed by column ID: its words as spans, as one paragraph of rich text holds them (`[]` when empty). */
   cells: Record<string, RichSpan[]>;
+  /**
+   * Present on a group heading (a region, a year): the row names the rows below it, up to the next heading, and is
+   * shown as one heading across every column (`<th scope="rowgroup">` over its own `<tbody>`). Its words are its cell
+   * under this column, which keeps them through a column move; every other cell of the row is empty.
+   */
+  groupColumnId?: string;
 }
 /** A table as it is stored in a document. A component receives it resolved (`ResolvedTableValue`). */
 export interface TableValue {
@@ -752,7 +758,8 @@ export type ResolvedTableSpan = Omit<RichSpan, 'link'> & { link?: ResolvedLink }
  */
 export interface ResolvedTableValue {
   columns: Array<{ id: string; label: string; align?: TableAlign }>;
-  rows: Array<{ id: string; cells: Record<string, ResolvedTableSpan[]> }>;
+  /** A group heading's row carries `groupColumnId` (TableRow.groupColumnId), only while that column is the table's. */
+  rows: Array<{ id: string; cells: Record<string, ResolvedTableSpan[]>; groupColumnId?: string }>;
 }
 export interface TableProp extends PropBase {
   type: 'table';
