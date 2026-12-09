@@ -1,35 +1,52 @@
 /**
  * Put the theme releases the app loads in place: `resources/packs/<id>/` for shipped packs, `resources/packs-dev/<id>/`
- * for development fixtures. Each release is written to a staging folder, loaded back through the app's own loader,
- * and only then put in place.
+ * for development fixtures. Each release is staged, loaded back through the app's own loader, and only then put in
+ * place.
  *
  * The bundled themes (BUNDLED_PACKS in src/catalogue/pack.ts: Foundation and its development fixture, foundation-alt,
- * and any other declared there) are authored in siteorigin/builder-themes (private) and committed here as built
- * releases, pinned by `resources/packs.lock.json` (scripts/packs/locked-releases.ts). With a builder-themes checkout
- * (named by SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this checkout or the main one), they are
- * built from it against this checkout's own code, and the committed releases and the lock are refreshed together.
- * Without one, or with `--committed`, the committed releases are checked against the lock. Either way, a release of a
- * pack the app no longer ships (a removed theme) is taken out of both folders.
+ * and any other declared there) are authored in siteorigin/builder-themes (private) and committed here, pinned by
+ * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). A shipped theme's committed release is the one
+ * builder-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
+ * its pinned Builder, unpacked as it was signed, so the tests run against what people download. A development fixture
+ * is never published: it is built from the builder-themes checkout against this checkout's own code. A refresh takes
+ * both from one builder-themes commit, the one the release was built from: the checkout (named by
+ * SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this checkout or the main one) must be at it.
+ * Without a checkout, or with `--committed`, the committed releases are checked against the lock. Either way, a release
+ * of a pack the app no longer ships (a removed theme) is taken out of both folders.
  *
  * Each release's `pack.json` also records the code of the components STATIC_HTML_CHECKS declares checked to render
  * the same without JavaScript (staticHtml), which the generator reads from the loaded release to serve pages as plain
- * HTML. A refresh writes it into the new releases, and stops before replacing anything when the code of a component
- * the committed release records as checked changed: look at that code again, then refresh accepting each by name (or
- * take the component out of STATIC_HTML_CHECKS).
+ * HTML. builder-themes writes it into a published release, and a refresh into a fixture it builds; a refresh holds
+ * both to the declaration, and stops before replacing anything when the code of a component the committed release
+ * records as checked changed: look at that code again, then refresh accepting each by name (or take the component out
+ * of STATIC_HTML_CHECKS).
  *
- *   npm run build:packs                   refresh from builder-themes when there is a checkout, else check
+ *   npm run build:packs -- --release-dir=<dir>
+ *                                         refresh from builder-themes: <dir> is its release build's output (the
+ *                                         Sopack workflow's `sopack-release` artifact, downloaded)
+ *   npm run build:packs                   check the committed releases (with a checkout beside this one, it says how
+ *                                         to refresh instead)
  *   npm run build:packs -- --committed    never refresh: check the committed releases (dev, build, packaging)
- *   npm run build:packs -- --accept-static-html=foundation/hero.split
+ *   npm run build:packs -- --check-catalogue
+ *                                         before an app release (docs/releasing.md): check the committed releases,
+ *                                         then that the live catalogue offers this version of the app exactly the
+ *                                         shipped ones, and that it installs them from there (packs/catalogue-check.ts)
+ *   npm run build:packs -- --release-dir=<dir> --accept-static-html=foundation/hero.split
  *                                         refresh, taking that checked component's changed code as looked at again
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { AuthoredPack } from '@catalogue/pack';
+import { PACK_FORMAT, type AuthoredPack } from '@catalogue/pack';
+import { SCHEMA_VERSION } from '@shared/types';
 import { buildPack, buildPackMedia, packKitProblems, packTokenProblems, writeRelease } from '../src/main/packs/build';
 import { loadPackDir } from '../src/main/packs/loader';
 import { renderPreviews } from './packs/previews';
+import { stagePublishedRelease } from './packs/published-release';
+import { catalogueCheckProblems } from './packs/catalogue-check';
+import { safeFetch } from '../src/main/safe-fetch';
+import { themeCatalogueSource } from '../src/main/packs/theme-catalogue-source';
 import { packManifestProblems } from '../src/main/codecheck';
 import {
   LOCKED_RELEASES,
@@ -47,6 +64,11 @@ import {
 const root = process.cwd();
 const args = process.argv.slice(2);
 const committed = args.includes('--committed');
+/** builder-themes' release build output, which a shipped theme's release is taken from (`--release-dir=<dir>`). */
+const releaseDirs = args.filter((a) => a.startsWith('--release-dir=')).map((a) => a.slice('--release-dir='.length).trim());
+if (releaseDirs.length > 1 || releaseDirs.some((d) => !d)) throw new Error('Name one release build output with --release-dir=<dir>.');
+const releaseDir = releaseDirs.length ? resolve(releaseDirs[0]) : null;
+if (committed && releaseDir) throw new Error('--committed checks the committed releases; --release-dir refreshes them. Give one.');
 /** Changed checked components taken as looked at again, as `pack/component` (`--accept-static-html=a/b,c/d`, repeatable). */
 const acceptedStaticHtml = new Set(
   args
@@ -104,8 +126,12 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string, decl
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-/** Build the bundled themes from a builder-themes checkout, then replace the committed releases and the lock. */
-async function refresh(checkout: string): Promise<void> {
+/**
+ * Take the shipped themes' published releases from `releases` (builder-themes' release build output) and build the
+ * development fixtures from a builder-themes checkout at the commit they were built from, then replace the committed
+ * releases and the lock.
+ */
+async function refresh(checkout: string, releases: string): Promise<void> {
   let commit: string;
   try {
     // The lock names the commit the releases came from, so they must come from exactly that commit, of that checkout
@@ -122,7 +148,7 @@ async function refresh(checkout: string): Promise<void> {
   }
   if (!existsSync(join(checkout, 'node_modules')))
     throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
-  console.log(`Building ${ids} from builder-themes at ${checkout} (${commit.slice(0, 12)}).`);
+  console.log(`Refreshing ${ids} from builder-themes at ${checkout} (${commit.slice(0, 12)}) and its release build in ${releases}.`);
   // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
   // this code. Only the bundled list is read: the repository's private themes are never built into this one.
   const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as {
@@ -132,7 +158,8 @@ async function refresh(checkout: string): Promise<void> {
     root,
     commit,
     BUNDLED_THEMES,
-    (authored, dir, declared) => stage(authored, checkout, dir, declared),
+    (authored, dir, declared) =>
+      authored.devOnly ? stage(authored, checkout, dir, declared) : stagePublishedRelease(releases, authored.id, dir, commit),
     LOCKED_RELEASES,
     acceptedStaticHtml
   );
@@ -140,9 +167,39 @@ async function refresh(checkout: string): Promise<void> {
   console.log(`Refreshed the committed releases and ${LOCK_FILE}: commit them together.`);
 }
 
+if (args.includes('--check-catalogue')) {
+  if (committed || releaseDir)
+    throw new Error('--check-catalogue checks the committed releases against the live catalogue: give it alone.');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
+  // The catalogue a packaged app a person launched reads: the production one, or the one SITEORIGIN_CATALOGUE_URL names.
+  const source = themeCatalogueSource(process.env, { packaged: true, automated: false });
+  console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Builder ${version}.`);
+  const problems = await catalogueCheckProblems(root, {
+    source,
+    fetch: safeFetch,
+    app: { version, format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION }
+  });
+  if (problems.length) {
+    console.error(
+      `The committed theme releases are not the ones the live catalogue offers and installs:\n${problems.map((p) => `  - ${p}`).join('\n')}`
+    );
+    process.exit(1);
+  }
+  console.log(`The live catalogue offers SiteOrigin Builder ${version} exactly the committed releases, and it installs them.`);
+  process.exit(0);
+}
+
 const checkout = committed ? null : findCheckout(root);
-if (checkout) await refresh(checkout);
+if (releaseDir && !checkout)
+  throw new Error(
+    `--release-dir needs a builder-themes checkout at the commit the release was built from, to build the development fixtures: name it with SITEORIGIN_BUILDER_THEMES, or put it beside this checkout.`
+  );
+if (checkout && releaseDir) await refresh(checkout, releaseDir);
 else {
+  if (checkout)
+    console.log(
+      `A builder-themes checkout is at ${checkout}. A shipped theme's committed release is the one builder-themes published, so a refresh needs its release build's output: download the Sopack workflow's production run (gh run download <run> -R siteorigin/builder-themes -n sopack-release -D <dir>), check out the commit it was built from, and run npm run build:packs -- --release-dir=<dir>. Checking the committed releases instead.`
+    );
   const problems = await committedReleaseProblems(root);
   if (problems.length) {
     const releases = LOCKED_RELEASES.map((r) => `${r.dir}/${r.id}`).join(' ');

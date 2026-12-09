@@ -1,8 +1,9 @@
 // A bundled theme is declared once, in BUNDLED_PACKS (#3795): the releases the app loads, the reserved IDs, the
 // committed releases' folders and lock, and `npm run build:packs`' refresh all follow that list. These tests hold the
 // declaration to its rules and prove a third declared pack loads, orders and refreshes like the two that ship today.
-import { afterEach, describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -21,6 +22,7 @@ import { findTheme } from '@catalogue/index';
 import { buildPack, writeRelease } from '../../src/main/packs/build';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { bundledPackRoots } from '../../src/main/packs/installed';
+import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import {
   LOCKED_RELEASES,
   LOCK_FILE,
@@ -28,6 +30,8 @@ import {
   STATIC_HTML_CHECKS,
   committedReleaseProblems,
   lockedReleases,
+  publishedPinConflicts,
+  publishedPinsSeen,
   readLock,
   refreshReleases,
   removeUnshipped,
@@ -101,10 +105,18 @@ function authored(id: string): AuthoredPack {
   return author.define(foundation.components.map((c) => author.adopt(c)));
 }
 
+/** The key a shipped release staged here is signed with, as SiteOrigin signs a published one: trusted for these tests. */
+const RELEASE_KEY_ID = 'bundled-packs-test';
+const RELEASE_KEYS = newPackKeyPair();
+let untrust = () => undefined as void;
+beforeAll(() => void (untrust = trustPackKeyForTests(RELEASE_KEY_ID, RELEASE_KEYS.publicKey)));
+afterAll(() => untrust());
+
 /**
  * Stage a release as the build does, without drawing thumbnails: the committed ones' own thumbnails, kit covers and
  * sample pictures, and Foundation's thumbnails for the third, whose components are Foundation's, recording the
- * plain-HTML checks `declared` names.
+ * plain-HTML checks `declared` names. A shipped one stands for its published release (#5064): signed, with the
+ * provenance its pin records.
  */
 async function stage(theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']): Promise<StagedRelease> {
   const like = findTheme(theme.id) ?? findTheme('foundation')!;
@@ -136,7 +148,13 @@ async function stage(theme: AuthoredPack, dir: string, declared: LockedRelease['
     bytes
   );
   const loaded = await loadPackDir(staged, { dir, source: 'bundled' });
-  return { pack: loaded.pack, digest, line: pack.id };
+  if (theme.devOnly) return { pack: loaded.pack, digest, line: pack.id };
+  writeFileSync(
+    join(staged, PACK_SIGNATURE),
+    signPackManifest(readFileSync(join(staged, PACK_MANIFEST)), RELEASE_KEYS.privateKey, RELEASE_KEY_ID)
+  );
+  const release = { builderCommit: 'c'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'd'.repeat(64) };
+  return { pack: loaded.pack, digest, release, line: pack.id };
 }
 
 const COMMIT = 'a'.repeat(40);
@@ -228,11 +246,13 @@ describe('a third bundled pack', () => {
       `resources/packs/${STAGING}/foundation/${PACK_MANIFEST} records no plain-HTML check of hero.centered.`
     );
     expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
-    // Code checked for plain HTML that changed replaces nothing until each changed component is accepted by name.
+    // Code checked for plain HTML that changed replaces nothing until each changed component is accepted by name. A
+    // published release that changes is a new version (#5064).
     const edited = (theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']) =>
       stage(
         {
           ...theme,
+          version: '9.0.0',
           components: theme.components.map((c) =>
             c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c
           )
@@ -261,8 +281,9 @@ describe('a third bundled pack', () => {
     expect(relocked['hero.split']).not.toEqual(recorded(manifestBefore)['hero.split']);
     expect(relocked['hero.centered']).toEqual(recorded(manifestBefore)['hero.centered']);
     expect(readLock(root, RELEASES).packs.foundation).toEqual({
-      version: findTheme('foundation')!.version,
-      digest: sha(readFileSync(foundationManifest))
+      version: '9.0.0',
+      digest: sha(readFileSync(foundationManifest)),
+      release: { builderCommit: 'c'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'd'.repeat(64) }
     });
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).not.toContain('staticHtml');
     // The third declares no checks, so its copy of the same code is recorded as nothing.
@@ -281,6 +302,49 @@ describe('a third bundled pack', () => {
       ])
     );
     await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
+    for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
+    expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
+  }, 60_000);
+
+  it('takes each shipped release from its published release, never a fixture, and one version of it as one release (#5064)', async () => {
+    const root = tmp();
+    await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES);
+    const lock = readLock(root, RELEASES);
+    expect(lock.packs.foundation.release).toEqual({ builderCommit: 'c'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'd'.repeat(64) });
+    expect(lock.packs['foundation-alt'].release).toBeUndefined();
+    // The same releases again change nothing, and are no conflict.
+    const lockBefore = readFileSync(join(root, LOCK_FILE), 'utf8');
+    await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES);
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    const foundationManifest = join(root, 'resources', 'packs', 'foundation', PACK_MANIFEST);
+    const manifestBefore = readFileSync(foundationManifest, 'utf8');
+    const version = lock.packs.foundation.version;
+    // Another release under a version already pinned to a published one replaces nothing.
+    const changed = (theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']) =>
+      stage({ ...theme, description: 'Changed.' }, dir, declared);
+    await expect(refreshReleases(root, COMMIT, IDS.map(authored), changed, RELEASES)).rejects.toThrow(
+      new RegExp(
+        `foundation ${version.replaceAll('.', '\\.')} is already pinned to the published release with digest ${lock.packs.foundation.digest} \\(the working tree's ${LOCK_FILE}\\); this release of it has digest [0-9a-f]{64}\\..*Publish it under a new version\\. Nothing was replaced\\.`
+      )
+    );
+    expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    // A shipped release that is not a published one, and a fixture that claims to be, are refused.
+    const unpublished = async (theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']) => {
+      const { release: _release, ...s } = await stage(theme, dir, declared);
+      return s;
+    };
+    await expect(refreshReleases(root, COMMIT, IDS.map(authored), unpublished, RELEASES)).rejects.toThrow(
+      'foundation ships, so its committed release must be the one builder-themes published, signed.'
+    );
+    const claimed = async (theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']) => {
+      const s = await stage(theme, dir, declared);
+      return theme.devOnly ? { ...s, release: { builderCommit: 'c'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'd'.repeat(64) } } : s;
+    };
+    await expect(refreshReleases(root, COMMIT, IDS.map(authored), claimed, RELEASES)).rejects.toThrow(
+      'foundation-alt is a development fixture: it is built here, never taken from a published release.'
+    );
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
     for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
   }, 60_000);
@@ -306,5 +370,71 @@ describe('a third bundled pack', () => {
     ]);
     // Not declared, the same pack installs.
     expect((await loadPacks(roots, BUNDLED_PACK_IDS)).packs.map((p) => p.pack.id)).toEqual([...BUNDLED_PACK_IDS, THIRD]);
+  });
+});
+
+describe('the versions of a published release the lock pinned before (#5064)', () => {
+  const pin = (digest: string, published = true) => ({
+    version: '1.0.0',
+    digest,
+    ...(published ? { release: { builderCommit: 'c'.repeat(40), keyId: 'siteorigin-2026', archiveSha256: 'd'.repeat(64) } } : {})
+  });
+  const writeLock = (root: string, packs: Record<string, unknown>) =>
+    writeFileSync(join(root, LOCK_FILE), JSON.stringify({ builderThemesCommit: COMMIT, packs }, null, '\t') + '\n');
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const [A, B, C] = ['a', 'b', 'c'].map((c) => c.repeat(64));
+
+  it('reads the working tree and every commit of the lock, and only pins of published releases', () => {
+    const root = tmp();
+    mkdirSync(join(root, 'resources'));
+    // Outside git, only the working tree's lock counts.
+    writeLock(root, { foundation: pin(A) });
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: B }])).toEqual([
+      `foundation 1.0.0 is already pinned to the published release with digest ${A} (the working tree's ${LOCK_FILE}); this release of it has digest ${B}.`
+    ]);
+    // The same release, another version, or another theme is no conflict.
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: A }])).toEqual([]);
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.1', digest: B }])).toEqual([]);
+    expect(publishedPinConflicts(root, [{ id: 'aurora', version: '1.0.0', digest: B }])).toEqual([]);
+    // A release built here and never published proves nothing about a published version.
+    writeLock(root, { foundation: pin(A, false) });
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: B }])).toEqual([]);
+
+    // In git, a version pinned in any commit counts, after a newer version has taken its place.
+    git(root, 'init', '-q');
+    writeLock(root, { foundation: pin(A) });
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'foundation 1.0.0');
+    const first = git(root, 'rev-parse', 'HEAD');
+    writeLock(root, { foundation: { ...pin(C), version: '1.1.0' } });
+    git(root, 'commit', '-qam', 'foundation 1.1.0');
+    expect(publishedPinConflicts(root, [{ id: 'foundation', version: '1.0.0', digest: B }])).toEqual([
+      `foundation 1.0.0 is already pinned to the published release with digest ${A} (commit ${first.slice(0, 12)}); this release of it has digest ${B}.`
+    ]);
+    // On another branch too.
+    git(root, 'checkout', '-q', '-b', 'other', first);
+    writeLock(root, { aurora: pin(C) });
+    git(root, 'commit', '-qam', 'aurora');
+    git(root, 'checkout', '-q', '-');
+    expect(
+      publishedPinsSeen(root)
+        .get('aurora@1.0.0')
+        ?.map((p) => p.digest)
+    ).toEqual([C]);
+  });
+
+  it('refuses a shallow clone, which lacks the history it reads', () => {
+    const origin = tmp();
+    mkdirSync(join(origin, 'resources'));
+    git(origin, 'init', '-q');
+    for (const digest of [A, B]) {
+      writeLock(origin, { foundation: { ...pin(digest), version: digest === A ? '1.0.0' : '1.1.0' } });
+      git(origin, 'add', '-A');
+      git(origin, 'commit', '-qm', digest);
+    }
+    const shallow = join(tmp(), 'clone');
+    git(tmp(), 'clone', '-q', '--depth', '1', `file://${origin}`, shallow);
+    expect(() => publishedPinsSeen(shallow)).toThrow(/is a shallow clone.*git fetch --unshallow/);
   });
 });

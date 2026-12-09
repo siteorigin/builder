@@ -1,7 +1,7 @@
 // The theme releases built from siteorigin/builder-themes and committed here (#997): they load as the app loads
 // them at startup and are the releases the lock pins, so a change to the pack format or the schema that stops them
 // loading fails here, under test:changed too (vitest.config.ts selects the whole suite when a release or the lock changes).
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,7 @@ import { loadBundledPacks, loadInstalledPacks, packPreview, packRoots } from '..
 import { sha } from '../../src/main/project/fsutil';
 import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
 import { packFileInfo } from '../../src/main/packs/files';
+import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { restorePacks } from './fixtures/packs';
 import {
   CHECKOUT_ENV,
@@ -28,6 +29,7 @@ import {
   lockJson,
   missingPreviews,
   readLock,
+  type PackLock,
   changedStaticHtml,
   committedStaticHtml,
   staticHtmlRecord
@@ -43,15 +45,54 @@ const tmp = () => {
   return d;
 };
 
-/** An app resources folder holding only the committed releases and the lock, copied from this checkout. */
+/**
+ * The key a copy's shipped releases are signed with in place of SiteOrigin's (#5064): trusted for this file's tests
+ * under an ID of its own, so the checkout's own releases are still checked against the key they name.
+ */
+const RELEASE_KEY_ID = 'committed-packs-test';
+const RELEASE_KEYS = newPackKeyPair();
+let untrust = () => undefined as void;
+beforeAll(() => void (untrust = trustPackKeyForTests(RELEASE_KEY_ID, RELEASE_KEYS.publicKey)));
+afterAll(() => untrust());
+
+/**
+ * Sign a copied shipped release's pack.json as it now is with the test's release key, and pin it in the lock as a
+ * published release signed so, keeping the provenance its pin records (made up while the checkout's has none).
+ */
+function publish(root: string, id: string): void {
+  const r = LOCKED_RELEASES.find((x) => x.id === id)!;
+  const dir = join(root, r.dir, r.id);
+  const manifest = readFileSync(join(dir, PACK_MANIFEST));
+  writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(manifest, RELEASE_KEYS.privateKey, RELEASE_KEY_ID));
+  const lock = JSON.parse(readFileSync(join(root, LOCK_FILE), 'utf8')) as PackLock;
+  const was = lock.packs[id].release;
+  const release = {
+    builderCommit: was?.builderCommit ?? 'b'.repeat(40),
+    keyId: RELEASE_KEY_ID,
+    archiveSha256: was?.archiveSha256 ?? 'a'.repeat(64)
+  };
+  writeFileSync(
+    join(root, LOCK_FILE),
+    lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], digest: sha(manifest), release } } })
+  );
+}
+
+/**
+ * An app resources folder holding only the committed releases and the lock, copied from this checkout, each shipped
+ * release signed with the test's release key (publish).
+ */
 function committedCopy(): string {
   const root = tmp();
   for (const r of LOCKED_RELEASES) cpSync(join(ROOT, r.dir, r.id), join(root, r.dir, r.id), { recursive: true });
   cpSync(join(ROOT, LOCK_FILE), join(root, LOCK_FILE));
+  for (const r of LOCKED_RELEASES) if (!r.devOnly) publish(root, r.id);
   return root;
 }
 
-/** Change a copied release's pack.json and pin the lock to the result, so only what `change` did is wrong with it. */
+/**
+ * Change a copied release's pack.json and pin the lock to the result, signed again when it ships, so only what
+ * `change` did is wrong with it.
+ */
 function repin(root: string, id: string, change: (m: PackManifest, dir: string) => void): void {
   const r = LOCKED_RELEASES.find((x) => x.id === id)!;
   const dir = join(root, r.dir, r.id);
@@ -64,6 +105,7 @@ function repin(root: string, id: string, change: (m: PackManifest, dir: string) 
     join(root, LOCK_FILE),
     lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], digest: sha(Buffer.from(raw)) } } })
   );
+  if (!r.devOnly) publish(root, id);
 }
 
 describe('the committed theme releases', () => {
@@ -74,7 +116,7 @@ describe('the committed theme releases', () => {
     expect(catalogue.refused).toEqual([]);
     // Every pack BUNDLED_PACKS declares, in its order, and nothing else.
     expect(catalogue.packs.map((p) => p.id)).toEqual(BUNDLED_PACK_IDS);
-    const lock = readLock(ROOT);
+    const lock = readLock(root);
     for (const pack of catalogue.packs) {
       expect(pack.source).toBe('bundled');
       expect({ version: pack.version, digest: pack.digest }).toEqual({
@@ -145,7 +187,7 @@ describe('the committed theme releases', () => {
 
   it('are the themes tests and scripts load, which refuse a release that does not load rather than go without it', async () => {
     const root = committedCopy();
-    const lock = readLock(ROOT);
+    const lock = readLock(root);
     try {
       const loaded = await loadBundledPacks(root);
       expect(loaded.map((p) => [p.id, p.digest])).toEqual(BUNDLED_PACK_IDS.map((id) => [id, lock.packs[id].digest]));
@@ -173,6 +215,8 @@ describe('the committed theme releases', () => {
 
   it('match the lock in this checkout, thumbnails and all', async () => {
     expect(await committedReleaseProblems(ROOT)).toEqual([]);
+    // The lock is exactly as a refresh writes it, so a refresh that changes nothing changes no byte.
+    expect(readFileSync(join(ROOT, LOCK_FILE), 'utf8')).toBe(lockJson(readLock(ROOT)));
   });
 
   it('offer Row sizes and Extra column widths on every part that offers Row heights (#4868)', () => {
@@ -486,19 +530,78 @@ describe('the committed theme releases', () => {
     ]);
   });
 
+  it('refuse a shipped release that is not signed as its pin says, and a signature beside a development fixture (#5064)', async () => {
+    const root = committedCopy();
+    expect(await committedReleaseProblems(root)).toEqual([]);
+    const foundation = join(root, 'resources', 'packs', 'foundation');
+    const signature = readFileSync(join(foundation, PACK_SIGNATURE));
+    // A published release is committed as it was signed: its signature is not left behind.
+    rmSync(join(foundation, PACK_SIGNATURE));
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs/foundation has no ${PACK_SIGNATURE}: a published release is committed as it was signed.`
+    ]);
+    // Signed by a key this app does not trust.
+    writeFileSync(
+      join(foundation, PACK_SIGNATURE),
+      signPackManifest(readFileSync(join(foundation, PACK_MANIFEST)), newPackKeyPair().privateKey, 'stranger')
+    );
+    expect((await committedReleaseProblems(root)).join('\n')).toContain('which this version of SiteOrigin Builder does not trust');
+    // Its manifest changed after it was signed, though the lock is pinned to the change.
+    writeFileSync(join(foundation, PACK_SIGNATURE), signature);
+    const lock = readLock(root);
+    const changed = readFileSync(join(foundation, PACK_MANIFEST), 'utf8').replace(/\n$/, ' \n');
+    writeFileSync(join(foundation, PACK_MANIFEST), changed);
+    writeFileSync(
+      join(root, LOCK_FILE),
+      lockJson({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, digest: sha(Buffer.from(changed)) } } })
+    );
+    expect((await committedReleaseProblems(root)).join('\n')).toContain(`${PACK_SIGNATURE} does not match the pack`);
+    // Signed with a trusted key other than the one its pin names.
+    publish(root, 'foundation');
+    const other = readLock(root);
+    writeFileSync(
+      join(root, LOCK_FILE),
+      lockJson({
+        ...other,
+        packs: {
+          ...other.packs,
+          foundation: { ...other.packs.foundation, release: { ...other.packs.foundation.release!, keyId: 'siteorigin-2026' } }
+        }
+      })
+    );
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs/foundation is signed with the key ${RELEASE_KEY_ID}; ${LOCK_FILE} names siteorigin-2026.`
+    ]);
+    // A development fixture is never published: a signature beside it is a file its pack.json does not list.
+    const fresh = committedCopy();
+    writeFileSync(join(fresh, 'resources', 'packs-dev', 'foundation-alt', PACK_SIGNATURE), signature);
+    expect(await committedReleaseProblems(fresh)).toEqual([
+      `resources/packs-dev/foundation-alt holds ${PACK_SIGNATURE}, which its pack.json does not list.`
+    ]);
+  });
+
   it('refuse a lock that is missing or not the shape it is written in', async () => {
     const root = committedCopy();
     const lock = readLock(root);
     // Exactly as the refresh writes it, so a refresh that changes nothing changes no byte.
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockJson(lock));
+    // A shipped release's pin names the published release it is (#5064); a development fixture's names none.
     expect(JSON.parse(lockJson(lock))).toEqual({
       builderThemesCommit: lock.builderThemesCommit,
-      packs: Object.fromEntries(LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest }]))
+      packs: Object.fromEntries(
+        LOCKED_RELEASES.map(({ id, devOnly }) => [
+          id,
+          {
+            version: lock.packs[id].version,
+            digest: lock.packs[id].digest,
+            ...(devOnly ? {} : { release: { builderCommit: 'b'.repeat(40), keyId: RELEASE_KEY_ID, archiveSha256: 'a'.repeat(64) } })
+          }
+        ])
+      )
     });
     expect(lockJson(lock)).toBe(JSON.stringify(JSON.parse(lockJson(lock)), null, '\t') + '\n');
     // The lock pins releases only; each release records exactly the checks it declares, in the order declared, in its
     // own pack.json (#4980).
-    expect(JSON.parse(readFileSync(join(ROOT, LOCK_FILE), 'utf8'))).toEqual(JSON.parse(lockJson(lock)));
     for (const r of LOCKED_RELEASES) expect(Object.keys(findTheme(r.id)!.staticHtml ?? {})).toEqual(Object.keys(r.staticHtml));
     const write = (v: unknown) => writeFileSync(join(root, LOCK_FILE), JSON.stringify(v));
     write({ ...lock, packs: { ...lock.packs, signal: lock.packs.foundation } });
@@ -515,6 +618,21 @@ describe('the committed theme releases', () => {
     expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${ids.join(',')}).`);
     write({ ...lock, builderThemesCommit: 'main' });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE} names no builder-themes commit.`);
+    // A shipped release is pinned as the published release it is, whole; a development fixture never is (#5064).
+    const { release, ...unpublished } = lock.packs.foundation;
+    write({ ...lock, packs: { ...lock.packs, foundation: unpublished } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation must name the published release it is`);
+    for (const broken of [
+      { ...release, builderCommit: 'develop' },
+      { ...release, keyId: '' },
+      { ...release, archiveSha256: 'abc' },
+      { builderCommit: release!.builderCommit, keyId: release!.keyId }
+    ]) {
+      write({ ...lock, packs: { ...lock.packs, foundation: { ...unpublished, release: broken } } });
+      expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation must name the published release it is`);
+    }
+    write({ ...lock, packs: { ...lock.packs, 'foundation-alt': { ...lock.packs['foundation-alt'], release } } });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation-alt is a development fixture, built here and never published`);
     rmSync(join(root, LOCK_FILE));
     expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} is missing.`]);
   });
