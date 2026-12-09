@@ -1,9 +1,14 @@
 {
-	"builderThemesCommit": "9d8f9445d5a18e9a405c093d72145b4c869c7e3f",
+	"builderThemesCommit": "fd51ec8f22caa391e92921236067a4a25a123a26",
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "57fbabdecf69d386284caef7fe18d74619a5f3a673749c6499158b59e43198d7"
+			"digest": "fe26e65bd5c73afb9d49afc8beed4b0f0c4b3e841fa0b34aae8f2ab16f9a7641",
+			"release": {
+				"builderCommit": "505240b6c366e37f385cc3db28f5ec2be97d3276",
+				"keyId": "siteorigin-release-2026",
+				"archiveSha256": "33e4d753ca6774f57914e1d75777ff19e434248bfa6f034969bf41ba8114ebc5"
+			}
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
