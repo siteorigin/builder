@@ -28,7 +28,7 @@ import {
   type ThemeCatalogueOptions
 } from '../../src/main/packs/theme-catalogue';
 import {
-  CATALOGUE_CACHE_FILE,
+  catalogueCacheFile,
   fileCatalogueStore,
   memoryCatalogueStore,
   parseCatalogueCache,
@@ -572,10 +572,32 @@ describe('checking the catalogue', () => {
 });
 
 describe('the saved copy', () => {
+  it('keeps each catalogue apart, so one a launch was pointed at never refuses the production catalogue afterwards (#5136)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
+    dirs.push(dir);
+    const staging = 'https://staging.example.com/catalogue/index.json';
+    expect(catalogueCacheFile(staging)).not.toBe(catalogueCacheFile(URL_));
+    expect(catalogueCacheFile(URL_)).toBe(catalogueCacheFile(URL_));
+    const ahead = await publish(index({ sequence: 9 }));
+    const pointed = catalogue({
+      fetch: ahead.net.fetch,
+      source: { kind: 'remote', url: staging },
+      store: fileCatalogueStore(join(dir, catalogueCacheFile(staging)))
+    });
+    await pointed.service.check();
+    expect(await pointed.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 9 } });
+    pointed.service.dispose();
+    // The next launch reads production again, whose newest index is an older number than the one it was pointed at.
+    const production = await publish(index({ sequence: 5 }));
+    const back = catalogue({ fetch: production.net.fetch, store: fileCatalogueStore(join(dir, catalogueCacheFile(URL_))) });
+    await back.service.check();
+    expect(await back.service.view()).toMatchObject({ state: 'fresh', index: { sequence: 5 } });
+  });
+
   it('round-trips through the file in userData and is checked again before it is shown', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
     dirs.push(dir);
-    const file = join(dir, CATALOGUE_CACHE_FILE);
+    const file = join(dir, catalogueCacheFile(URL_));
     const saved = await savedAfter(index());
     await fileCatalogueStore(file).write(saved);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(saved);
@@ -610,7 +632,7 @@ describe('the saved copy', () => {
   it('never writes a record too large for the next launch to read, so the one saved before stays', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
     dirs.push(dir);
-    const file = join(dir, CATALOGUE_CACHE_FILE);
+    const file = join(dir, catalogueCacheFile(URL_));
     const saved = await savedAfter(index());
     const store = fileCatalogueStore(file, { maxBytes: JSON.stringify(saved).length + 100 });
     await store.write(saved);
@@ -622,7 +644,7 @@ describe('the saved copy', () => {
   it('treats a record it can’t read as none, and replaces it with the next index that verifies', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
     dirs.push(dir);
-    const file = join(dir, CATALOGUE_CACHE_FILE);
+    const file = join(dir, catalogueCacheFile(URL_));
     writeFileSync(file, '{"seen": ');
     const { net } = await publish(index());
     const { service, logs } = catalogue({ fetch: net.fetch, store: fileCatalogueStore(file) });
@@ -829,51 +851,57 @@ describe('a test’s fixture', () => {
 });
 
 describe('where a launch reads the catalogue', () => {
-  const packaged = { packaged: true, automated: false, production: 'https://themes.example.com/catalogue' };
+  const person = { automated: false, production: 'https://themes.example.com/catalogue' };
   it('never reaches the network in an automated launch, which reads only a fixture its test names', () => {
     const env = { SITEORIGIN_CATALOGUE_URL: 'https://themes.example.com/' };
-    expect(themeCatalogueSource(env, { ...packaged, automated: true })).toMatchObject({ kind: 'off' });
+    expect(themeCatalogueSource(env, { ...person, automated: true })).toMatchObject({ kind: 'off' });
     expect(
-      themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: 'fixtures/catalogue' }, { ...packaged, automated: true, cwd: '/work' })
+      themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: 'fixtures/catalogue' }, { ...person, automated: true, cwd: '/work' })
     ).toEqual({
       kind: 'fixture',
       dir: join('/work', 'fixtures/catalogue')
     });
   });
 
-  it('fetches the production catalogue in a packaged app, or the one named', () => {
-    expect(themeCatalogueSource({}, packaged)).toEqual({ kind: 'remote', url: 'https://themes.example.com/catalogue/index.json' });
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'https://staging.example.com/c/' }, packaged)).toEqual({
+  it('fetches the production catalogue in a launch a person makes, or the one named', () => {
+    expect(themeCatalogueSource({}, person)).toEqual({ kind: 'remote', url: 'https://themes.example.com/catalogue/index.json' });
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'https://staging.example.com/c/' }, person)).toEqual({
       kind: 'remote',
       url: 'https://staging.example.com/c/index.json'
     });
     // A person's environment never names a fixture.
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: '/x' }, packaged)).toMatchObject({ kind: 'remote' });
-    expect(themeCatalogueSource({}, { ...packaged, production: null })).toMatchObject({
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: '/x' }, person)).toMatchObject({ kind: 'remote' });
+    expect(themeCatalogueSource({}, { ...person, production: null })).toMatchObject({
       kind: 'off',
       reason: expect.stringMatching(/no theme catalog to fetch/)
     });
   });
 
-  it('fetches from a launch from the source only when asked, production included', () => {
-    const source = { ...packaged, packaged: false };
-    expect(themeCatalogueSource({}, source)).toMatchObject({ kind: 'off', reason: expect.stringMatching(/SITEORIGIN_CATALOGUE_URL/) });
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, source)).toEqual({
+  it('fetches the same catalogue in a launch from the source as in a packaged one, and none when turned off (#5136)', () => {
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, person)).toEqual({
       kind: 'remote',
       url: 'https://themes.example.com/catalogue/index.json'
     });
+    for (const off of ['off', ' off ']) {
+      expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: off }, person)).toEqual({
+        kind: 'off',
+        reason: 'The theme catalog is turned off: SITEORIGIN_CATALOGUE_URL is "off".'
+      });
+      // Turned off, an automated launch still reads its test's fixture, and only that.
+      expect(
+        themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: off, SITEORIGIN_CATALOGUE_FIXTURE: '/f' }, { ...person, automated: true })
+      ).toEqual({ kind: 'fixture', dir: '/f' });
+    }
+    // An empty value names nothing: the production catalogue.
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: '' }, person)).toMatchObject({ kind: 'remote' });
   });
 
-  it("reads SiteOrigin's catalogue in a packaged app a person launched, and nowhere else unless asked (#4998)", () => {
+  it("reads SiteOrigin's catalogue in a launch a person makes, and never in an automated one (#4998, #5136)", () => {
     const production = { kind: 'remote', url: 'https://themes.siteorigin.com/index.json' };
-    expect(themeCatalogueSource({}, { packaged: true, automated: false })).toEqual(production);
-    expect(themeCatalogueSource({}, { packaged: false, automated: false })).toMatchObject({ kind: 'off' });
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged: false, automated: false })).toEqual(production);
-    expect(themeCatalogueSource({}, { packaged: true, automated: true })).toMatchObject({ kind: 'off' });
-    for (const packaged of [true, false])
-      expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged, automated: true })).toMatchObject({
-        kind: 'off'
-      });
+    expect(themeCatalogueSource({}, { automated: false })).toEqual(production);
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { automated: false })).toEqual(production);
+    expect(themeCatalogueSource({}, { automated: true })).toMatchObject({ kind: 'off' });
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { automated: true })).toMatchObject({ kind: 'off' });
   });
 
   it('takes only an https folder with nothing secret in its address', () => {

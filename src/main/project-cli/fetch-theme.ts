@@ -19,7 +19,6 @@
  * history for the same catalogue is a floor too.
  */
 import { promises as fs } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { findTheme } from '@catalogue/index';
 import { comparePackVersions, PACK_FORMAT, PACK_VERSION_RE } from '@catalogue/pack';
@@ -30,7 +29,7 @@ import { installCatalogueRelease } from '../packs/install-catalogue';
 import type { InstallResult } from '../packs/install-file';
 import { packCode } from '../packs/loader';
 import { createThemeCatalogue } from '../packs/theme-catalogue';
-import { CATALOGUE_CACHE_FILE, fileCatalogueStore, type ThemeCatalogueStore } from '../packs/theme-catalogue-cache';
+import { catalogueCacheFile, fileCatalogueStore, type ThemeCatalogueStore } from '../packs/theme-catalogue-cache';
 import { themeCatalogueSource, type ThemeCatalogueSource } from '../packs/theme-catalogue-source';
 import { CliError, okEnvelope, type Envelope } from './envelope';
 import { cliThemeProblem, readSnapshot } from './plan';
@@ -85,7 +84,7 @@ export interface FetchThemeResult {
  * is never a test's automated launch, so it reads no fixture.
  */
 export function cliCatalogueSource(env: NodeJS.ProcessEnv): ThemeCatalogueSource {
-  return themeCatalogueSource(env, { packaged: true, automated: false });
+  return themeCatalogueSource(env, { automated: false });
 }
 
 /**
@@ -94,9 +93,8 @@ export function cliCatalogueSource(env: NodeJS.ProcessEnv): ThemeCatalogueSource
  * of the same catalogue is read as well, never written, and whichever has seen the newer index is the one read.
  */
 export function cliCatalogueStore(userData: string, url: string): ThemeCatalogueStore {
-  const key = createHash('sha256').update(url).digest('hex').slice(0, 16);
-  const own = fileCatalogueStore(join(userData, `cli-theme-catalog-${key}.json`));
-  const app = fileCatalogueStore(join(userData, CATALOGUE_CACHE_FILE));
+  const own = fileCatalogueStore(join(userData, `cli-${catalogueCacheFile(url)}`));
+  const app = fileCatalogueStore(join(userData, catalogueCacheFile(url)));
   return {
     async read() {
       const mine = await own.read();

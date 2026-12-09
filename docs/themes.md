@@ -461,7 +461,9 @@ folder, through `safeFetch`, and asks again with the ETag of the copy it has, so
 The first check waits 30 seconds after launch, as app updates do, then the catalogue is checked again four hours after
 each check ends. Each index fetched is verified against the history of those accepted before; one that is refused
 changes nothing. The last index accepted, exactly as fetched, is saved with that history (`seen`) and its ETag in one
-file, `theme-catalog.json` in `userData`, written in one step. At launch the saved copy is verified again against its
+file in `userData`, written in one step. Each catalogue has a file of its own, `theme-catalog-<hash>.json` named from
+its index's address (`catalogueCacheFile`), so a launch pointed at another catalogue never leaves a history behind that
+refuses the production catalogue afterwards. At launch the saved copy is verified again against its
 own history before anything is shown from it; a record that can't be read is set aside and the next index that
 verifies replaces it.
 
@@ -475,9 +477,9 @@ installed. The catalogue's state is `fresh` (fetched, or confirmed by a 304, wit
 
 Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-source.ts`:
 
-- **A packaged app** fetches the production catalogue (`PRODUCTION_CATALOGUE_BASE_URL`, `https://themes.siteorigin.com/`), or the folder
-  `SITEORIGIN_CATALOGUE_URL` names (an `https://` address).
-- **A launch from the source** fetches nothing unless `SITEORIGIN_CATALOGUE_URL` names a folder, or `production`.
+- **A launch a person makes**, packaged or from the source (`npm run dev`, `npm start`) alike, fetches the production
+  catalogue (`PRODUCTION_CATALOGUE_BASE_URL`, `https://themes.siteorigin.com/`), or the folder
+  `SITEORIGIN_CATALOGUE_URL` names (an `https://` address). `SITEORIGIN_CATALOGUE_URL=off` turns the catalogue off.
 - **An automated launch** never touches the network. A test points it at a fixture with `SITEORIGIN_CATALOGUE_FIXTURE`:
   a folder holding the signed `index.json` and `catalog-key.pem`, the public key it was signed with under the key ID
   `test-catalog`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the

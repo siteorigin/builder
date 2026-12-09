@@ -78,7 +78,7 @@ import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
 import { createThemeCatalogue, type ThemeCatalogue } from './packs/theme-catalogue';
-import { CATALOGUE_CACHE_FILE, fileCatalogueStore, memoryCatalogueStore } from './packs/theme-catalogue-cache';
+import { catalogueCacheFile, fileCatalogueStore, memoryCatalogueStore } from './packs/theme-catalogue-cache';
 import { themeCatalogueSource, type ThemeCatalogueSource } from './packs/theme-catalogue-source';
 import { CATALOGUE_IMAGES_DIR, createCatalogueImages, type CatalogueImages } from './packs/catalogue-images';
 import { safeFetch } from './safe-fetch';
@@ -4651,20 +4651,22 @@ function openMenuLink(url: string) {
 let updates: AppUpdates | null = null;
 
 /**
- * The theme catalogue (#4985, packs/theme-catalogue.ts), made at its first use: the production catalogue in a packaged
- * app, one a launch from the source names, or only a test's fixture in an automated launch (theme-catalogue-source.ts).
+ * The theme catalogue (#4985, packs/theme-catalogue.ts), made at its first use: the production catalogue, or the one
+ * SITEORIGIN_CATALOGUE_URL names, in a launch a person makes, packaged or from the source, and only a test's fixture in
+ * an automated launch (theme-catalogue-source.ts).
  */
 let themeCatalogue: ThemeCatalogue | null = null;
 let catalogueSource: ThemeCatalogueSource | null = null;
-const launchCatalogueSource = () => (catalogueSource ??= themeCatalogueSource(process.env, { packaged: app.isPackaged, automated }));
+const launchCatalogueSource = () => (catalogueSource ??= themeCatalogueSource(process.env, { automated }));
 function themeCatalogueService(): ThemeCatalogue {
   if (themeCatalogue) return themeCatalogue;
   const source = launchCatalogueSource();
   themeCatalogue = createThemeCatalogue({
     source,
     fetch: safeFetch,
-    // A fixture's index is the test's own: nothing of it is kept.
-    store: source.kind === 'remote' ? fileCatalogueStore(join(app.getPath('userData'), CATALOGUE_CACHE_FILE)) : memoryCatalogueStore(),
+    // Each catalogue's history is kept apart (theme-catalogue-cache.ts); a fixture's index is the test's own: nothing of it is kept.
+    store:
+      source.kind === 'remote' ? fileCatalogueStore(join(app.getPath('userData'), catalogueCacheFile(source.url))) : memoryCatalogueStore(),
     app: { version: app.getVersion(), format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION },
     loaded: () => ({ packs: installedCatalogue().packs, committed: committedPackIds() }),
     onChange: (view) => {

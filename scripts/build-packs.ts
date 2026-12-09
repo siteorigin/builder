@@ -185,7 +185,7 @@ if (args.includes('--check-catalogue')) {
   // The production catalogue a packaged app reads, unless another is named here: never one a shell's
   // SITEORIGIN_CATALOGUE_URL names, which a person's packaged app would not read.
   const named = args.find((a) => a.startsWith('--catalogue-url='))?.slice('--catalogue-url='.length);
-  const source = themeCatalogueSource(named ? { [CATALOGUE_ENV.url]: named } : {}, { packaged: true, automated: false });
+  const source = themeCatalogueSource(named ? { [CATALOGUE_ENV.url]: named } : {}, { automated: false });
   console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Builder ${version}.`);
   const problems = await catalogueCheckProblems(root, {
     source,
