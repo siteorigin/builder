@@ -13,9 +13,9 @@ type Resources = Array<{ from: string; to: string }>;
 const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
   files: string[];
   extraResources: Resources;
-  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources };
-  linux: { category: string; target: string[]; extraResources?: Array<{ from: string; to: string }> };
-  win: { target: string[]; extraResources?: Array<{ from: string; to: string }> };
+  mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources; files?: string[] };
+  linux: { category: string; target: string[]; extraResources?: Resources; files?: string[] };
+  win: { target: string[]; extraResources?: Resources; files?: string[] };
   artifactName: string;
   publish: { provider: string; url: string };
   protocols?: Array<{ name: string; schemes: string[] }>;
@@ -66,14 +66,16 @@ describe('the packaged app’s metadata', () => {
 });
 
 describe('the theme packs the installers carry', () => {
-  it('ships the packs folder, and the development fixtures in no installer (#2336)', () => {
-    expect(config.extraResources).toContainEqual(expect.objectContaining({ from: 'resources/packs', to: 'resources/packs' }));
+  it('carry no theme: neither the committed releases nor the development fixtures (#2336, #5017)', () => {
     const copied = [config, config.mac, config.win, config.linux]
       .flatMap((c) => c.extraResources ?? [])
       .map((r) => posix.normalize(r.from));
-    // Neither the fixtures' folder nor one that holds it.
-    for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs-dev|\*))/);
-    for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
+    expect(copied.length).toBeGreaterThan(0);
+    // Neither folder of committed releases nor one that holds them.
+    for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs|packs-dev|\*)(\/|$))/);
+    // Nor do the archive's files, for any platform.
+    const files = [config, config.mac, config.win, config.linux].flatMap((c) => c.files ?? []);
+    for (const pattern of files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(\.\/)?(resources|\*)/);
   });
 });
 

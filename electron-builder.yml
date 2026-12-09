@@ -40,12 +40,8 @@ extraResources:
   # The font library's families (src/catalogue/font-library.ts), fetched by `npm run fonts:library`.
   - from: resources/font-library
     to: resources/font-library
-  # Theme pack releases built by `npm run build:packs`. The development fixtures (resources/packs-dev) never ship:
-  # only a run from a checkout loads them.
-  # A build's staging folders (.staging-<pid>) never ship, even one an interrupted build left behind.
-  - from: resources/packs
-    to: resources/packs
-    filter: ["**/*", "!.staging*", "!.staging*/**"]
+  # No theme ships with the app (#5017): a person downloads them from the theme catalogue. The releases committed in
+  # resources/packs and resources/packs-dev are for a run from a checkout (development, tests) alone.
   # TypeScript's standard library, for code intelligence (src/main/code-intel/process.ts): the archive leaves every .d.ts
   # file out of the packages it holds, the app's own TypeScript among them.
   - from: node_modules/typescript/lib
