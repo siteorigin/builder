@@ -859,9 +859,12 @@ describe('group headings (#5043)', () => {
     const tool = selectionTools(after, { owner, nodeId })!.find((x) => x.name === 'edit_selected_table')!;
     const actions = (tool.parameters as { properties: { action: { enum: string[] } } }).properties.action.enum;
     expect(actions).toContain('setRowKind');
-    // A Copy Editor's worksheet offers the heading's one cell, named as a heading, and none of its empty ones.
+    // A Copy Editor's worksheet offers the heading's one cell, named as a heading, and none of its empty ones (the
+    // table granted to Copy Editors, as a managed design's can be).
+    const placed = (s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId;
+    const granted = (definitionId: string, prop: string) => definitionId === placed && prop === 'table';
     const cells = (st: ProjectState) =>
-      pageCopySlots(st, owner.id).flatMap((x) =>
+      pageCopySlots(st, owner.id, granted).flatMap((x) =>
         x.locator.at === 'table-cell' && x.locator.rowId === rowId ? [[x.locator.columnId, x.label]] : []
       );
     expect(cells(blanked)).toHaveLength(t.columns.length);
