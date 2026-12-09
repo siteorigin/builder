@@ -4,7 +4,7 @@
  * (src/main/packs/signing.ts TRUSTED_PACK_KEYS).
  *
  *   npm run pack:sopack -- <release folder> --key ~/.siteorigin/keys/theme-signing-2026.pem \
- *     [--key-id siteorigin-2026] [--out <file.sopack>]
+ *     [--key-id siteorigin-release-2026] [--out <file.sopack>]
  *   npm run pack:sopack -- --keygen <private key file>   (a new key pair; prints the public key)
  *
  * The release folder is one `npm run build` in builder-themes made (`dist/packs/<id>/`): it is loaded exactly as the
@@ -36,7 +36,7 @@ if (args[0] === '--keygen') {
 
 const dir = resolve(args[0] ?? '');
 const keyFile = flag('--key');
-const keyId = flag('--key-id') ?? 'siteorigin-2026';
+const keyId = flag('--key-id') ?? 'siteorigin-release-2026';
 if (!args[0] || !existsSync(join(dir, PACK_MANIFEST))) throw new Error(`Name a built release folder (one holding ${PACK_MANIFEST}).`);
 if (!keyFile) throw new Error('Name the private key file with --key.');
 const privateKey = readFileSync(keyFile, 'utf8');

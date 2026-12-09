@@ -296,6 +296,15 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     [shippedThemes, []],
     'the packaged app loads its bundled themes and refuses none'
   );
+  // The packaged app knows SiteOrigin's catalogue (#4998), but an automated launch never asks it for anything: asked to
+  // check now, it fetches nothing and says it reads only a test's fixture.
+  const themeCatalog = await win.evaluate(() => window.builder.app.checkThemeCatalogue());
+  assert.deepEqual(
+    [themeCatalog.state, themeCatalog.canCheck, themeCatalog.themes.length],
+    ['unavailable', false, 0],
+    'an automated launch of the packaged app fetches no theme catalogue'
+  );
+  assert.match(themeCatalog.reason, /only from a fixture its test names/, 'it says why it fetches no theme catalogue');
   // On-device dictation (#4535): its utility process loads sherpa-onnx's native module and ONNX Runtime from outside
   // the archive (electron-builder.yml asarUnpack), with no model or microphone needed to prove it.
   assert.deepEqual(

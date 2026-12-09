@@ -389,8 +389,8 @@ submodule, so both sides use one format and one check. Fetching and caching it (
   swatches, the fonts its tokens use, and its covers. What a release offers is on the release, so an older release
   never advertises a kit only a newer one has.
 - **Two keys.** The catalogue key signs the index and nothing else: `TRUSTED_CATALOGUE_KEYS` is a list apart from the
-  release keys (`TRUSTED_PACK_KEYS`), and neither is read for the other's files. It is empty until the production key
-  is trusted (#4998).
+  release keys (`TRUSTED_PACK_KEYS`), and neither is read for the other's files. Each list holds only SiteOrigin's
+  production key for its role (#4978): `siteorigin-release-2026` for releases, `siteorigin-catalogue-2026` for the index.
 - **What the app refuses.** A key it does not trust for the catalogue or a bad signature; a malformed payload,
   including a site type outside `SITE_TYPES`; an index older than the highest sequence it has accepted, or a different
   one with that sequence; two manifest digests for one theme and version, or one digest for two releases, within the
@@ -449,7 +449,7 @@ installed. The catalogue's state is `fresh` (fetched, or confirmed by a 304, wit
 
 Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-source.ts`:
 
-- **A packaged app** fetches the production catalogue (`PRODUCTION_CATALOGUE_BASE_URL`, set by #4998), or the folder
+- **A packaged app** fetches the production catalogue (`PRODUCTION_CATALOGUE_BASE_URL`, `https://themes.siteorigin.com/`), or the folder
   `SITEORIGIN_CATALOGUE_URL` names (an `https://` address).
 - **A launch from the source** fetches nothing unless `SITEORIGIN_CATALOGUE_URL` names a folder, or `production`.
 - **An automated launch** never touches the network. A test points it at a fixture with `SITEORIGIN_CATALOGUE_FIXTURE`:

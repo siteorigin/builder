@@ -848,6 +848,17 @@ describe('where a launch reads the catalogue', () => {
     });
   });
 
+  it("reads SiteOrigin's catalogue in a packaged app a person launched, and nowhere else unless asked (#4998)", () => {
+    const production = { kind: 'remote', url: 'https://themes.siteorigin.com/index.json' };
+    expect(themeCatalogueSource({}, { packaged: true, automated: false })).toEqual(production);
+    expect(themeCatalogueSource({}, { packaged: false, automated: false })).toMatchObject({ kind: 'off' });
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged: false, automated: false })).toEqual(production);
+    expect(themeCatalogueSource({}, { packaged: true, automated: true })).toMatchObject({ kind: 'off' });
+    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_URL: 'production' }, { packaged: true, automated: true })).toMatchObject({
+      kind: 'off'
+    });
+  });
+
   it('takes only an https folder with nothing secret in its address', () => {
     for (const bad of ['http://themes.example.com/', 'https://user:pw@themes.example.com/', 'https://themes.example.com/?t=1', 'not a url'])
       expect(catalogueIndexUrl(bad)).toMatchObject({ ok: false });
