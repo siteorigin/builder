@@ -15,6 +15,11 @@ export interface ReadOnlyInfo {
   canUnlock: boolean;
   /** The owner the user is shown: unlocking takes over this owner only. */
   lockToken?: string;
+  /**
+   * Open read-only because its theme pin can't be met by the themes installed here (#4993): downloading the release it
+   * needs from the theme catalogue, and reopening it, repairs it.
+   */
+  themeMissing?: true;
 }
 
 /** What a live-session guest's admission let it do when it made a change (HistoryEntry.guestAccess). */

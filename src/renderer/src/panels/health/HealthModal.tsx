@@ -78,6 +78,7 @@ import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
 import { PackagesGroup } from './Packages';
 import { SavedCopies } from './SavedCopies';
+import { MissingTheme } from './MissingTheme';
 import { TurnedOffRules } from './HealthRules';
 import { healthRulesOf, performanceAsRuled } from '@shared/health-rules';
 
@@ -1247,9 +1248,10 @@ export function HealthModal() {
         {snap.readOnly && (
           <div className="scope-note site health-callout" data-lock>
             <Lock aria-hidden="true" />
-            <span className="grow">
+            <div className="grow">
               <strong>Read-only.</strong> {snap.readOnly.reason}
-            </span>
+              {snap.readOnly.themeMissing && <MissingTheme opening={snap.workspaceKey} />}
+            </div>
             {snap.readOnly.canUnlock && (
               <button className="btn btn-sm" onClick={() => void unlock()}>
                 Unlock…

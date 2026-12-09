@@ -58,7 +58,7 @@ import {
   starterProblem,
   starterTakesSamples
 } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, themePinProblem } from '@catalogue/index';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
@@ -2144,7 +2144,7 @@ export class ProjectLifecycle {
    */
   private async openTrusted(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string } = {}
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; expect?: ProjectSession } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const releaseThemes = await themeHolds.hold();
     try {
@@ -2156,8 +2156,16 @@ export class ProjectLifecycle {
 
   private async openTrustedHeld(
     dir: string,
-    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string }
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string; expect?: ProjectSession }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    // A reopening asked for one session (reopenWithTheme) reopens only that one: another project opened, or this one
+    // closed, while it waited for the themes or for leaving, stays as it is.
+    const gone = () => !!opts.expect && (this.context.session !== opts.expect || this.closing !== null);
+    const GONE = { ok: false, message: 'The project was closed, so it was not reopened.' };
+    if (gone()) return GONE;
+    // Checked again with the themes held, before the read-only copy closes: the opening checks the pin it reads too.
+    const pin = opts.expect ? themePinProblem(opts.expect.state) : null;
+    if (pin) return { ok: false, message: pin };
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again. Asked with the themes held, so
     // no theme change lands between the close and the reopening (a canceled install gives up its wait).
@@ -2166,7 +2174,9 @@ export class ProjectLifecycle {
       const manifest = await readManifestSummary(dir);
       if (!manifest.ok)
         return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
+      if (gone()) return GONE;
       if (!(await this.mayLeave())) return { ok: false };
+      if (gone()) return GONE;
       await this.close();
     }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
@@ -2254,7 +2264,7 @@ export class ProjectLifecycle {
               : `${e.message} It is open read-only.`,
             canUnlock: locked,
             lockToken: locked ? e.owner.token : undefined,
-            ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
+            ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.`, themeMissing: true as const } : {})
           });
         } catch (again) {
           // Behind another app's lock, a damaged file is what really stops the project opening.
@@ -2343,6 +2353,21 @@ export class ProjectLifecycle {
       else await session.close();
       this.context.send('runtime:status', { state: 'error', message: `The project could not be opened: ${(e as Error).message}` });
     });
+  }
+
+  /**
+   * Reopen the project `opening` names for editing, once the theme it was open read-only for want of is installed
+   * (#4993). Only that opening is reopened, and only while its pin is met by the themes registered now; the opening
+   * reads the project and checks its pin again.
+   */
+  async reopenWithTheme(opening: string): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    const s = this.context.session;
+    if (!s || opening !== this.workspaceKey || this.closing || !s.readOnly?.themeMissing)
+      return { ok: false, message: 'The project was closed, so it was not reopened.' };
+    // Its settings are part of what was trusted: changed since, they are reviewed again when it is opened.
+    if (!(await isTrusted(s.dir, await configHash(s.dir))))
+      return { ok: false, message: 'The project’s settings changed since it was trusted. Open it again to review them, then edit it.' };
+    return this.openTrusted(s.dir, { expect: s });
   }
 
   /** Take over a project another app holds (the user confirmed it is not running) and reopen it for editing. */

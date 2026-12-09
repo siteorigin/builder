@@ -103,6 +103,7 @@ const api: BuilderApi = {
   project: {
     ...project,
     unlock: releaseGate.during(project.unlock),
+    installMissingTheme: releaseGate.during(project.installMissingTheme),
     // Files to send off this computer are only ever ones the author dropped or chose: a page names File objects, whose
     // paths are read here, and never writes a path itself (#4643). Without files, the main process asks with a chooser.
     mediaHostUpload: (request: { id: string; folder: string; files?: File[] }, opening: string) =>

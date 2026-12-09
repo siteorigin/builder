@@ -829,6 +829,8 @@ export const IPC = {
   'project:dismissSavedCopy': ch('project.dismissSavedCopy', str),
   'project:restoreSavedCopy': ch('project.restoreSavedCopy', str),
   'project:unlock': ch('project.unlock'),
+  'project:missingTheme': ch('project.missingTheme', str),
+  'project:installMissingTheme': ch('project.installMissingTheme', str, shape({ requestId: str, version: str, digest: str })),
   'project:setEditingMode': ch('project.setEditingMode', str, oneOf('content', 'full')),
   'project:setPublishPostsLive': ch('project.setPublishPostsLive', str, bool),
   'project:setProjectName': ch('project.setProjectName', str, str),

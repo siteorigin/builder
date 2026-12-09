@@ -1,6 +1,6 @@
 import './PreviewStatus.css';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Circle, Copy, Layers, Play, RefreshCcw } from 'lucide-react';
+import { Check, Circle, Copy, Download, Layers, Play, RefreshCcw } from 'lucide-react';
 import { REPORT_URL } from '@shared/links';
 import type { RuntimeState } from '@shared/api';
 import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, formatStepTime, type PreviewStartMark } from '@shared/preview-start';
@@ -377,6 +377,8 @@ export function PreviewStatus({ runtime, slow, outlined = false }: { runtime: Ru
 function PreviewCard({ runtime, slow, outlined }: { runtime: RuntimeState; slow: boolean; outlined: boolean }) {
   const safe = useSafeLine();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  // Open read-only for want of its theme (#4993): Project health offers to download it.
+  const themeMissing = useStore((s) => !!s.snapshot?.readOnly?.themeMissing);
   if (runtime.state === 'ready') return null;
   if (runtime.state === 'error') return <Stopped key={runtime.message} message={runtime.message} detail={runtime.detail} />;
   if (runtime.state === 'unavailable')
@@ -386,9 +388,16 @@ function PreviewCard({ runtime, slow, outlined }: { runtime: RuntimeState; slow:
         mark={<AppMark size={36} />}
         title="Preview unavailable"
         actions={
-          <button className="btn btn-sm btn-primary" onClick={openLayers}>
-            <Layers aria-hidden="true" /> Open Layers
-          </button>
+          <>
+            {themeMissing && (
+              <button className="btn btn-sm btn-primary" onClick={() => setState({ modal: { kind: 'health' } })}>
+                <Download aria-hidden="true" /> Get the theme…
+              </button>
+            )}
+            <button className={`btn btn-sm ${themeMissing ? '' : 'btn-primary'}`} onClick={openLayers}>
+              <Layers aria-hidden="true" /> Open Layers
+            </button>
+          </>
         }
       >
         <p>{runtime.message}</p>

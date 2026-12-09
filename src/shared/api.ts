@@ -141,6 +141,8 @@ import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
 import type {
   CatalogueImage,
+  MissingThemeInstallResult,
+  MissingThemeOffer,
   ThemeCatalogueView,
   ThemeInstallFailure,
   ThemeInstallProgress,
@@ -1021,7 +1023,13 @@ export interface ProjectSnapshot {
    * Set when the project is open for inspection only (a newer format, or another app is editing it), or open to a live
    * session's copy editor, who changes only its words and pictures (`copyOnly`).
    */
-  readOnly?: { reason: string; canUnlock: boolean; copyOnly?: CopyOnlyGrant } | null;
+  readOnly?: {
+    reason: string;
+    canUnlock: boolean;
+    copyOnly?: CopyOnlyGrant;
+    /** Its theme is not installed here (#4993): `project.missingTheme` says what can be downloaded for it. */
+    themeMissing?: true;
+  } | null;
   /** Installed theme components with a newer version in the theme. */
   themeUpdates?: ThemeUpdates;
   localState: LocalWorkspaceState;
@@ -5035,6 +5043,18 @@ export interface BuilderApi {
     /** Put a saved copy taken off the list in this opening of the project back on it (Undo). */
     restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }>;
     unlock(): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
+    /**
+     * What the project `opening` names, open read-only for want of its theme (`readOnly.themeMissing`, #4993), can do
+     * about it: the release the theme catalog offers to download for it, or why none; null for another project. Asked
+     * again when `theme-catalog:changed` or `packs:changed` comes.
+     */
+    missingTheme(opening: string): Promise<MissingThemeOffer | null>;
+    /**
+     * Download the release `missingTheme` offered for the project `opening` names, then reopen the project to edit it,
+     * its pin checked again. `packs:installProgress` says how far the download has got under `requestId`, and
+     * `app.cancelCatalogueThemeInstall(requestId)` cancels it.
+     */
+    installMissingTheme(opening: string, request: { requestId: string; version: string; digest: string }): Promise<MissingThemeInstallResult>;
     /**
      * Turn Content mode (#2403) on (`content`) or off (`full`) for the project `opening` names (its snapshot's
      * workspaceKey): ProjectManifest.editingMode, saved outside History.
