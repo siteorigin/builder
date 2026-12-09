@@ -314,7 +314,8 @@ export function Chat() {
   const appRunId = useStore((s) => s.activeRunId);
   const appRunStatus = useStore((s) => s.runStatus);
   // A request in another thread waiting for the author's answer (#5169): a question beside the edit holding the app may
-  // be one. The strip for another thread's request shows it first, so no question waits unseen.
+  // be one. The strip for another thread's request shows it first, so no question waits unseen, and its status line
+  // says so to a screen reader as it changes, as it does for the request holding the app.
   const asksElsewhere = useStore(
     (s) =>
       Object.values(s.aiRuns).find((r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id)
@@ -1066,20 +1067,6 @@ export function Chat() {
     watch.observe(ta);
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
-
-  // A question waiting in another thread (#5169) is said as each comes, wherever focus is: the strip shows it too.
-  const askedElsewhere = useRef(0);
-  useEffect(() => {
-    // Not over a question waiting here, which is being read and answered now: said once it is answered.
-    if (!asksElsewhere || asking) return;
-    // Worded apart from the last time, so a second question in turn is heard as one.
-    const n = ++askedElsewhere.current;
-    sayOnce(
-      `${asksElsewhere}:asked-elsewhere:${n}`,
-      n % 2 ? 'The AI needs your answer in another conversation.' : 'Another conversation needs your answer.'
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asksElsewhere, !!asking]);
 
   // One polite status message per phase change, kept outside the (sometimes hidden) dock panel so it is
   // announced wherever focus is. Streamed text is never read out piece by piece. The outcome is announced
