@@ -874,6 +874,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               return `Reordered the rows of the ${label}`;
             case 'alignColumn':
               return `Aligned ${count(n, 'column')} of the ${label}`;
+            case 'setRowKind':
+              if (op.value === 'heading')
+                return n === 1 ? `Made a row a group heading in the ${label}` : `Made ${n} rows group headings in the ${label}`;
+              return n === 1 ? `Made a group heading an ordinary row in the ${label}` : `Made ${n} group headings ordinary rows in the ${label}`;
             default:
               return `Reordered the columns of the ${label}`;
           }
@@ -881,7 +885,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         // Adding rows and replacing them are told apart.
         return add(
           op,
-          `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`,
+          `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : op.action === 'setRowKind' ? String(op.value) : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`,
           (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`,
           linkTo(op.owner, op.nodeId)
         );

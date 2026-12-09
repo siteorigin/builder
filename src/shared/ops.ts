@@ -100,14 +100,14 @@ const RICH_TEXT_VALUE =
   'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc", and "count" to record each click in the site\'s analytics under the link\'s words or "count=Event name" under that name, in that order: [label](https://… "new tab rel=sponsored count=Book a call")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE =
-  'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
+  'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }, a row { "heading": "North" } heading the rows below it up to the next heading (a region, a year); to change one cell, row or column use instance.editTable.';
 /**
  * How a code component takes a table property (#3453), for models writing its source: the site runtime's Table, the
  * stored and the resolved value, the published mark (TableProp.published) and edits by ID. Said in the instructions as
  * well as the createCode schema, since the runtime's source is not one read_source can read.
  */
 export const TABLE_CODE_CONTRACT =
-  'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }, ids unique, col_ or row_ then up to 32 lowercase letters or digits (or leave them out, or write the short form { "columns": ["Day"], "rows": [["Monday"]] }), spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it when the component filters rows, hides columns or puts the table behind a toggle. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
+  'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] }, "groupColumnId"? }] }, ids unique, col_ or row_ then up to 32 lowercase letters or digits (or leave them out, or write the short form { "columns": ["Day"], "rows": [{ "heading": "North" }, ["Monday"]] }), a row with groupColumnId being a group heading over the rows below it (its words in that column's cell, the others empty; Table draws it as <th scope="rowgroup"> across the table over its own <tbody>), spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it when the component filters rows, hides columns or puts the table behind a toggle. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
 /** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
 export const CODE_TEXT_NOTE =
   "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
@@ -126,13 +126,14 @@ const TABLE_EDIT_FIELDS = {
     'removeColumn',
     'moveColumn',
     'importRows',
-    'pasteCells'
+    'pasteCells',
+    'setRowKind'
   ]),
   rowId: z
     .string()
     .optional()
     .describe(
-      'The row to change (setCell, duplicateRow, removeRow, moveRow), or where pasteCells starts. duplicateRow puts the copy right after it.'
+      'The row to change (setCell, duplicateRow, removeRow, moveRow, setRowKind), or where pasteCells starts. duplicateRow puts the copy right after it.'
     ),
   columnId: z
     .string()
@@ -143,7 +144,7 @@ const TABLE_EDIT_FIELDS = {
     .union([z.string(), z.array(z.unknown())])
     .optional()
     .describe(
-      "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."
+      "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures). setRowKind: heading (the row becomes a group heading over the rows below it, up to the next heading: a region, a year; it needs words in at most one cell, which become the heading) or row (an ordinary row again)."
     ),
   cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
   rows: z

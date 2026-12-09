@@ -42,7 +42,7 @@ import {
   type RichText
 } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
-import { cellSpans, columnAlign } from '@shared/table-cells';
+import { cellSpans, columnAlign, groupColumnOf } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
@@ -267,7 +267,8 @@ export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift =
 
 /**
  * A table as Markdown: its column names, each column's alignment, then each row's cells in the columns' order, with
- * their marks and the links agents are told of.
+ * their marks and the links agents are told of. A group heading, which a pipe table cannot span, has its words in the
+ * first field.
  */
 export function tableMarkdown(ctx: MarkdownContext, value: unknown): string {
   const table = value as Partial<TableValue> | null;
@@ -284,7 +285,11 @@ export function tableMarkdown(ctx: MarkdownContext, value: unknown): string {
   return [
     row(columns.map((c) => label(c.label))),
     row(columns.map(rule)),
-    ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))))
+    ...rows.map((r) => {
+      const g = groupColumnOf(r, columns);
+      if (g) return row(columns.map((_, i) => (i === 0 ? cell(Object.hasOwn(r.cells, g) ? r.cells[g] : []) : '')));
+      return row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : [])));
+    })
   ].join('\n');
 }
 

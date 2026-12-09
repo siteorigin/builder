@@ -38,7 +38,7 @@ import type {
   TableValue
 } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { cellSpans, publishesTable } from '@shared/table-cells';
+import { cellSpans, groupColumnOf, publishesTable } from '@shared/table-cells';
 import { SHELL_PARTS } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { shellVersions, websiteShellMarks } from '@engine/tree';
@@ -89,7 +89,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /**
  * A table value as visitors read it: each column with an ID once (its name, '' for none, and its alignment), each row
- * with an ID once, and each of its cells under a column, as spans. Nothing is renamed or given an ID: a damaged
+ * with an ID once, and each of its cells under a column, as spans (a group heading's row with the column its words are
+ * under). Nothing is renamed or given an ID: a damaged
  * entry is left out. Null when no column is left, which shows no table.
  */
 export function shownTable(v: unknown): TableValue | null {
@@ -114,7 +115,8 @@ export function shownTable(v: unknown): TableValue | null {
     const cells: Record<string, RichSpan[]> = {};
     const stored = isRecord(r.cells) ? r.cells : {};
     for (const c of columns) cells[c.id] = cellSpans(Object.hasOwn(stored, c.id) ? stored[c.id] : []);
-    rows.push({ id: r.id, cells });
+    const groupColumnId = groupColumnOf(r, columns);
+    rows.push({ id: r.id, cells, ...(groupColumnId ? { groupColumnId } : {}) });
   }
   return { columns, rows };
 }

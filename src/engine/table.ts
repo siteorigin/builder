@@ -9,7 +9,7 @@
  */
 import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue, isBinding } from '@shared/types';
 import { newId } from '@shared/ids';
-import { cellSpans, cellWords, publishesTable } from '@shared/table-cells';
+import { cellSpans, cellWords, groupColumnOf, publishesTable } from '@shared/table-cells';
 import { fail } from './tree';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 
@@ -31,8 +31,13 @@ export function cellText(row: TableRow, columnId: string): string {
   return cellWords(entry(row.cells) ? row.cells[columnId] : undefined);
 }
 
-/** A row's name in the editor: its first two filled cells ("Monday, Wheel throwing"), else its position ("Row 2"). */
+/**
+ * A row's name in the editor: a group heading's words ("North"), or an ordinary row's first two filled cells ("Monday,
+ * Wheel throwing"), else its position ("Row 2").
+ */
 export function rowTitle(t: TableValue, row: TableRow, index: number): string {
+  const heading = groupColumnOf(row, t.columns);
+  if (heading) return cellText(row, heading).trim() || `Row ${index + 1}`;
   const filled = t.columns.map((c) => cellText(row, c.id).trim()).filter(Boolean);
   return filled.length ? filled.slice(0, 2).join(', ') : `Row ${index + 1}`;
 }
@@ -50,6 +55,12 @@ export type CellReader = (raw: unknown, what: string) => RichSpan[];
 
 /** What a model or caller can send in place of a table, shown with every refusal. */
 const TABLE_SHAPE = '{ columns: ["Day", "Workshop"], rows: [["Monday", "Clay basics"]] }';
+
+/** What a row can be, named when one is refused. */
+const ROW_SHAPE = 'a row, which is a list of cell texts in column order, { id, cells } or a group heading { id, heading }';
+
+/** Whether a cell has words a visitor reads. */
+const hasWords = (spans: unknown) => !!cellWords(spans).trim();
 
 /** One line of text: numbers become text and line breaks become spaces. */
 function line(v: unknown, max: number, what: string): string {
@@ -166,9 +177,8 @@ export function normalizeTable(v: unknown, label: string, cell: CellReader): Tab
     return { id: colIds[i], label: columnName(c.label, `${label} → column ${i + 1}`), ...(align ? { align } : {}) };
   });
   for (const [i, r] of rowsIn.entries()) {
-    if (!Array.isArray(r) && !isRecord(r)) fail(`${label} → row ${i + 1}: expected a list of cell texts or { id, cells }.`);
-    if (isRecord(r))
-      onlyKeys(r, ['id', 'cells'], `${label} → row ${i + 1}`, 'a row, which is a list of cell texts in column order or { id, cells }');
+    if (!Array.isArray(r) && !isRecord(r)) fail(`${label} → row ${i + 1}: expected a list of cell texts, { id, cells } or { heading }.`);
+    if (isRecord(r)) onlyKeys(r, ['id', 'cells', 'groupColumnId', 'heading'], `${label} → row ${i + 1}`, ROW_SHAPE);
   }
   const rowIds = settleIds(
     rowsIn.map((r) => (isRecord(r) ? r.id : undefined)),
@@ -176,11 +186,34 @@ export function normalizeTable(v: unknown, label: string, cell: CellReader): Tab
     'row',
     (i) => `${label} → row ${i + 1}`
   );
-  const rows: TableRow[] = rowsIn.map((r, i) => ({
-    id: rowIds[i],
-    cells: cellsFor(Array.isArray(r) ? r : (r as Record<string, unknown>).cells, columns, `${label} → row ${i + 1}`, cell)
-  }));
+  const rows = rowsIn.map((r, i) => tableRow(r, rowIds[i], columns, `${label} → row ${i + 1}`, cell));
   return { columns, rows };
+}
+
+/**
+ * One row in its stored form. A group heading, written as { heading } (its words under the first column) or stored as
+ * { cells, groupColumnId }, has its words in that one cell: another cell with words is refused, and a blank one is
+ * stored empty.
+ */
+function tableRow(r: unknown, id: string, columns: TableColumn[], what: string, cell: CellReader): TableRow {
+  if (Array.isArray(r)) return { id, cells: cellsFor(r, columns, what, cell) };
+  const v = r as Record<string, unknown>;
+  if (Object.hasOwn(v, 'heading')) {
+    if (v.cells !== undefined || v.groupColumnId !== undefined) fail(`${what}: a group heading is { id, heading }, without cells.`);
+    const first = columns[0].id;
+    return { id, cells: cellsFor({ [first]: v.heading }, columns, what, cell), groupColumnId: first };
+  }
+  const cells = cellsFor(v.cells, columns, what, cell);
+  const g = v.groupColumnId;
+  if (g === undefined || g === null) return { id, cells };
+  if (typeof g !== 'string' || !columns.some((c) => c.id === g))
+    fail(`${what}: groupColumnId "${shown(g).slice(0, 40)}" is not one of the table's columns.`);
+  const other = columns.find((c) => c.id !== g && hasWords(cells[c.id]));
+  if (other)
+    fail(
+      `${what}: is a group heading, whose words are in one cell across the table, and its ${other.label} cell has words too. Clear them, or make it an ordinary row.`
+    );
+  return { id, cells: Object.fromEntries(columns.map((c) => [c.id, c.id === g ? cells[c.id] : []])), groupColumnId: g };
 }
 
 export type TableAction =
@@ -195,7 +228,8 @@ export type TableAction =
   | 'removeColumn'
   | 'moveColumn'
   | 'importRows'
-  | 'pasteCells';
+  | 'pasteCells'
+  | 'setRowKind';
 export const TABLE_ACTIONS: readonly TableAction[] = [
   'setCell',
   'renameColumn',
@@ -208,7 +242,8 @@ export const TABLE_ACTIONS: readonly TableAction[] = [
   'removeColumn',
   'moveColumn',
   'importRows',
-  'pasteCells'
+  'pasteCells',
+  'setRowKind'
 ];
 
 /** One step of an edit, naming the row and column it changes by ID (see `instance.editTable`). */
@@ -219,7 +254,8 @@ export interface TableEdit {
   index?: number;
   /**
    * The cell (setCell: its text form, with **bold**, *italic* and [label](/route/) links, or its spans), the column's
-   * name (renameColumn, insertColumn) or its alignment (alignColumn: start, center or end).
+   * name (renameColumn, insertColumn), its alignment (alignColumn: start, center or end), or what a row is (setRowKind:
+   * heading, a group heading over the rows below it, or row, an ordinary row).
    */
   value?: string | RichSpan[] | unknown[];
   /** insertRow: the new row's cells in column order, in the text form. */
@@ -243,8 +279,8 @@ export interface TableEdit {
 const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
- * A short mark of what an import was shown: the columns, by ID and name in order, and for replacing, the rows it takes
- * away too. A change to either since (someone else's, in a live session) refuses the import rather than landing rows
+ * A short mark of what an import was shown: the columns, by ID and name in order, the group headings, and for replacing,
+ * the rows it takes away too. A change to any of them since (someone else's, in a live session) refuses the import rather than landing rows
  * under another name or removing a row nobody saw.
  */
 export function tableSeen(table: TableValue, mode: 'append' | 'replace'): string {
@@ -252,7 +288,12 @@ export function tableSeen(table: TableValue, mode: 'append' | 'replace'): string
     table.columns.map((c) => [c.id, String(c.label).trim()]),
     mode === 'replace'
       ? table.rows.map((r) => [r.id, table.columns.map((c) => cellSpans(entry(r.cells) ? r.cells[c.id] : undefined))])
-      : null
+      : null,
+    // The group headings: rows added or pasted under them land in their groups.
+    table.rows.flatMap((r) => {
+      const g = groupColumnOf(r, table.columns);
+      return g ? [[r.id, g]] : [];
+    })
   ]);
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
@@ -385,6 +426,11 @@ function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: Cel
     // A row shorter than the block leaves the cells past its end as they are.
     for (const [j, text] of values.entries()) {
       const column = columns[at.column + j];
+      // A group heading's other cells stay empty: words landing on one would be lost from the page.
+      if (row.groupColumnId && row.groupColumnId !== column.id && text.trim())
+        fail(
+          `${label} → row ${at.row + i + 1}: is a group heading, whose words are in one cell across the table, so cells can't be pasted into its ${column.label} cell. Paste them below it, or make it an ordinary row first.`
+        );
       // Spans, so `*optional*` or `[1]` stays the words it was in the spreadsheet.
       row.cells[column.id] = cell(text ? [{ text }] : [], `${label} → row ${at.row + i + 1} → ${column.label}`);
     }
@@ -454,7 +500,12 @@ function readStored(v: unknown, read: CellReader): unknown {
           : Array.isArray(r.cells)
             ? inOrder(r.cells)
             : {};
-        return [{ id: r.id, cells }];
+        // A group heading stays one while its column is there and its other cells are empty; otherwise its words all
+        // show as an ordinary row's, never lost.
+        const g = r.groupColumnId;
+        const at = (k: unknown) => (Array.isArray(cells) ? cells[kept.findIndex((c) => c.id === k)] : (cells as Record<string, unknown>)[String(k)]);
+        const heading = typeof g === 'string' && ids.has(g) && !kept.some((c) => c.id !== g && hasWords(at(c.id)));
+        return [{ id: r.id, cells, ...(heading ? { groupColumnId: g } : {}) }];
       })
     : v.rows;
   return { columns: kept.map(({ id, label, align }) => ({ id, label, ...(align ? { align } : {}) })), rows };
@@ -517,11 +568,36 @@ function applyStep(
       const r = rowAt();
       const c = columnAt();
       const column = table.columns[c];
+      const spans = cell(edit.value ?? '', `${label} → row ${r + 1} → ${column.label}`);
+      const g = table.rows[r].groupColumnId;
+      if (g && g !== column.id && hasWords(spans))
+        fail(
+          `${label} → row ${r + 1}: is a group heading, whose words are in one cell across the table. Make it an ordinary row (setRowKind) to fill its ${column.label} cell.`
+        );
       const rows = [...table.rows];
-      rows[r] = {
-        ...rows[r],
-        cells: { ...rows[r].cells, [column.id]: cell(edit.value ?? '', `${label} → row ${r + 1} → ${column.label}`) }
-      };
+      rows[r] = { ...rows[r], cells: { ...rows[r].cells, [column.id]: spans } };
+      return { value: { ...table, rows } };
+    }
+    case 'setRowKind': {
+      const r = rowAt();
+      const row = table.rows[r];
+      const rows = [...table.rows];
+      if (edit.value === 'row') {
+        const { groupColumnId: _was, ...plain } = row;
+        rows[r] = plain;
+        return { value: { ...table, rows } };
+      }
+      if (edit.value !== 'heading') fail(`${label}: setRowKind makes a row a group heading (heading) or an ordinary row (row).`);
+      // The heading keeps the words the row has: those of its one filled cell, or of the cell named.
+      const filled = table.columns.filter((c) => hasWords(row.cells[c.id]));
+      if (filled.length > 1)
+        fail(
+          `${label} → row ${r + 1}: has words in ${filled.length} cells (${filled.map((c) => c.label).join(', ')}). A group heading is one line across the table: clear all but one of them first.`
+        );
+      const named = edit.columnId ? table.columns[columnAt()] : undefined;
+      if (named && filled.length && filled[0].id !== named.id)
+        fail(`${label} → row ${r + 1}: its words are in its ${filled[0].label} cell, so its heading is that cell.`);
+      rows[r] = { ...row, groupColumnId: (named ?? filled[0] ?? table.columns[0]).id };
       return { value: { ...table, rows } };
     }
     case 'renameColumn': {
@@ -552,7 +628,8 @@ function applyStep(
       let rowId = newId('row');
       while (table.rows.some((x) => x.id === rowId)) rowId = newId('row');
       const rows = [...table.rows];
-      rows.splice(r + 1, 0, { id: rowId, cells: structuredClone(rows[r].cells) });
+      const { groupColumnId } = rows[r];
+      rows.splice(r + 1, 0, { id: rowId, cells: structuredClone(rows[r].cells), ...(groupColumnId ? { groupColumnId } : {}) });
       return { value: { ...table, rows }, rowId };
     }
     case 'removeRow': {
@@ -580,10 +657,16 @@ function applyStep(
       const c = columnAt();
       if (table.columns.length <= 1) fail(`${label}: a table needs at least one column.`);
       const id = table.columns[c].id;
+      const columns = table.columns.filter((_, i) => i !== c);
       return {
         value: {
-          columns: table.columns.filter((_, i) => i !== c),
-          rows: table.rows.map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).filter(([k]) => k !== id)) }))
+          columns,
+          rows: table.rows.map((r) => {
+            const cells = Object.fromEntries(Object.entries(r.cells).filter(([k]) => k !== id));
+            // A group heading whose words were in the column keeps them, in the first column left.
+            if (r.groupColumnId !== id) return { ...r, cells };
+            return { ...r, cells: { ...cells, [columns[0].id]: r.cells[id] ?? [] }, groupColumnId: columns[0].id };
+          })
         }
       };
     }

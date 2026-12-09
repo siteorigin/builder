@@ -30,7 +30,7 @@ import {
   type RichListType,
   type RichSpan
 } from '@shared/richtext';
-import { cellSpans, columnAlign } from '@shared/table-cells';
+import { cellSpans, columnAlign, groupColumnOf } from '@shared/table-cells';
 import { linkRels, relAttribute } from '@shared/link-rel';
 import { linkCount } from '@shared/link-count';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
@@ -373,7 +373,8 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
 /**
  * A table as a component shows it: each column's ID, name and alignment (`center` or `end`; none at the start), and each row's
  * cells by column ID, as spans whose links are their current destinations (`{ href, newTab?, rel?, download? }`). A
- * link that goes nowhere now (a page made a draft, say) leaves its words. A damaged saved value shows what it can.
+ * link that goes nowhere now (a page made a draft, say) leaves its words. A group heading's row names the column its
+ * words are under (`groupColumnId`). A damaged saved value shows what it can.
  */
 export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTableValue {
   const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
@@ -385,18 +386,22 @@ export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTable
       const align = columnAlign(c);
       return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
     });
-  const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
-    id: typeof r.id === 'string' ? r.id : '',
-    cells: Object.fromEntries(
-      columns.map((c) => [
-        c.id,
-        cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
-          const resolved = link ? resolveLink(link, ctx) : null;
-          return resolved ? { ...s, link: resolved } : s;
-        })
-      ])
-    )
-  }));
+  const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => {
+    const groupColumnId = groupColumnOf(r, columns);
+    return {
+      id: typeof r.id === 'string' ? r.id : '',
+      cells: Object.fromEntries(
+        columns.map((c) => [
+          c.id,
+          cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
+            const resolved = link ? resolveLink(link, ctx) : null;
+            return resolved ? { ...s, link: resolved } : s;
+          })
+        ])
+      ),
+      ...(groupColumnId ? { groupColumnId } : {})
+    };
+  });
   return { columns, rows };
 }
 

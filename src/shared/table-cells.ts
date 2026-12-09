@@ -37,6 +37,15 @@ export const publishesTable = (def: Pick<ComponentDefinition, 'properties'>, pro
   return schema?.type === 'table' && schema.published === true;
 };
 
+/**
+ * The column whose cell holds a group heading's words (TableRow.groupColumnId), or undefined for an ordinary row and for
+ * one that names a column the table does not have (a damaged value), which shows as an ordinary row.
+ */
+export function groupColumnOf(row: unknown, columns: ReadonlyArray<{ id: unknown }>): string | undefined {
+  const g = row && typeof row === 'object' ? (row as { groupColumnId?: unknown }).groupColumnId : undefined;
+  return typeof g === 'string' && columns.some((c) => c.id === g) ? g : undefined;
+}
+
 /** A cell's words, as a visitor reads them: no marks, no destinations. */
 export const cellWords = (v: unknown): string => spansText(cellSpans(v));
 

@@ -649,7 +649,7 @@ export function selectionTools(
           action: { type: 'string', enum: [...SELECTION_TABLE_ACTIONS] },
           rowId: {
             type: 'string',
-            description: 'The row to change: setCell, duplicateRow (the copy goes right after it), removeRow, moveRow.'
+            description: 'The row to change: setCell, duplicateRow (the copy goes right after it), removeRow, moveRow, setRowKind.'
           },
           columnId: { type: 'string', description: 'The column to change: setCell, renameColumn, alignColumn, removeColumn, moveColumn.' },
           index: { type: 'integer', minimum: 0, description: 'Position for insert or move. Inserts default to the end.' },
@@ -657,7 +657,7 @@ export function selectionTools(
             type: 'string',
             maxLength: TABLE_LIMITS.cellSource,
             description:
-              "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."
+              "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures). setRowKind: heading (a group heading over the rows below it, up to the next heading; the row needs words in at most one cell) or row (an ordinary row again)."
           },
           cells: {
             type: 'array',
