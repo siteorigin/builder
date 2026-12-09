@@ -584,7 +584,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
   });
   describe('installing the catalogue’s themes, which App settings left to the view (#5148)', () => {
     const tagged = (t: ThemeCatalogueEntry, tags: string[]) => ({ ...t, tags });
-    const footer = () => page.locator('.themes-foot');
+    const footer = () => page.locator('.themes-stage .np-stage-bar');
     const harborInstall = () =>
       footer().getByRole('button', { name: 'Install theme: Harbor 1.2.0 without starting a site, a 2 KB download' });
 
