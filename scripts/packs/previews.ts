@@ -514,8 +514,8 @@ interface KitPageDoc {
   html: string;
   /** Its cover: its release file and where it is cached. */
   cover?: { file: string; cached: string };
-  /** Its full-length capture: its file, where it is cached, and where what was measured of the page is cached beside it. */
-  capture?: { file: string; cached: string; measured: string };
+  /** Its full-length capture: its file, and where it is cached with what was measured of it (captureCacheFile). */
+  capture?: { file: string; cached: string };
 }
 
 /** `name` for a kit page's picture in messages: its kit, page and screen. */
@@ -541,21 +541,36 @@ function writeWhole(file: string, bytes: Buffer): void {
   }
 }
 
-const sha256Of = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+/** What was measured of a capture: how tall it is, and how tall the page it shows is. */
+interface CaptureMeasure {
+  height: number;
+  pageHeight: number;
+}
 
 /**
- * A capture found in the cache: its picture, and what was measured of it, written after it and naming it by its SHA-256,
- * so a picture is only ever taken with its own measure. Null when either is missing, or they are not a pair (a draw
- * stopped between the two, or one left from another).
+ * A capture as it is kept in the cache: one file, what was measured of it on its first line and its WebP after it,
+ * written whole (writeWhole), so a capture is never found with a measure that is not its own.
  */
-function cachedCapture(shot: {
-  cached: string;
-  measured: string;
-}): { webp: Buffer; measured: { height: number; pageHeight: number } } | null {
+function captureCacheFile(webp: Buffer, measure: CaptureMeasure): Buffer {
+  return Buffer.concat([Buffer.from(`${JSON.stringify({ height: measure.height, pageHeight: measure.pageHeight })}\n`), webp]);
+}
+
+/** A capture found in the cache (captureCacheFile), or null when there is none or what is there is not one. */
+function cachedCapture(file: string): { webp: Buffer; measured: CaptureMeasure } | null {
   try {
-    const webp = readFileSync(shot.cached);
-    const measured = JSON.parse(readFileSync(shot.measured, 'utf8')) as { height: number; pageHeight: number; sha256: string };
-    return measured.sha256 === sha256Of(webp) ? { webp, measured } : null;
+    const bytes = readFileSync(file);
+    const line = bytes.indexOf(10);
+    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure;
+    const webp = bytes.subarray(line + 1);
+    const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
+    const ok =
+      line > 0 &&
+      whole(measured.height) &&
+      whole(measured.pageHeight) &&
+      measured.height <= measured.pageHeight &&
+      webp.subarray(0, 4).toString('latin1') === 'RIFF' &&
+      webp.subarray(8, 12).toString('latin1') === 'WEBP';
+    return ok ? { webp, measured } : null;
   } catch {
     return null;
   }
@@ -728,9 +743,7 @@ async function drawKitPages(
           if (d.capture) {
             try {
               const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
-              // The picture first, then what was measured of it, naming it by its SHA-256 (cachedCapture).
-              writeWhole(d.capture.cached, webp);
-              writeWhole(d.capture.measured, Buffer.from(JSON.stringify({ height: drawn, pageHeight, sha256: sha256Of(webp) })));
+              writeWhole(d.capture.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
             } catch (error) {
               failed.set(d.capture.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
             }
@@ -875,8 +888,7 @@ export async function renderKitPictures(
           ? {
               capture: {
                 file: captureFile(kit.id, page.key, viewport),
-                cached: join(cacheDir, `${capture}.capture.webp`),
-                measured: join(cacheDir, `${capture}.capture.json`)
+                cached: join(cacheDir, `${capture}.capture`)
               }
             }
           : {})
@@ -896,7 +908,7 @@ export async function renderKitPictures(
   // Only the pictures not found in the cache are drawn.
   const missing = docs.flatMap((d) => {
     const cover = d.cover && !existsSync(d.cover.cached) ? d.cover : undefined;
-    const capture = d.capture && !cachedCapture(d.capture) ? d.capture : undefined;
+    const capture = d.capture && !cachedCapture(d.capture.cached) ? d.capture : undefined;
     return cover || capture ? [{ ...d, cover, capture }] : [];
   });
   const what: [string, string] = opts.captures ? ['site kit picture', 'site kit pictures'] : ['site kit cover', 'site kit covers'];
@@ -976,7 +988,7 @@ export async function renderKitPictures(
       const own = new Map<string, Buffer>();
       for (const d of docs.filter((x) => x.kit === kit)) {
         const shot = d.capture!;
-        const found = failed.has(shot.file) ? null : cachedCapture(shot);
+        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached);
         if (!found) {
           problems.push(failed.get(shot.file) ?? `${coverName(d)} was not captured.`);
           continue;
@@ -1048,7 +1060,7 @@ export function writeCaptures(dir: string, captures: RenderedCaptures, release: 
     const bytes = captures.bytes.get(c.file);
     if (!bytes) throw new Error(`${release.id}: the capture ${c.file} has no picture to write.`);
     writeWhole(join(dir, c.file), bytes);
-    return { ...c, size: bytes.length, sha256: sha256Of(bytes) };
+    return { ...c, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   });
   const index = { theme: release.id, version: release.version, digest: release.digest, captures: listed };
   writeWhole(join(dir, CAPTURES_INDEX), Buffer.from(`${JSON.stringify(index, null, 2)}\n`));

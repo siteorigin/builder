@@ -452,20 +452,20 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     expect(cached.captures!.list).toEqual(list);
     for (const c of list) expect(cached.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
     expect((await renderCovers(pack, files, cache, { require: true, media })).drawn).toBe(0);
-    // A capture whose measure is lost is drawn again, alone, to the same bytes.
-    const measures = readdirSync(cache).filter((f) => f.endsWith('.capture.json'));
-    expect(measures.length).toBe(list.length);
-    rmSync(join(cache, measures[0]));
-    const redrawn = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
-    expect([redrawn.captures!.drawn, redrawn.covers!.drawn]).toEqual([1, 0]);
-    expect(redrawn.captures!.list).toEqual(list);
-    for (const c of list) expect(redrawn.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
-    // Nor is a picture taken with a measure that is not its own: one swapped for another capture is drawn again.
-    const pictures = readdirSync(cache).filter((f) => f.endsWith('.capture.webp'));
-    writeFileSync(join(cache, pictures[0]), readFileSync(join(cache, pictures[1])));
-    const swapped = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
-    expect([swapped.captures!.drawn, swapped.covers!.drawn]).toEqual([1, 0]);
-    for (const c of list) expect(swapped.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
+    // A capture the cache holds damaged is drawn again, alone, to the same bytes, and so is one whose measure is not
+    // one a capture can have.
+    const kept = readdirSync(cache).filter((f) => f.endsWith('.capture'));
+    expect(kept.length).toBe(list.length);
+    for (const damage of [
+      (bytes: Buffer) => bytes.subarray(0, bytes.indexOf(10) + 1),
+      (bytes: Buffer) => Buffer.concat([Buffer.from('{"height":9000,"pageHeight":5000}\n'), bytes.subarray(bytes.indexOf(10) + 1)])
+    ]) {
+      writeFileSync(join(cache, kept[0]), damage(readFileSync(join(cache, kept[0]))));
+      const redrawn = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
+      expect([redrawn.captures!.drawn, redrawn.covers!.drawn]).toEqual([1, 0]);
+      expect(redrawn.captures!.list).toEqual(list);
+      for (const c of list) expect(redrawn.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
+    }
 
     // Written beside the release, with a list naming the release they show.
     const out = emptyCache();
