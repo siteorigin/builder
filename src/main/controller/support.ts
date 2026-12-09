@@ -4,7 +4,7 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { DamagedProject, NearbyProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { DamagedProject, NearbyProject, SiteDiscovery, StarterRefusal, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory, FontSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -44,8 +44,11 @@ export interface LibraryFontResult {
 }
 
 /** What creating a project answers: once made and open, the opening it made (`workspaceKey`). */
-/** A creation's answer. `starterRefused`: the engine can't make the starting point on its theme, as `message` says (#5142). */
-export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string; starterRefused?: true };
+/**
+ * A creation's answer. `starterRefused`: the installed release that can't make the starting point, as `message` says
+ * (#5142).
+ */
+export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string; starterRefused?: StarterRefusal };
 export type OpenResult = {
   ok: boolean;
   message?: string;

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CircleAlert,
@@ -20,6 +20,7 @@ import type {
   ProgressEvent,
   ProjectTrustSummary,
   SiteDiscovery,
+  StarterRefusal,
   TrustRequest,
   Unpacking,
   WebsiteTools,
@@ -1132,16 +1133,17 @@ function NewProjectForm({
   const [parent, setParent] = useState('');
   // The gallery's themes, controls and the design opened, as any host of the gallery holds them (#5142). A redesign's
   // point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
-  // The starting points the engine refused as one was being made (#5142), by theme, for the installed themes it read:
-  // left out of the gallery until those themes change (a theme reinstalled is checked afresh at its next Create).
+  // The starting points the engine refused as one was being made (#5142), each with the installed release that refused
+  // it: left out of the gallery while that release is installed. Another release, installed since, is asked afresh.
   const packs = useStore((s) => s.packs);
-  const [refused, setRefused] = useState<{ packs: unknown; map: ReadonlyMap<string, ReadonlySet<StarterId>> } | null>(null);
-  const gallery = useDesignGallery({
-    first: redesign?.themeId,
-    last: redesign ? openTheme : undefined,
-    refused: refused?.packs === packs ? refused.map : undefined,
-    design
-  });
+  const [refusals, setRefusals] = useState<ReadonlyArray<StarterRefusal & { starter: StarterId }>>([]);
+  const refused = useMemo(() => {
+    const map = new Map<string, Set<StarterId>>();
+    for (const r of refusals)
+      if (findTheme(r.themeId)?.version === r.version) map.set(r.themeId, new Set([...(map.get(r.themeId) ?? []), r.starter]));
+    return map;
+  }, [refusals, packs]); // eslint-disable-line react-hooks/exhaustive-deps -- read again whenever the installed themes change
+  const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });
   const {
     notice,
     checking,
@@ -1507,11 +1509,8 @@ function NewProjectForm({
     // A starting point the engine can't make on its theme (#5142), checked as it was about to be made and never while
     // browsing: back to the gallery, which leaves it out from then on and says why. The name and folder stay.
     if (r.step === 'project' && r.starterRefused && r.message) {
-      const now = getState().packs;
-      setRefused((all) => {
-        const map = new Map(all?.packs === now ? all.map : []);
-        return { packs: now, map: map.set(theme.id, new Set([...(map.get(theme.id) ?? []), made])) };
-      });
+      const by = r.starterRefused;
+      setRefusals((all) => [...all, { ...by, starter: made }]);
       setLost(r.message + kept);
       setStage(null);
       setFetching(null);

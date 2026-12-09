@@ -1193,6 +1193,12 @@ export interface SavedAltReview {
   picture?: string;
 }
 
+/** The installed release of a theme that can't make a starting point (#5142): a later release is asked afresh. */
+export interface StarterRefusal {
+  themeId: string;
+  version: string;
+}
+
 export interface CreateProjectOptions {
   name: string;
   parentDir: string;
@@ -3999,9 +4005,10 @@ export interface BuilderApi {
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
     /**
      * Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). `starterRefused`: the
-     * engine can't make the starting point on the theme, as `message` says, and nothing was made (#5142).
+     * engine can't make the starting point on the installed release it names, as `message` says, and nothing was made
+     * (#5142).
      */
-    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string; starterRefused?: true }>;
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string; starterRefused?: StarterRefusal }>;
     /**
      * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked while
      * New project is filled in. `about`: the name to change (a folder of it is there), or the folder. `source`: the

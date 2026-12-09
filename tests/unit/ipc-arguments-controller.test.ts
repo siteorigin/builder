@@ -22,6 +22,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { samplesWanted } = await import('@engine/theme-content');
+const { getTheme } = await import('@catalogue/index');
 
 type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promise<void>; workspaceKey: string };
 const dirs: string[] = [];
@@ -91,7 +92,7 @@ describe('new project requests (#1856)', () => {
       expect(await c.create({ ...good, starter } as never)).toEqual({
         ok: false,
         message: `The Foundation theme has no starting point "${starter}". Choose another.`,
-        starterRefused: true
+        starterRefused: { themeId: 'foundation', version: getTheme('foundation').version }
       });
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);

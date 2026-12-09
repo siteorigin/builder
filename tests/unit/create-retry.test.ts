@@ -1179,12 +1179,15 @@ describe('the theme a new project starts with (#390)', () => {
     }
 
     // Replaced after the checks by a release that no longer makes the kit (#5142): refused as the starting point's own,
-    // so New project leaves it out, and nothing is made.
+    // named by the release held, so New project leaves it out while that release is installed, and nothing is made.
     const replacedIn = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-theme-')));
     dirs.push(replacedIn);
+    const releaseVersion = '99.0.0-no-business';
     vi.spyOn(themeHolds, 'hold').mockImplementationOnce(async () => {
       registerPacks(
-        listThemes().map((t) => (t.id === 'foundation' ? { ...t, siteKits: t.siteKits?.filter((k) => k.id !== 'business') } : t))
+        listThemes().map((t) =>
+          t.id === 'foundation' ? { ...t, version: releaseVersion, siteKits: t.siteKits?.filter((k) => k.id !== 'business') } : t
+        )
       );
       return hold();
     });
@@ -1192,7 +1195,7 @@ describe('the theme a new project starts with (#390)', () => {
       expect(await c.create({ ...opts(replacedIn), themeId: 'foundation' })).toEqual({
         ok: false,
         message: expect.stringMatching(/no starting point "business"/),
-        starterRefused: true
+        starterRefused: { themeId: 'foundation', version: releaseVersion }
       });
       expect(readdirSync(replacedIn)).toEqual([]);
     } finally {

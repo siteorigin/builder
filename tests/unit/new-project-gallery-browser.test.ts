@@ -520,10 +520,23 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await create.click();
     await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
     const why = `The Foundation theme cannot make the ${refused.name}: its menu is full. Choose another theme or starting point.`;
-    await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: true })`);
+    // Refused by a release no longer installed (replaced as it was being made): said, and the kit stays to try again.
+    const gone = { themeId: 'foundation', version: `${foundation.version}-replaced` };
+    await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: ${JSON.stringify(gone)} })`);
     await page.locator('.design-grid').waitFor();
     expect(await page.getByText(why).count()).toBe(1);
-    expect(await cards()).not.toContain(refused.name);
+    expect(await cards()).toContain(refused.name);
+    // Refused by the release installed now: left out from then on.
+    await card(refused.name).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    await create.click();
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(2);
+    const by = { themeId: 'foundation', version: foundation.version };
+    await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: ${JSON.stringify(by)} })`);
+    await page.locator('.design-grid').waitFor();
+    await expect.poll(cards).not.toContain(refused.name);
+    expect(await page.getByText(why).count()).toBe(1);
     expect(await cards()).toContain(other.name);
     // Another design is made as before, under the name already typed.
     await card(other.name).click();
@@ -531,8 +544,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('#new-project-name').inputValue()).toBe('Riverside');
     await expect.poll(() => create.isDisabled()).toBe(false);
     await create.click();
-    await expect.poll(async () => (await calls('projects.create')).length).toBe(2);
-    expect((await calls('projects.create'))[1][1]).toMatchObject({ name: 'Riverside', starter: other.id, themeId: 'foundation' });
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(3);
+    expect((await calls('projects.create'))[2][1]).toMatchObject({ name: 'Riverside', starter: other.id, themeId: 'foundation' });
   });
 
   it('previews a catalogue design’s pages on a desktop and a phone before its theme is downloaded, and goes back to its card', async () => {

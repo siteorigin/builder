@@ -21,7 +21,7 @@ import type {
   ThemeInstallProgress,
   ThemeInstallResult
 } from '@catalogue/theme-catalogue';
-import type { CreateProjectOptions, ProgressEvent } from '@shared/api';
+import type { CreateProjectOptions, ProgressEvent, StarterRefusal } from '@shared/api';
 
 /** A theme a project can be made from: one installed now, or one the catalogue offers, with the release it would install. */
 export type ProjectThemeChoice =
@@ -161,7 +161,7 @@ export interface InstalledTheme {
 export type CatalogueProjectResult =
   | { ok: true; workspaceKey?: string; installed: InstalledTheme | null }
   | { ok: false; step: 'theme'; canceled?: true; reason?: ThemeInstallFailure | 'choice'; message: string }
-  | { ok: false; step: 'project'; canceled?: true; message?: string; starterRefused?: true; installed: InstalledTheme | null };
+  | { ok: false; step: 'project'; canceled?: true; message?: string; starterRefused?: StarterRefusal; installed: InstalledTheme | null };
 
 /** What the flow needs of the API. */
 export interface CatalogueProjectApi {
@@ -353,7 +353,7 @@ export function createFromCatalogue(
       step: 'project',
       ...(r.message !== undefined && CANCELED_ANSWER.test(r.message) ? { canceled: true as const } : {}),
       ...(r.message !== undefined ? { message: r.message } : {}),
-      ...('starterRefused' in r && r.starterRefused ? { starterRefused: true as const } : {}),
+      ...('starterRefused' in r && r.starterRefused ? { starterRefused: r.starterRefused } : {}),
       installed
     };
   };
