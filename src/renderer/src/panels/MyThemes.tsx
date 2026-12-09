@@ -16,7 +16,6 @@ import { Spinner } from '../components/ui';
 import { formatBytes } from '../lib/storage';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
 import { catalogueInstalls } from '../lib/catalogue-install-runs';
-import { admittedRemote } from '../lib/remote-session';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import {
   catalogueNotice,
@@ -335,15 +334,14 @@ function UpdatesNotice({ view, checking, retry }: { view: ThemeCatalogueView | n
 
 /**
  * Settings → Themes. `onBrowse` closes App settings for the Themes view (#5148), where the themes the theme catalog
- * offers are found and installed. A guest in another computer's live session can't open it (it starts projects of this
- * computer's), and is told to leave the session first, as the menu's Browse themes says.
+ * offers are found and installed: a guest in another computer's live session too, which installs them there as it did
+ * here, and starts a site from one once it has left.
  */
 export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
   // Drawn again whenever the themes are loaded again: installed, removed or reloaded.
   const packs = useStore((s) => s.packs);
   const devDirs = packs.devDirs;
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  const guest = useStore((s) => !!admittedRemote(s));
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   // Every theme loaded, a development fixture this build doesn't show included.
@@ -435,12 +433,10 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
                 Find more themes
               </div>
               <div className="field-hint" id="my-themes-browse-note">
-                {guest
-                  ? 'Leave the live session first to browse the theme catalog.'
-                  : 'Browse every design in the theme catalog, and install its themes.'}
+                Browse every design in the theme catalog, and install its themes.
               </div>
             </div>
-            <button type="button" className="btn" aria-describedby="my-themes-browse-note" onClick={onBrowse} disabled={guest}>
+            <button type="button" className="btn" aria-describedby="my-themes-browse-note" onClick={onBrowse}>
               <LayoutTemplate aria-hidden="true" />
               Browse themes
             </button>

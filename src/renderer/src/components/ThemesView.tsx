@@ -16,13 +16,15 @@
  * It is a dialog to the keyboard and to screen readers, as every full surface over the editor is (useDialogFocus):
  * what is under it is inert, Tab stays inside, and Escape goes back from a preview to the gallery, then closes it.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Info, LayoutTemplate, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
+import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
+import type { CatalogueInstallsState } from '../lib/catalogue-installs';
 import { designKey, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { installProgressText } from '../lib/settings-themes';
@@ -39,6 +41,17 @@ const LOST_DESIGN = 'The design you were looking at is no longer available.';
 
 /** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
 const kitless = (t: DesignTheme) => t.kits.length === 0;
+
+/** Whether `theme` has an install from the catalogue under way or failed that is this view's: any but an update's. */
+function ownInstall(installs: CatalogueInstallsState, theme: string): boolean {
+  const it = installs.running.get(theme) ?? installs.failed.get(theme);
+  return !!it && !it.update;
+}
+
+/** A held key fires one press: its repeats don't press the control that took the pressed one's place. */
+const oncePerPress = (e: KeyboardEvent) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.repeat) e.preventDefault();
+};
 
 /** The Themes view while the store says it is open. */
 export function ThemesHost() {
@@ -83,6 +96,10 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
   const titleId = useId();
   const offerStatusId = `${titleId}-install`;
+  const startRef = useRef<HTMLButtonElement>(null);
+  // A guest in another computer's live session browses and installs themes here (#5148), as App settings let it, but
+  // starts no site of this computer's until it has left (lib/remote-session.ts).
+  const guest = useStore((s) => !!admittedRemote(s));
 
   const backToGallery = () => {
     // The card the design was opened from, or, when it was opened another way (a blank site), the search.
@@ -171,13 +188,21 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
   const searched = new Set(searchDesignThemes(themes.filter(kitless), gallery.query));
   const plain = themes
     .filter(kitless)
-    .filter((t) => installs.running.has(t.id) || installs.failed.has(t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
+    .filter((t) => ownInstall(installs, t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
   // The theme the preview on show downloads, when the catalogue offers it: it can be installed alone (#5148), its
   // progress, Cancel and failure shown beside the actions, and a site waits to start from it until that is done.
   const offer = shown?.theme.choice.kind === 'available' ? shown.theme.choice : null;
   const offerRun = offer ? installs.running.get(offer.theme.id) : undefined;
   const offerFailure = offer ? installs.failed.get(offer.theme.id) : undefined;
   const offerFailed = offerFailure && !offerFailure.update ? offerFailure : undefined;
+  // The footer's install action went or was disabled under the focus (Cancel pressed, or the theme installed): focus,
+  // left nowhere, goes to Start, or else to the design's heading.
+  useEffect(() => {
+    if (view !== 'preview') return;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    (startRef.current && !startRef.current.disabled ? startRef.current : headingRef.current)?.focus();
+  }, [view, offer?.theme.id, offerRun, offerRun?.canceling, offerFailed]);
 
   let body;
   if (!ready)
@@ -205,6 +230,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
           setPicked({ themeId, starter: generic });
         }}
         headingRef={headingRef}
+        installable={shown.theme.choice.kind === 'available'}
         blocked={
           downloadBlocked && notice ? (
             <DownloadBlocked
@@ -287,6 +313,9 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
         </div>
         {shown && (
           <footer className="themes-foot">
+            {guest && !(offer && (offerRun || offerFailed)) && (
+              <span className="themes-foot-status field-hint">Leave the live session first to start a site of your own.</span>
+            )}
             {offer && (offerRun || offerFailed) && (
               <span className="themes-foot-status">
                 {offerRun ? (
@@ -318,6 +347,8 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
                   className="btn"
                   aria-label={`Cancel installing ${offer.theme.name}`}
                   aria-describedby={offerStatusId}
+                  // The Install it took the place of, held down: one press, not a Cancel too.
+                  onKeyDown={oncePerPress}
                   disabled={offerRun.canceling}
                   onClick={() => void catalogueInstalls().cancel(offer.theme.id)}
                 >
@@ -327,18 +358,20 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
                 <button
                   type="button"
                   className="btn"
-                  aria-label={`${offerFailed ? 'Try again to install' : 'Install'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
+                  aria-label={`${offerFailed ? 'Try again to install' : 'Install theme:'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
                   aria-describedby={offerFailed ? offerStatusId : undefined}
+                  onKeyDown={oncePerPress}
                   onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
                 >
                   <Download aria-hidden="true" />
-                  {offerFailed ? 'Try installing again' : 'Install theme'}
+                  {offerFailed ? 'Try again' : 'Install theme'}
                 </button>
               ))}
             <button
+              ref={startRef}
               type="button"
               className="btn btn-primary"
-              disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun}
+              disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun || guest}
               onClick={start}
             >
               Start with this design
@@ -385,8 +418,9 @@ function ThemeInstalls({ shown }: { shown: ReadonlySet<string> }) {
     for (const [id, failure] of now.failed) if (!failure.update && findTheme(id)) store.dismiss(id);
   }, [now.failed, packs, store]);
   const id = useId();
+  // A run whose theme is installed already (the themes load again before the request settles) has nothing to show.
   const ids = [...new Set([...now.running.keys(), ...now.failed.keys()])].filter(
-    (theme) => !shown.has(theme) && !(now.running.get(theme) ?? now.failed.get(theme))?.update
+    (theme) => !shown.has(theme) && ownInstall(now, theme) && !findTheme(theme)
   );
   if (!ids.length) return null;
   return (
@@ -464,8 +498,9 @@ function KitlessThemes({ themes }: { themes: readonly DesignTheme[] }) {
 function KitlessRow({ theme }: { theme: DesignTheme }) {
   const store = catalogueInstalls();
   const now = useSyncExternalStore(store.subscribe, store.get);
-  const run = now.running.get(theme.id);
-  const failed = now.failed.get(theme.id);
+  // An update of it is App settings' to show, on its installed row.
+  const run = ownInstall(now, theme.id) ? now.running.get(theme.id) : undefined;
+  const failed = ownInstall(now, theme.id) ? now.failed.get(theme.id) : undefined;
   const statusId = `${useId()}-status`;
   const choice = theme.choice;
   const installed = choice.kind === 'installed';

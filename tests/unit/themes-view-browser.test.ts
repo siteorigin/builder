@@ -30,6 +30,8 @@ const ENTRY = [
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { ThemesHost } from ${renderer('components/ThemesView')};`,
   `import { setState, useStore } from ${renderer('store')};`,
+  `import { catalogueInstalls } from ${renderer('lib/catalogue-install-runs')};`,
+  'window.__catalogueInstalls = catalogueInstalls();',
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: !window.__loading, refused: [], userDir: '' } });",
   'window.__store = useStore;',
@@ -473,7 +475,8 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
   describe('installing the catalogue’s themes, which App settings left to the view (#5148)', () => {
     const tagged = (t: ThemeCatalogueEntry, tags: string[]) => ({ ...t, tags });
     const footer = () => page.locator('.themes-foot');
-    const harborInstall = () => footer().getByRole('button', { name: 'Install Harbor 1.2.0 without starting a site, a 2 KB download' });
+    const harborInstall = () =>
+      footer().getByRole('button', { name: 'Install theme: Harbor 1.2.0 without starting a site, a 2 KB download' });
 
     it('installs a design’s theme from its preview, a saved catalogue’s included, without starting a site', async () => {
       // A saved copy: no site starts from it until it is checked again, but its themes install as App settings' did.
@@ -526,7 +529,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await expect.poll(() => footer().getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
       expect(await page.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(false);
       const again = footer().getByRole('button', { name: 'Try again to install Harbor 1.2.0 without starting a site, a 2 KB download' });
-      expect(await again.innerText()).toBe('Try installing again');
+      expect(await again.innerText()).toBe('Try again');
+      // Try again asks for it again.
+      await again.click();
+      await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(2);
+      await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
+      await footer().getByRole('alert').waitFor();
       await footer().getByRole('button', { name: 'Dismiss' }).click();
       await harborInstall().waitFor();
       // An installed theme's preview offers no install.
@@ -538,6 +546,35 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
           .getByRole('button', { name: /^Install / })
           .count()
       ).toBe(0);
+    });
+
+    it('lets a guest in a live session install a design’s theme, but start no site of this computer’s', async () => {
+      await open();
+      await page.evaluate(`window.__store.setState({ remote: { phase: 'admitted' } })`);
+      await card('Café').click();
+      const start = page.getByRole('button', { name: 'Start with this design' });
+      await expect.poll(() => start.isDisabled()).toBe(true);
+      expect(await footer().innerText()).toContain('Leave the live session first to start a site of your own.');
+      await harborInstall().click();
+      await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+      await page.evaluate('window.__finishInstall()');
+      await footer().getByRole('status').waitFor({ state: 'detached' });
+      await page.evaluate(`window.__store.setState({ remote: { phase: 'idle', ended: null } })`);
+      await expect.poll(() => start.isDisabled()).toBe(false);
+      expect(await footer().innerText()).not.toContain('Leave the live session');
+    });
+
+    it('leaves an update of an installed theme to App settings, showing it nowhere here', async () => {
+      await open();
+      // An update of Quiet (installed, no site kit) asked for in Settings.
+      await page.evaluate(
+        `void window.__catalogueInstalls.install({ theme: 'quiet', name: 'Quiet', version: '9.0.0', digest: 'x', update: true })`
+      );
+      await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+      const plain = page.getByRole('region', { name: 'Themes without site kits' });
+      await plain.getByRole('listitem').first().waitFor();
+      expect(await page.getByRole('region', { name: 'Theme installs' }).count()).toBe(0);
+      expect(await plain.getByRole('status').count()).toBe(0);
     });
 
     it('finds the catalogue’s themes by their tags, as App settings did', async () => {

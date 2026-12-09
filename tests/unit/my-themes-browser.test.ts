@@ -286,13 +286,12 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     expect(await notice().count()).toBe(0);
   });
 
-  it('holds Browse themes for a guest in a live session, saying to leave it first', async () => {
+  it('offers Browse themes to a guest in a live session too, who installs the catalog’s themes there as here before', async () => {
     await open(view());
     await page.evaluate('window.__guest(true)');
-    await expect.poll(() => browse().isDisabled()).toBe(true);
-    expect(await page.locator('#my-themes-browse-note').innerText()).toBe('Leave the live session first to browse the theme catalog.');
-    await page.evaluate('window.__guest(false)');
-    await expect.poll(() => browse().isDisabled()).toBe(false);
+    expect(await browse().isDisabled()).toBe(false);
+    await browse().click();
+    expect(await page.evaluate<number>('window.__browsed')).toBe(1);
   });
 
   it('says what a saved, expired or unreachable catalog means for updates, and Try again checks it again', async () => {
