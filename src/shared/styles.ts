@@ -101,8 +101,6 @@ export interface StylePropDef {
 
 /** A text style's metric a length can follow by its variable: its size, its line height or its letter spacing. */
 type TokenMetric = 'size' | 'line-height' | 'tracking';
-/** A whole value that is one site style's variable and nothing else (`var(--so-space-md)`). */
-const BARE_TOKEN_VAR_RE = /^var\(\s*--so-[a-z0-9-]+\s*\)$/i;
 /** A whole value that is one metric of a text style and nothing else: `var(--so-text-h1-size)` for Size. */
 const metricVarRe = (metric: TokenMetric) => new RegExp(`^var\\(\\s*--so-text-[a-z0-9-]+-${metric}\\s*\\)$`, 'i');
 

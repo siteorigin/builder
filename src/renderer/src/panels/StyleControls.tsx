@@ -72,7 +72,6 @@ import {
   winningRival,
   stylePropBindingError,
   textWeight,
-  translateTokenError,
   linkedValueError,
   validateStyleValue,
   withColumnSizes,
@@ -2457,7 +2456,7 @@ function Control({
           index={refIndex}
           info={refInfo}
           words={(t) => refWords(t, tokens, refIndex)}
-          handle={expr}
+          exprRef={expr}
           onChip={openChip}
         />
         {connectButton()}
@@ -2549,7 +2548,7 @@ function Control({
         index={refIndex}
         info={refInfo}
         words={(t) => refWords(t, tokens, refIndex)}
-        handle={expr}
+        exprRef={expr}
         onChip={openChip}
       />
     ) : (
@@ -2908,20 +2907,20 @@ function CustomValueInput({
 /**
  * A length's value field (#4530): typed text in a plain field, and once it reads a site style (a chip put in at the
  * caret, or a value saved that way), the same text with each style drawn as a chip (TokenExprField). The field's
- * owner puts a style in through `handle`, at the caret it left, keeping the text around it.
+ * owner puts a style in through `exprRef`, at the caret it left, keeping the text around it.
  */
 function TokenValueInput({
   index,
   info,
   words,
-  handle,
+  exprRef,
   onChip,
   ...field
 }: Omit<Parameters<typeof CheckedValueInput>[0], 'inputRef'> & {
   index: ReadonlyMap<string, TokenVarTarget>;
   info: (ref: TokenRefRange) => ChipInfo;
   words: (text: string) => string;
-  handle: MutableRefObject<TokenExprHandle | null>;
+  exprRef: MutableRefObject<TokenExprHandle | null>;
   onChip: (chip: HTMLElement, ref: TokenRefRange, replace: (text: string) => void, settle: (press?: EventTarget | null) => void) => void;
 }) {
   // A style put into typed text: the text with it, and where the caret goes, until the chip field takes it over.
@@ -2961,7 +2960,7 @@ function TokenValueInput({
         check={(t) => validateStyleValue(field.def.id, t) ?? metricRefError(field.def.id, t, index)}
         onSet={field.onSet}
         onChip={onChip}
-        handle={handle}
+        handle={exprRef}
         words={words}
       />
     );
@@ -2985,7 +2984,7 @@ function TokenValueInput({
     }
     return { now, from, to };
   };
-  handle.current = {
+  exprRef.current = {
     insert: (text) => {
       const { now, from, to } = where();
       caret.current = null;

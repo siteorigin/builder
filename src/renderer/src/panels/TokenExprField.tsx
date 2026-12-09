@@ -54,7 +54,7 @@ class ChipWidget extends WidgetType {
   ) {
     super();
   }
-  eq(other: ChipWidget) {
+  override eq(other: ChipWidget) {
     return (
       other.ref.name === this.ref.name &&
       other.info.label === this.info.label &&
@@ -79,7 +79,7 @@ class ChipWidget extends WidgetType {
     chip.append(name);
     return chip;
   }
-  ignoreEvent() {
+  override ignoreEvent() {
     // Presses on a chip reach the field's own handler, which opens the picker in its place.
     return false;
   }
