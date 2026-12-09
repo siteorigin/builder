@@ -104,6 +104,12 @@ export interface ThemePack extends ThemeContent {
    */
   source?: 'bundled' | 'dev' | 'user';
   /**
+   * How an installed pack (`user`) got here (#4989): downloaded from the theme catalogue, or installed from a `.sopack`
+   * file a person chose. The installer records it beside the release's files, and the loader reads it back; a release
+   * never says it of itself.
+   */
+  installOrigin?: 'catalogue' | 'file';
+  /**
    * An installed pack whose release SiteOrigin signed (`pack.sig`, checked against the app's publisher keys): its own
    * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.
    */
@@ -134,7 +140,7 @@ export const attestsStaticHtml = (pack: Pick<ThemePack, 'source' | 'signed'>): b
 /** Everything a pack is made from except its components and built files. */
 export type PackMeta = Omit<
   ThemePack,
-  'components' | 'previews' | 'digest' | 'source' | 'signed' | 'firstParty' | 'fonts' | 'media' | 'staticHtml'
+  'components' | 'previews' | 'digest' | 'source' | 'installOrigin' | 'signed' | 'firstParty' | 'fonts' | 'media' | 'staticHtml'
 > & {
   fonts: PackFontSource[];
   media?: PackMediaSource[];
@@ -217,7 +223,7 @@ export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
 
 /** A release's manifest: the pack's data and the size and hash of every file it ships. */
-export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'signed' | 'firstParty'> {
+export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'installOrigin' | 'signed' | 'firstParty'> {
   format: number;
   /** The document schema the component definitions are written in. */
   schemaVersion: number;

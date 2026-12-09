@@ -50,6 +50,7 @@ import { inOrder, packManifestProblems } from '../codecheck-offload';
 import type { PackFileSource } from './files';
 import { plainPath, type ListedFile, type PackProblem } from './verify';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../thread-pool';
+import { readRegularBytes } from '../regular-file';
 import type { ThreadTask } from '../thread-protocol';
 import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
@@ -94,6 +95,22 @@ export type { PackRefusal };
 export interface LoadedPack {
   pack: ThemePack;
   files: Map<string, PackFileSource>;
+}
+
+/**
+ * The file in an installed release's folder that says how it was installed (ThemePack.installOrigin, #4989): written by
+ * the installer after it has dropped every file the manifest doesn't list, so a release can never bring its own. It is
+ * a dot-name outside the release's files (PACK_FILE_RE), so the manifest, its digest and its signature never see it.
+ */
+export const INSTALL_ORIGIN_FILE = '.install-origin';
+
+/** How an installed release in `dir` was installed, as its record says; undefined when it has none it can read. */
+async function installOriginOf(dir: string): Promise<ThemePack['installOrigin']> {
+  const text = await readRegularBytes(join(dir, INSTALL_ORIGIN_FILE), 64).then(
+    (b) => b.toString('utf8').trim(),
+    () => ''
+  );
+  return text === 'catalogue' || text === 'file' ? text : undefined;
 }
 
 export const LIMITS = {
@@ -940,11 +957,13 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   void _files;
   perf.count('files.hashed');
   perf.count('files.hashedBytes', read.bytes);
+  const origin = root.source === 'user' ? await installOriginOf(dir) : undefined;
   return {
     pack: {
       ...data,
       digest: read.digest,
       source: root.source,
+      ...(origin ? { installOrigin: origin } : {}),
       ...(signed ? { signed: true } : {}),
       ...(firstParty ? { firstParty: true } : {})
     },

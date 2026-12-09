@@ -10,7 +10,7 @@ import { join, relative, sep } from 'node:path';
 import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import type { ThemeInstallFailure } from '@catalogue/theme-catalogue';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
-import { LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
+import { INSTALL_ORIGIN_FILE, LIMITS, loadPackDir, packCode, Refused, reusesBeyond } from './loader';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
 import { asideName } from './install-recovery';
 import { readRegularBytes } from '../regular-file';
@@ -41,6 +41,8 @@ export interface InstallOptions {
   expected?: { id: string; version: string; digest: string };
   /** Refuse a release without a valid signature by a key this app trusts, before it is loaded. */
   requireSigned?: boolean;
+  /** How the release came (ThemePack.installOrigin, #4989), recorded with it: a file a person chose unless given. */
+  origin?: NonNullable<ThemePack['installOrigin']>;
   /** Stops the install, up to the moment the release is put in place: after that it finishes, or is put back. */
   signal?: AbortSignal;
   /**
@@ -120,6 +122,7 @@ export async function installPackFile(
   opts: InstallOptions = {}
 ): Promise<InstallResult> {
   const { committed, reviewedWithout, installedVersion, allowDowngrade = false, inUse, expected, requireSigned = false, signal } = opts;
+  const { origin = 'file' } = opts;
   const { recheck, keepUnloaded = false, whileQuiet = (swap) => swap() } = opts;
   let entries;
   try {
@@ -199,6 +202,10 @@ export async function installPackFile(
       const pruned = await signedReleaseProblem(staged, expected?.digest);
       if (pruned) return refuse(pruned.reason, pruned.message);
     }
+    // How it came, recorded with it, so it moves, goes back and is removed with the release. The prune took any file of
+    // that name the archive carried; a folder of it is taken here.
+    await fs.rm(join(staged, INSTALL_ORIGIN_FILE), { recursive: true, force: true });
+    await fs.writeFile(join(staged, INSTALL_ORIGIN_FILE), origin, { flag: 'wx' });
     // What is reviewed once it is in place: the release it replaces no longer vouches for code, and a signed one does.
     const after = reviewedWithout && new Set([...reviewedWithout(pack.id), ...(pack.firstParty ? packCode(pack) : [])]);
     if (after && reusesBeyond(pack, after))

@@ -200,8 +200,9 @@ describe('checking the catalogue', () => {
     expect(view.themes).toHaveLength(1);
     const [aurora] = view.themes;
     expect(aurora).toMatchObject({ id: 'aurora', name: 'Aurora', license: 'GPL-3.0-or-later', installed: { state: 'not-installed' } });
-    // Newest first, each with what it offers, and never the archive the main process alone downloads.
+    // Newest first, each with what it offers and what it downloads, and never the address the main process alone fetches.
     expect(aurora.releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
+    expect(aurora.releases[0].size).toBe(2048);
     expect(aurora.releases[0].offers.siteKits[0].siteTypes).toEqual(['business']);
     expect(aurora.releases[0].offers.covers[0]).toMatchObject({ kit: 'business', page: 'home', width: 1280 });
     expect(aurora.releases[0]).not.toHaveProperty('archive');

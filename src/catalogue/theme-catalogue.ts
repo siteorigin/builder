@@ -21,6 +21,8 @@ export interface ThemeCatalogueRelease {
   /** SHA-256 of the release's `pack.json`: what a project pins it by. */
   digest: string;
   publishedAt: string;
+  /** The size of its `.sopack` in bytes: what installing it downloads. Its address stays in the main process. */
+  size: number;
   /** Its site kits (with their site types), style variations, fonts and cover records. */
   offers: CatalogueOffers;
 }
@@ -193,7 +195,13 @@ export function catalogueEntries(index: CatalogueIndex, app: AppCompatibility, n
     author: theme.author,
     license: theme.license,
     tags: [...theme.tags],
-    releases: releases.map((r) => ({ version: r.version, digest: r.digest, publishedAt: r.publishedAt, offers: r.offers })),
+    releases: releases.map((r) => ({
+      version: r.version,
+      digest: r.digest,
+      publishedAt: r.publishedAt,
+      size: r.archive.size,
+      offers: r.offers
+    })),
     installed: installedState(theme.id, releases[0]?.version, loaded)
   }));
 }
