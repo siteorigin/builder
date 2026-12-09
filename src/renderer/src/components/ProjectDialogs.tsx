@@ -347,7 +347,7 @@ function StarterArt({
 /** A kit starter's covers from the theme's installed release (#4990); none for the blank site, the showcase or a kit without. */
 function starterCovers(themeId: string, starter: StarterId) {
   const theme = findTheme(themeId);
-  const kit = theme?.siteKits?.find((k) => k.id === starter);
+  const kit = starter === 'blank' || starter === 'showcase' ? undefined : theme?.siteKits?.find((k) => k.id === starter);
   return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit) } : null;
 }
 
