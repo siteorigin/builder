@@ -46,7 +46,7 @@ import {
   type ModelPickerRow
 } from '../lib/modelPicker';
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
-import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
+import { dialogOpener, Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
@@ -164,6 +164,9 @@ export function SettingsModal() {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
+  // What opened Settings, as its dialog takes it: the Themes view opened from here returns focus there (#5148), since
+  // Browse themes goes with Settings.
+  const [openedBy] = useState(() => dialogOpener());
   // The provider whose setup is open in the Providers list (#3393), or none: only the one asked for (Add key or Set up
   // in a chat's model menu) opens by itself, or the default's on a first visit with nothing set up (#3772), so a plain
   // visit otherwise shows every provider at once. Opening one never changes the default model: the Default model menu
@@ -358,11 +361,12 @@ export function SettingsModal() {
   // A typed key is never dropped silently: closing with one asks first. Closing never saves one either: a hosted key
   // is saved once Connect has checked it, and a server key by Save key, so a key nothing checked is never kept by
   // accident (#3387). Keep editing goes back to the key, on whichever provider it was typed for (backToKey, below).
-  const close = () => {
+  // `then` is what opens in its place once it has closed: the Themes view, for Settings › Themes' Browse themes (#5148).
+  const close = (then: { themesOpen?: true; themesOpener?: HTMLElement } = {}) => {
     if (keyWrite.current) return;
     // A typed model ID counts as entered even if the field still has focus (Escape closes without a blur).
     if (custom) commitModelDraft();
-    if (!unsavedProviders.length) return setState({ modal: null });
+    if (!unsavedProviders.length) return setState({ modal: null, ...then });
     const [first] = unsavedProviders;
     const many = unsavedProviders.length > 1;
     void confirmDialog({
@@ -382,7 +386,7 @@ export function SettingsModal() {
       tone: 'caution',
       icon: 'key'
     }).then((discard) => {
-      if (discard) return setState({ modal: null });
+      if (discard) return setState({ modal: null, ...then });
       setAnnouncement('');
       backToKey(first);
     });
@@ -1911,7 +1915,7 @@ export function SettingsModal() {
       title={t('title')}
       icon={<Settings />}
       closeLabel={t('foot.close')}
-      onClose={close}
+      onClose={() => close()}
       // A key being checked is saved the moment it passes: Settings stays open until it has said how that went.
       busy={!!connecting}
       footer={
@@ -1919,7 +1923,7 @@ export function SettingsModal() {
           <span className="settings-foot-note">{t('foot.note')}</span>
           <span className="spacer" />
           <Tooltip state={connecting ? t('foot.closeWaits') : undefined}>
-            <button className="btn" aria-disabled={!!connecting || undefined} onClick={connecting ? undefined : close}>
+            <button className="btn" aria-disabled={!!connecting || undefined} onClick={connecting ? undefined : () => close()}>
               {t('foot.close')}
             </button>
           </Tooltip>
@@ -2041,7 +2045,7 @@ export function SettingsModal() {
               value: 'themes',
               label: t('tabs.themes'),
               icon: <Palette aria-hidden="true" />,
-              panel: () => <MyThemes />
+              panel: () => <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy })} />
             },
             {
               value: 'ai',

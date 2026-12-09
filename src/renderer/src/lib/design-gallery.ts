@@ -203,6 +203,10 @@ export function gallerySiteTypes(designs: readonly Design[]): SiteType[] {
   return SITE_TYPES.filter((t) => present.has(t));
 }
 
+/** The tags the catalogue gives a theme it offers: an installed theme carries none of its own. */
+export const themeTags = (theme: Pick<DesignTheme, 'choice'>): readonly string[] =>
+  theme.choice.kind === 'available' ? theme.choice.theme.tags : [];
+
 /**
  * The kinds of site the gallery filters by: those some designs are for and others aren't, in the shared list's order.
  * One every design is for would narrow nothing.
@@ -226,7 +230,7 @@ export interface GalleryFilter {
 /**
  * The designs a filter and a search find, in the gallery's order: those for the kind of site `type` and of the theme
  * `theme` (all without either), whose kit's name, tags or description, whose theme's name or description, or the
- * names of its theme's fonts and style variations, hold every word of `query`, ignoring case and accents.
+ * names of its theme's fonts and style variations, or the catalogue's tags for it (#5148), hold every word of `query`, ignoring case and accents.
  */
 export function filterGallery(designs: readonly Design[], filter: GalleryFilter): Design[] {
   const typed = designs.filter(
@@ -235,7 +239,7 @@ export function filterGallery(designs: readonly Design[], filter: GalleryFilter)
   const fields = typed.map((design) => ({
     design,
     name: design.kit.name,
-    tags: [...design.kit.tags, design.theme.name, ...design.theme.fonts, ...design.theme.variations.map((v) => v.name)],
+    tags: [...design.kit.tags, design.theme.name, ...design.theme.fonts, ...design.theme.variations.map((v) => v.name), ...themeTags(design.theme)],
     description: `${design.kit.description} ${design.theme.description}`
   }));
   return searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
@@ -249,7 +253,7 @@ export function searchDesignThemes(themes: readonly DesignTheme[], query: string
   const fields = themes.map((theme) => ({
     theme,
     name: theme.name,
-    tags: [...theme.fonts, ...theme.variations.map((v) => v.name)],
+    tags: [...theme.fonts, ...theme.variations.map((v) => v.name), ...themeTags(theme)],
     description: theme.description
   }));
   return searchThemeCatalogue(fields, query).map((f) => f.theme);

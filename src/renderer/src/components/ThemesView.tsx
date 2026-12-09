@@ -8,7 +8,10 @@
  * and "Start with this design" opens New project on naming the site, with that design, its style and, for a theme the
  * catalogue offers, the release that was shown (#5141). Back from there comes back to the preview; a project made from
  * it closes the view. Themes with no site kit make no card, so they are listed under the gallery, each installed or
- * installable from here as App settings › Themes offers it (catalogue-install-runs.ts).
+ * installable from here. Finding and installing the catalogue's themes is this view's alone (#5148): App settings ›
+ * Themes manages the installed ones and opens this view to find more. So a theme the catalogue offers can be installed
+ * from its preview too, without starting a site, and every install under way or failed that no row in sight shows is
+ * listed above the gallery, with its progress and Cancel, or why it failed (catalogue-install-runs.ts).
  *
  * It is a dialog to the keyboard and to screen readers, as every full surface over the editor is (useDialogFocus):
  * what is under it is inert, Tab stays inside, and Escape goes back from a preview to the gallery, then closes it.
@@ -40,10 +43,11 @@ const kitless = (t: DesignTheme) => t.kits.length === 0;
 /** The Themes view while the store says it is open. */
 export function ThemesHost() {
   const open = useStore((s) => s.themesOpen);
-  return open ? <ThemesView onClose={() => setState({ themesOpen: false })} /> : null;
+  const opener = useStore((s) => s.themesOpener);
+  return open ? <ThemesView opener={opener} onClose={() => setState({ themesOpen: false, themesOpener: null })} /> : null;
 }
 
-function ThemesView({ onClose }: { onClose: () => void }) {
+function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: () => void }) {
   const ready = useStore((s) => s.packs.ready);
   const refused = useRefusedStarters();
   const gallery = useDesignGallery({ refused });
@@ -78,6 +82,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
   const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
   const titleId = useId();
+  const offerStatusId = `${titleId}-install`;
 
   const backToGallery = () => {
     // The card the design was opened from, or, when it was opened another way (a blank site), the search.
@@ -88,7 +93,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
     setView('gallery');
   };
   // Escape goes back a step: from a preview to the gallery, from the gallery out of the view.
-  const onKeyDown = useDialogFocus(ref, () => (view === 'preview' ? backToGallery() : onClose()));
+  const onKeyDown = useDialogFocus(ref, () => (view === 'preview' ? backToGallery() : onClose()), opener);
 
   const openDesign = (d: Design) => {
     returnTo.current = { key: d.key, scroll: bodyRef.current?.scrollTop ?? 0 };
@@ -167,6 +172,12 @@ function ThemesView({ onClose }: { onClose: () => void }) {
   const plain = themes
     .filter(kitless)
     .filter((t) => installs.running.has(t.id) || installs.failed.has(t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
+  // The theme the preview on show downloads, when the catalogue offers it: it can be installed alone (#5148), its
+  // progress, Cancel and failure shown beside the actions, and a site waits to start from it until that is done.
+  const offer = shown?.theme.choice.kind === 'available' ? shown.theme.choice : null;
+  const offerRun = offer ? installs.running.get(offer.theme.id) : undefined;
+  const offerFailure = offer ? installs.failed.get(offer.theme.id) : undefined;
+  const offerFailed = offerFailure && !offerFailure.update ? offerFailure : undefined;
 
   let body;
   if (!ready)
@@ -220,6 +231,7 @@ function ThemesView({ onClose }: { onClose: () => void }) {
             <span>{lost}</span>
           </div>
         )}
+        <ThemeInstalls shown={new Set(plain.map((t) => t.id))} />
         <DesignGallery
           designs={gallery.designs}
           found={found}
@@ -275,13 +287,58 @@ function ThemesView({ onClose }: { onClose: () => void }) {
         </div>
         {shown && (
           <footer className="themes-foot">
+            {offer && (offerRun || offerFailed) && (
+              <span className="themes-foot-status">
+                {offerRun ? (
+                  <span className="themes-kitless-status" id={offerStatusId} role="status">
+                    <Spinner decorative />
+                    <span>{installProgressText(offerRun.progress, offerRun.canceling, offerRun.update)}</span>
+                  </span>
+                ) : (
+                  offerFailed && (
+                    <span className="themes-kitless-failed">
+                      <span className="field-error" id={offerStatusId} role="alert">
+                        {offerFailed.message}
+                      </span>
+                      <button type="button" className="btn btn-sm" onClick={() => catalogueInstalls().dismiss(offer.theme.id)}>
+                        Dismiss
+                      </button>
+                    </span>
+                  )
+                )}
+              </span>
+            )}
             <button type="button" className="btn" onClick={backToGallery}>
               Back to designs
             </button>
+            {offer &&
+              (offerRun ? (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`Cancel installing ${offer.theme.name}`}
+                  aria-describedby={offerStatusId}
+                  disabled={offerRun.canceling}
+                  onClick={() => void catalogueInstalls().cancel(offer.theme.id)}
+                >
+                  Cancel install
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label={`${offerFailed ? 'Try again to install' : 'Install'} ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
+                  aria-describedby={offerFailed ? offerStatusId : undefined}
+                  onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release })}
+                >
+                  <Download aria-hidden="true" />
+                  {offerFailed ? 'Try installing again' : 'Install theme'}
+                </button>
+              ))}
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked}
+              disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun}
               onClick={start}
             >
               Start with this design
@@ -314,8 +371,76 @@ function ThemesView({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The themes that make no card of the gallery, having no site kit: listed so nothing App settings › Themes could
- * install is lost here, each installed, or installable with its progress, Cancel and failure as Settings shows them.
+ * The installs from the catalogue under way, or failed, that no row in sight shows (#5148): a theme with a site kit
+ * installed from its preview, whose card says nothing of it, and one the catalogue stopped offering meanwhile (it
+ * expired, or SiteOrigin withdrew the release). `shown` is the themes whose own row shows theirs. An update is App
+ * settings' to show, on the installed theme's row, and an install's failure goes once the theme is installed (from a
+ * file, say).
+ */
+function ThemeInstalls({ shown }: { shown: ReadonlySet<string> }) {
+  const store = catalogueInstalls();
+  const now = useSyncExternalStore(store.subscribe, store.get);
+  const packs = useStore((s) => s.packs);
+  useEffect(() => {
+    for (const [id, failure] of now.failed) if (!failure.update && findTheme(id)) store.dismiss(id);
+  }, [now.failed, packs, store]);
+  const id = useId();
+  const ids = [...new Set([...now.running.keys(), ...now.failed.keys()])].filter(
+    (theme) => !shown.has(theme) && !(now.running.get(theme) ?? now.failed.get(theme))?.update
+  );
+  if (!ids.length) return null;
+  return (
+    <section className="themes-installs" aria-labelledby={id}>
+      <h3 id={id} className="themes-section-title">
+        Theme installs
+      </h3>
+      <ul className="themes-kitless-list" aria-labelledby={id}>
+        {ids.map((theme) => {
+          const run = now.running.get(theme);
+          const failed = now.failed.get(theme);
+          return (
+            <li key={theme} className="themes-kitless-row" data-theme={theme}>
+              {run ? (
+                <>
+                  <span className="themes-kitless-status themes-kitless-text" role="status">
+                    <Spinner decorative />
+                    <span>
+                      {run.name} {run.version} is being installed. {installProgressText(run.progress, run.canceling)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Cancel installing ${run.name}`}
+                    disabled={run.canceling}
+                    onClick={() => void store.cancel(theme)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                failed && (
+                  <>
+                    <span className="field-error themes-kitless-text" role="alert">
+                      {failed.message}
+                    </span>
+                    <button type="button" className="btn btn-sm" onClick={() => store.dismiss(theme)}>
+                      Dismiss
+                    </button>
+                  </>
+                )
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The themes that make no card of the gallery, having no site kit: listed so every theme the catalogue offers can be
+ * installed here, each installed, or installable with its progress, Cancel and failure.
  */
 function KitlessThemes({ themes }: { themes: readonly DesignTheme[] }) {
   const id = useId();
