@@ -191,11 +191,10 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     await page.goto(`${SITE}/`);
     return { page, errors, close: () => context.close() };
   }
-  const cardKeys = (page: Page) => page.locator('.welcome-design').evaluateAll((els) => els.map((el) => el.getAttribute('data-design')));
-  const answer = (page: Page, v: ThemeCatalogueView) =>
-    page.evaluate((x) => (window as unknown as { __answer: (v: unknown) => void }).__answer(x), v);
-  const emit = (page: Page, v: ThemeCatalogueView) =>
-    page.evaluate((x) => (window as unknown as { __emit: (v: unknown) => void }).__emit(x), v);
+  const cardKeys = (page: Page) =>
+    page.evaluate<Array<string | null>>(`[...document.querySelectorAll('.welcome-design')].map((el) => el.getAttribute('data-design'))`);
+  const answer = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__answer(${json(v)})`);
+  const emit = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__emit(${json(v)})`);
 
   it('opens a first run on the catalogue’s designs in their Featured order, filling in under New project', async () => {
     const { page, errors, close } = await open([]);
@@ -203,7 +202,7 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const hero = page.locator('.welcome-hero');
       await hero.waitFor();
       // The catalogue not read yet: New project is there and has focus, and the designs' places are kept.
-      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('New project');
+      await expect.poll(() => page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
       expect(await hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
       await answer(page, view());
@@ -211,7 +210,7 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       expect(await hero.locator('.welcome-design-place').count()).toBe(0);
       expect(await hero.getByRole('heading', { name: 'Start from a design' }).count()).toBe(1);
       // Their arrival leaves focus where it was.
-      expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('New project');
+      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('New project');
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -223,7 +222,9 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     try {
       await answer(page, view({ themes: [ONE_THEME], featured: [] }));
       await expect.poll(() => page.locator('.welcome-design').count()).toBe(3);
-      const boxes = await page.locator('.welcome-design').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+      const boxes = await page.evaluate<number[]>(
+        `[...document.querySelectorAll('.welcome-design')].map((el) => el.getBoundingClientRect().top)`
+      );
       expect(new Set(boxes.map(Math.round)).size, 'the three designs are one row').toBe(1);
     } finally {
       await close();
@@ -273,15 +274,15 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const themes = page.getByRole('dialog', { name: 'Themes' });
       await themes.getByRole('heading', { name, level: 3 }).waitFor();
       expect(await page.locator('.themes-view').getAttribute('data-step')).toBe('preview');
-      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('H3');
+      await expect.poll(() => page.evaluate(`document.activeElement?.tagName`)).toBe('H3');
       await page.keyboard.press('Escape');
       await expect.poll(() => page.locator('.themes-view').getAttribute('data-step')).toBe('gallery');
       // Back in the gallery, on the design's own card.
-      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-design'))).toBe(FEATURED[1]);
+      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('data-design')`)).toBe(FEATURED[1]);
       await page.keyboard.press('Escape');
       await themes.waitFor({ state: 'detached' });
       await expect
-        .poll(() => page.evaluate(() => document.activeElement?.closest('.welcome-design')?.getAttribute('data-design') ?? null))
+        .poll(() => page.evaluate(`document.activeElement?.closest('.welcome-design')?.getAttribute('data-design') ?? null`))
         .toBe(FEATURED[1]);
       // The rail's Themes opens on the gallery, not the design looked at before.
       await page.locator('.welcome-side').getByRole('button', { name: 'Themes', exact: true }).click();
