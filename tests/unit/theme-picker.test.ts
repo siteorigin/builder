@@ -25,6 +25,7 @@ const pack = (id: string, over: Partial<ThemePack> = {}): ThemePack => ({
 const release: ThemeCatalogueRelease = {
   version: '1.0.0',
   digest: 'a'.repeat(64),
+  size: 1,
   publishedAt: '2026-12-01T00:00:00Z',
   offers: { siteKits: [], styleVariations: [], fonts: [], covers: [] }
 };
