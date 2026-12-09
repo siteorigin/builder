@@ -189,6 +189,16 @@
     min-width: 0;
   }
 
+  /* A design's preview (#5147): its bar, with the page and the device, stays in view while the dialog scrolls to what
+     the design includes, folded under the stage. */
+  .new-project-form[data-step='preview'] .np-stage-bar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding-block: 4px;
+    background: var(--panel);
+  }
+
   /* ---------- New project's second step: Name your site ---------- */
   .new-project-form[data-step='name'] {
     display: grid;

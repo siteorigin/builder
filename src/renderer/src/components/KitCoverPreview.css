@@ -150,6 +150,92 @@
   .kit-cover-none[data-viewport='phone'] {
     aspect-ratio: 390 / 844;
   }
+  /* ---------- The stage (#5147): one page on a desktop, a phone or both, as large as the room allows ---------- */
+  /* The stage fills the box its host gives it; each screen is a pane of its own, sized by the room it has. The next
+     page is readied in a layer of its own over the one on show, out of sight until it is drawn. */
+  .kit-stage {
+    position: relative;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+  .kit-stage-layer {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+  .kit-stage-layer[data-hidden] {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* Both: the desktop and phone covers' own proportions (1280×800 and 390×844), so both can stand the same height. */
+  .kit-stage-layer[data-device='both'] {
+    grid-template-columns: minmax(0, 3.47fr) minmax(0, 1fr);
+  }
+  /* Side by side, a screen narrower than its column (the stage is short) leans toward the other, not off to its edge. */
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='desktop'] {
+    justify-content: flex-end;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='phone'] {
+    justify-content: flex-start;
+  }
+  .kit-stage-pane {
+    container-type: size;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+  /* A cover alone fits the pane whole: as wide as it can be without standing taller than the pane. */
+  .kit-stage-fit {
+    display: block;
+    inline-size: min(100cqi, 100cqb * var(--shot-w) / var(--shot-h));
+  }
+  /* A whole page scrolls in its pane, at its own width or the pane's when that is narrower. */
+  .kit-stage-pane[data-mode='scroll'] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--r-sm);
+  }
+  .kit-stage-pane[data-mode='scroll']:focus-visible {
+    outline: 2px solid var(--focus-ring, var(--accent));
+    outline-offset: -2px;
+  }
+  .kit-stage-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    inline-size: min(100cqi, var(--shot-w) * 1px);
+    flex: none;
+  }
+  .kit-stage-full {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+  .kit-stage-sheet > .kit-cover-note,
+  .kit-stage-full-note {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .kit-stage-sheet > .kit-cover > .kit-cover-note > .kit-stage-full-note {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
   .kit-inspect-empty {
     margin: 0;
     color: var(--text-2);

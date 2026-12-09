@@ -1783,6 +1783,8 @@ function NewProjectForm({
         subtitle="Step 1 of 2: Choose a design"
         icon={<LayoutTemplate />}
         onClose={onClose}
+        // Escape goes back a step, to the gallery, as it does in the Themes view (#5147).
+        onEscape={backToGallery}
         footer={
           <>
             <button className="btn" onClick={backToGallery}>

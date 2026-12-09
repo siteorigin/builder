@@ -27,7 +27,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { registerPacks, getTheme } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { installedKitCovers, catalogueKitCovers } from ${JSON.stringify(resolve('src/catalogue/kit-covers'))};`,
-  `import { KitCoverCard, KitCoverInspector, installedVariation, catalogueVariation } from ${renderer('components/KitCoverPreview')};`,
+  `import { KitCoverCard, KitCoverInspector, KitStage, installedVariation, catalogueVariation } from ${renderer('components/KitCoverPreview')};`,
   `import { useStore } from ${renderer('store')};`,
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
@@ -44,6 +44,15 @@ const ENTRY = [
   "  return h(KitCoverInspector, { label: 'Styled', pages: catalogueKitCovers(window.__offers, 'styled', style), variation: catalogueVariation('Harbor', window.__offers, style) });",
   '}',
   "const products = catalogueKitCovers(window.__offers, 'shop').filter((p) => p.key === 'products');",
+  // The catalogue kit on a stage (#5147), its page and device set by `window.__stage`, only when a test asks for it.
+  'function Staged() {',
+  "  const [shown, setShown] = useState({ page: 'home', device: 'desktop' });",
+  '  window.__stage = (s) => flushSync(() => setShown((was) => ({ ...was, ...s })));',
+  "  const pages = catalogueKitCovers(window.__offers, 'shop');",
+  '  return h(KitStage, { pages, page: pages.find((p) => p.key === shown.page), device: shown.device });',
+  '}',
+  "if (window.__staged) flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'stage', style: { width: '900px', height: '500px' } }, h(Staged))));",
+  'else',
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
   // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
   // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
@@ -81,7 +90,11 @@ const BRIDGE = `
     return !!waiting;
   };
   window.__catalogueAsked = [];
-  const picture = (text) => '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + text + '</desc><rect width="1280" height="800" fill="#dddddd"/></svg>';
+  // A whole page (#5147) is tall; a cover is a first screen.
+  const picture = (text) => {
+    const h = text.includes('-full') ? 4000 : 800;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="' + h + '"><desc>' + text + '</desc><rect width="1280" height="' + h + '" fill="#dddddd"/></svg>';
+  };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
@@ -186,7 +199,19 @@ const offers = {
       styledCover('home', 'phone', v),
       styledCover('products', 'desktop', v)
     ])
-  ]
+  ],
+  // Shop's Home from top to bottom on a desktop, and its About, which has no cover, on a phone (#5139).
+  renders: [
+    {
+      page: 'home',
+      viewport: 'desktop',
+      width: 1280,
+      height: 4000,
+      alt: 'All of Shop’s Home page on a desktop.',
+      sha: 'home-desktop-full'
+    },
+    { page: 'about', viewport: 'phone', width: 390, height: 4000, alt: 'All of Shop’s About page on a phone.', sha: 'about-phone-full' }
+  ].map(({ sha: name, ...r }) => ({ ...r, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) }))
 };
 
 async function bundle(): Promise<string> {
@@ -239,7 +264,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   });
 
   /** Opens the page, with each catalogue picture answered in turn by `answers` (none: it never answers). */
-  async function open(answers: Record<string, unknown[]>, { cards }: { cards?: 'gallery' | 'chosen' } = {}) {
+  async function open(answers: Record<string, unknown[]>, { cards, staged }: { cards?: 'gallery' | 'chosen'; staged?: boolean } = {}) {
     // Tall enough to show every preview at once: the editor's styles let no page scroll.
     context = await browser.newContext({ viewport: { width: 1200, height: 2000 } });
     context.setDefaultTimeout(5_000);
@@ -251,11 +276,11 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(offers)};window.__cards = ${data(cards ?? null)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(offers)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('#catalogue .kit-inspect').waitFor();
+    await page.locator(staged ? '#stage .kit-stage' : '#catalogue .kit-inspect').waitFor();
   }
 
   /** What a picture says it is: the text its bridge drew into it (a catalogue picture's, its SHA-256). */
@@ -383,6 +408,88 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       .poll(() => page.evaluate<number>('document.querySelector("#catalogue .kit-screen[data-viewport=desktop] img").naturalWidth'))
       .toBeGreaterThan(0);
     expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => s === sha('home-desktop'))).toHaveLength(2);
+  });
+
+  it('stands a page’s cover in while the whole page comes, keeps it with Try again when it can’t, and draws another page from what it fetched (#5147)', async () => {
+    const ready = [{ state: 'ready' }];
+    // Products' first screen is fetched as the stage opens, and answered only when the test says.
+    await open({ [sha('home-desktop')]: ready, [sha('home-phone')]: ready }, { staged: true });
+    const stage = page.locator('#stage');
+    // Home's cover at once, at the top of a pane that scrolls, while the whole page is asked for as the open design's.
+    await expect.poll(() => named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    expect(await stage.locator('.kit-stage-pane').getAttribute('data-mode')).toBe('scroll');
+    expect(await stage.locator('.kit-stage-full').count()).toBe(0);
+    const asked = () => page.evaluate<[string, string][]>(`window.__catalogueAsked.map((a) => [a[0], a[1]])`);
+    await expect.poll(asked).toEqual(expect.arrayContaining([[sha('home-desktop-full'), 'open']]));
+    // Every other page's first screen fetched behind the ones on show; renders only as they are shown.
+    expect((await asked()).filter(([s]) => [sha('home-phone'), sha('products-desktop')].includes(s))).toEqual([
+      [sha('home-phone'), 'gallery'],
+      [sha('products-desktop'), 'gallery']
+    ]);
+    expect((await asked()).some(([s]) => s === sha('about-phone-full'))).toBe(false);
+    // The whole page can't be had: its cover stays, and says so, with Try again.
+    await page.evaluate(
+      `window.__answer(${JSON.stringify(sha('home-desktop-full'))}, { state: 'failed', reason: 'The picture could not be fetched.' })`
+    );
+    const note = stage.getByRole('status');
+    await expect.poll(() => note.innerText()).toContain('The whole page couldn’t be shown. The picture could not be fetched.');
+    expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    await page.evaluate(`window.__answers[${JSON.stringify(sha('home-desktop-full'))}] = [{ state: 'ready' }]`);
+    await note.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
+    expect(await stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
+    expect(await stage.locator('.kit-stage-full').getAttribute('alt')).toBe('All of Shop’s Home page on a desktop.');
+    const pane = await page.evaluate<{ width: number; scrolls: boolean }>(`(() => {
+      const el = document.querySelector('#stage .kit-stage-pane');
+      return { width: el.querySelector('.kit-stage-full').getBoundingClientRect().width, scrolls: el.scrollHeight > el.clientHeight * 2 };
+    })()`);
+    expect(pane).toEqual({ width: 900, scrolls: true });
+    // Side by side and back: the page stays where it was scrolled to on the desktop, with no page readied anew.
+    await page.evaluate(`document.querySelector('#stage .kit-stage-pane').scrollTo(0, 600)`);
+    await page.evaluate(`window.__stage({ device: 'both' })`);
+    expect(await stage.locator('.kit-stage-layer').count()).toBe(1);
+    await expect.poll(() => named('#stage .kit-stage-pane[data-viewport="phone"] img')).toBe(sha('home-phone'));
+    expect(await page.evaluate<number>(`document.querySelector('#stage .kit-stage-pane[data-viewport="desktop"]').scrollTop`)).toBe(600);
+    await page.evaluate(`window.__stage({ device: 'desktop' })`);
+    expect(await page.evaluate<number>(`document.querySelector('#stage .kit-stage-pane').scrollTop`)).toBe(600);
+    // Products, its first screen still on its way: Home stays on show, with no wait drawn, until Products is drawn.
+    const shown = '#stage .kit-stage-layer:not([data-hidden])';
+    const asks = (await asked()).length;
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    expect(await named(`${shown} .kit-stage-full`)).toBe(sha('home-desktop-full'));
+    expect(await page.locator(`${shown} .spinner`).count()).toBe(0);
+    expect(await stage.locator('.kit-stage-layer[data-hidden]').count()).toBe(1);
+    await page.evaluate(`window.__answer(${JSON.stringify(sha('products-desktop'))}, { state: 'ready' })`);
+    // Shown as soon as it is drawn, well before the hold (STAGE_HOLD_MS, 700 ms) would let go of Home.
+    await expect.poll(() => named(`${shown} img`), { timeout: 450 }).toBe(sha('products-desktop'));
+    expect(await stage.locator('.kit-stage-layer').count()).toBe(1);
+    expect(await stage.locator('.spinner').count()).toBe(0);
+    expect(await stage.locator('.kit-stage-pane').getAttribute('data-mode')).toBe('fit');
+    // Asked for once, as the stage opened, and never again.
+    expect(await asked()).toHaveLength(asks);
+    // Fitted whole: as large as it can stand in the stage.
+    const fit = await page.evaluate<{ width: number; height: number }>(`(() => {
+      const r = document.querySelector('#stage .kit-cover').getBoundingClientRect();
+      return { width: r.width, height: r.height };
+    })()`);
+    expect(Math.abs(fit.height - 500)).toBeLessThanOrEqual(1);
+    expect(Math.abs(fit.width - 800)).toBeLessThanOrEqual(1);
+    // About, rendered whole on a phone only, its render slow to come: held no longer than a moment, then shown as it
+    // loads, with no picture on a desktop said in its place and fitted to the stage.
+    await page.evaluate(`window.__stage({ page: 'about', device: 'both' })`);
+    // Products stays as it was drawn, on its desktop alone, while About is readied side by side.
+    expect(await page.locator(`${shown} .kit-stage-pane`).count()).toBe(1);
+    expect(await named(`${shown} .kit-stage-pane[data-viewport="desktop"] img`)).toBe(sha('products-desktop'));
+    await expect.poll(() => stage.locator('.kit-stage-layer').count()).toBe(1);
+    expect(await page.locator(`${shown} .kit-stage-pane`).count()).toBe(2);
+    expect(await page.locator(`${shown} .kit-stage-pane[data-viewport="desktop"]`).innerText()).toBe(
+      'No picture of this page on a desktop.'
+    );
+    const none = await page.evaluate<number>(`document.querySelector('#stage .kit-cover-none').getBoundingClientRect().height`);
+    expect(none).toBeLessThanOrEqual(501);
+    expect(await page.locator(`${shown} .kit-stage-pane[data-viewport="phone"] .spinner`).count()).toBe(1);
+    await page.evaluate(`window.__answer(${JSON.stringify(sha('about-phone-full'))}, { state: 'ready' })`);
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('about-phone-full'));
   });
 
   it('follows the style chosen, keeping the page chosen, and never shows another style’s picture under its name (#5133)', async () => {

@@ -1,8 +1,8 @@
 /**
  * The design gallery and its preview outside New project (#5142), in a real browser with their own styles only: held
  * by useDesignGallery in a full-window pane with no dialog around them, the cards fill each row at any width with
- * pictures that grow with them, the preview puts what a design includes beside its pictures or, when narrow, under
- * them, and nothing of it asks for the editor's code.
+ * pictures that grow with them, the preview puts a design on a stage under its bar with what it includes folded under
+ * it (#5147), and nothing of it asks for the editor's code.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -439,30 +439,35 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(await page.locator('.design-card').filter({ hasText: 'Download' }).count()).toBe(MANY_KITS);
   });
 
-  it('previews a design beside or, when narrow, above what it includes', async () => {
+  it('previews a design on a stage with its details folded under it, at any width', async () => {
     await open(1280);
     await page.locator('.design-grid').getByRole('button', { name: 'Café', exact: true }).click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
-    const sides = () =>
-      page.evaluate<{ beside: boolean; below: boolean; sideways: boolean }>(`(() => {
-        const shots = document.querySelector('.np-preview-shots').getBoundingClientRect();
-        const side = document.querySelector('.np-preview-side').getBoundingClientRect();
+    // The bar over the stage, the stage, then the design's details folded under it, with nothing running sideways.
+    const parts = () =>
+      page.evaluate<{ ordered: boolean; sideways: boolean; stage: number }>(`(() => {
+        const bar = document.querySelector('.np-stage-bar').getBoundingClientRect();
+        const stage = document.querySelector('.np-stage').getBoundingClientRect();
+        const details = document.querySelector('.np-details').getBoundingClientRect();
         const host = document.querySelector('.host');
-        return { beside: side.left >= shots.right, below: side.top >= shots.bottom, sideways: host.scrollWidth > host.clientWidth };
+        return {
+          ordered: bar.bottom <= stage.top && stage.bottom <= details.top,
+          sideways: host.scrollWidth > host.clientWidth,
+          stage: stage.width
+        };
       })()`);
-    expect(await sides()).toEqual({ beside: true, below: false, sideways: false });
-    // The preview answers the room its host gives it, not the window's: a narrow pane in a wide window stacks it.
+    expect(await parts()).toMatchObject({ ordered: true, sideways: false });
+    expect((await parts()).stage).toBeGreaterThan(1000);
+    // The preview answers the room its host gives it, not the window's: a narrow pane in a wide window wraps its bar.
     await page.evaluate(`document.querySelector('.host').style.width = '380px'`);
-    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
-    // The long page title wraps in its button and in its captions.
-    await page
-      .getByRole('group', { name: 'Café pages' })
-      .getByRole('button', { name: 'Privatediningandeventsenquiriesforgroupsoftwelveormore' })
-      .click();
-    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
+    await expect.poll(parts).toMatchObject({ ordered: true, sideways: false });
+    // The long page title chosen fits its switcher, and what the design includes wraps it.
+    await page.getByRole('combobox', { name: 'Page' }).selectOption({ label: 'Privatediningandeventsenquiriesforgroupsoftwelveormore' });
+    await page.getByText('Design details').click();
+    await expect.poll(parts).toMatchObject({ ordered: true, sideways: false });
     await page.evaluate(`document.querySelector('.host').style.width = ''`);
     await page.setViewportSize({ width: 380, height: 800 });
-    await expect.poll(sides).toEqual({ beside: false, below: true, sideways: false });
+    await expect.poll(parts).toMatchObject({ ordered: true, sideways: false });
     // In a host that lays its children out in a row, the preview still takes the room beside them.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.evaluate(`document.querySelector('.host').style.display = 'flex'`);
@@ -471,16 +476,19 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     );
     expect(row.preview).toBeGreaterThan(row.host / 2);
     await page.evaluate(`document.querySelector('.host').style.display = ''`);
-    // A drawn starter's picture follows the room the preview gives it, never shorter than New project's 300px.
+    // A drawn starter's picture stands as large as its stage fits it, whole.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.getByRole('button', { name: 'Start from a blank site' }).click();
     await page.getByRole('heading', { name: 'Blank site' }).waitFor();
-    const art = await page.evaluate<{ width: number; height: number }>(`(() => {
-      const shots = document.querySelector('.np-preview-shots');
-      return { width: shots.clientWidth, height: shots.firstElementChild.getBoundingClientRect().height };
+    const art = await page.evaluate<{ width: number; height: number; stageWidth: number; stageHeight: number }>(`(() => {
+      const stage = document.querySelector('.np-stage');
+      const box = stage.firstElementChild.getBoundingClientRect();
+      return { width: box.width, height: box.height, stageWidth: stage.clientWidth, stageHeight: stage.clientHeight };
     })()`);
-    expect(art.height).toBeGreaterThan(300);
-    expect(Math.abs(art.height - art.width * 0.44)).toBeLessThanOrEqual(1);
+    expect(art.height).toBeGreaterThan(250);
+    expect(art.height).toBeLessThanOrEqual(art.stageHeight + 1);
+    expect(art.width).toBeLessThanOrEqual(art.stageWidth + 1);
+    expect(Math.abs(art.height - art.width / 1.6)).toBeLessThanOrEqual(2);
     // Browsing asked nothing of the editor or of setup.
     const asked = await page.evaluate<string[]>(`window.__calls.map((c) => c[0])`);
     expect(asked.filter((p) => /^projects\./.test(p))).toEqual([]);

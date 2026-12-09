@@ -413,6 +413,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     );
   const focusedDesign = () => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`);
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  /** The stage's device toggle (#5147), and the design's details, folded under the stage until opened. */
+  const device = (name: string) => page.getByRole('radiogroup', { name: 'Preview device' }).getByRole('radio', { name });
+  const details = async () => {
+    const fold = page.locator('.np-details');
+    if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click();
+  };
   /** What the naming step's picture shows: the file or digest its picture names, from the release or the catalogue. */
   const summaryShot = () =>
     page.evaluate<string | null>(`(async () => {
@@ -492,7 +498,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(layout.rows).toBeGreaterThan(1);
   });
 
-  it('keeps its 960px dialog’s 150px card pictures and 300px drawn preview, now that they follow their container (#5142)', async () => {
+  it('keeps its 960px dialog’s 150px card pictures, and a drawn preview as large as its stage fits it (#5142, #5147)', async () => {
     await open();
     const arts = await page.evaluate<number[]>(
       `[...document.querySelectorAll('.design-card')].map((c) => c.firstElementChild.getBoundingClientRect().height)`
@@ -501,15 +507,28 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     for (const h of arts) expect(Math.abs(h - 150)).toBeLessThan(0.5);
     await page.getByRole('button', { name: 'Start from a blank site' }).click();
     await page.getByRole('heading', { name: 'Blank site' }).waitFor();
-    const preview = await page.evaluate<{ height: number; beside: boolean }>(`(() => {
-      const shots = document.querySelector('.np-preview-shots');
+    const preview = await page.evaluate<{
+      width: number;
+      height: number;
+      stageWidth: number;
+      stageHeight: number;
+      sideways: boolean;
+    }>(`(() => {
+      const stage = document.querySelector('.np-stage');
+      const box = stage.firstElementChild.getBoundingClientRect();
+      const body = document.querySelector('.modal-body');
       return {
-        height: shots.firstElementChild.getBoundingClientRect().height,
-        beside: document.querySelector('.np-preview-side').getBoundingClientRect().left >= shots.getBoundingClientRect().right
+        width: box.width,
+        height: box.height,
+        stageWidth: stage.clientWidth,
+        stageHeight: stage.clientHeight,
+        sideways: body.scrollWidth > body.clientWidth
       };
     })()`);
-    expect(Math.abs(preview.height - 300)).toBeLessThan(0.5);
-    expect(preview.beside).toBe(true);
+    expect(preview.height).toBeGreaterThanOrEqual(280);
+    expect(preview.height).toBeLessThanOrEqual(preview.stageHeight + 1);
+    expect(preview.width).toBeLessThanOrEqual(preview.stageWidth + 1);
+    expect(preview.sideways).toBe(false);
   });
 
   it('never asks for the editor while browsing, and leaves out a starting point the engine refused as it was made (#5142)', async () => {
@@ -576,41 +595,61 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const heading = page.getByRole('heading', { name: 'Café' });
     await heading.waitFor();
     await expect.poll(focused).toBe('Café');
-    // The covers the catalogue lists, asked for by their digests.
-    const shots = page.locator('.kit-screen');
-    expect(await shots.count()).toBe(2);
+    // On a desktop first (#5147), its cover asked for as the open design's, ahead of the gallery cards' (#5144); the
+    // first screen of every other page and of the phone fetched behind it, as the stage opens, so each is drawn at once.
+    expect(await page.locator('.kit-stage-pane').count()).toBe(1);
+    expect(await device('Desktop').getAttribute('aria-checked')).toBe('true');
     await expect
       .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
-      .toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
-    // The open design's pictures go ahead of the gallery cards' (#5144): its phone cover, which no card shows, is asked
-    // for as the open design's; the cards' as the gallery's.
+      .toEqual(expect.arrayContaining([HASH(11), HASH(12), HASH(13), HASH(14)]));
     const asks = await calls('app.catalogueImage');
-    expect(asks.filter((c) => c[1] === HASH(12)).map((c) => c[2])).toEqual(['open']);
-    expect(asks.some((c) => c[2] === 'gallery')).toBe(true);
-    const pages = page.getByRole('group', { name: 'Café pages' }).getByRole('button');
-    expect(await pages.allInnerTexts()).toEqual(['Home', 'Menu']);
-    // What it includes, the theme's other starting points, and its styles.
+    expect(asks.filter((c) => [HASH(12), HASH(13), HASH(14)].includes(c[1] as string)).map((c) => c[2])).toEqual([
+      'gallery',
+      'gallery',
+      'gallery'
+    ]);
+    // Side by side: the page on both screens, once both are drawn.
+    await device('Side by side').click();
+    await expect.poll(() => page.locator('.kit-stage-layer:not([data-hidden]) .kit-stage-pane').count()).toBe(2);
+    await expect.poll(() => page.locator('.kit-stage-layer').count()).toBe(1);
+    const pages = page.getByRole('combobox', { name: 'Page' });
+    expect(await pages.locator('option').allInnerTexts()).toEqual(['Home', 'Menu']);
+    // What it includes, the theme's other starting points, and its styles, folded under the stage.
+    await details();
     expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
     const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
     expect(await more.allInnerTexts()).toEqual(['Café', 'Gallery', 'Blank site']);
     const style = page.getByRole('radiogroup', { name: 'Style' });
     expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
-    const alts = () => page.evaluate<string[]>(`[...document.querySelectorAll('.kit-screen img')].map((i) => i.getAttribute('alt'))`);
+    const alts = () =>
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('.kit-stage-layer:not([data-hidden]) img')].map((i) => i.getAttribute('alt'))`
+      );
     await expect.poll(alts).toEqual(['Café home on a desktop', 'Café home on a phone']);
     // Night chosen: the pages are drawn in Night (#5133), its covers asked for by their own digests, named Night.
     await style.getByRole('radio', { name: 'Night' }).click();
     expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
     expect(await page.locator('.np-preview .kit-variation-name').innerText()).toBe('Night');
     await expect.poll(alts).toEqual(['Café home on a desktop in night', 'Café home on a phone in night']);
-    expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16)]));
-    // Another page chosen stays chosen as the style changes back, in the theme's own style again.
-    await pages.nth(1).click();
+    expect((await calls('app.catalogueImage')).map((c) => c[1])).toEqual(expect.arrayContaining([HASH(15), HASH(16), HASH(17), HASH(18)]));
+    // Another page chosen stays chosen as the style changes back, in the theme's own style again, drawn from what the
+    // stage fetched as it opened: nothing is asked for again.
+    const asked = (await calls('app.catalogueImage')).length;
+    await pages.selectOption('menu');
     await expect.poll(alts).toEqual(['Café menu on a desktop in night', 'Café menu on a phone in night']);
     await style.getByRole('radio', { name: 'Harbor default' }).click();
-    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    expect(await pages.inputValue()).toBe('menu');
     await expect.poll(alts).toEqual(['Café menu on a desktop', 'Café menu on a phone']);
+    expect(await calls('app.catalogueImage')).toHaveLength(asked);
     expect(await page.getByText('pictures show', { exact: false }).count()).toBe(0);
     expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
+    // Escape steps back to the gallery, as Back to designs does, on the card it was opened from (#5147).
+    await page.keyboard.press('Escape');
+    await page.locator('.design-grid').waitFor();
+    await expect.poll(focused).toBe('CaféHarbor themeDownload');
+    expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(1);
+    await card('Café').click();
+    await page.getByRole('heading', { name: 'Café' }).waitFor();
     // Back to the gallery, on the card it was opened from.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
@@ -641,10 +680,16 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // What each picture shown says it is: the release file the bridge drew into it.
     const drawn = () =>
       page.evaluate<string[]>(
-        `[...document.querySelectorAll('.kit-screen img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0])`
+        `[...document.querySelectorAll('.kit-stage-layer:not([data-hidden]) img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1].split('</desc>')[0])`
       );
+    await device('Side by side').click();
     const own = kit.covers!.filter((c) => !c.variation && c.page === kit.pages.find((p) => p.route === '/')!.key);
     await expect.poll(drawn).toEqual(own.map((c) => c.file));
+    // The first screen of every page was read from the release as the stage opened, one at a time (#5147).
+    await expect
+      .poll(async () => (await calls('app.packPreview')).map((c) => c[2]))
+      .toEqual(expect.arrayContaining(kit.covers!.filter((c) => !c.variation).map((c) => c.file)));
+    await details();
     const style = page.getByRole('radiogroup', { name: 'Style' });
     const fetched = (await calls('app.catalogueImage')).length;
     await style.getByRole('radio', { name: night.name }).click();
@@ -653,30 +698,30 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Nothing is fetched for an installed theme: its covers are read from the release on this computer.
     expect(await calls('app.catalogueImage')).toHaveLength(fetched);
     // Another page looked at in Night.
-    const pages = page.getByRole('group', { name: `${kit.name} pages` }).getByRole('button');
-    await pages.nth(1).click();
+    const pages = page.getByRole('combobox', { name: 'Page' });
+    const second = kit.pages.filter((p) => p.route !== '/')[0];
+    await pages.selectOption(second.key);
     // That page's pictures in Night, on a desktop and a phone.
-    const title = await pages.nth(1).innerText();
-    const key = kit.pages.find((p) => p.title === title)!.key;
-    const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === key).map((c) => c.file);
+    const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === second.key).map((c) => c.file);
     expect(looked).toHaveLength(2);
     await expect.poll(drawn).toEqual(looked);
     // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();
-    await expect.poll(() => page.locator('.kit-screen').count()).toBe(0);
-    expect(await page.locator('.np-preview-shots .starter-art').count()).toBe(1);
+    await expect.poll(() => page.locator('.kit-stage').count()).toBe(0);
+    expect(await page.locator('.np-stage .starter-art').count()).toBe(1);
     // Night again: the page looked at before is still the one shown, not Home.
     await style.getByRole('radio', { name: night.name }).click();
-    expect(await pages.nth(1).getAttribute('aria-pressed')).toBe('true');
+    expect(await pages.inputValue()).toBe(second.key);
     await expect.poll(drawn).toEqual(looked);
-    // Another of the theme's kits looked at and this one chosen again, it opens on its Home.
+    // Another of the theme's kits looked at and this one chosen again, it opens on its Home, still side by side.
     const more = page.getByRole('group', { name: `More from ${styled.name}` });
     await more.getByRole('button', { name: styled.siteKits![1].name, exact: true }).click();
     await page.getByRole('heading', { name: styled.siteKits![1].name }).waitFor();
     await more.getByRole('button', { name: kit.name, exact: true }).click();
     await page.getByRole('heading', { name: kit.name }).waitFor();
-    expect(await pages.nth(0).getAttribute('aria-pressed')).toBe('true');
+    expect(await pages.inputValue()).toBe(own[0].page);
+    expect(await device('Side by side').getAttribute('aria-checked')).toBe('true');
     // Carried to the name in Night, it is pictured by Home on a desktop in Night.
     await page.getByRole('button', { name: 'Use this design' }).click();
     const home = kit.covers!.find((c) => c.variation === night.id && c.page === own[0].page && c.viewport === 'desktop')!;
@@ -742,6 +787,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   it('downloads a catalogue theme first, then makes the project once, saying each step', async () => {
     await open();
     await card('Café').click();
+    await details();
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
     expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
@@ -1011,6 +1057,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await open({ dev: true });
     await page.getByRole('button', { name: 'Start from a blank site' }).click();
     await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    await details();
     const themes = page.getByRole('group', { name: 'Theme' }).getByRole('button');
     expect(await themes.allInnerTexts()).toEqual(['Foundation', 'Harbor']);
     expect(await themes.first().getAttribute('aria-pressed')).toBe('true');
@@ -1137,7 +1184,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await page.getByRole('heading', { name: on[0] }).waitFor();
       await expect
         .poll(() =>
-          page.evaluate(`[...document.querySelectorAll('.kit-screen img')].filter((i) => i.complete && i.naturalWidth > 0).length`)
+          page.evaluate(`[...document.querySelectorAll('.kit-stage img')].filter((i) => i.complete && i.naturalWidth > 0).length`)
         )
         .toBe(1);
       await page.getByRole('button', { name: 'Back to designs' }).click();

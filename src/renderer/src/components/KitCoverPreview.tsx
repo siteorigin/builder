@@ -5,22 +5,25 @@
  * - `compact`: the desktop cover of the kit's Home page in a fixed frame, with nothing to press, so it can sit inside a
  *   card that is itself a radio button.
  * - `inspect`: each page the kit has covers of, chosen by its title, on a desktop and a phone screen side by side.
+ * - `stage` (#5147): one page as large as the room allows, on a desktop, a phone or both, the whole page scrolled when
+ *   the catalogue lists a full-length render of it (#5139), with every page's covers fetched as the stage opens so the
+ *   next page is drawn without a wait.
  *
  * The covers come from the installed release, offline, or from the theme catalogue before the theme is downloaded
  * (#5062), with a loading, offline and failed state. They are drawn in the style a picker shows (#5133), whose name and
  * swatches are said beside them. A kit without covers, or whose picture can't be read from its release, shows
  * `fallback` (StarterArt in New project).
  */
-import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
-import { installedKitCovers, leadCover } from '@catalogue/kit-covers';
+import { installedKitCovers, leadCover, withFirstScreens, type StageDevice } from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
-import { useCatalogueImage } from '../lib/catalogue-image';
+import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
 import { useNearView } from '../lib/near-view';
 import { variationSwatches } from '../lib/site-look';
-import { usePackPreviewState } from './PackPreview';
+import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import { Modal, Spinner } from './ui';
 import './KitCoverPreview.css';
 
@@ -76,6 +79,10 @@ interface CoverProps {
   open?: boolean;
   /** What stands in the card's place when the release has no picture to give. */
   fallback?: ReactNode;
+  /** Called once the picture is drawn, or there is a note to show in its place: the stage holds a page until then. */
+  onDrawn?: () => void;
+  /** Called as the picture is asked for (again): it is no longer drawn. */
+  onPending?: () => void;
 }
 
 function ReleaseCover(props: CoverProps) {
@@ -104,7 +111,9 @@ function CoverFrame({
   fallback,
   cover: given,
   retry,
-  frameRef
+  frameRef,
+  onDrawn,
+  onPending
 }: CoverProps & { cover: CoverState; retry?: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
   // A picture that came but can't be drawn: the release's is one it can't give, the catalogue's one to ask for again.
   const [broken, setBroken] = useState<string | null>(null);
@@ -114,6 +123,15 @@ function CoverFrame({
         ? { state: 'failed', reason: 'The picture couldn’t be drawn.' }
         : { state: 'missing' }
       : given;
+  // A note in the picture's place is as drawn as it gets.
+  const noted = cover.state !== 'loading' && cover.state !== 'ready';
+  useEffect(() => {
+    if (noted) onDrawn?.();
+  }, [noted, onDrawn]);
+  const loading = cover.state === 'loading';
+  useEffect(() => {
+    if (loading) onPending?.();
+  }, [loading, onPending]);
   if (cover.state === 'missing' && fallback !== undefined) return <>{fallback}</>;
   const decorative = !!card;
   const frame = (
@@ -132,6 +150,7 @@ function CoverFrame({
           width={shot.width}
           height={shot.height}
           draggable={false}
+          onLoad={onDrawn}
           onError={() => setBroken(cover.url)}
         />
       ) : cover.state === 'loading' ? (
@@ -174,7 +193,7 @@ function CoverFrame({
 }
 
 /** A style variation's name and swatches, said beside the covers drawn in it. */
-function VariationNote({ variation }: { variation: ShownVariation }) {
+export function VariationNote({ variation }: { variation: ShownVariation }) {
   return (
     <span className="kit-variation">
       <span className="kit-swatches" aria-hidden="true">
@@ -236,7 +255,7 @@ export function KitCoverCard({
  * chosen stays chosen while `pages` changes to another style's.
  */
 export function KitCoverInspector({
-  pages,
+  pages: all,
   variation,
   label,
   chosen: kept,
@@ -257,15 +276,17 @@ export function KitCoverInspector({
   const [own, setOwn] = useState<string | null>(null);
   const chosen = kept !== undefined ? kept : own;
   const setChosen = onChoose ?? setOwn;
+  // Only the pages with a first screen to show: one the catalogue rendered whole and drew no cover of is the stage's.
+  const covered = withFirstScreens(all);
   // A page the kit no longer has (another release loaded meanwhile) shows Home again.
-  const page = pages.find((p) => p.key === chosen) ?? pages[0];
+  const page = covered.find((p) => p.key === chosen) ?? covered[0];
   if (!page) return <p className="kit-inspect-empty">This site kit has no pictures of its pages.</p>;
   return (
     <div className="kit-inspect">
       <div className="kit-inspect-bar">
-        {pages.length > 1 && (
+        {covered.length > 1 && (
           <div className="segmented kit-pages" role="group" aria-label={`${label} pages`}>
-            {pages.map((p) => (
+            {covered.map((p) => (
               <button key={p.key} type="button" aria-pressed={p.key === page.key} onClick={() => setChosen(p.key)}>
                 {p.title}
               </button>
@@ -295,6 +316,378 @@ export function KitCoverInspector({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Every cover of the kit's pages: the first screens, which the stage fetches as it opens. */
+const coverShots = (pages: readonly KitCoverPage[]) => pages.flatMap((p) => [p.desktop, p.phone].filter((s): s is KitCoverShot => !!s));
+
+/**
+ * Fetch the first screen of every page, so choosing another page draws it at once (#5147): the catalogue's into the
+ * editor's cache of covers, behind the pictures on show (which are asked for as the open design's), the installed
+ * release's one at a time. Let go of (asks not yet sent dropped) when the pages change or the stage closes. Renders are
+ * fetched only as they are shown: they are a whole page each, and the page's cover stands in while one comes.
+ */
+function useWarmCovers(pages: readonly KitCoverPage[]) {
+  const shots = coverShots(pages);
+  const key = shots.map(coverKey).join('\n');
+  const latest = useRef(shots);
+  latest.current = shots;
+  useEffect(() => {
+    let live = true;
+    const all = latest.current;
+    const cancels = all.flatMap((s) => (s.source.from === 'catalog' ? [prefetchCatalogueImage(s.source.sha256)] : []));
+    const fromRelease = all.flatMap((s) => (s.source.from === 'release' ? [s.source] : []));
+    void (async () => {
+      for (const s of fromRelease) {
+        if (!live) return;
+        await warmPackPreview(s.packId, s.file);
+      }
+    })();
+    return () => {
+      live = false;
+      for (const cancel of cancels) cancel();
+    };
+  }, [key]);
+}
+
+/** The state of one picture as the stage shows it, from wherever it comes, handed to `children`. */
+function ShotState(props: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
+  return props.shot.source.from === 'release' ? <ReleaseShotState {...props} /> : <CatalogueShotState {...props} />;
+}
+
+function ReleaseShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState) => ReactNode }) {
+  const source = shot.source as Extract<KitCoverShot['source'], { from: 'release' }>;
+  return <>{children(usePackPreviewState(source.packId, source.file))}</>;
+}
+
+function CatalogueShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
+  const source = shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
+  const { retry, ...cover } = useCatalogueImage(source.sha256, true, 'open');
+  return <>{children(cover, retry)}</>;
+}
+
+const deviceWords = (viewport: 'desktop' | 'phone') => (viewport === 'phone' ? 'a phone' : 'a desktop');
+
+/**
+ * One page on one screen of the stage. With a full-length render, the whole page at its own width (or the room's, when
+ * narrower), scrolled in its pane, its cover standing in at the top while the render comes and when it can't be had;
+ * without one, the cover as large as the pane fits it.
+ */
+function StageScreen({
+  page,
+  viewport,
+  onDrawn
+}: {
+  page: KitCoverPage;
+  viewport: 'desktop' | 'phone';
+  /** Called as the screen is drawn, or no longer is (asked for again, or gone). */
+  onDrawn: (level: ScreenDrawn) => void;
+}) {
+  const cover = page[viewport];
+  const full = page.full?.[viewport];
+  const none = !cover && !full;
+  const settled = useCallback(() => onDrawn('settled'), [onDrawn]);
+  const standing = useCallback(() => onDrawn('drawn'), [onDrawn]);
+  const pending = useCallback(() => onDrawn('pending'), [onDrawn]);
+  useEffect(() => {
+    if (none) settled();
+  }, [none, settled]);
+  // Gone (another device chosen): drawn anew when it is shown again.
+  useEffect(() => pending, [pending]);
+  if (none) {
+    const [w, h] = viewport === 'phone' ? [390, 844] : [1280, 800];
+    return (
+      <div className="kit-stage-pane" data-viewport={viewport} data-mode="none">
+        <span className="kit-stage-fit" style={{ '--shot-w': w, '--shot-h': h } as CSSProperties}>
+          <span className="kit-cover kit-cover-none" data-viewport={viewport}>
+            <span className="kit-cover-note">No picture of this page on {deviceWords(viewport)}.</span>
+          </span>
+        </span>
+      </div>
+    );
+  }
+  if (!full) {
+    const shot = cover!;
+    return (
+      <div className="kit-stage-pane" data-viewport={viewport} data-mode="fit">
+        <span className="kit-stage-fit" style={{ '--shot-w': shot.width, '--shot-h': shot.height } as CSSProperties}>
+          <Cover key={coverKey(shot)} shot={shot} viewport={viewport} onDrawn={settled} onPending={pending} />
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="kit-stage-pane"
+      data-viewport={viewport}
+      data-mode="scroll"
+      role="region"
+      tabIndex={0}
+      aria-label={`${page.title} on ${deviceWords(viewport)}, from top to bottom`}
+    >
+      <div className="kit-stage-sheet" style={{ '--shot-w': full.width } as CSSProperties}>
+        <ShotState key={coverKey(full)} shot={full}>
+          {(state, retry) => (
+            <FullPage
+              shot={full}
+              cover={cover}
+              state={state}
+              retry={retry}
+              viewport={viewport}
+              onDrawn={settled}
+              onStandIn={standing}
+              onPending={pending}
+            />
+          )}
+        </ShotState>
+      </div>
+    </div>
+  );
+}
+
+/** A full-length render as it stands: drawn once it is, with the page's cover above a note while it can't be. */
+function FullPage({
+  shot,
+  cover,
+  state: given,
+  retry,
+  viewport,
+  onDrawn,
+  onStandIn,
+  onPending
+}: {
+  shot: KitCoverShot;
+  cover: KitCoverShot | undefined;
+  state: CoverState;
+  retry?: () => void;
+  viewport: 'desktop' | 'phone';
+  /** Called once the whole page is drawn, or a note says it can't be. */
+  onDrawn: () => void;
+  /** Called once the cover standing in for it is drawn, while the whole page comes. */
+  onStandIn: () => void;
+  /** Called while there is nothing drawn yet: the whole page and its cover both on their way. */
+  onPending: () => void;
+}) {
+  const [broken, setBroken] = useState<string | null>(null);
+  const state: CoverState =
+    given.state === 'ready' && given.url === broken ? { state: 'failed', reason: 'The picture couldn’t be drawn.' } : given;
+  // Whether its cover, standing in, is drawn: as the cover says, and not once the whole page took its place.
+  const [coverDrawn, setCoverDrawn] = useState(false);
+  const coverLoaded = useCallback(() => setCoverDrawn(true), []);
+  const coverPending = useCallback(() => setCoverDrawn(false), []);
+  const whole = state.state === 'ready';
+  useEffect(() => {
+    if (whole) setCoverDrawn(false);
+  }, [whole]);
+  // The whole page's picture once it has loaded (not merely arrived).
+  const [loaded, setLoaded] = useState<string | null>(null);
+  // How far the screen is drawn: the whole page once its picture has loaded; its cover standing in while it comes, or
+  // the cover and a note when it can't be had; nothing until that cover is drawn.
+  const coverShown = !cover || coverDrawn;
+  const level: ScreenDrawn = whole
+    ? loaded === state.url
+      ? 'settled'
+      : 'pending'
+    : state.state === 'loading'
+      ? cover && coverDrawn
+        ? 'drawn'
+        : 'pending'
+      : coverShown
+        ? 'settled'
+        : 'pending';
+  useEffect(() => {
+    ({ settled: onDrawn, drawn: onStandIn, pending: onPending })[level]();
+  }, [level, onDrawn, onStandIn, onPending]);
+  if (state.state === 'ready')
+    return (
+      <img
+        className="kit-stage-full"
+        src={state.url}
+        alt={shot.alt}
+        width={shot.width}
+        height={shot.height}
+        decoding="sync"
+        draggable={false}
+        onLoad={() => setLoaded(state.url)}
+        onError={() => setBroken(state.url)}
+      />
+    );
+  // Its first screen while the whole page comes, or in its place when it can't: a cover stands in at once (fetched as
+  // the stage opened), so a page with one never shows a wait.
+  const note =
+    state.state === 'loading' ? null : (
+      <span className="kit-stage-full-note" role="status">
+        <span>
+          {state.state === 'missing'
+            ? 'The whole page couldn’t be read from the theme.'
+            : `The whole page couldn’t be shown. ${state.state === 'offline' ? `${state.reason} Try again once you’re online.` : state.reason}`}
+        </span>
+        {retry && (state.state === 'offline' || state.state === 'failed') && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setBroken(null);
+              retry();
+            }}
+          >
+            <RefreshCw aria-hidden="true" />
+            Try again
+          </button>
+        )}
+      </span>
+    );
+  if (cover)
+    return (
+      <>
+        <Cover key={coverKey(cover)} shot={cover} viewport={viewport} onDrawn={coverLoaded} onPending={coverPending} />
+        {note}
+      </>
+    );
+  return (
+    <span
+      className="kit-cover"
+      data-viewport={viewport}
+      data-state={state.state}
+      aria-busy={state.state === 'loading' || undefined}
+      style={{ aspectRatio: viewport === 'phone' ? '390 / 844' : '1280 / 800' }}
+    >
+      {state.state === 'loading' ? <Spinner /> : <span className="kit-cover-note">{note}</span>}
+    </span>
+  );
+}
+
+/** What tells one page's pictures from another's: the page, and every picture of it on each screen. */
+const layerKey = (page: KitCoverPage) =>
+  [page.key, ...(['desktop', 'phone'] as const).flatMap((v) => [page[v], page.full?.[v]].map((s) => (s ? coverKey(s) : '')))].join('\n');
+
+/** How long the stage holds a page on show for the next one's pictures, before showing the next one as it loads. */
+export const STAGE_HOLD_MS = 700;
+
+/**
+ * One page on the stage's screens. Held out of sight (`hidden`) while the page before it stays on show, it says when
+ * every one of its screens is drawn (`onReady`), and is then shown as it is, with nothing drawn again.
+ */
+function StageLayer({
+  page,
+  device,
+  hidden,
+  onReady
+}: {
+  page: KitCoverPage;
+  device: StageDevice;
+  hidden: boolean;
+  onReady: (level: Shown['ready']) => void;
+}) {
+  const screens = device === 'both' ? (['desktop', 'phone'] as const) : ([device] as const);
+  // How far each screen is drawn; one not yet heard from is pending.
+  const drawn = useRef(new Map<string, ScreenDrawn>());
+  const ready = useRef(onReady);
+  ready.current = onReady;
+  const shownOn = useRef<readonly string[]>(screens);
+  shownOn.current = screens;
+  // The layer is as far drawn as its least drawn screen, said once every screen has said what one change did to it
+  // (each screen says so in an effect of its own, so one screen's news never stands for the layer's).
+  const queued = useRef(false);
+  const report = useRef(() => {
+    if (queued.current) return;
+    queued.current = true;
+    queueMicrotask(() => {
+      queued.current = false;
+      const levels = shownOn.current.map((v) => drawn.current.get(v) ?? 'pending');
+      ready.current(levels.includes('pending') ? false : levels.includes('drawn') ? 'drawn' : 'settled');
+    });
+  });
+  const marks = useRef(new Map<string, (level: ScreenDrawn) => void>());
+  // One stable callback per screen, so a screen's effects never run again for a new one.
+  const markFor = (viewport: string) => {
+    let mark = marks.current.get(viewport);
+    if (!mark) {
+      mark = (level) => {
+        if (drawn.current.get(viewport) === level) return;
+        drawn.current.set(viewport, level);
+        report.current();
+      };
+      marks.current.set(viewport, mark);
+    }
+    return mark;
+  };
+  // Another device for the page on show: said again once the screens it shows are all drawn.
+  const on = screens.join(' ');
+  useEffect(() => report.current(), [on]);
+  return (
+    <div
+      className="kit-stage-layer"
+      data-device={device}
+      data-hidden={hidden || undefined}
+      aria-hidden={hidden || undefined}
+      inert={hidden}
+    >
+      {screens.map((viewport) => (
+        // Keyed by the page's pictures on that screen, so a style shown anew starts at its top.
+        <StageScreen
+          key={`${viewport}\n${[page[viewport], page.full?.[viewport]].map((s) => (s ? coverKey(s) : '')).join('\n')}`}
+          page={page}
+          viewport={viewport}
+          onDrawn={markFor(viewport)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** How far one screen of the stage is drawn: not yet, its first screen (a cover standing in for the whole), or all of it. */
+type ScreenDrawn = 'pending' | 'drawn' | 'settled';
+
+/** A page on a device, as the stage shows it, and how far it is drawn: not yet, its first screens, or all of it. */
+interface Shown {
+  key: string;
+  page: KitCoverPage;
+  device: StageDevice;
+  ready: false | 'drawn' | 'settled';
+}
+
+/**
+ * The kit on its stage (#5147): `page` on the `device` chosen, as large as the stage's room allows, and the first
+ * screen of every one of `pages` fetched as it opens, so another page chosen is drawn without a wait. Another page is
+ * readied out of sight while the one before, once wholly drawn, stays on show as it was, and shown once its first
+ * screens are drawn (or after STAGE_HOLD_MS, loading), so a page whose cover is still on its way never flashes a wait.
+ * One still loading is let go of at once, so its asks never go ahead of the next page's. Another device shows the same
+ * page on it in place, where it was scrolled to. The host keys the stage by the design and style, so another design's
+ * pages are never held under its name. The stage takes the size its host gives it: a pane of the window in the Themes
+ * view, a set height in New project.
+ */
+export function KitStage({ pages, page, device }: { pages: readonly KitCoverPage[]; page: KitCoverPage; device: StageDevice }) {
+  useWarmCovers(pages);
+  const wanted: Shown = { key: layerKey(page), page, device, ready: false };
+  const [shown, setShown] = useState<Shown>(wanted);
+  const held = shown.key !== wanted.key && shown.ready === 'settled' && pages.some((p) => layerKey(p) === shown.key);
+  if (shown.key === wanted.key) {
+    // The page on show on another device: shown on it in place, and drawn anew.
+    if (shown.device !== device) setShown({ ...wanted, ready: false });
+  } else if (!held) setShown(wanted);
+  const latest = useRef(wanted);
+  latest.current = wanted;
+  useEffect(() => {
+    if (!held) return;
+    // Held no longer than a moment: then the page chosen is shown as it loads, unless it was drawn in the meantime.
+    const t = setTimeout(() => setShown((s) => (s.key === latest.current.key ? s : latest.current)), STAGE_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [held, wanted.key]);
+  const drawn = (key: string) => (ready: Shown['ready']) =>
+    setShown((s) => {
+      if (s.key === key) return s.ready === ready ? s : { ...s, ready };
+      // The page readied out of sight, once drawn: shown.
+      return ready && key === latest.current.key ? { ...latest.current, ready } : s;
+    });
+  const layers = held ? [shown, wanted] : [wanted];
+  return (
+    <div className="kit-stage">
+      {layers.map((l) => (
+        <StageLayer key={l.key} page={l.page} device={l.device} hidden={held && l === wanted} onReady={drawn(l.key)} />
+      ))}
     </div>
   );
 }

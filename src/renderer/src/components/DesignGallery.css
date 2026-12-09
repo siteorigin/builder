@@ -232,20 +232,80 @@
     margin: 0;
   }
 
-  /* ---------- A design opened from the gallery ---------- */
-  /* As wide as its host gives it, whatever kind of box that is: a container has no width of its own content. */
+  /* ---------- A design opened from the gallery, on its stage (#5147) ---------- */
+  /* As wide as its host gives it, whatever kind of box that is: a container has no width of its own content. Its bar
+     and the folded details keep their own height; the stage takes the rest, or a set height when the host gives it
+     none (New project's dialog, which scrolls). */
   .np-preview {
     container: design-preview / inline-size;
     inline-size: 100%;
     min-inline-size: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
-  .np-preview-head {
+  .np-stage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-inline-size: 0;
+  }
+  .np-stage-name {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    flex: 1 1 160px;
+    min-inline-size: 0;
+  }
+  .np-stage-name > .np-preview-title,
+  .np-stage-name > .design-theme {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .np-stage-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-inline-size: 0;
+  }
+  .np-stage-page {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .np-stage-page > .field-label {
+    margin: 0;
+  }
+  .np-stage-page > .select {
+    max-inline-size: 220px;
+  }
+  .np-stage-page-only {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .np-stage-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .np-stage {
+    container-type: size;
+    block-size: clamp(280px, 100vh - 380px, 640px);
+    min-block-size: 0;
+  }
+  /* A starter drawn in place of pictures stands as large as the stage fits it, in a desktop screen's proportions. */
+  .np-stage > .starter-art,
+  .np-stage > .kit-cover-card {
+    box-sizing: border-box;
+    inline-size: min(100cqi, 100cqb * 1.6);
+    block-size: min(100cqb, 100cqi / 1.6);
+    margin-inline: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
   }
   .np-preview-title {
     margin: 0;
@@ -255,6 +315,12 @@
   }
   .np-preview-title:focus {
     outline: none;
+  }
+  .np-preview-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
   }
   .np-preview-about,
   .np-preview-download {
@@ -267,39 +333,28 @@
   .np-preview-download {
     color: var(--text-3);
   }
-  /* The pictures take the room, and what the design includes and can change sits beside them. */
-  .np-preview-body {
+  /* What the design includes and can change, folded under the stage; opened, it scrolls within a share of the room
+     rather than pushing the stage away. */
+  .np-details {
+    flex: none;
+  }
+  .np-details > summary > .kit-variation {
+    margin-inline-start: 12px;
+  }
+  .np-details-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 220px;
-    gap: 20px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     align-items: start;
-  }
-  /* Too narrow for both side by side, what the design includes and can change goes under its pictures. */
-  @container design-preview (max-width: 600px) {
-    .np-preview-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .np-preview-shots {
-    container-type: inline-size;
-  }
-  /* A drawn starter stands 300px at the widths New project's dialog gives it (667-682px), and in proportion beyond. */
-  .np-preview-shots > .starter-art,
-  .np-preview-shots > .kit-cover-card {
-    height: max(300px, 43.98cqi);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-  }
-  .np-preview-side {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
+    gap: 16px 24px;
+    max-block-size: 40vh;
+    overflow: auto;
+    padding: 10px 2px 2px;
   }
   .np-preview-section {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-inline-size: 0;
   }
   .np-preview-section > h4 {
     margin: 0;

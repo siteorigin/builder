@@ -1,6 +1,8 @@
 // The Themes view (#5145) in the built app: Welcome's side rail opens it over the whole window with every design, the
 // installed theme's and the large signed catalogue's (tests/e2e/fixtures/gallery-catalogue.ts); a design opens its
-// preview and Back returns to its card; "Start with this design" opens New project on naming the site, and the project
+// preview and Back returns to its card; a design whose pages the catalogue renders whole is shown on a stage that fills
+// the window, the page scrolled top to bottom under a bar that stays, its pages and devices chosen by keyboard (#5147),
+// and Escape returns to its card; "Start with this design" opens New project on naming the site, and the project
 // made from it opens in the editor with the view gone. Over the open project, File → Browse Themes… and the command
 // menu open it again, and closing it leaves the project as it was.
 import assert from 'node:assert/strict';
@@ -55,6 +57,44 @@ assert.equal(
 await win.screenshot({ path: join(SHOTS, 'themes-view-preview.png') });
 await themes.getByRole('button', { name: 'Back to designs' }).click();
 await eventually(async () => assert.equal(await focusedDesign(), catalogueKey, 'focus is back on its card'));
+
+step('a design rendered whole fills the window, its page scrolled under a bar that stays, its pages and devices by keyboard');
+const rendered = cards.filter({ has: win.locator('strong', { hasText: /^Garden club$/ }) });
+const renderedKey = await rendered.getAttribute('data-design');
+await rendered.click();
+await themes.getByRole('heading', { name: 'Garden club', level: 3 }).waitFor();
+const bar = themes.locator('.np-stage-bar');
+// The page on show: another is readied out of sight in a layer of its own until it is drawn.
+const onShow = themes.locator('.kit-stage-layer:not([data-hidden])');
+const pane = onShow.locator('.kit-stage-pane');
+// The whole of Home, fetched from the catalogue and checked against its index, drawn as wide as the room allows.
+await onShow.locator('.kit-stage-full').waitFor({ timeout: 30000 });
+assert.equal(await pane.getAttribute('data-mode'), 'scroll', 'the page scrolls in its pane');
+const whole = await pane.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, width: el.getBoundingClientRect().width }));
+assert.ok(whole.scrolls, 'the whole page is taller than the window');
+assert.ok(whole.width > size.width * 0.8, 'the page takes the window’s width');
+await win.screenshot({ path: join(SHOTS, 'themes-view-stage.png') });
+await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+await eventually(async () => assert.ok((await pane.evaluate((el) => el.scrollTop)) > 0, 'scrolled to its foot'));
+const barBox = await bar.boundingBox();
+assert.equal(barBox.y, 0, 'the bar stays at the top of the window');
+// Another page, from the switcher, by keyboard.
+const pages = bar.getByRole('combobox', { name: 'Page' });
+await pages.focus();
+await pages.selectOption({ label: 'Events' });
+// Home stays on show until Events is drawn, then Events alone.
+await onShow.locator('.kit-stage-full[alt*="Events" i]').waitFor({ timeout: 30000 });
+await eventually(async () => assert.equal(await themes.locator('.kit-stage-layer').count(), 1, 'Events alone is on the stage'));
+// The device, by keyboard: Tab to the toggle, the arrows to Phone, then side by side.
+await win.keyboard.press('Tab');
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent), 'Desktop'));
+await win.keyboard.press('ArrowRight');
+await eventually(async () => assert.equal(await pane.getAttribute('data-viewport'), 'phone', 'on a phone'));
+await win.keyboard.press('ArrowRight');
+await eventually(async () => assert.equal(await pane.count(), 2, 'on both, side by side'));
+await win.screenshot({ path: join(SHOTS, 'themes-view-stage-both.png') });
+await win.keyboard.press('Escape');
+await eventually(async () => assert.equal(await focusedDesign(), renderedKey, 'Escape returns to its card'));
 
 step('an installed design starts a project on New project’s naming step');
 const installedName = await installedCard.locator('strong').innerText();

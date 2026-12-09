@@ -1,7 +1,8 @@
 /**
  * The design gallery (#4988): every site kit a project can be made from, the installed themes' and those the theme
- * catalogue offers, filtered by the kind of site and searched by name and tags; and the preview a card opens, with the
- * kit's pages on a desktop and a phone (#4990), the other starting points of its theme and its style variations.
+ * catalogue offers, filtered by the kind of site and searched by name and tags; and the preview a card opens, a stage
+ * with the kit's pages on a desktop, a phone or both (#4990, #5147), the other starting points of its theme and its
+ * style variations.
  *
  * Nothing here belongs to a dialog (#5142): the gallery and its preview sit in New project's first step and can sit in
  * any other container, a full window included, sized by the room they are given. What the gallery lists is worked out
@@ -12,15 +13,25 @@
  * covers, before its theme is downloaded.
  */
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Check, CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
+import { Check, CloudDownload, Columns2, FileArchive, LayoutTemplate, Monitor, RefreshCw, Search, Smartphone, X } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
+import { stageDeviceFor, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
 import type { Design, DesignKit, DesignTheme, GalleryControls } from '../lib/design-gallery';
 import { useI18n } from '../lib/i18n';
-import { catalogueVariation, hasCovers, installedVariation, KitCoverCard, KitCoverInspector, type ShownVariation } from './KitCoverPreview';
+import { Disclosure } from './Disclosure';
+import {
+  catalogueVariation,
+  hasCovers,
+  installedVariation,
+  KitCoverCard,
+  KitStage,
+  VariationNote,
+  type ShownVariation
+} from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
-import { Spinner } from './ui';
+import { Segmented, Spinner, type SegmentedOption } from './ui';
 import './DesignGallery.css';
 
 /**
@@ -484,10 +495,22 @@ export function DesignGallery({
   );
 }
 
+/** The devices the stage shows a page on, as its toggle offers them. */
+const DEVICES: Array<SegmentedOption<StageDevice>> = [
+  { value: 'desktop', label: 'Desktop', icon: <Monitor aria-hidden="true" /> },
+  { value: 'phone', label: 'Phone', icon: <Smartphone aria-hidden="true" /> },
+  { value: 'both', label: 'Side by side', icon: <Columns2 aria-hidden="true" /> }
+];
+
 /**
- * A design opened from the gallery: its pages on a desktop and a phone, what it includes, the other starting points of
- * its theme, and its theme's style variations. A blank site is opened the same way, with the themes that can make one
- * to choose from.
+ * A design opened from the gallery, on a full stage (#5147): a bar with its name, the page shown and the device it is
+ * shown on, then the page as large as the room allows, and under it, folded away, what the design includes, the other
+ * starting points of its theme and its theme's style variations. A blank site is opened the same way, with the themes
+ * that can make one to choose from.
+ *
+ * The stage takes the room its host gives `.np-preview`: the whole window under its bar in the Themes view, a set
+ * height in New project. A host adds its own actions to the bar (`actions`), as the Themes view does with Back to
+ * designs and Start with this design; New project keeps its own in its footer.
  */
 export function DesignPreview({
   theme,
@@ -499,7 +522,9 @@ export function DesignPreview({
   onTheme,
   headingRef,
   blocked,
-  installable
+  installable,
+  actions,
+  barClassName
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -515,6 +540,10 @@ export function DesignPreview({
   blocked?: ReactNode;
   /** Its theme, when one the catalogue offers, can be installed on its own as well (the Themes view, #5148). */
   installable?: boolean;
+  /** The host's own controls in the bar: before the design's name (`leading`) and at its end (`trailing`). */
+  actions?: { leading?: ReactNode; trailing?: ReactNode };
+  /** The bar's own look in its host (the Themes view's, which is the window's drag strip). */
+  barClassName?: string;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
   const blank = starter === 'blank';
@@ -525,14 +554,19 @@ export function DesignPreview({
     (blank ? 'One empty Home page with your header and footer.' : 'Every component the theme ships, on a page for each kind.');
   const shown = showcase ? undefined : shownVariation(theme, kit, variation);
   const drawnIn = variation || kit?.variation || undefined;
-  // The kit's pages in the style chosen, as its release drew them in it (#5133).
+  // The kit's pages in the style chosen, as its release drew them in it (#5133), with the catalogue's full-length
+  // renders of them (#5139).
   const covers = kit?.coversIn(drawnIn) ?? [];
   // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through, and
   // let go of once another starter is shown, so a kit chosen again opens on its Home as it did.
   const [looked, setLooked] = useState<{ kit: string; page: string } | null>(null);
   if (looked && looked.kit !== kit?.id) setLooked(null);
   const coverPage = looked && looked.kit === kit?.id ? looked.page : null;
-  const setCoverPage = (page: string) => kit && setLooked({ kit: kit.id, page });
+  const page = covers.find((p) => p.key === coverPage) ?? covers[0];
+  // The device chosen, kept while other pages, styles and kits of the theme are looked at, as long as the kit shown has
+  // a picture on it; until one is chosen, the page's own.
+  const [device, setDevice] = useState<StageDevice | null>(null);
+  const shownOn: StageDevice = stageDeviceFor(covers, page, device);
   const styleGroup = useRef<HTMLDivElement>(null);
   // Its own IDs, so two previews in one document never take each other's labels.
   const uid = useId();
@@ -543,32 +577,77 @@ export function DesignPreview({
   const styles = showcase
     ? []
     : [{ id: '', name: kit?.variation ? 'The kit’s own style' : `${theme.name} default`, swatches: [] as string[] }, ...theme.variations];
+  const staged = kit && page ? { kit, page } : null;
   return (
     <div className="np-preview">
-      <div className="np-preview-head">
-        <h3 ref={headingRef} tabIndex={-1} className="np-preview-title">
-          {name}
-        </h3>
-        <ThemeLine theme={theme} />
-        <p className="np-preview-about">{about}</p>
-        {theme.download &&
-          (blocked ?? (
-            <p className="np-preview-download">
-              {installable
-                ? `The ${theme.name} theme is downloaded when you create your site, or install it now to use its patterns and layouts in any project.`
-                : `The ${theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.`}
-            </p>
-          ))}
-      </div>
-      <div className="np-preview-body">
-        <div className="np-preview-shots">
-          {kit && hasCovers(covers) ? (
-            <KitCoverInspector pages={covers} variation={shown} label={kit.name} chosen={coverPage} onChoose={setCoverPage} />
-          ) : (
-            <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
-          )}
+      <div className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`}>
+        {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
+        <div className="np-stage-name">
+          <h3 ref={headingRef} tabIndex={-1} className="np-preview-title">
+            {name}
+          </h3>
+          <ThemeLine theme={theme} />
         </div>
-        <div className="np-preview-side">
+        {staged && (
+          <div className="np-stage-controls">
+            {covers.length > 1 ? (
+              <label className="np-stage-page no-drag">
+                <span className="field-label">Page</span>
+                <select
+                  className="select sm"
+                  value={staged.page.key}
+                  onChange={(e) => setLooked({ kit: staged.kit.id, page: e.target.value })}
+                >
+                  {covers.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="np-stage-page">
+                <span className="field-label">Page</span>
+                <span className="np-stage-page-only">{staged.page.title}</span>
+              </span>
+            )}
+            <span className="no-drag">
+              <Segmented label="Preview device" value={shownOn} options={DEVICES} onChange={setDevice} />
+            </span>
+          </div>
+        )}
+        {actions?.trailing && <span className="np-stage-actions np-stage-end no-drag">{actions.trailing}</span>}
+      </div>
+      {theme.download && blocked}
+      <div className="np-stage">
+        {staged ? (
+          // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
+          <KitStage key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`} pages={covers} page={staged.page} device={shownOn} />
+        ) : (
+          <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
+        )}
+      </div>
+      <Disclosure
+        className="np-details"
+        summary={
+          <>
+            Design details
+            {/* The style the pages are drawn in, in sight while what can change it is folded away. */}
+            {shown && <VariationNote variation={shown} />}
+          </>
+        }
+      >
+        <div className="np-details-body">
+          <div className="np-preview-head">
+            <p className="np-preview-about">{about}</p>
+            {theme.download && !blocked && (
+              <p className="np-preview-download">
+                {installable
+                  ? `The ${theme.name} theme is downloaded when you create your site, or install it now to use its patterns and layouts in any project.`
+                  : `The ${theme.name} theme is downloaded when you create your site. It’s then installed on this computer for later projects.`}
+              </p>
+            )}
+          </div>
           {kit && kit.pages.length > 0 && (
             <section className="np-preview-section" aria-labelledby={`${uid}-pages`}>
               <h4 id={`${uid}-pages`} className="field-label">
@@ -657,7 +736,7 @@ export function DesignPreview({
             </section>
           )}
         </div>
-      </div>
+      </Disclosure>
     </div>
   );
 }

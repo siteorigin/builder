@@ -23,12 +23,20 @@ export interface KitCoverShot {
   alt: string;
 }
 
-/** One of the kit's pages, with the covers drawn of it: none of a viewport the release didn't draw. */
+/** The two screens a kit's pages are pictured on. */
+export type KitViewport = 'desktop' | 'phone';
+
+/**
+ * One of the kit's pages, with the covers drawn of it (its first screen) and, from a catalogue release that lists them,
+ * its full-length renders (the whole page, top to bottom, #5139): none of a viewport the release didn't draw.
+ */
 export interface KitCoverPage {
   key: string;
   title: string;
   desktop?: KitCoverShot;
   phone?: KitCoverShot;
+  /** The whole page on each screen it was rendered on. */
+  full?: Partial<Record<KitViewport, KitCoverShot>>;
 }
 
 interface CoverRecord {
@@ -49,27 +57,40 @@ export function coverVariation(kitVariation: string | undefined, shown: string |
 }
 
 /**
- * The pages in the kit's order with Home (`home`, when the kit names one) moved first, each with its covers in style
- * `variation` (coverVariation), and only the pages that have at least one; none when the release drew no covers of the
- * kit in that style.
+ * The pages in the kit's order with Home (`home`, when the kit names one) moved first, each with its covers and its
+ * full-length `renders` in style `variation` (coverVariation), and only the pages that have at least one picture; none
+ * when the release drew none of the kit in that style.
  */
 function coverPages<C extends CoverRecord>(
   pages: readonly { key: string; title: string }[],
   home: string | undefined,
   covers: readonly C[],
   variation: string | undefined,
-  sourceOf: (cover: C) => KitCoverSource
+  sourceOf: (cover: C) => KitCoverSource,
+  renders: readonly C[] = []
 ): KitCoverPage[] {
   const ordered = home === undefined ? [...pages] : [...pages.filter((p) => p.key === home), ...pages.filter((p) => p.key !== home)];
   return ordered.flatMap((p) => {
-    const shot = (viewport: CoverViewport): KitCoverShot | undefined => {
-      const c = covers.find((x) => x.page === p.key && x.viewport === viewport && x.variation === variation);
+    const shot = (from: readonly C[], viewport: CoverViewport): KitCoverShot | undefined => {
+      const c = from.find((x) => x.page === p.key && x.viewport === viewport && x.variation === variation);
       return c && { source: sourceOf(c), width: c.width, height: c.height, alt: c.alt };
     };
-    const desktop = shot('desktop');
-    const phone = shot('phone');
-    if (!desktop && !phone) return [];
-    return [{ key: p.key, title: p.title, ...(desktop ? { desktop } : {}), ...(phone ? { phone } : {}) }];
+    const desktop = shot(covers, 'desktop');
+    const phone = shot(covers, 'phone');
+    const fullDesktop = shot(renders, 'desktop');
+    const fullPhone = shot(renders, 'phone');
+    if (!desktop && !phone && !fullDesktop && !fullPhone) return [];
+    return [
+      {
+        key: p.key,
+        title: p.title,
+        ...(desktop ? { desktop } : {}),
+        ...(phone ? { phone } : {}),
+        ...(fullDesktop || fullPhone
+          ? { full: { ...(fullDesktop ? { desktop: fullDesktop } : {}), ...(fullPhone ? { phone: fullPhone } : {}) } }
+          : {})
+      }
+    ];
   });
 }
 
@@ -88,10 +109,14 @@ export function installedKitCovers(packId: string, kit: Pick<SiteKit, 'pages' | 
 }
 
 /**
- * A kit's covers in style `shown` as a catalogue release lists them, before it is downloaded: Home is the page the
- * catalogue names.
+ * A kit's covers and full-length renders (#5139) in style `shown` as a catalogue release lists them, before it is
+ * downloaded: Home is the page the catalogue names.
  */
-export function catalogueKitCovers(offers: Pick<CatalogueOffers, 'siteKits' | 'covers'>, kitId: string, shown?: string): KitCoverPage[] {
+export function catalogueKitCovers(
+  offers: Pick<CatalogueOffers, 'siteKits' | 'covers' | 'renders'>,
+  kitId: string,
+  shown?: string
+): KitCoverPage[] {
   const kit = offers.siteKits.find((k) => k.id === kitId);
   if (!kit) return [];
   return coverPages(
@@ -99,9 +124,30 @@ export function catalogueKitCovers(offers: Pick<CatalogueOffers, 'siteKits' | 'c
     kit.home,
     offers.covers.filter((c) => c.kit === kitId),
     coverVariation(kit.variation, shown),
-    (c) => ({ from: 'catalog', sha256: c.sha256 })
+    (c) => ({ from: 'catalog', sha256: c.sha256 }),
+    (offers.renders ?? []).filter((r) => r.kit === kitId)
   );
 }
+
+/** What the stage shows a page on: a desktop, a phone, or both side by side. */
+export type StageDevice = 'desktop' | 'phone' | 'both';
+
+/** Whether a page has a picture on a screen: its first screen, or the whole of it. */
+const pictured = (page: KitCoverPage, viewport: 'desktop' | 'phone') => !!(page[viewport] || page.full?.[viewport]);
+
+/**
+ * The device a kit's stage shows `page` on. `chosen`, while the kit has a picture on it (a device carried from another
+ * kit, that this one wasn't pictured on, never opens it on an empty stage); else a desktop, unless the page, or failing
+ * that the whole kit, was pictured only on a phone.
+ */
+export function stageDeviceFor(pages: readonly KitCoverPage[], page: KitCoverPage | undefined, chosen?: StageDevice | null): StageDevice {
+  if (chosen === 'both' || (chosen && pages.some((p) => pictured(p, chosen)))) return chosen;
+  if (page && (pictured(page, 'desktop') || pictured(page, 'phone'))) return pictured(page, 'desktop') ? 'desktop' : 'phone';
+  return pages.some((p) => pictured(p, 'desktop')) ? 'desktop' : 'phone';
+}
+
+/** The pages with a first screen to show: a page the catalogue rendered whole and drew no cover of has none. */
+export const withFirstScreens = (pages: readonly KitCoverPage[]) => pages.filter((p) => p.desktop || p.phone);
 
 /**
  * The cover a kit is shown by at a glance: the desktop cover of its Home page, or when the release drew none of Home,

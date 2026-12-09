@@ -200,6 +200,35 @@ describe('the editor’s catalogue covers', () => {
     expect(l.asked).toEqual([sha('a'), sha('s')]);
   });
 
+  it('puts a page left before its turn back behind the page on show, when a warm-up still wants it (#5147)', async () => {
+    const l = loader();
+    const cache = createCatalogueImageCache({ load: l.load, asks: 1 });
+    const warm = collect();
+    const shown = collect();
+    cache.ask(sha('a'), shown.done, 'open');
+    await flush();
+    // A design's stage warms B, C and D.
+    for (const c of ['b', 'c', 'd']) cache.ask(sha(c), warm.done);
+    // B is on show twice (side by side, say), and one of them lets go, twice: it is still the open design's.
+    const leftB = cache.ask(sha('b'), shown.done, 'open');
+    cache.ask(sha('b'), shown.done, 'open');
+    leftB();
+    leftB();
+    // C is looked at and left before its turn; then D is looked at.
+    cache.ask(sha('c'), shown.done, 'open')();
+    cache.ask(sha('d'), shown.done, 'open');
+    await l.answer(sha('a'), picture(5));
+    expect(l.asked).toEqual([sha('a'), sha('b')]);
+    await l.answer(sha('b'), picture(5));
+    // D, on show, goes ahead of C, which only the warm-up still wants, and C goes as the gallery's.
+    expect(l.asked).toEqual([sha('a'), sha('b'), sha('d')]);
+    await l.answer(sha('d'), picture(5));
+    expect(l.asked).toEqual([sha('a'), sha('b'), sha('d'), sha('c')]);
+    expect(l.priorities).toEqual(['open', 'open', 'open', 'gallery']);
+    await l.answer(sha('c'), picture(5));
+    expect(warm.got).toHaveLength(3);
+  });
+
   it('asks main once for an ask already sent that the open design asks for too (#5144)', async () => {
     const l = loader();
     const cache = createCatalogueImageCache({ load: l.load, asks: 2 });
