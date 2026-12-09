@@ -486,9 +486,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect
       .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
       .toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
-    // The open design's pictures go ahead of the gallery cards' (#5144).
+    // The open design's pictures go ahead of the gallery cards' (#5144): its phone cover, which no card shows, is asked
+    // for as the open design's; the cards' as the gallery's.
     const asks = await calls('app.catalogueImage');
-    expect(asks.filter((c) => c[2] === 'open').map((c) => c[1])).toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
+    expect(asks.filter((c) => c[1] === HASH(12)).map((c) => c[2])).toEqual(['open']);
     expect(asks.some((c) => c[2] === 'gallery')).toBe(true);
     const pages = page.getByRole('group', { name: 'Café pages' }).getByRole('button');
     expect(await pages.allInnerTexts()).toEqual(['Home', 'Menu']);
