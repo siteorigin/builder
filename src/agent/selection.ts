@@ -219,7 +219,12 @@ const APPEARANCES: readonly ButtonAppearance[] = ['primary', 'secondary', 'text'
 const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>> = {
   text: {
     text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 },
-    tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES)
+    tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES),
+    link: {
+      type: 'link',
+      label: 'Where its words lead as one link inside its tag (a linked heading); none for plain words',
+      default: { type: 'none', target: '' }
+    }
   },
   image: {
     image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
@@ -256,6 +261,8 @@ const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>
 export function nodeFields(node: GraphNode): Record<string, PropSchema> {
   const fields = { ...NODE_FIELDS[node.kind] };
   if (node.kind === 'text' && (node.rich || isBinding(node.tag))) delete fields.tag;
+  // Rich text links its words span by span; a destination a repeated item or a property sets is set there.
+  if (node.kind === 'text' && (node.rich || isBinding(node.link))) delete fields.link;
   if (node.kind === 'link' && isBinding(node.appearance)) delete fields.appearance;
   // Only a plain bulleted list can be a carousel; one left with the mark can still have it taken off.
   if (node.kind === 'element' && (node.carousel !== undefined || isCarouselTrack({ ...node, carousel: true })))

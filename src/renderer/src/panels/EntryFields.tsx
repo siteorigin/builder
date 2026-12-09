@@ -70,7 +70,13 @@ function placesOf(state: ProjectState, collection: Collection, node: GraphNode, 
   const r = node as unknown as Record<string, unknown>;
   switch (node.kind) {
     case 'text':
-      return [{ field: 'text', label: node.rich ? 'Rich text' : 'Text', value: r.text }];
+      // Plain words can also lead to a page as a whole (an entry's linked title, #5040).
+      return node.rich
+        ? [{ field: 'text', label: 'Rich text', value: r.text }]
+        : [
+            { field: 'text', label: 'Text', value: r.text },
+            { field: 'link', label: 'Link', value: r.link }
+          ];
     case 'image':
       return [{ field: 'image', label: 'Image', value: r.image }];
     case 'element':

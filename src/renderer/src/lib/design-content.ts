@@ -30,7 +30,8 @@ export type DesignContent =
 function fieldsOf(node: GraphNode): ContentField[] {
   switch (node.kind) {
     case 'text':
-      return ['text'];
+      // Plain words that lead somewhere as a whole (a linked heading) have a destination.
+      return !node.rich && node.link !== undefined ? ['text', 'link'] : ['text'];
     case 'link':
       // A button's icon is offered when the design shows one; adding one is a design change made on the canvas.
       return node.icon !== undefined ? ['label', 'link', 'icon'] : ['label', 'link'];
