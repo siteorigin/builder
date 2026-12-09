@@ -294,8 +294,7 @@ export function catalogueRelease(
       ? (index.revoked.find((r) => r.theme === want.theme && r.version === want.version) ?? null)
       : null;
   if (revoked) return withdrawn(revoked);
-  if (!t || !release)
-    return { ok: false, code: 'missing', reason: `The theme catalog has no release ${want.version} of "${want.theme}".` };
+  if (!t || !release) return { ok: false, code: 'missing', reason: `The theme catalog has no release ${want.version} of "${want.theme}".` };
   if (!runsIn(release, app))
     return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };

@@ -461,7 +461,7 @@ describe('the catalogue key', () => {
     // An index under the release key's ID is refused before its signature is read, and so is a release under the
     // catalogue key's: neither key is looked up in the other's list.
     const asRelease = verifyCatalogueIndex(signed(index(), keys, 'siteorigin-release-2026'), { seen: null, now: NOW });
-    expect(asRelease).toMatchObject({ ok: false, reason: expect.stringMatching(/does not trust for the catalogue/) });
+    expect(asRelease).toMatchObject({ ok: false, code: 'untrusted-key' });
     const manifest = Buffer.from('{"id":"theme"}');
     const asCatalogue = checkPackSignature(manifest, signPackManifest(manifest, keys.privateKey, 'siteorigin-catalogue-2026'));
     expect(asCatalogue).toMatchObject({ ok: false, reason: expect.stringMatching(/does not trust/) });

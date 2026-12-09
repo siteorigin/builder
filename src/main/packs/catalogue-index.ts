@@ -463,8 +463,7 @@ export function signCatalogueIndex(
   keyId: string,
   seen: CatalogueIndexSeen | null = null
 ): string {
-  if (!KEY_ID.test(keyId))
-    throw new Error(`"${keyId}" is not a catalog key ID: lower-case letters, digits, dots, dashes and underscores.`);
+  if (!KEY_ID.test(keyId)) throw new Error(`"${keyId}" is not a catalog key ID: lower-case letters, digits, dots, dashes and underscores.`);
   const payload = Buffer.from(canonicalJson(index), 'utf8');
   const parsed = parseCatalogueIndex(payload);
   if (!parsed.ok) throw new Error(parsed.reason);
