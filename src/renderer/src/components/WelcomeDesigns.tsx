@@ -7,11 +7,11 @@
  * (the first check of a fresh install under way), their places are kept so nothing moves when they arrive.
  */
 import { useId, type CSSProperties, type MouseEvent } from 'react';
-import { CloudDownload } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { setState } from '../store';
 import type { Design } from '../lib/design-gallery';
 import type { DesignPick } from '../lib/design-gallery-state';
-import { DesignPicture } from './DesignGallery';
+import { DesignName, DesignPicture, ThemeLine } from './DesignGallery';
 
 /** The design a card opens on in the Themes view: opened there as its gallery would open it. */
 export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
@@ -37,8 +37,9 @@ export function WelcomeDesigns({
 }) {
   const uid = useId();
   const shown = designs.slice(0, max);
-  // As many places as a first check usually brings, so the row doesn't grow as it answers.
-  const places = pending && shown.length === 0 ? Math.min(max, 3) : 0;
+  // While designs may still come, every place up to `max` is kept, so the showcase never grows under someone reading
+  // or aiming at it; places the answer doesn't fill go when it comes.
+  const places = pending ? Math.max(0, max - shown.length) : 0;
   const browse = (e: MouseEvent<HTMLButtonElement>, design?: Design) =>
     setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ? welcomeDesignChoice(design) : null });
   return (
@@ -47,9 +48,10 @@ export function WelcomeDesigns({
         <h3 id={`${uid}-title`}>{title}</h3>
         <button type="button" className="btn btn-sm btn-ghost" disabled={disabled} onClick={(e) => browse(e)}>
           See all designs
+          <ArrowRight aria-hidden="true" />
         </button>
       </header>
-      <ul className="welcome-design-grid" aria-label="Designs" style={{ '--designs': Math.max(shown.length, places) } as CSSProperties}>
+      <ul className="welcome-design-grid" aria-label="Designs" style={{ '--designs': shown.length + places } as CSSProperties}>
         {shown.map((d, i) => (
           <li key={d.key}>
             <button
@@ -58,22 +60,14 @@ export function WelcomeDesigns({
               data-design={d.key}
               disabled={disabled}
               aria-labelledby={`${uid}-${i}-name`}
-              aria-describedby={`${uid}-${i}-theme`}
+              aria-describedby={fresh.has(d.key) ? `${uid}-${i}-new ${uid}-${i}-theme` : `${uid}-${i}-theme`}
               onClick={(e) => browse(e, d)}
             >
               <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
               <span className="design-copy">
-                <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
-                <span className="design-theme" id={`${uid}-${i}-theme`}>
-                  {fresh.has(d.key) && <span className="badge accent design-new">New</span>}
-                  <span>{d.theme.name} theme</span>
-                  {d.theme.download && (
-                    <span className="badge">
-                      <CloudDownload aria-hidden="true" />
-                      Download
-                    </span>
-                  )}
-                </span>
+                {/* The gallery's own name and theme line, so a design reads the same here as in the Themes view. */}
+                <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} isNew={fresh.has(d.key)} />
+                <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
               </span>
             </button>
           </li>

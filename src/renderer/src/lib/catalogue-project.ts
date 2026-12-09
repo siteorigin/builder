@@ -110,8 +110,8 @@ export function projectThemeChoices(view: ThemeCatalogueView, installed: readonl
               ? 'The saved theme catalog has expired, so only your installed themes are shown. Try again to fetch a current one.'
               : 'The saved theme catalog has expired, so only your installed themes are shown.'
             : canRetry
-              ? 'More themes are available online. Connect to the internet, then try again to see them.'
-              : 'More themes are available online.',
+              ? 'Your installed designs are ready to use. Connect to the internet, then try again to see more from the theme catalog.'
+              : 'Your installed designs are ready to use. More are available from the theme catalog online.',
           reason,
           canRetry,
           checking

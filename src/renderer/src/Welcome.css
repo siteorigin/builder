@@ -1489,13 +1489,42 @@
   }
 
   /* ---------- Designs to start from (#5151) ---------- */
-  /* First run with the catalogue's designs: the promise and the one action above them, the designs as wide as the panel. */
+  /* First run with the catalogue's designs: the promise on the left and the one action level with it on the right,
+     then the designs as wide as the panel, so two full rows of them are in sight on a laptop's window. */
   .welcome-hero.has-showcase {
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    gap: 24px;
+    padding: 32px 36px 36px;
+  }
+  /* Held to the top of the pane, so New project stays where it is as designs fill in below it. */
+  .welcome-main:has(> .welcome-hero.has-showcase) {
+    padding-bottom: 32px;
+  }
+  .welcome-hero.has-showcase {
+    margin-block: 0 auto;
+  }
+  .welcome-hero.has-showcase .hero-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title action'
+      'pitch action';
+    align-items: center;
+    gap: 8px 32px;
+  }
+  .welcome-hero.has-showcase .hero-copy > h2 {
+    grid-area: title;
+    font-size: 28px;
   }
   .welcome-hero.has-showcase .hero-pitch {
+    grid-area: pitch;
     max-width: 56ch;
+    font-size: 15px;
+    text-wrap: balance;
+  }
+  .welcome-hero.has-showcase .hero-copy > .btn {
+    grid-area: action;
+    margin-top: 0;
   }
   .welcome-designs {
     display: flex;
@@ -1504,7 +1533,7 @@
     min-width: 0;
   }
   .welcome-hero .welcome-designs {
-    padding-top: 24px;
+    padding-top: 20px;
     border-top: 1px solid var(--border);
   }
   /* Under a short list of projects, set apart from them as a group of its own. */
@@ -1523,6 +1552,12 @@
     font-size: 14px;
     font-weight: 600;
     color: var(--text);
+  }
+  /* See all designs has no face at rest: its words line up with the cards' right edge, not its own padding's. */
+  /* Its arrow's stroke, not the button's padding, meets the cards' right edge. */
+  .welcome-designs-head > .btn-ghost {
+    margin-inline-end: -12px;
+    color: var(--accent-text);
   }
   .recent-designs .welcome-designs-head h3 {
     padding-inline-start: 16px;
@@ -1546,17 +1581,25 @@
   .welcome-design:disabled {
     cursor: default;
   }
-  /* Where a design is still to come: a card of the same size, quietly pulsing. */
+  /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing. */
   .welcome-design-place {
+    flex: 1;
     flex-direction: column;
+    min-width: 0;
     border-radius: var(--r-md);
-    border: 1px solid var(--border);
     background: var(--raised);
+    box-shadow: var(--card-ring);
     overflow: hidden;
     animation: pulse 1.6s ease-in-out infinite;
   }
   .welcome-design-place > .starter-art {
-    height: 150px;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    padding: 0;
+  }
+  .welcome-design-place > .design-copy {
+    gap: 8px;
+    padding-block: 14px 16px;
   }
   .welcome-design-line {
     display: block;
