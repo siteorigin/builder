@@ -1,19 +1,24 @@
 /**
  * The theme catalogue's saved copy (#4985): the last index the app verified, exactly as it was fetched, and what the
  * app remembers of every index it accepted (CatalogueIndexSeen: the highest sequence and the releases and revocations
- * they named), in one file in `userData` written in one step, so the copy and its history never part.
+ * they named), in one file in `userData` written in one step, so the copy and its history never part. Each catalogue
+ * has a file of its own (catalogueCacheFile), so a launch pointed at another catalogue never leaves a history behind
+ * that refuses the production one afterwards (#5136).
  *
  * Reading it trusts nothing: the service checks the saved file again against the history saved with it before it
  * shows anything from it (theme-catalogue.ts). A record that can't be read is treated as none, and the next index
  * that verifies takes its place.
  */
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { atomicWrite } from '../project/fsutil';
 import { CATALOGUE_INDEX_LIMITS, type CatalogueIndexSeen } from './catalogue-index';
 
-/** The saved copy's file name in `userData`. */
-export const CATALOGUE_CACHE_FILE = 'theme-catalog.json';
+/** The saved copy's file name in `userData` for the catalogue whose index is at `url`: one file per catalogue. */
+export function catalogueCacheFile(url: string): string {
+  return `theme-catalog-${createHash('sha256').update(url).digest('hex').slice(0, 16)}.json`;
+}
 
 /** The most the saved record may be: the signed file as base64, and the history beside it. */
 export const CATALOGUE_CACHE_MAX_BYTES = 2 * CATALOGUE_INDEX_LIMITS.bytes + 8 * 1024 * 1024;

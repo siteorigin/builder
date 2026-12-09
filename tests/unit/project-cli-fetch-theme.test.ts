@@ -16,6 +16,7 @@ import type { CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-inde
 import { SCHEMA_VERSION } from '@shared/types';
 import { stateToDocs } from '../../src/main/project/documents';
 import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
+import { catalogueCacheFile } from '../../src/main/packs/theme-catalogue-cache';
 import { newPackKeyPair, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { zipEntries } from '../../src/main/zip';
 import { runCli, type CliOptions } from '../../src/main/project-cli/cli';
@@ -471,7 +472,8 @@ describe('siteorigin theme fetch (#5063)', () => {
     const [own] = readdirSync(userData).filter((n) => n.startsWith('cli-theme-catalog-'));
     const appRecord = readFileSync(join(userData, own), 'utf8');
     const app = machine();
-    writeFileSync(join(app.userData, 'theme-catalog.json'), appRecord);
+    const appFile = catalogueCacheFile(INDEX_URL);
+    writeFileSync(join(app.userData, appFile), appRecord);
     const stale = await catalogue(index([record(v100, '1.0.0')], { sequence: 8 }));
     const refused = await cli(['theme', 'fetch', '--project', app.project], app.userData, stale.fetch);
     expect(refused).toMatchObject({
@@ -480,14 +482,17 @@ describe('siteorigin theme fetch (#5063)', () => {
     });
     expect(fetchedFrom(stale.server)).toEqual(['/catalogue/index.json']);
     // Never written by the CLI.
-    expect(readFileSync(join(app.userData, 'theme-catalog.json'), 'utf8')).toBe(appRecord);
-    // The app's record of another catalogue is no floor for this one.
+    expect(readFileSync(join(app.userData, appFile), 'utf8')).toBe(appRecord);
+    // The app's record of another catalogue is no floor for this one: kept in that catalogue's own file (#5136), and
+    // refused even in this one's when its copy came from elsewhere.
+    const elsewhere = 'https://elsewhere.example.com/index.json';
+    const otherRecord = appRecord.replace(JSON.stringify(INDEX_URL), JSON.stringify(elsewhere));
     const other = machine();
-    writeFileSync(
-      join(other.userData, 'theme-catalog.json'),
-      appRecord.replace(JSON.stringify(INDEX_URL), JSON.stringify('https://elsewhere.example.com/index.json'))
-    );
+    writeFileSync(join(other.userData, catalogueCacheFile(elsewhere)), otherRecord);
     expect((await cli(['theme', 'fetch', '--project', other.project], other.userData, stale.fetch)).code).toBe(EXIT.OK);
+    const mislabelled = machine();
+    writeFileSync(join(mislabelled.userData, appFile), otherRecord);
+    expect((await cli(['theme', 'fetch', '--project', mislabelled.project], mislabelled.userData, stale.fetch)).code).toBe(EXIT.OK);
   });
 
   it('refuses a project whose lock pins no release, and reads no catalogue it has no address for', async () => {
