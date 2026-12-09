@@ -152,6 +152,11 @@ export interface CatalogueProjectApi {
 export interface CatalogueProjectOptions {
   /** Each step's progress, as it comes: only this flow's own. */
   onStep?: (step: CatalogueProjectStep) => void;
+  /**
+   * The project's step begun: its creation asked for, the theme in place. It comes before the creation's own first
+   * progress, which may wait on main asking to leave the open project, so a dialog's Cancel and steps follow it at once.
+   */
+  onProjectStart?: () => void;
   /** Whether a theme is installed now: the editor's loaded themes unless given. */
   installed?: (id: string) => boolean;
   /** The name the install and the creation go by in their progress and their Cancel: a new one unless given. */
@@ -264,13 +269,15 @@ export function createFromCatalogue(
         api.on('create:progress', (progress) => {
           if (progress.attempt === id) onStep?.({ step: 'project', progress });
         }),
-      () =>
-        api.projects.create({
+      () => {
+        options.onProjectStart?.();
+        return api.projects.create({
           ...project,
           themeId,
           ...(redesign ? { redesign: true, redesignOpening: redesign.opening } : {}),
           attempt: id
-        })
+        });
+      }
     ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
     if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
     // Canceled is what the creation answers when it was: a refusal of its own, or Keep editing, stays what it was even

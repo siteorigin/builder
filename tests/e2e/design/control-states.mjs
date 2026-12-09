@@ -104,8 +104,12 @@ await win
   .getByRole('button', { name: /New project/ })
   .first()
   .click();
-await win.waitForSelector('.modal .new-project-form');
+await win.waitForSelector('.modal .design-grid');
+// The switch is on the second step, under Project options (#4988).
+await win.locator('.design-grid').getByRole('button', { name: 'Business', exact: true }).click();
+await win.getByRole('button', { name: 'Use this design' }).click();
 await win.fill('#new-project-name', 'Harbour Lane Studio');
+await win.getByRole('button', { name: 'Project options' }).click();
 await pause(300);
 await shot('new-project-switches', '.new-project-form .switch-row', { area: '.new-project-form .switch-row', pad: 40 });
 await escape();

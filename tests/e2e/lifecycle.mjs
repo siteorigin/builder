@@ -366,12 +366,14 @@ await answerChoosers(app, [{ dialog: 'open', title: 'Choose where to create the 
 await win.getByRole('button', { name: /^New project…/ }).click();
 const longForm = win.getByRole('dialog', { name: 'New project' });
 await longForm.waitFor();
+await longForm.getByRole('button', { name: 'Start from a blank site' }).click();
+await longForm.getByRole('button', { name: 'Use this design' }).click();
+await longForm.getByRole('button', { name: 'Project options' }).click();
 // The default folder arrives on its own: chosen only after it, the chosen one is not overwritten.
 await eventually(async () =>
   assert.match((await longForm.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
 );
 await longForm.getByLabel('Project name').fill(longName);
-await longForm.getByRole('radio', { name: 'Blank site' }).click();
 await longForm.getByRole('button', { name: 'Choose…' }).click();
 const shownPath = (scope) => scope.locator('.path-text').first().textContent();
 await eventually(async () =>

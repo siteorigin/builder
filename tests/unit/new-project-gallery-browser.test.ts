@@ -1,0 +1,512 @@
+/**
+ * New project in two steps (#4988), in a real browser with its real styles: a gallery of every site kit of the installed
+ * themes and of those the theme catalogue offers, filtered by kind of site and searched, that wraps rather than
+ * scrolling sideways however many themes there are; a preview of each design with its pages on a desktop and a phone,
+ * the other starting points of its theme and its styles; then the name, with the folder and sample images under
+ * Project options, which opens itself for a problem with where the project goes; and Create, which downloads a
+ * catalogue theme first and then makes the project, once.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getTheme, type ThemePack } from '@catalogue/index';
+import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import type { SiteType } from '@catalogue/content';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://new-project-gallery.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  `import { NewProjectModal } from ${renderer('components/ProjectDialogs')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'registerPacks(window.__packs);',
+  "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { onClose: () => { window.__closed = true; } })));"
+].join('\n');
+
+/**
+ * The preload bridge: what the form asks for, answered from `window.__*`; anything else answers nothing. Every call is
+ * kept in `window.__calls`, and every listener in `window.__listeners` by channel, removed when let go of.
+ */
+const BRIDGE = `
+  window.__calls = [];
+  window.__checks = [];
+  window.__listeners = {};
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  const emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
+  window.__emit = emit;
+  const answer = (path, args) => {
+    switch (path) {
+      case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
+      case 'projects.websiteTools': return 'local';
+      case 'app.info': return { dev: !!window.__dev };
+      case 'app.themeCatalogue': return window.__view;
+      case 'app.checkThemeCatalogue': return window.__checkView || window.__view;
+      case 'app.packPreview': return picture(args[1]);
+      case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+      case 'dialogs.chooseFolder': return window.__folder ?? null;
+      case 'projects.checkCreateDestination': window.__checks.push(args); return window.__destination ?? null;
+      case 'app.installCatalogueTheme': {
+        const r = args[0];
+        emit('packs:installProgress', { requestId: r.requestId, theme: r.theme, version: r.version, phase: 'downloading', received: 512, total: 2048 });
+        return new Promise((done) => { window.__finishInstall = () => done({ ok: true, id: r.theme, name: 'Harbor', version: r.version, replaced: null }); });
+      }
+      case 'projects.create': return new Promise((done) => { window.__finishCreate = (r) => done(r || { ok: true, workspaceKey: '/w#1' }); });
+      default: return null;
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') {
+        const [channel, cb] = args;
+        (window.__listeners[channel] ||= []).push(cb);
+        return () => { window.__listeners[channel] = window.__listeners[channel].filter((x) => x !== cb); };
+      }
+      window.__calls.push([path, ...args]);
+      return Promise.resolve(answer(path, args));
+    }
+  });
+  window.builder = any('');
+`;
+
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/ProjectDialogs.css',
+  'src/renderer/src/components/KitCoverPreview.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
+
+const HASH = (n: number) => n.toString(16).padStart(64, '0');
+
+/** A catalogue theme with `kits` site kits, each for `types`, the first with covers of its Home and its Menu page. */
+function entry(
+  id: string,
+  name: string,
+  kits: Array<{ id: string; name: string; types: SiteType[]; tags?: string[] }>,
+  n: number
+): ThemeCatalogueEntry {
+  return {
+    id,
+    name,
+    description: `The ${name} theme.`,
+    author: 'SiteOrigin',
+    license: 'GPL-3.0-or-later',
+    tags: [],
+    installed: { state: 'not-installed' },
+    releases: [
+      {
+        version: '1.0.0',
+        digest: 'd'.repeat(64),
+        publishedAt: '2026-11-01T00:00:00.000Z',
+        offers: {
+          defaultKit: kits[0].id,
+          fonts: [],
+          styleVariations: [{ id: 'night', name: 'Night', swatches: ['#101010', '#fafafa'] }],
+          siteKits: kits.map((k) => ({
+            id: k.id,
+            name: k.name,
+            description: `${k.name}, on ${name}.`,
+            siteTypes: k.types,
+            tags: k.tags ?? [],
+            pages: [
+              { key: 'home', title: 'Home' },
+              { key: 'menu', title: 'Menu' }
+            ],
+            home: 'home',
+            samplePictures: true
+          })),
+          covers: (['home', 'menu'] as const).flatMap((page, p) =>
+            (['desktop', 'phone'] as const).map((viewport, v) => ({
+              kit: kits[0].id,
+              page,
+              viewport,
+              width: viewport === 'desktop' ? 1440 : 390,
+              height: viewport === 'desktop' ? 900 : 844,
+              alt: `${kits[0].name} ${page} on a ${viewport}`,
+              url: `https://example.test/${id}/${page}-${viewport}.webp`,
+              sha256: HASH(n * 10 + p * 2 + v + 1),
+              size: 1
+            }))
+          )
+        }
+      }
+    ]
+  };
+}
+
+const HARBOR = entry(
+  'harbor',
+  'Harbor',
+  [
+    { id: 'cafe', name: 'Café', types: ['hospitality'], tags: ['coffee', 'bakery'] },
+    { id: 'gallery', name: 'Gallery', types: ['portfolio'] }
+  ],
+  1
+);
+/** Twelve more themes the catalogue offers, so the gallery has fourteen themes' designs to wrap. */
+const MORE = Array.from({ length: 12 }, (_, i) =>
+  entry(`theme-${i}`, `Theme ${i + 1}`, [{ id: 'site', name: `Site ${i + 1}`, types: ['business'] }], i + 2)
+);
+
+const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
+  ({
+    state: 'fresh',
+    checkedAt: '2026-12-01T00:00:00.000Z',
+    index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
+    themes,
+    canCheck: false,
+    ...state
+  }) as ThemeCatalogueView;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'new-project-gallery',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives: the dialog is all this is about.
+        resolveId: (id, importer) =>
+          id === '\0entry' || id === '\0editor'
+            ? id
+            : /\/editor-module$/.test(id)
+              ? '\0editor'
+              : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
+                ? '\0empty'
+                : null,
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0empty'
+              ? ''
+              : id === '\0editor'
+                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                : null
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('New project did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#4988)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+  const foundation = getTheme('foundation');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  async function open({
+    installed = [foundation],
+    catalogue = view([HARBOR]),
+    check,
+    dev = false,
+    height = 700
+  }: { installed?: ThemePack[]; catalogue?: ThemeCatalogueView; check?: ThemeCatalogueView; dev?: boolean; height?: number } = {}) {
+    context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const setup = `window.__dev = ${dev}; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)};`;
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${setup}${BRIDGE}window.__packs = ${json(installed)};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByRole('dialog', { name: 'New project' }).waitFor();
+  }
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  // Page code goes in as strings: this file is type-checked without the DOM lib.
+  const cards = () => page.locator('.design-card strong').allInnerTexts();
+  const card = (name: string) => page.locator('.design-grid').getByRole('button', { name, exact: true });
+  const focused = () =>
+    page.evaluate<string | null>(
+      `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
+    );
+  const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  const kitNames = foundation.siteKits!.map((k) => k.name);
+
+  it('lists every kit of the installed themes and the catalogue’s, opens on the search, and never offers the showcase', async () => {
+    await open();
+    const first = (foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0]).name;
+    // The installed theme's kits, its default first, then the catalogue's, its default first.
+    await expect.poll(cards).toEqual([first, ...kitNames.filter((n) => n !== first), 'Café', 'Gallery']);
+    await expect.poll(focused).toBe('Search designs');
+    // A design the catalogue offers says it is downloaded first.
+    expect(await card('Café').locator('.badge').innerText()).toBe('Download');
+    expect(await card(kitNames[0]).locator('.badge').count()).toBe(0);
+    // The blank site is an action of its own beside the search; the showcase is not offered outside development.
+    expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
+  });
+
+  it('filters by kind of site and searches names, tags and themes, and offers the way back when nothing matches', async () => {
+    await open();
+    const kinds = page.getByRole('group', { name: 'Kind of site' });
+    await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
+    await expect.poll(cards).toEqual(['Café']);
+    expect(await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).getAttribute('aria-pressed')).toBe('true');
+    await kinds.getByRole('button', { name: 'All designs' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search designs' });
+    await search.fill('bakery');
+    await expect.poll(cards).toEqual(['Café']);
+    await search.fill('harbor');
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    await search.fill('no such design');
+    await expect.poll(cards).toEqual([]);
+    expect(await page.getByText('No designs match “no such design”.').count()).toBe(1);
+    await page.getByRole('button', { name: 'Show all designs' }).click();
+    await expect.poll(cards).toHaveLength(kitNames.length + 2);
+    // Escape in a search with words empties it, and leaves the dialog open.
+    await search.fill('cafe');
+    await search.press('Escape');
+    expect(await search.inputValue()).toBe('');
+    expect(await page.getByRole('dialog').count()).toBe(1);
+  });
+
+  it('wraps fourteen themes’ designs into rows on the smallest window, without a sideways scroll', async () => {
+    await open({ catalogue: view([HARBOR, ...MORE]) });
+    await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
+    const layout = await page.evaluate<{ sideways: boolean; columns: number; narrowest: number; rows: number }>(`(() => {
+      const body = document.querySelector('.modal-body');
+      const grid = document.querySelector('.design-grid');
+      const cards = [...grid.querySelectorAll('.design-card')].map((c) => c.getBoundingClientRect());
+      return {
+        sideways: body.scrollWidth > body.clientWidth || grid.scrollWidth > grid.clientWidth,
+        columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        narrowest: Math.min(...cards.map((r) => r.width)),
+        rows: new Set(cards.map((r) => Math.round(r.top))).size
+      };
+    })()`);
+    expect(layout.sideways).toBe(false);
+    expect(layout.columns).toBeGreaterThanOrEqual(4);
+    expect(layout.narrowest).toBeGreaterThanOrEqual(200);
+    expect(layout.rows).toBeGreaterThan(1);
+  });
+
+  it('previews a catalogue design’s pages on a desktop and a phone before its theme is downloaded, and goes back to its card', async () => {
+    await open();
+    await card('Café').click();
+    const heading = page.getByRole('heading', { name: 'Café' });
+    await heading.waitFor();
+    await expect.poll(focused).toBe('Café');
+    // The covers the catalogue lists, asked for by their digests.
+    const shots = page.locator('.kit-screen');
+    expect(await shots.count()).toBe(2);
+    await expect
+      .poll(async () => (await calls('app.catalogueImage')).map((c) => c[1]))
+      .toEqual(expect.arrayContaining([HASH(11), HASH(12)]));
+    const pages = page.getByRole('group', { name: 'Café pages' }).getByRole('button');
+    expect(await pages.allInnerTexts()).toEqual(['Home', 'Menu']);
+    // What it includes, the theme's other starting points, and its styles.
+    expect(await page.getByRole('heading', { name: 'Includes 2 pages' }).count()).toBe(1);
+    const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
+    expect(await more.allInnerTexts()).toEqual(['Café', 'Gallery', 'Blank site']);
+    const style = page.getByRole('radiogroup', { name: 'Style' });
+    expect(await style.getByRole('radio').allInnerTexts()).toEqual(['Harbor default', 'Night']);
+    await style.getByRole('radio', { name: 'Night' }).click();
+    expect(await style.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByText('The Harbor theme is downloaded when you create your site.', { exact: false }).count()).toBe(1);
+    // Back to the gallery, on the card it was opened from.
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.locator('.design-grid').waitFor();
+    await expect.poll(focused).toBe('CaféHarbor themeDownload');
+  });
+
+  it('carries the design to the name, and keeps the folder and sample images under Project options', async () => {
+    await open();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const name = page.getByRole('textbox', { name: 'Project name' });
+    await name.waitFor();
+    await expect.poll(focused).toBe('');
+    expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+    expect(await page.getByText('Saved on this computer.', { exact: false }).count()).toBe(1);
+    expect(await page.locator('.np-summary-name').innerText()).toBe(kitNames[0]);
+    const options = page.getByRole('button', { name: 'Project options' });
+    expect(await options.getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByRole('button', { name: 'Choose…' }).isVisible()).toBe(false);
+    await options.click();
+    expect(await page.getByRole('button', { name: 'Choose…' }).isVisible()).toBe(true);
+    expect(await page.getByRole('switch', { name: 'Include sample images' }).isVisible()).toBe(true);
+    // Change design goes back to the gallery as it was left.
+    await page.getByRole('button', { name: 'Change design' }).click();
+    await page.locator('.design-grid').waitFor();
+  });
+
+  it('says where a project can’t go as its name is typed, opening Project options for it, and lets Create go once it can (#4562)', async () => {
+    await open();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const create = page.getByRole('button', { name: 'Create project' });
+    const options = page.getByRole('button', { name: 'Project options' });
+    const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
+    await page.evaluate(`window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => page.locator('#new-project-error').textContent()).toBe(taken);
+    expect(await create.isDisabled()).toBe(true);
+    // The clash is about the folder the name makes: Project options opens to show it, and focus stays in the name.
+    expect(await options.getAttribute('aria-expanded')).toBe('true');
+    expect(await page.evaluate(`window.__checks.at(-1).slice(0, 2)`)).toEqual(['Riverside', '/Users/test/Sites']);
+    expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+    // Emptied meanwhile, and the same folder chosen again: checked afresh.
+    const asked = await page.evaluate(`window.__checks.length`);
+    await page.evaluate(`window.__destination = null; window.__folder = '/Users/test/Sites'`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`window.__checks.length`)).toBeGreaterThan(asked as number);
+    await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
+    expect(await create.isDisabled()).toBe(false);
+    // Closed again, a folder that can't take it opens it once more, with the problem beside the folder.
+    await options.click();
+    expect(await options.getAttribute('aria-expanded')).toBe('false');
+    const denied =
+      'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+    await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
+    await page.locator('#new-project-name').fill('Riverside Bakers');
+    await expect.poll(() => page.locator('#new-project-options #new-project-error').textContent()).toBe(denied);
+    expect(await options.getAttribute('aria-expanded')).toBe('true');
+    expect(await create.isDisabled()).toBe(true);
+  });
+
+  it('downloads a catalogue theme first, then makes the project once, saying each step', async () => {
+    await open();
+    await card('Café').click();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Night' }).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    await page.locator('#new-project-name').fill('Harbour Rooms');
+    await page.locator('#new-project-name').press('Enter');
+    await page.getByRole('dialog', { name: 'Creating Harbour Rooms' }).waitFor();
+    const steps = page.locator('#setup-steps .step-label');
+    expect(await steps.allInnerTexts()).toEqual(['Downloading the Harbor theme', 'Preparing files', 'Opening your project']);
+    await expect.poll(() => page.locator('.progress-step.active .progress-detail').innerText()).toBe('512 bytes of 2 KB');
+    expect(await page.getByRole('progressbar', { name: 'Downloading the Harbor theme' }).getAttribute('value')).toBe('512');
+    const installs = await calls('app.installCatalogueTheme');
+    expect(installs).toHaveLength(1);
+    expect(installs[0][1]).toMatchObject({ theme: 'harbor', version: '1.0.0', digest: 'd'.repeat(64), ifMissing: true });
+    expect(await calls('projects.create')).toEqual([]);
+    // Installed, the project is made from it, with the kit and the style chosen, under the same attempt.
+    await page.evaluate(`window.__finishInstall()`);
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    const [[, made]] = (await calls('projects.create')) as [[string, Record<string, unknown>]];
+    expect(made).toMatchObject({
+      name: 'Harbour Rooms',
+      parentDir: '/Users/test/Sites',
+      starter: 'cafe',
+      themeId: 'harbor',
+      variation: 'night',
+      sampleImages: true,
+      attempt: (installs[0][1] as { requestId: string }).requestId
+    });
+    // The project's first step is under way as soon as it is asked for, before main says anything of it.
+    const active = () => page.locator('.progress-step.active .step-label').innerText();
+    await expect.poll(active).toBe('Preparing files');
+    // Another attempt's progress is not this one's.
+    await page.evaluate(`window.__emit('create:progress', { step: 'preview', message: 'x', attempt: 'another' })`);
+    await page.waitForTimeout(50);
+    expect(await active()).toBe('Preparing files');
+    await page.evaluate(
+      `window.__emit('create:progress', { step: 'preview', message: 'Opening', attempt: ${JSON.stringify((installs[0][1] as { requestId: string }).requestId)} })`
+    );
+    await expect.poll(active).toBe('Opening your project');
+    await page.evaluate(`window.__finishCreate()`);
+    await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
+    // Each step's listener was let go of.
+    expect(
+      await page.evaluate(
+        `(window.__listeners['packs:installProgress'] || []).length + (window.__listeners['create:progress'] || []).length`
+      )
+    ).toBe(0);
+  });
+
+  it('cancels a download under way, keeping the form as it was', async () => {
+    await open();
+    await card('Café').click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await page.locator('#new-project-name').fill('Harbour Rooms');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.poll(async () => (await calls('app.cancelCatalogueThemeInstall')).length).toBe(1);
+    expect(await calls('projects.cancelCreate')).toEqual([]);
+  });
+
+  it('says when the catalogue can’t be reached, with Try again, and with no theme at all offers one from a file', async () => {
+    const offline = view([], {
+      state: 'unavailable',
+      reason: 'The theme catalog could not be reached.',
+      canCheck: true,
+      index: null
+    } as Partial<ThemeCatalogueView>);
+    await open({ catalogue: offline, check: offline });
+    await expect.poll(() => page.locator('.np-offline').innerText()).toContain('More themes are available online.');
+    expect(await page.locator('.np-offline').innerText()).toContain('The theme catalog could not be reached.');
+    await expect.poll(() => page.getByRole('button', { name: 'Try again' }).isDisabled()).toBe(false);
+    const asked = (await calls('app.checkThemeCatalogue')).length;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(asked + 1);
+    await expect.poll(cards).toEqual(expect.arrayContaining([kitNames[0]]));
+    await context.close();
+    await open({ installed: [], catalogue: offline, check: offline });
+    await expect.poll(() => page.locator('.np-offline').getAttribute('data-notice')).toBe('no-theme');
+    expect(await cards()).toEqual([]);
+    expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Install theme from file…' }).click();
+    await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
+  });
+
+  it('opens a blank site with its themes to choose from, and in development offers the showcase apart from the gallery', async () => {
+    await open({ dev: true });
+    await page.getByRole('button', { name: 'Start from a blank site' }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    const themes = page.getByRole('group', { name: 'Theme' }).getByRole('button');
+    expect(await themes.allInnerTexts()).toEqual(['Foundation', 'Harbor']);
+    expect(await themes.first().getAttribute('aria-pressed')).toBe('true');
+    await themes.last().click();
+    expect(await themes.last().getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Component showcase' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await page.getByRole('button', { name: 'Project options' }).click();
+    expect(await page.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked')).toBe('true');
+  });
+});

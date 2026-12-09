@@ -294,6 +294,42 @@ describe('making a project from a theme the catalogue offers', () => {
     expect(fake.listening()).toBe(0);
   });
 
+  it('says the project step has begun when its creation is asked for, before any of its progress', async () => {
+    const fake = fakeApi();
+    const order: string[] = [];
+    const { done } = createFromCatalogue(fake.api, fromCatalogue(), {
+      id: 'run-1',
+      installed: notInstalled,
+      onStep: (s) => order.push(s.step),
+      onProjectStart: () => order.push(`start (creates asked: ${fake.creates.length})`)
+    });
+    fake.emit('packs:installProgress', progress('downloading', 40));
+    await settle();
+    expect(order).toEqual(['theme']);
+    fake.installs[0].reply.resolve(INSTALLED);
+    await settle();
+    // Main may hold the creation on asking to leave the open project: the step is begun all the same.
+    expect(order).toEqual(['theme', 'start (creates asked: 0)']);
+    expect(fake.creates).toHaveLength(1);
+    fake.emit('create:progress', step('files'));
+    fake.creates[0].reply.resolve({ ok: true });
+    await done;
+    expect(order).toEqual(['theme', 'start (creates asked: 0)', 'project']);
+  });
+
+  it('never begins the project step for a theme whose install fails or is canceled first', async () => {
+    const fake = fakeApi();
+    let started = 0;
+    const { done, cancel } = createFromCatalogue(fake.api, fromCatalogue(), {
+      id: 'run-1',
+      installed: notInstalled,
+      onProjectStart: () => started++
+    });
+    await cancel();
+    expect(await done).toMatchObject({ ok: false, step: 'theme', canceled: true });
+    expect(started).toBe(0);
+  });
+
   it('makes the project at once from a theme that is installed, with nothing downloaded', async () => {
     for (const request of [
       { theme: { kind: 'installed' as const, theme: pack('meadow') }, project: PROJECT },

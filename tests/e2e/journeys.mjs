@@ -97,6 +97,12 @@ try {
   step('principal journey: a new site from Welcome, through the New project dialog');
   await click(editor('button', 'New project'));
   await until('ui.context', { dialog: 'New project' });
+  // The design first, from the gallery and its preview; then the name.
+  await ok('ui.waitFor', editor('button', 'Business'), { timeoutMs: 30000 });
+  await click(editor('button', 'Business'));
+  await ok('ui.waitFor', editor('button', 'Use this design'));
+  await click(editor('button', 'Use this design'));
+  await ok('ui.waitFor', editor('textbox', 'Project name'));
   await fill(editor('textbox', 'Project name'), PROJECT);
   await click(editor('button', 'Create project'));
   await until('preview.ready', { path: '/' }, 180000);

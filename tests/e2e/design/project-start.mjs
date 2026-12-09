@@ -137,7 +137,14 @@ async function shot(state, check, themes = BOTH, text = null) {
 
 const openNew = async () => {
   await win.locator('.welcome-action', { hasText: 'New project' }).click();
-  await win.waitForSelector('.starter-grid');
+  await win.waitForSelector('.design-grid');
+  await pause(120);
+};
+/** Business opened from the gallery and used: New project's second step, Name your site (#4988). */
+const useDesign = async () => {
+  await win.locator('.design-grid').getByRole('button', { name: 'Business', exact: true }).click();
+  await win.getByRole('button', { name: 'Use this design' }).click();
+  await win.waitForSelector('#new-project-name');
   await pause(120);
 };
 const nameIt = (name = 'Harbour Lane Studio') => win.fill('input[placeholder^="For example"]', name);
@@ -204,29 +211,37 @@ await shot('welcome-finding', '.recent-card:has(.spinner)', LIGHT, 'Finding fold
 // ---- New project ----
 await fresh({ recents: RECENTS });
 await openNew();
-await shot('new-default', '.starter-grid');
+await shot('new-default', '.design-grid');
 
-await nameIt();
-await shot('new-filled', '.starter-grid', LIGHT);
-
-// Blank site chosen from the keyboard, so the radio's focus shows.
-await win.locator('.starter-card[aria-checked="true"]').focus();
-await win.keyboard.press('ArrowRight');
+// A card from the keyboard, so its focus shows.
+await win.locator('.design-card').first().focus();
 await pause(150);
-await shot('new-blank', '.starter-card[aria-checked="true"]:focus-visible', LIGHT, 'Blank site');
+await shot('new-card-focus', '.design-card:focus-visible', LIGHT);
+
+await win.getByRole('button', { name: 'Start from a blank site' }).click();
+await pause(150);
+await shot('new-blank', '.np-preview', LIGHT, 'Blank site');
+await win.getByRole('button', { name: 'Back to designs' }).click();
+
+await useDesign();
+await nameIt();
+await shot('new-filled', '#new-project-name', LIGHT);
 
 await fresh({ recents: RECENTS, tools: 'download' });
 await openNew();
+await useDesign();
 await nameIt();
 await shot('new-download', '#new-project-tools-note');
 
 await fresh({ recents: RECENTS, tools: 'hold' });
 await openNew();
+await useDesign();
 await nameIt();
 await shot('new-checking', '[data-tools="checking"]', LIGHT);
 
 await fresh({ recents: RECENTS, create: { ok: false, message: CREATE_ERROR } });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await pause(200);
@@ -235,6 +250,7 @@ await shot('new-error', '.modal [role="alert"]', LIGHT, 'already exists');
 // The tallest form in the smallest window: the download note and an error together.
 await fresh({ recents: RECENTS, tools: 'download', create: { ok: false, message: CREATE_ERROR } }, SMALLEST);
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await pause(250);
@@ -243,6 +259,7 @@ await shot('new-smallest', '.modal [role="alert"]', LIGHT);
 // ---- Setup progress ----
 await fresh({ recents: RECENTS });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await win.waitForSelector('.progress-steps');

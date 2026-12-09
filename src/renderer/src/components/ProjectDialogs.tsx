@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Check,
   CircleAlert,
@@ -29,14 +29,14 @@ import type {
 import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
-import type { StyleVariation } from '@catalogue/content';
-import { defaultTheme, findTheme, getTheme, listThemes, type ThemePack } from '@catalogue/index';
-import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
+import type { SiteType } from '@catalogue/content';
+import { findTheme, getTheme, listThemes } from '@catalogue/index';
+import { startersFor, starterTakesSamples, type StarterId } from '@catalogue/starter-options';
+import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
 import { installedKitCovers } from '@catalogue/kit-covers';
 import { isImeComposing } from '../lib/ime';
-import { rowStep } from '../lib/row-keys';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
@@ -44,12 +44,26 @@ import { damagedReply, reopenRepaired } from '../lib/damaged-project';
 import { savedAt } from '../lib/versions';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
-import { hasCovers, installedVariation, KitCoverCard, KitCoverDialog } from './KitCoverPreview';
-import { siteLookVars, variationSwatches } from '../lib/site-look';
+import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
+import { siteLookVars } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
+import { DisclosureMark } from './Disclosure';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
-import { themeCue, themeLater, themeMeta } from '../lib/theme-choice';
 import { importOnceOpen } from '../lib/wordpress-start-pending';
+import { createFromCatalogue, type CatalogueProjectRun } from '../lib/catalogue-project';
+import { useProjectThemes } from '../lib/project-themes';
+import { formatBytes } from '../lib/storage';
+import {
+  blankTheme,
+  designKey,
+  designThemes,
+  filterGallery,
+  galleryDesigns,
+  gallerySiteTypes,
+  type Design,
+  type DesignTheme
+} from '../lib/design-gallery';
+import { DesignGallery, DesignPicture, DesignPreview, DesignSummary, type DesignPick, type DrawStarter } from './NewProjectGallery';
 import './ProjectDialogs.css';
 
 /*
@@ -137,14 +151,6 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
       sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ componentId: c.componentId }))
     }))
   ];
-}
-
-/** What each starter makes, pages first: the card's one line under its name. */
-function starterBlurb(s: StarterOption): string {
-  if (s.id === 'blank') return 'One empty Home page with your header and footer.';
-  if (s.id === 'showcase') return 'Every component the theme ships, on a page for each kind.';
-  // The sketch above names the kit's pages: the words say what it is for.
-  return s.description;
 }
 
 /**
@@ -341,7 +347,7 @@ function StarterArt({
 /** A kit starter's covers from the theme's installed release (#4990); none for the blank site, the showcase or a kit without. */
 function starterCovers(themeId: string, starter: StarterId) {
   const theme = findTheme(themeId);
-  const kit = theme?.siteKits?.find((k) => k.id === starter);
+  const kit = starter === 'blank' || starter === 'showcase' ? undefined : theme?.siteKits?.find((k) => k.id === starter);
   return theme && kit ? { theme, kit, pages: installedKitCovers(theme.id, kit) } : null;
 }
 
@@ -1301,93 +1307,6 @@ function problemOf(message: string): Problem {
   return { about: 'other', text: message };
 }
 
-/**
- * The themes side by side (#3756), each as a sample of its colours and display face with its whole name and what it
- * comes with, so they compare at a glance. One row: more themes than fit scroll sideways rather than taking height
- * from the previews below. A radio group, moved through by the arrow keys as the starters are.
- */
-function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value: string; onChange: (id: string) => void }) {
-  const group = useRef<HTMLDivElement>(null);
-  // The chosen theme is in view, whether it was chosen by keys or opened on (a redesign starts on another theme). The
-  // row scrolls sideways only: the dialog's body stays where it is.
-  useEffect(() => {
-    const row = group.current;
-    const card = row?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (!row || !card) return;
-    // The row is its cards' offset parent, so these are places in its content, whatever it is scrolled to.
-    const pad = getComputedStyle(row);
-    const start = card.offsetLeft - parseFloat(pad.paddingLeft);
-    const end = card.offsetLeft + card.offsetWidth + parseFloat(pad.paddingRight) - row.clientWidth;
-    if (row.scrollLeft > start) row.scrollLeft = start;
-    else if (row.scrollLeft < end) row.scrollLeft = end;
-  }, [value]);
-  return (
-    <div
-      ref={group}
-      className="theme-row"
-      role="radiogroup"
-      aria-labelledby="new-project-theme-label"
-      aria-describedby="new-project-theme-about"
-      onKeyDown={(e) => {
-        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault();
-        const at = themes.findIndex((t) => t.id === value);
-        const next =
-          e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? themes.length - 1
-              : (at + (rowStep(e.key, e.currentTarget) || (e.key === 'ArrowUp' ? -1 : 1)) + themes.length) % themes.length;
-        onChange(themes[next].id);
-        const row = e.currentTarget;
-        // The row has already scrolled sideways to it; focusing reveals it in the dialog's body if that has scrolled away.
-        requestAnimationFrame(() => row.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
-      }}
-    >
-      {themes.map((t) => {
-        const on = t.id === value;
-        const cue = themeCue(t);
-        return (
-          <button
-            key={t.id}
-            type="button"
-            className="theme-card"
-            role="radio"
-            aria-checked={on}
-            aria-labelledby={`theme-${t.id}-name`}
-            aria-describedby={`theme-${t.id}-meta`}
-            data-theme={t.id}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onChange(t.id)}
-          >
-            <span className="mark" aria-hidden="true">
-              {on && <Check />}
-            </span>
-            <span
-              className="theme-sample"
-              aria-hidden="true"
-              style={{ background: cue.background, color: cue.text, fontFamily: cue.display }}
-            >
-              <span className="theme-sample-type">Aa</span>
-              <span className="theme-sample-swatches">
-                {cue.swatches.map((c, i) => (
-                  <i key={i} style={{ background: c }} />
-                ))}
-              </span>
-            </span>
-            <span className="theme-copy">
-              <strong id={`theme-${t.id}-name`}>{t.name}</strong>
-              <span className="theme-meta" id={`theme-${t.id}-meta`}>
-                {themeMeta(t)}
-              </span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** New project, once the themes it offers have arrived: Welcome shows, and takes New project, before they have. */
 /**
  * New project. `wordpress`: started from a WordPress site on Welcome (#3698), whose import review the new project opens
@@ -1424,6 +1343,34 @@ const NEW_FROM_WEBSITE = 'New project from a website';
 /** How long typing pauses before New project checks where the project would go (#4562). */
 const DESTINATION_CHECK_MS = 250;
 
+/** An installed theme's starting point, drawn as New project draws it, for the gallery (NewProjectGallery.tsx). */
+const drawStarter: DrawStarter = (themeId, starter, variation) => (
+  <StarterPicture starter={starter} siteName="" themeId={themeId} variation={variation} />
+);
+
+/**
+ * Where setup has got to: the theme downloaded and installed first when it isn't installed yet (its progress, null until
+ * the first word of it), then the project's own steps.
+ */
+type Stage = { step: 'theme'; install: ThemeInstallProgress | null } | { step: 'project'; progress: ProgressEvent };
+
+/** What the theme's download says under its step: waiting its turn, how much has come, or putting it in place. */
+function installDetail(p: ThemeInstallProgress | null): string | undefined {
+  if (!p) return undefined;
+  if (p.phase === 'queued') return 'Waiting for another theme change to finish.';
+  if (p.phase === 'installing') return 'Checking and installing the theme.';
+  return p.total > 0 ? `${formatBytes(p.received)} of ${formatBytes(p.total)}` : formatBytes(p.received);
+}
+
+/** The starting points the engine refuses, by theme, for the installed themes they were worked out for. */
+let refusedStarters: { packs: unknown; map: Map<string, Set<StarterId>> } | null = null;
+
+/**
+ * New project in two steps (#4988): Choose a design, a gallery of every site kit of the installed themes and of those
+ * the theme catalogue offers, each opening a preview; then Name your site, with where it goes and its sample pictures
+ * under Project options. Create makes the project through the shared flow (createFromCatalogue, #4991), which downloads
+ * the theme first when it isn't installed.
+ */
 function NewProjectForm({
   onClose,
   redesign,
@@ -1437,6 +1384,9 @@ function NewProjectForm({
 }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
+  // The opening a redesign is of, as it was asked for: a project switched meanwhile (a download takes a while) is not
+  // redesigned in its place.
+  const [opening] = useState(() => getState().snapshot?.workspaceKey);
   const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME));
   // What the project starts from, which is only read: the project is never made inside it.
   const source = wordpress?.path ?? website?.path;
@@ -1444,119 +1394,90 @@ function NewProjectForm({
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  // Every theme that can start a site: development fixtures are only for switching. The theme is chosen first, and
-  // its site kits are the starting points, its default kit first.
+  // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
+  const { themes: offered, retry } = useProjectThemes();
   const packs = useStore((s) => s.packs);
-  const themes = useMemo(() => listThemes().filter((t) => !t.devOnly), [packs]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A redesign starts on another theme than the site's own: the same theme is the same design.
-  const [themeId, setThemeId] = useState(() =>
-    redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id
+  // A starting point an installed theme cannot make is left out: each is made once, as Create would make it, by the
+  // engine that comes with the editor's code (loading while the gallery shows), so Welcome's launch never evaluates it.
+  // Worked out once for each set of installed themes, so opening New project again doesn't make them all again.
+  const [refused, setRefused] = useState<Map<string, Set<StarterId>> | null>(() =>
+    refusedStarters?.packs === packs ? refusedStarters.map : null
   );
-  const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);
-  // A starting point the theme cannot make is left out: each is made once, as Create would make it, by the engine that
-  // comes with the editor's code (loading while the form is filled in), so Welcome's launch never evaluates it.
-  const [refused, setRefused] = useState<{ themeId: string; ids: ReadonlySet<StarterId> } | null>(null);
   useEffect(() => {
+    if (refusedStarters?.packs === packs) return setRefused(refusedStarters.map);
     let current = true;
     void loadEditor()
       .then(({ starterProblem }) => {
-        if (current)
-          setRefused({
-            themeId: theme.id,
-            ids: new Set(startersFor(theme.id).flatMap((s) => (starterProblem(s.id, theme.id) ? [s.id] : [])))
-          });
+        const map = new Map<string, Set<StarterId>>();
+        for (const t of listThemes())
+          if (!t.devOnly) map.set(t.id, new Set(startersFor(t.id).flatMap((s) => (starterProblem(s.id, t.id) ? [s.id] : []))));
+        refusedStarters = { packs, map };
+        if (current) setRefused(map);
       })
       .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, [theme.id, packs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const STARTERS = useMemo(
-    () =>
-      startersFor(theme.id)
-        .filter((s) => (!s.devOnly || dev) && !(refused?.themeId === theme.id && refused.ids.has(s.id)))
-        .map((s) => ({ ...s, blurb: starterBlurb(s) })),
-    [theme.id, dev, refused, packs] // eslint-disable-line react-hooks/exhaustive-deps
+  }, [packs]);
+  // A redesign's point is another theme: the open site's own comes last.
+  const themes = useMemo(
+    () => (offered ? designThemes(offered.choices, { refused: refused ?? undefined, last: redesign ? openTheme : undefined }) : []),
+    [offered, refused, redesign, openTheme]
   );
-  const [chosen, setStarter] = useState<StarterId | null>(null);
-  // A starter the chosen theme does not have shows its first.
-  const starter: StarterId = STARTERS.find((s) => s.id === chosen)?.id ?? STARTERS[0]?.id ?? 'blank';
-  // The theme's style variations; the kit's own until one is chosen.
-  const [variation, setVariation] = useState<string>('');
-  // The style the previews draw: the chosen one, else the starting point's own.
-  const chosenVariation = theme.styleVariations?.some((v) => v.id === variation) ? variation : '';
-  const shownFor = (id: StarterId) =>
-    id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined;
-  const shownVariation = shownFor(starter);
-  // The covers of the kit chosen, which Preview pages shows each of on a desktop and a phone (#4990).
-  const chosenCovers = starterCovers(theme.id, starter);
-  const inspectable = chosenCovers && hasCovers(chosenCovers.pages) ? chosenCovers : null;
-  const [inspecting, setInspecting] = useState(false);
+  const designs = useMemo(() => galleryDesigns(themes), [themes]);
+  const types = useMemo(() => gallerySiteTypes(designs), [designs]);
+  const [query, setQuery] = useState('');
+  const [chosenType, setType] = useState<SiteType | null>(null);
+  // A kind of site no design is for any more (the catalogue went out of reach) shows them all again.
+  const type = chosenType && types.includes(chosenType) ? chosenType : null;
+  const found = useMemo(() => filterGallery(designs, { type, query }), [designs, type, query]);
+
+  // The step on show, and the starting point opened or chosen: kept by its theme and ID, so it follows the theme as the
+  // themes are loaded again (one the catalogue offered, installed meanwhile, is the same design).
+  const [view, setView] = useState<'gallery' | 'preview' | 'name'>('gallery');
+  const [picked, setPicked] = useState<DesignPick | null>(null);
+  const pickedNow = picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
+  const starterOk = (t: DesignTheme | null, starter: StarterId) =>
+    !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
+  // While the catalogue is checked again, a theme it offers is held back until it answers: the design stays on show, and
+  // Create waits.
+  const held = useRef<DesignTheme | null>(null);
+  if (pickedNow && picked && starterOk(pickedNow, picked.starter)) held.current = pickedNow;
+  const checking = offered?.notice.kind === 'checking';
+  const pickedTheme =
+    picked && starterOk(pickedNow, picked.starter) ? pickedNow : checking && held.current?.id === picked?.themeId ? held.current : null;
+  const [lost, setLost] = useState(false);
+  // The design's style variation; the kit's own until one is chosen.
+  const [variation, setVariation] = useState('');
+  const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
+  const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
+  const starter: StarterId = picked?.starter ?? 'blank';
+  const takesSamples = starter === 'showcase' ? !!pickedTheme && starterTakesSamples('showcase', pickedTheme.id) : !!pickedKit?.samples;
   const [images, setImages] = useState(true);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [stage, setStage] = useState<Stage | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   // Whether setup will download anything, known before Create is pressed (null while it is being checked).
   const [tools, setTools] = useState<WebsiteTools | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [fetching, setFetching] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  // Progress belongs to this dialog's own attempt, named in its create call: another attempt still running (from a
-  // window closed meanwhile, or one that replaced the open project and is starting its preview) reports nothing
-  // here. Once this dialog has gone, its attempt's answer is only told as a notice.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
+  const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
+  // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
   const attempt = useRef<string | null>(null);
+  const run = useRef<CatalogueProjectRun | null>(null);
   // Set once the author picks a folder: the suggested one arriving later must not replace it.
   const chosenParent = useRef(false);
   const live = useRef(true);
-  const stepRef = useRef<ProgressEvent['step'] | null>(null);
-  // A long destination wraps, and a problem appears beneath the name and folder; the previews give back whatever height
-  // that adds to the row (--np-extra), so the form still fits the window and the dialog keeps its height.
-  const pathWatch = useRef<{ disconnect: () => void } | null>(null);
-  const watchPath = useCallback((form: HTMLDivElement | null) => {
-    pathWatch.current?.disconnect();
-    pathWatch.current = null;
-    const row = form?.querySelector<HTMLElement>('.np-identity');
-    const field = row?.firstElementChild as HTMLElement | null | undefined;
-    if (!form || !row || !field) return;
-    // The body reserves a classic scrollbar's gutter (#2143) inside its right padding, so the form still lines up
-    // with the header and the footer's buttons. An overlay scrollbar reserves nothing.
-    const body = form.parentElement;
-    if (body) body.style.setProperty('--np-gutter', `${Math.max(0, body.offsetWidth - body.clientWidth)}px`);
-    // The name field is the row's height when the destination is one line and nothing is wrong.
-    const modal = form.closest<HTMLElement>('.modal');
-    const measure = () => {
-      const extra = Math.max(0, row.offsetHeight - field.offsetHeight);
-      form.style.setProperty('--np-extra', `${extra}px`);
-      // Everything but the previews, as it stands (#3759): a wrapped blurb or the theme header takes more than any
-      // fixed budget. The dialog's parts less the previews' own height, whether or not the body is scrolling now.
-      const art = form.querySelector<HTMLElement>('.starter-art');
-      if (!modal || !body || !art) return;
-      const parts = Array.from(modal.children).reduce(
-        (sum, el) => sum + (el === body ? body.scrollHeight + body.offsetHeight - body.clientHeight : (el as HTMLElement).offsetHeight),
-        0
-      );
-      const rest = Math.ceil(parts - art.offsetHeight - extra) + 1;
-      if (rest > 0) form.style.setProperty('--np-rest', `${rest}px`);
-    };
-    // Measured a frame later, so writing the budget never resizes what the observer is still delivering (a loop error).
-    let frame = 0;
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    const watch = new ResizeObserver(later);
-    watch.observe(row);
-    watch.observe(form);
-    // The dialog's own parts, too: a footer that grows takes its room from the body without resizing the form.
-    if (modal) for (const part of Array.from(modal.children)) watch.observe(part);
-    pathWatch.current = {
-      disconnect: () => {
-        cancelAnimationFrame(frame);
-        watch.disconnect();
-      }
-    };
-  }, []);
+  const stepRef = useRef<string | null>(null);
   // The form on screen, and the check of the website tools settled, which Create waits for (src/shared/perf.ts).
   useLayoutEffect(() => perfMarkAtCommit('newProject.formShown'), []);
   useLayoutEffect(() => {
@@ -1579,25 +1500,24 @@ function NewProjectForm({
       (t) => live.current && setTools(t),
       () => live.current && setTools('unknown')
     );
-    const off = api.on('create:progress', (p) => {
-      if (!attempt.current || p.attempt !== attempt.current) return;
-      // Each step is timed from when it began, so a long one shows it is still going.
-      if (stepRef.current !== p.step) {
-        stepRef.current = p.step;
-        setStepSince(Date.now());
-      }
-      // The last line written for people stays up while the install runs.
-      setProgress((prev) => ({ ...p, detail: isPlainDetail(p.detail) ? p.detail : prev?.step === p.step ? prev.detail : undefined }));
-    });
     return () => {
       live.current = false;
       void api.projects.releaseWebsiteTools(hold).catch(() => undefined);
-      off();
+      // A theme still downloading for this dialog is called off with it; a project already being made is not.
+      if (attempt.current && stepRef.current === 'theme') void run.current?.cancel().catch(() => undefined);
     };
   }, []);
-  const running = !!progress && progress.step !== 'error' && progress.step !== 'done';
-  const inProgress = !!progress && progress.step !== 'error';
-  const lastStep = progress?.step === 'preview' || progress?.step === 'done';
+  // The design chosen went (its theme removed, or out of reach, or a kit its new release hasn't): back to the gallery,
+  // saying so, with the name and folder kept.
+  useEffect(() => {
+    if (!picked || view === 'gallery' || stage || !offered || checking) return;
+    if (pickedTheme) return;
+    setView('gallery');
+    setLost(true);
+  }, [picked, pickedTheme, view, stage, offered, checking]);
+  const running = !!stage && !(stage.step === 'project' && (stage.progress.step === 'error' || stage.progress.step === 'done'));
+  const inProgress = !!stage && !(stage.step === 'project' && stage.progress.step === 'error');
+  const lastStep = stage?.step === 'project' && (stage.progress.step === 'preview' || stage.progress.step === 'done');
   // Setup can be called off (by Cancel, the close button or Esc) until the new project is starting its preview.
   const canCancel = running && !lastStep && !cancelling;
   const elapsed = useElapsed(running && !cancelling ? stepSince : null, 8000);
@@ -1608,13 +1528,33 @@ function NewProjectForm({
   useEffect(() => {
     if (lastStep) keepFocusInDialog(cancelRef.current);
   }, [lastStep]);
+  // Each step starts where its work is: the search, the design's name, the project's name. Back in the gallery, the
+  // card the preview was opened from, where it was.
+  useLayoutEffect(() => {
+    if (stage) return;
+    const body = formRef.current?.closest<HTMLElement>('.modal-body');
+    if (view === 'gallery') {
+      const back = returnTo.current;
+      returnTo.current = null;
+      if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
+      const card = back ? formRef.current?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
+      (card ?? searchRef.current)?.focus({ preventScroll: !!card && back?.scroll !== null });
+      // A design picked another way had no place in the gallery to go back to: its card is brought into view instead.
+      if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (body) body.scrollTop = 0;
+    (view === 'preview' ? headingRef : nameRef).current?.focus();
+  }, [view, stage]);
   // Back on the form with a problem: the fields it talks about are in view, and focus is on what fixes it: Choose…
   // when only another folder answers it (as Duplicate project does), the name otherwise.
   useEffect(() => {
     if (!problem) return;
+    if (problem.about === 'location' || problem.about === 'name') setOptionsOpen(true);
+    if (view !== 'name') return;
     nameRef.current?.closest('.modal-body')?.scrollTo({ top: 0 });
-    (problem.about === 'location' ? chooseRef : nameRef).current?.focus();
-  }, [problem]);
+    requestAnimationFrame(() => (problem.about === 'location' ? chooseRef : nameRef).current?.focus());
+  }, [problem]); // eslint-disable-line react-hooks/exhaustive-deps
   // The folder main makes, worked out the same way, so the one shown is the one created.
   const slug = projectFolderName(name.trim());
 
@@ -1627,7 +1567,7 @@ function NewProjectForm({
   // Bumped each time a folder is chosen, the same one again included: what is there may have changed meanwhile.
   const [chosenAgain, setChosenAgain] = useState(0);
   useEffect(() => {
-    if (!name.trim() || !parent || progress) return;
+    if (!name.trim() || !parent || stage) return;
     let current = true;
     const timer = setTimeout(() => {
       Promise.resolve()
@@ -1641,36 +1581,91 @@ function NewProjectForm({
       current = false;
       clearTimeout(timer);
     };
-  }, [name, parent, source, target, progress, chosenAgain]);
+  }, [name, parent, source, target, stage, chosenAgain]);
   const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
   const shown = (problem?.about === 'name' && problem.target && problem.target !== target ? null : problem) ?? liveProblem;
+  // A problem with where the project goes opens Project options, where the folder is: it needs attention there. Opened
+  // for it, it stays open once the problem is answered, until it is closed.
+  const needsOptions = shown?.about === 'location' || (shown?.about === 'name' && shown.target === target);
+  const optionsShown = optionsOpen || needsOptions;
+  useEffect(() => {
+    if (needsOptions) setOptionsOpen(true);
+  }, [needsOptions]);
   // The author learns whether anything is downloaded before committing to it, by the button or by Enter, and is not
   // offered the same folder again once it was found taken.
   const canCreate =
     !!name.trim() &&
     !!parent &&
     tools !== null &&
+    !!picked &&
+    !!pickedNow &&
+    starterOk(pickedNow, picked.starter) &&
     !(shown?.about === 'name' && shown.target === target) &&
     !(shown === liveProblem && liveProblem?.about === 'location');
-  const idx = progress ? STEPS.findIndex((s) => s.id === progress.step) : -1;
+  const download = !!pickedTheme?.download && !findTheme(pickedTheme.id);
+  // The theme this attempt downloads first, named as Create was pressed: once installed it is no longer one to download.
+  const steps: Array<{ id: string; label: string }> = [
+    ...(fetching ? [{ id: 'theme', label: `Downloading the ${fetching} theme` }] : []),
+    ...STEPS
+  ];
+  const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
+  const detail = stage?.step === 'theme' ? installDetail(stage.install) : stage?.progress.detail;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
   const announce =
-    !progress || !inProgress
+    !stage || !inProgress
       ? problem?.about === 'canceled'
         ? problem.text
         : ''
       : cancelling && !lastStep
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
-          ? progress.message
-          : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
+          ? stage.step === 'project'
+            ? stage.progress.message
+            : ''
+          : `Step ${idx + 1} of ${steps.length}. ${steps[idx].label}.${stage.step === 'theme' && stage.install?.phase === 'downloading' ? '' : detail ? ` ${detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
       {announce}
     </div>
   );
+
+  const openDesign = (d: Design) => {
+    const body = formRef.current?.closest<HTMLElement>('.modal-body');
+    returnTo.current = { key: d.key, scroll: body?.scrollTop ?? 0 };
+    if (picked?.themeId !== d.theme.id) setVariation('');
+    setPicked({ themeId: d.theme.id, starter: d.kit.id });
+    setLost(false);
+    setView('preview');
+  };
+  const openStarter = (theme: DesignTheme | null, starter: 'blank' | 'showcase') => {
+    if (!theme) return;
+    returnTo.current = null;
+    if (picked?.themeId !== theme.id) setVariation('');
+    setPicked({ themeId: theme.id, starter });
+    setLost(false);
+    setView('preview');
+  };
+  const backToGallery = () => {
+    // The card the design was opened from, or, when it was picked another way, the search.
+    if (returnTo.current === null && picked) {
+      const key = designKey(picked.themeId, picked.starter);
+      if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
+    }
+    setView('gallery');
+  };
+  const installFromFile = async () => {
+    setInstalling(true);
+    try {
+      const r = await api.app.installTheme();
+      if (!r.ok && !('canceled' in r && r.canceled)) toast(r.message, 'error');
+    } catch (e) {
+      toast(`The theme could not be installed: ${errorText(e)}`, 'error');
+    } finally {
+      if (live.current) setInstalling(false);
+    }
+  };
 
   const create = async () => {
     if (attempt.current) return;
@@ -1681,36 +1676,79 @@ function NewProjectForm({
       nameRef.current?.focus();
       return;
     }
-    if (!canCreate) return;
+    if (!canCreate || !pickedNow || !picked) return;
+    const theme = pickedNow;
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     attempt.current = id;
     setProblem(null);
     setCancelling(false);
-    stepRef.current = 'files';
+    const first = theme.download && !findTheme(theme.id) ? 'theme' : 'files';
+    stepRef.current = first;
+    setFetching(first === 'theme' ? theme.name : null);
     setStepSince(Date.now());
-    setProgress({ step: 'files', message: 'Preparing project files…' });
-    perfMark('create.requested', { starter, sampleImages: images });
+    setStage(
+      first === 'theme'
+        ? { step: 'theme', install: null }
+        : { step: 'project', progress: { step: 'files', message: 'Preparing project files…' } }
+    );
+    perfMark('create.requested', { starter: picked.starter, sampleImages: images });
     // Nothing a closed project left is given back while this one is made and opened (lib/release-memory.ts).
     memoryRelease.forgone();
-    let r: { ok: boolean; message?: string; workspaceKey?: string };
-    try {
-      r = await api.projects.create({
-        name: name.trim(),
-        parentDir: parent,
-        starter,
-        sampleImages: images,
-        themeId: theme.id,
-        ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}),
-        ...(redesign ? { redesign: true } : {}),
-        ...(source ? { source } : {}),
-        ...(wordpress ? { wordpressStart: wordpress.path } : {}),
-        attempt: id
-      });
-    } catch (e) {
-      r = { ok: false, message: `The project could not be created: ${errorText(e)}` };
-    } finally {
-      attempt.current = null;
-    }
+    const variationNow = theme.variations.some((v) => v.id === variation) ? variation : '';
+    const flow = createFromCatalogue(
+      api,
+      {
+        theme: theme.choice,
+        project: {
+          name: name.trim(),
+          parentDir: parent,
+          starter: picked.starter,
+          sampleImages: images,
+          ...(variationNow && picked.starter !== 'showcase' ? { variation: variationNow } : {}),
+          ...(source ? { source } : {}),
+          ...(wordpress ? { wordpressStart: wordpress.path } : {})
+        },
+        ...(redesign && opening ? { redesign: { opening } } : {})
+      },
+      {
+        id,
+        // The theme is in and the project is asked for: its first step is under way, as when nothing was downloaded,
+        // even while main asks first about leaving the open project. Cancel and a closed dialog now reach the project.
+        onProjectStart: () => {
+          if (!live.current || attempt.current !== id || stepRef.current !== 'theme') return;
+          stepRef.current = 'files';
+          setStepSince(Date.now());
+          setStage({ step: 'project', progress: { step: 'files', message: 'Preparing project files…' } });
+        },
+        onStep: (s) => {
+          if (!live.current || attempt.current !== id) return;
+          const step = s.step === 'theme' ? 'theme' : s.progress.step;
+          // Each step is timed from when it began, so a long one shows it is still going.
+          if (stepRef.current !== step) {
+            stepRef.current = step;
+            setStepSince(Date.now());
+          }
+          if (s.step === 'theme') return setStage({ step: 'theme', install: s.progress });
+          // The last line written for people stays up while the install runs.
+          const p = s.progress;
+          setStage((prev) => ({
+            step: 'project',
+            progress: {
+              ...p,
+              detail: isPlainDetail(p.detail)
+                ? p.detail
+                : prev?.step === 'project' && prev.progress.step === p.step
+                  ? prev.progress.detail
+                  : undefined
+            }
+          }));
+        }
+      }
+    );
+    run.current = flow;
+    const r = await flow.done;
+    attempt.current = null;
+    run.current = null;
     // Made from a WordPress site (#3698): the project it made opens on its review, whether or not this dialog is still here.
     // Only remembered here; the editor reads it and shows the review (lib/wordpress-start.ts), so Welcome never loads Import.
     if (r.ok && wordpress && r.workspaceKey) importOnceOpen(wordpress.path, r.workspaceKey);
@@ -1726,25 +1764,34 @@ function NewProjectForm({
     // The project behind the dialog, if any, is still open and takes input again.
     endEditingHold();
     // The author chose to keep editing it: the dialog makes way.
-    if (!r.message) return onClose();
-    // Anything else is explained here, with the form as it was, to fix and try again.
-    setProblem({ ...problemOf(r.message), target });
-    setProgress(null);
+    if (r.step === 'project' && r.message === undefined) return onClose();
+    // Anything else is explained here, with the form as it was, to fix and try again. A theme installed on the way stays.
+    const kept = r.step === 'project' && r.installed ? ` The ${r.installed.name} theme stays installed.` : '';
+    const told: Problem =
+      r.step === 'theme'
+        ? r.canceled
+          ? { about: 'canceled', text: 'Setup was canceled. The theme wasn’t installed.' }
+          : { about: 'other', text: r.message }
+        : { ...problemOf(r.message ?? ''), target };
+    setProblem({ ...told, text: told.text + kept });
+    setStage(null);
+    setFetching(null);
   };
 
-  if (progress && progress.step !== 'error') {
+  if (stage && inProgress) {
     const cancel = () => {
       if (!canCancel) return;
       keepFocusInDialog(cancelRef.current);
       setCancelling(true);
       // Setup goes on when the request to stop it fails: said so, with Cancel back under focus to try again.
-      void api.projects.cancelCreate().catch(() => {
+      void (run.current?.cancel() ?? Promise.resolve()).catch(() => {
         if (!live.current) return;
         setCancelling(false);
         toast('Setup could not be canceled, and is still running. Try Cancel again.', 'error');
         requestAnimationFrame(() => cancelRef.current?.focus());
       });
     };
+    const bytes = stage.step === 'theme' && stage.install?.phase === 'downloading' && stage.install.total > 0 ? stage.install : null;
     return (
       <Modal
         title={`Creating ${name.trim()}`}
@@ -1775,11 +1822,18 @@ function NewProjectForm({
       >
         {status}
         <div className={`setup${cancelling && !lastStep ? ' stopping' : ''}`}>
-          <StarterPicture starter={starter} siteName={name} themeId={theme.id} variation={shownVariation} />
+          {pickedTheme ? (
+            <DesignPicture
+              theme={pickedTheme}
+              starter={starter}
+              variation={chosenVariation || pickedKit?.variation || undefined}
+              draw={(themeId, s, v) => <StarterPicture starter={s} siteName={name} themeId={themeId} variation={v} />}
+            />
+          ) : null}
           <div className="setup-main">
             <ol id="setup-steps" className="progress-steps">
-              {STEPS.map((s, i) => {
-                const done = i < idx || progress.step === 'done';
+              {steps.map((s, i) => {
+                const done = i < idx || (stage.step === 'project' && stage.progress.step === 'done');
                 const active = i === idx;
                 return (
                   <li
@@ -1806,10 +1860,20 @@ function NewProjectForm({
                       </span>
                     )}
                     {active && cancelling && !lastStep ? (
-                      <span className="progress-detail">Removing what setup made so far…</span>
-                    ) : active && progress.detail ? (
-                      <span className="progress-detail">{progress.detail}</span>
+                      <span className="progress-detail">
+                        {stage.step === 'theme' ? 'Stopping the download…' : 'Removing what setup made so far…'}
+                      </span>
+                    ) : active && detail ? (
+                      <span className="progress-detail">{detail}</span>
                     ) : null}
+                    {active && bytes && !cancelling && (
+                      <progress
+                        className="np-download"
+                        max={bytes.total}
+                        value={bytes.received}
+                        aria-label={`Downloading the ${fetching ?? ''} theme`}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -1824,15 +1888,142 @@ function NewProjectForm({
     );
   }
 
+  const title = redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project';
+  const startsFrom = (
+    <>
+      {wordpress && (
+        <p className="np-wordpress" data-testid="new-project-wordpress">
+          <Import aria-hidden="true" />
+          <span>
+            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is
+            imported.
+          </span>
+        </p>
+      )}
+      {website && (
+        <p className="np-wordpress" data-testid="new-project-website">
+          <Globe aria-hidden="true" />
+          <span>
+            Starts from the folder <b>{website.folder}</b>. Once the project is made, its pages are shown for review before anything is
+            imported. The folder isn’t changed.
+          </span>
+        </p>
+      )}
+    </>
+  );
+
+  if (view === 'gallery' || !pickedTheme || !picked) {
+    const blankFrom = blankTheme(themes, redesign ? openTheme : undefined);
+    const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
+    return (
+      <Modal
+        title={title}
+        subtitle="Step 1 of 2: Choose a design"
+        icon={<LayoutTemplate />}
+        onClose={onClose}
+        footer={
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+        }
+      >
+        {status}
+        {startsFrom}
+        <div className="new-project-form" data-step="gallery" ref={formRef}>
+          {lost && (
+            <div className="scope-note info" role="status">
+              <Info aria-hidden="true" />
+              <span>The design you chose is no longer available. Choose another.</span>
+            </div>
+          )}
+          <DesignGallery
+            designs={designs}
+            found={found}
+            types={types}
+            type={type}
+            onType={setType}
+            query={query}
+            onQuery={setQuery}
+            notice={offered?.notice ?? null}
+            onRetry={retry}
+            onInstallFile={() => void installFromFile()}
+            installing={installing}
+            onOpen={openDesign}
+            onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
+            onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
+            draw={drawStarter}
+            searchRef={searchRef}
+          />
+        </div>
+      </Modal>
+    );
+  }
+
+  if (view === 'preview') {
+    // A blank site, or a development run's showcase, can be made from any theme that can make it: chosen in its preview.
+    const starterThemes =
+      picked.starter === 'blank' ? themes.filter((t) => t.blank) : picked.starter === 'showcase' ? themes.filter((t) => t.showcase) : [];
+    const generic = picked.starter;
+    return (
+      <Modal
+        title={title}
+        subtitle="Step 1 of 2: Choose a design"
+        icon={<LayoutTemplate />}
+        onClose={onClose}
+        footer={
+          <>
+            <button className="btn" onClick={backToGallery}>
+              Back to designs
+            </button>
+            <button className="btn btn-primary" disabled={!starterOk(pickedNow, picked.starter)} onClick={() => setView('name')}>
+              Use this design
+            </button>
+          </>
+        }
+      >
+        {status}
+        {startsFrom}
+        <div className="new-project-form" data-step="preview" ref={formRef}>
+          <DesignPreview
+            theme={pickedTheme}
+            starter={picked.starter}
+            variation={chosenVariation}
+            onVariation={setVariation}
+            onStarter={(s) => setPicked({ themeId: pickedTheme.id, starter: s })}
+            starterThemes={starterThemes}
+            onTheme={(themeId) => {
+              // A variation belongs to the theme that offers it; the new theme starts on its own default.
+              setVariation('');
+              setPicked({ themeId, starter: generic });
+            }}
+            draw={drawStarter}
+            headingRef={headingRef}
+          />
+        </div>
+      </Modal>
+    );
+  }
+
   const onName = shown?.about === 'name';
   const onLocation = shown?.about === 'name' || shown?.about === 'location';
   // What happens offline is in view from the moment the check says setup downloads, before anything is typed (#905).
   // It is the status's second line, in room the footer always keeps, so the dialog never grows as the check settles.
   const showToolsNote = tools === 'download' || tools === 'unknown';
-  const oneTheme = themes.length <= 1;
+  const optionsId = 'new-project-options';
+  const error = shown && (
+    <div
+      id="new-project-error"
+      className={`scope-note ${shown.about === 'canceled' ? 'info' : 'danger'}`}
+      role={shown.about === 'canceled' ? undefined : 'alert'}
+    >
+      {shown.about === 'canceled' ? <Info aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+      <span>{shown.text}</span>
+    </div>
+  );
   return (
     <Modal
-      title={redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : website ? NEW_FROM_WEBSITE : 'New project'}
+      title={title}
+      subtitle="Step 2 of 2: Name your site"
       icon={<LayoutTemplate />}
       onClose={onClose}
       footer={
@@ -1862,8 +2053,8 @@ function NewProjectForm({
               )}
             </span>
           </span>
-          <button className="btn" onClick={onClose}>
-            Cancel
+          <button className="btn" onClick={() => setView('preview')}>
+            Back
           </button>
           <button className="btn btn-primary" disabled={!canCreate} aria-describedby="new-project-tools" onClick={() => void create()}>
             Create project
@@ -1872,33 +2063,22 @@ function NewProjectForm({
       }
     >
       {status}
-      {wordpress && (
-        <p className="np-wordpress" data-testid="new-project-wordpress">
-          <Import aria-hidden="true" />
-          <span>
-            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is
-            imported.
-          </span>
-        </p>
-      )}
-      {website && (
-        <p className="np-wordpress" data-testid="new-project-website">
-          <Globe aria-hidden="true" />
-          <span>
-            Starts from the folder <b>{website.folder}</b>. Once the project is made, its pages are shown for review before anything is
-            imported. The folder isn’t changed.
-          </span>
-        </p>
-      )}
-      <div className="new-project-form" ref={watchPath}>
-        <div className="np-identity">
-          <Field label="Project name" controlId="new-project-name">
+      {startsFrom}
+      <div className="new-project-form" data-step="name" ref={formRef}>
+        <DesignSummary
+          theme={pickedTheme}
+          starter={picked.starter}
+          variation={chosenVariation}
+          draw={drawStarter}
+          onChange={backToGallery}
+        />
+        <div className="np-naming">
+          <Field label="Project name" controlId="new-project-name" hint="Saved on this computer. You can change it at any time.">
             <input
               ref={nameRef}
               id="new-project-name"
               className="input"
               maxLength={MAX_COPY_NAME}
-              autoFocus
               placeholder="For example, Harbor Lane Studio"
               value={name}
               aria-invalid={onName || shown?.text === EMPTY_NAME ? true : undefined}
@@ -1908,217 +2088,82 @@ function NewProjectForm({
                 // A clash with a folder of that name follows the destination; a problem with the chosen folder stays.
                 if (problem?.about === 'canceled' || (problem?.text === EMPTY_NAME && e.target.value.trim())) setProblem(null);
               }}
-              // Only a fresh press: Enter held through a cancel that hands focus back here must not start again.
-              onKeyDown={(e) => e.key === 'Enter' && !e.repeat && !isImeComposing(e) && void create()}
-            />
-          </Field>
-          <div className="field">
-            <div className="field-label" id="new-project-path-label">
-              Project folder
-            </div>
-            <div className="np-path-row">
-              <PathReadout
-                id="new-project-path"
-                path={target}
-                pending={name.trim() ? undefined : 'your-site'}
-                className={onLocation ? 'invalid' : ''}
-              />
-              <button
-                ref={chooseRef}
-                className="btn"
-                // Focus lands here after a folder failure: its ring shows even when Create was pressed by pointer.
-                data-autofocus={shown?.about === 'location' ? '' : undefined}
-                aria-describedby={
-                  onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'
-                }
-                onClick={() =>
-                  void (async () => {
-                    const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
-                    if (d) {
-                      chosenParent.current = true;
-                      setParent(d);
-                      setChecked(null);
-                      setChosenAgain((n) => n + 1);
-                      if (problem && problem.about !== 'other') setProblem(null);
-                    }
-                  })()
-                }
-              >
-                Choose…
-              </button>
-            </div>
-          </div>
-          {shown && (
-            <div
-              id="new-project-error"
-              className={`scope-note ${shown.about === 'canceled' ? 'info' : 'danger'}`}
-              role={shown.about === 'canceled' ? undefined : 'alert'}
-            >
-              {shown.about === 'canceled' ? <Info aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
-              <span>{shown.text}</span>
-            </div>
-          )}
-        </div>
-        <div className="np-start">
-          {/* The theme heads the choice it changes, and the previews below are drawn in it. With one theme there is
-              nothing to choose, so it is said quietly beside the choice rather than drawn as a setting. */}
-          {!oneTheme && (
-            <div className="np-theme">
-              <div className="field-label" id="new-project-theme-label">
-                Theme
-              </div>
-              <ThemeSwitcher
-                themes={themes}
-                value={theme.id}
-                onChange={(id) => {
-                  setThemeId(id);
-                  // A variation belongs to the theme that offers it; the new theme starts on its own default.
-                  setVariation('');
-                }}
-              />
-              <p className="np-theme-about" id="new-project-theme-about">
-                {theme.description} <span className="np-theme-later">{themeLater(theme)}</span>
-              </p>
-            </div>
-          )}
-          <div className="np-start-head">
-            <div className="field-label" id="new-project-starter-label">
-              Start from
-            </div>
-            {oneTheme && (
-              <p className="np-theme-note" id="new-project-theme-about">
-                <span className="np-theme-name">{theme.name} theme.</span> {theme.description}
-              </p>
-            )}
-            {/* Outside the radio group, so each card stays one control: it previews the kit chosen there. */}
-            {inspectable && (
-              <button type="button" className="link-btn np-preview-kit" aria-haspopup="dialog" onClick={() => setInspecting(true)}>
-                Preview {inspectable.kit.name} pages
-              </button>
-            )}
-          </div>
-          {inspecting && inspectable && (
-            <KitCoverDialog
-              name={inspectable.kit.name}
-              subtitle={`A site kit of the ${theme.name} theme`}
-              pages={inspectable.pages}
-              variation={installedVariation(theme, shownVariation, inspectable.kit.variation)}
-              onClose={() => setInspecting(false)}
-            />
-          )}
-          <div
-            className="starter-grid"
-            role="radiogroup"
-            aria-labelledby="new-project-starter-label"
-            aria-describedby={oneTheme ? 'new-project-theme-about' : undefined}
-            onKeyDown={(e) => {
-              // Enter creates from a starter as from the name, as a form's radio buttons submit it.
-              if (e.key === 'Enter' && !e.repeat) {
+              // Only a fresh press: Enter held through a cancel that hands focus back here must not start again. Its
+              // keypress is held back too: focus moves to Cancel as setup starts, and must not press it.
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.repeat || isImeComposing(e)) return;
                 e.preventDefault();
                 void create();
-                return;
-              }
-              if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-              e.preventDefault();
-              const group = e.currentTarget;
-              const step = rowStep(e.key, group) || (e.key === 'ArrowUp' ? -1 : 1);
-              const at = STARTERS.findIndex((s) => s.id === starter);
-              setStarter(STARTERS[(at + step + STARTERS.length) % STARTERS.length].id);
-              requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
-            }}
-          >
-            {STARTERS.map((s) => {
-              const on = starter === s.id;
-              return (
-                <button
-                  key={s.id}
-                  className="starter-card"
-                  role="radio"
-                  aria-checked={on}
-                  aria-labelledby={`starter-${s.id}-name`}
-                  aria-describedby={`starter-${s.id}-blurb`}
-                  tabIndex={on ? 0 : -1}
-                  onClick={() => setStarter(s.id)}
-                >
-                  <StarterPicture starter={s.id} siteName={name} themeId={theme.id} variation={shownFor(s.id)} />
-                  <span className="copy">
-                    <span className="title-row">
-                      <span className="mark" aria-hidden="true">
-                        {on && <Check />}
-                      </span>
-                      <strong id={`starter-${s.id}-name`}>{s.name}</strong>
-                    </span>
-                    <span className="blurb" id={`starter-${s.id}-blurb`}>
-                      {s.blurb}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {/* The same height for either starter, so choosing one never moves the buttons under the pointer. */}
-          <div className="np-option">
-            {(theme.styleVariations?.length ?? 0) > 0 && starter !== 'showcase' && (
-              <div
-                className="np-variation"
-                role="radiogroup"
-                aria-label="Style"
-                onKeyDown={(e) => {
-                  const ids = ['', ...theme.styleVariations!.map((v) => v.id)];
-                  const step = rowStep(e.key, e.currentTarget) || (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0);
-                  if (!step) return;
-                  e.preventDefault();
-                  const next = ids[(ids.indexOf(chosenVariation) + step + ids.length) % ids.length];
-                  setVariation(next);
-                  const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
-                  radios[ids.indexOf(next)]?.focus();
-                }}
-              >
-                <span className="field-label">Style</span>
-                {[
-                  {
-                    id: '',
-                    name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default`
-                  },
-                  ...theme.styleVariations!
-                ].map((v) => {
-                  const own =
-                    v.id === ''
-                      ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation)
-                      : (v as StyleVariation);
-                  const on = chosenVariation === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      tabIndex={on ? 0 : -1}
-                      className="np-style"
-                      data-on={on ? '' : undefined}
-                      onClick={() => setVariation(v.id)}
-                    >
-                      <span className="np-swatches" aria-hidden="true">
-                        {variationSwatches(theme.tokens, own).map((c, k) => (
-                          <i key={k} style={{ background: c }} />
-                        ))}
-                      </span>
-                      {v.name}
-                    </button>
-                  );
-                })}
+              }}
+            />
+          </Field>
+          {shown && shown.about !== 'location' && error}
+          {download && (
+            <p className="np-download-note">
+              <CloudDownload aria-hidden="true" />
+              <span>Creating your site first downloads the {pickedTheme.name} theme.</span>
+            </p>
+          )}
+          <div className="np-options">
+            <button
+              type="button"
+              className="disclosure-trigger"
+              aria-expanded={optionsShown}
+              aria-controls={optionsId}
+              onClick={() => setOptionsOpen(needsOptions || !optionsShown)}
+            >
+              <DisclosureMark />
+              Project options
+            </button>
+            <div id={optionsId} className="np-options-body" hidden={!optionsShown}>
+              <div className="field">
+                <div className="field-label" id="new-project-path-label">
+                  Project folder
+                </div>
+                <div className="np-path-row">
+                  <PathReadout
+                    id="new-project-path"
+                    path={target}
+                    pending={name.trim() ? undefined : 'your-site'}
+                    className={onLocation ? 'invalid' : ''}
+                  />
+                  <button
+                    ref={chooseRef}
+                    className="btn"
+                    // Focus lands here after a folder failure: its ring shows even when Create was pressed by pointer.
+                    data-autofocus={shown?.about === 'location' ? '' : undefined}
+                    aria-describedby={
+                      onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'
+                    }
+                    onClick={() =>
+                      void (async () => {
+                        const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
+                        if (d) {
+                          chosenParent.current = true;
+                          setParent(d);
+                          setChecked(null);
+                          setChosenAgain((n) => n + 1);
+                          if (problem && problem.about !== 'other') setProblem(null);
+                        }
+                      })()
+                    }
+                  >
+                    Choose…
+                  </button>
+                </div>
               </div>
-            )}
-            {starterTakesSamples(starter, theme.id) ? (
-              <SwitchRow
-                checked={images}
-                onChange={setImages}
-                label="Include sample images"
-                hint="Adds photos to the empty spaces when your site is created."
-              />
-            ) : (
-              <p className="np-option-note">This starting point has no sample images to include.</p>
-            )}
+              {shown?.about === 'location' && error}
+              {takesSamples ? (
+                <SwitchRow
+                  checked={images}
+                  onChange={setImages}
+                  label="Include sample images"
+                  hint="Adds photos to the empty spaces when your site is created."
+                />
+              ) : (
+                <p className="np-option-note">This design has no sample images to include.</p>
+              )}
+            </div>
           </div>
         </div>
       </div>

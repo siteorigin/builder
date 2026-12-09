@@ -5,7 +5,7 @@
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/new-project.mjs
 //
 // Drives the real (built) app and writes `{state}--{theme}.png`. It shows New project as a packaged build offers it
-// (the development-only Component showcase left out); `new-dev-starters` shows a development run's third starter. The main process's own IPC handlers are swapped for
+// (the development-only Component showcase left out); `new-dev-starters` shows a development run's showcase beside the search. The main process's own IPC handlers are swapped for
 // fixtures, so a state that normally lasts a moment (a step of setup, a project opening) holds still with realistic
 // names and paths. Every capture checks its state on screen after it settles and throws rather than writing a wrong
 // image. Reduced motion is emulated so spinners and dialog entrances cannot blur a frame. Dialog states are cropped
@@ -150,25 +150,30 @@ async function shot(state, check, { themes = BOTH, text = null, full = false, re
   await setTheme('light');
 }
 
-const openNew = async (starters = 2) => {
+const openNew = async () => {
   await win.locator('.welcome-action', { hasText: 'New project' }).click();
-  await win.waitForSelector('.starter-grid');
-  await win.waitForFunction((n) => document.querySelectorAll('.starter-card').length === n, starters);
+  await win.waitForSelector('.design-grid');
   await pause(200);
 };
-/** The form's layout, logged with each window size so the previews' height budget can be read off a run. */
+/** A design opened from the gallery, then used: the second step, Name your site (#4988). */
+const useDesign = async (name = 'Business') => {
+  await win.locator('.design-grid').getByRole('button', { name, exact: true }).click();
+  await win.getByRole('button', { name: 'Use this design' }).click();
+  await win.waitForSelector('#new-project-name');
+  await pause(150);
+};
+const openOptions = async () => {
+  const options = win.getByRole('button', { name: 'Project options' });
+  if ((await options.getAttribute('aria-expanded')) !== 'true') await options.click();
+  await pause(100);
+};
+/** The dialog's layout, logged with each window size. */
 const metrics = (label) =>
   win
     .evaluate(() => {
       const b = document.querySelector('.modal-body');
-      const art = document.querySelector('.new-project-form .starter-art');
       const m = document.querySelector('.modal');
-      return {
-        over: b.scrollHeight - b.clientHeight,
-        art: Math.round(art.getBoundingClientRect().height),
-        modal: Math.round(m.getBoundingClientRect().height),
-        vh: innerHeight
-      };
+      return { over: b.scrollHeight - b.clientHeight, modal: Math.round(m.getBoundingClientRect().height), vh: innerHeight };
     })
     .then((m) => console.log('metrics', label, JSON.stringify(m)));
 const nameIt = (name = 'Harbour Lane Studio') => win.fill('#new-project-name', name);
@@ -182,15 +187,37 @@ const step = async (s, message, detail) => {
   await pause(150);
 };
 // Starter artwork still loading its theme thumbnails.
-const ART = '.starter-grid [data-loading]';
+const ART = '.new-project-form [data-loading]';
+const sideways = () => win.locator('.modal-body').evaluate((b) => b.scrollWidth - b.clientWidth);
 
-// ---- New project ----
+// ---- New project: Choose a design ----
 await fresh({ recents: RECENTS });
 await openNew();
-await shot('new-default', '.starter-grid', { full: true, ready: ART });
+await shot('new-default', '.design-grid', { full: true, ready: ART });
 
+// A design opened from the gallery: its pages, what it includes, its theme's other starting points and its styles.
+await win.locator('.design-grid').getByRole('button', { name: 'Business', exact: true }).click();
+await win.waitForSelector('.np-preview');
+await shot('new-preview', '.np-preview', { themes: BOTH, ready: ART });
+
+// The blank site, opened from beside the search.
+await win.getByRole('button', { name: 'Back to designs' }).click();
+await win.getByRole('button', { name: 'Start from a blank site' }).click();
+await shot('new-blank', '.np-preview', { themes: LIGHT, text: 'Blank site', ready: ART });
+
+// A development run offers the Component showcase apart from the gallery.
+await fresh({ recents: RECENTS, dev: true });
+await openNew();
+await shot('new-dev-starters', '.np-gallery-head', { themes: LIGHT, text: 'Component showcase', ready: ART });
+
+// ---- New project: Name your site ----
+await fresh({ recents: RECENTS });
+await openNew();
+await useDesign();
 await nameIt();
-await shot('new-filled', '.starter-grid', { ready: ART });
+await shot('new-filled', '#new-project-name', { ready: ART });
+await openOptions();
+await shot('new-options', '#new-project-options', { themes: LIGHT, ready: ART });
 // Where Create sits with an ordinary name: a name long enough to wrap the folder must not move it.
 const createAt = () =>
   win
@@ -199,28 +226,8 @@ const createAt = () =>
     .then((b) => Math.round(b.y));
 const createY = await createAt();
 
-// Blank site chosen from the keyboard, so the radio's focus shows.
-await win.locator('.starter-card[aria-checked="true"]').focus();
-await win.keyboard.press('ArrowRight');
-await pause(150);
-await shot('new-blank', '.starter-card[aria-checked="true"]:focus-visible', { themes: LIGHT, text: 'Blank' });
-
-// A development run offers the Component showcase as a third starter.
-await fresh({ recents: RECENTS, dev: true });
-await openNew(3);
-await nameIt();
-await shot('new-dev-starters', '.starter-grid', { themes: LIGHT, text: 'Component showcase', ready: ART });
-
-// The theme the dialog offers (Foundation is the only one that ships), judged from the previews and the line about it.
-await fresh({ recents: RECENTS });
-await openNew();
-await nameIt();
-for (const id of ['foundation']) {
-  await pause(200);
-  await shot(`new-theme-${id}`, `.starter-art[data-theme="${id}"]`, { themes: BOTH, ready: ART });
-}
-
-// Shorter windows, where the previews have the least room, down to the window's minimum size.
+// Shorter windows, down to the window's minimum size: the gallery wraps and scrolls down, never sideways, and the
+// naming step fits without scrolling.
 for (const [label, width, height] of [
   ['wide', 1440, 900],
   ['short', 1280, 800],
@@ -229,24 +236,28 @@ for (const [label, width, height] of [
 ]) {
   await fresh({ recents: RECENTS }, { width, height });
   await openNew();
+  await shot(`new-${label}`, '.design-grid', { themes: LIGHT, full: true, ready: ART });
+  if ((await sideways()) > 1) throw new Error(`the gallery scrolls sideways in a ${width}x${height} window`);
+  await useDesign();
   await nameIt();
-  await pause(200);
-  await shot(`new-${label}`, '.starter-art[data-theme="foundation"]', { themes: LIGHT, full: true, ready: ART });
+  await openOptions();
   await metrics(`${width}x${height}`);
-  // The previews take the room the window can spare, never more: the ordinary form fits without scrolling.
   const over = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
-  if (over > 1) throw new Error(`the form scrolls in a ${width}x${height} window (${over}px over)`);
+  if (over > 1) throw new Error(`the naming step scrolls in a ${width}x${height} window (${over}px over)`);
 }
 
 // A long name: the destination folder and everything that repeats the name.
 await fresh({ recents: RECENTS });
 await openNew();
+await useDesign();
 await nameIt(LONG_NAME);
-await shot('new-long-name', '.starter-grid', { themes: LIGHT, ready: ART });
+await openOptions();
+await shot('new-long-name', '#new-project-options', { themes: LIGHT, ready: ART });
 if ((await createAt()) !== createY) throw new Error(`Create moved when the folder wrapped (${createY} → ${await createAt()})`);
 
 await fresh({ recents: RECENTS, tools: 'download' });
 await openNew();
+await useDesign();
 await nameIt();
 await shot('new-download', '#new-project-tools-note', { ready: ART });
 await metrics('download 1440x900');
@@ -263,11 +274,13 @@ await metrics('download 1440x900');
 
 await fresh({ recents: RECENTS, tools: 'hold' });
 await openNew();
+await useDesign();
 await nameIt();
 await shot('new-checking', '[data-tools="checking"]', { themes: LIGHT });
 
 await fresh({ recents: RECENTS, create: { ok: false, message: CREATE_ERROR } });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await pause(250);
@@ -275,17 +288,21 @@ await shot('new-error', '.modal [role="alert"]', { text: 'already exists', ready
 if (await win.getByRole('button', { name: /^Create/ }).isEnabled())
   throw new Error('Create is offered again for a folder already found taken');
 
-// A failure about the chosen location: the form comes back with the reason beside the folder.
+// A failure about the chosen location: Project options opens with the reason beside the folder.
 await fresh({ recents: RECENTS, tools: 'download', create: { ok: false, message: NO_PERMISSION } });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await pause(250);
 await shot('new-setup-failed', '.modal [role="alert"]', { themes: LIGHT, text: 'permission' });
+if ((await win.getByRole('button', { name: 'Project options' }).getAttribute('aria-expanded')) !== 'true')
+  throw new Error('Project options stayed closed for a problem with the folder');
 
 // Setup canceled: main answers with its own "Cancelled." and the form comes back, which is no failure.
 await fresh({ recents: RECENTS, create: { ok: false, message: 'Canceled.' } });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await pause(250);
@@ -294,7 +311,8 @@ await shot('new-canceled', '#new-project-error', { themes: LIGHT, text: 'cancele
 // The tallest form in the smallest window: the longest failure message, with setup needing a download.
 await fresh({ recents: RECENTS, tools: 'download', create: { ok: false, message: NO_PERMISSION } }, SMALLEST);
 await openNew();
-await nameIt();
+await useDesign();
+await nameIt(LONG_NAME);
 await create();
 await pause(250);
 await shot('new-smallest', '.modal [role="alert"]', { themes: LIGHT, full: true });
@@ -304,28 +322,10 @@ if (!(await win.locator('#new-project-tools-note').isVisible())) throw new Error
 const overflow = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
 if (overflow > 1) throw new Error(`the tallest form scrolls in the smallest window (${overflow}px over)`);
 
-// A long name wraps its folder onto a second line, which the previews give back: the form still fits, ordinary or
-// with a failure and the offline note.
-for (const [label, viewport, fixture] of [
-  ['new-long-short', { width: 1280, height: 800 }, {}],
-  ['new-long-smallest', SMALLEST, { tools: 'download', create: { ok: false, message: NO_PERMISSION } }]
-]) {
-  await fresh({ recents: RECENTS, ...fixture }, viewport);
-  await openNew();
-  await nameIt(LONG_NAME);
-  if (fixture.create) {
-    await create();
-    await pause(250);
-  }
-  await shot(label, '.starter-grid', { themes: LIGHT, full: true, ready: ART });
-  await metrics(label);
-  const over = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
-  if (over > 1) throw new Error(`${label}: the form scrolls with a wrapped folder (${over}px over)`);
-}
-
 // ---- Setup progress ----
 await fresh({ recents: RECENTS });
 await openNew();
+await useDesign();
 await nameIt();
 await create();
 await win.waitForSelector('.progress-steps');
@@ -337,6 +337,7 @@ await shot('progress-cancelling', '.modal', { themes: LIGHT, text: 'Canceling' }
 
 await fresh({ recents: RECENTS });
 await openNew();
+await useDesign();
 await nameIt(LONG_NAME);
 await create();
 await win.waitForSelector('.progress-steps');

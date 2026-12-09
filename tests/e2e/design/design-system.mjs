@@ -188,7 +188,7 @@ await win.evaluate(() => document.getElementById('ds-specimen').remove());
 // ---- Welcome, and the dialogs it opens ----
 await shot('welcome', '.welcome', { clip: null });
 await win.locator('.welcome button', { hasText: 'New project' }).first().click();
-await win.locator('.modal').waitFor();
+await win.locator('.modal .design-grid').waitFor();
 await shot('new-project', '.modal');
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });

@@ -40,6 +40,9 @@ await win
   .first()
   .click();
 await win.waitForSelector('.modal');
+// The design first (#4988), then its name.
+await win.getByRole('button', { name: 'Business', exact: true }).click();
+await win.getByRole('button', { name: 'Use this design' }).click();
 await win.fill('input[placeholder^="For example"]', 'Harbour Lane Studio');
 await win.screenshot({ path: join(OUT, '02-new-project.png') });
 // The folder picker is a native dialog; create through the same IPC call the dialog uses.

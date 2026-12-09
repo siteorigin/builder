@@ -165,8 +165,10 @@ try {
     .click();
   const newProject = page().getByRole('dialog', { name: 'New project' });
   await newProject.waitFor();
+  await newProject.getByRole('button', { name: 'Start from a blank site' }).click();
+  await newProject.getByRole('button', { name: 'Use this design' }).click();
   await newProject.getByLabel('Project name').fill('Harbour Bakery');
-  await newProject.getByRole('radio', { name: 'Blank site' }).click();
+  await newProject.getByRole('button', { name: 'Project options' }).click();
   await newProject.getByRole('button', { name: 'Choose…' }).click();
   const chosenFolder = await nextChooser(mark);
   assert.deepEqual(

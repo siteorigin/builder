@@ -129,7 +129,8 @@ try {
   assert.equal(notYet.details.phase, 'ui.waitFor');
   assert.equal(notYet.details.sessionState, 'ready');
   assert.ok(notYet.details.checks >= 2, `it looked more than once (${notYet.details.checks})`);
-  const field = (await ok('ui_locate', { role: 'textbox', name: 'Project name', within: dialog.ref })).node;
+  // The dialog opens on its gallery's search (#4988): a field to fill and read back like any other.
+  const field = (await ok('ui_locate', { role: 'searchbox', name: 'Search designs', within: dialog.ref })).node;
   await ok('ui_fill', { target: { ref: field.ref }, text: 'MCP smoke' });
   assert.equal((await ok('ui_locate', { ref: field.ref })).node.value, 'MCP smoke', 'the field holds what was filled');
 
@@ -156,6 +157,9 @@ try {
   await refused('evidence_read', { id: '9999-editor' }, 'BAD_REQUEST');
 
   step('cancel with Escape: Welcome again, nothing made');
+  // The first Escape empties the search that has words in it; the next closes the dialog.
+  await ok('ui_press', { key: 'Escape' });
+  assert.equal((await ok('ui_locate', { ref: field.ref })).node.value, '', 'Escape emptied the search first');
   await ok('ui_press', { key: 'Escape' });
   assert.equal((await ok('ui_waitFor', { ref: dialog.ref, state: 'absent' })).state, 'absent');
   const back = await ok('ui_snapshot', { scope: 'editor', maxNodes: 20 });
@@ -170,10 +174,11 @@ try {
   assert.match(stale.details.hint, /observ|snapshot|locate/i, 'and says to look again');
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'New project', scope: 'editor' })).node.ref } });
   const again = (await ok('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor' })).node;
-  const fresh = (await ok('ui_locate', { role: 'textbox', name: 'Project name', within: again.ref })).node;
+  const fresh = (await ok('ui_locate', { role: 'searchbox', name: 'Search designs', within: again.ref })).node;
   assert.notEqual(fresh.ref, field.ref, 'the field in the reopened dialog has a ref of its own');
   await ok('ui_fill', { target: { ref: fresh.ref }, text: 'Recovered' });
   assert.equal((await ok('ui_locate', { ref: fresh.ref })).node.value, 'Recovered');
+  await ok('ui_press', { key: 'Escape' });
   await ok('ui_press', { key: 'Escape' });
   await ok('ui_waitFor', { role: 'dialog', name: 'New project', state: 'absent', scope: 'editor' });
 
