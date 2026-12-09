@@ -164,6 +164,7 @@ const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> 
     checkedAt: '2026-12-01T00:00:00.000Z',
     index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
     themes,
+    revoked: [],
     canCheck: false,
     ...state
   }) as ThemeCatalogueView;

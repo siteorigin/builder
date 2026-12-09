@@ -376,10 +376,13 @@ describe('checking the catalogue', () => {
     const view = await service.view();
     expect(view).toMatchObject({ state: 'expired', index: { sequence: 6 }, themes: [] });
     expect(view.state === 'expired' && view.reason).toMatch(/out of date: it expired at 2026-11-15 00:00 UTC/);
+    // Its revocations go to the editor all the same, with their reasons, so an installed release they name is flagged (#4997).
+    const withdrawn = [{ theme: 'aurora', version: '0.9.0', digest: digestOf('9'), reason: 'It broke forms.' }];
+    expect(view.revoked).toEqual(withdrawn);
     expect(store.record).toMatchObject({ seen: { sequence: 6, revoked: [digestOf('9')] } });
     // Saved, it is expired at the next launch too, and its history still holds the next index to it.
     const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record) });
-    expect(await next.service.view()).toMatchObject({ state: 'expired', index: { sequence: 6 } });
+    expect(await next.service.view()).toMatchObject({ state: 'expired', index: { sequence: 6 }, revoked: withdrawn });
   });
 
   it('expires the index shown when its time comes between checks', async () => {
@@ -452,7 +455,13 @@ describe('checking the catalogue', () => {
     const { net } = await publish(i);
     const { service } = catalogue({ fetch: net.fetch });
     await service.check();
-    expect((await service.view()).themes).toEqual([]);
+    const view = await service.view();
+    expect(view.themes).toEqual([]);
+    // What it withdrew is told to the editor, which flags an installed copy of it (#4997).
+    expect(view).toMatchObject({
+      state: 'fresh',
+      revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }]
+    });
   });
 
   it('finds a cover the catalogue offers now by its digest, and none once a newer index revokes its release or the index expires (#5062)', async () => {
@@ -779,7 +788,14 @@ describe('the schedule', () => {
     service.start();
     await service.check();
     // Nothing a picker's Try again could fetch either (#4991).
-    expect(await service.view()).toEqual({ state: 'unavailable', reason: 'None here.', index: null, themes: [], canCheck: false });
+    expect(await service.view()).toEqual({
+      state: 'unavailable',
+      reason: 'None here.',
+      index: null,
+      themes: [],
+      revoked: [],
+      canCheck: false
+    });
     expect(net.asked).toEqual([]);
     expect(timers).toEqual([]);
   });

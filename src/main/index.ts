@@ -72,7 +72,7 @@ import {
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
-import { installCatalogueRelease } from './packs/install-catalogue';
+import { installCatalogueRelease, updateTurn } from './packs/install-catalogue';
 import { installMissingTheme, missingThemeOffer } from './packs/missing-theme';
 import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
@@ -482,9 +482,10 @@ async function registerThemes(): Promise<void> {
 async function afterThemesRegistered(): Promise<void> {
   // An installed theme with a development release's ID takes its place: the open project is made from it again.
   if (devThemes().length) await controller.themesReloaded();
-  // A project open read-only is checked by the themes there are now (#5060): its checks wait while none is installed,
-  // and the editor is told so when the last one goes, or that they can run once one is back.
-  else if (controller.session?.readOnly) controller.broadcast();
+  // The open project's snapshot is sent again, worked out against the themes there are now: a project open read-only is
+  // checked by them (#5060), its checks waiting while none is installed, and any project's theme updates are worked out
+  // again (#4997), since a theme whose sections it mixes in may be a newer release now. A project closing is sent none.
+  else if (controller.session && !controller.isClosing) controller.broadcast();
 }
 
 /**
@@ -512,10 +513,12 @@ async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result
 /**
  * The guards every install of a theme is held to, whether from a file or the catalogue, made in the install's turn of
  * the theme changes: the catalogue of themes is as the changes queued before it left it, and the project and its AI
- * run are asked at the moment the release would go in place.
+ * run are asked at the moment the release would go in place. `verb` is what the person asked for, as a refusal says it:
+ * an install, or an update of an installed theme (#4997).
  */
 function installGuards(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  verb: 'install' | 'update' = 'install'
 ): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>> {
   const cat = installedCatalogue();
   return {
@@ -527,9 +530,9 @@ function installGuards(
     // read-only for want of its theme is not held to it (#4993): installing the release it needs repairs it.
     inUse: (id, reviewed) => {
       const kept = controller.themeIdsInstallsKeep();
-      if (kept.includes(id)) return 'The open project uses this theme. Open another project first, then install it.';
+      if (kept.includes(id)) return `The open project uses this theme. Open another project first, then ${verb} it.`;
       if (reviewed && neededThemeReusesBeyond(reviewed, kept))
-        return 'The open project’s theme reuses code from this theme. Open another project first, then install it.';
+        return `The open project’s theme reuses code from this theme. Open another project first, then ${verb} it.`;
       return null;
     },
     // Canceled while it waits for an opening to end, it gives up its turn (installPackFile reads that as canceled).
@@ -591,6 +594,10 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
       if (abort.signal.aborted) return canceled;
       const cat = installedCatalogue();
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
+      // An update replaces SiteOrigin's release installed in the person's themes folder (#4997): one removed while it
+      // waited its turn is not installed again, and someone's own release under the theme's ID is never replaced.
+      const turn = request.update ? updateTurn(cat.packs, request) : null;
+      if (turn && 'refuse' in turn) return { ok: false, reason: 'refused', message: turn.refuse };
       // A live session's guest is given the very release its host names (#4995), never in place of another it has: asked
       // here, against the themes as the changes queued before it left them.
       if (request.guest) {
@@ -613,12 +620,21 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
         // The first-party releases' code, also while a development release stands in for its theme (#3781).
         reviewed: shippedPackCode(),
         // A guest's install never replaces what is in the theme's folder unless it is the release loaded from there.
-        install: { ...installGuards(abort.signal), keepUnloaded: request.guest === true },
+        install: { ...installGuards(abort.signal, request.update ? 'update' : 'install'), keepUnloaded: request.guest === true },
         signal: abort.signal,
         onProgress: tell,
         // A project made from the catalogue (#4991): a release of the theme loaded by this turn is the one it uses.
         // A development fixture makes no project, so it never stands in for the theme.
-        ...(request.ifMissing ? { loaded: (id: string) => installedCatalogue().packs.find((p) => p.id === id && !p.devOnly) } : {})
+        ...(request.ifMissing ? { loaded: (id: string) => installedCatalogue().packs.find((p) => p.id === id && !p.devOnly) } : {}),
+        // An update (#4997): a release installed by this turn at its version or a newer one is kept.
+        ...(request.update
+          ? {
+              loaded: () => {
+                const turn = updateTurn(installedCatalogue().packs, request);
+                return turn && 'keep' in turn ? turn.keep : undefined;
+              }
+            }
+          : {})
       });
     });
     // Canceled before its turn, it answers at once: the turn, when it comes, does nothing.
@@ -1934,16 +1950,18 @@ function registerIpc() {
   // The theme catalogue (#4987): install the release a person chose, or a project pins, with its progress as
   // `packs:installProgress`, and cancel one.
   handle('app:installCatalogueTheme', (request: ThemeInstallRequest) => {
-    const { requestId, theme, version, digest, ifMissing } = request;
+    const { requestId, theme, version, digest, ifMissing, update } = request;
     if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
     checkReleaseNamed({ theme, version, digest });
     if (ifMissing !== undefined && typeof ifMissing !== 'boolean') throw new Error('Whether only a missing theme is installed');
+    if (update !== undefined && typeof update !== 'boolean') throw new Error('Whether it updates an installed theme');
     return installFromCatalogue({
       requestId,
       theme,
       version,
       digest,
       ...(ifMissing ? { ifMissing } : {}),
+      ...(update ? { update } : {}),
       ...(request.guest === true ? { guest: true } : {})
     });
   });

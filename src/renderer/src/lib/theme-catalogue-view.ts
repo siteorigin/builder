@@ -51,7 +51,7 @@ export function useThemeCatalogue(): { view: ThemeCatalogueView | null; checking
           // The installed themes are offered all the same, with Try again.
           if (gone || heard.current !== asked) return;
           const reason = `The theme catalog could not be read: ${e instanceof Error ? e.message : String(e)}`;
-          setView({ state: 'unavailable', reason, index: null, themes: [], canCheck: true });
+          setView({ state: 'unavailable', reason, index: null, themes: [], revoked: [], canCheck: true });
         }
       );
     return () => {

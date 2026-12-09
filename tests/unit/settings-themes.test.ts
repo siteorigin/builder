@@ -11,10 +11,12 @@ import type {
   ThemeInstallRequest,
   ThemeInstallResult
 } from '@catalogue/theme-catalogue';
+import type { RevokedRelease } from '@catalogue/catalogue-index';
 import {
   availableThemes,
   catalogueNotice,
   catalogueTags,
+  installedThemeNews,
   installProgressText,
   matchingThemes,
   themeOrigin
@@ -57,7 +59,15 @@ const THEMES = [
   entry('ledger', 'Ledger', 'For accounts and numbers.', ['business'])
 ];
 const view = (over: Partial<ThemeCatalogueView> & Pick<ThemeCatalogueView, 'state'>): ThemeCatalogueView =>
-  ({ checkedAt: '2026-12-09T09:05:00Z', reason: '', index: null, themes: THEMES, canCheck: true, ...over }) as ThemeCatalogueView;
+  ({
+    checkedAt: '2026-12-09T09:05:00Z',
+    reason: '',
+    index: null,
+    themes: THEMES,
+    revoked: [],
+    canCheck: true,
+    ...over
+  }) as ThemeCatalogueView;
 const ids = (themes: { entry: { id: string } }[]) => themes.map((t) => t.entry.id);
 
 describe('the themes App settings offers from the catalogue', () => {
@@ -156,6 +166,12 @@ describe('the themes App settings offers from the catalogue', () => {
     expect(installProgressText({ phase: 'downloading', received: 0, total: 0 })).toBe('Downloading…');
     expect(installProgressText({ phase: 'installing', received: 8, total: 8 })).toBe('Installing…');
     expect(installProgressText({ phase: 'downloading', received: 1, total: 8 }, true)).toBe('Canceling…');
+    // An update of an installed theme (#4997) says so where an install would.
+    expect(installProgressText(null, false, true)).toBe('Waiting to update…');
+    expect(installProgressText({ phase: 'queued', received: 0, total: 0 }, false, true)).toBe('Waiting to update…');
+    expect(installProgressText({ phase: 'installing', received: 8, total: 8 }, true, true)).toBe('Canceling…');
+    expect(installProgressText({ phase: 'installing', received: 8, total: 8 }, false, true)).toBe('Updating…');
+    expect(installProgressText({ phase: 'downloading', received: 0, total: 0 }, false, true)).toBe('Downloading…');
   });
 
   it('says where each installed theme came from, never that it comes with the app, and never guesses', () => {
@@ -167,6 +183,91 @@ describe('the themes App settings offers from the catalogue', () => {
     expect(themeOrigin({ source: 'dev', installOrigin: 'catalog' })).toBe('From a development folder');
     expect(themeOrigin({ source: 'bundled', installOrigin: 'file' })).toBe('Repository release');
     for (const source of ['user', 'dev', 'bundled'] as const) expect(themeOrigin({ source })).not.toMatch(/comes with/i);
+  });
+});
+
+describe('what the catalogue says of an installed theme (#4997)', () => {
+  /** Aurora as the editor loaded it: installed in the person's themes folder at `version`. */
+  const aurora = (version: string, over: Partial<{ source: 'user' | 'bundled' | 'dev'; digest: string; firstParty: boolean }> = {}) => ({
+    id: 'aurora',
+    version,
+    source: 'user' as const,
+    digest: `aurora-${version}`.padEnd(64, '0'),
+    firstParty: true,
+    ...over
+  });
+  const revoked = (version: string, reason = 'It sends visitors’ addresses to a third party.'): RevokedRelease => ({
+    theme: 'aurora',
+    version,
+    digest: `aurora-${version}`.padEnd(64, '0'),
+    reason
+  });
+
+  it('offers the newest release only when it is newer than the one installed, from a fresh catalog or a saved copy', () => {
+    for (const state of ['fresh', 'stale'] as const) {
+      const news = installedThemeNews(aurora('1.0.0'), view({ state }));
+      expect(news?.revoked).toBeNull();
+      expect(news?.update?.entry.id).toBe('aurora');
+      expect(news?.update?.release).toMatchObject({ version: '2.0.0', size: 4 * 1024 * 1024 });
+    }
+    // Up to date, or newer than the catalog's newest (a file's release, say): nothing to say.
+    expect(installedThemeNews(aurora('2.0.0'), view({ state: 'fresh' }))).toBeNull();
+    expect(installedThemeNews(aurora('2.0.1'), view({ state: 'fresh' }))).toBeNull();
+    // Ordered as releases are, not as text: 10 is newer than 9.
+    expect(installedThemeNews(aurora('1.9.0'), view({ state: 'fresh' }))?.update?.release.version).toBe('2.0.0');
+    const ten = entry('aurora', 'Aurora', '', [], {
+      releases: [{ ...THEMES[0].releases[0], version: '1.10.0' }]
+    });
+    expect(installedThemeNews(aurora('1.9.0'), view({ state: 'fresh', themes: [ten] }))?.update?.release.version).toBe('1.10.0');
+    // An expired or unavailable catalog offers nothing, nor does a theme it doesn't list, nor no catalog at all.
+    for (const state of ['expired', 'unavailable'] as const) expect(installedThemeNews(aurora('1.0.0'), view({ state }))).toBeNull();
+    expect(installedThemeNews({ ...aurora('1.0.0'), id: 'elsewhere' }, view({ state: 'fresh' }))).toBeNull();
+    expect(installedThemeNews(aurora('1.0.0'), null)).toBeNull();
+  });
+
+  it('offers no update for a release the installer doesn’t replace: a development folder’s or the repository’s', () => {
+    expect(installedThemeNews(aurora('1.0.0', { source: 'dev' }), view({ state: 'fresh' }))).toBeNull();
+    expect(installedThemeNews(aurora('1.0.0', { source: 'bundled' }), view({ state: 'fresh' }))).toBeNull();
+    // Nor for someone's own theme under the ID, unsigned: the catalog's release is SiteOrigin's, never a newer one of it.
+    expect(installedThemeNews(aurora('1.0.0', { firstParty: false }), view({ state: 'fresh' }))).toBeNull();
+    // As the loader leaves an unsigned release: no `firstParty` at all.
+    const { firstParty: _, ...unsigned } = aurora('1.0.0');
+    expect(installedThemeNews(unsigned, view({ state: 'fresh' }))).toBeNull();
+  });
+
+  it('flags a withdrawn release by its digest, even from an expired catalog, with the newer release that replaces it', () => {
+    const withdrawn = revoked('1.0.0');
+    const news = installedThemeNews(aurora('1.0.0'), view({ state: 'fresh', revoked: [withdrawn] }));
+    expect(news?.revoked).toEqual(withdrawn);
+    expect(news?.update?.release.version).toBe('2.0.0');
+    expect(news?.checked).toBe(true);
+    // Revocations never lapse: flagged from an expired copy, which offers nothing in its place though it lists a newer
+    // release, and says it wasn't read for one.
+    expect(installedThemeNews(aurora('1.0.0'), view({ state: 'expired', revoked: [withdrawn] }))).toEqual({
+      revoked: withdrawn,
+      update: null,
+      checked: false
+    });
+    // The newest release withdrawn, the catalog offers only an older one: flagged, with no update, which would be a
+    // downgrade a project made with it doesn't accept.
+    const older = entry('aurora', 'Aurora', '', [], { releases: [THEMES[0].releases[1]] });
+    expect(installedThemeNews(aurora('2.0.0'), view({ state: 'fresh', themes: [older], revoked: [revoked('2.0.0')] }))).toEqual({
+      revoked: revoked('2.0.0'),
+      update: null,
+      checked: true
+    });
+    // Another copy of the same version (another digest) is another release, which the revocation doesn't name.
+    expect(
+      installedThemeNews(aurora('1.0.0', { digest: 'e'.repeat(64) }), view({ state: 'fresh', revoked: [withdrawn] }))?.revoked
+    ).toBeNull();
+    // The repository's copy of a withdrawn release is flagged too, though only an update of the app replaces it; a
+    // development release is never revoked.
+    expect(installedThemeNews(aurora('1.0.0', { source: 'bundled' }), view({ state: 'fresh', revoked: [withdrawn] }))).toEqual({
+      revoked: withdrawn,
+      update: null,
+      checked: true
+    });
+    expect(installedThemeNews(aurora('1.0.0', { source: 'dev' }), view({ state: 'fresh', revoked: [withdrawn] }))).toBeNull();
   });
 });
 
@@ -271,6 +372,7 @@ describe('installs asked for in App settings', () => {
     expect(installs.get().failed.get('aurora')).toEqual({
       name: 'AURORA',
       version: '2.0.0',
+      update: false,
       message: 'The theme could not be downloaded. No connection.'
     });
     // Tried again, the reason goes while it runs; this time it is canceled, which is no failure.
@@ -289,6 +391,43 @@ describe('installs asked for in App settings', () => {
     installs.dismiss('harbor');
     expect(installs.get().failed.size).toBe(0);
     expect(told).toBe(before);
+  });
+
+  it('asks to update an installed theme in place of an older release, never only if missing, in the theme’s one slot (#4997)', async () => {
+    const fake = fakeApi();
+    let n = 0;
+    const installs = createCatalogueInstalls(fake.api, { requestId: () => `r${++n}` });
+    const update = installs.install({ ...choice('aurora', '2.1.0'), update: true });
+    // An install of the same theme waits for it: one at a time per theme, whichever was asked for.
+    expect(await installs.install(choice('aurora', '2.1.0'))).toBeNull();
+    // `ifMissing` would answer at once that the theme is installed, downloading nothing.
+    expect(fake.asked).toEqual([{ requestId: 'r1', theme: 'aurora', version: '2.1.0', digest: 'd'.repeat(64), update: true }]);
+    expect(installs.get().running.get('aurora')).toMatchObject({ requestId: 'r1', update: true });
+    fake.tell({ requestId: 'r1', theme: 'aurora', version: '2.1.0', phase: 'downloading', received: 1, total: 2 });
+    expect(installs.get().running.get('aurora')?.progress).toEqual({ phase: 'downloading', received: 1, total: 2 });
+    await installs.cancel('aurora');
+    expect(fake.canceled).toEqual(['r1']);
+    fake.answer('r1', {
+      ok: false,
+      reason: 'in-use',
+      message: 'The open project uses this theme. Open another project first, then update it.'
+    });
+    expect(await update).toMatchObject({ ok: false, reason: 'in-use' });
+    // Its failure says it was an update, so the panel shows it on the installed theme's row.
+    expect(installs.get().failed.get('aurora')).toEqual({
+      name: 'AURORA',
+      version: '2.1.0',
+      update: true,
+      message: 'The open project uses this theme. Open another project first, then update it.'
+    });
+    // A request that couldn't be sent says it was an update.
+    const broken = installs.install({ ...choice('harbor'), update: true });
+    fake.answer('r2', new Error('The window closed.'));
+    await broken;
+    expect(installs.get().failed.get('harbor')?.message).toBe('HARBOR could not be updated: The window closed.');
+    // An install still asks only if missing.
+    void installs.install(choice('ledger'));
+    expect(fake.asked[2]).toEqual({ requestId: 'r3', theme: 'ledger', version: '2.0.0', digest: 'd'.repeat(64), ifMissing: true });
   });
 
   it('sends Cancel for the theme’s own request, and lets it be asked again when it couldn’t be sent', async () => {

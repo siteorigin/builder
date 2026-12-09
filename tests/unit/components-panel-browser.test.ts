@@ -12,9 +12,11 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { SavedComponent } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { findTheme, listThemes } from '@catalogue/index';
+import { findTheme, getTheme, listThemes, registerPacks, type ThemePack } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { otherReleaseSections } from '../../src/renderer/src/lib/other-release-sections';
+import { restorePacks } from './fixtures/packs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://components-panel.test';
@@ -318,6 +320,40 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => row.textContent()).toBe('1 theme updateReview');
     await row.click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'health', section: 'updates' });
+  });
+
+  it('leads to Project health when a theme update left components without copy editing and no update is due (#4997)', async () => {
+    const s = withComponents();
+    // Foundation 9.0.0 installed in place of the release the project was made with, and nothing it can update to.
+    const committed = getTheme('foundation');
+    const newer: ThemePack = {
+      ...committed,
+      version: '9.0.0',
+      components: committed.components.map((c) => ({ ...c, provenance: { ...c.provenance!, packVersion: '9.0.0' } }))
+    };
+    const none = { available: [], kept: [] };
+    registerPacks([newer, ...(await restorePacks()).filter((p) => p.id !== 'foundation')]);
+    let stranded: number;
+    try {
+      stranded = otherReleaseSections(s, none).held.length;
+      await load(s);
+    } finally {
+      await restorePacks();
+    }
+    expect(stranded).toBeGreaterThan(1);
+    const row = page.locator('.cmp-updates');
+    await page.evaluate(`window.store.setState((st) => ({ snapshot: { ...st.snapshot, themeUpdates: ${JSON.stringify(none)} } }))`);
+    await expect.poll(() => row.textContent()).toBe(`${stranded} components without copy editingReview`);
+    expect(await row.getAttribute('aria-label')).toBe(`${stranded} components without copy editing or outlines: review`);
+    await row.click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'health', section: 'updates' });
+    // An update due is the row's to say first.
+    await page.evaluate('window.store.setState({ modal: null })');
+    const placed = Object.values(s.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!;
+    await page.evaluate(
+      `window.store.setState((st) => ({ snapshot: { ...st.snapshot, themeUpdates: { available: [{ id: ${JSON.stringify(placed.id)} }], kept: [] } } }))`
+    );
+    await expect.poll(() => row.textContent()).toBe('1 theme updateReview');
   });
 
   it('opens the author’s own in Component Studio, and only chooses a saved card, leaving the page’s selection', async () => {

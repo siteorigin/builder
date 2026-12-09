@@ -419,7 +419,7 @@ export const IPC = {
   'app:catalogueThemeRelease': ch('app.catalogueThemeRelease', shape({ theme: str, version: str, digest: str })),
   'app:installCatalogueTheme': ch(
     'app.installCatalogueTheme',
-    shape({ requestId: str, theme: str, version: str, digest: str, ifMissing: opt(bool), guest: opt(bool) })
+    shape({ requestId: str, theme: str, version: str, digest: str, ifMissing: opt(bool), update: opt(bool), guest: opt(bool) })
   ),
   'app:cancelCatalogueThemeInstall': ch('app.cancelCatalogueThemeInstall', str),
   'packs:remove': ch('app.removeTheme', str),
