@@ -1337,7 +1337,14 @@ export class ProjectLifecycle {
         message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`
       };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
-    if (themeProblem) return { ok: false, message: themeProblem };
+    // A starting point an installed theme can't make is marked as such, so New project leaves it out of its gallery from
+    // then on (#5142); a theme that isn't installed is not the starting point's doing.
+    if (themeProblem)
+      return {
+        ok: false,
+        message: themeProblem,
+        ...(opts.themeId === undefined || findTheme(opts.themeId) ? { starterRefused: true as const } : {})
+      };
     // The themes the check above read: changed by the time they are held (below), they are checked again.
     const checkedThemes = packsGeneration();
     const { folder, fallback } = projectFolder(name);

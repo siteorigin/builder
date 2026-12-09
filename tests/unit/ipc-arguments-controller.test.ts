@@ -90,7 +90,8 @@ describe('new project requests (#1856)', () => {
     for (const starter of ['nope', '__proto__'])
       expect(await c.create({ ...good, starter } as never)).toEqual({
         ok: false,
-        message: `The Foundation theme has no starting point "${starter}". Choose another.`
+        message: `The Foundation theme has no starting point "${starter}". Choose another.`,
+        starterRefused: true
       });
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);

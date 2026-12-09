@@ -1,0 +1,183 @@
+/**
+ * The state of the design gallery's controls and of the design it has open (#5142), held apart from any dialog so
+ * the gallery and its preview (components/DesignGallery.tsx) can sit in New project and in any other container: the
+ * themes on offer (useProjectThemes, with the catalogue's notice and Try again), the designs they make, the kinds of
+ * site to filter by, the search, a theme installed from a file, and the starting point opened with its style.
+ *
+ * Browsing never loads the editor's code. Whether the engine can make a starting point is checked only as it is about
+ * to be made (New project's Create, then main's create); one refused then is left out through `refused`.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SiteType } from '@catalogue/content';
+import { listThemes } from '@catalogue/index';
+import type { StarterId } from '@catalogue/starter-options';
+import { api, errorText, toast, useStore } from '../store';
+import { blankTheme, chosenDesignTheme, designThemes, filterGallery, galleryDesigns, gallerySiteTypes, type DesignTheme } from './design-gallery';
+import { useProjectThemes } from './project-themes';
+
+/** What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
+export interface DesignPick {
+  themeId: string;
+  starter: StarterId;
+}
+
+/**
+ * A design chosen before New project opened (#5141), in a Themes view or Welcome's showcase: the dialog opens on its
+ * name step. `variation` is the style chosen, the kit's own when left out; `release`, for a theme the catalogue offers,
+ * the version whose pages were shown, which is the one downloaded.
+ */
+export interface ChosenDesign extends DesignPick {
+  variation?: string;
+  release?: string;
+}
+
+export interface DesignGalleryOptions {
+  /** A design chosen elsewhere (#5141): held, with its own release, until the gallery is shown (`endArrival`). */
+  design?: ChosenDesign;
+  /** A theme put first (the one a redesign was asked for, #4992). */
+  first?: string;
+  /** A theme put last, and not the one a blank site is made from while another can (the open site's own, for a redesign). */
+  last?: string;
+  /**
+   * The starting points the engine refused, by theme, once one was about to be made (New project checks as it creates):
+   * left out from then on. Browsing never checks them.
+   */
+  refused?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export function useDesignGallery({ first, last, refused, design }: DesignGalleryOptions = {}) {
+  // Development fixtures are offered only when the app is not packaged; until that is known, none is.
+  const [dev, setDev] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void api.app.info().then(
+      (i) => current && setDev(i.dev),
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
+  // A check under way leaves the designs on show and updates them in place as it answers (#5137).
+  const { themes: offered, checking, retry, revoked } = useProjectThemes();
+  const packs = useStore((s) => s.packs);
+  // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
+  const noneInstalled = useMemo(() => !listThemes().some((t) => !t.devOnly), [packs]);
+  const themes = useMemo(() => {
+    if (!offered) return [];
+    const all = designThemes(offered.choices, { last, refused });
+    const chosen = first === undefined ? undefined : all.find((t) => t.id === first);
+    return chosen ? [chosen, ...all.filter((t) => t !== chosen)] : all;
+  }, [offered, first, last, refused]);
+  const designs = useMemo(() => galleryDesigns(themes), [themes]);
+  const types = useMemo(() => gallerySiteTypes(designs), [designs]);
+  const [query, setQuery] = useState('');
+  const [chosenType, setType] = useState<SiteType | null>(null);
+  // A kind of site no design is for any more (the catalogue went out of reach) shows them all again.
+  const type = chosenType && types.includes(chosenType) ? chosenType : null;
+  const found = useMemo(() => filterGallery(designs, { type, query }), [designs, type, query]);
+  const notice = offered?.notice ?? null;
+
+  // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
+  // again (one the catalogue offered, installed meanwhile, is the same design).
+  const [picked, setPicked] = useState<DesignPick | null>(design ? { themeId: design.themeId, starter: design.starter } : null);
+  // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
+  const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
+  const starterOk = (t: DesignTheme | null, starter: StarterId) =>
+    !!t && (starter === 'blank' ? t.blank : starter === 'showcase' ? t.showcase && dev : t.kits.some((k) => k.id === starter));
+  const shownDesign = useMemo(
+    () => (arrival && offered ? chosenDesignTheme(offered.choices, arrival, refused, revoked) : null),
+    [arrival, offered, refused, revoked]
+  );
+  // Whether it can't be told yet if that design is still offered: until the themes are read; for one to download that
+  // the catalogue as last verified doesn't offer, kit and all, until its check answers. One a saved copy offers is
+  // shown at once, its download held until a check finds the catalogue (#5137). Whether the engine can make an
+  // installed theme's starting point is found out as it is made, never while browsing (#5142).
+  const unsure =
+    !!arrival &&
+    (!offered ||
+      (!offered.choices.some((c) => c.kind === 'installed' && c.theme.id === arrival.themeId) &&
+        !starterOk(shownDesign, arrival.starter) &&
+        checking));
+  const arrived = unsure ? null : shownDesign;
+  const pickedNow = arrival ? arrived : picked ? (themes.find((t) => t.id === picked.themeId) ?? null) : null;
+  const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
+  // The design's style variation; the kit's own until one is chosen.
+  const [variation, setVariation] = useState(design?.variation ?? '');
+  const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
+  const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
+  /** Opens a starting point; a variation belongs to the theme that offers it, so another theme starts on its own. */
+  const choose = (themeId: string, starter: StarterId) => {
+    if (picked?.themeId !== themeId) setVariation('');
+    setPicked({ themeId, starter });
+  };
+
+  // The starting points that are no design: a blank site, and in development the showcase of an installed theme.
+  const blankFrom = blankTheme(themes, last);
+  const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
+
+  const [installing, setInstalling] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const installFromFile = async () => {
+    setInstalling(true);
+    try {
+      const r = await api.app.installTheme();
+      if (!r.ok && !('canceled' in r && r.canceled)) toast(r.message, 'error');
+    } catch (e) {
+      toast(`The theme could not be installed: ${errorText(e)}`, 'error');
+    } finally {
+      if (live.current) setInstalling(false);
+    }
+  };
+
+  return {
+    dev,
+    notice,
+    /** A check of the catalogue is under way. */
+    checking,
+    retry,
+    /** A theme the catalogue offers can be downloaded now (a fresh catalogue, #5137). */
+    canDownload: !!offered?.canDownload,
+    /** The catalogue has been read (or found out of reach) at least once: until then only `notice` is null. */
+    loaded: !!offered,
+    noneInstalled,
+    themes,
+    designs,
+    types,
+    query,
+    setQuery,
+    type,
+    setType,
+    found,
+    picked,
+    setPicked,
+    choose,
+    pickedNow,
+    /** A design chosen before the dialog opened is still the one on show, not one picked in the gallery. */
+    arrival,
+    /** From here the design is one picked in the gallery, of the release it offers. */
+    endArrival: () => setArrival(null),
+    /** It can't be told yet whether the design chosen before the dialog opened is still offered. */
+    unsure,
+    pickedTheme,
+    pickedKit,
+    starterOk,
+    variation,
+    chosenVariation,
+    setVariation,
+    blankFrom,
+    showcaseFrom,
+    installing,
+    installFromFile
+  };
+}
+
+export type DesignGalleryState = ReturnType<typeof useDesignGallery>;

@@ -3997,8 +3997,11 @@ export interface BuilderApi {
     removeRecent(dir: string): Promise<void>;
     /** Pin a listed project so it stays on the list and above the rest, or unpin it (#259); false if it is not listed. */
     pinRecent(dir: string, pinned: boolean): Promise<boolean>;
-    /** Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). */
-    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    /**
+     * Make a project and open it; `workspaceKey`: the opening it made, once it is open (#3698). `starterRefused`: the
+     * engine can't make the starting point on the theme, as `message` says, and nothing was made (#5142).
+     */
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string; starterRefused?: true }>;
     /**
      * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked while
      * New project is filled in. `about`: the name to change (a folder of it is there), or the folder. `source`: the

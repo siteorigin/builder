@@ -1,12 +1,15 @@
 /**
- * New project's first step, Choose a design (#4988): a gallery of every site kit a project can be made from, the
- * installed themes' and those the theme catalogue offers, filtered by the kind of site and searched by name and tags;
- * and the preview a card opens, with the kit's pages on a desktop and a phone (#4990), the other starting points of its
- * theme and its style variations. What the gallery lists is worked out in lib/design-gallery.ts; the dialog that holds
- * both steps, and makes the project, is NewProjectForm (ProjectDialogs.tsx).
+ * The design gallery (#4988): every site kit a project can be made from, the installed themes' and those the theme
+ * catalogue offers, filtered by the kind of site and searched by name and tags; and the preview a card opens, with the
+ * kit's pages on a desktop and a phone (#4990), the other starting points of its theme and its style variations.
  *
- * An installed kit is pictured as New project always drew it (StarterPicture, passed in as `draw`, so this file needs
- * nothing of ProjectDialogs); a kit the catalogue offers by its covers, before its theme is downloaded.
+ * Nothing here belongs to a dialog (#5142): the gallery and its preview sit in New project's first step and can sit in
+ * any other container, a full window included, sized by the room they are given. What the gallery lists is worked out
+ * in lib/design-gallery.ts, and the state of its controls is held by useDesignGallery (lib/design-gallery-state.ts);
+ * the dialog that makes a project from a design is NewProjectForm (ProjectDialogs.tsx).
+ *
+ * An installed kit is pictured as New project always drew it (StarterPicture); a kit the catalogue offers by its
+ * covers, before its theme is downloaded.
  */
 import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { CloudDownload, FileArchive, LayoutTemplate, RefreshCw, Search, X } from 'lucide-react';
@@ -16,26 +19,28 @@ import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-p
 import type { Design, DesignKit, DesignTheme } from '../lib/design-gallery';
 import { useI18n } from '../lib/i18n';
 import { catalogueVariation, hasCovers, installedVariation, KitCoverCard, KitCoverInspector, type ShownVariation } from './KitCoverPreview';
+import { StarterPicture } from './StarterPicture';
 import { Spinner } from './ui';
-
-/** What the dialog has chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development, `showcase`). */
-export interface DesignPick {
-  themeId: string;
-  starter: StarterId;
-}
+import './DesignGallery.css';
 
 /**
- * A design chosen before New project opened (#5141), in a Themes view or Welcome's showcase: the dialog opens on its
- * name step. `variation` is the style chosen, the kit's own when left out; `release`, for a theme the catalogue offers,
- * the version whose pages were shown, which is the one downloaded.
+ * What scrolls an element into view: the nearest container that scrolls its overflow (a dialog's body, a view's pane),
+ * else the page. Chosen by its overflow style, not by whether it overflows now, so a step shorter than the one before
+ * is still put back at the top of the same pane.
  */
-export interface ChosenDesign extends DesignPick {
-  variation?: string;
-  release?: string;
+export function scrollingAncestor(el: Element | null | undefined): HTMLElement | null {
+  if (!el) return null;
+  const doc = el.ownerDocument;
+  const root = doc.documentElement;
+  // The root's overflow is the page's, and so is the body's while the root's is visible (it is handed on to the page):
+  // the page scrolls by the document's scrolling element. A body with overflow of its own scrolls itself.
+  const bodyIsPage = getComputedStyle(root).overflowY === 'visible';
+  for (let box = el.parentElement; box && box !== root; box = box.parentElement) {
+    if (box === doc.body && bodyIsPage) continue;
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
+  }
+  return (doc.scrollingElement as HTMLElement | null) ?? null;
 }
-
-/** An installed theme's starting point as New project draws it (StarterPicture): passed in by the dialog. */
-export type DrawStarter = (themeId: string, starter: StarterId, variation?: string) => ReactNode;
 
 /** The variation a kit's preview names: the one chosen, else the kit's own, in the theme's own words and colours. */
 export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen: string): ShownVariation | undefined {
@@ -47,24 +52,25 @@ export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen
 }
 
 /**
- * A starting point's picture in style `variation` (none: the kit's own): an installed theme's drawn by `draw`, a
- * catalogue kit's by its covers in that style, fetched ahead of the gallery's when it is the design chosen (`open`)
- * rather than one card of the gallery.
+ * A starting point's picture in style `variation` (none: the kit's own): an installed theme's drawn as New project
+ * draws it, a catalogue kit's by its covers in that style, fetched ahead of the gallery's when it is the design chosen
+ * (`open`) rather than one card of the gallery.
+ * `siteName`: the name being typed, which a drawn page's header shows (setup has one; browsing doesn't).
  */
 export function DesignPicture({
   theme,
   starter,
   variation,
-  draw,
+  siteName = '',
   open
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation?: string;
-  draw: DrawStarter;
+  siteName?: string;
   open?: boolean;
 }) {
-  if (!theme.download) return <>{draw(theme.id, starter, variation)}</>;
+  if (!theme.download) return <StarterPicture starter={starter} siteName={siteName} themeId={theme.id} variation={variation} />;
   const kit = theme.kits.find((k) => k.id === starter);
   const none = (
     <span className="starter-art design-none" aria-hidden="true">
@@ -204,7 +210,6 @@ export function DesignGallery({
   onOpen,
   onBlank,
   onShowcase,
-  draw,
   searchRef
 }: {
   designs: readonly Design[];
@@ -225,7 +230,6 @@ export function DesignGallery({
   onBlank?: () => void;
   /** The development showcase; only in development runs, with an installed theme. */
   onShowcase?: () => void;
-  draw: DrawStarter;
   searchRef: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useI18n('welcome');
@@ -317,7 +321,7 @@ export function DesignGallery({
                 aria-describedby={`${uid}-${i}-theme`}
                 onClick={() => onOpen(d)}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} draw={draw} />
+                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} />
                 <span className="design-copy">
                   <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
                   <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
@@ -361,7 +365,6 @@ export function DesignPreview({
   onStarter,
   starterThemes,
   onTheme,
-  draw,
   headingRef,
   blocked
 }: {
@@ -374,7 +377,6 @@ export function DesignPreview({
   /** For a blank site: the themes it can be made from. */
   starterThemes: readonly DesignTheme[];
   onTheme: (themeId: string) => void;
-  draw: DrawStarter;
   headingRef: RefObject<HTMLHeadingElement | null>;
   /** Said in place of when its theme is downloaded, while it can't be (DownloadBlocked, #5137). */
   blocked?: ReactNode;
@@ -397,6 +399,8 @@ export function DesignPreview({
   const coverPage = looked && looked.kit === kit?.id ? looked.page : null;
   const setCoverPage = (page: string) => kit && setLooked({ kit: kit.id, page });
   const styleGroup = useRef<HTMLDivElement>(null);
+  // Its own IDs, so two previews in one document never take each other's labels.
+  const uid = useId();
   const others: Array<{ id: StarterId; name: string }> = [
     ...theme.kits.map((k) => ({ id: k.id, name: k.name })),
     ...(theme.blank ? [{ id: 'blank', name: 'Blank site' }] : [])
@@ -424,13 +428,13 @@ export function DesignPreview({
           {kit && hasCovers(covers) ? (
             <KitCoverInspector pages={covers} variation={shown} label={kit.name} chosen={coverPage} onChoose={setCoverPage} />
           ) : (
-            <DesignPicture theme={theme} starter={starter} variation={drawnIn} draw={draw} open />
+            <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
           )}
         </div>
         <div className="np-preview-side">
           {kit && kit.pages.length > 0 && (
-            <section className="np-preview-section" aria-labelledby="np-preview-pages">
-              <h4 id="np-preview-pages" className="field-label">
+            <section className="np-preview-section" aria-labelledby={`${uid}-pages`}>
+              <h4 id={`${uid}-pages`} className="field-label">
                 {kit.pages.length === 1 ? 'Includes 1 page' : `Includes ${kit.pages.length} pages`}
               </h4>
               <ul className="np-pages">
@@ -441,11 +445,11 @@ export function DesignPreview({
             </section>
           )}
           {(blank || showcase) && starterThemes.length > 1 && (
-            <section className="np-preview-section" aria-labelledby="np-preview-themes">
-              <h4 id="np-preview-themes" className="field-label">
+            <section className="np-preview-section" aria-labelledby={`${uid}-themes`}>
+              <h4 id={`${uid}-themes`} className="field-label">
                 Theme
               </h4>
-              <div className="np-chips" role="group" aria-labelledby="np-preview-themes">
+              <div className="np-chips" role="group" aria-labelledby={`${uid}-themes`}>
                 {starterThemes.map((t) => (
                   <button key={t.id} type="button" className="np-type" aria-pressed={t.id === theme.id} onClick={() => onTheme(t.id)}>
                     {t.name}
@@ -455,11 +459,11 @@ export function DesignPreview({
             </section>
           )}
           {!showcase && others.length > 1 && (
-            <section className="np-preview-section" aria-labelledby="np-preview-more">
-              <h4 id="np-preview-more" className="field-label">
+            <section className="np-preview-section" aria-labelledby={`${uid}-more`}>
+              <h4 id={`${uid}-more`} className="field-label">
                 More from {theme.name}
               </h4>
-              <div className="np-chips" role="group" aria-labelledby="np-preview-more">
+              <div className="np-chips" role="group" aria-labelledby={`${uid}-more`}>
                 {others.map((o) => (
                   <button key={o.id} type="button" className="np-type" aria-pressed={o.id === starter} onClick={() => onStarter(o.id)}>
                     {o.name}
@@ -469,15 +473,15 @@ export function DesignPreview({
             </section>
           )}
           {styles.length > 1 && (
-            <section className="np-preview-section" aria-labelledby="np-preview-style">
-              <h4 id="np-preview-style" className="field-label">
+            <section className="np-preview-section" aria-labelledby={`${uid}-style`}>
+              <h4 id={`${uid}-style`} className="field-label">
                 Style
               </h4>
               <div
                 ref={styleGroup}
                 className="np-variation"
                 role="radiogroup"
-                aria-labelledby="np-preview-style"
+                aria-labelledby={`${uid}-style`}
                 onKeyDown={(e) => {
                   const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
                   if (!step) return;
@@ -526,13 +530,11 @@ export function DesignSummary({
   theme,
   starter,
   variation,
-  draw,
   onChange
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation: string;
-  draw: DrawStarter;
   onChange: () => void;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
@@ -540,7 +542,7 @@ export function DesignSummary({
   const style = starter === 'showcase' ? undefined : shownVariation(theme, kit, variation);
   return (
     <div className="np-summary">
-      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} draw={draw} open />
+      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} open />
       <div className="np-summary-copy">
         <span className="field-label">Design</span>
         <strong className="np-summary-name">{name}</strong>

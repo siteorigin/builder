@@ -155,12 +155,13 @@ export interface InstalledTheme {
  *   release can make (`choice`), or it was canceled before it went in place;
  * - `step: 'project'`: the theme is there (`installed` when this flow installed it, which stays), and the project was
  *   refused, failed or was canceled, as projects.create answered: `message` is its own (none: the author chose to keep
- *   editing the project open). Canceled, nothing of the project is left.
+ *   editing the project open), and `starterRefused` marks a starting point the engine can't make on the theme (#5142).
+ *   Canceled, nothing of the project is left.
  */
 export type CatalogueProjectResult =
   | { ok: true; workspaceKey?: string; installed: InstalledTheme | null }
   | { ok: false; step: 'theme'; canceled?: true; reason?: ThemeInstallFailure | 'choice'; message: string }
-  | { ok: false; step: 'project'; canceled?: true; message?: string; installed: InstalledTheme | null };
+  | { ok: false; step: 'project'; canceled?: true; message?: string; starterRefused?: true; installed: InstalledTheme | null };
 
 /** What the flow needs of the API. */
 export interface CatalogueProjectApi {
@@ -352,6 +353,7 @@ export function createFromCatalogue(
       step: 'project',
       ...(r.message !== undefined && CANCELED_ANSWER.test(r.message) ? { canceled: true as const } : {}),
       ...(r.message !== undefined ? { message: r.message } : {}),
+      ...('starterRefused' in r && r.starterRefused ? { starterRefused: true as const } : {}),
       installed
     };
   };

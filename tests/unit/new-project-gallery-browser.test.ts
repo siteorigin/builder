@@ -109,6 +109,8 @@ const BRIDGE = `
 
 const css = [
   ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/StarterPicture.css',
+  'src/renderer/src/components/DesignGallery.css',
   'src/renderer/src/components/ProjectDialogs.css',
   'src/renderer/src/components/KitCoverPreview.css'
 ]
@@ -301,7 +303,8 @@ async function bundle(): Promise<string> {
       {
         name: 'new-project-gallery',
         enforce: 'pre',
-        // Stylesheets are left out (the page loads them), and the editor's code never arrives: the dialog is all this is about.
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives: the dialog is all this is
+        // about. Every ask for it is counted.
         resolveId: (id, importer) =>
           id === '\0entry' || id === '\0editor'
             ? id
@@ -316,7 +319,7 @@ async function bundle(): Promise<string> {
             : id === '\0empty'
               ? ''
               : id === '\0editor'
-                ? 'export const loadEditor = () => window.__editor; export const editorModule = () => null;'
+                ? 'export const loadEditor = () => { window.__editorAsked = (window.__editorAsked || 0) + 1; return window.__editor; }; export const editorModule = () => null;'
                 : null
       }
     ],
@@ -472,6 +475,64 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(layout.columns).toBeGreaterThanOrEqual(4);
     expect(layout.narrowest).toBeGreaterThanOrEqual(200);
     expect(layout.rows).toBeGreaterThan(1);
+  });
+
+  it('keeps its 960px dialog’s 150px card pictures and 300px drawn preview, now that they follow their container (#5142)', async () => {
+    await open();
+    const arts = await page.evaluate<number[]>(
+      `[...document.querySelectorAll('.design-card')].map((c) => c.firstElementChild.getBoundingClientRect().height)`
+    );
+    expect(arts.length).toBeGreaterThan(0);
+    for (const h of arts) expect(Math.abs(h - 150)).toBeLessThan(0.5);
+    await page.getByRole('button', { name: 'Start from a blank site' }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    const preview = await page.evaluate<{ height: number; beside: boolean }>(`(() => {
+      const shots = document.querySelector('.np-preview-shots');
+      return {
+        height: shots.firstElementChild.getBoundingClientRect().height,
+        beside: document.querySelector('.np-preview-side').getBoundingClientRect().left >= shots.getBoundingClientRect().right
+      };
+    })()`);
+    expect(Math.abs(preview.height - 300)).toBeLessThan(0.5);
+    expect(preview.beside).toBe(true);
+  });
+
+  it('never asks for the editor while browsing, and leaves out a starting point the engine refused as it was made (#5142)', async () => {
+    await open();
+    expect(kitNames.length).toBeGreaterThan(1);
+    const [refused, other] = foundation.siteKits!;
+    await card(refused.name).click();
+    await page.getByRole('heading', { name: refused.name }).waitFor();
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Start from a blank site' }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.locator('.design-grid').waitFor();
+    expect(await page.evaluate(`window.__editorAsked || 0`)).toBe(0);
+    // Named, the editor's code starts loading, so the new project shows as soon as it is made.
+    await card(refused.name).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await expect.poll(() => page.evaluate(`window.__editorAsked || 0`)).toBeGreaterThan(0);
+    // The engine can't make this kit: said back in the gallery, which no longer offers it.
+    await page.locator('#new-project-name').fill('Riverside');
+    const create = page.getByRole('button', { name: 'Create project' });
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    await create.click();
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    const why = `The Foundation theme cannot make the ${refused.name}: its menu is full. Choose another theme or starting point.`;
+    await page.evaluate(`window.__finishCreate({ ok: false, message: ${JSON.stringify(why)}, starterRefused: true })`);
+    await page.locator('.design-grid').waitFor();
+    expect(await page.getByText(why).count()).toBe(1);
+    expect(await cards()).not.toContain(refused.name);
+    expect(await cards()).toContain(other.name);
+    // Another design is made as before, under the name already typed.
+    await card(other.name).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    expect(await page.locator('#new-project-name').inputValue()).toBe('Riverside');
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    await create.click();
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(2);
+    expect((await calls('projects.create'))[1][1]).toMatchObject({ name: 'Riverside', starter: other.id, themeId: 'foundation' });
   });
 
   it('previews a catalogue design’s pages on a desktop and a phone before its theme is downloaded, and goes back to its card', async () => {

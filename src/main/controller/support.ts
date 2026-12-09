@@ -44,7 +44,8 @@ export interface LibraryFontResult {
 }
 
 /** What creating a project answers: once made and open, the opening it made (`workspaceKey`). */
-export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string };
+/** A creation's answer. `starterRefused`: the engine can't make the starting point on its theme, as `message` says (#5142). */
+export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string; starterRefused?: true };
 export type OpenResult = {
   ok: boolean;
   message?: string;

@@ -13,6 +13,8 @@ const FILES = [
   'panels/SourceDialog.tsx',
   'panels/SavedVersions.tsx',
   'components/ProjectDialogs.tsx',
+  'components/DesignGallery.tsx',
+  'components/StarterPicture.tsx',
   'panels/ExportModal.tsx',
   'panels/SourceModal.tsx',
   'panels/SettingsModal.tsx',

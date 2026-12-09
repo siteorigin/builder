@@ -1,0 +1,359 @@
+@layer components {
+  /* ---------- The design gallery (#4988), in New project's first step or any other container (#5142) ---------- */
+  /* Sized by the room it is given, not by a dialog: the cards fill each row at no less than a readable width (a host
+     may ask for wider with --design-card-min), and a card's picture grows with the card, never shorter than the
+     150px New project's 960px dialog gives it. */
+  .np-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  /* The search, and beside it the starting points that are no design. */
+  .np-gallery-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .np-gallery-head > .np-search {
+    flex: 1 1 280px;
+    margin: 0;
+  }
+  .np-other-starts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+  /* The kinds of site, and in a preview the other starting points and themes: one quiet row of toggles that wraps. */
+  .np-types,
+  .np-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .np-type {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--raised);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  /* A preview's starting points and themes are named by their authors: a long name wraps inside the side column. */
+  .np-chips .np-type {
+    height: auto;
+    min-height: 26px;
+    max-width: 100%;
+    padding-block: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+  .np-type:hover:not([aria-pressed='true']) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .np-type[aria-pressed='true'] {
+    border-color: var(--accent, var(--text));
+    background: var(--accent-soft, var(--active));
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--accent, var(--text));
+  }
+  @media (forced-colors: active) {
+    .np-type[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+  .np-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .np-offline {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  .np-offline-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 320px;
+  }
+  .np-offline-reason {
+    color: var(--text-3);
+  }
+  .np-offline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The designs as equals, each a card of the same size: as many a row as the container fits at a readable width (one
+     a row when it is narrower than that), any more on the rows below, which the container scrolls to. */
+  .design-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--design-card-min, 200px)), 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .design-grid > li {
+    display: flex;
+    min-width: 0;
+  }
+  .design-card {
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    color: var(--text);
+    text-align: start;
+    overflow: hidden;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
+  }
+  .design-card:hover {
+    border-color: var(--text-3);
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  .design-card:focus-visible {
+    outline-offset: 2px;
+  }
+  /* 150px at the four-a-row width of New project's dialog (219.5px inside the card's border), and in proportion beyond. */
+  .design-card > .starter-art,
+  .design-card > .kit-cover-card {
+    height: max(150px, 68.3cqi);
+    flex: none;
+  }
+  .design-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .design-copy strong {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .design-theme {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .design-theme > .badge svg {
+    width: 12px;
+    height: 12px;
+  }
+  /* A catalogue kit with no picture to show: the same desk, with a quiet mark of a page. */
+  .starter-art.design-none {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--text-3);
+  }
+  .starter-art.design-none > svg {
+    width: 28px;
+    height: 28px;
+  }
+  .np-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 8px 0;
+    color: var(--text-2);
+  }
+  .np-empty > p {
+    margin: 0;
+  }
+
+  /* ---------- A design opened from the gallery ---------- */
+  /* As wide as its host gives it, whatever kind of box that is: a container has no width of its own content. */
+  .np-preview {
+    container: design-preview / inline-size;
+    inline-size: 100%;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .np-preview-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .np-preview-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .np-preview-title:focus {
+    outline: none;
+  }
+  .np-preview-about,
+  .np-preview-download {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .np-preview-download {
+    color: var(--text-3);
+  }
+  /* The pictures take the room, and what the design includes and can change sits beside them. */
+  .np-preview-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: 20px;
+    align-items: start;
+  }
+  /* Too narrow for both side by side, what the design includes and can change goes under its pictures. */
+  @container design-preview (max-width: 600px) {
+    .np-preview-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .np-preview-shots {
+    container-type: inline-size;
+  }
+  /* A drawn starter stands 300px at the widths New project's dialog gives it (667-682px), and in proportion beyond. */
+  .np-preview-shots > .starter-art,
+  .np-preview-shots > .kit-cover-card {
+    height: max(300px, 43.98cqi);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .np-preview-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .np-preview-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .np-preview-section > h4 {
+    margin: 0;
+  }
+  .np-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding-inline-start: 18px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+
+  /* ---------- The design chosen, carried to New project's second step ---------- */
+  .np-summary {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .np-summary > .starter-art,
+  .np-summary > .kit-cover-card {
+    height: 150px;
+  }
+  .np-summary-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .np-summary-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .np-change {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  /* ---------- A design's style variations, in its preview ---------- */
+  .np-variation {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .np-style {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding-block: 0;
+    padding-inline: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--raised);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  @media (forced-colors: active) {
+    .np-style[data-on] {
+      background: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
+  }
+  .np-style[data-on] {
+    border-color: var(--accent, var(--text));
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--accent, var(--text));
+  }
+  .np-swatches {
+    display: inline-flex;
+    flex: none;
+  }
+  .np-swatches i {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+  }
+  .np-swatches i + i {
+    margin-inline-start: -4px;
+  }
+}
