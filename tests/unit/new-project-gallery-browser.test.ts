@@ -33,7 +33,10 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { onClose: () => { window.__closed = true; } })));"
+  // A design arriving from elsewhere (#5141), and the way back to it, set by the test before the page loads.
+  'const props = window.__props || {};',
+  'const back = window.__back ? { onBack: () => { window.__backed = (window.__backed || 0) + 1; } } : {};',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { ...props, ...back, onClose: () => { window.__closed = true; } })));"
 ].join('\n');
 
 /**
@@ -52,10 +55,17 @@ const BRIDGE = `
       case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
       case 'projects.websiteTools': return 'local';
       case 'app.info': return { dev: !!window.__dev };
-      case 'app.themeCatalogue': return window.__view;
+      case 'app.themeCatalogue':
+        // Held until the test lets it answer, as a read the main process is slow to give (#5141).
+        if (!window.__holdRead) return window.__view;
+        return new Promise((done) => { window.__finishRead = () => done(window.__view); });
       case 'app.checkThemeCatalogue':
         // Held until the test answers it, as a check that is still reaching the network.
-        if (window.__holdCheck) return new Promise((done) => { window.__answerCheck = done; });
+        if (window.__holdCheck)
+          return new Promise((done) => {
+            window.__answerCheck = done;
+            window.__finishCheck = () => done(window.__checkView || window.__view);
+          });
         return window.__checkView || window.__view;
       case 'app.packPreview': return picture(args[1]);
       case 'app.catalogueImage': {
@@ -89,6 +99,11 @@ const BRIDGE = `
     }
   });
   window.builder = any('');
+  // The editor's code, which says which starting points the engine refuses: it arrives when the test says so.
+  window.__editor = new Promise((done, fail) => {
+    window.__finishEditor = () => done({ starterProblem: (s, t) => ((window.__refuse || []).includes(t + '/' + s) ? 'refused' : null) });
+    window.__failEditor = () => fail(new Error('The editor could not be loaded.'));
+  });
 `;
 
 const css = [
@@ -294,7 +309,7 @@ async function bundle(): Promise<string> {
             : id === '\0empty'
               ? ''
               : id === '\0editor'
-                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                ? 'export const loadEditor = () => window.__editor; export const editorModule = () => null;'
                 : null
       }
     ],
@@ -329,7 +344,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     offlineCovers = [],
     dev = false,
     height = 700,
-    hold = false
+    hold = false,
+    props,
+    back = false,
+    holdRead = false,
+    refuse = []
   }: {
     installed?: ThemePack[];
     catalogue?: ThemeCatalogueView;
@@ -342,12 +361,16 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     holdCheck?: boolean;
     /** The covers, by digest, that answer as never fetched, offline. */
     offlineCovers?: string[];
+    props?: Record<string, unknown>;
+    back?: boolean;
+    holdRead?: boolean;
+    refuse?: string[];
   } = {}) {
     context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)};`;
+    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)}; window.__props = ${json(props ?? null)}; window.__back = ${back}; window.__holdRead = ${holdRead}; window.__refuse = ${json(refuse)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -939,5 +962,226 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       expect(after.slice(0, before.length)).toEqual(before);
       expect(after.slice(before.length)).toEqual([large.coverOf.get('Kit 149')]);
     });
+  });
+
+  // A design chosen before New project opened (#5141): a Themes view's, or Welcome's showcase's.
+  const WAITING = 'Checking that this design is still available…';
+  const LOST = 'The design you chose is no longer available. Choose another.';
+  const backed = () => page.evaluate<number>(`window.__backed || 0`);
+
+  it('opens on naming the site with an installed design chosen elsewhere, once its kit is known to be made, and goes back there (#5141)', async () => {
+    const studio = foundation.siteKits!.find((k) => k.id === 'studio')!;
+    const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
+    await open({
+      props: { design: { themeId: 'foundation', starter: 'studio', variation: 'night', release: foundation.version } },
+      back: true
+    });
+    // Until the engine has said it can make the kit, the step waits: neither the gallery nor a name to type.
+    await page.getByText(WAITING).waitFor();
+    expect(await page.getByText('Step 2 of 2: Name your site').count()).toBe(1);
+    expect(await page.locator('.design-grid').count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
+    // Its Back is to where the design was chosen already, and the dialog leaves closing to it.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    expect(await backed()).toBe(1);
+    expect(await page.evaluate(`!!window.__closed`)).toBe(false);
+    await page.evaluate(`window.__finishEditor()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await expect.poll(() => page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+    expect(await page.locator('.np-summary-name').innerText()).toBe(studio.name);
+    expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
+    // Back is to where the design was chosen, once, and the dialog leaves that to it.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    expect(await backed()).toBe(2);
+    expect(await page.evaluate(`!!window.__closed`)).toBe(false);
+    // Change design goes to the gallery; from there a design is one picked in it, and Back goes to the gallery.
+    await page.locator('#new-project-name').fill('Studio Nine');
+    await page.getByRole('button', { name: 'Change design' }).click();
+    await page.locator('.design-grid').waitFor();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    expect(await page.locator('#new-project-name').inputValue()).toBe('Studio Nine');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.design-grid').waitFor();
+    expect(await page.getByRole('button', { name: 'Back to designs' }).count()).toBe(0);
+    expect(await backed()).toBe(2);
+  });
+
+  it('stops waiting on the engine when the editor’s code can’t be loaded, and names the site (#5141)', async () => {
+    await open({ props: { design: { themeId: 'foundation', starter: 'studio' } }, back: true });
+    await page.getByText(WAITING).waitFor();
+    await page.evaluate(`window.__failEditor()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await expect.poll(() => page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+  });
+
+  it('names a design a saved catalogue lists at once, and waits for the check for one it doesn’t (#5141)', async () => {
+    const saved = (themes: ThemeCatalogueEntry[]) =>
+      view(themes, { state: 'stale', reason: 'The theme catalog could not be reached.', canCheck: true } as Partial<ThemeCatalogueView>);
+    const design = { themeId: 'harbor', starter: 'cafe', release: '1.0.0' };
+    // Not in the copy saved: the step waits for the check, which finds it.
+    await open({ catalogue: saved([MORE[0]]), check: view([HARBOR]), holdCheck: true, props: { design }, back: true });
+    await page.getByText(WAITING).waitFor();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
+    expect(await page.locator('.design-grid').count()).toBe(0);
+    expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
+    await page.evaluate(`window.__finishCheck()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Café');
+    // The theme is in the copy saved, but the kit only in the release the check finds: it waits for that too.
+    await context.close();
+    const withoutGallery = {
+      ...HARBOR,
+      releases: [
+        {
+          ...HARBOR.releases[0],
+          offers: { ...HARBOR.releases[0].offers, siteKits: HARBOR.releases[0].offers.siteKits.filter((k) => k.id === 'cafe') }
+        }
+      ]
+    };
+    await open({
+      catalogue: saved([withoutGallery]),
+      check: view([HARBOR]),
+      holdCheck: true,
+      props: { design: { themeId: 'harbor', starter: 'gallery' } },
+      back: true
+    });
+    await page.getByText(WAITING).waitFor();
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
+    expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
+    await page.evaluate(`window.__finishCheck()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
+    // In the copy saved: named at once, its download held until the check finds the catalogue (#5137), and gone, saying
+    // so, when the check finds it withdrawn.
+    await context.close();
+    await open({ catalogue: saved([HARBOR]), check: view([MORE[0]]), holdCheck: true, props: { design }, back: true });
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.getByText(WAITING).count()).toBe(0);
+    expect(await page.locator('.np-download-blocked').innerText()).toContain('Downloading the Harbor theme needs a connection.');
+    await page.locator('#new-project-name').fill('Harbour Rooms');
+    expect(await page.getByRole('button', { name: 'Create project' }).isDisabled()).toBe(true);
+    await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
+    await page.evaluate(`window.__finishCheck()`);
+    await expect.poll(() => page.getByRole('status').filter({ hasText: LOST }).count()).toBe(1);
+    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
+  });
+
+  it('keeps waiting through a view the catalogue sends before its opening read answers (#5141)', async () => {
+    await open({
+      catalogue: view([HARBOR], { canCheck: true }),
+      holdRead: true,
+      props: { design: { themeId: 'harbor', starter: 'cafe', release: '1.0.0' } }
+    });
+    await page.getByText(WAITING).waitFor();
+    await expect.poll(() => page.evaluate(`(window.__listeners['theme-catalog:changed'] || []).length`)).toBe(1);
+    // An expiry arrives first: the opening check is still to come, so the design isn't taken for gone.
+    await page.evaluate(
+      `window.__emit('theme-catalog:changed', { state: 'expired', reason: 'The theme catalog has expired.', index: null, themes: [], revoked: [], canCheck: true })`
+    );
+    await page.waitForTimeout(100);
+    expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
+    expect(await page.getByText(WAITING).count()).toBe(1);
+    await page.evaluate(`window.__finishRead()`);
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Café');
+  });
+
+  it('keeps a website’s folder to start from beside a design’s gallery (#4562)', async () => {
+    await open({ props: { website: { path: '/Users/test/old-site', folder: 'old-site', siteName: 'Old Site' } } });
+    await page.getByRole('dialog', { name: 'New project from a website' }).waitFor();
+    expect(await page.getByTestId('new-project-website').innerText()).toContain('old-site');
+  });
+
+  it('makes a catalogue design from the release that was shown, through the download (#5141)', async () => {
+    const shown = HARBOR.releases[0];
+    // A newer release came out meanwhile, without the Gallery kit or the Night style.
+    const newer = {
+      ...shown,
+      version: '2.0.0',
+      digest: 'e'.repeat(64),
+      offers: { ...shown.offers, siteKits: shown.offers.siteKits.filter((k) => k.id === 'cafe'), styleVariations: [] }
+    };
+    await open({
+      catalogue: view([{ ...HARBOR, releases: [newer, shown] }]),
+      props: { design: { themeId: 'harbor', starter: 'gallery', variation: 'night', release: '1.0.0' } },
+      back: true
+    });
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    expect(await page.locator('.design-grid').count()).toBe(0);
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
+    expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe('Night');
+    expect(await page.getByText('Creating your site first downloads the Harbor theme.').count()).toBe(1);
+    await page.locator('#new-project-name').fill('Harbour Gallery');
+    await page.locator('#new-project-name').press('Enter');
+    await page.getByRole('dialog', { name: 'Creating Harbour Gallery' }).waitFor();
+    expect(await page.locator('#setup-steps .step-label').first().innerText()).toBe('Downloading the Harbor theme');
+    const installs = await calls('app.installCatalogueTheme');
+    expect(installs).toHaveLength(1);
+    expect(installs[0][1]).toMatchObject({ theme: 'harbor', version: '1.0.0', digest: 'd'.repeat(64), ifMissing: true });
+    await page.evaluate(`window.__finishInstall()`);
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    const [[, made]] = (await calls('projects.create')) as [[string, Record<string, unknown>]];
+    expect(made).toMatchObject({ name: 'Harbour Gallery', starter: 'gallery', themeId: 'harbor', variation: 'night' });
+    // Made, the dialog has done its job.
+    await page.evaluate(`window.__finishCreate()`);
+    await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
+    expect(await backed()).toBe(0);
+  });
+
+  it('falls back to the gallery, saying so, for a design no longer offered (#5141)', async () => {
+    const offline = view([], {
+      state: 'unavailable',
+      reason: 'The theme catalog could not be reached.',
+      canCheck: false,
+      index: null
+    } as Partial<ThemeCatalogueView>);
+    const cases: Array<{
+      about: string;
+      design: Record<string, unknown>;
+      catalogue?: ThemeCatalogueView;
+      refuse?: string[];
+      installed?: ThemePack[];
+    }> = [
+      { about: 'release withdrawn', design: { themeId: 'harbor', starter: 'cafe', release: '0.9.0' } },
+      { about: 'kit gone', design: { themeId: 'harbor', starter: 'bistro', release: '1.0.0' } },
+      { about: 'style gone', design: { themeId: 'harbor', starter: 'cafe', variation: 'dusk', release: '1.0.0' } },
+      { about: 'theme gone', design: { themeId: 'nowhere', starter: 'site' } },
+      { about: 'catalogue out of reach', design: { themeId: 'harbor', starter: 'cafe', release: '1.0.0' }, catalogue: offline },
+      { about: 'another release installed', design: { themeId: 'foundation', starter: 'studio', release: '0.0.1' } },
+      { about: 'kit refused', design: { themeId: 'foundation', starter: 'studio' }, refuse: ['foundation/studio'] },
+      {
+        about: 'installed release revoked',
+        // Without naming the release: the one installed is the one withdrawn.
+        design: { themeId: 'foundation', starter: 'studio' },
+        installed: [{ ...foundation, digest: 'f'.repeat(64) }],
+        catalogue: view([HARBOR], {
+          revoked: [{ theme: 'foundation', version: foundation.version, digest: 'f'.repeat(64), reason: 'Withdrawn.' }]
+        })
+      }
+    ];
+    for (const c of cases) {
+      if (context) await context.close();
+      await open({ props: { design: c.design }, back: true, catalogue: c.catalogue, refuse: c.refuse, installed: c.installed });
+      await page.evaluate(`window.__finishEditor()`);
+      // A plain notice, not an alert.
+      await expect.poll(() => page.getByRole('status').filter({ hasText: LOST }).count(), { message: c.about }).toBe(1);
+      expect(await page.getByText('Step 1 of 2: Choose a design').count(), c.about).toBe(1);
+      expect(await page.getByRole('textbox', { name: 'Project name' }).count(), c.about).toBe(0);
+      expect(await calls('app.installCatalogueTheme'), c.about).toEqual([]);
+    }
+    // Picked again in the gallery, the design is the gallery's: Back goes to it, not to where the lost one was chosen.
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.design-grid').waitFor();
+    expect(await backed()).toBe(0);
+  });
+
+  it('closes on Back from a design chosen elsewhere when there is nowhere else to go back to (#5141)', async () => {
+    await open({ props: { design: { themeId: 'harbor', starter: 'cafe', release: '1.0.0' } } });
+    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
   });
 });

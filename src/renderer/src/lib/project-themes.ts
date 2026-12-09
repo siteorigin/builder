@@ -9,26 +9,31 @@
  * Try again.
  */
 import { useMemo } from 'react';
+import type { RevokedRelease } from '@catalogue/catalogue-index';
 import { listThemes } from '@catalogue/index';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { useStore } from '../store';
 import { projectThemeChoices, type ProjectThemeChoices } from './catalogue-project';
 import { useThemeCatalogue } from './theme-catalogue-view';
 
+const NONE: readonly RevokedRelease[] = [];
+
 /**
  * The themes to offer, or null until the catalogue has been read, whether a check is under way, and a way to check again.
  * `view` is the catalogue as it was read, for what the choices leave out (#5139): its featured order, and the dates of
- * the themes installed.
+ * the themes installed. `revoked`: the releases the catalogue has withdrawn, an installed one included (#4997), which a
+ * design chosen before New project opened can't be made from (#5141).
  */
 export function useProjectThemes(): {
   themes: ProjectThemeChoices | null;
   view: ThemeCatalogueView | null;
   checking: boolean;
   retry: () => void;
+  revoked: readonly RevokedRelease[];
 } {
   // The installed themes change with an install or a removal: the choices are worked out again.
   const packs = useStore((s) => s.packs);
   const { view, checking, retry } = useThemeCatalogue();
   const themes = useMemo(() => (view ? projectThemeChoices(view, listThemes(), checking) : null), [view, packs, checking]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { themes, view, checking, retry };
+  return { themes, view, checking, retry, revoked: view?.revoked ?? NONE };
 }
