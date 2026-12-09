@@ -129,6 +129,7 @@ export async function installCatalogueRelease(
       ...install,
       expected: { id: want.theme, version: want.version, digest: want.digest },
       requireSigned: true,
+      origin: 'catalog',
       signal,
       // The newest index verified by now, at this moment: still offered, not withdrawn, not expired.
       recheck: () => {

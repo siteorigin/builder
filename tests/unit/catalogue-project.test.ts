@@ -34,6 +34,7 @@ function entry(id: string, over: Partial<ThemeCatalogueEntry> = {}): ThemeCatalo
         version: '2.0.0',
         digest: DIGEST,
         publishedAt: '2026-11-01T00:00:00.000Z',
+        size: 2048,
         offers: {
           siteKits: [
             { id: 'studio', name: 'Studio', description: '', siteTypes: [], tags: [], pages: [], home: 'home', samplePictures: true },
@@ -45,7 +46,7 @@ function entry(id: string, over: Partial<ThemeCatalogueEntry> = {}): ThemeCatalo
           covers: []
         }
       },
-      { version: '1.0.0', digest: 'e'.repeat(64), publishedAt: '2026-10-01T00:00:00.000Z', offers: emptyOffers() }
+      { version: '1.0.0', digest: 'e'.repeat(64), publishedAt: '2026-10-01T00:00:00.000Z', size: 1024, offers: emptyOffers() }
     ],
     installed: { state: 'not-installed' },
     ...over

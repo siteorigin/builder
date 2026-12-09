@@ -50,6 +50,7 @@ import { inOrder, packManifestProblems } from '../codecheck-offload';
 import type { PackFileSource } from './files';
 import { plainPath, type ListedFile, type PackProblem } from './verify';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../thread-pool';
+import { readRegularBytes } from '../regular-file';
 import type { ThreadTask } from '../thread-protocol';
 import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
@@ -94,6 +95,26 @@ export type { PackRefusal };
 export interface LoadedPack {
   pack: ThemePack;
   files: Map<string, PackFileSource>;
+}
+
+/**
+ * The file in an installed release's folder that says how it was installed (ThemePack.installOrigin, #4989): written by
+ * the installer after it has dropped every file the manifest doesn't list, so a release can never bring its own. It is
+ * a dot-name outside the release's files (PACK_FILE_RE), so the manifest, its digest and its signature never see it.
+ */
+export const INSTALL_ORIGIN_FILE = '.install-origin';
+
+/**
+ * How an installed release in `dir` was installed, as its record says; undefined when it has none it can read. Read only
+ * when a scan loads the themes folder (scanOne), never when the installer checks a staged archive, whose own copy of
+ * the record is about to be replaced.
+ */
+async function installOriginOf(dir: string): Promise<ThemePack['installOrigin']> {
+  const text = await readRegularBytes(join(dir, INSTALL_ORIGIN_FILE), 64).then(
+    (b) => b.toString('utf8').trim(),
+    () => ''
+  );
+  return text === 'catalog' || text === 'file' ? text : undefined;
 }
 
 export const LIMITS = {
@@ -989,6 +1010,8 @@ async function scanOne(dir: string, root: PackRoot, reviewed: Set<string>): Prom
   try {
     const loaded = await loadPackDir(dir, root, reviewed);
     if (loaded.pack.firstParty) for (const code of packCode(loaded.pack)) reviewed.add(code);
+    const origin = root.source === 'user' ? await installOriginOf(dir) : undefined;
+    if (origin) loaded.pack = { ...loaded.pack, installOrigin: origin };
     return { dir, root, loaded };
   } catch (e) {
     // The app is quitting: the scan stops, rather than calling every release left unreadable.

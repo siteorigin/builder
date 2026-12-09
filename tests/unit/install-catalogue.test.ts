@@ -8,7 +8,7 @@
  * was. Then the holds that keep project openings and theme changes apart.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -19,7 +19,8 @@ import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalo
 import type { MissingThemeOffer, ThemeInstallProgress } from '@catalogue/theme-catalogue';
 import { signCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { installCatalogueRelease, type CatalogueInstallOptions } from '../../src/main/packs/install-catalogue';
-import { loadPackDir } from '../../src/main/packs/loader';
+import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
+import { INSTALL_ORIGIN_FILE, loadPackDir, scanPacks, type PackRoot } from '../../src/main/packs/loader';
 import { installMissingTheme, missingThemeOffer } from '../../src/main/packs/missing-theme';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { createThemeCatalogue, type ThemeCatalogue } from '../../src/main/packs/theme-catalogue';
@@ -190,6 +191,10 @@ async function install(
 
 const want = (archive: Archive, version = '1.0.0', theme = 'studio') => ({ theme, version, digest: archive.digest });
 
+/** How the release of `id` in `dir` was installed, as a scan of that folder reads it. */
+const originIn = async (dir: string, id = 'studio', source: PackRoot['source'] = 'user') =>
+  (await scanPacks([{ dir, source }])).find((f) => f.dir === join(dir, id))?.loaded?.pack.installOrigin;
+
 describe('installing a release from the catalogue', () => {
   it('downloads the release its record names, checks it, puts it in place and leaves nothing else', async () => {
     const { service } = await catalogueOf(index([record(signed)]));
@@ -201,6 +206,8 @@ describe('installing a release from the catalogue', () => {
     expect(readdirSync(themes)).toEqual(['studio']);
     const { pack } = await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' });
     expect(pack).toMatchObject({ id: 'studio', version: '1.0.0', digest: signed.digest, signed: true, firstParty: true });
+    // Said to have come from the catalogue (#4989), which App settings › Themes shows, once the themes are scanned.
+    expect(await originIn(themes)).toBe('catalog');
     // Every byte counted, then the install.
     const size = signed.bytes.length;
     expect(progress[0]).toEqual({ phase: 'downloading', received: 0, total: size });
@@ -364,6 +371,46 @@ describe('installing a release from the catalogue', () => {
     const abort = new AbortController();
     abort.abort();
     expect((await install(service, net, want(signed), { loaded, signal: abort.signal })).result).toMatchObject({ canceled: true });
+  });
+
+  it('records how each release came, whatever its archive carries, and the record goes with the release (#4989)', async () => {
+    const { service } = await catalogueOf(index([record(signed)]));
+    const { net } = await archives({ '/studio/1.0.0.sopack': signed.bytes });
+    const themes = tmp();
+    const origin = () => originIn(themes);
+    expect((await install(service, net, want(signed), { userDir: themes })).result).toMatchObject({ ok: true });
+    expect(await origin()).toBe('catalog');
+    // The very same signed archive chosen as a file replaces it, and says it came from a file: its digest is no clue.
+    const file = join(tmp(), 'studio.sopack');
+    writeFileSync(file, signed.bytes);
+    expect(await installPackFile(file, themes, new Set())).toMatchObject({ ok: true, signed: true });
+    expect(await origin()).toBe('file');
+    // An archive that brings a record of its own, as a file or a folder, is recorded as what it is.
+    for (const brings of ['file', 'folder'] as const) {
+      const { dir } = writeSignedRelease(tmp(), 'studio', '1.0.0');
+      if (brings === 'file') writeFileSync(join(dir, INSTALL_ORIGIN_FILE), 'catalog');
+      else mkdirSync(join(dir, INSTALL_ORIGIN_FILE, 'catalog'), { recursive: true });
+      if (brings === 'folder') writeFileSync(join(dir, INSTALL_ORIGIN_FILE, 'catalog', 'x'), 'catalog');
+      const carried = join(tmp(), `carried-${brings}.sopack`);
+      writeFileSync(carried, (await archiveOf(dir)).bytes);
+      // The release checked before it goes in place never says what the archive's own record claims.
+      const checked: unknown[] = [];
+      const recheck = (pack: { installOrigin?: string }) => (checked.push(pack.installOrigin), null);
+      expect(await installPackFile(carried, themes, new Set(), { recheck })).toMatchObject({ ok: true });
+      expect(checked).toEqual([undefined]);
+      expect(readFileSync(join(themes, 'studio', INSTALL_ORIGIN_FILE), 'utf8')).toBe('file');
+      expect(await origin()).toBe('file');
+    }
+    // Only an installed release is said to have been installed: a development folder's or the app's own never is.
+    for (const source of ['dev', 'bundled'] as const) expect(await originIn(themes, 'studio', source)).toBeUndefined();
+    // Nor is a release only checked, not scanned: the installer's staged copy, say.
+    expect((await loadPackDir(join(themes, 'studio'), { dir: themes, source: 'user' })).pack.installOrigin).toBeUndefined();
+    // A record that says anything else is none, and the release still loads.
+    writeFileSync(join(themes, 'studio', INSTALL_ORIGIN_FILE), 'elsewhere');
+    expect(await origin()).toBeUndefined();
+    // Removed, the record goes with it.
+    expect(await removeInstalledPack('studio', themes)).toEqual({ ok: true });
+    expect(readdirSync(themes)).toEqual([]);
   });
 
   it('says why when the catalogue can’t install it: not in the index, or no index at all', async () => {

@@ -707,7 +707,8 @@
 @layer components {
   /* Settings → Themes (MyThemes.tsx): the same cards and rows as the other sections. Installed themes are one card, a
      row each (its kit's picture, name, version and where it came from, then what it is and brings) ending in the row
-     that installs another. */
+     that installs another from a file. Available themes (#4989) are another card of the same rows, under a search and
+     the catalog's tags, each ending in Install, its progress and Cancel while it runs. */
   .my-themes {
     display: flex;
     flex-direction: column;
@@ -789,8 +790,12 @@
     margin: 0;
     padding: 0;
   }
-  .my-theme-list > li + li {
+  /* A rule between the rows shown: a search hides the rows it leaves out, which keep their pictures. */
+  .my-theme-list > li:not([hidden]) ~ li:not([hidden]) {
     border-top: 1px solid var(--border);
+  }
+  .my-theme-list > li[hidden] {
+    display: none;
   }
   .my-theme.settings-row {
     flex-direction: row;
@@ -839,6 +844,116 @@
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--text-2);
+  }
+  /* The catalog's state when it isn't fresh: its badge, what that means and why, and Try again. */
+  .my-themes-notice {
+    align-items: center;
+  }
+  .my-themes-notice > .badge {
+    flex: none;
+  }
+  .my-themes-notice > .btn {
+    flex: none;
+  }
+  .my-themes-notice > .grow {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .my-themes-reading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 4px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  /* The search and the tags it can be narrowed to, each a toggle that fills in while it is chosen. */
+  .my-themes-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .my-themes-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .my-themes-tag[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .my-theme-style {
+    margin-top: 2px;
+  }
+  .my-theme-facts {
+    overflow-wrap: anywhere;
+  }
+  .my-theme-progress,
+  .my-theme-failed {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .my-theme-progress {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .my-theme-progress > progress {
+    flex: none;
+    width: 120px;
+    height: 6px;
+    border: 0;
+    border-radius: 3px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--panel-2);
+  }
+  .my-theme-progress > progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  .my-theme-progress > progress::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.2s ease;
+  }
+  .my-theme-failed {
+    align-items: flex-start;
+  }
+  .my-theme-failed > .field-error {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .my-theme-failed > .btn {
+    flex: none;
+  }
+  .my-theme-orphan.settings-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .my-theme-orphan > .grow {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .my-themes-none {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .my-themes-none > span {
+    flex: 1;
+    min-width: 0;
   }
   /* Development themes (#3781): their folders, long paths breaking anywhere, and the releases that couldn't be loaded. */
   .my-dev-themes {
