@@ -482,6 +482,9 @@ async function registerThemes(): Promise<void> {
 async function afterThemesRegistered(): Promise<void> {
   // An installed theme with a development release's ID takes its place: the open project is made from it again.
   if (devThemes().length) await controller.themesReloaded();
+  // A project open read-only is checked by the themes there are now (#5060): its checks wait while none is installed,
+  // and the editor is told so when the last one goes, or that they can run once one is back.
+  else if (controller.session?.readOnly) controller.broadcast();
 }
 
 /**

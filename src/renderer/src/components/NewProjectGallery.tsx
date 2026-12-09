@@ -98,10 +98,12 @@ function GalleryNotice({
   // site is made, and a theme file is a click away too.
   if (noneInstalled && (notice.kind === 'online' || notice.kind === 'checking'))
     return (
-      <div className="scope-note info np-offline" role="status" data-notice="none-installed">
-        <span className="np-offline-text">
+      <div className="scope-note info np-offline" data-notice="none-installed">
+        <span className="np-offline-text" role="status">
           <span>
-            No theme is installed yet. Choose a design to download its theme as your site is made, or install a theme from a file.
+            {notice.kind === 'checking'
+              ? 'No theme is installed yet. Install a theme from a file, or choose a design once the theme catalog has been checked.'
+              : 'No theme is installed yet. Choose a design to download its theme as your site is made, or install a theme from a file.'}
           </span>
           {notice.kind === 'checking' && (
             <span className="np-offline-reason">
