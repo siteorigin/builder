@@ -6,7 +6,7 @@
  * Posts section's layouts shows where it puts the pictures (#2626).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -460,6 +460,12 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     expect([redrawn.captures!.drawn, redrawn.covers!.drawn]).toEqual([1, 0]);
     expect(redrawn.captures!.list).toEqual(list);
     for (const c of list) expect(redrawn.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
+    // Nor is a picture taken with a measure that is not its own: one swapped for another capture is drawn again.
+    const pictures = readdirSync(cache).filter((f) => f.endsWith('.capture.webp'));
+    writeFileSync(join(cache, pictures[0]), readFileSync(join(cache, pictures[1])));
+    const swapped = await renderKitPictures(pack, files, cache, { require: true, media, captures: true });
+    expect([swapped.captures!.drawn, swapped.covers!.drawn]).toEqual([1, 0]);
+    for (const c of list) expect(swapped.captures!.bytes.get(c.file)!.equals(captures!.bytes.get(c.file)!), c.file).toBe(true);
 
     // Written beside the release, with a list naming the release they show.
     const out = emptyCache();
