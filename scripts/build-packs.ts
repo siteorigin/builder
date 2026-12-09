@@ -1,5 +1,5 @@
 /**
- * Put the theme releases the app loads in place: `resources/packs/<id>/` for shipped packs, `resources/packs-dev/<id>/`
+ * Put the theme releases the app loads in place: `resources/packs/<id>/` for published packs, `resources/packs-dev/<id>/`
  * for development fixtures. Each release is staged, loaded back through the app's own loader, and only then put in
  * place.
  *

@@ -69,7 +69,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/build
 
 Click an element to select it, and double-click text to type straight onto the page. The **Inspector** shows the controls for whatever you picked, from text, links and images to layout, spacing, typography, motion and appearance. **Layers** shows the page as a tree, and **Insert** and **Components** hold everything you can add.
 
-- **A theme to start from.** Builder downloads its themes from SiteOrigin's theme catalogue when you choose one, starting with Foundation: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. New project shows the catalogue's designs before anything is downloaded.
+- **A theme to start from.** Builder downloads its themes from SiteOrigin's theme catalogue when you choose one, starting with Foundation: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. New project shows the catalogue's designs before you download a theme.
 - **Site styles.** Colours, fonts, text styles, buttons, spacing and motion are site-wide tokens. Change the brand colour once and everything that uses it follows, with contrast checked as you go.
 - **Reusable components.** Save a section as a component and edit it everywhere at once, or make one copy unique. Component Studio lays every variant out side by side.
 - **Responsive by default.** One page and one set of styles, with tablet and phone overrides only where you need them.

@@ -1,7 +1,7 @@
 /**
  * The theme releases from siteorigin/builder-themes committed here for development and tests, so this repository
  * builds, tests and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in
- * `resources/packs/<id>/` for a shipped theme and `resources/packs-dev/<id>/` for a development fixture. A shipped
+ * `resources/packs/<id>/` for a published theme and `resources/packs-dev/<id>/` for a development fixture. A published
  * theme's release is the one builder-themes published, signed (scripts/packs/published-release.ts): its archive's files
  * exactly, `pack.sig` included, so the tests run against the bytes people download. A development fixture is built from
  * the same builder-themes commit against this checkout's code, and never published.

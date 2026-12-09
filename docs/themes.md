@@ -1,7 +1,7 @@
 # Themes
 
 A theme is a coherent set of starting points: its components, and the content built from them. The app ships with no
-theme. Every first-party theme, Foundation included, is authored in the public
+theme. Every first-party theme SiteOrigin offers, Foundation included, is authored in the public
 [`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository, which publishes it to the signed
 theme catalogue (#4976, "The theme catalogue index" below), and the app downloads it from there when someone chooses
 it ("Installed themes"). A `.sopack` file can also be installed by hand.
@@ -13,9 +13,9 @@ needs builder-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", 
 
 The releases committed here, those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares, are for development and tests
 only, and never packaged: Foundation in `resources/packs/`, the release builder-themes published, signed, and its
-development fixture `foundation-alt` in `resources/packs-dev/`, built here. `npm run build:packs` puts them in place and
-`resources/packs.lock.json` pins them; the lock's `builderThemesCommit` records the builder-themes commit they were
-taken from, and is not a pin.
+development fixture `foundation-alt` in `resources/packs-dev/`, built here. `npm run build:packs -- --release-dir=<dir>`
+puts them in place, `npm run build:packs` checks them, and `resources/packs.lock.json` pins them; the lock's
+`builderThemesCommit` records the builder-themes commit they were taken from, and is not a pin.
 
 ## What a theme ships
 
@@ -361,19 +361,20 @@ edit to a project's own component.
 
 ## Installed themes
 
-A packaged app has no theme of its own, so every theme it uses is an installed one, and the catalogue is how themes
-arrive.
+A packaged app has no theme of its own: apart from a theme author's development folders ("Development themes"), every
+theme it uses is an installed one, and the catalogue is how themes arrive.
 
 - Settings → Themes lists the themes the catalogue offers (#4989), searched and filtered locally, and installs them
-  from it (#4987, `src/main/packs/install-catalogue.ts`). New project and Site styles → Change theme install a catalogue
-  theme the same way when one of its designs is chosen (`src/renderer/src/lib/catalogue-project.ts`). Each installed
+  from it (#4987, `src/main/packs/install-catalogue.ts`). New project installs a catalogue theme the same way when a
+  project is made from one of its designs, and Site styles → Change theme when the theme is downloaded there
+  (`src/renderer/src/lib/catalogue-project.ts`). Each installed
   release records how it came, `catalog` or `file`, in `.install-origin` beside its files: written by the installer
   after it drops every file the manifest doesn't list, outside the manifest and its signature, and read back as
   `ThemePack.installOrigin`, so Settings says where each theme came from.
 - A theme file is the way in by hand. A `.sopack` is a ZIP of one release folder: Settings → Themes → Install a theme
   installs it (`src/main/packs/install-file.ts`), as does New project's Install theme from file… while no theme is
-  installed or the catalogue can't be reached. It is unpacked into a staging folder, loaded as the app loads installed
-  themes, and only then put in place.
+  installed. It is unpacked into a staging folder, loaded as the app loads installed themes, and only then put in
+  place.
 - A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's
   hash). A signed release may bring Svelte code of its own; an unsigned installed release brings data only. Every theme license is one of the
   open component licenses the loader lists. Trusted public keys are in
@@ -385,10 +386,10 @@ arrive.
   one, whatever order the folders come in, so an unsigned release never decides what counts as reviewed, and one that
   reuses first-party code gains nothing else. A first-party release's sample pictures are dedicated to the public
   domain (`CC0-1.0`), which the one notice exported sites carry says. A development release is not first-party.
-- The IDs in `BUNDLED_PACKS` (Foundation's and `foundation-alt`'s) belong to SiteOrigin: a signed release installs,
-  reloads and is removed under one like any theme, and an unsigned release is refused. Where the app has a release of
-  its own that loads (in a checkout, the committed one), that release is used, an installed one with its ID is listed
-  among the themes that could not be loaded, and installing one from a file is refused.
+- The IDs in `BUNDLED_PACKS` (Foundation's) belong to SiteOrigin: a signed release installs, reloads and is removed
+  under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in a
+  checkout, the committed one), that release is used, an installed one with its ID is listed among the themes that
+  could not be loaded, and installing one from a file is refused.
 
 ## The theme catalogue index
 
@@ -430,24 +431,27 @@ version, so every copy with that digest is that release however it arrived. Revo
 revocations of the newest index it has verified, the app applies them to:
 
 - **Catalogue installs.** A revoked release is never offered or installed, listed or archived (`offeredReleases`,
-  `catalogueRelease`).
-- **Copies already installed.** A release with a revoked digest stops loading, signed or not (`packRevocation`), and a
-  project that pins it is offered a release it may move to. The copy of a release committed here (Foundation's, byte
-  for byte a published release) is revoked with it.
-- **`.sopack` files installed by hand.** The same rule, at install and at every load: a file's digest is the release's.
-  An unsigned release with another digest is another release, and data only as before.
-- **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and a
-  revoked release vouches for none (`reviewedCode`, over every release the main process's scan read): an unsigned
-  release that reuses code only it brought stops loading. Code a first-party release that is not revoked also brings
-  stays reviewed.
+  `catalogueRelease`), and the install checks again just before the release is put in place
+  (`src/main/packs/install-catalogue.ts`). A project missing a withdrawn release it pins is offered the newest release
+  its pin accepts instead (`releaseForPin`).
+- **Copies already installed.** Settings → Themes marks an installed or committed copy of a revoked release as withdrawn
+  (`packRevocation`, `installedThemeNews` in `src/renderer/src/lib/settings-themes.ts`), and offers SiteOrigin's newer
+  release for one in the themes folder when the catalogue has one. The copy still loads, and a project that pins it
+  still opens with it: the loader doesn't read revocations.
+- **`.sopack` files installed by hand.** The file install doesn't read revocations either: a theme file of a revoked
+  release installs, and Settings then marks it as withdrawn like any installed copy. An unsigned release with another
+  digest is another release, and data only as before.
+- **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and the
+  loader still counts a revoked first-party release's code among it. `reviewedCode` works out the reviewed code without
+  the revoked releases, but nothing calls it yet.
 
 A theme author's development release is trusted for the launch that names its folder, which is their own decision, and
 no revocation reaches it.
 
 **Offline, or with an expired index.** Revocations never lapse: an app that can't fetch a current index keeps applying
-every revocation of the newest index it verified, expired or not. It offers and installs nothing from an expired index,
-says the catalogue is out of date, and keeps loading every installed release those rules leave alone, so projects open
-as they did.
+every revocation of the newest index it verified, expired or not, as above. It offers and installs nothing from an
+expired index, says the catalogue is out of date, and keeps loading every installed release, so projects open as they
+did.
 
 ### Fetching and caching it
 
