@@ -1081,6 +1081,12 @@ export function NewProjectModal({
 /** What the gallery says when the design chosen went without a reason of its own (its theme removed, or out of reach). */
 const LOST_DESIGN = 'The design you chose is no longer available. Choose another.';
 
+/**
+ * The starting points main refused as one was being made (#5142), each with the release that refused it, kept while the
+ * app runs: New project opened again leaves them out too, for as long as that release is installed.
+ */
+let starterRefusals: ReadonlyArray<StarterRefusal & { starter: StarterId }> = [];
+
 /** The New project dialog's title when it starts from a WordPress site (#3698), or a website's folder (#4562). */
 const NEW_FROM_WORDPRESS = 'New project from WordPress';
 const NEW_FROM_WEBSITE = 'New project from a website';
@@ -1137,7 +1143,7 @@ function NewProjectForm({
   // it: left out of the gallery while that release is installed. Another release (a rebuild of the same version too),
   // installed since, is asked afresh.
   const packs = useStore((s) => s.packs);
-  const [refusals, setRefusals] = useState<ReadonlyArray<StarterRefusal & { starter: StarterId }>>([]);
+  const [refusals, setRefusals] = useState(() => starterRefusals);
   const refused = useMemo(() => {
     const map = new Map<string, Set<StarterId>>();
     for (const r of refusals) {
@@ -1514,7 +1520,8 @@ function NewProjectForm({
     // browsing: back to the gallery, which leaves it out from then on and says why. The name and folder stay.
     if (r.step === 'project' && r.starterRefused && r.message) {
       const by = r.starterRefused;
-      setRefusals((all) => [...all, { ...by, starter: made }]);
+      starterRefusals = [...starterRefusals, { ...by, starter: made }];
+      setRefusals(starterRefusals);
       setLost(r.message + kept);
       setStage(null);
       setFetching(null);

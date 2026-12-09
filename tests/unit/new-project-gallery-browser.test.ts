@@ -37,7 +37,11 @@ const ENTRY = [
   // A design arriving from elsewhere (#5141), and the way back to it, set by the test before the page loads.
   'const props = window.__props || {};',
   'const back = window.__back ? { onBack: () => { window.__backed = (window.__backed || 0) + 1; } } : {};',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { ...props, ...back, onClose: () => { window.__closed = true; } })));"
+  "const root = createRoot(document.getElementById('root'));",
+  'const mount = () => flushSync(() => root.render(h(NewProjectModal, { ...props, ...back, onClose: () => { window.__closed = true; } })));',
+  'mount();',
+  // New project closed and opened again, in the same window.
+  'window.__reopen = () => { flushSync(() => root.render(null)); mount(); };'
 ].join('\n');
 
 /**
@@ -547,6 +551,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await create.click();
     await expect.poll(async () => (await calls('projects.create')).length).toBe(3);
     expect((await calls('projects.create'))[2][1]).toMatchObject({ name: 'Riverside', starter: other.id, themeId: 'foundation' });
+    // Opened again with the same release installed, New project still leaves the refused kit out.
+    await page.evaluate(`window.__finishCreate({ ok: false, message: 'Something else went wrong.' })`);
+    await page.evaluate(`window.__reopen()`);
+    await page.locator('.design-grid').waitFor();
+    await expect.poll(cards).toContain(other.name);
+    expect(await cards()).not.toContain(refused.name);
   });
 
   it('previews a catalogue design’s pages on a desktop and a phone before its theme is downloaded, and goes back to its card', async () => {
