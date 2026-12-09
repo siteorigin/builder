@@ -344,7 +344,10 @@ export function createFromCatalogue(
           attempt: id
         });
       }
-    ).catch((e: unknown) => ({ ok: false, message: `The project could not be created: ${errorText(e)}` }) as const);
+    ).catch((e: unknown): Awaited<ReturnType<typeof api.projects.create>> => ({
+      ok: false,
+      message: `The project could not be created: ${errorText(e)}`
+    }));
     if (r.ok) return { ok: true, ...(r.workspaceKey ? { workspaceKey: r.workspaceKey } : {}), installed };
     // Canceled is what the creation answers when it was: a refusal of its own, or Keep editing, stays what it was even
     // when a Cancel was asked for meanwhile.
@@ -353,7 +356,7 @@ export function createFromCatalogue(
       step: 'project',
       ...(r.message !== undefined && CANCELED_ANSWER.test(r.message) ? { canceled: true as const } : {}),
       ...(r.message !== undefined ? { message: r.message } : {}),
-      ...('starterRefused' in r && r.starterRefused ? { starterRefused: r.starterRefused } : {}),
+      ...(r.starterRefused ? { starterRefused: r.starterRefused } : {}),
       installed
     };
   };
