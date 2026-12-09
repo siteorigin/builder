@@ -14,14 +14,15 @@ describe('Settings → Themes headings and cards', () => {
     expect(css).not.toContain('--card-ring');
   });
 
-  it('builds installed and available themes from the settings cards and rows the other sections use', () => {
-    // One card for the installed themes, one for those the theme catalog offers (#4989).
-    expect(tsx.match(/className="settings-group"/g)?.length).toBe(2);
+  it('builds the installed themes from the settings cards and rows the other sections use, with Browse themes for more (#5148)', () => {
+    // One card, for the installed themes: the catalogue's are found in the Themes view, not listed here.
+    expect(tsx.match(/className="settings-group"/g)?.length).toBe(1);
     expect(tsx).toContain('<li className="settings-row my-theme">');
-    expect(tsx).toMatch(/<li className="settings-row my-theme" hidden=\{hidden\}/);
-    expect(tsx).toMatch(/<h3 className="settings-group-title" id="my-themes-available">\s*Available themes\s*<\/h3>/);
+    expect(tsx).not.toContain('Available themes');
+    expect(tsx).toMatch(/id="my-themes-browse-label"[^>]*>\s*Find more themes\s*</);
     expect(css).toMatch(/\.my-themes section > \.note \{[^}]*color: var\(--text-2\);/);
-    // A row a search hides is hidden, whatever display its row has.
-    expect(css).toMatch(/\.my-theme-list > li\[hidden\] \{\s*display: none;/);
+    // No search or tag filters are left, nor their hidden rows.
+    expect(css).not.toContain('.my-themes-tag');
+    expect(css).not.toContain('li[hidden]');
   });
 });

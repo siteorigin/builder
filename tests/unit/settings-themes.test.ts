@@ -1,7 +1,8 @@
 /**
- * App settings › Themes (#4989): which of the catalogue's themes it offers in each state of the catalogue, what a search
- * and the tag filters find, what it says about the catalogue and an install under way, where each installed theme came
- * from, and the installs it asks for, which outlive the panel and name their own progress and Cancel.
+ * App settings › Themes (#4989): what the catalogue's state means for the installed themes' updates, what it says of an
+ * install under way, where each installed theme came from, and the installs asked for (here and in the Themes view,
+ * which finds and installs the catalogue's themes since #5148), which outlive the panel and name their own progress and
+ * Cancel.
  */
 import { describe, expect, it } from 'vitest';
 import type {
@@ -12,15 +13,7 @@ import type {
   ThemeInstallResult
 } from '@catalogue/theme-catalogue';
 import type { RevokedRelease } from '@catalogue/catalogue-index';
-import {
-  availableThemes,
-  catalogueNotice,
-  catalogueTags,
-  installedThemeNews,
-  installProgressText,
-  matchingThemes,
-  themeOrigin
-} from '../../src/renderer/src/lib/settings-themes';
+import { catalogueNotice, installedThemeNews, installProgressText, themeOrigin } from '../../src/renderer/src/lib/settings-themes';
 import { createCatalogueInstalls, type CatalogueInstallsApi } from '../../src/renderer/src/lib/catalogue-installs';
 
 const NOW = new Date('2026-12-09T15:30:00Z');
@@ -69,59 +62,9 @@ const view = (over: Partial<ThemeCatalogueView> & Pick<ThemeCatalogueView, 'stat
     canCheck: true,
     ...over
   }) as ThemeCatalogueView;
-const ids = (themes: { entry: { id: string } }[]) => themes.map((t) => t.entry.id);
 
-describe('the themes App settings offers from the catalogue', () => {
-  it('offers a fresh catalogue’s themes and a saved copy’s, each at its newest release, and none from an expired or unavailable one', () => {
-    for (const state of ['fresh', 'stale'] as const) {
-      const offered = availableThemes(view({ state }), new Set());
-      expect(ids(offered)).toEqual(['aurora', 'harbor', 'ledger']);
-      expect(offered.map((t) => t.release.version)).toEqual(['2.0.0', '2.0.0', '2.0.0']);
-    }
-    // Whatever an expired or unavailable view carries, nothing is offered from it.
-    expect(availableThemes(view({ state: 'expired', reason: 'Out of date.' }), new Set())).toEqual([]);
-    expect(availableThemes(view({ state: 'unavailable', reason: 'Not reachable.' }), new Set())).toEqual([]);
-    expect(availableThemes(null, new Set())).toEqual([]);
-    // A theme with no release left to offer is not offered.
-    expect(availableThemes(view({ state: 'fresh', themes: [entry('empty', 'Empty', '', [], { releases: [] })] }), new Set())).toEqual([]);
-  });
-
-  it('moves a theme between the lists as the editor’s themes load, whatever the catalogue last said of it', () => {
-    // Installed a moment ago, before the catalogue says so: no longer on offer, however many are installed.
-    expect(ids(availableThemes(view({ state: 'fresh' }), new Set(['harbor', 'ledger'])))).toEqual(['aurora']);
-    // Removed a moment ago, while the catalogue still says it is installed: on offer again.
-    const said = view({
-      state: 'fresh',
-      themes: THEMES.map((t) => (t.id === 'ledger' ? { ...t, installed: { state: 'installed', version: '2.0.0', source: 'user' } } : t))
-    });
-    expect(ids(availableThemes(said, new Set()))).toEqual(['aurora', 'harbor', 'ledger']);
-    // A newer release of an installed theme is an update (#4997), not a theme to install.
-    const update = view({
-      state: 'fresh',
-      themes: THEMES.map((t) =>
-        t.id === 'aurora' ? { ...t, installed: { state: 'update-available', version: '1.0.0', source: 'user' } } : t
-      )
-    });
-    expect(ids(availableThemes(update, new Set(['aurora'])))).toEqual(['harbor', 'ledger']);
-  });
-
-  it('finds themes by every word typed and every tag chosen, and lists each tag once', () => {
-    const offered = availableThemes(view({ state: 'fresh' }), new Set());
-    expect(catalogueTags(offered)).toEqual(['blog', 'business', 'portfolio']);
-    const found = (query: string, tags: string[] = []) => [...matchingThemes(offered, query, new Set(tags))].sort();
-    expect(found('')).toEqual(['aurora', 'harbor', 'ledger']);
-    // By name, description or tag, ignoring case and accents, every word.
-    expect(found('HARBOR')).toEqual(['harbor']);
-    expect(found('water')).toEqual(['harbor']);
-    expect(found('calm portfólio')).toEqual(['aurora']);
-    expect(found('calm nothing')).toEqual([]);
-    // Every chosen tag, and the search with them.
-    expect(found('', ['blog'])).toEqual(['aurora', 'harbor']);
-    expect(found('', ['blog', 'business'])).toEqual(['harbor']);
-    expect(found('ledger', ['blog'])).toEqual([]);
-  });
-
-  it('says what state the catalogue is in when it isn’t fresh, and whether it can be tried again', () => {
+describe('the catalogue as App settings › Themes says it', () => {
+  it('says what a catalogue that isn’t fresh means for updates, and whether it can be tried again', () => {
     expect(catalogueNotice(null, NOW)).toEqual({ kind: 'reading' });
     expect(catalogueNotice(view({ state: 'fresh' }), NOW)).toBeNull();
     const saved = catalogueNotice(view({ state: 'stale', reason: 'The theme catalog could not be checked. No connection.' }), NOW);
@@ -132,7 +75,7 @@ describe('the themes App settings offers from the catalogue', () => {
       canRetry: true
     });
     expect(saved && 'message' in saved && saved.message).toMatch(
-      /^Showing the themes the theme catalog listed when it was last checked, (today|yesterday), \d/
+      /^The updates shown are from the theme catalog as it was last checked, (today|yesterday), \d/
     );
     expect(catalogueNotice(view({ state: 'expired', reason: 'It expired.', themes: [] }), NOW)).toMatchObject({
       kind: 'expired',

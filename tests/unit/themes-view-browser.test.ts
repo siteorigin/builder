@@ -3,7 +3,9 @@
  * inert; it lists every design, installed and from the catalogue, and the themes with no site kit, each installed or
  * installable; a card opens its preview and Back or Escape returns to the card; "Start with this design" opens New
  * project on naming the site with the design and style chosen, Back from there returns to the preview, and a project
- * made from it closes the view. It says when it is loading and when no theme can be had.
+ * made from it closes the view. It says when it is loading and when no theme can be had. A design's theme the
+ * catalogue offers installs from its preview without starting a site, and an install no row in sight shows is listed
+ * over the gallery (#5148), since App settings › Themes no longer lists the catalogue's themes.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -22,7 +24,7 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 
 /** Welcome, as far as the view needs it: a Themes button that opens the view, and the view's host beside it. */
 const ENTRY = [
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -32,7 +34,9 @@ const ENTRY = [
   "useStore.setState({ packs: { ready: !window.__loading, refused: [], userDir: '' } });",
   'window.__store = useStore;',
   "const stand = h('main', { className: 'stand' }, h('button', { type: 'button', id: 'opener', onClick: () => setState({ themesOpen: true }) }, 'Themes'));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, stand, h(ThemesHost))));"
+  // App settings' Browse themes (#5148): it goes as the view opens, which returns focus to what opened Settings.
+  "function Browse() { const [gone, setGone] = useState(false); return gone ? null : h('button', { type: 'button', id: 'browse', onClick: () => { setGone(true); setState({ themesOpen: true, themesOpener: document.getElementById('opener') }); } }, 'Browse themes'); }",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, stand, h(Browse), h(ThemesHost))));"
 ].join('\n');
 
 /** The preload bridge: what the view and New project ask for, answered from `window.__*`; anything else answers nothing. */
@@ -242,8 +246,16 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     catalogue = view([HARBOR, PLAIN]),
     loading = false,
     width = 1280,
-    height = 800
-  }: { installed?: ThemePack[]; catalogue?: ThemeCatalogueView; loading?: boolean; width?: number; height?: number } = {}) {
+    height = 800,
+    via = 'opener'
+  }: {
+    installed?: ThemePack[];
+    catalogue?: ThemeCatalogueView;
+    loading?: boolean;
+    width?: number;
+    height?: number;
+    via?: 'opener' | 'browse';
+  } = {}) {
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -258,7 +270,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
           })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('#opener').focus();
+    await page.locator(`#${via}`).focus();
     await page.keyboard.press('Enter');
     await themes().waitFor();
   }
@@ -457,5 +469,95 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       return body.scrollWidth > body.clientWidth || document.documentElement.scrollWidth > window.innerWidth;
     })()`);
     expect(sideways).toBe(false);
+  });
+  describe('installing the catalogue’s themes, which App settings left to the view (#5148)', () => {
+    const tagged = (t: ThemeCatalogueEntry, tags: string[]) => ({ ...t, tags });
+    const footer = () => page.locator('.themes-foot');
+    const harborInstall = () => footer().getByRole('button', { name: 'Install Harbor 1.2.0 without starting a site, a 2 KB download' });
+
+    it('installs a design’s theme from its preview, a saved catalogue’s included, without starting a site', async () => {
+      // A saved copy: no site starts from it until it is checked again, but its themes install as App settings' did.
+      await open({ catalogue: view([HARBOR, PLAIN], { state: 'stale', reason: 'No connection.' }) });
+      await card('Café').click();
+      const start = page.getByRole('button', { name: 'Start with this design' });
+      expect(await start.isDisabled()).toBe(true);
+      await harborInstall().click();
+      await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+      const [request] = (await calls('app.installCatalogueTheme'))[0].slice(1) as Array<Record<string, unknown>>;
+      expect(request).toMatchObject({ theme: 'harbor', name: 'Harbor', version: '1.2.0', digest: HASH(1) });
+      expect(request).not.toHaveProperty('update');
+      // Its progress and Cancel beside the actions while it runs.
+      await expect.poll(() => footer().getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
+      expect(await footer().getByRole('button', { name: 'Cancel installing Harbor' }).getAttribute('aria-describedby')).toBeTruthy();
+      // Back in the gallery, where Harbor's cards say nothing of it, it is listed over them with its Cancel.
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      const installs = page.getByRole('region', { name: 'Theme installs' });
+      await expect
+        .poll(() => installs.getByRole('status').innerText())
+        .toBe('Harbor 1.2.0 is being installed. Downloading 512 bytes of 2 KB…');
+      // Whatever the filters say.
+      await page.getByRole('searchbox', { name: 'Search designs' }).fill('nothing like it');
+      expect(await installs.getByRole('button', { name: 'Cancel installing Harbor' }).count()).toBe(1);
+      await installs.getByRole('button', { name: 'Cancel installing Harbor' }).click();
+      await expect.poll(async () => (await calls('app.cancelCatalogueThemeInstall')).length).toBe(1);
+      // Why it failed, until it is dismissed.
+      await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
+      await expect.poll(() => installs.getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
+      await installs.getByRole('button', { name: 'Dismiss' }).click();
+      await installs.waitFor({ state: 'detached' });
+      await page.getByRole('searchbox', { name: 'Search designs' }).fill('');
+      // Tried again from the preview, and installed: no project is made.
+      await card('Café').click();
+      await harborInstall().click();
+      await footer().getByRole('button', { name: 'Cancel installing Harbor' }).waitFor();
+      await page.evaluate('window.__finishInstall()');
+      await footer().getByRole('status').waitFor({ state: 'detached' });
+      expect(await calls('projects.create')).toEqual([]);
+      expect(await themes().count()).toBe(1);
+    });
+
+    it('says why an install from the preview failed beside the actions, with Try again', async () => {
+      await open();
+      await card('Gallery').click();
+      await harborInstall().click();
+      await footer().getByRole('status').waitFor();
+      expect(await page.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
+      await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
+      await expect.poll(() => footer().getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
+      expect(await page.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(false);
+      const again = footer().getByRole('button', { name: 'Try again to install Harbor 1.2.0 without starting a site, a 2 KB download' });
+      expect(await again.innerText()).toBe('Try installing again');
+      await footer().getByRole('button', { name: 'Dismiss' }).click();
+      await harborInstall().waitFor();
+      // An installed theme's preview offers no install.
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await card(kitNames[0]).click();
+      await page.getByRole('button', { name: 'Start with this design' }).waitFor();
+      expect(
+        await footer()
+          .getByRole('button', { name: /^Install / })
+          .count()
+      ).toBe(0);
+    });
+
+    it('finds the catalogue’s themes by their tags, as App settings did', async () => {
+      await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal'])]) });
+      const search = page.getByRole('searchbox', { name: 'Search designs' });
+      await search.fill('seaside');
+      await expect.poll(cards).toEqual(['Café', 'Gallery']);
+      await search.fill('minimal');
+      await expect.poll(cards).toEqual([]);
+      const rows = page.getByRole('region', { name: 'Themes without site kits' }).getByRole('listitem');
+      expect(await rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
+    });
+
+    it('returns focus to what opened App settings when it was opened from Settings’ Browse themes', async () => {
+      await open({ via: 'browse' });
+      await expect.poll(focused).toBe('Search designs');
+      await page.keyboard.press('Escape');
+      await themes().waitFor({ state: 'detached' });
+      expect(await page.evaluate<unknown>('window.__store.getState().themesOpener')).toBeNull();
+      await expect.poll(focused).toBe('Themes');
+    });
   });
 });
