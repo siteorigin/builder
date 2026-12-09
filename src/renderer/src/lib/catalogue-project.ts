@@ -176,7 +176,7 @@ export interface CatalogueProjectApi {
     cancelCatalogueThemeInstall(requestId: string): Promise<void>;
   };
   projects: {
-    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string }>;
+    create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string; workspaceKey?: string; starterRefused?: StarterRefusal }>;
     cancelCreate(attempt?: string): Promise<void>;
   };
   on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
