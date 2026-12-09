@@ -122,6 +122,8 @@ describe('a catalogue kit’s covers', () => {
     // Another kit's cover of a page with the same key is never this kit's, even listed before it.
     covers: [
       listed('other', 'start', 'desktop'),
+      // Products comes before Home in the kit and has a cover: Home still leads.
+      listed('shop', 'products', 'desktop'),
       listed('shop', 'about', 'desktop'),
       listed('shop', 'start', 'phone'),
       listed('shop', 'start', 'desktop'),
@@ -138,6 +140,7 @@ describe('a catalogue kit’s covers', () => {
         { from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 },
         { from: 'catalog', sha256: listed('shop', 'start', 'phone').sha256 }
       ],
+      ['products', 'Products', { from: 'catalog', sha256: listed('shop', 'products', 'desktop').sha256 }, undefined],
       ['about', 'About', { from: 'catalog', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
     ]);
     expect(leadCover(pages)?.page.key).toBe('start');

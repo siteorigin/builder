@@ -1488,7 +1488,7 @@ function NewProjectForm({
   const shownFor = (id: StarterId) =>
     id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined;
   const shownVariation = shownFor(starter);
-  // The chosen kit's covers, which Preview pages shows each of on a desktop and a phone (#4990).
+  // The covers of the kit chosen, which Preview pages shows each of on a desktop and a phone (#4990).
   const chosenCovers = starterCovers(theme.id, starter);
   const inspectable = chosenCovers && hasCovers(chosenCovers.pages) ? chosenCovers : null;
   const [inspecting, setInspecting] = useState(false);

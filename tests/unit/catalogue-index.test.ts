@@ -290,6 +290,12 @@ describe('the verifier refuses', () => {
     }
   });
 
+  it('takes a kit whose Home is any one of its pages, not only its first (#4990)', () => {
+    const i = withRelease((r) => (r.offers.siteKits[0].home = r.offers.siteKits[0].pages[1].key));
+    expect(refusal(verify(signedRaw(Buffer.from(canonical(i)))))).toBeNull();
+    expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).not.toThrow();
+  });
+
   it('two manifest digests for one theme ID and version, or one digest for two releases', () => {
     const twoDigests = index();
     twoDigests.themes[0].releases[1] = release('1.0.0', digestOf('c'));
