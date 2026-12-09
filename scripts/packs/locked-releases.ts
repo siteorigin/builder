@@ -1,10 +1,10 @@
 /**
- * The theme releases from siteorigin/builder-themes (private) committed here, so this public repository builds, tests
- * and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in `resources/packs/<id>/`
- * for a shipped theme and `resources/packs-dev/<id>/` for a development fixture. A shipped theme's release is the one
- * builder-themes published, signed (scripts/packs/published-release.ts): its archive's files exactly, `pack.sig`
- * included, so the tests run against the bytes people download. A development fixture is built from the same
- * builder-themes commit against this checkout's code, and never published.
+ * The theme releases from siteorigin/builder-themes committed here for development and tests, so this repository
+ * builds, tests and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in
+ * `resources/packs/<id>/` for a published theme and `resources/packs-dev/<id>/` for a development fixture. A published
+ * theme's release is the one builder-themes published, signed (scripts/packs/published-release.ts): its archive's files
+ * exactly, `pack.sig` included, so the tests run against the bytes people download. A development fixture is built from
+ * the same builder-themes commit against this checkout's code, and never published.
  *
  * `resources/packs.lock.json` pins each release by version and digest (the SHA-256 of its `pack.json`, which lists the
  * hash of every other file in it and records its components checked to render the same without JavaScript) and names
@@ -35,7 +35,7 @@ import { PACK_SIGNATURE, checkPackSignature } from '../../src/main/packs/signing
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
 import { packTokenProblems } from '../../src/main/packs/build';
 
-/** The folders the committed releases live in: shipped themes, which packaging copies whole, and development fixtures, which never ship. */
+/** The folders the committed releases live in: published themes and development fixtures, for a checkout alone (packaging copies neither). */
 export const RELEASE_FOLDERS = ['resources/packs', 'resources/packs-dev'] as const;
 
 /**

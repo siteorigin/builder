@@ -1,10 +1,10 @@
 /**
- * Put the theme releases the app loads in place: `resources/packs/<id>/` for shipped packs, `resources/packs-dev/<id>/`
+ * Put the theme releases the app loads in place: `resources/packs/<id>/` for published packs, `resources/packs-dev/<id>/`
  * for development fixtures. Each release is staged, loaded back through the app's own loader, and only then put in
  * place.
  *
  * The bundled themes (BUNDLED_PACKS in src/catalogue/pack.ts: Foundation and its development fixture, foundation-alt,
- * and any other declared there) are authored in siteorigin/builder-themes (private) and committed here, pinned by
+ * and any other declared there) are authored in siteorigin/builder-themes and committed here, pinned by
  * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). A shipped theme's committed release is the one
  * builder-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
  * its pinned Builder, unpacked as it was signed, so the tests run against what people download. A development fixture
@@ -159,7 +159,7 @@ async function refresh(checkout: string, releases: string): Promise<void> {
     throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
   console.log(`Refreshing ${ids} from builder-themes at ${checkout} (${commit.slice(0, 12)}) and its release build in ${releases}.`);
   // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
-  // this code. Only the bundled list is read: the repository's private themes are never built into this one.
+  // this code. Only the bundled list is read: no other theme there is ever built into this one.
   const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as {
     BUNDLED_THEMES: AuthoredPack[];
   };

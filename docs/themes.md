@@ -1,10 +1,21 @@
 # Themes
 
-A theme is a coherent set of starting points: its components, and the content built from them. Themes are authored
-in the private [`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository; the free ones
-(those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares: Foundation, and its development fixture `foundation-alt`)
-are committed in `resources/` by `npm run build:packs`, Foundation as the release builder-themes published, signed
-(CONTRIBUTING.md, "Theme releases"), and any other is installed from a `.sopack` file.
+A theme is a coherent set of starting points: its components, and the content built from them. The app ships with no
+theme. Every first-party theme SiteOrigin offers, Foundation included, is authored in the public
+[`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository, which publishes it to the signed
+theme catalogue (#4976, "The theme catalogue index" below), and the app downloads it from there when someone chooses
+it ("Installed themes"). A `.sopack` file can also be installed by hand.
+
+The two repositories pin in one direction only. builder-themes pins this repository as its `builder/` submodule and
+builds, checks and signs its releases and the catalogue index with this repository's code, so a Builder change a theme
+needs lands here first. This repository never pins builder-themes, so neither pin waits on the other, and nothing here
+needs builder-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
+
+The releases committed here, those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares, are for development and tests
+only, and never packaged: Foundation in `resources/packs/`, the release builder-themes published, signed, and its
+development fixture `foundation-alt` in `resources/packs-dev/`, built here. `npm run build:packs -- --release-dir=<dir>`
+puts them in place, `npm run build:packs` checks them, and `resources/packs.lock.json` pins them; the lock's
+`builderThemesCommit` records the builder-themes commit they were taken from, and is not a pin.
 
 ## What a theme ships
 
@@ -250,7 +261,7 @@ published copy is searched as the editor reads it.
 ### How a section paints its text
 
 `paint` describes how the section's markup and stylesheet colour its own words, for the element contrast check
-(`src/engine/element-contrast.ts`): without it the check can't tell what is behind a section's text, so a pale part
+(`src/pipeline/element-contrast.ts`): without it the check can't tell what is behind a section's text, so a pale part
 style on it goes unreported. It is the section's root element, and below it each element on the way to a text it
 shows or a slot it renders:
 
@@ -350,12 +361,20 @@ edit to a project's own component.
 
 ## Installed themes
 
-- A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is
-  unpacked into a staging folder, loaded as the app loads installed themes, and only then put in place.
-- Settings → Themes also lists the themes the catalogue offers (#4989) and installs them from it (#4987), searched and
-  filtered locally. Each installed release records how it came, `catalog` or `file`, in `.install-origin` beside its
-  files: written by the installer after it drops every file the manifest doesn't list, outside the manifest and its
-  signature, and read back as `ThemePack.installOrigin`, so Settings says where each theme came from.
+A packaged app has no theme of its own: apart from a theme author's development folders ("Development themes"), every
+theme it uses is an installed one, and the catalogue is how themes arrive.
+
+- Settings → Themes lists the themes the catalogue offers (#4989), searched and filtered locally, and installs them
+  from it (#4987, `src/main/packs/install-catalogue.ts`). New project installs a catalogue theme the same way when a
+  project is made from one of its designs, and Site styles → Change theme when the theme is downloaded there
+  (`src/renderer/src/lib/catalogue-project.ts`). Each installed
+  release records how it came, `catalog` or `file`, in `.install-origin` beside its files: written by the installer
+  after it drops every file the manifest doesn't list, outside the manifest and its signature, and read back as
+  `ThemePack.installOrigin`, so Settings says where each theme came from.
+- A theme file is the way in by hand. A `.sopack` is a ZIP of one release folder: Settings → Themes → Install a theme
+  installs it (`src/main/packs/install-file.ts`), as does New project's Install theme from file… while no theme is
+  installed. It is unpacked into a staging folder, loaded as the app loads installed themes, and only then put in
+  place.
 - A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's
   hash). A signed release may bring Svelte code of its own; an unsigned installed release brings data only. Every theme license is one of the
   open component licenses the loader lists. Trusted public keys are in
@@ -374,11 +393,11 @@ edit to a project's own component.
 
 ## The theme catalogue index
 
-Every published release is listed in one signed catalogue index (#4979), which builder-themes' CI writes and signs and
-the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`; reading,
-verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its `builder/`
-submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing from it
-(#4987) and repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
+Every published release is listed in one signed catalogue index (#4979), which builder-themes' Catalogue workflow writes
+and signs and the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`;
+reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its
+`builder/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
+from it (#4987) and repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
   signed it and an Ed25519 signature over the payload's exact bytes, so a cache can never pair one index with another's
@@ -412,24 +431,28 @@ version, so every copy with that digest is that release however it arrived. Revo
 revocations of the newest index it has verified, the app applies them to:
 
 - **Catalogue installs.** A revoked release is never offered or installed, listed or archived (`offeredReleases`,
-  `catalogueRelease`).
-- **Copies already installed.** A release with a revoked digest stops loading, signed or not (`packRevocation`), and a
-  project that pins it is offered a release it may move to. The app's own copy of a release (a committed or bundled
-  Foundation, byte for byte a published release) is revoked with it.
-- **`.sopack` files installed by hand.** The same rule, at install and at every load: a file's digest is the release's.
-  An unsigned release with another digest is another release, and data only as before.
-- **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and a
-  revoked release vouches for none (`reviewedCode`, over every release the main process's scan read): an unsigned
-  release that reuses code only it brought stops loading. Code a first-party release that is not revoked also brings
-  stays reviewed.
+  `catalogueRelease`), and the install checks again just before the release is put in place
+  (`src/main/packs/install-catalogue.ts`). A project that opens read-only because the release it pins is missing, and
+  withdrawn, can be offered a newer release its pin accepts from a current catalogue instead (`releaseForPin`,
+  `src/main/packs/missing-theme.ts`), when there is one.
+- **Copies already installed.** Settings → Themes marks an installed or committed copy of a revoked release as withdrawn
+  (`packRevocation`, `installedThemeNews` in `src/renderer/src/lib/settings-themes.ts`), and for SiteOrigin's own
+  release in the themes folder offers the newer one a current catalogue lists for this app, when there is one. The copy
+  still loads, and a project that pins it still opens with it: the loader doesn't read revocations.
+- **`.sopack` files installed by hand.** The file install doesn't read revocations either: a theme file of a revoked
+  release installs, subject to the file install's usual checks, and Settings then marks it as withdrawn like any
+  installed copy. An unsigned release with another digest is another release, and data only as before.
+- **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and the
+  loader still counts a revoked first-party release's code among it. `reviewedCode` works out the reviewed code without
+  the revoked releases, but nothing calls it yet.
 
 A theme author's development release is trusted for the launch that names its folder, which is their own decision, and
 no revocation reaches it.
 
 **Offline, or with an expired index.** Revocations never lapse: an app that can't fetch a current index keeps applying
-every revocation of the newest index it verified, expired or not. It offers and installs nothing from an expired index,
-says the catalogue is out of date, and keeps loading every installed release those rules leave alone, so projects open
-as they did.
+every revocation of the newest index it verified, expired or not, as above. It offers and installs nothing from an
+expired index, says the catalogue is out of date, and keeps loading every installed release, so projects open as they
+did.
 
 ### Fetching and caching it
 
@@ -484,7 +507,7 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   passes `SITEORIGIN_ALLOW_DEV_PACKS=1`. With no folder named, nothing changes: no added folder and no added trust.
 - The loader (`src/main/packs/loader.ts`) gives those folders the `dev` source. A development release may bring Svelte
   code of its own without `pack.sig`; its code is still held to its manifest
-  (`packManifestProblems`). It takes the place of the shipped release with its ID, in that release's place in the
+  (`packManifestProblems`). It takes the place of the committed release with its ID, in that release's place in the
   catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
   app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of
   them fails its checks. The code an installed theme may reuse stays the first-party releases' code.
@@ -499,7 +522,7 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   guests' shipped-copy checks). The reload waits for the open project's edit in progress, so a theme switch landing
   meanwhile is seen.
 - A project's theme lock records no digest for a development release, which is rebuilt under one version: a project
-  made with development Foundation opens with the shipped one later. Shipped-copy grants for live-session guests and
+  made with development Foundation opens with the committed one later. Shipped-copy grants for live-session guests and
   the form-routing review treat a development release as not shipped. An editable export's sync script carries a
   development release of a theme of its own, as it does an installed theme; its README names no theme to install,
   since a project with no digest pin does not open with an installed release. Placed components are ordinary project

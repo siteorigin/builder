@@ -69,7 +69,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/build
 
 Click an element to select it, and double-click text to type straight onto the page. The **Inspector** shows the controls for whatever you picked, from text, links and images to layout, spacing, typography, motion and appearance. **Layers** shows the page as a tree, and **Insert** and **Components** hold everything you can add.
 
-- **A theme to start from.** Foundation ships with Builder: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. More themes install as packs.
+- **A theme to start from.** Builder downloads its themes from SiteOrigin's theme catalogue when you choose one, starting with Foundation: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. New project shows the catalogue's designs before you download a theme.
 - **Site styles.** Colours, fonts, text styles, buttons, spacing and motion are site-wide tokens. Change the brand colour once and everything that uses it follows, with contrast checked as you go.
 - **Reusable components.** Save a section as a component and edit it everywhere at once, or make one copy unique. Component Studio lays every variant out side by side.
 - **Responsive by default.** One page and one set of styles, with tablet and phone overrides only where you need them.
@@ -222,14 +222,14 @@ flowchart LR
 
 - **One edit pipeline.** Every change is an `EditOperation`, checked against the same schemas and scope rules before anything is written.
 - **A real preview.** The site's own Vite and SvelteKit dev server runs in an isolated process on loopback, so the canvas shows the actual site.
-- **A bundled toolchain.** Builder carries its own Node.js runtime and website tools for the sites it makes, shared by every project, so a new project downloads nothing.
+- **A bundled toolchain.** Builder carries its own Node.js runtime and website tools for the sites it makes, shared by every project, so a new project downloads none of them.
 - **Your keys stay yours.** API keys and host sign-ins live in files in the app's data folder that only your user account can read. Encrypting them with the OS keychain is an opt-in in App settings.
 
 ## Roadmap
 
 - **1.0 and installers.** Installers for macOS (signed and notarised), Windows and Linux, with automatic updates. The release pipeline is built ([release checklist](docs/releasing.md)) and waits on the first tag.
 - **A bundled local model.** A small model fine-tuned for Builder's edits, so the assistant can work privately out of the box. It's trained only on synthetic or explicitly contributed examples, never on your projects or chats. Cloud providers and the local models you can connect today stay available.
-- **More themes**, installable as packs, and **SiteOrigin Hosting** for one-click publishing, with every other host and export still there.
+- **More themes** in the theme catalogue, and **SiteOrigin Hosting** for one-click publishing, with every other host and export still there.
 
 ## Contributing
 
@@ -258,4 +258,4 @@ node tests/e2e/smoke.mjs          # or whichever end-to-end script covers your c
 
 ## Licence
 
-SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The bundled Foundation theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC), and bundled fonts are under the SIL Open Font License 1.1. The themes' sample pictures are original, fictional, AI-generated images in the public domain (CC0-1.0); a project export that includes any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.
+SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The Foundation theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC), and bundled fonts are under the SIL Open Font License 1.1. The sample pictures in SiteOrigin's themes are original, fictional, AI-generated images in the public domain (CC0-1.0); a project export that includes any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.
