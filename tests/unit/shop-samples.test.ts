@@ -14,6 +14,8 @@ import { applyOperations, assetUsages } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { assetPlaces } from '@engine/asset-places';
+import { imageUses } from '@engine/image-uses';
+import { publishedState } from '@engine/published-state';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { publicationState } from '../../src/main/publication';
 import { shopConnectionJs } from '@generator/commerce';
@@ -295,7 +297,23 @@ describe('the sample shop in the project', () => {
     )[0];
     at.node.props.image = { assetId: 'img-bread', alt: 'Loaves' };
     const content = { ...s, manifest: { ...s.manifest, editingMode: 'content' as const } };
-    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }])).toBeNull();
+    const page = imageUses(s, 'img-bread').find((u) => u.target)!.target!;
+    expect(
+      contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other', uses: [page] }])
+    ).toBeNull();
+    // Everywhere, the sample shop with it: a site setting Content mode keeps.
+    expect(contentModeRefusal(content, [{ type: 'asset.replace', assetId: 'img-bread', withAssetId: 'img-other' }])?.message).toContain(
+      'also in the site’s sample shop'
+    );
+  });
+
+  it('is left out of what the website publishes, so a picture only it and a draft show stays a draft’s', () => {
+    const s = bakery();
+    const draft = Object.values(s.pages).find((p) => p.id !== s.site.homePageId)!;
+    draft.draft = true;
+    const live = publishedState(s);
+    expect(live.site.shopSamples).toBeUndefined();
+    expect(assetUsages(live)['img-bread']).toBeUndefined();
   });
 
   it('counts only images: an ID naming a document is no use of it', () => {
