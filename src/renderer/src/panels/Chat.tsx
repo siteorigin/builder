@@ -42,6 +42,7 @@ import {
   type ChatImageRef,
   type ChatMessage,
   type ProviderId,
+  type RunState,
   type SteerResult
 } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
@@ -59,7 +60,9 @@ import {
   saveSettings,
   sendPicksAhead,
   setState,
+  noteUnread,
   shownRun,
+  trackedRun as runTracked,
   toast,
   useStore,
   confirmDialog,
@@ -235,7 +238,7 @@ import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
-import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
+import { activityHint, activityPhrase, queuedLabel, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
   requestBefore,
@@ -286,6 +289,19 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest;
 }
 
+/** Every request's thread, status and place in line (#5169): the history menu that labels them closes when one changes. */
+const threadRunsKey = (runs: Record<string, RunState>) =>
+  Object.values(runs)
+    .map((r) => `${r.conversationId}:${r.status}:${r.position ?? ''}`)
+    .sort()
+    .join(' ');
+
+/** Some request is admitted, going or waiting its turn: clearing the history waits for every one. */
+const aiAdmitted = () => {
+  const s = getState();
+  return !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0;
+};
+
 export function Chat() {
   const conversation = useStore((s) => s.conversation);
   // The request running in this thread: what the panel shows, stops and answers. A request in another thread holds
@@ -295,10 +311,35 @@ export function Chat() {
   const busy = useStore((s) => !!s.runStatus);
   // The request as it runs, whichever thread it is in: one in another thread is shown, stopped and answered from
   // here too, each of which goes back to that thread (#1125).
-  const anyRunId = useStore((s) => s.activeRunId);
-  const anyRunStatus = useStore((s) => s.runStatus);
-  const anyRunMode = useStore((s) => s.runMode);
-  const runThreadId = useStore((s) => s.runConversationId);
+  const appRunId = useStore((s) => s.activeRunId);
+  const appRunStatus = useStore((s) => s.runStatus);
+  // A request in another thread waiting for the author's answer (#5169): a question beside the edit holding the app may
+  // be one. The strip for another thread's request shows it first, so no question waits unseen, and its status line
+  // says so to a screen reader as it changes, as it does for the request holding the app.
+  const asksElsewhere = useStore(
+    (s) =>
+      Object.values(s.aiRuns ?? {}).find(
+        (r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id
+      )?.runId ?? null
+  );
+  const asksRun = useStore((s) => (asksElsewhere ? s.aiRuns?.[asksElsewhere] : undefined));
+  // Every request in another thread waiting for an answer, so each new question is said, not only the one shown.
+  const asksElsewhereAll = useStore((s) =>
+    Object.values(s.aiRuns ?? {})
+      .filter((r) => r.status === 'awaiting-input' && r.conversationId && r.conversationId !== s.conversation?.id)
+      .map((r) => r.runId)
+      .sort()
+      .join(' ')
+  );
+  const anyRunStatus = asksRun?.status ?? appRunStatus;
+  // Capturing a client review edition, as the request that strip stops is.
+  const appCapturing = useStore((s) => s.runCapturing);
+  const elsewhereCapturing = asksRun ? !!asksRun.capturing : appCapturing;
+  const appRunMode = useStore((s) => s.runMode);
+  const anyRunMode = asksRun?.mode ?? appRunMode;
+  const appRunThread = useStore((s) => s.runConversationId);
+  const runThreadId = asksRun?.conversationId ?? appRunThread;
+  const anyRunId = asksRun?.runId ?? appRunId;
   // Each conversation keeps its own unsent message.
   const draft = useStore(selectChatDraft);
   // ...and the library images attached to it, by asset ID.
@@ -439,6 +480,10 @@ export function Chat() {
   const [localListing, setLocalListing] = useState<LocalListing>({ state: 'loading' });
   const listingSeq = useRef(0);
   const [announce, setAnnounce] = useState('');
+  // A question waiting in another thread (#5169), said in a live region of its own: nothing the chat says meanwhile
+  // takes its place, and it is heard wherever focus is, the chat shown or not.
+  const [elsewhereNote, setElsewhereNote] = useState('');
+  const notedElsewhere = useRef(0);
   // Every announcement is keyed by its run (and question), so each is said once and none replaces a later one.
   const announced = useRef(new Set<string>());
   const sayOnce = (key: string, text: string) => {
@@ -593,10 +638,18 @@ export function Chat() {
     at.addEventListener('keydown', onKey);
     return () => at.removeEventListener('keydown', onKey);
   }, []);
-  /** A request is running, in this thread or another: the next message waits for it to end. */
-  const running = busy;
-  /** ...and it is this thread's. */
+  /** The request filed in this thread, going or waiting its turn (#5169): the next message waits for it to end. */
   const runHere = !!runStatus;
+  /**
+   * A message sent now waits for nothing but this thread's own request: one in another thread goes on beside it, and
+   * main starts this one, or queues it behind what holds the project or this computer's model (#5169).
+   */
+  const running = runHere;
+  /** This thread's request is waiting its turn (#5169): it holds nothing yet, and Stop cancels it. */
+  const queuedHere = runStatus === 'queued';
+  const queuedAt = useStore((s) => shownRun(s)?.position);
+  /** Some request is admitted anywhere, going or waiting: compacting and clearing the history wait for every one. */
+  const anyRun = useStore((s) => !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0);
   /**
    * Another thread is read, or a new one started, while a request goes on in its own (#1125); never while Clear history
    * is under way, whose fresh conversation is the one open after it.
@@ -621,22 +674,37 @@ export function Chat() {
   // What the next request replays of the conversation, for the context ring (#4543), and where Compact conversation
   // would cut it: the author's own turns, as their requests hear them. Worked out again when the messages settle, never
   // at every piece of a reply that streams in while a request runs.
-  const settledMessages = running ? null : conversation?.messages;
+  const settledMessages = anyRun ? null : conversation?.messages;
   const compactions = conversation?.compactions;
   const meterReplay = useMemo(() => {
     if (!configured || !conversation) return { words: [] as string[], compactable: false };
     const author = conversation.messages.filter((m) => !m.guest);
     return {
       words: replayedWords(author, conversation.compactions),
-      compactable: !running && !!compactionPoint(author, conversation.compactions)
+      compactable: !anyRun && !!compactionPoint(author, conversation.compactions)
     };
   }, [configured, conversation?.id, settledMessages, compactions]); // eslint-disable-line react-hooks/exhaustive-deps
   const [compacting, setCompacting] = useState(false);
   /** The messages the log marks a compaction after. */
   const compactedAfter = useMemo(() => new Set(readCompactions(compactions).map((c) => c.throughId)), [compactions]);
   const answerBox = useStore((s) => s.chatAnswer);
-  const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) =>
-    setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
+  const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) => {
+    const { chatAnswer: was, chatAnswersAside: aside } = getState();
+    const box = typeof next === 'function' ? next(was) : next;
+    if (box.key === was.key) return setState({ chatAnswer: box });
+    // Typing to another question keeps what was typed to the one before, which may still wait in its own thread; one
+    // left empty keeps nothing, so text erased there never comes back.
+    const rest = withoutKey(aside, box.key);
+    const kept = !was.key ? rest : was.text.trim() ? { ...rest, [was.key]: was.text } : withoutKey(rest, was.key);
+    setState({ chatAnswer: box, chatAnswersAside: kept });
+  };
+  // Back at a question typed to before, its answer is in the box again.
+  useEffect(() => {
+    const { chatAnswer: box, chatAnswersAside: aside } = getState();
+    if (!askingKey || box.key === askingKey || !Object.hasOwn(aside, askingKey)) return;
+    setAnswerBox({ key: askingKey, text: aside[askingKey] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askingKey]);
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
@@ -751,7 +819,8 @@ export function Chat() {
   const answeredAt = useRef(0);
   const working = msgs.find((m) => m.runId === activeRunId && m.role === 'assistant');
   /** The request running is capturing the client review edition it asked for (#1984): its changes are kept, so Stop stops only the capture. */
-  const capturing = useStore((s) => s.runCapturing);
+  // Only an edit captures, and one going here holds the app: a request shown here beside it never does.
+  const capturing = useStore((s) => s.runCapturing && shownRun(s)?.runId === s.activeRunId);
   const workingUser = working ? msgs[msgs.indexOf(working) - 1] : null;
   // Two destinations, never confused: the model the running turn went to (fixed on the turn when it started), and
   // the one Settings choose for the next message.
@@ -1012,6 +1081,22 @@ export function Chat() {
     return () => watch.disconnect();
   }, [configured, draftFirst, askingKey]);
 
+  const heardAsking = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const now = new Set(asksElsewhereAll ? asksElsewhereAll.split(' ') : []);
+    const fresh = [...now].some((id) => !heardAsking.current.has(id));
+    heardAsking.current = now;
+    // None left waiting: nothing stays said that no longer holds.
+    if (!now.size) {
+      setElsewhereNote('');
+      return;
+    }
+    if (!fresh) return;
+    // Worded apart from the last one, so the next question in turn is heard as a new one.
+    const n = ++notedElsewhere.current;
+    setElsewhereNote(n % 2 ? 'The AI needs your answer in another conversation.' : 'Another conversation needs your answer.');
+  }, [asksElsewhereAll]);
+
   // One polite status message per phase change, kept outside the (sometimes hidden) dock panel so it is
   // announced wherever focus is. Streamed text is never read out piece by piece. The outcome is announced
   // once per run, from that run's own result, whichever of the status and the message arrives first.
@@ -1025,7 +1110,10 @@ export function Chat() {
             `${askingKey}:asked`,
             `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.question, asking.messageId)}` : ''}`
           );
-      } else if (runStatus === 'stopping')
+      } else if (runStatus === 'queued')
+        // Said once as it is queued (#5169): where it stands shows in the strip, which a screen reader reads on demand.
+        sayOnce(`${activeRunId}:queued`, 'Your request is queued. It starts when the AI is free for it.');
+      else if (runStatus === 'stopping')
         sayOnce(
           `${activeRunId}:stopping`,
           runMode === 'ask'
@@ -1314,17 +1402,19 @@ export function Chat() {
   // under it, with what it is about.
   const askRun = runMode === 'ask';
   const phase =
-    runStatus === 'stopping'
-      ? askRun
-        ? 'Stopping'
-        : capturing
-          ? 'Stopping the capture'
-          : 'Stopping and undoing changes'
-      : runStatus === 'awaiting-input'
-        ? PHASE['awaiting-input']
-        : askRun
-          ? (stepNow ?? 'Reading the site')
-          : (stepNow ?? PHASE[runStatus ?? ''] ?? 'Thinking');
+    runStatus === 'queued'
+      ? queuedLabel(queuedAt)
+      : runStatus === 'stopping'
+        ? askRun
+          ? 'Stopping'
+          : capturing
+            ? 'Stopping the capture'
+            : 'Stopping and undoing changes'
+        : runStatus === 'awaiting-input'
+          ? PHASE['awaiting-input']
+          : askRun
+            ? (stepNow ?? 'Reading the site')
+            : (stepNow ?? PHASE[runStatus ?? ''] ?? 'Thinking');
   // What the run may change, as it stands: once the author allows a wider change, that is the whole site.
   const widened = !!working && turnQuestions(working).some((q) => grantsWider(q, q?.answered));
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
@@ -1530,13 +1620,12 @@ export function Chat() {
     const s = getState();
     // An answer already on its way (typed, or a choice) wins: the image is no longer wanted.
     if (answering.current === `${q.runId}:${q.question.id}`) return false;
-    if (!opening || s.snapshot?.workspaceKey !== opening || s.activeRunId !== q.runId || s.runStatus !== 'awaiting-input') return false;
+    // The request that asked, whether or not it is the one holding the app (a question beside an edit, #5169).
+    const run = runTracked(s, q.runId);
+    if (!opening || s.snapshot?.workspaceKey !== opening || run?.status !== 'awaiting-input') return false;
     // With its thread on screen, the question shown must be this one; with another thread open, main decides (it refuses
     // an answer to any question but the one waiting), so a switch of thread never drops the image.
-    return (
-      s.conversation?.id !== s.runConversationId ||
-      waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id
-    );
+    return s.conversation?.id !== run.conversationId || waitingQuestion(s.conversation, q.runId, run.status)?.question.id === q.question.id;
   };
   /**
    * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
@@ -2399,7 +2488,8 @@ export function Chat() {
       }
       // Refused while the same question still waits (the app could not deliver it): say so, and keep the text.
       const s = getState();
-      if (waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id)
+      const here = shownRun(s);
+      if (waitingQuestion(s.conversation, here?.runId ?? null, here?.status ?? null)?.question.id === q.question.id)
         toast('Your answer could not be sent. Try again.', 'error');
       return;
     }
@@ -3043,7 +3133,7 @@ export function Chat() {
    */
   const addToQueue = (conversationId: string, text: string, ctx: ChatContext, afterRunId: string, asked: number): string => {
     const s = getState();
-    const stopping = stoppedRun(afterRunId) || (s.runStatus === 'stopping' && s.activeRunId === afterRunId);
+    const stopping = stoppedRun(afterRunId) || runTracked(s, afterRunId)?.status === 'stopping';
     const left = s.conversation?.id !== conversationId;
     const item: QueuedMessage = { id: newId('queued'), text, context: ctx, recipient: destination };
     const paused = stopping ? STOPPED : left ? 'You left this conversation before they were sent.' : undefined;
@@ -3204,10 +3294,11 @@ export function Chat() {
   }, [conversation?.id]);
   // The turn of the request the queue waits for, as this conversation shows it: its questions and its result decide.
   const queuedTurn = queue ? msgs.find((m) => m.role === 'assistant' && m.runId === queue.afterRunId) : undefined;
-  // The project is released only once main has finished with the request, after its result arrives.
-  const aiBusy = !!snap.aiBusy;
-  /** Nothing runs, is being sent or saved, or is still being added: a queued message can go now. */
-  const queueIdle = !running && !sending && !aiBusy && !switching && !dropping;
+  /**
+   * Nothing runs in this thread, is being sent or saved, or is still being added: a queued message can go now. A request
+   * elsewhere, the one holding the project too, never holds it back: main queues it in turn (#5169).
+   */
+  const queueIdle = !running && !sending && !switching && !dropping;
   useEffect(() => {
     if (!queue) return;
     const step = queuedStep(queue, queuedTurn, queueIdle);
@@ -3240,18 +3331,19 @@ export function Chat() {
     if (queue?.sending || item.editing) return 'Available in a moment';
     if (runHere) {
       if (waiting) return 'Answer the question first';
+      // One waiting its turn takes nothing into it (#5169): the message goes after it.
+      if (queuedHere) return 'Goes once this request finishes';
       if (runStatus === 'stopping') return 'Available when the current request finishes';
       const why = steerRefusal(item.context, runMode ?? 'edit', workingUser?.context);
       return why ? `Goes once this request finishes. ${why}` : undefined;
     }
-    if (running || aiBusy) return 'Available when the current request finishes';
     if (!configured) return 'Connect a provider first';
     return queueIdle ? undefined : 'Available in a moment';
   };
   /** Why Resume is unavailable, or undefined when the paused queue's first message can go now. */
   const resumeState = !queue
     ? undefined
-    : running || aiBusy
+    : running
       ? 'Available when the current request finishes'
       : !configured
         ? 'Connect a provider first'
@@ -3366,7 +3458,7 @@ export function Chat() {
   }, [managing, snap.workspaceKey]);
   // The history menu labels the running conversation as it was when opened, so it closes when that changes.
   const historyRun = useRef<string | null>(null);
-  const runKey = `${anyRunStatus ?? ''}:${runThreadId ?? ''}`;
+  const runKey = useStore((s) => threadRunsKey(s.aiRuns ?? {}));
   useEffect(() => {
     if (historyRun.current !== null && historyRun.current !== runKey) {
       historyRun.current = null;
@@ -3403,6 +3495,8 @@ export function Chat() {
       return null;
     });
     if (!stillOpen()) return;
+    // What main says has something new to read (#5169), which this window may never have heard end.
+    if (listed) noteUnread(listed.list);
     // A list that could not be read still leaves the conversation open now to copy.
     const list = listed?.list ?? [];
     if (!listed && !getState().conversation?.messages.length) return;
@@ -3428,7 +3522,7 @@ export function Chat() {
     const shownGroups = listed
       ? arrange(list, listed.organization, {}, new Set(Object.keys(getState().chatUnread))).filter((g) => g.rows.length)
       : [];
-    historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
+    historyRun.current = threadRunsKey(getState().aiRuns ?? {});
     menu.openAt(
       el,
       [
@@ -3465,7 +3559,8 @@ export function Chat() {
           ...g.rows.map(({ c, pinned, unread }) => {
             // A request at work says so first, then whether it has something new or is pinned, then when it was last
             // active, in words.
-            const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
+            const thread = Object.values(getState().aiRuns ?? {}).find((r) => r.conversationId === c.id);
+            const run = thread ? runLabel(c.id, thread) : null;
             const notes = [run, unread && c.id !== conversation?.id && 'Unread', pinned && 'Pinned'].filter(Boolean);
             return {
               label: c.title,
@@ -3492,8 +3587,8 @@ export function Chat() {
           label: 'Clear history…',
           icon: <Trash2 />,
           danger: true,
-          disabled: !!getState().runStatus,
-          ...(getState().runStatus ? { description: 'Available when the AI finishes.' } : {}),
+          disabled: aiAdmitted(),
+          ...(aiAdmitted() ? { description: 'Available when the AI finishes.' } : {}),
           onSelect: () =>
             void confirmDialog({
               title: 'Clear AI conversation history?',
@@ -3505,7 +3600,7 @@ export function Chat() {
               confirmLabel: 'Clear history',
               tone: 'danger',
               icon: 'delete'
-            }).then((ok) => ok === true && stillOpen() && !getState().runStatus && clearHistory())
+            }).then((ok) => ok === true && stillOpen() && !aiAdmitted() && clearHistory())
         }
       ],
       'Conversations'
@@ -3562,6 +3657,7 @@ export function Chat() {
         (listing) => {
           if (!stillOpen()) return;
           if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+          noteUnread(listing.list);
           setManaging({ opening, listing });
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
@@ -3648,8 +3744,8 @@ export function Chat() {
       return clearRefusal({
         ...composerNow.current,
         loaded: !!shown,
-        running: !!s.runStatus,
-        waiting: !!waitingQuestion(shown, s.activeRunId, s.runStatus),
+        running: !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0,
+        waiting: !!waitingQuestion(shown, shownRun(s)?.runId ?? null, shownRun(s)?.status ?? null),
         messages: shown?.messages.length ?? 0
       });
     };
@@ -3739,7 +3835,7 @@ export function Chat() {
       {/* The one live indicator: it turns while the AI works and stops when it waits on you. Stopping starts it
           afresh, so its few last turns are counted from the press. */}
       <span className="run-icon" aria-hidden="true">
-        {waiting ? <CircleHelp /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
+        {waiting ? <CircleHelp /> : queuedHere ? <Clock /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
       </span>
       <span className="run-phase">{stripAsking ? 'Paused' : phase}</span>
       {stripAsking ? (
@@ -3766,11 +3862,13 @@ export function Chat() {
         <span className="run-actions">
           <Tooltip
             state={
-              runMode === 'ask'
-                ? 'Stops this question'
-                : capturing
-                  ? 'Stops capturing the client review edition; the changes are kept'
-                  : 'Stops this request and undoes its changes'
+              queuedHere
+                ? 'Cancels this request before it starts'
+                : runMode === 'ask'
+                  ? 'Stops this question'
+                  : capturing
+                    ? 'Stops capturing the client review edition; the changes are kept'
+                    : 'Stops this request and undoes its changes'
             }
           >
             <button
@@ -3781,7 +3879,8 @@ export function Chat() {
                 focusComposer();
               }}
             >
-              <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+              <Square fill="currentColor" aria-hidden="true" />{' '}
+              {queuedHere ? 'Cancel' : runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
             </button>
           </Tooltip>
         </span>
@@ -3827,7 +3926,8 @@ export function Chat() {
       waiting: !!asking || waiting,
       running,
       queue: runHere,
-      steer: intent === 'steer',
+      // One waiting its turn takes nothing into it yet: Enter queues the message to go after it.
+      steer: intent === 'steer' && !queuedHere,
       sinceAnswerMs: Date.now() - answeredAt.current
     });
     // A message on its way into the request is still in the box until main has taken it: it goes nowhere else meanwhile.
@@ -4343,7 +4443,7 @@ export function Chat() {
           </div>
         )}
       </div>
-      {running && !runHere && (
+      {((busy && !runHere) || !!asksRun) && (
         // Another thread's request goes on in the background: its question is answered there, so Answer goes back to
         // it, and Stop stops that request by its ID and goes back to it too, where its outcome shows (#1125). It is laid
         // out as this thread's strip is: what it is doing on the first row, its actions under it at the row's end.
@@ -4360,7 +4460,7 @@ export function Chat() {
           </span>
           <span className="run-phase" role="status">
             {anyRunStatus === 'awaiting-input'
-              ? reviewing
+              ? reviewing && !asksRun
                 ? 'The AI is waiting on the review that is open'
                 : 'The AI needs your answer in another conversation'
               : anyRunStatus === 'stopping'
@@ -4369,7 +4469,7 @@ export function Chat() {
           </span>
           <span className="run-actions">
             {/* Not while the form-routing review is open over the chat: that question is answered there (#1322). */}
-            {runThreadId && !(anyRunStatus === 'awaiting-input' && reviewing) && (
+            {runThreadId && !(anyRunStatus === 'awaiting-input' && reviewing && !asksRun) && (
               // The one filled action is the answer it waits for; going there otherwise is quiet, like Stop.
               <button
                 className={`btn btn-sm ${anyRunStatus === 'awaiting-input' ? 'btn-primary' : 'btn-ghost'}`}
@@ -4383,7 +4483,7 @@ export function Chat() {
                 state={
                   anyRunMode === 'ask'
                     ? 'Stops that question'
-                    : capturing
+                    : elsewhereCapturing
                       ? 'Stops capturing the client review edition; the changes are kept'
                       : 'Stops that request and undoes its changes'
                 }
@@ -4398,7 +4498,7 @@ export function Chat() {
                   }}
                 >
                   <Square fill="currentColor" aria-hidden="true" />{' '}
-                  {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                  {anyRunMode === 'ask' ? 'Stop' : elsewhereCapturing ? 'Stop capture' : 'Stop and undo'}
                 </button>
               </Tooltip>
             )}
@@ -4866,13 +4966,13 @@ export function Chat() {
                   : waiting
                     ? 'Waiting for the question…'
                     : runHere
-                      ? 'Steer this request, or queue a follow-up…'
-                      : running
-                        ? 'Draft your next message…'
-                        : // What it applies to is named on the chip above the text, so the prompt can simply ask.
-                          askMode
-                          ? 'What would you like to know?'
-                          : 'What would you like to change?'
+                      ? queuedHere
+                        ? 'Queue a follow-up…'
+                        : 'Steer this request, or queue a follow-up…'
+                      : // What it applies to is named on the chip above the text, so the prompt can simply ask.
+                        askMode
+                        ? 'What would you like to know?'
+                        : 'What would you like to change?'
               }
               aria-label={asking ? 'Your answer' : 'Message'}
               aria-describedby={
@@ -5204,7 +5304,7 @@ export function Chat() {
               <span className="composer-keys" id={`${headroomId}-keys`}>
                 <span>
                   {configured
-                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : 'steer') : running ? null : 'send')
+                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting || queuedHere ? null : 'steer') : 'send')
                     : null}
                 </span>
               </span>
@@ -5218,7 +5318,7 @@ export function Chat() {
                 conversationId={conversation.id}
                 compacting={compacting}
                 compactBlocked={
-                  running || sending || clearingHistory
+                  anyRun || sending || clearingHistory
                     ? 'Available when the AI finishes.'
                     : snap.readOnly
                       ? 'Not available while this project is open read-only.'
@@ -5331,12 +5431,16 @@ export function Chat() {
                         ? 'Available once the dropped files are added'
                         : runStatus === 'stopping'
                           ? 'The request is stopping'
-                          : 'The AI reads it at its next step'
+                          : queuedHere
+                            ? 'Available once this request starts'
+                            : 'The AI reads it at its next step'
                   }
                 >
                   <button
                     className="send-btn queue-btn steer-btn"
-                    disabled={!draft.trim() || (!command && (sending || steering || waiting || dropping || runStatus === 'stopping'))}
+                    disabled={
+                      !draft.trim() || (!command && (sending || steering || waiting || dropping || queuedHere || runStatus === 'stopping'))
+                    }
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
@@ -5411,6 +5515,12 @@ export function Chat() {
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}
+        </div>,
+        document.body
+      )}
+      {createPortal(
+        <div className="sr-only" role="status" aria-live="polite" data-testid="elsewhere-question-note">
+          {elsewhereNote}
         </div>,
         document.body
       )}

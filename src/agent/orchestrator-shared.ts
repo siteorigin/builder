@@ -33,7 +33,8 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import { type TurnHistory } from '@shared/turns';
 import { type Diagnostic } from '@pipeline/validate';
 import type { AgentModelAdapter } from './types';
-import type { RouteOptions } from './routing';
+import type { Route, RouteOptions } from './routing';
+import type { RunLane } from './run-scheduler';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
@@ -397,6 +398,12 @@ export interface OrchestratorDeps {
    */
   routes?(): Promise<RouteOptions>;
   /**
+   * The model a request that names none goes to (a collaborator's, or one sent with no model chosen), as Settings name
+   * it now (#5169): bound when the request is admitted, so one that waits its turn still goes there, or sends nothing,
+   * and is scheduled on the right model. Absent: the default model is read as the request starts.
+   */
+  defaultRecipient?(): Promise<Recipient | null>;
+  /**
    * The share of the context window, in percent, at which an author's request compacts its conversation before its
    * first step goes (#4543), as Settings has it; null or absent: never.
    */
@@ -468,6 +475,10 @@ export interface OrchestratorDeps {
   shopify?(session: RunSession, runId: string, signal: AbortSignal): ShopifyToolHost | null;
   /** One run's reads of the web pages its author names (#3270), ended with `signal`; without it the tool is never offered. */
   webPages?(signal: AbortSignal): WebPageHost;
+  /**
+   * Told whenever a request is admitted, starts or ends (#5169): `busy` while any is admitted, waiting or going. Read
+   * `editing` for whether one holds the project.
+   */
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -629,6 +640,27 @@ export interface ActiveRun {
   teacher: TeacherTarget | null;
   /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
   capturing?: boolean;
+  /**
+   * Started (#5169): it holds what it needs (the project for an edit, this computer's model for a local one) from then
+   * until it has ended, whatever its status says. A request not started yet waits its turn, holding nothing.
+   */
+  dispatched: boolean;
+  /** Where its model runs (run-scheduler), read when it was admitted. */
+  lane: RunLane;
+  /** When it was admitted, counted: the requests waiting go in this order, but for those on this computer's model. */
+  seq: number;
+  /** The IDs of its conversation's messages, its own turn last: what a local server's cache may keep for the next. */
+  prefix: string[];
+  /** While waiting: its place in line (RunState.position). */
+  position?: number;
+  /** It waited for its turn: what it is about is checked again as it starts. */
+  waited?: boolean;
+  /** An edit limited to an element when it was admitted: whether that was a part of it (see waitedTargetGone). */
+  selected?: { part: boolean };
+  /** Routed (#3866): the tier it goes to and where it may hand on, chosen when it was admitted. */
+  route?: Route | null;
+  /** Settles `ended`: once its turn's save is queued, however it ended. */
+  finish?: () => void;
 }
 
 interface PendingQuestion {

@@ -307,8 +307,9 @@ describe('conversations in the assistant', () => {
     const { list } = await orch.loadConversations();
     expect(existsSync(join(chatDir, `${running.id}.json`))).toBe(false);
     expect(list.map((c) => c.id)).toContain(running.id);
-    // Nothing else is sent meanwhile, and the history is not cleared under it.
-    expect((await orch.send('Second request', ctx, blank.id)).message).toMatch(/already working/);
+    // A request in another conversation is taken meanwhile, waiting its turn behind this edit (#5169), and the history
+    // is not cleared under them.
+    expect(await orch.send('Second request', ctx, blank.id)).toMatchObject({ ok: true });
     await expect(orch.clearHistory()).rejects.toThrow(/Wait for the AI to finish before clearing the history/);
     // Back in its thread, the very conversation the request adds to is open again, its turn still going.
     const back = await orch.openConversation(running.id);
@@ -326,6 +327,10 @@ describe('conversations in the assistant', () => {
         .filter((m) => m.role === 'user')
         .map((m) => m.text)
     ).toEqual(['Earlier request']);
+    // The one that waited went in its own thread once the first let go.
+    const second = join(chatDir, `${blank.id}.json`);
+    await until(() => existsSync(second));
+    expect((JSON.parse(readFileSync(second, 'utf8')) as Conversation).messages.map((m) => m.text)).toEqual(['Second request', 'Done.']);
     // The next message goes on in the thread it was returned to.
     expect(orch.conversation).toBe(running);
   });

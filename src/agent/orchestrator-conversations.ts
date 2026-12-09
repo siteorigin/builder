@@ -7,6 +7,7 @@ import {
   type Conversation,
   type ConversationDesignState,
   type ConversationState,
+  type ConversationRun,
   type ConversationSummary,
   type RunState
 } from '@shared/api';
@@ -101,6 +102,11 @@ export abstract class ConversationStore {
    * once switched away from (#1125), until its write lands.
    */
   protected unsaved = new Map<string, { conv: Conversation; save: object }>();
+  /**
+   * Conversations in which a request ended while another one was open (#5169), in this opening: each is unread until
+   * it is opened, deleted or cleared.
+   */
+  protected unread = new Set<string>();
   /** Clear history calls in progress per opening they were asked in: only that opening waits for them to open anything. */
   private clearingIn = new Map<object, number>();
   /** This opening of the project, replaced when another begins: a request admitted in an earlier one saves nothing. */
@@ -195,6 +201,13 @@ export abstract class ConversationStore {
     // A fork whose parent is no longer listed says so (#5166): it is whole without it, and keeps its family.
     const listed = new Set(summaries.map((s) => s.id));
     for (const s of summaries) if (s.lineage && !listed.has(s.lineage.parentId)) s.lineage.parentDeleted = true;
+    // Each thread's request, working or waiting its turn, and whether it has news to read (#5169), as they are now.
+    const threads = this.threadRuns();
+    for (const s of summaries) {
+      const run = threads.get(s.id);
+      if (run) s.run = run;
+      if (this.unread.has(s.id)) s.unread = true;
+    }
     // Listing never replaces the open conversation: a new one is not on disk until its first message, and one
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
@@ -264,6 +277,19 @@ export abstract class ConversationStore {
     return [...this.runs.values()].filter((r) => r.transcript.opening === this.opening);
   }
 
+  /** The request filed in each conversation of this opening (#5169), as its summary shows it: one at a time in each. */
+  private threadRuns(): Map<string, ConversationRun> {
+    const threads = new Map<string, ConversationRun>();
+    for (const run of this.openingRuns()) {
+      if (run.message.result) continue;
+      threads.set(
+        run.transcript.conv.id,
+        run.dispatched ? { runId: run.id, status: 'running' } : { runId: run.id, status: 'queued', position: run.position ?? 1 }
+      );
+    }
+    return threads;
+  }
+
   /**
    * Conversation `id` as a request of this opening holds it in memory: the running one's (newer than its file, which
    * the request writes only when it ends; a new conversation has none before that), or one that ended and is not saved
@@ -319,9 +345,9 @@ export abstract class ConversationStore {
     // request's is newer still (see runThread). A request elsewhere goes on in the background: it saves only its own.
     this.notClearing();
     const pick = ++this.picks;
-    if (this.conversation?.id === id) return this.conversation;
+    if (this.conversation?.id === id) return this.read(this.conversation);
     const running = this.runThread(id);
-    if (running) return (this.conversation = running);
+    if (running) return this.read((this.conversation = running));
     // Read in turn with the writes, renames and deletes queued before it, so it reads what they left (a request that
     // ended meanwhile queued its save ahead of this read).
     const c = await this.queueFileChange(() => this.readStoredConversation(dir, id));
@@ -330,7 +356,13 @@ export abstract class ConversationStore {
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     if (pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
     this.conversation = this.runThread(id) ?? c;
-    return this.conversation;
+    return this.read(this.conversation);
+  }
+
+  /** Conversation `c`, opened: whatever ended in it while it was not open has been seen (#5169). */
+  private read(c: Conversation): Conversation {
+    this.unread.delete(c.id);
+    return c;
   }
 
   /**
@@ -355,7 +387,9 @@ export abstract class ConversationStore {
     if (changed()) throw new Error('The project changed while its conversation was loading.');
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     // A request may have been filed in it, or it opened, while the file was read: that copy is newer.
-    return this.liveConversation(id) ?? { conversation: c, runs: this.runsGoing() };
+    return (
+      this.liveConversation(id) ?? { conversation: c, runs: this.runsGoing(), ...(this.unread.has(id) ? { unread: true as const } : {}) }
+    );
   }
 
   /**
@@ -382,7 +416,9 @@ export abstract class ConversationStore {
   /** Conversation `id` as this opening holds it in memory, copied: a request's thread, or the open one. */
   private liveConversation(id: string): ConversationState | null {
     const conv = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
-    return conv ? { conversation: structuredClone(conv), runs: this.runsGoing() } : null;
+    return conv
+      ? { conversation: structuredClone(conv), runs: this.runsGoing(), ...(this.unread.has(id) ? { unread: true as const } : {}) }
+      : null;
   }
 
   /**
@@ -400,7 +436,8 @@ export abstract class ConversationStore {
         mode: run.mode,
         conversationId: run.transcript.opening === this.opening ? run.transcript.conv.id : '',
         ...(this.saveable(run) ? { saveable: true } : {}),
-        ...(run.capturing ? { capturing: true } : {})
+        ...(run.capturing ? { capturing: true } : {}),
+        ...(!run.dispatched && run.position !== undefined ? { position: run.position } : {})
       }));
   }
 
@@ -698,7 +735,10 @@ export abstract class ConversationStore {
       if (open) this.clearing--;
     }
     this.sameSession(session);
-    if (deleted === this.deleted) this.unsaved.delete(id);
+    if (deleted === this.deleted) {
+      this.unsaved.delete(id);
+      this.unread.delete(id);
+    }
     if (this.conversation?.id === id) this.conversation = this.freshConversation();
     return this.conversation ?? (await this.loadConversations()).active;
   }
@@ -736,6 +776,7 @@ export abstract class ConversationStore {
     }
     this.sameSession(session);
     this.unsaved.clear();
+    this.unread.clear();
     this.picks++;
     this.conversation = this.freshConversation();
     return this.conversation;

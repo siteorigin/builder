@@ -18,6 +18,7 @@ interface EditorState {
   conversation: { id: string } | null;
   activeRunId: string | null;
   runStatus: string | null;
+  runConversationId: string | null;
   chatDrafts: Record<string, string>;
   chatAnswer: { key: string; text: string };
 }
@@ -59,9 +60,19 @@ describe('keepUnsentAnswer on leaving', () => {
       conversation: conversation as never,
       activeRunId: 'r1',
       runStatus: 'awaiting-input',
+      runConversationId: (conversation as { id: string }).id,
       chatAnswer: { key, text: 'Detailed answer' }
     });
-  beforeEach(() => setState({ conversation: null, activeRunId: null, runStatus: null, chatDrafts: {}, chatAnswer: { key: '', text: '' } }));
+  beforeEach(() =>
+    setState({
+      conversation: null,
+      activeRunId: null,
+      runStatus: null,
+      runConversationId: null,
+      chatDrafts: {},
+      chatAnswer: { key: '', text: '' }
+    })
+  );
 
   it('moves the answer typed to the waiting question into the conversation draft and clears it', () => {
     waiting(asked());

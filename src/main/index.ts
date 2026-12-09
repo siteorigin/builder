@@ -1651,6 +1651,9 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
   };
 }
 
+/** Whether any AI request was admitted, and which one held the project, as the orchestrator last said (#5169). */
+let aiWasBusy = false;
+let aiHolder: string | null = null;
 const orchestrator = new Orchestrator({
   session: () => controller.session,
   // A request works on the project open as it is admitted, and only while that is still the one open: one closing has
@@ -1661,6 +1664,22 @@ const orchestrator = new Orchestrator({
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
   routes: routeOptions,
+  // The model a request that names none goes to (#5169), bound as it is admitted so that it waits its turn on the
+  // right model and never goes to another: the provider Settings name and, for a local server, its address and the
+  // model chosen there (the server's first one when none is).
+  defaultRecipient: async (): Promise<Recipient | null> => {
+    const s = (await loadSettings()).settings.ai;
+    if (!aiFeaturesOn || !s.enabled || !s.provider) return null;
+    // The model Settings name for it now, so a change in Settings meanwhile never redirects a request still waiting.
+    if (s.provider !== 'local') return { provider: s.provider, model: s.models[s.provider] || null };
+    const endpoint = await localEndpoint(s);
+    return {
+      provider: 'local',
+      model: endpoint.model || null,
+      localServer: localServerKey(endpoint.baseURL),
+      ...(endpoint.model ? {} : { auto: true as const })
+    };
+  },
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
@@ -1674,10 +1693,17 @@ const orchestrator = new Orchestrator({
       : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' }),
   describer: (chat) => describerDestinationNow(chat),
   webPages: (signal) => createWebPageHost(signal, { parser: webPageParser }),
+  // Told as each request is admitted, starts and ends (#5169). The editor hears who holds the project now; once the
+  // request that held it has let go (whatever else goes on, a question or the next edit about to start), what the file
+  // watches and sources were told meanwhile is looked at.
   onBusyChange: (busy) => {
-    perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
+    if (busy !== aiWasBusy) perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
+    aiWasBusy = busy;
+    const holder = orchestrator.editRunId;
+    const released = aiHolder !== null && aiHolder !== holder;
+    aiHolder = holder;
     controller.broadcast();
-    if (!busy) controller.aiEnded();
+    if (released || !busy) controller.aiEnded();
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
   perf

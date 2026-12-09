@@ -130,7 +130,8 @@ export class AiJournal {
     }
     // A turn's final message holds its text whole: nothing streams after it.
     if (e.kind === 'message' && e.message?.role === 'assistant' && typeof e.message.text === 'string') {
-      if (e.message.result) this.streamed.delete(key);
+      // An empty turn (one just admitted, or waiting its turn, #5169) has no text to keep: it holds no place.
+      if (e.message.result || !e.message.text) this.streamed.delete(key);
       else this.remember(key, e.message.text);
     }
     if (e.kind !== 'text' || typeof e.text !== 'string') return event;

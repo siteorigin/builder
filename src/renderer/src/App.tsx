@@ -6,6 +6,7 @@ import {
   detachedRun,
   getState,
   memoryRelease,
+  noteUnread,
   persistChatState,
   persistPlaces,
   projectHistory,
@@ -266,6 +267,7 @@ export function App() {
           pinCrops: {},
           chatCopiedComponent: {},
           chatAnswer: { key: '', text: '' },
+          chatAnswersAside: {},
           chatSiteGrants: {},
           chatSetAside: {},
           chatRequest: null,
@@ -620,6 +622,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
     chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },
+    chatAnswersAside: {},
     chatMode: local.chatMode === 'ask' ? 'ask' : 'edit',
     // A choice to change the whole site was made for the last project, never for this one.
     chatContextEnabled: { page: true, scope: 'selection' },
@@ -747,6 +750,9 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
   try {
     const { active, list } = await api.ai.conversations();
     if (!current()) return;
+    // Threads whose request ended while they were not on screen, kept by main across a reload of this window (#5169):
+    // the one shown next is read as it shows.
+    noteUnread(list);
     const saved = list.map((c) => c.id);
     const plan = restorePlan(
       remembered,

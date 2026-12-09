@@ -11,9 +11,25 @@ const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
  * read apart), Yesterday, the date this year, and the date with its year before that.
  */
 /** What a conversation's list row says when it owns the active background request, else null. */
-export function runLabel(id: string, run: { status: string | null; conversationId: string | null }): string | null {
+export function runLabel(id: string, run: { status: string | null; conversationId: string | null; position?: number }): string | null {
   if (!run.status || run.conversationId !== id) return null;
+  if (run.status === 'queued') return queuedLabel(run.position);
   return run.status === 'awaiting-input' ? 'Needs your answer' : run.status === 'stopping' ? 'Stopping' : 'Working';
+}
+
+/** “1st”, “2nd”, “3rd”, “11th”, “22nd”: a place in line. */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
+/**
+ * A request waiting its turn (#5169), with its place in line when it is known: “Queued, next”, “Queued, 3rd in line”.
+ */
+export function queuedLabel(position?: number): string {
+  if (!position || position < 1) return 'Queued';
+  return position === 1 ? 'Queued, next' : `Queued, ${ordinal(position)} in line`;
 }
 
 export function activityHint(iso: string, now = new Date(), locale?: string): string {

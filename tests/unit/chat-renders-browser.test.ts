@@ -62,6 +62,28 @@ const ENTRY = [
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
   "  stream: (text, at) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'text', text, ...(at === undefined ? {} : { at }) })),",
   "  done: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' })),",
+  // Another thread on screen, while an edit in a third holds the app and the question here waits for its answer
+  // beside it (#5169).
+  '  besideEdit: () => flushSync(() => {',
+  "    useStore.setState({ conversation: { id: 'c_other', title: 'Other', createdAt: time, messages: [] } });",
+  "    applyAiEvent({ runId: 'run_edit', conversationId: 'c_third', kind: 'status', status: 'running', mode: 'edit' });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
+  '  }),',
+  // A second thread whose question waits too (#5169), shown in place of this one; and this one shown again.
+  '  secondQuestion: () => flushSync(() => {',
+  '    window.firstConv = useStore.getState().conversation;',
+  "    const ask = { id: 'm_two', role: 'assistant', text: '', time, runId: 'run_two', questions: [{ id: 'q2', text: 'Which colour?', choices: [] }] };",
+  "    useStore.setState({ conversation: { id: 'c_two', title: 'Two', createdAt: time, messages: [{ id: 'm_two_u', role: 'user', text: 'Pick a colour', time, runId: 'run_two' }, ask] } });",
+  "    applyAiEvent({ runId: 'run_two', conversationId: 'c_two', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
+  '  }),',
+  '  firstAgain: () => flushSync(() => useStore.setState({ conversation: window.firstConv })),',
+  // A question in a fourth thread waits too, while the first still waits; then neither does.
+  "  anotherAsks: () => flushSync(() => applyAiEvent({ runId: 'run_two', conversationId: 'c_two', kind: 'status', status: 'awaiting-input', mode: 'ask' })),",
+  '  noneAsks: () => flushSync(() => {',
+  "    for (const [runId, conversationId] of [['run_live', 'c_r'], ['run_two', 'c_two']]) applyAiEvent({ runId, conversationId, kind: 'status', status: 'cancelled', mode: 'ask' });",
+  '  }),',
+  // The request here waits its turn behind others (#5169), `position` in line.
+  "  waitsTurn: (position) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'queued', mode: 'ask', position })),",
   // The run asks the author a question and waits for the answer.
   "  ask: (text = 'Which page should it go on?', guest) => flushSync(() => {",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), questions: [{ id: 'q1', text, choices: [] }], ...(guest ? { guest: { name: guest, id: 'grant-1' } } : {}) } });",
@@ -186,6 +208,8 @@ const ENTRY = [
   '  confirms: () => pendingConfirms().length,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  shown: () => useStore.getState().conversation?.id,',
+  // The request holding the app, as the run fields name it.
+  '  appRun: () => useStore.getState().activeRunId,',
   // A request started from elsewhere (a live session guest) while the chat is idle.
   "  busy: () => flushSync(() => useStore.setState({ runStatus: 'running', activeRunId: 'run_guest', runConversationId: 'c_r' })),",
   '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),',
@@ -674,9 +698,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.locator('.run-strip[data-run-id]').count()).toBe(0);
     expect(await page.getByRole('textbox', { name: 'Your answer', exact: true }).count()).toBe(0);
     expect(await page.locator('.chat-log').getAttribute('aria-busy')).not.toBe('true');
-    // It still holds the app: nothing is sent until it ends, though a message is written.
+    // It holds the app, yet a message here can go: main starts it beside the request, or queues it in turn (#5169).
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Next, the footer');
-    expect(await page.getByRole('button', { name: /^Send/ }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: /^Send/ }).isDisabled()).toBe(false);
     // Other conversations can be read meanwhile; this one is empty, so a new one has nothing to leave behind.
     expect(await page.getByRole('button', { name: 'Earlier conversations' }).isDisabled()).toBe(false);
     expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
@@ -696,6 +720,66 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live'], ['run_live']]);
     expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r'], ['c_r']]);
     await page.locator('.run-strip[data-run-id="run_live"]').waitFor();
+  });
+
+  it('keeps what was typed to each waiting question while another thread’s question is answered (#5169)', async () => {
+    await page.evaluate('so.ask()');
+    const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
+    await answer.fill('The home page');
+    await page.evaluate('so.secondQuestion()');
+    await expect.poll(() => answer.inputValue()).toBe('');
+    await answer.fill('Blue');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('The home page');
+    await page.evaluate('so.secondQuestion()');
+    await expect.poll(() => answer.inputValue()).toBe('Blue');
+    // Text erased stays erased: emptied in both, nothing comes back to either.
+    await answer.fill('');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('The home page');
+    await answer.fill('');
+    await page.evaluate('so.secondQuestion()');
+    await answer.fill('Green');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('');
+  });
+
+  it('shows a question waiting in another thread before the edit holding the app, and answers it there (#5169)', async () => {
+    await page.evaluate('so.besideEdit()');
+    const strip = page.locator('.run-strip.elsewhere');
+    // The edit holds the app, but the question waits on the author: that is what the strip says and goes back to.
+    expect(await page.evaluate('so.appRun()')).toBe('run_edit');
+    expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
+    expect(await strip.innerText()).toContain('The AI needs your answer in another conversation');
+    // Said in a live region of its own, which nothing else the chat says replaces.
+    const note = page.getByTestId('elsewhere-question-note');
+    expect(await note.textContent()).toBe('The AI needs your answer in another conversation.');
+    expect([await note.getAttribute('role'), await note.getAttribute('aria-live')]).toEqual(['status', 'polite']);
+    await strip.getByRole('button', { name: 'Answer' }).click();
+    expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+    // A second question while the first still waits is said too, in other words, though the strip keeps the first.
+    await page.evaluate('so.anotherAsks()');
+    expect(await note.textContent()).toBe('Another conversation needs your answer.');
+    expect(await strip.getAttribute('data-elsewhere-run-id')).toBe('run_live');
+    // Once none waits, nothing stays said.
+    await page.evaluate('so.noneAsks()');
+    expect(await note.textContent()).toBe('');
+  });
+
+  it('shows a request waiting its turn here with its place in line, cancelled before it starts and never steered (#5169)', async () => {
+    await page.evaluate('so.waitsTurn(2)');
+    const strip = page.locator('.run-strip[data-run-id="run_live"]');
+    expect(await strip.locator('.run-phase').innerText()).toBe('Queued, 2nd in line');
+    // Nothing goes into it yet: a message written now is queued to go after it.
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('And the footer');
+    expect(await page.getByRole('button', { name: 'Steer', exact: true }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Queue', exact: true }).isDisabled()).toBe(false);
+    // Moved up, it says so.
+    await page.evaluate('so.waitsTurn(1)');
+    expect(await strip.locator('.run-phase').innerText()).toBe('Queued, next');
+    // Cancel ends it by its ID, before it starts.
+    await strip.getByRole('button', { name: /^Cancel/ }).click();
+    expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
   });
 
   it('never sends `/clear` to the AI: it starts a new conversation once confirmed, and says why while a request runs (#1356)', async () => {

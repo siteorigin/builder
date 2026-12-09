@@ -385,8 +385,8 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.evaluate("so.running('c_m')");
     await expect.poll(() => hint.innerText()).toBe('⌘↩ to queue');
     expect((await box.getAttribute('aria-describedby'))?.split(' ')).toContain(await hint.getAttribute('id'));
-    // A request in another conversation only lets the message be kept, so no key is offered.
+    // A request in another conversation no longer holds this one back (#5169): the message sends, and waits its turn.
     await page.evaluate("so.running('c_other')");
-    await expect.poll(() => hint.textContent()).toBe('');
+    await expect.poll(() => hint.innerText()).toBe('⌘↩ to send');
   });
 });

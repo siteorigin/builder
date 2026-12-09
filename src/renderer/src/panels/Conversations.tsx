@@ -17,7 +17,7 @@ import {
   SearchX,
   Trash2
 } from 'lucide-react';
-import type { Conversation, ConversationSummary } from '@shared/api';
+import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
 import {
   addSection,
@@ -43,7 +43,7 @@ import {
   UNSECTIONED
 } from '@shared/conversation-organization';
 import { newId } from '@shared/ids';
-import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
+import { api, confirmDialog, errorText, getState, noteUnread, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import {
@@ -91,6 +91,8 @@ interface Drop {
   before: string | null;
 }
 
+/** No request going: one object, so the store's selector returns the same value each time it is asked. */
+const NO_RUNS: Record<string, RunState> = {};
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The first request as a confirmation quotes it: enough to tell two threads with the same title apart. */
@@ -158,8 +160,10 @@ export function ConversationsModal({
   const unread = useStore((s) => s.chatUnread);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
   const runStatus = useStore((s) => s.runStatus);
-  const running = !!runStatus;
-  const runThread = useStore((s) => s.runConversationId);
+  // Every request in the project, going or waiting its turn (#5169): each row shows its own thread's.
+  const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
+  // Renaming and deleting wait for every request, one still waiting its turn too: each saves its thread when it ends.
+  const running = !!runStatus || Object.keys(runs).length > 0;
   const ai = runStatus === 'awaiting-input' ? 'the AI is waiting for your answer.' : 'the AI is working.';
   // Why an action can't be taken now, each said once above the list. Open never waits: a request goes on in its own
   // conversation while another is read (#1125). Renaming and deleting wait for the AI (a request saves its thread when
@@ -242,17 +246,28 @@ export function ConversationsModal({
     return true;
   };
 
-  // A request that ended may have added a conversation, or replies to search: the list is read again. The
-  // organization is this manager's own, so only the conversations are taken from it.
-  const wasRunning = useRef(running);
+  // A request that ended may have added a conversation, or replies to search: the list is read again, as each one ends
+  // whatever else goes on (#5169). The organization is this manager's own, so only the conversations are taken from it.
+  const runIds = Object.keys(runs).sort().join(' ');
+  const wasRunning = useRef(runIds);
+  const listRead = useRef(0);
   useEffect(() => {
-    if (wasRunning.current && !running)
+    const now = new Set(runIds ? runIds.split(' ') : []);
+    if (wasRunning.current && wasRunning.current.split(' ').some((id) => !now.has(id))) {
+      // Only the latest read is shown: an older one answering last never puts back what a newer one dropped.
+      const read = ++listRead.current;
       void api.ai.conversations().then(
-        (r) => stillOpen() && setItems(r.list),
+        (r) => {
+          if (!stillOpen() || read !== listRead.current) return;
+          setItems(r.list);
+          // What main says has something new to read, a request whose end this window never heard included.
+          noteUnread(r.list);
+        },
         () => undefined
       );
-    wasRunning.current = running;
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+    }
+    wasRunning.current = runIds;
+  }, [runIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searching = !!query.trim();
   const filters = { query, unreadOnly, pinnedOnly, showArchived };
@@ -469,7 +484,7 @@ export function ConversationsModal({
     if (yes !== true || !stillOpen()) return;
     // A hold that came while the question was open stops it here: the manager's note, back in view, says why.
     const held = getState();
-    if (held.snapshot?.readOnly || held.runStatus) return;
+    if (held.snapshot?.readOnly || held.runStatus || Object.keys(held.aiRuns ?? {}).length) return;
     setBusy({ id: c.id, what: 'delete' });
     setError(null);
     const r = await api.ai.deleteConversation(c.id, opening).then(
@@ -748,7 +763,8 @@ export function ConversationsModal({
     // The row's controls are described by what tells it apart: its request and when it was last used.
     const about = `${ids}-${index}`;
     const errorId = `${ids}-${index}-error`;
-    const run = runLabel(c.id, { status: runStatus, conversationId: runThread });
+    const thread = Object.values(runs).find((r) => r.conversationId === c.id);
+    const run = thread ? runLabel(c.id, thread) : null;
     const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
     return (
       <li
@@ -822,7 +838,10 @@ export function ConversationsModal({
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
               {run && (
-                <span className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`} data-testid="conversation-run">
+                <span
+                  className={`badge ${thread?.status === 'awaiting-input' ? 'amber' : thread?.status === 'queued' ? '' : 'accent'}`.trim()}
+                  data-testid="conversation-run"
+                >
                   {run}
                 </span>
               )}

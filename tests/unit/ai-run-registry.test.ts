@@ -1,8 +1,7 @@
 /**
  * The assistant's requests are kept in a run registry (#5167): each by its own run ID and the conversation it was filed
  * in, with its own streamed text, its own end and the project it was admitted in, so Stop, an answer and a steer reach
- * only the request they name, and a close ends every one. Admission still takes one request at a time; a subclass that
- * admits another beside it stands in for the background runs built on this registry.
+ * only the request they name, and a close ends every one. A question to a hosted model goes beside an edit (#5169).
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,13 +61,6 @@ const call = (id: string, name: string, args: unknown): ModelEvent[] => [
 ];
 const asks = (question: string) => call('q1', 'request_clarification', { question, choices: ['Warm', 'Brisk'] });
 
-/** Admits a request beside those going, as background runs will: the registry under test, not today's admission. */
-class Beside extends Orchestrator {
-  protected override admitsAnother() {
-    return true;
-  }
-}
-
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 afterEach(async () => {
@@ -89,11 +81,8 @@ const hero = (s: ProjectState) => {
   return Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
 };
 
-/**
- * A project and an orchestrator for it, each request answered by the next of `adapters`. `beside`: requests are
- * admitted beside those going.
- */
-async function setup(adapters: ScriptAdapter[], opts: { beside?: boolean; deps?: Partial<OrchestratorDeps> } = {}) {
+/** A project and an orchestrator for it, each request answered by the next of `adapters`. */
+async function setup(adapters: ScriptAdapter[], opts: { deps?: Partial<OrchestratorDeps> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-run-registry-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Registry', false));
@@ -109,7 +98,7 @@ async function setup(adapters: ScriptAdapter[], opts: { beside?: boolean; deps?:
     onBusyChange: (b) => busy.push(b),
     ...opts.deps
   };
-  const orch = opts.beside ? new Beside(deps) : new Orchestrator(deps);
+  const orch = new Orchestrator(deps);
   const ctx = (mode?: 'ask'): ChatContext => ({
     pageId: session.state.site.homePageId,
     pageTitle: 'Home',
@@ -139,13 +128,10 @@ async function setup(adapters: ScriptAdapter[], opts: { beside?: boolean; deps?:
 describe('the run registry (#5167)', () => {
   it('keeps each request by its run and conversation, and lets each end alone', async () => {
     const streaming = new Gate();
-    const env = await setup(
-      [
-        new ScriptAdapter([asks('Which tone should the site take?'), [text('Kept warm.'), ...done('Kept warm.')]]),
-        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]])
-      ],
-      { beside: true }
-    );
+    const env = await setup([
+      new ScriptAdapter([asks('Which tone should the site take?'), [text('Kept warm.'), ...done('Kept warm.')]]),
+      new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]])
+    ]);
     const a = await env.start('Change the tone');
     await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
     const b = await env.start('What is on this page?', 'ask');
@@ -194,13 +180,10 @@ describe('the run registry (#5167)', () => {
     const a1 = new Gate();
     const a2 = new Gate();
     const b1 = new Gate();
-    const env = await setup(
-      [
-        new ScriptAdapter([[text('Hel'), a1, text('lo'), a2, ...done('Hello')]]),
-        new ScriptAdapter([[text('Worl'), b1, text('d'), ...done('World')]])
-      ],
-      { beside: true }
-    );
+    const env = await setup([
+      new ScriptAdapter([[text('Hel'), a1, text('lo'), a2, ...done('Hello')]]),
+      new ScriptAdapter([[text('Worl'), b1, text('d'), ...done('World')]])
+    ]);
     const a = await env.start('Say hello', 'ask');
     await until(() => a1.reached, 'the first request to stream');
     const b = await env.start('Say world', 'ask');
@@ -225,13 +208,10 @@ describe('the run registry (#5167)', () => {
 
   it('stops only the request it names, its question answered as stopped', async () => {
     const streaming = new Gate();
-    const env = await setup(
-      [
-        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
-        new ScriptAdapter([asks('Which section should I explain?')])
-      ],
-      { beside: true }
-    );
+    const env = await setup([
+      new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
+      new ScriptAdapter([asks('Which section should I explain?')])
+    ]);
     // An edit holds the app; a question beside it waits for an answer.
     const a = await env.start('Tidy the hero');
     await until(() => streaming.reached, 'the edit to stream');
@@ -258,13 +238,10 @@ describe('the run registry (#5167)', () => {
 
   it('answers the question of a request beside the one holding the app, which goes on unheard', async () => {
     const streaming = new Gate();
-    const env = await setup(
-      [
-        new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
-        new ScriptAdapter([asks('Which section should I explain?'), [text('The hero.'), ...done('The hero.')]])
-      ],
-      { beside: true }
-    );
+    const env = await setup([
+      new ScriptAdapter([[text('The page has'), streaming, text(' a hero.'), ...done('The page has a hero.')]]),
+      new ScriptAdapter([asks('Which section should I explain?'), [text('The hero.'), ...done('The hero.')]])
+    ]);
     const a = await env.start('Tidy the hero');
     await until(() => streaming.reached, 'the edit to stream');
     const b = await env.start('What is on this page?', 'ask');
@@ -300,13 +277,10 @@ describe('the run registry (#5167)', () => {
 
   it('closes every request with the project, waiting for each to end and save its turn', async () => {
     const streaming = new Gate();
-    const env = await setup(
-      [
-        new ScriptAdapter([asks('Which tone should the site take?')]),
-        new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]])
-      ],
-      { beside: true }
-    );
+    const env = await setup([
+      new ScriptAdapter([asks('Which tone should the site take?')]),
+      new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]])
+    ]);
     const a = await env.start('Change the tone');
     await until(() => env.status(a.runId) === 'awaiting-input', 'the first request to ask');
     const b = await env.start('What is on this page?', 'ask');
@@ -386,7 +360,7 @@ describe('the run registry (#5167)', () => {
     expect(env.orch.conversation?.messages).toEqual([]);
   });
 
-  it('admits one request at a time, whatever its mode', async () => {
+  it('admits one request at a time in each conversation, whatever its mode', async () => {
     const streaming = new Gate();
     const env = await setup([
       new ScriptAdapter([[text('The page has'), streaming, ...done('The page has')]]),
@@ -398,7 +372,7 @@ describe('the run registry (#5167)', () => {
     await until(() => streaming.reached, 'the question to stream');
     expect(await env.orch.send('Change the tone', env.ctx(), conv)).toEqual({
       ok: false,
-      message: 'The AI is already working on a request.'
+      message: 'The AI is already working on a request in this conversation.'
     });
     streaming.release();
     await until(() => !env.orch.busy, 'the question to end');
@@ -408,7 +382,7 @@ describe('the run registry (#5167)', () => {
     await until(() => env.status(edit.runId!) === 'awaiting-input', 'the edit to ask');
     expect(await env.orch.send('What is on this page?', env.ctx('ask'), conv)).toEqual({
       ok: false,
-      message: 'The AI is already working on a request.'
+      message: 'The AI is already working on a request in this conversation.'
     });
     await env.orch.stopRun(edit.runId!);
   });

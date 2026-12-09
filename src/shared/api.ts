@@ -2057,6 +2057,11 @@ export interface UnexportedChanges {
 // ---------------------------------------------------------------------------
 
 export type RunStatus =
+  /**
+   * Sent and waiting for its turn (#5169): another request holds what it needs (the project, for an edit, or this
+   * computer's model). It holds nothing yet, and Stop cancels it before it starts.
+   */
+  | 'queued'
   | 'preparing'
   | 'running'
   | 'awaiting-input'
@@ -2699,6 +2704,8 @@ export interface RunState {
   conversationId: string;
   saveable?: boolean;
   capturing?: boolean;
+  /** While `queued` (#5169): its place among the requests waiting, from 1 (the next to go in the lines it waits in). */
+  position?: number;
 }
 
 /**
@@ -2711,7 +2718,15 @@ export interface RunState {
 export interface ConversationState {
   conversation: Conversation;
   runs: RunState[];
+  /** A request ended in it while another conversation was open, and it has not been opened since (#5169). */
+  unread?: true;
 }
+
+/**
+ * The request filed in a conversation, as its summary shows it (#5169): working (from when it starts until it has
+ * ended, a question it waits on included), or waiting its turn at `position` (see RunState).
+ */
+export type ConversationRun = { runId: string; status: 'running' } | { runId: string; status: 'queued'; position: number };
 
 export interface ConversationSummary {
   id: string;
@@ -2731,6 +2746,10 @@ export interface ConversationSummary {
    * one). `parentDeleted`: its parent is no longer among the conversations, so it is shown by its title snapshot.
    */
   lineage?: ConversationLineage & { parentDeleted?: true };
+  /** The request filed in it in this opening of the project, while one is (#5169). */
+  run?: ConversationRun;
+  /** A request ended in it while another conversation was open, and it has not been opened since (#5169). */
+  unread?: true;
 }
 
 export interface AiEvent {
@@ -2747,6 +2766,8 @@ export interface AiEvent {
   saveable?: boolean;
   /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
   capturing?: boolean;
+  /** With a `queued` status (#5169): its place among the requests waiting (see RunState). */
+  position?: number;
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.
