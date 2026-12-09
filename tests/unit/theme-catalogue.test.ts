@@ -575,7 +575,7 @@ describe('the saved copy', () => {
   it('keeps each catalogue apart, so one a launch was pointed at never refuses the production catalogue afterwards (#5136)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
     dirs.push(dir);
-    const staging = 'https://staging.example.com/catalogue/index.json';
+    const staging = 'https://themes.example.com/staging/index.json';
     expect(catalogueCacheFile(staging)).not.toBe(catalogueCacheFile(URL_));
     expect(catalogueCacheFile(URL_)).toBe(catalogueCacheFile(URL_));
     const launch = (url: string, fetch: ThemeCatalogueOptions['fetch']) =>
