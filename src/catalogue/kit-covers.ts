@@ -12,7 +12,7 @@ import type { CatalogueOffers } from './catalogue-index';
 import type { CoverViewport, SiteKit } from './content';
 
 /** Where one cover's picture comes from. */
-export type KitCoverSource = { from: 'release'; packId: string; file: string } | { from: 'catalogue'; sha256: string };
+export type KitCoverSource = { from: 'release'; packId: string; file: string } | { from: 'catalog'; sha256: string };
 
 /** One cover: its picture, its size in pixels and what it shows, in words. */
 export interface KitCoverShot {
@@ -78,7 +78,7 @@ export function catalogueKitCovers(offers: Pick<CatalogueOffers, 'siteKits' | 'c
     kit.pages,
     kit.home,
     offers.covers.filter((c) => c.kit === kitId),
-    (c) => ({ from: 'catalogue', sha256: c.sha256 })
+    (c) => ({ from: 'catalog', sha256: c.sha256 })
   );
 }
 

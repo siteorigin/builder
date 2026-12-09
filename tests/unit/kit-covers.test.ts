@@ -135,10 +135,10 @@ describe('a catalogue kit’s covers', () => {
       [
         'start',
         'Start',
-        { from: 'catalogue', sha256: listed('shop', 'start', 'desktop').sha256 },
-        { from: 'catalogue', sha256: listed('shop', 'start', 'phone').sha256 }
+        { from: 'catalog', sha256: listed('shop', 'start', 'desktop').sha256 },
+        { from: 'catalog', sha256: listed('shop', 'start', 'phone').sha256 }
       ],
-      ['about', 'About', { from: 'catalogue', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
+      ['about', 'About', { from: 'catalog', sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
     ]);
     expect(leadCover(pages)?.page.key).toBe('start');
   });

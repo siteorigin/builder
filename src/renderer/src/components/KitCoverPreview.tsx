@@ -92,7 +92,7 @@ function ReleaseCover(props: CoverProps) {
 }
 
 function CatalogueCover(props: CoverProps) {
-  const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalogue' }>;
+  const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
   const { retry, ...cover } = useCatalogueImage(source.sha256);
   return <CoverFrame {...props} cover={cover} retry={retry} />;
 }
@@ -276,21 +276,22 @@ export function KitCoverInspector({
 
 /** The inspector in a dialog of its own, opened from a picker's Preview button; Escape or Close goes back to it. */
 export function KitCoverDialog({
-  title,
+  name,
   subtitle,
   pages,
   variation,
   onClose
 }: {
-  title: string;
+  /** The kit's name, the dialog's heading. */
+  name: string;
   subtitle?: string;
   pages: readonly KitCoverPage[];
   variation?: ShownVariation;
   onClose: () => void;
 }) {
   return (
-    <Modal title={title} subtitle={subtitle} wide onClose={onClose}>
-      <KitCoverInspector pages={pages} variation={variation} label={title} />
+    <Modal title={name} subtitle={subtitle} wide onClose={onClose}>
+      <KitCoverInspector pages={pages} variation={variation} label={name} />
     </Modal>
   );
 }

@@ -1431,7 +1431,7 @@ function ThemeCard({
               )}
               {inspecting && nextCovers && (
                 <KitCoverDialog
-                  title={nextCovers.kit.name}
+                  name={nextCovers.kit.name}
                   subtitle={`A site kit of the ${next.name} theme`}
                   pages={nextCovers.pages}
                   variation={installedVariation(next, nextCovers.kit.variation, nextCovers.kit.variation)}

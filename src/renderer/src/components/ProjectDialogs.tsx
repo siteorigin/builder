@@ -1999,7 +1999,7 @@ function NewProjectForm({
           </div>
           {inspecting && inspectable && (
             <KitCoverDialog
-              title={inspectable.kit.name}
+              name={inspectable.kit.name}
               subtitle={`A site kit of the ${theme.name} theme`}
               pages={inspectable.pages}
               variation={installedVariation(theme, shownVariation, inspectable.kit.variation)}

@@ -83,7 +83,7 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
       )}
       {inspecting && covers && (
         <KitCoverDialog
-          title={covers.kit.name}
+          name={covers.kit.name}
           subtitle={`A site kit of the ${theme.name} theme`}
           pages={covers.pages}
           variation={installedVariation(theme, covers.kit.variation, covers.kit.variation)}
