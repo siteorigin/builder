@@ -267,6 +267,7 @@ export function App() {
           pinCrops: {},
           chatCopiedComponent: {},
           chatAnswer: { key: '', text: '' },
+          chatAnswersAside: {},
           chatSiteGrants: {},
           chatSetAside: {},
           chatRequest: null,
@@ -621,6 +622,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
     chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },
+    chatAnswersAside: {},
     chatMode: local.chatMode === 'ask' ? 'ask' : 'edit',
     // A choice to change the whole site was made for the last project, never for this one.
     chatContextEnabled: { page: true, scope: 'selection' },

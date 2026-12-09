@@ -673,8 +673,20 @@ export function Chat() {
   /** The messages the log marks a compaction after. */
   const compactedAfter = useMemo(() => new Set(readCompactions(compactions).map((c) => c.throughId)), [compactions]);
   const answerBox = useStore((s) => s.chatAnswer);
-  const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) =>
-    setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
+  const setAnswerBox = (next: { key: string; text: string } | ((b: { key: string; text: string }) => { key: string; text: string })) => {
+    const { chatAnswer: was, chatAnswersAside: aside } = getState();
+    const box = typeof next === 'function' ? next(was) : next;
+    // Typing to another question keeps what was typed to the one before, which may still wait in its own thread.
+    if (box.key === was.key || !was.key || !was.text.trim()) return setState({ chatAnswer: box });
+    setState({ chatAnswer: box, chatAnswersAside: { ...withoutKey(aside, box.key), [was.key]: was.text } });
+  };
+  // Back at a question typed to before, its answer is in the box again.
+  useEffect(() => {
+    const { chatAnswer: box, chatAnswersAside: aside } = getState();
+    if (!askingKey || box.key === askingKey || !Object.hasOwn(aside, askingKey)) return;
+    setAnswerBox({ key: askingKey, text: aside[askingKey] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askingKey]);
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.

@@ -1056,6 +1056,11 @@ export interface State {
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
+   * Answers typed to other questions still waiting (#5169), by their key: a question in one thread and another in the
+   * next can wait at once, and moving to one keeps what was typed to the other until the author comes back to it.
+   */
+  chatAnswersAside: Record<string, string>;
+  /**
    * A request another part of the editor asked the chat to send (Create component's Build with AI). `held` once it
    * waits for the author to send it from the chat, or while it is being sent.
    */
@@ -1390,6 +1395,7 @@ const live = create<State>((set) => ({
   pinCrops: {},
   chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
+  chatAnswersAside: {},
   chatRequest: null,
   chatQueue: {},
   chatUnread: {},
@@ -2663,10 +2669,12 @@ export function keepUnsentAnswer() {
   if (!s.chatAnswer.text.trim()) return;
   // Only an answer to the question still waiting in the open conversation: one typed to a question since answered
   // (by a choice, say) or asked in another thread is not the author's to recover here.
-  const asking = waitingQuestion(s.conversation, s.activeRunId, s.runStatus);
+  const here = shownRun(s);
+  const asking = waitingQuestion(s.conversation, here?.runId ?? null, here?.status ?? null);
   const mine = !!s.conversation && !!asking && s.chatAnswer.key === `${asking.runId}:${asking.question.id}`;
   setState({
     chatAnswer: { key: '', text: '' },
+    chatAnswersAside: {},
     ...(mine ? { chatDrafts: keepAnswer(s.chatDrafts, s.conversation!.id, s.chatAnswer.text) } : {})
   });
 }

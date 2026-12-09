@@ -69,6 +69,14 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_edit', conversationId: 'c_third', kind: 'status', status: 'running', mode: 'edit' });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
+  // A second thread whose question waits too (#5169), shown in place of this one; and this one shown again.
+  '  secondQuestion: () => flushSync(() => {',
+  '    window.firstConv = useStore.getState().conversation;',
+  "    const ask = { id: 'm_two', role: 'assistant', text: '', time, runId: 'run_two', questions: [{ id: 'q2', text: 'Which colour?', choices: [] }] };",
+  "    useStore.setState({ conversation: { id: 'c_two', title: 'Two', createdAt: time, messages: [{ id: 'm_two_u', role: 'user', text: 'Pick a colour', time, runId: 'run_two' }, ask] } });",
+  "    applyAiEvent({ runId: 'run_two', conversationId: 'c_two', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
+  '  }),',
+  '  firstAgain: () => flushSync(() => useStore.setState({ conversation: window.firstConv })),',
   // The request here waits its turn behind others (#5169), `position` in line.
   "  waitsTurn: (position) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'queued', mode: 'ask', position })),",
   // The run asks the author a question and waits for the answer.
@@ -707,6 +715,19 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live'], ['run_live']]);
     expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r'], ['c_r']]);
     await page.locator('.run-strip[data-run-id="run_live"]').waitFor();
+  });
+
+  it('keeps what was typed to each waiting question while another thread’s question is answered (#5169)', async () => {
+    await page.evaluate('so.ask()');
+    const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
+    await answer.fill('The home page');
+    await page.evaluate('so.secondQuestion()');
+    await expect.poll(() => answer.inputValue()).toBe('');
+    await answer.fill('Blue');
+    await page.evaluate('so.firstAgain()');
+    await expect.poll(() => answer.inputValue()).toBe('The home page');
+    await page.evaluate('so.secondQuestion()');
+    await expect.poll(() => answer.inputValue()).toBe('Blue');
   });
 
   it('shows a question waiting in another thread before the edit holding the app, and answers it there (#5169)', async () => {
