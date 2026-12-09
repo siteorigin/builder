@@ -1449,31 +1449,63 @@ describe('forking a conversation (#5166)', () => {
     await until(() => env.stored(id).messages.length === 4, 'the parent to be saved');
     expect(env.stored(fork.id).messages).toHaveLength(2);
 
-    // A new conversation's first request, still running, has no settled reply to fork from; another conversation forks meanwhile.
+    // A new conversation's first request, still running in the background, has no settled reply to fork from; another
+    // conversation forks meanwhile.
     const fresh = await env.orch.newConversation();
     env.adapter.hold = true;
     expect(await env.orch.send('Plan a gallery', env.ctx, fresh.id)).toMatchObject({ ok: true });
     await until(() => env.adapter.waiting, 'the first request to stream');
+    await env.orch.openConversation(id);
     await expect(env.orch.forkConversation(fresh.id)).rejects.toThrow(/no finished reply/);
     expect((await env.orch.forkConversation(id)).messages).toHaveLength(4);
     env.adapter.release();
     await until(() => !env.orch.busy, 'the first request to finish');
+    // Every save landed before the folder goes.
+    await env.orch.loadConversations();
+  });
+
+  it('forks where its conversation stood when asked: a turn running then stays behind however soon it ends, and can’t be named', async () => {
+    const env = await setup();
+    await env.orch.newConversation();
+    const id = await env.ask('Write an About page');
+    env.adapter.hold = true;
+    expect(await env.orch.send('And a footer', env.ctx, id)).toMatchObject({ ok: true });
+    await until(() => env.adapter.waiting, 'the request to stream');
+    const runningReply = (await env.orch.readConversation(id)).conversation.messages[3].id;
+    await expect(env.orch.forkConversation(id, { throughMessageId: runningReply })).rejects.toThrow(/hasn’t finished yet/);
+
+    // Asked for while the turn runs, it waits its turn behind other changes; the turn ends meanwhile.
+    const release = hold(env.orch);
+    const forking = env.orch.forkConversation(id);
+    env.adapter.release();
+    await until(() => !env.orch.busy, 'the request to finish');
+    expect((await env.orch.readConversation(id)).conversation.messages[3].result).toBeDefined();
+    release();
+    const fork = await forking;
+    expect(fork.messages.map((m) => m.text)).toEqual(['Write an About page', 'Done.']);
+    await until(() => env.stored(id).messages.length === 4, 'the parent to be saved');
+    // Asked for now, the turn is settled, and it goes with the fork.
+    expect((await env.orch.forkConversation(id)).messages).toHaveLength(4);
   });
 
   it('the files its turns made go with it: still offered once its parent is deleted, which the list says, and it forks again', async () => {
     const env = await setup();
     withFiles(env, three('c_parent'));
     const fork = await env.orch.forkConversation('c_parent');
+    const sibling = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta1', title: 'Sibling' });
     // Its own copy, in its own folder.
     expect(readFileSync(join(env.chatDir, fork.id, 'files', 'gf_checklist.md'), 'utf8')).toBe(CHECKLIST);
     await env.orch.deleteConversation('c_parent');
     expect(existsSync(join(env.chatDir, 'c_parent'))).toBe(false);
 
-    // Read again from disk, as the project's next opening reads it.
+    // Read again from disk, as the project's next opening reads it: both forks say their parent is gone, and stay one family.
     const later = env.make();
     const { list } = await later.loadConversations();
-    expect(list.map((c) => c.id)).toEqual([fork.id]);
-    expect(list[0].lineage).toEqual({ ...fork.lineage, parentDeleted: true });
+    expect(list.map((c) => c.id).sort()).toEqual([fork.id, sibling.id].sort());
+    expect(list.find((c) => c.id === fork.id)?.lineage).toEqual({ ...fork.lineage, parentDeleted: true });
+    expect(list.find((c) => c.id === sibling.id)?.lineage).toEqual({ ...sibling.lineage, parentDeleted: true });
+    expect(sibling.lineage?.rootId).toBe(fork.lineage?.rootId);
+    await later.deleteConversation(sibling.id);
     const found = await later.generatedFile(fork.id, FILE.id);
     expect(found?.file).toEqual(FILE);
     expect(readFileSync(found!.source, 'utf8')).toBe(CHECKLIST);
@@ -1548,25 +1580,49 @@ describe('forking a conversation (#5166)', () => {
       if (String(args[0]).endsWith('.tmp')) current = false;
       return write(...args);
     });
-    await expect(env.orch.forkConversation('c_parent', undefined, () => current)).rejects.toThrow(/project changed/);
-    spy.mockRestore();
+    try {
+      await expect(env.orch.forkConversation('c_parent', undefined, () => current)).rejects.toThrow(/project changed/);
+    } finally {
+      spy.mockRestore();
+    }
     expect(left()).toEqual(['c_parent', 'c_parent.json']);
   });
 
-  it('refused while the history is cleared or a compaction is saved', async () => {
+  it('refused while the history is cleared or its conversation’s compaction is saved, asked for then or while waiting its turn', async () => {
     const env = await setup();
+    env.write(three('c_elsewhere'));
     await env.orch.newConversation();
     let id = '';
-    for (let i = 0; i < 3; i++) id = await env.ask(pasted(i));
+    for (let i = 0; i < 4; i++) id = await env.ask(pasted(i));
+    const files = () => readdirSync(env.chatDir).sort();
+    const before = files();
     let release = hold(env.orch);
     const compacting = env.orch.compactConversation(id);
     await expect(env.orch.forkConversation(id)).rejects.toThrow(/being compacted/);
+    // Another conversation's compaction holds no fork of this one up.
+    const elsewhere = env.orch.forkConversation('c_elsewhere');
     release();
     await compacting;
+    const other = await elsewhere;
+    expect(env.stored(other.id).lineage?.parentId).toBe('c_elsewhere');
+    rmSync(env.file(other.id));
+
+    // Waiting its turn when a compaction of its conversation starts.
+    await env.ask(pasted(4));
     release = hold(env.orch);
+    const waiting = env.orch.forkConversation(id);
+    const again = env.orch.compactConversation(id);
+    release();
+    await expect(waiting).rejects.toThrow(/being compacted/);
+    await again;
+    expect(files()).toEqual(before);
+
+    release = hold(env.orch);
+    const queued = env.orch.forkConversation(id);
     const clearing = env.orch.clearHistory();
     await expect(env.orch.forkConversation(id)).rejects.toThrow(/being cleared/);
     release();
+    await expect(queued).rejects.toThrow(/being cleared/);
     await clearing;
     expect(existsSync(env.chatDir)).toBe(false);
   });
@@ -1609,15 +1665,16 @@ describe('forking a conversation (#5166)', () => {
     await env.ask('Warmer');
     await env.orch.openConversation(b.id);
     await env.ask('Cooler');
-    const before = (r: CanonicalModelRequest, text: string) =>
-      JSON.stringify(
-        r.items.slice(
-          0,
-          r.items.findIndex((i) => i.kind === 'user' && i.text.includes(text))
-        )
-      );
-    expect(before(env.adapter.seen[0], 'Warmer').length).toBeGreaterThan(100);
-    expect(before(env.adapter.seen[1], 'Cooler')).toBe(before(env.adapter.seen[0], 'Warmer'));
+    const before = (r: CanonicalModelRequest, text: string) => {
+      const at = r.items.findIndex((i) => i.kind === 'user' && i.text.includes(text));
+      expect(at).toBeGreaterThan(0);
+      return r.items.slice(0, at);
+    };
+    const [warmer, cooler] = [before(env.adapter.seen[0], 'Warmer'), before(env.adapter.seen[1], 'Cooler')];
+    expect(JSON.stringify(cooler)).toBe(JSON.stringify(warmer));
+    // The summary, then the newest exchange in full, the request and its reply.
+    expect(warmer.map((i) => i.kind)).toEqual(['user', 'user', 'assistant']);
+    expect(JSON.stringify(warmer[2])).toContain('Done.');
     const first = said(env.adapter.seen[0]);
     expect(first[0]).toContain('Summary of the earlier conversation');
     expect(first).toContain(pasted(3));

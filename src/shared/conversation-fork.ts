@@ -21,7 +21,9 @@ function settledReply(m: unknown): m is ChatMessage {
 
 /** The title a fork takes when the author gives it no name: its parent's, said to be a fork, never "Fork of Fork of". */
 export function forkTitle(parentTitle: string): string {
-  const base = parentTitle.startsWith(FORK_PREFIX) ? parentTitle.slice(FORK_PREFIX.length) : parentTitle;
+  const base = parentTitle.replace(/^(?:Fork of(?:\s+|$))+/u, '');
+  // A parent called nothing but "Fork of" lends its name as it is.
+  if (!base) return parentTitle;
   const chars = Array.from(`${FORK_PREFIX}${base}`);
   if (chars.length <= TITLE_MAX) return chars.join('');
   return `${chars
@@ -42,16 +44,16 @@ export function readForkOptions(raw: unknown): { throughMessageId?: string; titl
 }
 
 /**
- * Conversation `source` forked through reply `throughMessageId`, or through its latest settled reply without one, as a
- * new conversation `id` started at `createdAt`. Everything after that reply stays behind: a turn still running, a
- * question still waiting for its answer, a request with no reply. Throws, saying why, when there is nothing to fork
- * from or the reply named is not a settled one, and when the name given can't be a conversation's.
+ * Where a fork of `messages` ends: just after reply `throughMessageId`, or after the latest settled reply without one,
+ * with which settled reply that is, counting from 1. Everything after it stays behind: a turn still running, a question
+ * still waiting for its answer, a request with no reply. Throws, saying why, when there is nothing to fork from or the
+ * reply named is not a settled one.
  */
-export function forkOf(
-  source: Conversation,
-  { id, createdAt, throughMessageId, title }: { id: string; createdAt: string; throughMessageId?: string; title?: string }
-): Conversation {
-  const messages: unknown[] = Array.isArray(source.messages) ? source.messages : [];
+export function forkPoint(raw: unknown, throughMessageId?: string): string {
+  return cut(Array.isArray(raw) ? raw : [], throughMessageId).id;
+}
+
+function cut(messages: unknown[], throughMessageId?: string): { at: number; id: string; turnNumber: number } {
   let at = -1;
   let turnNumber = 0;
   for (let i = 0, turn = 0; i < messages.length; i++) {
@@ -62,17 +64,28 @@ export function forkOf(
     turnNumber = turn;
     if (throughMessageId !== undefined) break;
   }
-  if (at < 0) {
-    if (throughMessageId === undefined) throw new Error('There’s no finished reply in this conversation to fork from yet.');
-    const named = messages.find((m) => !!m && typeof m === 'object' && (m as ChatMessage).id === throughMessageId) as
-      ChatMessage | undefined;
-    if (!named) throw new Error('That message is no longer in the conversation, so it was not forked.');
-    throw new Error(
-      named.role === 'assistant'
-        ? 'That reply hasn’t finished yet, so the conversation can’t be forked from it.'
-        : 'A conversation is forked from one of the assistant’s replies, not from a request.'
-    );
-  }
+  if (at >= 0) return { at, id: (messages[at] as ChatMessage).id, turnNumber };
+  if (throughMessageId === undefined) throw new Error('There’s no finished reply in this conversation to fork from yet.');
+  const named = messages.find((m) => !!m && typeof m === 'object' && (m as ChatMessage).id === throughMessageId) as ChatMessage | undefined;
+  if (!named) throw new Error('That message is no longer in the conversation, so it was not forked.');
+  throw new Error(
+    named.role === 'assistant'
+      ? 'That reply hasn’t finished yet, so the conversation can’t be forked from it.'
+      : 'A conversation is forked from one of the assistant’s replies, not from a request.'
+  );
+}
+
+/**
+ * Conversation `source` forked through reply `throughMessageId`, or through its latest settled reply without one (see
+ * forkPoint), as a new conversation `id` started at `createdAt`. Throws, saying why, when it can't be forked there, and
+ * when the name given can't be a conversation's.
+ */
+export function forkOf(
+  source: Conversation,
+  { id, createdAt, throughMessageId, title }: { id: string; createdAt: string; throughMessageId?: string; title?: string }
+): Conversation {
+  const messages: unknown[] = Array.isArray(source.messages) ? source.messages : [];
+  const { at, turnNumber } = cut(messages, throughMessageId);
   const named = title?.trim() ? cleanTitle(title) : null;
   if (title?.trim() && !named) throw new Error(`A conversation’s name needs some text, up to ${TITLE_MAX} characters.`);
   const prefix = structuredClone(messages.slice(0, at + 1)) as ChatMessage[];

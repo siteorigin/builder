@@ -10,7 +10,7 @@ import {
 } from '@shared/api';
 import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-summary';
 import { byRecentActivity, cleanTitle, CONVERSATION_ID, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
-import { forkOf, readForkOptions } from '@shared/conversation-fork';
+import { forkOf, forkPoint, readForkOptions } from '@shared/conversation-fork';
 import { newId } from '@shared/ids';
 import { normalizeOrganization, type ConversationOrganization } from '@shared/conversation-organization';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
@@ -72,8 +72,8 @@ export abstract class ConversationStore {
    * rename, a delete, a clear): each runs after the one before, so it reads and writes what those left.
    */
   protected saving: Promise<void> = Promise.resolve();
-  /** A compaction is being saved (#4543): no request starts until it is, or is put back. */
-  protected compacting = false;
+  /** The conversation a compaction is being saved in (#4543): no request starts until it is, or is put back. */
+  protected compacting: string | null = null;
   /** Conversations a delete has been asked for and not finished: nothing new may open or rename them meanwhile. */
   protected removing = new Set<string>();
   /**
@@ -471,7 +471,7 @@ export abstract class ConversationStore {
     else delete conv.earlierSummary;
     const held = this.unsaved.get(id);
     // No request starts until it is saved, or put back: one sent meanwhile would carry a compaction that may not last.
-    this.compacting = true;
+    this.compacting = id;
     try {
       // Written whole: it holds whatever a request's save left unsaved.
       const write = this.transcriptWrite({ opening: this.opening, session, dir, conv, deleted: this.deleted, names: this.names });
@@ -486,7 +486,7 @@ export abstract class ConversationStore {
       if (!before.earlierSummary) delete conv.earlierSummary;
       throw e;
     } finally {
-      this.compacting = false;
+      this.compacting = null;
     }
     return { id, compactions, ...(conv.earlierSummary ? { earlierSummary: conv.earlierSummary } : {}) };
   }
@@ -509,6 +509,10 @@ export abstract class ConversationStore {
     const { throughMessageId, title } = readForkOptions(options);
     const { opening, deleted } = this;
     const changed = () => this.deps.session() !== session || this.opening !== opening || !current();
+    // Where it forks is settled when it is asked for: a turn still running in the conversation then stays behind,
+    // however soon it ends, and a reply still running can't be named.
+    const held = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
+    const through = held ? forkPoint(held.messages, throughMessageId) : throughMessageId;
     // Why it can't go now: checked when it is asked for, when its turn comes, and before it is put in place.
     const refusal = (): string | null =>
       session.readOnly
@@ -517,8 +521,8 @@ export abstract class ConversationStore {
           ? 'The project changed, so the conversation was not forked.'
           : this.clearingAll
             ? 'The conversation history is being cleared. Try again in a moment.'
-            : // A compaction changes the open conversation before it is saved, and is put back when that fails.
-              this.compacting
+            : // A compaction changes the conversation before it is saved, and is put back when that fails.
+              this.compacting === id
               ? 'The conversation is being compacted. Try again in a moment.'
               : null;
     const now = refusal();
@@ -538,12 +542,11 @@ export abstract class ConversationStore {
           });
       const renamed = this.names.get(id);
       if (renamed !== undefined) source.title = renamed;
-      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
-      const still = () => !refusal();
+      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId: through, title });
       // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
-      const files = await this.copyForkedFiles(session, dir, source.id, fork, still);
+      const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
       try {
-        await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, still);
+        await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
       } catch (e) {
         await files.undo();
         throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
@@ -562,7 +565,7 @@ export abstract class ConversationStore {
     dir: string,
     from: string,
     fork: Conversation,
-    still: () => boolean
+    refusal: () => string | null
   ): Promise<{ undo: () => Promise<void> }> {
     const made = new Map<string, ChatGeneratedFile>();
     for (const m of fork.messages) if (m?.role === 'assistant') for (const f of storedGeneratedFiles(m.result?.files)) made.set(f.id, f);
@@ -580,7 +583,8 @@ export abstract class ConversationStore {
       if (!(await privateFolder(session.local(), fork.id)))
         throw new Error('Its folder in the project’s chat history is not a plain folder.');
       for (const f of made.values()) {
-        if (!still()) throw new Error('The project changed, so the conversation was not forked.');
+        const why = refusal();
+        if (why) throw new Error(why);
         const name = generatedFileStoredName(f);
         const bytes = await readGeneratedCopy(join(dir, ...generatedFilesDir(from), name), f.bytes);
         if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so it was not forked.`);

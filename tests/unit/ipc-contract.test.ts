@@ -141,7 +141,14 @@ describe('the IPC contract', () => {
     // A fork (#5166): through the latest reply, or one named, with or without a name.
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', {}])).toEqual(['c_1', 'w1', {}]);
-    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2', title: 'Cooler' }])).toHaveLength(3);
+    const fork = { throughMessageId: 'm_2', title: 'Cooler' };
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', fork])).toEqual(['c_1', 'w1', fork]);
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { title: 'Cooler' }])).toEqual(['c_1', 'w1', { title: 'Cooler' }]);
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2' }])).toEqual([
+      'c_1',
+      'w1',
+      { throughMessageId: 'm_2' }
+    ]);
     const headers = [['Accept', 'application/json']];
     expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
     // The editor's workspace state, as it saves it, with every field the editor reads back.
@@ -206,6 +213,8 @@ describe('the IPC contract', () => {
     expect(refusal('ai:forkConversation', ['c_1'])).toMatchObject({ issues: [{ index: 1, got: 'left out' }] });
     expect(refusal('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 2 }])).toMatchObject({ issues: [{ index: 2 }] });
     expect(refusal('ai:forkConversation', ['c_1', 'w1', 'm_2'])).toMatchObject({ issues: [{ index: 2 }] });
+    expect(refusal('ai:forkConversation', ['c_1', 'w1', { title: 7 }])).toMatchObject({ issues: [{ index: 2 }] });
+    expect(refusal('ai:forkConversation', ['c_1', 7])).toMatchObject({ issues: [{ index: 1, got: 'a number' }] });
     expect(refusal('projects:removeRecent', ['/a', '/b'])).toMatchObject({ issues: [{ index: 1, expects: 'left out', got: 'a string' }] });
     expect(refusal('app:info', [{}])).toMatchObject({ issues: [{ index: 0, expects: 'left out', got: 'an object' }] });
     for (const batch of [null, 'x', [], { operations: 'x' }, new Date(0)])
