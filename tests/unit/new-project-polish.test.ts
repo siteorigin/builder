@@ -13,7 +13,7 @@ const css = readFileSync(resolve('src/renderer/src/components/ProjectDialogs.css
 
 describe('New project dialog polish (#3760, #4988)', () => {
   it('resets the variation when a blank site’s theme changes, and when a design of another theme is opened', () => {
-    expect(tsx).toMatch(/onTheme=\{\(themeId\) => \{[\s\S]*?setVariation\(''\);\s*setPicked\(\{ themeId, starter: 'blank' \}\)/);
+    expect(tsx).toMatch(/onTheme=\{\(themeId\) => \{[\s\S]*?setVariation\(''\);\s*setPicked\(\{ themeId, starter: generic \}\)/);
     expect(tsx).toMatch(/const openDesign = [\s\S]*?if \(picked\?\.themeId !== d\.theme\.id\) setVariation\(''\);/);
   });
   it('limits the name and answers Enter on an empty one', () => {

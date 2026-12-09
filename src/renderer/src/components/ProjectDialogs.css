@@ -383,6 +383,16 @@
     font-size: 12px;
     white-space: nowrap;
   }
+  /* A preview's starting points and themes are named by their authors: a long name wraps inside the side column. */
+  .np-chips .np-type {
+    height: auto;
+    min-height: 26px;
+    max-width: 100%;
+    padding-block: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
   .np-type:hover:not([aria-pressed='true']) {
     background: var(--hover);
     color: var(--text);

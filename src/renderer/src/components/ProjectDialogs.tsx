@@ -1362,6 +1362,9 @@ function installDetail(p: ThemeInstallProgress | null): string | undefined {
   return p.total > 0 ? `${formatBytes(p.received)} of ${formatBytes(p.total)}` : formatBytes(p.received);
 }
 
+/** The starting points the engine refuses, by theme, for the installed themes they were worked out for. */
+let refusedStarters: { packs: unknown; map: Map<string, Set<StarterId>> } | null = null;
+
 /**
  * New project in two steps (#4988): Choose a design, a gallery of every site kit of the installed themes and of those
  * the theme catalogue offers, each opening a preview; then Name your site, with where it goes and its sample pictures
@@ -1396,16 +1399,20 @@ function NewProjectForm({
   const packs = useStore((s) => s.packs);
   // A starting point an installed theme cannot make is left out: each is made once, as Create would make it, by the
   // engine that comes with the editor's code (loading while the gallery shows), so Welcome's launch never evaluates it.
-  const [refused, setRefused] = useState<Map<string, Set<StarterId>> | null>(null);
+  // Worked out once for each set of installed themes, so opening New project again doesn't make them all again.
+  const [refused, setRefused] = useState<Map<string, Set<StarterId>> | null>(() =>
+    refusedStarters?.packs === packs ? refusedStarters.map : null
+  );
   useEffect(() => {
+    if (refusedStarters?.packs === packs) return setRefused(refusedStarters.map);
     let current = true;
     void loadEditor()
       .then(({ starterProblem }) => {
-        if (!current) return;
         const map = new Map<string, Set<StarterId>>();
         for (const t of listThemes())
           if (!t.devOnly) map.set(t.id, new Set(startersFor(t.id).flatMap((s) => (starterProblem(s.id, t.id) ? [s.id] : []))));
-        setRefused(map);
+        refusedStarters = { packs, map };
+        if (current) setRefused(map);
       })
       .catch(() => undefined);
     return () => {
@@ -1463,7 +1470,7 @@ function NewProjectForm({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
-  const returnTo = useRef<{ key: string; scroll: number } | null>(null);
+  const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
   // This dialog's own attempt and its run: only their progress is shown, and Cancel reaches only them.
   const attempt = useRef<string | null>(null);
   const run = useRef<CatalogueProjectRun | null>(null);
@@ -1529,9 +1536,11 @@ function NewProjectForm({
     if (view === 'gallery') {
       const back = returnTo.current;
       returnTo.current = null;
-      if (back && body) body.scrollTop = back.scroll;
+      if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
       const card = back ? formRef.current?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
-      (card ?? searchRef.current)?.focus({ preventScroll: !!card });
+      (card ?? searchRef.current)?.focus({ preventScroll: !!card && back?.scroll !== null });
+      // A design picked another way had no place in the gallery to go back to: its card is brought into view instead.
+      if (card && back?.scroll === null) card.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (body) body.scrollTop = 0;
@@ -1642,7 +1651,7 @@ function NewProjectForm({
     // The card the design was opened from, or, when it was picked another way, the search.
     if (returnTo.current === null && picked) {
       const key = designKey(picked.themeId, picked.starter);
-      if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: 0 };
+      if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
     }
     setView('gallery');
   };
@@ -1703,6 +1712,14 @@ function NewProjectForm({
       },
       {
         id,
+        // The theme is in and the project is asked for: its first step is under way, as when nothing was downloaded,
+        // even while main asks first about leaving the open project. Cancel and a closed dialog now reach the project.
+        onProjectStart: () => {
+          if (!live.current || attempt.current !== id || stepRef.current !== 'theme') return;
+          stepRef.current = 'files';
+          setStepSince(Date.now());
+          setStage({ step: 'project', progress: { step: 'files', message: 'Preparing project files…' } });
+        },
         onStep: (s) => {
           if (!live.current || attempt.current !== id) return;
           const step = s.step === 'theme' ? 'theme' : s.progress.step;
@@ -1943,7 +1960,10 @@ function NewProjectForm({
   }
 
   if (view === 'preview') {
-    const blankThemes = picked.starter === 'blank' ? themes.filter((t) => t.blank) : [];
+    // A blank site, or a development run's showcase, can be made from any theme that can make it: chosen in its preview.
+    const starterThemes =
+      picked.starter === 'blank' ? themes.filter((t) => t.blank) : picked.starter === 'showcase' ? themes.filter((t) => t.showcase) : [];
+    const generic = picked.starter;
     return (
       <Modal
         title={title}
@@ -1970,11 +1990,11 @@ function NewProjectForm({
             variation={chosenVariation}
             onVariation={setVariation}
             onStarter={(s) => setPicked({ themeId: pickedTheme.id, starter: s })}
-            blankThemes={blankThemes}
+            starterThemes={starterThemes}
             onTheme={(themeId) => {
               // A variation belongs to the theme that offers it; the new theme starts on its own default.
               setVariation('');
-              setPicked({ themeId, starter: 'blank' });
+              setPicked({ themeId, starter: generic });
             }}
             draw={drawStarter}
             headingRef={headingRef}
@@ -2090,7 +2110,7 @@ function NewProjectForm({
               className="disclosure-trigger"
               aria-expanded={optionsShown}
               aria-controls={optionsId}
-              onClick={() => setOptionsOpen(!optionsShown)}
+              onClick={() => setOptionsOpen(needsOptions || !optionsShown)}
             >
               <DisclosureMark />
               Project options

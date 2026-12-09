@@ -66,11 +66,14 @@ export interface Design {
 
 export const designKey = (themeId: string, kitId: string) => `${themeId}\n${kitId}`;
 
+/** The starting points that aren't kits: a kit of the same ID could only be made as them (src/catalogue/starters.ts). */
+const NOT_KITS: ReadonlySet<string> = new Set(['blank', 'showcase']);
+
 /** An installed theme's kits, as New project makes them (startersFor), less any `refused` (a kit the engine can't make). */
 function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refused: ReadonlySet<string>): DesignTheme {
   const theme: ThemePack = choice.theme;
   const kits = startersFor(theme.id).flatMap((s): DesignKit[] => {
-    const kit = s.kit && !refused.has(s.id) ? theme.siteKits?.find((k) => k.id === s.id) : undefined;
+    const kit = s.kit && !refused.has(s.id) && !NOT_KITS.has(s.id) ? theme.siteKits?.find((k) => k.id === s.id) : undefined;
     if (!kit) return [];
     const home = kit.pages.filter((p) => p.route === '/');
     return [
@@ -105,7 +108,9 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
 function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): DesignTheme {
   const { theme, release } = choice;
   const { offers } = release;
-  const ordered = [...offers.siteKits].sort((a, b) => Number(b.id === offers.defaultKit) - Number(a.id === offers.defaultKit));
+  const ordered = offers.siteKits
+    .filter((k) => !NOT_KITS.has(k.id))
+    .sort((a, b) => Number(b.id === offers.defaultKit) - Number(a.id === offers.defaultKit));
   return {
     choice,
     id: theme.id,

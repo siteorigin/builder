@@ -157,6 +157,9 @@ try {
   await refused('evidence_read', { id: '9999-editor' }, 'BAD_REQUEST');
 
   step('cancel with Escape: Welcome again, nothing made');
+  // The first Escape empties the search that has words in it; the next closes the dialog.
+  await ok('ui_press', { key: 'Escape' });
+  assert.equal((await ok('ui_locate', { ref: field.ref })).node.value, '', 'Escape emptied the search first');
   await ok('ui_press', { key: 'Escape' });
   assert.equal((await ok('ui_waitFor', { ref: dialog.ref, state: 'absent' })).state, 'absent');
   const back = await ok('ui_snapshot', { scope: 'editor', maxNodes: 20 });
@@ -175,6 +178,7 @@ try {
   assert.notEqual(fresh.ref, field.ref, 'the field in the reopened dialog has a ref of its own');
   await ok('ui_fill', { target: { ref: fresh.ref }, text: 'Recovered' });
   assert.equal((await ok('ui_locate', { ref: fresh.ref })).node.value, 'Recovered');
+  await ok('ui_press', { key: 'Escape' });
   await ok('ui_press', { key: 'Escape' });
   await ok('ui_waitFor', { role: 'dialog', name: 'New project', state: 'absent', scope: 'editor' });
 

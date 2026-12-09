@@ -123,7 +123,8 @@ try {
     return c.dialog;
   });
   // The design: the blank site opened and left, then Business opened and used, each step moving the dialog on.
-  await click((await find({ role: 'button', name: 'Start from a blank site', within: form.ref })).ref);
+  // The gallery's starts are there once the themes are read, which may be just after the dialog opens.
+  await click((await eventually(async () => find({ role: 'button', name: 'Start from a blank site', within: form.ref }))).ref);
   await eventually(async () =>
     assert.ok(await find({ role: 'heading', name: 'Blank site', within: form.ref }), 'the blank site is previewed')
   );

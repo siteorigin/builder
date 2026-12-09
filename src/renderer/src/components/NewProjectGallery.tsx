@@ -192,7 +192,16 @@ export function DesignGallery({
             }}
           />
           {query && (
-            <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" onClick={() => onQuery('')}>
+            <button
+              type="button"
+              className="icon-btn sm search-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                // The button goes with the words: focus stays in the search, to type again.
+                onQuery('');
+                searchRef.current?.focus();
+              }}
+            >
               <X />
             </button>
           )}
@@ -238,7 +247,7 @@ export function DesignGallery({
                 aria-describedby={`${uid}-${i}-theme`}
                 onClick={() => onOpen(d)}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} draw={draw} />
+                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} draw={draw} />
                 <span className="design-copy">
                   <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
                   <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
@@ -256,6 +265,7 @@ export function DesignGallery({
             onClick={() => {
               onQuery('');
               onType(null);
+              searchRef.current?.focus();
             }}
           >
             Show all designs
@@ -279,7 +289,7 @@ export function DesignPreview({
   variation,
   onVariation,
   onStarter,
-  blankThemes,
+  starterThemes,
   onTheme,
   draw,
   headingRef
@@ -291,7 +301,7 @@ export function DesignPreview({
   onVariation: (id: string) => void;
   onStarter: (starter: StarterId) => void;
   /** For a blank site: the themes it can be made from. */
-  blankThemes: readonly DesignTheme[];
+  starterThemes: readonly DesignTheme[];
   onTheme: (themeId: string) => void;
   draw: DrawStarter;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -348,13 +358,13 @@ export function DesignPreview({
               </ul>
             </section>
           )}
-          {blank && blankThemes.length > 1 && (
+          {(blank || showcase) && starterThemes.length > 1 && (
             <section className="np-preview-section" aria-labelledby="np-preview-themes">
               <h4 id="np-preview-themes" className="field-label">
                 Theme
               </h4>
               <div className="np-chips" role="group" aria-labelledby="np-preview-themes">
-                {blankThemes.map((t) => (
+                {starterThemes.map((t) => (
                   <button key={t.id} type="button" className="np-type" aria-pressed={t.id === theme.id} onClick={() => onTheme(t.id)}>
                     {t.name}
                   </button>

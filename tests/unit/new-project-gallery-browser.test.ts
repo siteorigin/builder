@@ -437,12 +437,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       sampleImages: true,
       attempt: (installs[0][1] as { requestId: string }).requestId
     });
+    // The project's first step is under way as soon as it is asked for, before main says anything of it.
+    const active = () => page.locator('.progress-step.active .step-label').innerText();
+    await expect.poll(active).toBe('Preparing files');
     // Another attempt's progress is not this one's.
     await page.evaluate(`window.__emit('create:progress', { step: 'preview', message: 'x', attempt: 'another' })`);
+    await page.waitForTimeout(50);
+    expect(await active()).toBe('Preparing files');
     await page.evaluate(
-      `window.__emit('create:progress', { step: 'files', message: 'Preparing', attempt: ${JSON.stringify((installs[0][1] as { requestId: string }).requestId)} })`
+      `window.__emit('create:progress', { step: 'preview', message: 'Opening', attempt: ${JSON.stringify((installs[0][1] as { requestId: string }).requestId)} })`
     );
-    await expect.poll(() => page.locator('.progress-step.active .step-label').innerText()).toBe('Preparing files');
+    await expect.poll(active).toBe('Opening your project');
     await page.evaluate(`window.__finishCreate()`);
     await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
     // Each step's listener was let go of.

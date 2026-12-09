@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
+import { startersFor } from '@catalogue/starter-options';
 import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '../../src/renderer/src/lib/catalogue-project';
 import { blankTheme, designThemes, filterGallery, galleryDesigns, gallerySiteTypes } from '../../src/renderer/src/lib/design-gallery';
@@ -97,6 +98,7 @@ describe('New project gallery', () => {
     expect(gallery.pages).toEqual(['Home', 'Work']);
     expect(gallery.samples).toBe(false);
     const cafe = offered.kits.find((k) => k.id === 'cafe')!;
+    expect(cafe.samples).toBe(true);
     expect(cafe.variation).toBe('night');
     expect(cafe.covers[0].desktop?.source).toEqual({ from: 'catalog', sha256: HASH });
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
@@ -109,13 +111,16 @@ describe('New project gallery', () => {
     expect(shown.pages[0]).toBe(kit.pages.find((p) => p.route === '/')!.title);
     expect(shown.siteTypes).toEqual(kit.siteTypes);
     expect(shown.covers[0]?.desktop?.source.from).toBe('release');
+    expect(shown.samples).toBe(startersFor('foundation').find((st) => st.id === kit.id)!.samples ?? false);
+    expect(own.kits.some((k) => k.samples)).toBe(true);
     expect(own.variations.map((v) => v.id)).toEqual((foundation.styleVariations ?? []).map((v) => v.id));
   });
 
   it('leaves out a kit the engine refuses to make, and puts the open site’s theme last for a redesign', () => {
     const refusedKit = foundation.siteKits![0].id;
     const [own] = designThemes([installed], { refused: new Map([['foundation', new Set([refusedKit])]]) });
-    expect(own.kits.map((k) => k.id)).not.toContain(refusedKit);
+    expect(own.kits.map((k) => k.id)).toEqual(foundation.siteKits!.map((k) => k.id).filter((id) => id !== refusedKit));
+    expect([own.blank, own.showcase]).toEqual([true, true]);
     expect(designThemes([installed, available], { last: 'foundation' }).map((t) => t.id)).toEqual(['harbor', 'foundation']);
   });
 
@@ -125,6 +130,15 @@ describe('New project gallery', () => {
     expect([offered.blank, offered.showcase]).toEqual([true, false]);
     expect(blankTheme([own, offered])?.id).toBe('harbor');
     expect(designThemes([installed], { refused: new Map([['foundation', new Set(['showcase'])]]) })[0].showcase).toBe(false);
+  });
+
+  it('never shows a kit named as a blank site or the showcase, which could only be made as them', () => {
+    const offers = harbor.releases[0].offers;
+    const odd = { ...offers.siteKits[0], id: 'blank', name: 'Not blank' };
+    const odder = { ...offers.siteKits[0], id: 'showcase', name: 'Not the showcase' };
+    const release = { ...harbor.releases[0], offers: { ...offers, siteKits: [...offers.siteKits, odd, odder] } };
+    const [offered] = designThemes([{ kind: 'available', theme: { ...harbor, releases: [release] }, release }]);
+    expect(offered.kits.map((k) => k.id)).toEqual(['cafe', 'gallery']);
   });
 
   it('filters by the kinds of site kits are for, in the shared list’s order, and searches names, tags and themes', () => {
