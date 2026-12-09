@@ -3846,9 +3846,10 @@ export interface BuilderApi {
      */
     checkThemeCatalogue(): Promise<ThemeCatalogueView>;
     /**
-     * One of the catalogue's covers by its SHA-256 (#5062), fetched by the main process and checked against the index,
-     * or kept from an earlier fetch: `ready` with its bytes, `offline` or `failed` with why. Only a cover the catalogue
-     * offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts) shows one.
+     * One of the catalogue's pictures by its SHA-256, a cover (#5062) or a full-length render (#5139), fetched by the
+     * main process and checked against the index, or kept from an earlier fetch: `ready` with its bytes, `offline` or
+     * `failed` with why. Only a picture the catalogue offers now. useCatalogueImage (renderer/src/lib/catalogue-image.ts)
+     * shows one.
      */
     catalogueImage(sha256: string): Promise<CatalogueImage>;
     /**

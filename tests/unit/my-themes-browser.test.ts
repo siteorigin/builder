@@ -159,6 +159,7 @@ const view = (over: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
     index: { sequence: 3, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-30T00:00:00.000Z' },
     themes: THEMES,
     revoked: [],
+    featured: [],
     canCheck: true,
     ...over
   }) as ThemeCatalogueView;

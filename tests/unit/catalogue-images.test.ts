@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CatalogueFile } from '@catalogue/catalogue-index';
+import { CATALOGUE_PICTURE_LIMITS, type CatalogueFile } from '@catalogue/catalogue-index';
 import { createCatalogueImages, type CatalogueImagesOptions } from '../../src/main/packs/catalogue-images';
 import { FIXTURE_IMAGES_DIR } from '../../src/main/packs/theme-catalogue-source';
 import type { SafeFetch } from '../../src/main/safe-fetch';
@@ -355,6 +355,26 @@ describe('catalogue covers', () => {
     expect(await service.get('not a digest')).toMatchObject({ state: 'failed', reason: 'That is not a picture’s digest.' });
     expect(lookup).not.toHaveBeenCalled();
     expect(await service.get(big.sha256)).toMatchObject({ state: 'failed', reason: expect.stringContaining('larger than') });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('takes a picture as heavy as the index lets a render be, and refuses one heavier before reading it (#5139)', async () => {
+    const fetch = vi.fn<SafeFetch>();
+    const fixture = tempDir();
+    const at = (size: number) => ({
+      url: 'https://themes.example.com/renders/home-full.webp',
+      size,
+      sha256: sha(Buffer.from(String(size)))
+    });
+    const largest = at(CATALOGUE_PICTURE_LIMITS.bytes);
+    const over = at(CATALOGUE_PICTURE_LIMITS.bytes + 1);
+    const { service } = images({ fetch, source: { kind: 'fixture', dir: fixture } }, [largest, over]);
+    expect(await service.get(over.sha256)).toEqual({ state: 'failed', reason: 'The picture is larger than 4 MB, so it was not fetched.' });
+    // Past the size check: only the fixture's missing copy stops it.
+    expect(await service.get(largest.sha256)).toEqual({
+      state: 'offline',
+      reason: 'The theme catalog fixture has no copy of this picture.'
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 

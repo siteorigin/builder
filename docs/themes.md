@@ -409,12 +409,12 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
   the release format, document schema and app versions it runs in, and what it offers: its site kits (with their site
   types, pages, style variation and whether they have sample pictures) and default kit, its style variations and their
   swatches, the fonts its tokens use, and its covers. What a release offers is on the release, so an older release
-  never advertises a kit only a newer one has.
+  never advertises a kit only a newer one has. It may also carry discovery details for a gallery (#5139, below).
 - **Two keys.** The catalogue key signs the index and nothing else: `TRUSTED_CATALOGUE_KEYS` is a list apart from the
   release keys (`TRUSTED_PACK_KEYS`), and neither is read for the other's files. Each list holds only SiteOrigin's
   production key for its role (#4978): `siteorigin-release-2026` for releases, `siteorigin-catalogue-2026` for the index.
 - **What the app refuses.** A key it does not trust for the catalogue or a bad signature; a malformed payload,
-  including a site type outside `SITE_TYPES`; an index older than the highest sequence it has accepted, or a different
+  including a site type outside `SITE_TYPES` and a field the format doesn't name; an index older than the highest sequence it has accepted, or a different
   one with that sequence; two manifest digests for one theme and version, or one digest for two releases, within the
   index or against any index accepted before; and an index that leaves out a revocation an earlier one made. What the
   accepted indexes add up to is `seen` (`CatalogueIndexSeen`), which the app keeps with the last index it accepted.
@@ -423,6 +423,42 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
 - **Discovery.** An index is used to browse and install themes only until it expires, and not while the computer's
   clock reads more than five minutes before the index was issued, since it can't then tell whether it has expired
   (`discoveryProblem`). Either way the index is still accepted, for its revocations.
+
+### Discovery details
+
+A gallery sorts designs by newest, marks new arrivals, leads with featured designs, says how much a design includes
+and lets a person scroll a whole page (#5135). The index can say all of that (#5139). Every one of these fields is
+optional, and an index with none of them verifies as before:
+
+- **When a theme first appeared**: the theme's `firstPublishedAt`. A release's `publishedAt` moves with every fix
+  release; this doesn't.
+- **When each kit first appeared**: the theme's `kitDebuts`, a list of `{ kit, firstPublishedAt }`, each kit at most
+  once and each one a kit some release of the theme offers. It sits on the theme rather than its releases, so every
+  release that offers a kit agrees on its date. A kit left out has no date.
+- **Featured designs**: the index's `featured`, a list of `{ theme, kit }` in SiteOrigin's order, each pair once, each
+  naming a theme in the index and a kit one of its releases offers (listed, archived, or one that doesn't run in this
+  app). SiteOrigin reorders it by publishing a new index, with no new release of any theme. A picker matches it against
+  the designs it shows and passes over the rest.
+- **Content counts**: a release's `offers.counts`, `{ components, pageLayouts, patterns }`, all three or none: its
+  components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
+  the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
+- **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
+  URL, size, SHA-256, width, height and alt text), at most 2,000 of them, at most one of each page on each viewport,
+  each of a kit and page the release has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
+  (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's cover (`COVER_VIEWPORTS`, 1280
+  pixels on a desktop and 390 on a phone), at most 16,383 pixels tall (the most a WebP picture can be, so a page
+  taller than that is cut there), and at most 4 MB, the most the picture fetcher reads (below). Like a cover, it is
+  served only as one of the picture types the fetcher takes (AVIF, WebP, PNG or JPEG). Covers keep their own
+  rules: a cover heavier than 4 MB still verifies, so an index that lists one still brings its revocations, and the
+  fetcher refuses it when it is asked for.
+
+The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
+`firstPublishedAt` and `kitDebuts`, each release's `offers` as listed, and the view's `featured`, which is empty when
+the index has none or may not be used now; it can name designs the view doesn't offer, which a picker passes over.
+Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The pickers don't show any
+of it yet: sorting, New markers, counts and full-length previews are the Themes view's (#5145 and the issues after it).
+The publisher drops a kit from `kitDebuts` and `featured` when it drops the last release in the index that offers the
+kit: `signCatalogueIndex` refuses the index until it does.
 
 ### Revocation
 
@@ -471,9 +507,10 @@ The editor asks for the catalogue with `app.themeCatalogue()` and hears each cha
 (`ThemeCatalogueView`, `src/catalogue/theme-catalogue.ts`): the themes it could install or update now, each with the
 releases it may install (listed, built for this app's release format, document schema and version, not revoked; the
 newest first, each with what it offers), and whether it is installed, installed with an update available, or not
-installed. The catalogue's state is `fresh` (fetched, or confirmed by a 304, within the last check's interval),
-`stale` (a saved copy, because the catalogue couldn't be checked, with the reason), `expired` (nothing offered), or
-`unavailable` with the reason. `searchThemeCatalogue` searches the themes' names, tags and descriptions in the editor.
+installed, with the index's discovery details (above). The catalogue's state is `fresh` (fetched, or confirmed by a
+304, within the last check's interval), `stale` (a saved copy, because the catalogue couldn't be checked, with the
+reason), `expired` (nothing offered), or `unavailable` with the reason. `searchThemeCatalogue` searches the themes'
+names, tags and descriptions in the editor.
 
 Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-source.ts`:
 
@@ -485,18 +522,31 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
   `test-catalog`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
   developer's shell.
 
-### Covers
+The gallery's tests share one large fixture (#5139), `tests/unit/fixtures/gallery-catalogue.ts`: eight themes and 37
+site kits on offer, some with each discovery detail and some without, featured designs of both kinds and one no
+release on offer has, an archived release offering a kit the newest dropped, a withdrawn release, and a real PNG for
+every cover and render it lists. Its dates are set from the time it is written,
+so it is always current and some of its designs are always new, and it is signed with a key made for it. A unit test
+writes it with `writeGalleryCatalogue(dir, now)`; an end-to-end script writes it with
+`tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/gallery-catalogue.ts <dir>` and launches with
+`SITEORIGIN_CATALOGUE_FIXTURE` naming the folder (`tests/e2e/gallery-catalogue.mjs`). Its archives are published
+nowhere, so installing one of its themes fails to download.
 
-The pickers show a release's covers (`offers.covers`) before it is installed, and the editor gets them only from the
-main process (#5062, `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a cover by its digest
-alone, never an address, and only a cover a release the catalogue offers now lists is served
-(`ThemeCatalogue.offeredCover`). A cover is fetched when first asked for, through `safeFetch` over https, and refused
-unless its size and SHA-256 are the index's; one that isn't is discarded. Accepted covers are kept by digest in
-`catalog-images/` in `userData`, checked again each time they are read, within 64 MB in all (4 MB at most each), and
-the ones used longest ago are removed first. The answer is `ready` with the bytes, `offline` when the server couldn't
+### Covers and renders
+
+The pickers show a release's covers (`offers.covers`) before it is installed, and its full-length renders
+(`offers.renders`) are served the same way for a detail view to show; the editor gets either only from the main
+process (#5062,
+`src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
+address, and only a cover or render a release the catalogue offers now lists is served
+(`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
+neither. A picture is fetched when first asked for, through `safeFetch` over https, and refused unless its size and
+SHA-256 are the index's; one that isn't is discarded. Accepted pictures are kept by digest in `catalog-images/` in
+`userData`, checked again each time they are read, within 64 MB in all (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
+most each, which the index holds every render to), and the ones used longest ago are removed first. The answer is `ready` with the bytes, `offline` when the server couldn't
 be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
-launch reads covers from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
+launch reads pictures from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
 
 ### Full-length captures
 

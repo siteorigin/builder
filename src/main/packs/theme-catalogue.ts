@@ -90,10 +90,11 @@ export interface ThemeCatalogue {
   /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
   check(): Promise<void>;
   /**
-   * The cover with SHA-256 `sha256` among the releases the catalogue offers now (#5062), as the index lists it, or null:
-   * none offered lists it, or two list it with different sizes. Never waits for the network.
+   * The picture with SHA-256 `sha256` among the releases the catalogue offers now, a cover (#5062) or a full-length
+   * render (#5139), as the index lists it, or null: none offered lists it, or two list it with different sizes. Never
+   * waits for the network.
    */
-  offeredCover(sha256: string): Promise<CatalogueFile | null>;
+  offeredPicture(sha256: string): Promise<CatalogueFile | null>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
   installedChanged(): void;
   /**
@@ -191,9 +192,9 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const canCheck = source.kind === 'remote';
   const compute = (at: Date): ThemeCatalogueView => ({ ...shownAt(at), canCheck });
 
-  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked'> {
+  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked' | 'featured'> {
     const none = missing();
-    if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [], revoked: [] };
+    if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [], revoked: [], featured: [] };
     const { index } = shown.verified;
     const head = { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt };
     // Its revocations apply whatever else it may be used for (#4997): an installed release they name is flagged.
@@ -201,22 +202,25 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     const problem = discoveryProblem(index, at);
     // Nothing is offered from it.
     if (problem && at.getTime() >= Date.parse(index.expiresAt))
-      return { state: 'expired', reason: problem, index: head, themes: [], revoked };
-    if (problem) return { state: 'unavailable', reason: problem, index: head, themes: [], revoked };
+      return { state: 'expired', reason: problem, index: head, themes: [], revoked, featured: [] };
+    if (problem) return { state: 'unavailable', reason: problem, index: head, themes: [], revoked, featured: [] };
     const themes = catalogueEntries(index, app, at, loaded());
+    // In SiteOrigin's order, whatever this app can offer of it: a picker passes over a design it doesn't show.
+    const featured = (index.featured ?? []).map((f) => ({ ...f }));
     const checkedAt = shown.checkedAt;
-    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes, revoked };
-    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes, revoked };
+    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured };
+    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes, revoked, featured };
     // Not checked yet this launch: a copy confirmed within the last interval is as fresh as a check would make it.
     const age = at.getTime() - Date.parse(checkedAt);
-    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes, revoked };
+    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured };
     return {
       state: 'stale',
       checkedAt,
       reason: `This is the copy of the theme catalog saved at ${minute(checkedAt)}. It has not been checked since.`,
       index: head,
       themes,
-      revoked
+      revoked,
+      featured
     };
   }
 
@@ -435,7 +439,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       return releaseForPin(shown.verified.index, pin, app, now());
     },
     check,
-    async offeredCover(sha256) {
+    async offeredPicture(sha256) {
       await load();
       if (unavailable || !shown) return null;
       const offered = offeredReleases(shown.verified.index, app, now());
@@ -443,11 +447,12 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       let found: CatalogueFile | null = null;
       for (const { releases } of offered.themes)
         for (const release of releases)
-          for (const cover of release.offers.covers) {
-            if (cover.sha256 !== sha256) continue;
-            // One picture is one size: an index that says otherwise says nothing it can be checked against.
-            if (found && found.size !== cover.size) return null;
-            found ??= { url: cover.url, size: cover.size, sha256: cover.sha256 };
+          for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])]) {
+            if (picture.sha256 !== sha256) continue;
+            // One picture is one size: an index that says otherwise, as a cover or a render, says nothing it can be
+            // checked against.
+            if (found && found.size !== picture.size) return null;
+            found ??= { url: picture.url, size: picture.size, sha256: picture.sha256 };
           }
       return found;
     },

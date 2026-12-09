@@ -65,6 +65,7 @@ const view = (over: Partial<ThemeCatalogueView> & Pick<ThemeCatalogueView, 'stat
     index: null,
     themes: THEMES,
     revoked: [],
+    featured: [],
     canCheck: true,
     ...over
   }) as ThemeCatalogueView;

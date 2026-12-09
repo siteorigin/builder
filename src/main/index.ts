@@ -1915,7 +1915,7 @@ function registerIpc() {
     if (!controller.quitting) await service.check();
     return service.view();
   });
-  // A cover the catalogue offers, by its digest (#5062): the editor never fetches one itself.
+  // A cover or full-length render the catalogue offers, by its digest (#5062, #5139): the editor never fetches one itself.
   handle('app:catalogueImage', (sha256: string) => catalogueImagesService().get(sha256));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
@@ -4686,7 +4686,7 @@ let catalogueImages: CatalogueImages | null = null;
 function catalogueImagesService(): CatalogueImages {
   catalogueImages ??= createCatalogueImages({
     source: launchCatalogueSource(),
-    offered: (sha256) => themeCatalogueService().offeredCover(sha256),
+    offered: (sha256) => themeCatalogueService().offeredPicture(sha256),
     fetch: safeFetch,
     dir: join(app.getPath('userData'), CATALOGUE_IMAGES_DIR),
     log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
