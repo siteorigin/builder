@@ -6,6 +6,8 @@ export default {
   'actions.newProject': '新增專案…',
   'actions.newProjectHint': '從現成的網站開始',
   'actions.themes': '佈景主題',
+  'actions.themesNew': '新',
+  'actions.themesNewHint': '有自上次查看以來的新設計',
   'actions.wordpress': '從 WordPress 網站開始…',
   'actions.wordpressHint': '將其文章和頁面匯入新專案',
   'actions.open': '開啟專案…',

@@ -124,6 +124,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* New designs the Themes view hasn't shown yet (#5149): a badge on the row's right edge. */
+  .welcome-side .welcome-action .welcome-new {
+    flex: none;
+  }
   /* Shortcuts are hints, set the way menus set them: the keys alone in the quiet ink, on the rows' right edge. Spelled
      out (Ctrl+Shift+N, on Windows and Linux) they are untracked, so they share the name's line in the narrow rail. */
   .welcome-side .welcome-action .kbd {

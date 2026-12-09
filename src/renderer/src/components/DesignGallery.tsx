@@ -19,6 +19,7 @@ import { stageDeviceFor, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
 import type { Design, DesignKit, DesignTheme, GalleryControls } from '../lib/design-gallery';
+import type { DesignSort } from '../lib/design-order';
 import { useI18n } from '../lib/i18n';
 import { Disclosure } from './Disclosure';
 import {
@@ -110,11 +111,13 @@ export function DesignPicture({
 
 /**
  * The theme a design comes from, said under its name, with a badge when it is downloaded first; on a gallery's card
- * (`installed`), one when it is installed already, so which designs are on this computer is plain at a glance (#5146).
+ * (`installed`), one when it is installed already, so which designs are on this computer is plain at a glance (#5146);
+ * and one when the design is New (#5149): it appeared since the Themes view was last opened, or recently.
  */
-function ThemeLine({ theme, id, installed }: { theme: DesignTheme; id?: string; installed?: boolean }) {
+function ThemeLine({ theme, id, installed, isNew }: { theme: DesignTheme; id?: string; installed?: boolean; isNew?: boolean }) {
   return (
     <span className="design-theme" id={id}>
+      {isNew && <span className="badge accent design-new">New</span>}
       <span>{theme.name} theme</span>
       {theme.download ? (
         <span className="badge">
@@ -269,9 +272,13 @@ export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; not
   );
 }
 
+/** The names of the orders a gallery sorts its designs in (#5149). */
+const SORT_NAMES: Record<DesignSort, string> = { featured: 'Featured', newest: 'Newest', name: 'Name' };
+
 /**
  * The gallery: a search, the kinds of site to filter by, the designs found as cards, and the starting points that are
- * no design, a blank site and, in development, the showcase. A card opens its design's preview.
+ * no design, a blank site and, in development, the showcase. A card opens its design's preview. A container that sorts
+ * the designs (the Themes view, #5149) passes `sort` and the designs `found` in its order; `fresh` marks the New ones.
  */
 export function DesignGallery({
   designs,
@@ -293,7 +300,9 @@ export function DesignGallery({
   onOpen,
   onBlank,
   onShowcase,
-  searchRef
+  searchRef,
+  sort,
+  fresh
 }: {
   designs: readonly Design[];
   found: readonly Design[];
@@ -321,6 +330,10 @@ export function DesignGallery({
   /** The development showcase; only in development runs, with an installed theme. */
   onShowcase?: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
+  /** The order `found` is in and the orders it can be put in, with a way to choose: absent, the designs aren't sorted here. */
+  sort?: { value: DesignSort; options: readonly DesignSort[]; onChange: (sort: DesignSort) => void };
+  /** The designs to mark New, by key. */
+  fresh?: ReadonlySet<string>;
 }) {
   const { t } = useI18n('welcome');
   const uid = useId();
@@ -328,6 +341,8 @@ export function DesignGallery({
   const filtered = !!type || !!theme || !!query.trim();
   const showcase = controls.layout === 'showcase';
   const others = !!onBlank || !!onShowcase;
+  // A sort is offered only where there is a grid to order and more than one way to order it.
+  const sorting = !!sort && sort.options.length > 1;
   const clear = () => {
     onQuery('');
     onType(null);
@@ -345,7 +360,7 @@ export function DesignGallery({
   }, [controls.search, found]);
   return (
     <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={empty ? -1 : undefined}>
-      {(controls.search || controls.themes || others) && (
+      {(controls.search || controls.themes || sorting || others) && (
         <div className="np-gallery-head">
           {controls.search && (
             <div className="search np-search">
@@ -397,6 +412,21 @@ export function DesignGallery({
               {themes.map((th) => (
                 <option key={th.id} value={th.id}>
                   {th.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {sorting && sort && (
+            <select
+              className="select sm np-sort"
+              aria-label="Sort designs"
+              aria-controls={`${uid}-designs`}
+              value={sort.value}
+              onChange={(e) => sort.onChange(e.target.value as DesignSort)}
+            >
+              {sort.options.map((o) => (
+                <option key={o} value={o}>
+                  {SORT_NAMES[o]}
                 </option>
               ))}
             </select>
@@ -464,7 +494,7 @@ export function DesignGallery({
                 <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 <span className="design-copy">
                   <strong id={`${uid}-${i}-name`}>{d.kit.name}</strong>
-                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} installed />
+                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} installed isNew={fresh?.has(d.key)} />
                   {showcase && d.kit.description && (
                     <span className="design-about" id={`${uid}-${i}-about`}>
                       {d.kit.description}

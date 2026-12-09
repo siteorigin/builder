@@ -1315,7 +1315,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => page.evaluate(`(window.__listeners['theme-catalog:changed'] || []).length`)).toBe(1);
     // An expiry arrives first: the opening check is still to come, so the design isn't taken for gone.
     await page.evaluate(
-      `window.__emit('theme-catalog:changed', { state: 'expired', reason: 'The theme catalog has expired.', index: null, themes: [], revoked: [], canCheck: true })`
+      `window.__emit('theme-catalog:changed', { state: 'expired', reason: 'The theme catalog has expired.', index: null, themes: [], revoked: [], featured: [], canCheck: true })`
     );
     await page.waitForTimeout(100);
     expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);

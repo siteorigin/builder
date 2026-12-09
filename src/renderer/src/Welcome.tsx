@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -53,6 +54,7 @@ import { ltrText, useI18n } from './lib/i18n';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
+import { useUnseenDesigns } from './lib/new-designs';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
@@ -202,6 +204,9 @@ function FolderLine({ path, others, budget }: { path: string; others: string[]; 
 export function Welcome({ covered = false }: { covered?: boolean }) {
   const { t, rich } = useI18n('welcome');
   const said = useI18n('app').t;
+  // New designs in the theme catalogue the Themes view hasn't shown yet (#5149): its entry says so.
+  const unseenDesigns = useUnseenDesigns();
+  const themesId = useId();
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
   // launch shows in the first render when it has come by then (taken once Welcome is on screen).
   const [recents, setRecents] = useState<RecentProject[] | null>(() => peekEarlyRecents()?.settled ?? null);
@@ -906,10 +911,27 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </kbd>
             </button>
             {/* Every design, installed and from the theme catalogue, to browse without starting anything (#5145). */}
-            <button className="welcome-action" disabled={!!opening} onClick={() => setState({ themesOpen: true })}>
+            <button
+              className="welcome-action"
+              disabled={!!opening}
+              aria-describedby={unseenDesigns ? `${themesId}-new` : undefined}
+              onClick={() => setState({ themesOpen: true })}
+            >
               <LayoutTemplate className="ico" aria-hidden="true" />
               <span className="label">{t('actions.themes')}</span>
+              {/* New designs the Themes view hasn't shown yet (#5149). */}
+              {unseenDesigns && (
+                <span className="badge accent welcome-new" aria-hidden="true">
+                  {t('actions.themesNew')}
+                </span>
+              )}
             </button>
+            {/* Outside the button, so its name stays "Themes": only its description. */}
+            {unseenDesigns && (
+              <span hidden id={`${themesId}-new`}>
+                {t('actions.themesNewHint')}
+              </span>
+            )}
             {/* One project opens at a time: a second open while one is on its way would not close the first. */}
             <button
               className="welcome-action"

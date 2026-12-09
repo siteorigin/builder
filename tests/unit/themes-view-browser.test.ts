@@ -403,6 +403,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await page.getByRole('searchbox').count()).toBe(0);
     expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    // A few designs still sort (#5149): the installed theme's own, by name.
+    await page.getByRole('combobox', { name: 'Sort designs' }).selectOption({ label: 'Name' });
+    await expect.poll(cards).toEqual([...kitNames].sort((a, b) => a.localeCompare(b)));
+    await page.getByRole('combobox', { name: 'Sort designs' }).selectOption({ label: 'Featured' });
     await expect.poll(focused).toBe(await page.locator('.design-card').first().getAttribute('data-design'));
     // Wider than the grid's cards, and each says what it is and that it is installed.
     const widths = await page.evaluate<number[]>(
@@ -551,6 +555,82 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // The view went with the dialog.
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     expect(await isOpen()).toBe(false);
+  });
+
+  it('sorts Featured, Newest and Name, marks the New designs, and records the ones it has shown (#5149)', async () => {
+    // The signed catalogue as of now, so its recent designs are recent for the page's clock too.
+    const now = new Date();
+    const signed = galleryCatalogue(now).index;
+    const app = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
+    const current = catalogueEntries(signed, app, now, { packs: [], committed: new Set() });
+    await open({ installed: [foundation], catalogue: view(current, { featured: signed.featured ?? [] }) });
+    const sort = page.getByRole('combobox', { name: 'Sort designs' });
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Newest', 'Name']);
+    expect(await sort.inputValue()).toBe('featured');
+    // Featured: the catalogue's featured designs in its order, the installed theme's after the catalogue's.
+    await expect
+      .poll(async () => (await cards()).slice(0, 6))
+      .toEqual(['Conference', 'Restaurant', 'Magazine', 'Wedding', 'Photographer', 'Architect']);
+    expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);
+    await sort.selectOption({ label: 'Newest' });
+    await expect.poll(async () => (await cards()).slice(0, 4)).toEqual(['Studio', 'Wedding', 'Bakery', 'Conference']);
+    await sort.selectOption({ label: 'Name' });
+    await expect.poll(async () => (await cards())[0]).toBe('Accountant');
+    // A first visit marks only what appeared recently, each card saying so to a screen reader too.
+    const fresh = () =>
+      page
+        .locator('.design-card')
+        .filter({ has: page.locator('.design-new') })
+        .locator('strong')
+        .allInnerTexts();
+    const recent = ['Bakery', 'Studio', 'Journal', 'Garden club', 'Wedding', 'Yoga', 'Florist', 'Conference', 'Workshop'];
+    await expect.poll(async () => (await fresh()).sort()).toEqual([...recent].sort());
+    const wedding = page.locator('.design-grid').getByRole('button', { name: 'Wedding', exact: true });
+    const described = (await wedding.getAttribute('aria-describedby'))!;
+    expect(await page.evaluate<string>(`document.getElementById(${JSON.stringify(described)}).textContent`)).toMatch(/^New/);
+    // Every design of the catalogue's it showed is seen; the installed theme's own are not the catalogue's.
+    const seen = () => page.evaluate<string[]>(`JSON.parse(localStorage.getItem('siteorigin.designsSeen') || 'null')`);
+    await expect.poll(async () => (await seen())?.length).toBe(current.reduce((n, t) => n + t.releases[0].offers.siteKits.length, 0));
+    expect((await seen()).some((k) => k.startsWith('foundation\n'))).toBe(false);
+
+    // A theme the catalogue adds while a preview covers the gallery isn't seen until the gallery shows it.
+    await card('Accountant').click();
+    await page.getByRole('button', { name: 'Back to designs' }).waitFor();
+    const added = entry('pier', 'Pier', [{ id: 'harbourside', name: 'Harbourside' }], 9);
+    const next = view([...current, added], { featured: signed.featured ?? [] });
+    await page.evaluate(
+      `window.__view = ${json(next)}; (window.__listeners['theme-catalog:changed'] || []).forEach((cb) => cb(window.__view))`
+    );
+    await page.waitForTimeout(100);
+    expect(await seen()).not.toContain('pier\nharbourside');
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await expect.poll(seen).toContain('pier\nharbourside');
+    // A first visit has no earlier one to be new since: undated, it isn't New.
+    expect(await fresh()).not.toContain('Harbourside');
+
+    // Opened again: what was seen and is no longer recent isn't New; a design added since is, dated or not.
+    await page.keyboard.press('Escape');
+    await themes().waitFor({ state: 'detached' });
+    const later = view([...current, added, entry('dock', 'Dock', [{ id: 'quay', name: 'Quay' }], 11)], { featured: signed.featured ?? [] });
+    await page.evaluate(`window.__view = ${json(later)}`);
+    await page.locator('#opener').click();
+    await themes().waitFor();
+    await expect.poll(async () => (await fresh()).sort()).toEqual([...recent, 'Quay'].sort());
+    // The sort chosen before is let go of with the view: Featured again.
+    expect(await page.getByRole('combobox', { name: 'Sort designs' }).inputValue()).toBe('featured');
+  });
+
+  it('offers no Newest order for a catalogue without dates, and keeps the index’s order (#5149)', async () => {
+    await open({ catalogue: view([HARBOR, PLAIN, ...MANY.map(({ firstPublishedAt: _, kitDebuts: __, ...t }) => t)]) });
+    const sort = page.getByRole('combobox', { name: 'Sort designs' });
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Name']);
+    // No featured designs: the catalogue's themes in its order, then the installed theme's.
+    await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Café', 'Gallery']);
+    expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);
+    // Nothing dated, and nothing seen before: nothing is New.
+    expect(await page.locator('.design-new').count()).toBe(0);
+    await sort.selectOption({ label: 'Name' });
+    await expect.poll(async () => (await cards())[0]).toBe('Accountant');
   });
 
   it('says it is loading until the themes are, and what to do when no theme can be had', async () => {
