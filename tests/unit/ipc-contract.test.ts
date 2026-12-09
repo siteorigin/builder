@@ -139,6 +139,10 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'gallery'])).toEqual(['a'.repeat(64), 'gallery']);
     expect(checkIpcArgs('project:cancelPackageChange', ['w1'])).toEqual(['w1']);
     // A fork (#5166): through the latest reply, or one named, with or without a name.
+    // The list with each fork's design at a glance, or without (#5171).
+    expect(checkIpcArgs('ai:conversations', [])).toEqual([]);
+    expect(checkIpcArgs('ai:conversations', [{ design: true }])).toEqual([{ design: true }]);
+    expect(checkIpcArgs('ai:conversations', [{}])).toEqual([{}]);
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', {}])).toEqual(['c_1', 'w1', {}]);
     const fork = { throughMessageId: 'm_2', title: 'Cooler' };
@@ -210,6 +214,8 @@ describe('the IPC contract', () => {
     expect(refusal('projects:removeRecent', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     expect(refusal('app:catalogueImage', ['a'.repeat(64), 'first'])).toMatchObject({ issues: [{ index: 1 }] });
     // A fork names the opening it was asked in, and its options are text.
+    expect(refusal('ai:conversations', [{ design: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('ai:conversations', [true])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('ai:forkConversation', ['c_1'])).toMatchObject({ issues: [{ index: 1, got: 'left out' }] });
     expect(refusal('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 2 }])).toMatchObject({ issues: [{ index: 2 }] });
     expect(refusal('ai:forkConversation', ['c_1', 'w1', 'm_2'])).toMatchObject({ issues: [{ index: 2 }] });
