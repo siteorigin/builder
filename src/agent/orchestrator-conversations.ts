@@ -509,10 +509,6 @@ export abstract class ConversationStore {
     const { throughMessageId, title } = readForkOptions(options);
     const { opening, deleted } = this;
     const changed = () => this.deps.session() !== session || this.opening !== opening || !current();
-    // Where it forks is settled when it is asked for: a turn still running in the conversation then stays behind,
-    // however soon it ends, and a reply still running can't be named.
-    const held = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
-    const through = held ? forkPoint(held.messages, throughMessageId) : throughMessageId;
     // Why it can't go now: checked when it is asked for, when its turn comes, and before it is put in place.
     const refusal = (): string | null =>
       session.readOnly
@@ -527,22 +523,31 @@ export abstract class ConversationStore {
               : null;
     const now = refusal();
     if (now) throw new Error(now);
+    // The conversation as it stands when the fork is asked for. What main holds of it (a request's thread, newer than
+    // its file, which a new one has none of yet, or the open one) is copied now, so nothing that happens in it before
+    // the fork's turn comes goes with the fork: a turn running then stays behind however soon it ends, and a reply
+    // still running can't be named. Otherwise it is read from its file when its turn comes: the changes asked for
+    // before the fork have landed in it then, and a request can only have started in it since, its save queued behind.
+    const held = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
+    const snapshot = held ? structuredClone(held) : null;
+    if (snapshot) forkPoint(snapshot.messages, throughMessageId);
     return this.queueFileChange(async () => {
       const turn = refusal();
       if (turn) throw new Error(turn);
       // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
       if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
-      // As main holds it, when it does: a request's thread (newer than its file, which a new one has none of yet) or
-      // the open one (its name just given); otherwise its file, as the changes queued before this left it.
-      const live = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
-      const source = live
-        ? structuredClone(live)
-        : await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
-            throw e.code === 'ENOENT' ? new Error('Unknown conversation.') : e;
-          });
+      const source =
+        snapshot ??
+        (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
+          throw e.code === 'ENOENT' ? new Error('Unknown conversation.') : e;
+        }));
+      // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
+      await fs.mkdir(dir, { recursive: true });
+      if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
+        throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
       const renamed = this.names.get(id);
       if (renamed !== undefined) source.title = renamed;
-      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId: through, title });
+      const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
       // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
       const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
       try {

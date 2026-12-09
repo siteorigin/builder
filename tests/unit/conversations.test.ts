@@ -3,7 +3,18 @@
  * activity with every request to tell similar ones apart and to search, a name that sticks, and a delete that takes
  * one thread and nothing else (never the site, its undo history, or another conversation).
  */
-import { existsSync, mkdirSync, mkdtempSync, promises as fsPromises, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsPromises,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1392,6 +1403,7 @@ describe('forking a conversation (#5166)', () => {
     expect(env.stored(fork.id)).toEqual(fork);
     expect(fork.messages).toEqual(env.stored('c_parent').messages);
     expect(fork.title).toBe('Fork of Make a launch checklist');
+    expect(Date.parse(fork.createdAt)).toBeGreaterThan(Date.parse('2026-11-23T09:00:00.000Z'));
     expect(fork.lineage).toEqual({
       rootId: 'c_parent',
       parentId: 'c_parent',
@@ -1421,7 +1433,9 @@ describe('forking a conversation (#5166)', () => {
     const fork = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta0', title: 'Cooler hero' });
     expect(fork.messages).toEqual(env.stored('c_parent').messages.slice(0, 2));
     expect(fork).toMatchObject({ title: 'Cooler hero', named: true, lineage: { throughMessageId: 'm_c_parenta0', turnNumber: 1 } });
-    expect((await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta1' })).messages).toHaveLength(4);
+    const second = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta1' });
+    expect(second.messages).toHaveLength(4);
+    expect(second.lineage).toMatchObject({ throughMessageId: 'm_c_parenta1', turnNumber: 2 });
 
     await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parentu1' })).rejects.toThrow(/not from a request/);
     await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_nope' })).rejects.toThrow(/no longer in the conversation/);
@@ -1486,6 +1500,46 @@ describe('forking a conversation (#5166)', () => {
     await until(() => env.stored(id).messages.length === 4, 'the parent to be saved');
     // Asked for now, the turn is settled, and it goes with the fork.
     expect((await env.orch.forkConversation(id)).messages).toHaveLength(4);
+
+    // An idle open conversation too: a request sent after the fork was asked for stays out of it.
+    const releaseIdle = hold(env.orch);
+    const idle = env.orch.forkConversation(id);
+    env.adapter.hold = false;
+    expect(await env.orch.send('And a menu', env.ctx, id)).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the third request to finish');
+    releaseIdle();
+    expect((await idle).messages).toHaveLength(4);
+    await until(() => env.stored(id).messages.length === 6, 'the third turn to be saved');
+  });
+
+  it('a conversation only on disk when asked for is forked as its file stands then, not as a request since has left it', async () => {
+    const env = await setup();
+    env.write(three('c_disk'));
+    await env.orch.newConversation();
+    // Its open is asked for ahead of the fork, and lands first; a request in it then ends before the fork's turn.
+    const releaseOpen = hold(env.orch);
+    const opening = env.orch.openConversation('c_disk');
+    const releaseFork = hold(env.orch);
+    const forking = env.orch.forkConversation('c_disk');
+    releaseOpen();
+    await opening;
+    expect(await env.orch.send('Add a menu', env.ctx, 'c_disk')).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the request to finish');
+    releaseFork();
+    const fork = await forking;
+    expect(fork.messages).toEqual(three('c_disk').messages);
+    await until(() => env.stored('c_disk').messages.length === 8, 'the request to be saved');
+  });
+
+  it('writes nothing through a link in place of the project’s chat folder', async () => {
+    const env = await setup();
+    const elsewhere = mkdtempSync(join(tmpdir(), 'so-elsewhere-'));
+    dirs.push(elsewhere);
+    env.write(three('c_parent'));
+    renameSync(env.chatDir, join(elsewhere, 'chat'));
+    symlinkSync(join(elsewhere, 'chat'), env.chatDir);
+    await expect(env.orch.forkConversation('c_parent')).rejects.toThrow(/not in a plain folder/);
+    expect(readdirSync(join(elsewhere, 'chat'))).toEqual(['c_parent.json']);
   });
 
   it('the files its turns made go with it: still offered once its parent is deleted, which the list says, and it forks again', async () => {
@@ -1493,6 +1547,7 @@ describe('forking a conversation (#5166)', () => {
     withFiles(env, three('c_parent'));
     const fork = await env.orch.forkConversation('c_parent');
     const sibling = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta1', title: 'Sibling' });
+    expect(readFileSync((await env.orch.generatedFile(sibling.id, FILE.id))!.source, 'utf8')).toBe(CHECKLIST);
     // Its own copy, in its own folder.
     expect(readFileSync(join(env.chatDir, fork.id, 'files', 'gf_checklist.md'), 'utf8')).toBe(CHECKLIST);
     await env.orch.deleteConversation('c_parent');
@@ -1621,6 +1676,11 @@ describe('forking a conversation (#5166)', () => {
     const queued = env.orch.forkConversation(id);
     const clearing = env.orch.clearHistory();
     await expect(env.orch.forkConversation(id)).rejects.toThrow(/being cleared/);
+    // Said first, before anything about the conversation itself.
+    const fresh = (env.orch as unknown as { conversation: Conversation }).conversation;
+    (env.orch as unknown as { conversation: Conversation }).conversation = { ...fresh, messages: [] };
+    await expect(env.orch.forkConversation(fresh.id)).rejects.toThrow(/being cleared/);
+    (env.orch as unknown as { conversation: Conversation }).conversation = fresh;
     release();
     await expect(queued).rejects.toThrow(/being cleared/);
     await clearing;
@@ -1674,6 +1734,7 @@ describe('forking a conversation (#5166)', () => {
     expect(JSON.stringify(cooler)).toBe(JSON.stringify(warmer));
     // The summary, then the newest exchange in full, the request and its reply.
     expect(warmer.map((i) => i.kind)).toEqual(['user', 'user', 'assistant']);
+    expect(JSON.stringify(warmer[1])).toContain(pasted(3));
     expect(JSON.stringify(warmer[2])).toContain('Done.');
     const first = said(env.adapter.seen[0]);
     expect(first[0]).toContain('Summary of the earlier conversation');
