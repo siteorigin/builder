@@ -202,7 +202,7 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
     const at = document.activeElement;
     if (at && at !== document.body) return;
     (startRef.current && !startRef.current.disabled ? startRef.current : headingRef.current)?.focus();
-  }, [view, offer?.theme.id, offerRun, offerRun?.canceling, offerFailed]);
+  }, [view, offer?.theme.id, !!offerRun, offerRun?.canceling, !!offerFailed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let body;
   if (!ready)
@@ -329,7 +329,12 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
                       <span className="field-error" id={offerStatusId} role="alert">
                         {offerFailed.message}
                       </span>
-                      <button type="button" className="btn btn-sm" onClick={() => catalogueInstalls().dismiss(offer.theme.id)}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onKeyDown={oncePerPress}
+                        onClick={() => catalogueInstalls().dismiss(offer.theme.id)}
+                      >
                         Dismiss
                       </button>
                     </span>
@@ -369,6 +374,8 @@ function ThemesView({ opener, onClose }: { opener: HTMLElement | null; onClose: 
               ))}
             <button
               ref={startRef}
+              // Focus can land here from an install action that went under a held key: its repeats start nothing.
+              onKeyDown={oncePerPress}
               type="button"
               className="btn btn-primary"
               disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun || guest}

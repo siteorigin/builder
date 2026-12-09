@@ -535,7 +535,15 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(2);
       await page.evaluate(`window.__failInstall('Harbor could not be installed: the download stopped.')`);
       await footer().getByRole('alert').waitFor();
-      await footer().getByRole('button', { name: 'Dismiss' }).click();
+      // Enter held on Dismiss: it goes, focus moves on, and the key's repeats start nothing there.
+      await footer().getByRole('button', { name: 'Dismiss' }).focus();
+      await page.keyboard.down('Enter');
+      await footer().getByRole('alert').waitFor({ state: 'detached' });
+      await expect.poll(focused).toBe('Start with this design');
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(0);
       await harborInstall().waitFor();
       // An installed theme's preview offers no install.
       await page.getByRole('button', { name: 'Back to designs' }).click();
