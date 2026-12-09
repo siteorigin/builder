@@ -1590,7 +1590,11 @@ function liveRunHost(session: NonNullable<typeof controller.session>): RunHost {
       const opening = controller.openingKey;
       // A project closing has no opening any more: nothing of it is described from then on.
       if (!open || open !== session || controller.quitting || !opening)
-        return { ok: false as const, reason: 'cancelled' as const, message: 'The project was closed before the picture could be described.' };
+        return {
+          ok: false as const,
+          reason: 'cancelled' as const,
+          message: 'The project was closed before the picture could be described.'
+        };
       const target = describeTarget(open.state, open.dir, request);
       if (typeof target === 'string') return { ok: false as const, reason: 'image' as const, message: target };
       // Only where the run told the model (and so the author) a picture goes: the models its chat named, never a plan

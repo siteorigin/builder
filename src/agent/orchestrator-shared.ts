@@ -481,25 +481,24 @@ export interface OrchestratorDeps {
  * checks, previews and libraries that work on it. Bound once, as the run is admitted, so no step reads whichever project
  * is open by then. The live canvas's host is the open session with the editor's own preview, as before.
  */
-export interface RunHost
-  extends Pick<
-    OrchestratorDeps,
-    | 'controlPreview'
-    | 'fileDiagnostics'
-    | 'performance'
-    | 'inspectComponent'
-    | 'checkMotion'
-    | 'describeImage'
-    | 'sources'
-    | 'endpoints'
-    | 'shopify'
-    | 'library'
-    | 'fontLibrary'
-    | 'images'
-    | 'reviewEditions'
-    | 'captureReviewEdition'
-    | 'notes'
-  > {
+export interface RunHost extends Pick<
+  OrchestratorDeps,
+  | 'controlPreview'
+  | 'fileDiagnostics'
+  | 'performance'
+  | 'inspectComponent'
+  | 'checkMotion'
+  | 'describeImage'
+  | 'sources'
+  | 'endpoints'
+  | 'shopify'
+  | 'library'
+  | 'fontLibrary'
+  | 'images'
+  | 'reviewEditions'
+  | 'captureReviewEdition'
+  | 'notes'
+> {
   /** The project the run works on and saves its turn beside. */
   session: RunSession;
   compileAll(): Promise<Diagnostic[]>;

@@ -551,7 +551,8 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     const runId = await env.send('Rename the site');
     const q = await env.asked();
     // As a step_history before the question leaves it: nothing is saved beside the request, which no longer holds a checkpoint.
-    (env.orch as unknown as { runs: Map<string, { pendingQuestion: { saveable: boolean } }> }).runs.get(runId)!.pendingQuestion.saveable = false;
+    (env.orch as unknown as { runs: Map<string, { pendingQuestion: { saveable: boolean } }> }).runs.get(runId)!.pendingQuestion.saveable =
+      false;
     const admitted = env.orch.admitAnswerImage(runId, q.id!);
     expect(admitted).toMatchObject({ edit: false });
     admitted!.done();
