@@ -60,7 +60,7 @@
 		display: block;
 		width: 100%;
 		height: auto;
-		aspect-ratio: 1;
+		aspect-ratio: var(--so-shop-gallery-ratio, 1);
 		object-fit: cover;
 		border-radius: var(--so-radius-lg, 0);
 		background: var(--so-color-surface-alt, color-mix(in srgb, currentColor 6%, transparent));
