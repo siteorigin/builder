@@ -637,11 +637,33 @@ describe('a project whose theme is missing here (#4993)', () => {
       } else {
         renameSync(dir, `${dir}-moved`);
         symlinkSync(`${dir}-moved`, dir);
+        dirs.push(`${dir}-moved`);
       }
       expect(await c.reopenForTheme(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/Open project/) });
       expect(c.session?.readOnly?.missingTheme).toBe(true);
       await c.close();
     }
+  });
+
+  it('looks at the folder again as the last thing before the reopening closes it', async () => {
+    const dir = await makeProject();
+    withoutItsTheme(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    const opening = c.snapshot()!.workspaceKey;
+    await restorePacks();
+    // A link is put in its place while what is being typed is saved before leaving.
+    let leave!: (ok: boolean) => void;
+    c.beforeLeave = () => new Promise<boolean>((resolve) => (leave = resolve));
+    const reopening = c.reopenForTheme(opening);
+    await until(() => !!leave, 'the save before leaving');
+    c.beforeLeave = null;
+    renameSync(dir, `${dir}-moved`);
+    symlinkSync(`${dir}-moved`, dir);
+    dirs.push(`${dir}-moved`);
+    leave(true);
+    expect(await reopening).toMatchObject({ ok: false, message: expect.stringMatching(/Open project/) });
+    expect(c.session?.readOnly?.missingTheme).toBe(true);
   });
 
   it('keeps today’s read-only opening for a theme an install would not repair', async () => {

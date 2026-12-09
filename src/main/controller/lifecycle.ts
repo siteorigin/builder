@@ -2185,6 +2185,9 @@ export class ProjectLifecycle {
       if (!(await this.mayLeave())) return { ok: false };
       // Another opening, a close or a quit may have taken its place while what was being typed was saved.
       if (opts.reopens && this.overtaken(opts.reopens)) return { ok: false, message: REOPEN_OVERTAKEN };
+      // Its folder and configuration, looked at again as the last thing before it is closed and opened again.
+      if (opts.reopens && !(await this.stillTrusted(dir))) return { ok: false, message: REOPEN_UNTRUSTED };
+      if (opts.reopens && this.overtaken(opts.reopens)) return { ok: false, message: REOPEN_OVERTAKEN };
       await this.close();
     }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
@@ -2404,9 +2407,13 @@ export class ProjectLifecycle {
     if (problem) return { ok: false, message: problem };
     // Trusted when it was opened: never carried to a folder linked in its place since, or to a configuration changed
     // since, which Open project asks about again.
-    if (canonicalDir(s.dir) !== s.dir || !(await isTrusted(s.dir, await configHash(s.dir))))
-      return { ok: false, message: REOPEN_UNTRUSTED };
+    if (!(await this.stillTrusted(s.dir))) return { ok: false, message: REOPEN_UNTRUSTED };
     return this.openTrusted(s.dir, { reopens: { session: s, opening } });
+  }
+
+  /** Whether the folder a project was opened from is still itself, not a link, with the configuration trusted. */
+  private async stillTrusted(dir: string): Promise<boolean> {
+    return canonicalDir(dir) === dir && (await isTrusted(dir, await configHash(dir)));
   }
 
   /** Whether the opening a reopening is for is no longer the one open: another took its place, or a close or quit began. */
