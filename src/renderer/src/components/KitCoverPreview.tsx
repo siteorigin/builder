@@ -10,13 +10,14 @@
  * (#5062), with a loading, offline and failed state. A style variation is shown by its name and swatches beside them. A
  * kit without covers, or whose picture can't be read from its release, shows `fallback` (StarterArt in New project).
  */
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
 import { installedKitCovers, leadCover } from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
 import { useCatalogueImage } from '../lib/catalogue-image';
+import { useNearView } from '../lib/near-view';
 import { variationSwatches } from '../lib/site-look';
 import { usePackPreviewState } from './PackPreview';
 import { Modal, Spinner } from './ui';
@@ -91,13 +92,28 @@ function ReleaseCover(props: CoverProps) {
   return <CoverFrame {...props} cover={usePackPreviewState(source.packId, source.file)} />;
 }
 
+/**
+ * A cover from the catalogue. In a card it is drawn and asked for only while it is on screen or about to be (#5143), so
+ * a gallery of many kits loads as it is scrolled and holds only the pictures near the screen; one the editor already
+ * has is drawn as soon as the card mounts, before it is placed. Inspected, it is asked for at once.
+ */
 function CatalogueCover(props: CoverProps) {
   const source = props.shot.source as Extract<KitCoverShot['source'], { from: 'catalog' }>;
-  const { retry, ...cover } = useCatalogueImage(source.sha256);
-  return <CoverFrame {...props} cover={cover} retry={retry} />;
+  const frame = useRef<HTMLSpanElement>(null);
+  const near = useNearView(frame, !!props.card);
+  const { retry, ...cover } = useCatalogueImage(source.sha256, props.card ? near : true);
+  return <CoverFrame {...props} cover={cover} retry={retry} frameRef={frame} />;
 }
 
-function CoverFrame({ shot, viewport, card, fallback, cover: given, retry }: CoverProps & { cover: CoverState; retry?: () => void }) {
+function CoverFrame({
+  shot,
+  viewport,
+  card,
+  fallback,
+  cover: given,
+  retry,
+  frameRef
+}: CoverProps & { cover: CoverState; retry?: () => void; frameRef?: RefObject<HTMLSpanElement | null> }) {
   // A picture that came but can't be drawn: the release's is one it can't give, the catalogue's one to ask for again.
   const [broken, setBroken] = useState<string | null>(null);
   const cover: CoverState =
@@ -110,6 +126,7 @@ function CoverFrame({ shot, viewport, card, fallback, cover: given, retry }: Cov
   const decorative = !!card;
   const frame = (
     <span
+      ref={frameRef}
       className="kit-cover"
       data-viewport={viewport}
       data-state={cover.state}

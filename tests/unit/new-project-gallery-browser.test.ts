@@ -12,8 +12,13 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme, type ThemePack } from '@catalogue/index';
-import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SiteType } from '@catalogue/content';
+import type { CatalogueIndex } from '@catalogue/catalogue-index';
+import { PACK_FORMAT } from '@catalogue/pack';
+import { SCHEMA_VERSION } from '@shared/types';
+import { signCatalogueIndex, verifyCatalogueIndex } from '../../src/main/packs/catalogue-index';
+import { newPackKeyPair } from '../../src/main/packs/signing';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-gallery.test';
@@ -50,7 +55,11 @@ const BRIDGE = `
       case 'app.themeCatalogue': return window.__view;
       case 'app.checkThemeCatalogue': return window.__checkView || window.__view;
       case 'app.packPreview': return picture(args[1]);
-      case 'app.catalogueImage': return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+      case 'app.catalogueImage': {
+        const reply = { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>' + args[0] + '</desc></svg>') };
+        // Held until the test lets it go, as a slow download would be.
+        return window.__hold ? new Promise((done) => window.__held.push(() => done(reply))) : reply;
+      }
       case 'dialogs.chooseFolder': return window.__folder ?? null;
       case 'projects.checkCreateDestination': window.__checks.push(args); return window.__destination ?? null;
       case 'app.installCatalogueTheme': {
@@ -158,6 +167,87 @@ const MORE = Array.from({ length: 12 }, (_, i) =>
   entry(`theme-${i}`, `Theme ${i + 1}`, [{ id: 'site', name: `Site ${i + 1}`, types: ['business'] }], i + 2)
 );
 
+/**
+ * A large catalogue (#5143): three themes of fifty site kits each, every kit with a desktop cover of its own, signed
+ * with a test key and read back as the app reads an index, so the gallery shows what main would offer from it.
+ */
+function largeCatalogue(): { themes: ThemeCatalogueEntry[]; coverOf: Map<string, string> } {
+  const keys = newPackKeyPair();
+  const coverOf = new Map<string, string>();
+  const index: CatalogueIndex = {
+    format: 1,
+    sequence: 1,
+    issuedAt: '2026-12-01T00:00:00Z',
+    expiresAt: '2027-01-01T00:00:00Z',
+    revoked: [],
+    themes: Array.from({ length: 3 }, (_, t) => {
+      const kits = Array.from({ length: 50 }, (_, k) => ({
+        id: `kit-${k}`,
+        name: `Kit ${t * 50 + k + 1}`,
+        sha256: HASH(1000 + t * 50 + k)
+      }));
+      for (const k of kits) coverOf.set(k.name, k.sha256);
+      return {
+        id: `large-${t}`,
+        name: `Large ${t + 1}`,
+        description: 'A theme with many kits.',
+        author: 'SiteOrigin',
+        license: 'GPL-3.0-or-later',
+        tags: [],
+        releases: [
+          {
+            version: '1.0.0',
+            archive: { url: `https://themes.example.test/large-${t}/1.0.0.sopack`, size: 2048, sha256: HASH(900 + t) },
+            digest: HASH(800 + t),
+            publishedAt: '2026-11-01T00:00:00Z',
+            status: 'listed',
+            compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '0.0.1' } },
+            offers: {
+              siteKits: kits.map((k) => ({
+                id: k.id,
+                name: k.name,
+                description: `${k.name}, a small business site.`,
+                siteTypes: ['business'],
+                tags: [],
+                pages: [{ key: 'home', title: 'Home' }],
+                home: 'home',
+                samplePictures: true
+              })),
+              defaultKit: 'kit-0',
+              styleVariations: [],
+              fonts: [],
+              covers: kits.map((k) => ({
+                kit: k.id,
+                page: 'home',
+                viewport: 'desktop',
+                url: `https://themes.example.test/large-${t}/${k.id}.webp`,
+                size: 1,
+                sha256: k.sha256,
+                width: 1440,
+                height: 900,
+                alt: `${k.name} home page`
+              }))
+            }
+          }
+        ]
+      };
+    })
+  };
+  const verified = verifyCatalogueIndex(Buffer.from(signCatalogueIndex(index, keys.privateKey, 'large-test')), {
+    seen: null,
+    now: new Date('2026-12-02T00:00:00Z'),
+    keys: { 'large-test': keys.publicKey }
+  });
+  if (!verified.ok) throw new Error(verified.reason);
+  const themes = catalogueEntries(
+    verified.index,
+    { version: '1.0.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION },
+    new Date('2026-12-02T00:00:00Z'),
+    { packs: [], committed: new Set() }
+  );
+  return { themes, coverOf };
+}
+
 const view = (themes: ThemeCatalogueEntry[], state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
   ({
     state: 'fresh',
@@ -230,13 +320,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     catalogue = view([HARBOR]),
     check,
     dev = false,
-    height = 700
-  }: { installed?: ThemePack[]; catalogue?: ThemeCatalogueView; check?: ThemeCatalogueView; dev?: boolean; height?: number } = {}) {
+    height = 700,
+    hold = false
+  }: {
+    installed?: ThemePack[];
+    catalogue?: ThemeCatalogueView;
+    check?: ThemeCatalogueView;
+    dev?: boolean;
+    height?: number;
+    hold?: boolean;
+  } = {}) {
     context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__dev = ${dev}; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)};`;
+    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -523,5 +621,143 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Use this design' }).click();
     await page.getByRole('button', { name: 'Project options' }).click();
     expect(await page.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  describe('with a catalogue of 150 site kits (#5143)', () => {
+    const large = largeCatalogue();
+    const asked = async () => (await calls('app.catalogueImage')).map((c) => c[1] as string);
+    /**
+     * The cards by where their covers sit against the gallery's scrolled panel: `on` some of it showing, `near` within
+     * the 200px below it that a card is asked for ahead of (with room from that edge), `edge` too close to that edge to
+     * say, and `far` the rest.
+     */
+    const placed = () =>
+      page.evaluate<{ on: string[]; near: string[]; edge: string[]; far: string[] }>(`(() => {
+        const body = document.querySelector('.modal-body').getBoundingClientRect();
+        const out = { on: [], near: [], edge: [], far: [] };
+        for (const c of document.querySelectorAll('.design-card')) {
+          const r = c.querySelector('.kit-cover').getBoundingClientRect();
+          const name = c.querySelector('strong').innerText;
+          if (r.bottom > body.top && r.top < body.bottom) out.on.push(name);
+          else if (r.top >= body.bottom && r.top < body.bottom + 180) out.near.push(name);
+          else if (r.top >= body.bottom && r.top < body.bottom + 220) out.edge.push(name);
+          else out.far.push(name);
+        }
+        return out;
+      })()`);
+    /** The cards showing their pictures now. */
+    const drawn = () =>
+      page.evaluate<string[]>(
+        `[...document.querySelectorAll('.design-card')].filter((c) => { const i = c.querySelector('.kit-cover img'); return i && i.complete && i.naturalWidth > 0; }).map((c) => c.querySelector('strong').innerText)`
+      );
+    const shas = (names: string[]) => names.map((n) => large.coverOf.get(n) as string);
+    /** Two frames, so the observer's reports have reached the cards. */
+    const settle = () => page.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))`);
+    /**
+     * Every card showing, and every one just below, asked for and those showing drawn; nothing else asked for since
+     * the `since`th ask, and no card further away still holding a picture.
+     */
+    async function loadedAround(since = 0): Promise<string[]> {
+      const where = await placed();
+      expect(where.on.length).toBeGreaterThan(0);
+      await expect.poll(drawn).toEqual(expect.arrayContaining(where.on));
+      await expect.poll(asked).toEqual(expect.arrayContaining(shas([...where.on, ...where.near])));
+      await settle();
+      const now = (await asked()).slice(since);
+      expect(now.filter((s) => shas(where.far).includes(s))).toEqual([]);
+      expect((await drawn()).filter((n) => where.far.includes(n))).toEqual([]);
+      return where.on;
+    }
+
+    it('is a signed catalogue with a cover of its own for every kit', () => {
+      expect(large.themes.flatMap((t) => t.releases[0].offers.siteKits)).toHaveLength(150);
+      expect(new Set(large.themes.flatMap((t) => t.releases[0].offers.covers.map((c) => c.sha256))).size).toBe(150);
+    });
+
+    it('asks only for the covers on screen or just below, and the rest as the gallery is scrolled', async () => {
+      await open({ installed: [], catalogue: view(large.themes) });
+      await expect.poll(async () => (await cards()).length).toBe(150);
+      expect((await placed()).far.length).toBeGreaterThan(100);
+      await loadedAround();
+
+      // Scrolled so Kit 80 sits just below the panel's edge: it is asked for before it shows.
+      const atJump = (await asked()).length;
+      await page.evaluate(`(() => {
+        const body = document.querySelector('.modal-body');
+        const card = [...document.querySelectorAll('.design-card')].find((c) => c.querySelector('strong').innerText === 'Kit 80');
+        body.scrollTop += card.querySelector('.kit-cover').getBoundingClientRect().top - body.getBoundingClientRect().bottom - 100;
+      })()`);
+      expect((await placed()).near).toContain('Kit 80');
+      await expect.poll(asked).toContain(large.coverOf.get('Kit 80'));
+      await loadedAround(atJump);
+
+      // Scrolled to the end: the last cards are asked for as they come into view, each once.
+      const before = (await asked()).length;
+      await page.evaluate(`document.querySelector('.modal-body').scrollTop = 1e9`);
+      expect(await loadedAround(before)).toContain('Kit 150');
+      const all = await asked();
+      expect(new Set(all).size).toBe(all.length);
+      expect(all.length).toBeLessThan(150);
+    });
+
+    it('asks main four at a time, and drops the asks of the cards scrolled past before they went out', async () => {
+      await open({ installed: [], catalogue: view(large.themes), hold: true });
+      await expect.poll(async () => (await cards()).length).toBe(150);
+      const first = await placed();
+      expect(first.on.length).toBeGreaterThan(4);
+      await settle();
+      const opening = await asked();
+      expect(opening).toHaveLength(4);
+      // Jumped to the end while those four are still downloading.
+      await page.evaluate(`document.querySelector('.modal-body').scrollTop = 1e9`);
+      await settle();
+      const last = await placed();
+      // Each answer let go of starts the next ask, until every card now showing is drawn.
+      await expect
+        .poll(async () => {
+          await page.evaluate(`window.__held.splice(0).forEach((done) => done())`);
+          return drawn();
+        })
+        .toEqual(expect.arrayContaining(last.on));
+      const later = (await asked()).slice(4);
+      // Only cards at the end were asked for after the jump: none of the ones it scrolled past.
+      expect(later.length).toBeGreaterThan(0);
+      expect(later.filter((s) => !shas([...last.on, ...last.near, ...last.edge]).includes(s))).toEqual([]);
+    });
+
+    it('shows the covers again after a preview and after a filter is cleared, without asking for them again', async () => {
+      await open({ installed: [], catalogue: view(large.themes) });
+      await expect.poll(async () => (await cards()).length).toBe(150);
+      const on = await loadedAround();
+      const before = await asked();
+
+      // Into a preview, whose desktop cover is the card's own, and back.
+      await card(on[0]).click();
+      await page.getByRole('heading', { name: on[0] }).waitFor();
+      await expect
+        .poll(() =>
+          page.evaluate(`[...document.querySelectorAll('.kit-screen img')].filter((i) => i.complete && i.naturalWidth > 0).length`)
+        )
+        .toBe(1);
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await page.locator('.design-grid').waitFor();
+      await expect.poll(drawn).toEqual(expect.arrayContaining(on));
+      await settle();
+      expect(await asked()).toEqual(before);
+
+      // A search that hides them, then cleared.
+      const search = page.getByRole('searchbox', { name: 'Search designs' });
+      await search.fill('Kit 149');
+      await expect.poll(cards).toEqual(['Kit 149']);
+      await expect.poll(drawn).toEqual(['Kit 149']);
+      await search.fill('');
+      await expect.poll(async () => (await cards()).length).toBe(150);
+      await expect.poll(drawn).toEqual(expect.arrayContaining(on));
+      await settle();
+      // Only the one card the search brought on screen was asked for.
+      const after = await asked();
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after.slice(before.length)).toEqual([large.coverOf.get('Kit 149')]);
+    });
   });
 });
