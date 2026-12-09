@@ -164,6 +164,8 @@ import * as sessionCommands from './session-commands';
 import * as undoHistory from './session-history';
 import * as conversationBranches from './session-branches';
 import type { BranchesHost, ForkStart, TurnDesign } from './session-branches';
+import * as designDiffs from './session-design-diff';
+import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
 import { DesignCache, type DesignRoots, type Manifest, usableDesignStates } from './design-state';
 import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
@@ -3235,6 +3237,14 @@ export class ProjectSession extends EventEmitter {
   }
   private reconcileBranches(): Promise<void> {
     return conversationBranches.reconcileBranches(this.host);
+  }
+  /** The structural design diff of design state `base` to `head` (#5171), kept by the pair, or why it can't be made. */
+  compareDesignStates(base: string, head: string): Promise<DesignDiffResult> {
+    return designDiffs.compareDesignStates(this.host, base, head);
+  }
+  /** What conversation `id`'s row shows of its branch's design at a glance (#5171): null when it can't be compared. */
+  branchDesignSwatches(id: string): Promise<DesignSwatches | null> {
+    return designDiffs.branchDesignSwatches(this.host, id);
   }
   private collectGarbageNow(): Promise<void> {
     return undoHistory.collectGarbageNow(this.host);

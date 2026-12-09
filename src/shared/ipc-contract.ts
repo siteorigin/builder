@@ -873,7 +873,7 @@ export const IPC = {
   'ai:test': ch('ai.testProvider', oneOf('siteorigin', 'openai', 'anthropic', 'local'), opt(str), opt(str)),
   'ai:localModels': ch('ai.localModels'),
   'ai:localContext': ch('ai.localContext', str),
-  'ai:conversations': ch('ai.conversations'),
+  'ai:conversations': ch('ai.conversations', opt(shape({ design: opt(bool) }))),
   'ai:newConversation': ch('ai.newConversation'),
   'ai:openConversation': ch('ai.openConversation', str),
   'ai:readConversation': ch('ai.readConversation', str, str),

@@ -4,6 +4,7 @@
  * is stored there too, under its own hash, which is the state's ref. Nothing here touches Saved versions.
  */
 import { HISTORY_LIMIT } from '@shared/api';
+import type { DesignDiffResult } from '@shared/design-diff';
 import { sha } from './fsutil';
 import type { BranchState, HistoryFile, TurnState } from './session-types';
 
@@ -42,6 +43,19 @@ export function readManifest(text: string): Manifest | null {
   return out;
 }
 
+/** A comparison of design states `base` and `head` kept (DesignCache.diffs). */
+export interface CachedDiff {
+  base: string;
+  head: string;
+  /** The theme packs its tokens were resolved against, by theme ID: filled once it is worked out. */
+  themes: Array<[string, object]>;
+  result: Promise<DesignDiffResult>;
+}
+
+/** At most this many comparisons, and parsed documents, are kept. */
+export const DIFF_CACHE = 32;
+export const DOC_CACHE = 256;
+
 /** A conversation's ID, as the conversation store makes them: also its file's name. */
 export const CONVERSATION_ID = /^c_[a-z0-9]+$/;
 
@@ -77,14 +91,27 @@ export class DesignCache {
     return out;
   }
 
-  /** Blobs a sweep removed: neither stored nor, for a manifest, still read. */
+  /**
+   * Comparisons of two design states made (#5171, session-design-diff.ts), by `base:head`, the latest used last: at
+   * most DIFF_CACHE. Each notes the theme packs its tokens were resolved against, so a pack replaced since is compared
+   * again.
+   */
+  readonly diffs = new Map<string, CachedDiff>();
+  /** Documents read for comparisons, parsed, by their blob's hash, the latest used last: at most DOC_CACHE. */
+  readonly parsed = new Map<string, unknown>();
+
+  /** Blobs a sweep removed: neither stored nor, for a manifest, still read, and no comparison of a state among them kept. */
   forget(removed: Iterable<string>) {
     // Bumped before and after the blobs go (as the sweeps call it): a read that overlapped a removal is never cached.
     this.generation++;
-    for (const h of removed) {
+    const gone = new Set(removed);
+    for (const h of gone) {
       this.stored.delete(h);
       this.manifests.delete(h);
+      this.parsed.delete(h);
     }
+    if (gone.size)
+      for (const [key, entry] of this.diffs) if (gone.has(entry.base) || gone.has(entry.head)) this.diffs.delete(key);
   }
 
   clear() {
@@ -92,6 +119,8 @@ export class DesignCache {
     this.hashes.clear();
     this.stored.clear();
     this.manifests.clear();
+    this.diffs.clear();
+    this.parsed.clear();
   }
 }
 

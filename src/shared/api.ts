@@ -5,6 +5,7 @@ import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { ConversationOrganization } from './conversation-organization';
+import type { DesignSwatches } from './design-diff';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
@@ -2750,6 +2751,12 @@ export interface ConversationSummary {
   run?: ConversationRun;
   /** A request ended in it while another conversation was open, and it has not been opened since (#5169). */
   unread?: true;
+  /**
+   * Its branch's design at a glance (#5171): the colours and font families its head changed from its base, and how
+   * many changes of each kind, worked out from the two design states. Only when the list was asked for with designs,
+   * and only for a fork whose states can be compared.
+   */
+  design?: DesignSwatches;
 }
 
 export interface AiEvent {
@@ -5294,8 +5301,11 @@ export interface BuilderApi {
     localModels(): Promise<{ ok: boolean; models: string[]; message?: string; server?: string }>;
     /** The context size the saved local server reports for a model, or null. `server`: the saved address asked. */
     localContext(model: string): Promise<{ server: string; reportedWindow: number | null }>;
-    /** The open conversation, every saved one newest first, and how the author organized them (#4546). */
-    conversations(): Promise<{
+    /**
+     * The open conversation, every saved one newest first, and how the author organized them (#4546). `opts.design`:
+     * each fork's design at a glance too (ConversationSummary.design, #5171).
+     */
+    conversations(opts?: { design?: boolean }): Promise<{
       active: Conversation;
       list: ConversationSummary[];
       organization: ConversationOrganization;
